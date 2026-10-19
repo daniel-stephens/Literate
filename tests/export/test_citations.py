@@ -48,7 +48,7 @@ def test_bibtex_fields_and_escaping() -> None:
     assert "    archivePrefix = {arXiv},\n" in text
     assert "    abstract = {A 50\\% result\\_set.}\n" in text
     assert text.endswith("}\n")
-    assert r"\textbackslash{}" in papers_to_bibtex([_paper(title=r"a\b")])
+    assert "    title = {a\\textbackslash{}b}\n" in papers_to_bibtex([_paper(title=r"a\b")])
 
 
 def test_citation_keys_stay_unique() -> None:
@@ -63,6 +63,30 @@ def test_citation_keys_stay_unique() -> None:
     assert key.endswith("pdeadbeef0001")
     bare = _paper("p-x", title="  ", authors=["  "], year=None)
     assert citation_key(bare) == "NODATEpx"
+    same = _paper("p_1", title="Same", authors=["Ada Lovelace"], year=2020)
+    assert citation_key(first) == citation_key(same)
+    text = papers_to_bibtex([first, same])
+    assert "@misc{Lovelace2020Samep1,\n" in text
+    assert "@misc{Lovelace2020Samep1a,\n" in text
+    long_a = _paper("a" * 50 + "1")
+    long_b = _paper("a" * 50 + "2")
+    long_text = papers_to_bibtex([long_a, long_b])
+    assert f"@misc{{{'a' * 50},\n" in long_text
+    assert f"@misc{{{'a' * 49}b,\n" in long_text
+
+
+def test_verbatim_fields_are_not_tex_escaped() -> None:
+    paper = _paper(
+        doi="10.1000/a_b",
+        url="https://x.test/a_b?q=1&r=50%25",
+        external_ids={"arxiv": "2401.00001v1"},
+    )
+    text = papers_to_bibtex([paper])
+    assert "    doi = {10.1000/a_b},\n" in text
+    assert "    url = {https://x.test/a_b?q=1&r=50%25},\n" in text
+    assert "    eprint = {2401.00001v1},\n" in text
+    broken = papers_to_bibtex([_paper(url="https://x.test/{a")])
+    assert "    url = {https://x.test/a}\n" in broken
 
 
 def test_bibtex_entry_types() -> None:
@@ -104,6 +128,13 @@ def test_csv_rows_and_quoting() -> None:
     assert by_name["source"] == "pubmed"
     assert by_name["file"] == "paper.pdf"
     assert len(rows) == 2
+    formula = _paper(title="=1+1", abstract="-n", venue="@venue", doi="+10.1")
+    formula_row = list(csv.reader(StringIO(papers_to_csv([formula]))))[1]
+    by_formula = dict(zip(CSV_COLUMNS, formula_row, strict=True))
+    assert by_formula["title"] == "'=1+1"
+    assert by_formula["abstract"] == "'-n"
+    assert by_formula["venue"] == "'@venue"
+    assert by_formula["doi"] == "'+10.1"
 
 
 def test_empty_library() -> None:

@@ -41,10 +41,11 @@ _KEY_LIMIT = 50
 def papers_to_bibtex(papers: Sequence[PaperRecord]) -> str:
     """BibTeX for ``papers``, in the order given. Empty input is an empty string.
 
-    Each entry's citation key ends with the paper id, so two papers that share an author and a
-    year do not share a key. Special characters in field values are escaped.
+    Text fields are TeX-escaped. ``doi``, ``url`` and ``eprint`` are left as written, with
+    unbalanced braces removed so they cannot break the entry. A repeated citation key gets a
+    trailing letter.
     """
-    entries = [_entry(paper) for paper in papers]
+    entries = [_entry(paper, key) for paper, key in zip(papers, _unique_keys(papers), strict=True)]
     if not entries:
         return ""
     return "\n\n".join(entries) + "\n"
@@ -54,7 +55,9 @@ def papers_to_csv(papers: Sequence[PaperRecord]) -> str:
     """CSV for ``papers``, in the order given, with a header row even when there are no papers.
 
     Authors are joined with ``"; "`` so a comma inside a name stays in one column. Fields that
-    contain commas or quotes are quoted by the csv writer. Lines end in ``\\n``.
+    contain commas or quotes are quoted by the csv writer. A cell that starts with ``=``, ``+``,
+    ``-`` or ``@`` is prefixed with ``'`` so a spreadsheet does not treat it as a formula. Lines
+    end in ``\\n``.
     """
     buffer = StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
@@ -81,7 +84,9 @@ def export_library(store: ProjectStore) -> tuple[str, str]:
 def citation_key(paper: PaperRecord) -> str:
     """A BibTeX key: author token, year, a short title token, then the paper id.
 
-    The id is never truncated off, so the 50-character cap cannot make two keys the same.
+    Letters and digits of the id are kept in full when they fit in 50 characters; a longer id is
+    cut to 50. Two ids that differ only by ``-`` or ``_`` can share this key.
+    ``papers_to_bibtex`` then adds a letter so the entries stay distinct.
     """
     authors = _authors(paper)
     tokens: list[str] = []
@@ -98,6 +103,27 @@ def citation_key(paper: PaperRecord) -> str:
         return suffix[:_KEY_LIMIT]
     room = _KEY_LIMIT - len(suffix)
     return stem[:room] + suffix
+
+
+def _unique_keys(papers: Sequence[PaperRecord]) -> list[str]:
+    """``citation_key`` for each paper, with ``a``, ``b``, … appended to a repeat.
+
+    The extra character replaces the end of a key that is already 50 characters, and the loop
+    tries the next letter if that replacement is already taken.
+    """
+    used: set[str] = set()
+    keys: list[str] = []
+    for paper in papers:
+        base = citation_key(paper)
+        key = base
+        n = 0
+        while key in used:
+            n += 1
+            extra = chr(ord("a") + n - 1) if n <= 26 else str(n)
+            key = base[: _KEY_LIMIT - len(extra)] + extra
+        used.add(key)
+        keys.append(key)
+    return keys
 
 
 def _authors(paper: PaperRecord) -> list[str]:
@@ -120,7 +146,7 @@ def _entry_type(paper: PaperRecord) -> str:
     return "misc"
 
 
-def _entry(paper: PaperRecord) -> str:
+def _entry(paper: PaperRecord, key: str) -> str:
     fields: list[tuple[str, str]] = []
     if paper.title.strip():
         fields.append(("title", paper.title))
@@ -147,11 +173,14 @@ def _entry(paper: PaperRecord) -> str:
         fields.append(("archivePrefix", "arXiv"))
     if paper.abstract:
         fields.append(("abstract", paper.abstract))
-    head = f"@{_entry_type(paper)}{{{citation_key(paper)},"
+    head = f"@{_entry_type(paper)}{{{key},"
     if not fields:
         return head + "\n}"
-    body = ",\n".join(f"    {name} = {{{_escape_bibtex(value)}}}" for name, value in fields)
+    body = ",\n".join(f"    {name} = {{{_field_text(name, value)}}}" for name, value in fields)
     return f"{head}\n{body}\n}}"
+
+
+_VERBATIM_FIELDS = frozenset({"doi", "url", "eprint"})
 
 
 _BIBTEX_ESCAPES = {
@@ -177,21 +206,54 @@ def _escape_bibtex(text: str) -> str:
     return "".join(_BIBTEX_ESCAPES.get(char, char) for char in text)
 
 
+def _field_text(name: str, value: str) -> str:
+    """TeX-escape a field, except ``doi``, ``url`` and ``eprint``, which styles print verbatim.
+
+    Those three are copied unchanged when their braces balance. An unbalanced brace is removed so
+    it cannot swallow the rest of the entry.
+    """
+    if name not in _VERBATIM_FIELDS:
+        return _escape_bibtex(value)
+    if _braces_balanced(value):
+        return value
+    return value.replace("{", "").replace("}", "")
+
+
+def _braces_balanced(text: str) -> bool:
+    """True when every ``{`` in ``text`` has a matching ``}`` and none close early."""
+    depth = 0
+    for char in text:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
 def _csv_row(paper: PaperRecord) -> list[str]:
     return [
-        paper.id,
-        paper.title,
-        "; ".join(_authors(paper)),
-        "" if paper.year is None else str(paper.year),
-        paper.venue or "",
-        paper.doi or "",
-        paper.url or "",
-        paper.pdf_url or "",
-        _external(paper, "isbn") or "",
-        _external(paper, "pmid") or "",
-        _external(paper, "arxiv", "arxiv_id") or "",
-        paper.abstract or "",
-        paper.source,
-        paper.found_via,
-        paper.file or "",
+        _csv_cell(paper.id),
+        _csv_cell(paper.title),
+        _csv_cell("; ".join(_authors(paper))),
+        _csv_cell("" if paper.year is None else str(paper.year)),
+        _csv_cell(paper.venue or ""),
+        _csv_cell(paper.doi or ""),
+        _csv_cell(paper.url or ""),
+        _csv_cell(paper.pdf_url or ""),
+        _csv_cell(_external(paper, "isbn") or ""),
+        _csv_cell(_external(paper, "pmid") or ""),
+        _csv_cell(_external(paper, "arxiv", "arxiv_id") or ""),
+        _csv_cell(paper.abstract or ""),
+        _csv_cell(paper.source),
+        _csv_cell(paper.found_via),
+        _csv_cell(paper.file or ""),
     ]
+
+
+def _csv_cell(value: str) -> str:
+    """Prefix a formula-like cell so a spreadsheet stores it as text."""
+    if value.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value

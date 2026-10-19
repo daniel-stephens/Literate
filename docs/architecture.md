@@ -590,8 +590,12 @@ PRISMA counts are not produced here.
 Ported from the prototype's `documents/services/citation_export.py`. A venue becomes `@article` with
 `journal` set to it; an ISBN in `external_ids` and no venue becomes `@book`; anything else is
 `@misc`. Authors are `and`-separated in BibTeX and `"; "`-separated in CSV. The citation key is the
-first author's last token, the year or `NODATE`, five characters of the title, and the paper id,
-capped at 50 characters without dropping the id. ISBN, PMID and arXiv id are read from
+first author's last token, the year or `NODATE`, five characters of the title, and the paper id's
+letters and digits, capped at 50 characters. A longer id is cut to 50, and `papers_to_bibtex` adds
+`a`, `b`, … when two papers would otherwise share a key. ISBN, PMID and arXiv id are read from
 `external_ids` (`isbn`, `pmid`, `arxiv` or `arxiv_id`). Volume, issue and pages are not on
-`PaperRecord`, so they are not invented. BibTeX specials are escaped, and a backslash becomes
-`\textbackslash{}` without that command's braces being escaped again. CSV lines end in `\n`.
+`PaperRecord`, so they are not invented. Text fields escape BibTeX specials, and a backslash becomes
+`\textbackslash{}` without that command's braces being escaped again. `doi`, `url` and `eprint` are
+copied unchanged (styles print them verbatim); an unbalanced brace in one of those is removed.
+CSV lines end in `\n`. A cell that starts with `=`, `+`, `-` or `@` is prefixed with `'` so a
+spreadsheet stores it as text.
