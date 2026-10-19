@@ -42,6 +42,7 @@ from literate.core.models import (
     StoreModel,
 )
 from literate.core.paths import SLUG_PATTERN, validate_filename, validate_id, validate_slug
+from literate.core.review_types import ReviewSettings, get_bundle, validate_bundle
 
 _M = TypeVar("_M", bound=StoreModel)
 
@@ -242,14 +243,16 @@ class ProjectStore:
             root: Folder that holds all projects (see :func:`literate.core.paths.projects_root`).
             slug: Project folder name; validated before anything is created.
             name: Human-readable project name.
-            review_type: ``scoping``, ``systematic`` or ``rapid`` (validated by H0-7's bundles).
-            settings_bundle: Name of the settings bundle; defaults to ``review_type``.
+            review_type: ``scoping``, ``systematic`` or ``rapid``.
+            settings_bundle: Name of a built-in settings bundle; defaults to ``review_type``.
 
         Raises:
             InvalidNameError: The slug is not allowed; nothing is created.
+            UnknownBundleError: The review type or bundle is not known; nothing is created.
             ProjectExistsError: The folder already exists.
         """
         validate_slug(slug)
+        validate_bundle(review_type, settings_bundle)
         root = Path(root)
         path = root / slug
         if path.exists():
@@ -335,6 +338,15 @@ class ProjectStore:
     def meta(self) -> ProjectMeta:
         """A copy of the current ``project.yaml`` contents."""
         return self._meta.model_copy(deep=True)
+
+    @property
+    def settings(self) -> ReviewSettings:
+        """The settings bundle this project was created with (SPEC §3.3).
+
+        Raises:
+            UnknownBundleError: ``project.yaml`` names a bundle this build does not have.
+        """
+        return get_bundle(self._meta.settings_bundle)
 
     def update_meta(self, **changes: object) -> ProjectMeta:
         """Apply ``changes`` to ``project.yaml`` atomically and return the new metadata.

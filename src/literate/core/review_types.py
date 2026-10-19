@@ -1,0 +1,189 @@
+"""Settings bundles per review type (SPEC §3.3).
+
+One :class:`ReviewSettings` per review type says how strict the pipeline is: how many reviewers,
+whether the agent may exclude a paper alone, which decisions a human must check, whether quality
+is scored, which metadata fields are required, which reporting checklist applies and how many
+papers the calibration uses. Stages read the bundle instead of hard-coding behaviour. v0 implements
+``scoping``; ``systematic`` and ``rapid`` exist and validate, and their extra features are later
+backlog items.
+
+Bundles are frozen: stage code cannot change one, and a project's ``project.yaml`` names the bundle
+it was created with.
+"""
+
+from __future__ import annotations
+
+from types import MappingProxyType
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+ReviewType = Literal["scoping", "systematic", "rapid"]
+REVIEW_TYPES: tuple[str, ...] = ("scoping", "systematic", "rapid")
+
+HumanChecksMode = Literal["all", "unsure_and_includes", "spot_check"]
+ReportingChecklist = Literal["PRISMA-ScR", "PRISMA-2020+PRISMA-S", "PRISMA-RR-draft"]
+
+SPOT_CHECK_PREFIX = "spot_check:"
+
+
+class UnknownBundleError(ValueError):
+    """The named review type or settings bundle does not exist."""
+
+
+class HumanChecks(BaseModel):
+    """Which screening decisions a human must check: the parsed form of ``human_checks``.
+
+    ``all``: every decision. ``unsure_and_includes``: includes and unsures (the agent's excludes
+    stand unless the bundle says otherwise). ``spot_check:<fraction>``: a random sample of that
+    fraction, drawn by the filter stage; :meth:`applies_to` is ``False`` because no single decision
+    is required by rule.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: HumanChecksMode
+    fraction: float | None = Field(default=None, gt=0.0, le=1.0)
+
+    @classmethod
+    def parse(cls, text: str) -> HumanChecks:
+        """From the spec's string form: ``all``, ``unsure_and_includes`` or ``spot_check:0.2``.
+
+        Raises:
+            ValueError: the text is not one of those forms or the fraction is not in (0, 1].
+        """
+        if text in ("all", "unsure_and_includes"):
+            return cls(mode=text)  # type: ignore[arg-type]
+        if text.startswith(SPOT_CHECK_PREFIX):
+            raw = text[len(SPOT_CHECK_PREFIX) :]
+            try:
+                fraction = float(raw)
+            except ValueError:
+                raise ValueError(f"spot_check fraction {raw!r} is not a number") from None
+            return cls(mode="spot_check", fraction=fraction)
+        raise ValueError(
+            f"human_checks must be 'all', 'unsure_and_includes' or 'spot_check:<fraction>', "
+            f"not {text!r}"
+        )
+
+    def __str__(self) -> str:
+        if self.mode == "spot_check":
+            return f"{SPOT_CHECK_PREFIX}{self.fraction:g}"
+        return self.mode
+
+    def applies_to(self, decision: str) -> bool:
+        """Whether a human must check a decision with this value (include, exclude or unsure)."""
+        if self.mode == "all":
+            return True
+        if self.mode == "unsure_and_includes":
+            return decision in ("include", "unsure")
+        return False
+
+
+class ReviewSettings(BaseModel):
+    """The settings bundle of one review type (SPEC §3.3).
+
+    Frozen; unknown fields are an error; values are checked strictly (``"yes"`` is not a bool), so a
+    typo in a bundle fails at import rather than changing how strict a review is.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    name: str = Field(min_length=1)
+    reviewers: Literal[1, 2]
+    agent_may_exclude_alone: bool
+    human_checks: str
+    """The spec's string form; :attr:`checks` is the parsed one."""
+    quality_scoring: bool
+    required_fields: list[str] = Field(min_length=1)
+    reporting_checklist: ReportingChecklist
+    calibration_size: int = Field(default=20, ge=1)
+
+    @field_validator("human_checks")
+    @classmethod
+    def _parses(cls, text: str) -> str:
+        return str(HumanChecks.parse(text))
+
+    @field_validator("required_fields")
+    @classmethod
+    def _non_empty_names(cls, fields: list[str]) -> list[str]:
+        if any(not f or f != f.strip() for f in fields):
+            raise ValueError("required_fields must be non-empty names without surrounding spaces")
+        if len(set(fields)) != len(fields):
+            raise ValueError("required_fields has duplicates")
+        return fields
+
+    @property
+    def checks(self) -> HumanChecks:
+        """The parsed ``human_checks``."""
+        return HumanChecks.parse(self.human_checks)
+
+
+BUNDLES: MappingProxyType[str, ReviewSettings] = MappingProxyType(
+    {
+        "scoping": ReviewSettings(
+            name="scoping",
+            reviewers=1,
+            agent_may_exclude_alone=False,
+            human_checks="unsure_and_includes",
+            quality_scoring=False,
+            required_fields=["title", "year", "source"],
+            reporting_checklist="PRISMA-ScR",
+            calibration_size=20,
+        ),
+        "systematic": ReviewSettings(
+            name="systematic",
+            reviewers=2,
+            agent_may_exclude_alone=False,
+            human_checks="all",
+            quality_scoring=True,
+            required_fields=["title", "year", "source", "doi"],
+            reporting_checklist="PRISMA-2020+PRISMA-S",
+            calibration_size=20,
+        ),
+        "rapid": ReviewSettings(
+            name="rapid",
+            reviewers=1,
+            agent_may_exclude_alone=True,
+            human_checks="spot_check:0.2",
+            quality_scoring=False,
+            required_fields=["title", "year", "source"],
+            reporting_checklist="PRISMA-RR-draft",
+            calibration_size=10,
+        ),
+    }
+)
+"""The built-in bundles, one per review type, read-only."""
+
+
+def bundle_names() -> list[str]:
+    """Names of the built-in bundles, sorted."""
+    return sorted(BUNDLES)
+
+
+def get_bundle(name: str) -> ReviewSettings:
+    """The bundle called ``name``.
+
+    Raises:
+        UnknownBundleError: no such bundle.
+    """
+    try:
+        return BUNDLES[name]
+    except KeyError:
+        raise UnknownBundleError(
+            f"unknown settings bundle {name!r}; expected one of {', '.join(bundle_names())}"
+        ) from None
+
+
+def validate_bundle(review_type: str, settings_bundle: str | None = None) -> ReviewSettings:
+    """Check a review type and bundle name as given to ``ProjectStore.create``; returns the bundle.
+
+    Raises:
+        UnknownBundleError: the review type is not one of :data:`REVIEW_TYPES`, or the bundle is
+        not a built-in one.
+    """
+    if review_type not in REVIEW_TYPES:
+        raise UnknownBundleError(
+            f"unknown review type {review_type!r}; expected one of {', '.join(REVIEW_TYPES)}"
+        )
+    return get_bundle(settings_bundle or review_type)
