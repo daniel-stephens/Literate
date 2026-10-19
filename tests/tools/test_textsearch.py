@@ -16,6 +16,10 @@ def test_tokenize() -> None:
     assert tokenize("") == []
     # Unicode letters are kept whole; underscores and punctuation split
     assert tokenize("Schrödinger's naïve café_model") == ["schrödinger", "naïve", "café", "model"]
+    # NFKC: PDF ligatures and decomposed accents match their plain forms
+    assert tokenize("\ufb01ne-tuning e\ufb00ort") == ["fine", "tuning", "effort"]
+    assert tokenize("cafe\u0301") == tokenize("café") == ["café"]
+    assert snippet("the \ufb01ne print", ["fine"], 100) == "the fine print"
 
 
 DOCS = [

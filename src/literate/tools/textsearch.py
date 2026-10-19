@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
@@ -26,7 +27,12 @@ B = 0.75
 
 def tokenize(text: str) -> list[str]:
     """Lowercase word tokens of ``text`` (Unicode letters and digits), minus one-character tokens
-    and stopwords."""
+    and stopwords.
+
+    The text is NFKC-normalised first, so the ligatures PDF extraction emits (``ﬁ`` → ``fi``) and
+    decomposed accents (NFD ``café``) tokenise the same as their plain forms.
+    """
+    text = unicodedata.normalize("NFKC", text)
     return [t for t in _TOKEN.findall(text.lower()) if len(t) > 1 and t not in STOPWORDS]
 
 
@@ -96,7 +102,7 @@ def snippet(text: str, terms: list[str], chars: int) -> str:
     ``terms`` is in order of preference: :func:`rank` passes the page's matching query terms,
     most informative first. With no whole-token match the start of the text is returned.
     """
-    flat = " ".join(text.split())
+    flat = " ".join(unicodedata.normalize("NFKC", text).split())
     lowered = flat.lower()
     centre = -1
     for term in terms:

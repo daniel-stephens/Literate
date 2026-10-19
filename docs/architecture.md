@@ -216,7 +216,8 @@ with the reason, never empty fake content. Every schema refuses unknown properti
   not-yet-ingested paper and pages out of range are errors.
 - `search_paper_text(query, paper_ids?, limit?)` → `{query, papers_searched, hits: [{paper_id, page,
   score, snippet}], note?}`: BM25 (`literate.tools.textsearch`, k1 = 1.5, b = 0.75, pages as
-  documents, lowercase Unicode word tokens minus one-character tokens and a short stopword list)
+  documents, NFKC-normalised lowercase Unicode word tokens minus one-character tokens and a short
+  stopword list, so PDF ligatures such as `ﬁ` match `fi`)
   over every paper with extracted text or over `paper_ids`; up to `limit` hits (default 10, max 50)
   ordered by score, then paper id, then page, so results are deterministic; a snippet of about 240
   characters around the page's most informative matching term (highest idf), matched as a whole
