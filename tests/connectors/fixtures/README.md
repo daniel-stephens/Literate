@@ -17,6 +17,19 @@ tries 20 s apart to record `s2_search.json`.
 
 Re-recording changes the papers; update the assertions in `tests/connectors/test_connectors.py`.
 
+## Citation lookups (H2-6a)
+
+```
+curl -s "https://api.openalex.org/works/doi:10.1038/nature14539?select=id,doi,title,referenced_works,cited_by_count" -o openalex_work_refs.json
+curl -s "https://api.openalex.org/works?filter=openalex_id:W146900863|W170811313|W407547601&per-page=3" -o openalex_references.json
+curl -s "https://api.openalex.org/works?filter=cites:W2919115771&per-page=3" -o openalex_citations.json
+curl -s "https://api.semanticscholar.org/graph/v1/paper/ARXIV:2406.10149/references?fields=title,authors,year,abstract,venue,externalIds,url,openAccessPdf&limit=3" -o s2_references.json
+curl -s "https://api.semanticscholar.org/graph/v1/paper/ARXIV:2406.10149/citations?fields=title,authors,year,abstract,venue,externalIds,url,openAccessPdf&limit=3" -o s2_citations.json
+```
+
+OpenAlex lists no references for most arXiv preprints, so its fixtures use a journal paper; Semantic
+Scholar did not resolve that DOI, so its fixtures use BABILong (arXiv 2406.10149).
+
 ## Synthetic fixtures (IEEE Xplore, Scopus)
 
 `ieee_search.json`, `scopus_search.json` and `scopus_empty.json` are **synthetic**: written by hand

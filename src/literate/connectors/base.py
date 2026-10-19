@@ -43,6 +43,10 @@ class ConnectorUnavailableError(ConnectorError):
     """The connector cannot run here (for example its API key is not set)."""
 
 
+class PaperNotFoundError(ConnectorError):
+    """The database has no paper under the id that was looked up."""
+
+
 @dataclass(frozen=True)
 class SearchPage:
     """The records one search returned and the database's total hit count for the query."""
@@ -90,6 +94,35 @@ class Connector(Protocol):
 
     def __exit__(self, *exc: object) -> None:
         """Close the connector."""
+        ...
+
+
+@runtime_checkable
+class CitationSource(Protocol):
+    """A database that knows what a paper cites and what cites it (snowballing, H2-6)."""
+
+    name: str
+
+    def resolve(self, paper: PaperRecord) -> str | None:
+        """The id to look ``paper`` up by here, or ``None`` if it has none this source can use."""
+        ...
+
+    def references(self, source_id: str, limit: int = 20) -> SearchPage:
+        """The papers ``source_id`` cites (backward snowballing), at most ``limit``.
+
+        Raises:
+            PaperNotFoundError: the source has no paper under ``source_id``.
+            ConnectorError: the lookup failed.
+        """
+        ...
+
+    def citations(self, source_id: str, limit: int = 20) -> SearchPage:
+        """The papers citing ``source_id`` (forward snowballing), at most ``limit``.
+
+        Raises:
+            PaperNotFoundError: the source has no paper under ``source_id``.
+            ConnectorError: the lookup failed.
+        """
         ...
 
 

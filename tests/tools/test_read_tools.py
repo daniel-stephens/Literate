@@ -251,7 +251,9 @@ def test_registered_and_offered(store: ProjectStore) -> None:
     names = ["list_papers", "read_brief", "read_paper_pages", "read_protocol", "search_paper_text"]
     registry = register_read_tools(ToolRegistry())
     assert registry.names() == names
-    assert default_registry().names() == sorted([*names, "search_database"])
+    assert default_registry().names() == sorted(
+        [*names, "fetch_citations", "fetch_references", "search_database"]
+    )
     for tool in READ_TOOLS:
         assert tool.parameters.get("additionalProperties") is False, tool.name
         assert tool.validate_arguments({"unexpected": 1}) is not None, tool.name

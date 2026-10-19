@@ -10,9 +10,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.flow import PAPERS_MERGED, full_runs
-from literate.core.models import SearchRun
-from literate.core.queryplan import plan_from_yaml
+from literate.core.flow import PAPERS_MERGED, plan_runs
 from literate.core.store import ProjectStore
 
 INGEST_DONE = "ingest.done"
@@ -53,7 +51,13 @@ def identification(store: ProjectStore) -> Identification:
     uploads = {
         str(e.data["paper_id"]) for e in events if e.kind == INGEST_DONE and "paper_id" in e.data
     }
-    merges = [e for e in events if e.kind == PAPERS_MERGED]
+    # the first merge of each plan counts: a later one (a retry) finds only duplicates of it
+    merges = []
+    seen: set[int] = set()
+    for event in events:
+        if event.kind == PAPERS_MERGED and int(event.data["plan_version"]) not in seen:
+            seen.add(int(event.data["plan_version"]))
+            merges.append(event)
     databases: list[DatabaseCount] = []
     duplicates = 0
     added = 0
@@ -81,14 +85,3 @@ def identification(store: ProjectStore) -> Identification:
         duplicates_removed=duplicates,
         records_after_duplicates_removed=len(uploads) + added,
     )
-
-
-def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
-    """The newest full run of each query of ``plan_version``, in the plan's order.
-
-    A query whose run failed and was retried counts once, by its last run.
-    """
-    # later ids win; keyed by database because a plan has one query per database (QueryPlan)
-    newest = {run.database: run for run in full_runs(store, plan_version)}
-    plan = plan_from_yaml(store.read_version("query_plan", plan_version))
-    return [newest[q.database] for q in plan.queries if q.database in newest]

@@ -676,3 +676,40 @@ def test_ingest_event_name_matches() -> None:
     from literate.ingest import ingest
 
     assert prisma.INGEST_DONE == ingest.INGEST_DONE
+
+
+# ---- PR #68 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_repeated_merge_does_not_change_the_counts(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.prisma import identification
+
+    _approved_results(flow, tracker)
+    first = identification(flow.store)
+    flow._merge_results(1, HUMAN)  # a retry: every record is now a duplicate
+    assert identification(flow.store) == first
+
+
+def test_counts_add_up_with_an_upload_a_search_also_found(tmp_path: Path) -> None:
+    from literate.core.models import Event
+    from literate.core.prisma import identification
+
+    flow = ProjectFlow.create(tmp_path, "up", "Up", "scoping")
+    upload = PaperRecord(
+        id="p-upload", title="Uploaded copy", doi="10.48550/arxiv.2501.15089", source="upload"
+    )
+    _to_gather_search(flow, [upload])
+    flow.store.append(  # what ingestion records for an uploaded PDF
+        "events",
+        Event(kind="ingest.done", stage="gather.upload", by=HUMAN, data={"paper_id": "p-upload"}),
+    )
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    _approved_results(flow, tracker)
+    counts = identification(flow.store)
+    assert counts.records_from_databases == 6 and counts.records_from_uploads == 1
+    assert counts.duplicates_removed == 1  # the OpenAlex record of the uploaded paper
+    after = counts.records_from_databases + counts.records_from_uploads - counts.duplicates_removed
+    assert counts.records_after_duplicates_removed == after == 6
+    assert len(flow.store.list_papers()) == 6

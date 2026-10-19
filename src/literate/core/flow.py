@@ -77,10 +77,21 @@ def full_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
     return [r for r in runs if r.kind == "full" and r.plan_version == plan_version]
 
 
+def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
+    """The newest full run of each query of ``plan_version``, in the plan's order.
+
+    A query whose run failed and was retried counts once, by its last run. Keyed by database
+    because a plan has one query per database (:class:`~literate.core.queryplan.QueryPlan`).
+    """
+    newest = {run.database: run for run in full_runs(store, plan_version)}  # later ids win
+    plan = plan_from_yaml(store.read_version("query_plan", plan_version))
+    return [newest[q.database] for q in plan.queries if q.database in newest]
+
+
 def preview_merge(store: ProjectStore, plan_version: int) -> DedupeResult:
-    """What merging ``plan_version``'s full runs into the library would do; writes nothing."""
+    """What merging ``plan_version``'s results (:func:`plan_runs`) would do; writes nothing."""
     library = [store.read_paper(paper_id) for paper_id in store.list_papers()]
-    incoming = [record for run in full_runs(store, plan_version) for record in run.records]
+    incoming = [record for run in plan_runs(store, plan_version) for record in run.records]
     return dedupe(library, incoming)
 
 
@@ -153,6 +164,10 @@ class ProjectFlow:
         Returns:
             The new brief version, or ``None`` if the brief could not be written; that failure is
             recorded as a ``brief.failed`` event and never hides the approval, which stands.
+
+        Approving ``gather.search`` also merges the approved results into the library
+        (:meth:`_merge_results`): a ``papers.merged`` event, or ``papers.failed`` if the merge
+        breaks; the approval stands either way (recovering a failed merge: #69).
 
         Approving ``scoping`` also adopts the latest protocol version: ``project.yaml`` gets its
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
@@ -309,7 +324,7 @@ class ProjectFlow:
         ``papers.failed``. Re-running it adds nothing, because every record is then a duplicate.
         """
         try:
-            incoming = sum(len(r.records) for r in full_runs(self._store, plan_version))
+            incoming = sum(len(r.records) for r in plan_runs(self._store, plan_version))
             result = preview_merge(self._store, plan_version)
             for record in (*result.enriched, *result.added):
                 self._store.write_paper(record)

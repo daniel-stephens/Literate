@@ -12,6 +12,7 @@ import httpx2
 from literate.connectors.base import (
     ConnectorError,
     HttpClient,
+    PaperNotFoundError,
     SearchPage,
     check_query,
     json_body,
@@ -78,6 +79,64 @@ class OpenAlexConnector:
             return None
         papers = parse_each(self.name, [json_body(self.name, response)], parse_work)
         return papers[0] if papers else None
+
+    def resolve(self, paper: PaperRecord) -> str | None:
+        """The paper's OpenAlex id, else ``doi:<DOI>``, else its arXiv DOI; ``None`` without any."""
+        if paper.external_ids.get("openalex"):
+            return paper.external_ids["openalex"]
+        doi = strip_doi(paper.doi)
+        if doi:
+            return f"doi:{doi}"
+        arxiv = paper.external_ids.get("arxiv")
+        return f"doi:10.48550/arXiv.{arxiv}" if arxiv else None
+
+    def references(self, source_id: str, limit: int = 20) -> SearchPage:
+        """The works ``source_id`` cites, fetched in one request; the total is how many it lists."""
+        check_query(source_id, limit)
+        work = self._work(source_id, "id,referenced_works")
+        cited = work.get("referenced_works") or []
+        if not isinstance(cited, list):
+            raise ConnectorError("openalex: referenced_works is not a list")
+        ids = [str(w).rsplit("/", 1)[-1] for w in cited][:limit]
+        if not ids:
+            return SearchPage([], len(cited))
+        response = self._http.get(
+            API_URL, self._params(filter="openalex_id:" + "|".join(ids), **{"per-page": limit})
+        )
+        data = json_body(self.name, response)
+        if not isinstance(data, dict):
+            raise ConnectorError(f"openalex: expected an object, got {type(data).__name__}")
+        return SearchPage(parse_each(self.name, data.get("results"), parse_work), len(cited))
+
+    def citations(self, source_id: str, limit: int = 20) -> SearchPage:
+        """The works citing ``source_id``, most relevant first as OpenAlex orders them."""
+        check_query(source_id, limit)
+        work_id = str(self._work(source_id, "id").get("id") or "").rsplit("/", 1)[-1]
+        if not work_id:
+            raise ConnectorError("openalex: the work has no id")
+        response = self._http.get(
+            API_URL, self._params(filter=f"cites:{work_id}", **{"per-page": limit})
+        )
+        data = json_body(self.name, response)
+        if not isinstance(data, dict):
+            raise ConnectorError(f"openalex: expected an object, got {type(data).__name__}")
+        records = parse_each(self.name, data.get("results"), parse_work)
+        meta = data.get("meta")
+        return SearchPage(records, total_of(meta.get("count") if isinstance(meta, dict) else None))
+
+    def _work(self, source_id: str, select: str) -> dict[str, Any]:
+        key = source_id.strip()
+        if key.lower().startswith("10."):
+            key = f"doi:{key}"
+        response = self._http.get(
+            f"{API_URL}/{path_id(key)}", self._params(select=select), not_found_ok=True
+        )
+        if response.status_code == 404:
+            raise PaperNotFoundError(f"openalex: no work {key!r}")
+        data = json_body(self.name, response)
+        if not isinstance(data, dict):
+            raise ConnectorError(f"openalex: expected a work, got {type(data).__name__}")
+        return data
 
 
 def abstract_from_index(index: dict[str, list[int]] | None) -> str | None:
