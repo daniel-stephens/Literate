@@ -31,6 +31,7 @@ from literate.core.protocol import ProtocolError, parse_question_list
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import DocumentKind, ProjectStore, StoreError
+from literate.ingest.upload import UploadError, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
@@ -49,7 +50,7 @@ NOT_YET: dict[str, str] = {
 """Commands in SPEC §3.9 that later backlog items deliver, and which item."""
 
 RUN_LATER: dict[str, str] = {
-    "gather.upload": "H2-1 (ingestion)",
+    "gather.upload": "no agent: add papers with `literate upload`",
     "gather.search": "H2-4 (query agent)",
     "gather.snowball": "H2-6 (snowballing)",
     "filter": "H3-1 (filter agent)",
@@ -226,6 +227,17 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
     checkpoint = _checkpoint(args.checkpoint)
     out.fact("slug", store.slug)
     out.fact("checkpoint", checkpoint)
+    if checkpoint == "gather.upload":
+        papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+        out.fact(
+            "papers",
+            [{"id": p.id, "title": p.title, "year": p.year, "pages": p.page_count} for p in papers],
+            "\n".join(
+                f"{p.id}  {p.year or '-'}  {p.page_count or 0:>3} pp  {p.title}" for p in papers
+            )
+            or "no papers in the library yet",
+        )
+        return EXIT_OK
     if checkpoint == "project":
         settings = store.settings.model_dump()
         out.fact("name", store.meta.name)
@@ -385,6 +397,34 @@ def cmd_edit(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_upload(args: argparse.Namespace, out: Output) -> int:
+    """Copy PDFs into the project and ingest them; drafts and submits ``gather.upload`` there."""
+    flow = ProjectFlow(_open(args))
+    try:
+        report = upload_files(flow, [Path(p) for p in args.files], by=_human(args))
+    except UploadError as exc:
+        raise CliError(str(exc)) from exc
+    lines = []
+    for item in report.items:
+        if not item.ok:
+            lines.append(f"failed     {item.file}: {item.error}")
+        elif item.duplicate:
+            lines.append(f"duplicate  {item.file} = {item.paper_id} {item.title}")
+        else:
+            lines.append(f"added      {item.file} -> {item.paper_id} {item.title}")
+    out.fact("files", [item.model_dump() for item in report.items], "\n".join(lines))
+    out.fact("library_size", report.library_size)
+    out.fact("checkpoint", flow.machine.current_checkpoint)
+    out.fact("status", flow.machine.status)
+    if report.submitted:
+        out.fact("next", f"literate show {flow.store.slug} gather.upload, then approve it")
+    if report.failed:
+        out.flush()  # the report is still wanted; main does not flush for exit 1
+        sys.stderr.write(f"literate: {report.failed} of {len(report.items)} files failed\n")
+        return EXIT_FAILED
+    return EXIT_OK
+
+
 def cmd_not_yet(args: argparse.Namespace, out: Output) -> int:
     """Placeholder for commands that later backlog items deliver."""
     sys.stderr.write(
@@ -465,6 +505,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_.add_argument("--model", default=None, help="model name for this run")
     run_.set_defaults(func=cmd_run)
+
+    upload = sub.add_parser("upload", help="add PDFs to the library (drives gather.upload)")
+    upload.add_argument("slug")
+    upload.add_argument("files", nargs="+", metavar="FILE", help="PDF files to add")
+    upload.add_argument("--by", default=None, help="your id (default: $USER)")
+    upload.set_defaults(func=cmd_upload)
 
     chat = sub.add_parser("chat", help="talk to the project; the chat may propose a stage action")
     chat.add_argument("slug")

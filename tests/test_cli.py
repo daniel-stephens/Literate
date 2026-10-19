@@ -22,6 +22,7 @@ from literate.core.store import ProjectStore
 from literate.runtime.base import RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.ingest.pdfgen import make_pdf
 
 
 @pytest.fixture(autouse=True)
@@ -679,3 +680,39 @@ def test_chat_errors(
     ProjectStore.create(tmp_path, "bare", "Bare", "scoping")  # made without a brief
     code, _, err = run(tmp_path, "chat", "bare", "hi", "--runtime", "fake", capsys=capsys)
     assert code == EXIT_USER_ERROR and "no brief" in err
+
+
+# ---- upload (H2-1b) ------------------------------------------------------------------------------
+
+
+def test_upload(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    new(tmp_path, capsys)
+    code, out, _ = run(tmp_path, "show", "demo", "gather.upload", capsys=capsys)
+    assert code == EXIT_OK and "no papers in the library yet" in out
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(make_pdf([["A Study Of Long Documents", "Abstract", "Text."]]))
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"not a pdf")
+    code, out, err = run(tmp_path, "upload", "demo", str(pdf), capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "added      paper.pdf -> p-" in out and "library_size: 1" in out
+    assert "checkpoint: project" in out  # before gather.upload: no transition
+    code, out, err = run(tmp_path, "upload", "demo", str(pdf), str(bad), capsys=capsys)
+    assert code == EXIT_FAILED and "1 of 2 files failed" in err
+    assert "duplicate  paper.pdf" in out and "failed     bad.pdf: PdfReadError" in out
+    code, out, _ = run(tmp_path, "--json", "show", "demo", "gather.upload", capsys=capsys)
+    (paper,) = json.loads(out)["papers"]
+    assert paper["title"] == "A Study Of Long Documents" and paper["pages"] == 1
+    code, out, _ = run(tmp_path, "show", "demo", "gather.upload", capsys=capsys)
+    assert "1 pp  A Study Of Long Documents" in out
+
+
+def test_upload_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    new(tmp_path, capsys)
+    code, _, err = run(tmp_path, "upload", "demo", str(tmp_path / "missing.pdf"), capsys=capsys)
+    assert code == EXIT_USER_ERROR and "cannot read" in err
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(make_pdf([["A Study Of Long Documents"]]))
+    code, _, err = run(tmp_path, "upload", "demo", str(pdf), "--by", "agent", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "human id" in err
+    assert ProjectStore.open(tmp_path, "demo").list_files() == []
