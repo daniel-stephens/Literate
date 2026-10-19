@@ -277,16 +277,16 @@ def _show_search(store: ProjectStore, out: Output) -> int:
         return EXIT_OK
     version, text = latest
     approval = queries_approval(store)
-    approved = approval is not None and approval[0] == version
+    approver = approval[1] if approval is not None and approval[0] == version else None
     out.fact("document", "query_plan")
     out.fact("version", version)
     out.fact(
         "queries_approved_by",
-        approval[1] if approved and approval else None,
-        f"queries approved by: {approval[1]}" if approved and approval else "queries: not approved",
+        approver,
+        f"queries approved by: {approver}" if approver else "queries: not approved",
     )
     out.text(text)
-    if approved:
+    if approver:
         runs = full_runs(store, version)
         out.fact(
             "runs",
@@ -329,11 +329,16 @@ def _run_search(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
     latest = store.list_versions("query_plan")
     out.fact("checkpoint", "gather.search")
     if (
-        flow.machine.status == "drafting"
+        flow.machine.status in ("drafting", "failed")
         and approval is not None
         and latest
         and approval[0] == latest[-1]
     ):
+        if args.request or args.runtime or args.model:
+            raise CliError(
+                "the approved queries run without a model; --request, --runtime and --model "
+                "are for drafting a plan"
+            )
         results = run_searches(flow)
         out.fact("status", flow.machine.status)
         out.fact("plan_version", results.plan_version)

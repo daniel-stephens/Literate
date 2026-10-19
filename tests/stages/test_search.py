@@ -521,3 +521,62 @@ def test_sending_back_results_starts_a_new_plan(flow: ProjectFlow, tracker: Cost
     with pytest.raises(TransitionError, match="approve the queries first"):
         flow.approve("gather.search", by=HUMAN)  # plan v2 has not been approved
     assert flow.approve_queries(by=HUMAN) == 2
+
+
+# ---- PR #65 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_send_back_voids_the_queries_approval(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    flow.send_back("gather.search", "add PubMed", by=HUMAN)
+    assert queries_approval(flow.store) is None
+    # the query agent starts drafting plan v2 and the process dies before writing it
+    flow.start_drafting("gather.search", by=AGENT_ID)
+    with pytest.raises(TransitionError, match="not approved"):
+        run_searches(flow, Provider())  # the rejected v1 results are not resubmitted
+    assert flow.machine.status == "drafting"
+    with pytest.raises(TransitionError):
+        flow.approve("gather.search", by=HUMAN)
+
+
+class _Flaky(Provider):
+    """arXiv answers 404 (not retried, so no backoff) until ``healthy`` is set."""
+
+    healthy = False
+
+    def __call__(self, name: str) -> Connector:
+        if name == "arxiv" and not self.healthy:
+            return ArxivConnector(
+                transport=httpx2.MockTransport(lambda r: httpx2.Response(404)),
+            )
+        return super().__call__(name)
+
+
+def test_failed_runs_are_recorded_and_retried_on_resume(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    real_submit = flow.submit
+
+    def broken_submit(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(flow, "submit", broken_submit)
+    provider = _Flaky()
+    with pytest.raises(OSError, match="disk full"):
+        run_searches(flow, provider)
+    assert flow.machine.status == "failed"
+    assert "disk full" in _events(flow, "stage.fail")[-1].data["reason"]
+    failed = [r for r in full_runs(flow.store, 1) if r.database == "arxiv"]
+    assert [r.status for r in failed] == ["failed"] and "HTTP 404" in (failed[0].reason or "")
+    # the disk is fixed and arXiv is back: resume
+    monkeypatch.setattr(flow, "submit", real_submit)
+    provider.healthy = True
+    provider.requests.clear()
+    results = run_searches(flow, provider)
+    assert [r.url.host for r in provider.requests] == ["export.arxiv.org"]  # openalex stood
+    assert [(r.database, r.status) for r in results.runs] == [("openalex", "ok"), ("arxiv", "ok")]
+    assert flow.machine.status == "awaiting_review"

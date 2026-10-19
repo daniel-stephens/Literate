@@ -303,7 +303,8 @@ lists into `files/` and calls `run_scoping`. A missing API key is `RuntimeConfig
 (`runtime.base`, exit 2); any other exception from building a runtime is a bug and propagates. It prints the status, protocol version, stop reason and
 cost; a run whose checkpoint failed prints the same facts plus the reason and exits 1. `run <slug>
 gather.search [--request] [--runtime] [--model]` (H2-4c) runs the approved queries when
-`gather.search` is drafting and its latest plan is approved, and otherwise the query agent.
+`gather.search` is drafting (or failed) under a current approval of its latest plan, refusing the
+agent-only flags there, and otherwise runs the query agent.
 `approve-queries <slug> [--by]` calls `ProjectFlow.approve_queries`; `show <slug> gather.search`
 prints the latest plan, who approved its queries, and its full runs. `run` for a later checkpoint
 exits 3 naming its backlog item. `edit <slug> scoping FILE [--by]` replaces the
@@ -647,13 +648,16 @@ prefixed with `'` so a spreadsheet stores it as text.
 `gather.search` is reviewed twice (SPEC §3.8). `ProjectFlow.approve_queries(by)` needs the
 checkpoint awaiting review with a readable latest plan whose queries are not yet approved. It
 `reopen`s the checkpoint with `data={"queries_approved": N}`, so the approval and the transition are
-one event; `queries_approval(store)` reads the latest `(version, by)` back from the log.
+one event; `queries_approval(store)` reads the latest `(version, by)` back from the log, and a later
+`send_back` of `gather.search` voids it. So after the results are sent back, the next run always
+drafts a new plan, even if an agent run crashed before writing it.
 `run_searches(flow, provider)` needs `drafting` and the latest plan approved. It runs each query once
 as a `full` search run (`FULL_LIMIT` = 100 records; the database total is recorded), with
 `by` = the approver and `plan_version` = N, keeping the returned `records` in
 `searches/<run_id>.json` for H2-5 to merge. A database that cannot run, or a failed search, is a
-recorded run. After a crash only the queries without a run are run again. It then submits with a
-summary such as `results of plan v1: 6 records (openalex 3 of 287135, arxiv 3 of 982)`.
+recorded run. If anything breaks before the results are submitted, the checkpoint fails with the
+reason; the next call (from `failed` or `drafting`) runs the queries without a run and retries those
+whose run `failed`, while `ok` and `skipped` runs stand. It then submits with a summary such as `results of plan v1: 6 records (openalex 3 of 287135, arxiv 3 of 982)`.
 `ProjectFlow.approve("gather.search")` refuses until the latest plan's queries are approved and have
 full runs, so the checkpoint approval is always an approval of results. Sending the results back
 leaves the plan approved but no longer the latest once the agent drafts the next one, which then

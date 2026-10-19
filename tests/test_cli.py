@@ -810,3 +810,25 @@ def test_gather_search_cli_errors(
     assert code == EXIT_USER_ERROR and "human id" in err
     code, _, err = run(tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys)
     assert code == EXIT_USER_ERROR and "awaiting_review" in err
+
+
+def test_gather_search_after_a_send_back_runs_the_agent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_search import _output
+
+    _at_gather_search(tmp_path, capsys, monkeypatch)
+    _fake(monkeypatch, FakeTurn.final(_output()), FakeTurn.final(_output()))
+    assert run(tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys)[0] == 0
+    assert run(tmp_path, "approve-queries", "demo", capsys=capsys)[0] == 0
+    code, _, err = run(tmp_path, "run", "demo", "gather.search", "--request", "x", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "without a model" in err  # agent flags refused here
+    assert run(tmp_path, "run", "demo", "gather.search", capsys=capsys)[0] == 0
+    run(tmp_path, "send-back", "demo", "gather.search", "--note", "add PubMed", capsys=capsys)
+    ProjectFlow.open(tmp_path, "demo").start_drafting("gather.search")  # an agent run that died
+    _fake(monkeypatch, FakeTurn.final(_output()))
+    code, out, err = run(
+        tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    assert "plan_version: 2" in out  # the agent drafted a new plan; v1 results were not resent

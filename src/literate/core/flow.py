@@ -44,9 +44,16 @@ QUERIES_APPROVED = "queries_approved"
 
 
 def queries_approval(store: ProjectStore) -> tuple[int, str] | None:
-    """The latest approved query plan version and who approved it, or ``None``."""
+    """The approved query plan version and who approved it, while that approval is current.
+
+    A send-back of ``gather.search`` after the approval voids it: the person rejected the results,
+    so the next run drafts a new plan, even if the agent crashed before writing one.
+    """
     approval = None
     for event in store.read("events"):
+        if event.kind == "stage.send_back" and event.stage == SEARCH_CHECKPOINT:
+            approval = None
+            continue
         version = event.data.get(QUERIES_APPROVED)
         if (
             event.kind == "stage.reopen"

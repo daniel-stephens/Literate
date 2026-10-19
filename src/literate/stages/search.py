@@ -304,16 +304,19 @@ def run_searches(
 
     The runs are by the person who approved the queries and tagged with the plan version; each keeps
     the records it returned. A database that cannot run, or a search that fails, is a recorded
-    ``skipped`` or ``failed`` run, never a silent gap. After a crash, only the queries without a
-    run are run again. No model is called.
+    ``skipped`` or ``failed`` run, never a silent gap. After a crash, the queries without a run are
+    run again and a query whose run ``failed`` is tried once more; ``ok`` and ``skipped`` runs stand
+    (a database without its key will not gain one by retrying). If something breaks before the
+    results are submitted (a store error, a full disk), the checkpoint fails with the reason and the
+    next call resumes. No model is called.
 
     Raises:
-        TransitionError: ``gather.search`` is not drafting, or its latest plan is not the approved
-            one (approve the queries first). Nothing is written.
+        TransitionError: ``gather.search`` is not drafting (or failed) under a current queries
+            approval, or its latest plan is not the approved one. Nothing is written.
     """
     machine = flow.machine
     store = flow.store
-    if machine.current_checkpoint != CHECKPOINT or machine.status != "drafting":
+    if machine.current_checkpoint != CHECKPOINT or machine.status not in ("drafting", "failed"):
         raise TransitionError(
             f"searches run while {CHECKPOINT} is drafting after its queries were approved; "
             f"the project is at {machine.current_checkpoint} ({machine.status})"
@@ -325,27 +328,38 @@ def run_searches(
             "the latest query plan is not approved; run the query agent, then approve its queries"
         )
     version, approver = approval
-    plan = plan_from_yaml(latest[1])
-    connectors = provider or (lambda name: connector_for(name))
-    done = {run.database for run in full_runs(store, version)}
-    for planned in plan.queries:
-        if planned.database in done:
-            continue
-        run_search(
-            store,
-            connectors,
-            planned.database,
-            planned.query,
-            limit,
-            protocol_version=plan.protocol_version,
+    if machine.status == "failed":  # an earlier attempt broke: resume
+        flow.start_drafting(CHECKPOINT, by=approver)
+    try:
+        plan = plan_from_yaml(latest[1])
+        connectors = provider or (lambda name: connector_for(name))
+        done = {run.database for run in full_runs(store, version) if run.status != "failed"}
+        for planned in plan.queries:
+            if planned.database in done:
+                continue
+            run_search(
+                store,
+                connectors,
+                planned.database,
+                planned.query,
+                limit,
+                protocol_version=plan.protocol_version,
+                by=approver,
+                kind="full",
+                plan_version=version,
+            )
+        newest = {run.database: run for run in full_runs(store, version)}  # later ids win
+        runs = tuple(newest[q.database] for q in plan.queries if q.database in newest)
+        summary = _results_summary(version, runs)
+        flow.submit(CHECKPOINT, summary=summary, by=approver)
+    except Exception as exc:  # recorded; the next call resumes where this one stopped
+        _log.exception("running the queries of plan v%s failed", version)
+        flow.fail(
+            CHECKPOINT,
+            shorten(f"error: running the queries failed: {type(exc).__name__}: {exc}"),
             by=approver,
-            kind="full",
-            plan_version=version,
         )
-    by_database = {run.database: run for run in full_runs(store, version)}
-    runs = tuple(by_database[q.database] for q in plan.queries if q.database in by_database)
-    summary = _results_summary(version, runs)
-    flow.submit(CHECKPOINT, summary=summary, by=approver)
+        raise
     return SearchResults(plan_version=version, runs=runs, summary=summary)
 
 
