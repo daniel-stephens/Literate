@@ -323,3 +323,15 @@ def test_no_lock_for_impossible_names(client: TestClient) -> None:
     assert client.get("/projects/Bad%20Name").status_code == 422
     response = client.post("/projects/Bad%20Name/checkpoints/project/approve", json={"by": HUMAN})
     assert response.status_code == 422
+
+
+def test_new_only_starts_after_the_existing_events(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    lines = len((tmp_path / "demo" / "events.jsonl").read_text().splitlines())
+    assert client.get("/projects/demo/events?follow=false&new_only=true").text == ""
+    client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+    resumed = client.get(
+        "/projects/demo/events?follow=false&new_only=true",
+        headers={"Last-Event-ID": str(lines)},  # a reconnect still gets what it missed
+    )
+    assert _parse_sse(resumed.text)[0]["id"] == lines + 1

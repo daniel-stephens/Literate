@@ -56,6 +56,15 @@ describe("App", () => {
   });
 });
 
+describe("App with a malformed hash", () => {
+  it("shows the project picker instead of failing", async () => {
+    stubFetch(() => [200, { projects: ["demo"] }]);
+    window.location.hash = "%";
+    render(<App />);
+    expect(await screen.findByText("New review")).toBeInTheDocument();
+  });
+});
+
 describe("api", () => {
   it("turns FastAPI validation errors into one message", async () => {
     stubFetch(() => [422, { detail: [{ msg: "Field required" }, { msg: "String too short" }] }]);

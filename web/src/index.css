@@ -6,3 +6,10 @@ textarea { width: 100%; min-height: 20rem; }
 .error { color: #b00020; }
 .status { font-weight: 600; }
 .actions { display: flex; gap: 0.5rem; margin: 0.75rem 0; flex-wrap: wrap; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1rem; }
+.chat { border-left: 1px solid #ddd; padding: 1rem; max-height: calc(100vh - 4rem); overflow-y: auto; }
+.messages { list-style: none; padding: 0; }
+.message { margin-bottom: 0.5rem; }
+.message.system { color: #b00020; }
+.message-input { min-height: 4rem; }
+.proposed code { display: block; white-space: pre-wrap; background: #f4f4f4; padding: 0.5rem; }

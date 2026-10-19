@@ -2,12 +2,21 @@
 // No router or state library (AGENTS §4): the chosen project is the URL hash.
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import ChatPanel from "./ChatPanel";
 import StageView from "./StageView";
 
 export const PERSON_KEY = "literate.person";
 
 function currentSlug(): string {
-  return decodeURIComponent(window.location.hash.replace(/^#\/?/, ""));
+  try {
+    return decodeURIComponent(window.location.hash.replace(/^#\/?/, ""));
+  } catch {
+    return ""; // a malformed hash (e.g. "#%") shows the project picker
+  }
+}
+
+function showProject(slug: string) {
+  window.location.hash = encodeURIComponent(slug);
 }
 
 export default function App() {
@@ -43,7 +52,7 @@ export default function App() {
           <select
             value={slug}
             onChange={(e) => {
-              window.location.hash = e.target.value;
+              showProject(e.target.value);
               setSlug(e.target.value);
             }}
           >
@@ -67,11 +76,14 @@ export default function App() {
       </header>
       {error && <p className="error">{error}</p>}
       {slug ? (
-        <StageView key={slug} slug={slug} person={person} />
+        <div className="layout">
+          <StageView key={slug} slug={slug} person={person} />
+          <ChatPanel key={`chat-${slug}`} slug={slug} />
+        </div>
       ) : (
         <NewProject
           onCreated={(created) => {
-            window.location.hash = created;
+            showProject(created);
             setSlug(created);
           }}
         />

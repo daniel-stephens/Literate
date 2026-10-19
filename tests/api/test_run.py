@@ -225,21 +225,32 @@ def test_chat_refusals(client: TestClient, factory: Factory, tmp_path: Path) -> 
     assert ProjectStore.open(tmp_path, "demo").read("chat") == []
 
 
-def test_project_is_busy_until_the_job_is_recorded(
-    client: TestClient, factory: Factory, tmp_path: Path
+def test_job_is_running_until_writes_are_accepted(
+    client: TestClient, factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When a write is accepted again, job.done is already in the log."""
+    """Hold the job.done write: in that window writes are refused and the job says running."""
+    holding = threading.Event()
+    release = threading.Event()
+    real = ProjectStore.append
+
+    def slow_done(self: ProjectStore, log: Any, record: Any) -> None:
+        if getattr(record, "kind", "") == "job.done":
+            holding.set()
+            assert release.wait(5)
+        real(self, log, record)
+
+    monkeypatch.setattr(ProjectStore, "append", slow_done)
     factory.scripts.append([FakeTurn.final(OUTPUT)])
     job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
-    sent = None
-    for _ in range(500):
-        sent = client.post(
-            "/projects/demo/checkpoints/scoping/send-back", json={"by": HUMAN, "note": "add cost"}
-        )
-        if sent.status_code != 409 or "in progress" not in sent.json()["detail"]:
-            break
-        time.sleep(0.005)
-    assert sent is not None and sent.status_code == 200
-    kinds = [e.kind for e in ProjectStore.open(tmp_path, "demo").read("events")]
-    assert kinds.index("job.done") < kinds.index("stage.send_back")
+    assert holding.wait(5)  # the outcome is stored; job.done is being written
+    refused = client.post(
+        "/projects/demo/checkpoints/scoping/send-back", json={"by": HUMAN, "note": "add cost"}
+    )
+    assert refused.status_code == 409 and "in progress" in refused.json()["detail"]
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "running"
+    release.set()
     assert _wait(client, job_id)["state"] == "done"
+    sent = client.post(
+        "/projects/demo/checkpoints/scoping/send-back", json={"by": HUMAN, "note": "add cost"}
+    )
+    assert sent.status_code == 200  # done means writes are accepted

@@ -192,10 +192,12 @@ def chat_turn(
     )
     store.append("chat", ChatMessage(role="user", text=text, stage=checkpoint))
     result, usage_known = run_agent(runtime, task, tools, tracker)
-    record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
+    # agent.run is the turn's last write: a UI that reloads the chat on it sees the reply
     if not result.ok:
         reason = f"{result.stop_reason}: {result.error}"
-        return _fail(flow, checkpoint, result.stop_reason, reason, result.cost_usd)
+        failed = _fail(flow, checkpoint, result.stop_reason, reason, result.cost_usd)
+        record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
+        return failed
     reply = str(result.output["reply"])
     store.append("chat", ChatMessage(role="agent", text=reply, stage=checkpoint))
     action = _action(flow, result.output.get("action"))
@@ -204,6 +206,7 @@ def chat_turn(
             "events",
             Event(kind=ACTION_PROPOSED, stage=CONTEXT, by=AGENT_ID, data=action.model_dump()),
         )
+    record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
     return ChatReply(
         ok=True, reply=reply, action=action, stop_reason="completed", cost_usd=result.cost_usd
     )

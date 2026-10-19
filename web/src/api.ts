@@ -47,6 +47,44 @@ export interface Approved {
   brief_version: number | null;
 }
 
+export interface ChatMessage {
+  role: "user" | "agent" | "system";
+  text: string;
+  stage: string | null;
+  time: string;
+}
+
+export interface ProposedAction {
+  kind: "run" | "send_back";
+  checkpoint: string;
+  text: string;
+  command: string;
+}
+
+export interface ChatReply {
+  ok: boolean;
+  reply: string | null;
+  proposed: ProposedAction | null;
+  stop_reason: string;
+  reason: string | null;
+  cost_usd: number;
+}
+
+export interface ScopingOutcome {
+  ok: boolean;
+  stop_reason: string;
+  protocol_version: number | null;
+  reason: string | null;
+  cost_usd: number;
+}
+
+export interface Job {
+  job_id: string;
+  state: "running" | "done" | "failed";
+  result?: ScopingOutcome | null;
+  error?: string | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -98,6 +136,15 @@ export const api = {
       `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/send-back`,
       { by, note },
     ),
+  runScoping: (slug: string, request: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),
+  job: (slug: string, jobId: string) =>
+    call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
+  chatHistory: (slug: string) =>
+    call<{ messages: ChatMessage[] }>("GET", `/projects/${enc(slug)}/chat`),
+  chat: (slug: string, text: string) =>
+    call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, { text }),
+  eventsUrl: (slug: string) => `/api/projects/${enc(slug)}/events`,
   editProtocol: (slug: string, by: string, text: string) =>
     call<{ protocol_version: number; status: Status }>(
       "PUT",
