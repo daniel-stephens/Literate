@@ -299,3 +299,61 @@ def test_criterion_ids() -> None:
 def test_protocol_requires_questions() -> None:
     with pytest.raises(ValueError):
         Protocol(review_question="x", questions=())
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        {"text": "q", "answer_type": "category", "categories": ["one"]},
+        {"text": "q", "answer_type": "category", "categories": ["a", "a"]},
+        {"text": "q", "answer_type": "category", "categories": ["a", " "]},
+        {"text": "q", "answer_type": "category"},
+        {"text": "q", "answer_type": "text", "categories": ["a", "b"]},
+        {"text": "q", "answer_type": "yes_no", "categories": []},
+        {"text": "   ", "answer_type": "text"},
+        {"text": "q", "answer_type": "category", "categories": ["a", "b" * 201]},
+    ],
+)
+def test_schema_refuses_what_the_model_refuses(question: dict[str, Any]) -> None:
+    """The runtime only checks the schema, so the schema must reject every unusable question."""
+    output = _output(questions=[question])
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(output, SCOPING_OUTPUT_SCHEMA)
+    with pytest.raises(ProtocolError):
+        protocol_from_output(output)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"review_question": "  "},
+        {"exclusion": [" "]},
+        {"recommendation": {"review_type": "rapid", "reason": "\n"}},
+        {"clarifying_questions": ["\t"]},
+    ],
+)
+def test_blank_text_refused_everywhere(changes: dict[str, Any]) -> None:
+    output = _output(**changes)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(output, SCOPING_OUTPUT_SCHEMA)
+    protocol = protocol_from_output(_output())
+    data = protocol.model_dump(mode="json")
+    if "exclusion" in changes:
+        data["exclusion"] = [{"id": "E1", "text": " "}]
+    else:
+        data.update(changes)
+    with pytest.raises(ValidationError):
+        Protocol.model_validate(data)
+
+
+def test_category_length_bounded_in_the_model() -> None:
+    with pytest.raises(ValidationError):
+        Question(id="Q1", text="q", answer_type="category", categories=("a", "b" * 201))
+    text = "- {text: q, answer_type: category, categories: [a, " + "b" * 201 + "]}"
+    with pytest.raises(ProtocolError):
+        parse_question_list(text, "q.yaml")
+
+
+def test_hash_questions_are_not_headings() -> None:
+    questions = parse_question_list("# Title\n## Part\n#\n#tags used?\n", "q.md")
+    assert [q.text for q in questions] == ["#tags used?"]

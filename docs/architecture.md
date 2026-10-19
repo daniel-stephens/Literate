@@ -264,7 +264,6 @@ Output is `key: value` lines, or one JSON object with `--json` (the same facts).
 store, the names module, the bundles and the machine are printed as `literate: <message>` on stderr
 with exit 2; `--version` prints the version and no command prints the help with exit 2.
 
-
 ## Brief, project flow and task builder (`literate.core.brief`, `literate.core.flow`, `literate.stages.base`, H1-1)
 
 The brief (SPEC §2 rule 6) is Markdown with four fixed sections: `Project`, `Review question`,
@@ -290,7 +289,6 @@ registry implements it; `budget_remaining_usd` is what the cost tracker has left
 `protocol_version` come from the project. With no brief it raises `BriefMissingError` rather than
 calling a model without the shared memory.
 
-
 ## Protocol document (`literate.core.protocol`, H1-2a)
 
 A protocol version (`protocol/questions.vNNN.yaml`) is a `Protocol`: the `review_question`, the
@@ -301,7 +299,9 @@ found a twin), the `inclusion` (`I1…`) and `exclusion` (`E1…`) criteria, the
 `protocol_to_yaml` and `protocol_from_yaml` convert to and from the file, and every read error is a
 `ProtocolError` with a short reason.
 
-The scoping agent submits `SCOPING_OUTPUT_SCHEMA` (texts only; every array and string bounded);
+The scoping agent submits `SCOPING_OUTPUT_SCHEMA` (texts only; every array and string bounded, no
+blank text; a question is either a category question with two or more distinct categories or another
+type with none, so a schema-valid output is always a valid protocol);
 `protocol_from_output` validates it and assigns the ids. `parse_question_list(data, filename)` reads
 a user's list (YAML, or plain text one per line) as `source: user` questions, and
 `merge_questions(user, agent)` puts the user's questions first and the agent's after them, flagging

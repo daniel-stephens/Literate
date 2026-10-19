@@ -13,11 +13,18 @@ import difflib
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
 import jsonschema
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 from literate.core.review_types import REVIEW_TYPES, ReviewType
 
@@ -30,11 +37,20 @@ MAX_QUESTIONS = 50
 """Most questions the agent may draft, and most a user's list may hold."""
 MAX_CRITERIA = 20
 MAX_CATEGORIES = 20
+MAX_CATEGORY = 200
+"""Longest category label, in characters."""
 MAX_CLARIFYING = 10
 DUPLICATE_RATIO = 0.85
 """Similarity of normalised texts at or above which two questions count as duplicates."""
 
 _ERROR_CHARS = 300
+_NOT_BLANK = r"\S"
+
+Text = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT, pattern=_NOT_BLANK)]
+"""Free text in a protocol: at most :data:`MAX_TEXT` characters, not blank."""
+Category = Annotated[
+    str, StringConstraints(min_length=1, max_length=MAX_CATEGORY, pattern=_NOT_BLANK)
+]
 
 
 class ProtocolError(ValueError):
@@ -49,19 +65,17 @@ class Question(_Frozen):
     """One question the review answers for every included paper."""
 
     id: str = Field(pattern=r"^Q[1-9]\d*$")
-    text: str = Field(min_length=1, max_length=MAX_TEXT)
+    text: Text
     answer_type: AnswerType = "text"
-    categories: tuple[str, ...] = Field(default=(), max_length=MAX_CATEGORIES)
+    categories: tuple[Category, ...] = Field(default=(), max_length=MAX_CATEGORIES)
     source: Literal["agent", "user"] = "agent"
     duplicate_of: str | None = Field(default=None, pattern=r"^Q[1-9]\d*$")
     """The user question this agent question repeats, when the merge found one."""
 
     @model_validator(mode="after")
     def _categories_match_type(self) -> Question:
-        if not self.text.strip():
-            raise ValueError("question text must not be blank")
         if self.answer_type == "category":
-            if len(set(self.categories)) < 2 or any(not c.strip() for c in self.categories):
+            if len(set(self.categories)) < 2 or len(set(self.categories)) != len(self.categories):
                 raise ValueError("a category question needs at least two distinct categories")
         elif self.categories:
             raise ValueError(f"a {self.answer_type} question takes no categories")
@@ -72,25 +86,25 @@ class Criterion(_Frozen):
     """One inclusion (``I…``) or exclusion (``E…``) criterion."""
 
     id: str = Field(pattern=r"^[IE][1-9]\d*$")
-    text: str = Field(min_length=1, max_length=MAX_TEXT)
+    text: Text
 
 
 class Recommendation(_Frozen):
     """The agent's recommended review type and why."""
 
     review_type: ReviewType
-    reason: str = Field(min_length=1, max_length=MAX_TEXT)
+    reason: Text
 
 
 class Protocol(_Frozen):
     """A whole protocol version: what ``questions.vNNN.yaml`` holds."""
 
-    review_question: str = Field(min_length=1, max_length=MAX_TEXT)
+    review_question: Text
     questions: tuple[Question, ...] = Field(min_length=1, max_length=2 * MAX_QUESTIONS)
     inclusion: tuple[Criterion, ...] = Field(default=(), max_length=MAX_CRITERIA)
     exclusion: tuple[Criterion, ...] = Field(default=(), max_length=MAX_CRITERIA)
     recommendation: Recommendation | None = None
-    clarifying_questions: tuple[str, ...] = Field(default=(), max_length=MAX_CLARIFYING)
+    clarifying_questions: tuple[Text, ...] = Field(default=(), max_length=MAX_CLARIFYING)
 
     @model_validator(mode="after")
     def _ids_consistent(self) -> Protocol:
@@ -151,7 +165,47 @@ def _short(exc: Exception) -> str:
 
 # ---- the scoping agent's output ------------------------------------------------------------------
 
-_TEXT: dict[str, Any] = {"type": "string", "minLength": 1, "maxLength": MAX_TEXT}
+_TEXT: dict[str, Any] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": MAX_TEXT,
+    "pattern": _NOT_BLANK,
+}
+
+# A question is one of two shapes, so a schema-valid output is always a valid Question: a category
+# question with at least two distinct categories, or another type with no categories at all.
+_QUESTION_SHAPES: list[dict[str, Any]] = [
+    {
+        "type": "object",
+        "properties": {
+            "text": _TEXT,
+            "answer_type": {"type": "string", "enum": ["category"]},
+            "categories": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": MAX_CATEGORIES,
+                "uniqueItems": True,
+                "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": MAX_CATEGORY,
+                    "pattern": _NOT_BLANK,
+                },
+            },
+        },
+        "required": ["text", "answer_type", "categories"],
+        "additionalProperties": False,
+    },
+    {
+        "type": "object",
+        "properties": {
+            "text": _TEXT,
+            "answer_type": {"type": "string", "enum": [t for t in ANSWER_TYPES if t != "category"]},
+        },
+        "required": ["text", "answer_type"],
+        "additionalProperties": False,
+    },
+]
 
 SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -161,20 +215,7 @@ SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
             "type": "array",
             "minItems": 1,
             "maxItems": MAX_QUESTIONS,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "text": _TEXT,
-                    "answer_type": {"type": "string", "enum": list(ANSWER_TYPES)},
-                    "categories": {
-                        "type": "array",
-                        "maxItems": MAX_CATEGORIES,
-                        "items": {"type": "string", "minLength": 1, "maxLength": 200},
-                    },
-                },
-                "required": ["text", "answer_type"],
-                "additionalProperties": False,
-            },
+            "items": {"anyOf": _QUESTION_SHAPES},
         },
         "inclusion": {"type": "array", "maxItems": MAX_CRITERIA, "items": _TEXT},
         "exclusion": {"type": "array", "maxItems": MAX_CRITERIA, "items": _TEXT},
@@ -234,6 +275,8 @@ def _criteria(prefix: str, texts: Iterable[str]) -> list[dict[str, str]]:
 
 # ---- a user's question list ----------------------------------------------------------------------
 
+_HEADING = re.compile(r"^#+(\s|$)")
+"""A Markdown heading (``# Title``); ``#tags used?`` is a question, not a heading."""
 _BULLET = re.compile(r"^(?:[-*•+]|\(?\d+[.)]|Q\d+[.:)])\s+", re.IGNORECASE)
 
 
@@ -275,7 +318,7 @@ def _text_lines(text: str) -> list[str]:
     lines = []
     for raw in text.splitlines():
         line = raw.strip()
-        if not line or line.startswith("#"):
+        if not line or _HEADING.match(line):
             continue
         line = _BULLET.sub("", line).strip()
         if line:
