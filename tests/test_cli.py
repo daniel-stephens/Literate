@@ -19,6 +19,7 @@ from literate.cli import (
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.models import CostRecord, Decision
 from literate.core.store import ProjectStore
+from literate.runtime.base import RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 
@@ -501,6 +502,10 @@ def test_run_scoping_failure(
     assert "status: failed" in out and "reason: error: HTTP 500" in out
     assert "scoping failed: error: HTTP 500" in err
     assert ProjectStore.open(tmp_path, "demo").meta.stage_status == "failed"
+    # a failed checkpoint can be run again
+    _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
+    code, out, err = run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK and "status: awaiting_review" in out, err
 
 
 def test_run_wrong_checkpoint_or_state(
@@ -560,3 +565,64 @@ def test_edit_scoping(
     assert store.meta.protocol_version == 2
     latest = store.read_latest("brief")
     assert latest is not None and "Mine (protocol v2)" in latest[1]
+
+
+def test_run_scoping_list_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _at_scoping(tmp_path, capsys)
+    _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    (tmp_path / "a" / "q.txt").write_text("First list?\n")
+    (tmp_path / "b" / "q.txt").write_text("Second list?\n")
+    (tmp_path / "ok.txt").write_text("Fine?\n")
+    (tmp_path / "_notes.txt").write_text("Bad name?\n")
+    store.add_file("taken.txt", b"Someone else's file?\n")
+    (tmp_path / "taken.txt").write_text("Mine?\n")
+    for paths, message in (
+        ([tmp_path / "a" / "q.txt", tmp_path / "b" / "q.txt"], "two question lists are named"),
+        ([tmp_path / "ok.txt", tmp_path / "_notes.txt"], "_notes.txt"),
+        ([tmp_path / "taken.txt"], "already holds a different file"),
+    ):
+        args = [arg for p in paths for arg in ("--questions", str(p))]
+        code, _, err = run(
+            tmp_path, "run", "demo", "scoping", "--runtime", "fake", *args, capsys=capsys
+        )
+        assert code == EXIT_USER_ERROR and message in err, paths
+        assert ProjectStore.open(tmp_path, "demo").list_files() == ["taken.txt"], paths
+    # the same content under the same name is reused, not refused
+    store.add_file("same.txt", b"Same?\n")
+    (tmp_path / "same.txt").write_text("Same?\n")
+    code, out, err = run(
+        tmp_path,
+        "run",
+        "demo",
+        "scoping",
+        "--runtime",
+        "fake",
+        "--questions",
+        str(tmp_path / "same.txt"),
+        capsys=capsys,
+    )
+    assert code == EXIT_OK, err
+
+
+def test_runtime_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_scoping(tmp_path, capsys)
+
+    def no_key(name: str, tracker: CostTracker, **options: Any) -> Any:
+        raise RuntimeConfigError("OPENAI_API_KEY is not set")
+
+    monkeypatch.setattr("literate.cli.make_runtime", no_key)
+    code, _, err = run(tmp_path, "run", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "cannot start the openai runtime" in err
+
+    def bug(name: str, tracker: CostTracker, **options: Any) -> Any:
+        raise TypeError("unexpected keyword")
+
+    monkeypatch.setattr("literate.cli.make_runtime", bug)
+    with pytest.raises(TypeError):  # a programming error is not dressed up as a user error
+        main(["--projects-dir", str(tmp_path), "run", "demo", "scoping"])

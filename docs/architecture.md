@@ -261,9 +261,11 @@ reports its errors. `show` prints the settings bundle for `project`, the latest 
 exist in the help and exit 3 with the backlog item that delivers them.
 
 `run <slug> scoping [--questions FILE]... [--request TEXT] [--runtime NAME] [--model M]` (H1-2c)
-reads and parses every question list first, builds the runtime (`--runtime`, else
+reads, name-checks and parses every question list first (two lists with one name, or a name already
+taken in `files/` by different content, are refused; identical content is reused), builds the runtime (`--runtime`, else
 `$LITERATE_RUNTIME`, else `openai`; the budget from `$LITERATE_BUDGET_USD`), and only then copies the
-lists into `files/` and calls `run_scoping`. It prints the status, protocol version, stop reason and
+lists into `files/` and calls `run_scoping`. A missing API key is `RuntimeConfigError`
+(`runtime.base`, exit 2); any other exception from building a runtime is a bug and propagates. It prints the status, protocol version, stop reason and
 cost; a run whose checkpoint failed prints the same facts plus the reason and exits 1. `run` for a
 later checkpoint exits 3 naming its backlog item. `edit <slug> scoping FILE [--by]` replaces the
 draft with the person's edited protocol through `ProjectFlow.edit_protocol`: only while `scoping`

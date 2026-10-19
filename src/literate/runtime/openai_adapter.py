@@ -24,6 +24,7 @@ from literate.runtime.base import (
     AgentResult,
     AgentTask,
     Message,
+    RuntimeConfigError,
     StopReason,
     ToolCall,
     ToolExecutor,
@@ -45,10 +46,6 @@ NUDGE = (
     f"Your final answer must be submitted by calling the `{SUBMIT_TOOL}` tool with the fields the "
     "schema requires. Call it now."
 )
-
-
-class RuntimeConfigError(Exception):
-    """The runtime cannot be built: a missing API key or an unusable setting."""
 
 
 class ChatClient(Protocol):

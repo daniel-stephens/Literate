@@ -20,6 +20,10 @@ import jsonschema
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class RuntimeConfigError(Exception):
+    """A runtime cannot be built: a missing API key or an unusable setting (a user's problem)."""
+
+
 class RuntimeModel(BaseModel):
     """Base for the runtime records: unknown fields are an error."""
 

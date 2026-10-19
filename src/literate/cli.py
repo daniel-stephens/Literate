@@ -25,11 +25,12 @@ from typing import Any, TextIO
 from literate import __version__
 from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
-from literate.core.paths import InvalidNameError, projects_root
+from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import DocumentKind, ProjectStore, StoreError
+from literate.runtime.base import RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
 from literate.stages.scoping import run_scoping
@@ -267,7 +268,7 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
             f"cannot run {checkpoint}: the project is at {machine.current_checkpoint} "
             f"({machine.status})"
         )
-    lists = [_question_list(Path(p)) for p in args.questions]  # all read before anything is written
+    lists = _question_lists(flow.store, [Path(p) for p in args.questions])  # before any write
     try:
         name = args.runtime or runtime_name_from_env()
         tracker = CostTracker(flow.store)
@@ -275,9 +276,10 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
         raise CliError(str(exc)) from exc
     try:
         runtime = make_runtime(name, tracker)
-    except Exception as exc:  # e.g. no API key; the adapter's error type lives with its SDK
+    except (ValueError, RuntimeConfigError) as exc:  # unknown name, no API key; bugs propagate
         raise CliError(f"cannot start the {name} runtime: {exc}") from exc
-    names = [flow.store.add_file(filename, data).name for filename, data in lists]
+    existing = set(flow.store.list_files())  # an identical list already there is reused
+    names = [n if n in existing else flow.store.add_file(n, data).name for n, data in lists]
     outcome = run_scoping(
         flow, runtime, tracker, question_files=names, request=args.request or "", model=args.model
     )
@@ -298,13 +300,26 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
     return EXIT_FAILED
 
 
-def _question_list(path: Path) -> tuple[str, bytes]:
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        raise CliError(f"cannot read {path}: {exc.strerror or exc}") from exc
-    parse_question_list(data, path.name)  # refuse a bad list before anything is written
-    return path.name, data
+def _question_lists(store: ProjectStore, paths: list[Path]) -> list[tuple[str, bytes]]:
+    """Read, name-check and parse every question list before anything is written.
+
+    Each list is stored as ``files/<its name>``. Two lists with the same name, or a list whose name
+    is already taken in ``files/`` by different content, are refused: one would replace the other.
+    """
+    lists: list[tuple[str, bytes]] = []
+    for path in paths:
+        name = validate_filename(path.name)
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise CliError(f"cannot read {path}: {exc.strerror or exc}") from exc
+        parse_question_list(data, name)
+        if any(name == seen for seen, _ in lists):
+            raise CliError(f"two question lists are named {name!r}; rename one")
+        if name in store.list_files() and store.read_file(name) != data:
+            raise CliError(f"files/{name} already holds a different file; rename your list")
+        lists.append((name, data))
+    return lists
 
 
 def cmd_edit(args: argparse.Namespace, out: Output) -> int:
