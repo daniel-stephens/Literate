@@ -60,9 +60,8 @@ git worktree remove --force "$WT" >/dev/null 2>&1 || true
 git worktree add --quiet --detach "$WT" "origin/$HEAD_REF"
 trap 'git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || true' EXIT
 
-# The worktree has no .venv (git-ignored), so build one there before the reviewer starts; otherwise the
-# reviewer cannot run `make check`, which prompts/review.md requires. Runs with full permissions here,
-# not inside the read-only reviewer.
+# The worktree has no .venv (git-ignored), so build one there before `make check` below runs. Runs with
+# full permissions here, not inside the read-only reviewer.
 if [[ -f "$WT/Makefile" ]]; then
   ( cd "$WT" && make setup ) > "$WORK/setup-round-$ROUND.log" 2>&1 \
     || { echo "review.sh: make setup failed in the worktree; see $WORK/setup-round-$ROUND.log" >&2; exit 2; }
@@ -78,6 +77,8 @@ if [[ -f "$WT/Makefile" ]]; then
   CHECK_STATUS=$?
   set -e
   echo "exit status: $CHECK_STATUS" >> "$CHECK_LOG"
+else
+  printf 'no Makefile in the checkout; make check not run\nexit status: n/a\n' > "$CHECK_LOG"
 fi
 
 # ---- build the prompt ----------------------------------------------------------------------------
