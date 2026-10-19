@@ -185,3 +185,46 @@ def test_connector_for_builds_one_connector() -> None:
         connector_for("ieee", env={})
     with pytest.raises(KeyError, match="no connector"):
         connector_for("google", env={})
+
+
+# ---- PR #59 round 1 ------------------------------------------------------------------------------
+
+
+def test_an_unexpected_connector_error_is_still_a_recorded_run(store: ProjectStore) -> None:
+    def broken(name: str) -> Connector:
+        raise RuntimeError("provider bug")
+
+    out = _call(_tools(store, broken), database="openalex", query="x").output  # type: ignore[arg-type]
+    assert out["status"] == "failed" and out["reason"] == "unexpected RuntimeError: provider bug"
+    assert store.read_search_run(out["run_id"]).status == "failed"
+
+
+def test_a_search_that_raises_unexpectedly_is_recorded_and_closed(store: ProjectStore) -> None:
+    provider = Provider(httpx2.Response(200, json={"results": [], "meta": ["not", "a", "dict"]}))
+    out = _call(_tools(store, provider), database="openalex", query="x").output
+    assert out["status"] == "ok" and out["total"] is None  # a malformed meta is no total
+
+    class Exploding(Provider):
+        def __call__(self, name: str) -> Connector:
+            connector = super().__call__(name)
+
+            def boom(query: str, limit: int = 10) -> Any:
+                raise KeyError("parser bug")
+
+            connector.search_page = boom  # type: ignore[method-assign]
+            return connector
+
+    exploding = Exploding()
+    out = _call(_tools(store, exploding), database="openalex", query="y").output
+    assert out["status"] == "failed" and "unexpected KeyError" in out["reason"]
+    assert exploding.closed == 1
+
+
+def test_run_ids_never_overwrite(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from literate.tools import search_tools
+
+    monkeypatch.setattr(search_tools, "pilot_run_id", lambda database, query: "pilot-fixed")
+    tools = _tools(store, Provider())
+    ids = [_call(tools, database="openalex", query="x").output["run_id"] for _ in range(3)]
+    assert ids == ["pilot-fixed", "pilot-fixed-2", "pilot-fixed-3"]
+    assert store.list_search_runs() == sorted(ids)

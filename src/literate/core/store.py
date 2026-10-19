@@ -60,12 +60,13 @@ LOGS: dict[str, type[StoreModel]] = {
     "costs": CostRecord,
 }
 
-DocumentKind = Literal["brief", "protocol", "report"]
+DocumentKind = Literal["brief", "protocol", "report", "query_plan"]
 # kind -> (folder, file name pattern with the version number)
 VERSIONED: dict[str, tuple[str, str]] = {
     "brief": ("brief", "brief.v{n:03d}.md"),
     "protocol": ("protocol", "questions.v{n:03d}.yaml"),
     "report": ("reports", "report.v{n:03d}.md"),
+    "query_plan": ("searches", "plan.v{n:03d}.yaml"),
 }
 
 
@@ -97,6 +98,10 @@ class ProjectExistsError(StoreError):
 
 class UnknownRecordError(StoreError):
     """A paper, page text, search run, note, file or document version that does not exist."""
+
+
+class RecordExistsError(StoreError):
+    """A record that must be new already exists (for example a search run id)."""
 
 
 class CorruptProjectError(StoreError):
@@ -566,6 +571,22 @@ class ProjectStore:
     def write_search_run(self, run: SearchRun) -> None:
         """Create or replace ``searches/<run_id>.json``."""
         _atomic_write(self._search_file(run.run_id), _dump_json(_validated(run)))
+
+    def create_search_run(self, run: SearchRun) -> None:
+        """Create ``searches/<run_id>.json``; never replaces an existing run.
+
+        Raises:
+            RecordExistsError: a run with that id exists.
+        """
+        target = self._search_file(run.run_id)
+        if target.exists():
+            raise RecordExistsError(f"search run {run.run_id!r} exists")
+        try:
+            _atomic_create(target, _dump_json(_validated(run)))
+        except StoreError as exc:  # created by someone else between the check and the link
+            if target.exists():
+                raise RecordExistsError(f"search run {run.run_id!r} exists") from exc
+            raise
 
     def read_search_run(self, run_id: str) -> SearchRun:
         """Read one search run.

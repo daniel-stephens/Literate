@@ -1,0 +1,263 @@
+"""The query agent: drafts the search plan for the person to approve (SPEC §3.8, gather.search).
+
+One :func:`run_query_agent` call is one agent run at ``gather.search``. The agent reads the brief
+(system prompt), the adopted protocol, which databases can run here and the seed papers, may run
+``search_database`` pilots, and submits concept blocks and one query per database
+(:data:`~literate.core.queryplan.QUERY_AGENT_OUTPUT_SCHEMA`). Code then runs every planned query
+once (:data:`CHECK_LIMIT` hits, logged as ``pilot`` search runs by the agent), records each query's
+total and which seed papers it found, writes the plan as the next ``searches/plan.vNNN.yaml`` and
+submits the checkpoint. Anything short of a valid plan fails the checkpoint with the reason;
+nothing is submitted in its place. Approving the queries and running them is H2-4c.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from pydantic import BaseModel, ConfigDict
+
+from literate.connectors.base import FACTORIES, ConnectorUnavailableError, connector_for
+from literate.core.flow import ProjectFlow
+from literate.core.machine import TransitionError
+from literate.core.models import PaperRecord
+from literate.core.queryplan import (
+    QUERY_AGENT_OUTPUT_SCHEMA,
+    PilotCheck,
+    PlannedQuery,
+    QueryPlan,
+    QueryPlanError,
+    found_seeds,
+    plan_from_output,
+    plan_to_yaml,
+)
+from literate.core.store import ProjectStore
+from literate.runtime.base import AgentResult, AgentRuntime, Message
+from literate.runtime.cost import CostTracker
+from literate.stages.base import build_task, record_agent_run, run_agent
+from literate.tools.read_tools import register_read_tools
+from literate.tools.registry import ToolRegistry
+from literate.tools.search_tools import ConnectorProvider, register_search_tools, run_pilot
+
+CHECKPOINT = "gather.search"
+AGENT_ID = "query-agent"
+"""The ``by`` on the query agent's transitions, tool calls and search runs."""
+CHECK_LIMIT = 100
+"""Hits fetched when code checks a planned query; seed recall is measured on these."""
+MAX_SEEDS_SHOWN = 50
+
+SYSTEM_PROMPT = """You are the query agent of LITERATE, a literature review assistant.
+
+Your job is to draft the database searches for this review. You propose; the person decides. You
+cannot approve anything.
+
+1. From the protocol's review question and inclusion criteria, name the concepts the search must
+   combine (usually 2 to 4) and list synonyms, spelling variants and related terms for each.
+2. Write one query per database you recommend, in that database's own syntax: OR the terms within
+   a concept, AND the concepts together, and use its field tags where they help (for example
+   arXiv `all:` / `ti:` / `abs:`, PubMed `[tiab]` and MeSH terms, Scopus `TITLE-ABS-KEY(...)`).
+   Only plan for databases listed as available; give a short rationale for each query.
+3. Use search_database to try a query and see its total hit count and first hits. Revise a query
+   that finds far too much or too little, or that misses the seed papers listed below.
+
+If notes from the reviewer are present, the previous plan was sent back: address every note.
+Submit the plan with submit_output."""
+
+
+class SearchOutcome(BaseModel):
+    """What one query agent run did."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool
+    """``True`` when a plan was written and the checkpoint submitted for review."""
+    stop_reason: str
+    plan_version: int | None = None
+    reason: str | None = None
+    """Why the checkpoint failed, when it did."""
+    cost_usd: float = 0.0
+
+
+def database_availability(provider: ConnectorProvider) -> dict[str, str | None]:
+    """Every database in :data:`FACTORIES` and why it cannot run here (``None`` when it can)."""
+    availability: dict[str, str | None] = {}
+    for name in FACTORIES:
+        try:
+            provider(name).close()
+        except ConnectorUnavailableError as exc:
+            availability[name] = str(exc)
+        else:
+            availability[name] = None
+    return availability
+
+
+def run_query_agent(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    *,
+    provider: ConnectorProvider | None = None,
+    request: str = "",
+    model: str | None = None,
+    max_turns: int = 12,
+    seed: int | None = None,
+) -> SearchOutcome:
+    """Run the query agent once, check its plan and submit it, or fail the checkpoint.
+
+    Args:
+        provider: Builds connectors by database name; the environment's by default.
+        request: Extra instructions from the person, added to the first message.
+
+    Raises:
+        TransitionError: the project is not at ``gather.search``, has no adopted protocol, or the
+            checkpoint cannot be drafted (for example it is awaiting review). Nothing is written.
+    """
+    machine = flow.machine
+    store = flow.store
+    if machine.current_checkpoint != CHECKPOINT:
+        raise TransitionError(
+            f"the project is at {machine.current_checkpoint!r}, not {CHECKPOINT!r}"
+        )
+    protocol_version = store.meta.protocol_version
+    if protocol_version < 1:
+        raise TransitionError("the project has no adopted protocol; approve scoping first")
+    connectors = provider or (lambda name: connector_for(name))
+    if machine.status != "drafting":  # a crashed run left it drafting: resume as is
+        flow.start_drafting(CHECKPOINT, by=AGENT_ID)
+    seeds = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+    availability = database_availability(connectors)
+    registry = register_search_tools(register_read_tools(ToolRegistry()), connectors)
+    task, tools = build_task(
+        store,
+        CHECKPOINT,
+        SYSTEM_PROMPT,
+        tracker,
+        messages=[
+            Message(
+                role="user",
+                content=_first_message(store, protocol_version, availability, seeds, request),
+            )
+        ],
+        output_schema=QUERY_AGENT_OUTPUT_SCHEMA,
+        registry=registry,
+        model=model,
+        max_turns=max_turns,
+        seed=seed,
+        by=AGENT_ID,
+    )
+    result, usage_known = run_agent(runtime, task, tools, tracker)
+    record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
+    if not result.ok:
+        return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
+    try:
+        draft = plan_from_output(result.output, protocol_version)
+    except QueryPlanError as exc:
+        return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
+    plan = check_plan(store, draft, seeds, connectors)
+    version = store.write_version("query_plan", plan_to_yaml(plan))
+    flow.submit(CHECKPOINT, summary=_summary(plan, version), by=AGENT_ID)
+    return SearchOutcome(
+        ok=True, stop_reason=result.stop_reason, plan_version=version, cost_usd=result.cost_usd
+    )
+
+
+def check_plan(
+    store: ProjectStore,
+    plan: QueryPlan,
+    seeds: Sequence[PaperRecord],
+    provider: ConnectorProvider,
+    *,
+    limit: int = CHECK_LIMIT,
+) -> QueryPlan:
+    """``plan`` with each query run once (a logged pilot) and the seed papers each one found."""
+    seed_ids = tuple(s.id for s in seeds)
+    checked: list[PlannedQuery] = []
+    found_any: set[str] = set()
+    for planned in plan.queries:
+        run, records = run_pilot(
+            store,
+            provider,
+            planned.database,
+            planned.query,
+            limit,
+            protocol_version=plan.protocol_version,
+            by=AGENT_ID,
+        )
+        found = found_seeds(seeds, records)
+        found_any |= found
+        check = PilotCheck(
+            run_id=run.run_id,
+            status=run.status,
+            reason=run.reason,
+            total=run.total,
+            returned=run.hits,
+            found_seeds=tuple(i for i in seed_ids if i in found),
+            missed_seeds=tuple(i for i in seed_ids if i not in found),
+        )
+        checked.append(planned.model_copy(update={"check": check}))
+    return plan.model_copy(
+        update={
+            "queries": tuple(checked),
+            "seeds": seed_ids,
+            "recall": len(found_any) / len(seed_ids) if seed_ids else None,
+            "missed_seeds": tuple(i for i in seed_ids if i not in found_any),
+        }
+    )
+
+
+def _first_message(
+    store: ProjectStore,
+    protocol_version: int,
+    availability: dict[str, str | None],
+    seeds: Sequence[PaperRecord],
+    request: str,
+) -> str:
+    parts = ["Draft the database searches for this review."]
+    if request.strip():
+        parts.append(f"The person asks:\n{request.strip()}")
+    protocol = store.read_version("protocol", protocol_version)
+    parts.append(f"The adopted protocol (v{protocol_version}):\n{protocol.rstrip()}")
+    ready = [name for name, reason in availability.items() if reason is None]
+    skipped = [f"- {name}: {reason}" for name, reason in availability.items() if reason]
+    parts.append("Databases available: " + (", ".join(ready) or "none"))
+    if skipped:
+        parts.append("Databases that cannot run here:\n" + "\n".join(skipped))
+    if seeds:
+        shown = [
+            f"- {s.title}" + (f" (doi {s.doi})" if s.doi else "") for s in seeds[:MAX_SEEDS_SHOWN]
+        ]
+        more = len(seeds) - len(shown)
+        parts.append(
+            "Seed papers already in the library; good queries find them:\n"
+            + "\n".join(shown)
+            + (f"\n… and {more} more" if more > 0 else "")
+        )
+    else:
+        parts.append("There are no seed papers in the library yet.")
+    latest = store.list_versions("query_plan")
+    if latest:
+        parts.append(f"A previous plan exists: plan v{latest[-1]}.")
+    return "\n\n".join(parts)
+
+
+def _summary(plan: QueryPlan, version: int) -> str:
+    totals = ", ".join(f"{q.database} {_count(q)}" for q in plan.queries)
+    recall = (
+        f"; seed recall {len(plan.seeds) - len(plan.missed_seeds)}/{len(plan.seeds)}"
+        if plan.recall is not None
+        else "; no seed papers"
+    )
+    return f"query plan v{version}: {len(plan.queries)} queries ({totals}){recall}"
+
+
+def _count(query: PlannedQuery) -> str:
+    check = query.check
+    if check is None:
+        return "unchecked"
+    if check.status != "ok":
+        return check.status
+    return "total unknown" if check.total is None else f"{check.total} hits"
+
+
+def _fail(flow: ProjectFlow, stop_reason: str, reason: str, result: AgentResult) -> SearchOutcome:
+    flow.fail(CHECKPOINT, reason, by=AGENT_ID)
+    return SearchOutcome(ok=False, stop_reason=stop_reason, reason=reason, cost_usd=result.cost_usd)

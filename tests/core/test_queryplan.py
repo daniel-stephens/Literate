@@ -1,0 +1,114 @@
+"""The query plan document, the agent's output schema and seed matching (issue H2-4b)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from literate.core.models import PaperRecord
+from literate.core.queryplan import (
+    MAX_CONCEPTS,
+    MAX_TERMS,
+    QUERY_AGENT_OUTPUT_SCHEMA,
+    PilotCheck,
+    PlannedQuery,
+    QueryPlan,
+    QueryPlanError,
+    found_seeds,
+    normalise_title,
+    plan_from_output,
+    plan_from_yaml,
+    plan_to_yaml,
+)
+
+
+def _output(**changes: Any) -> dict[str, Any]:
+    output: dict[str, Any] = {
+        "concepts": [{"name": "LLM", "terms": ["large language model", "LLM"]}],
+        "queries": [{"database": "openalex", "query": "LLM", "rationale": "Broad."}],
+    }
+    output.update(changes)
+    return output
+
+
+def test_output_becomes_an_unchecked_plan() -> None:
+    plan = plan_from_output(_output(notes="Short notes."), protocol_version=3)
+    assert plan.protocol_version == 3 and plan.notes == "Short notes."
+    assert plan.queries[0].check is None and plan.recall is None and plan.seeds == ()
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        (_output(concepts=[]), "invalid query agent output"),
+        (_output(concepts=[{"name": "x", "terms": []}]), "invalid query agent output"),
+        (_output(concepts=[{"name": "x", "terms": ["t"]}] * (MAX_CONCEPTS + 1)), "invalid"),
+        (_output(concepts=[{"name": "x", "terms": ["t"] * (MAX_TERMS + 1)}]), "invalid"),
+        (_output(queries=[]), "invalid"),
+        (_output(queries=[{"database": "google", "query": "x", "rationale": "r"}]), "invalid"),
+        (_output(queries=[{"database": "arxiv", "query": "  ", "rationale": "r"}]), "invalid"),
+        (_output(queries=[{"database": "arxiv", "query": "x"}]), "invalid"),  # no rationale
+        (_output(extra=1), "invalid"),
+        (_output(queries=[_output()["queries"][0]] * 2), "one query per database"),
+        ("not an object", "invalid"),
+    ],
+)
+def test_bad_output_is_refused(output: Any, message: str) -> None:
+    with pytest.raises(QueryPlanError, match=message):
+        plan_from_output(output, protocol_version=1)
+
+
+def test_schema_allows_one_query_per_database_at_most() -> None:
+    from literate.connectors.base import FACTORIES
+
+    queries = QUERY_AGENT_OUTPUT_SCHEMA["properties"]["queries"]
+    assert queries["maxItems"] == len(FACTORIES)
+    assert queries["items"]["properties"]["database"]["enum"] == list(FACTORIES)
+
+
+def test_yaml_round_trip_with_checks() -> None:
+    plan = plan_from_output(_output(), protocol_version=1)
+    check = PilotCheck(run_id="pilot-1", status="ok", total=10, returned=5, found_seeds=("p-a",))
+    checked = plan.model_copy(
+        update={
+            "queries": (plan.queries[0].model_copy(update={"check": check}),),
+            "seeds": ("p-a", "p-b"),
+            "recall": 0.5,
+            "missed_seeds": ("p-b",),
+        }
+    )
+    assert plan_from_yaml(plan_to_yaml(checked)) == checked
+
+
+@pytest.mark.parametrize("text", ["concepts: [", "just a string", "protocol_version: 0\n"])
+def test_unreadable_plan_files(text: str) -> None:
+    with pytest.raises(QueryPlanError):
+        plan_from_yaml(text)
+
+
+def test_model_refuses_an_unknown_database() -> None:
+    with pytest.raises(ValueError, match="unknown database"):
+        PlannedQuery(database="google", query="x")
+    with pytest.raises(ValueError):
+        QueryPlan(protocol_version=1, concepts=(), queries=())
+
+
+def test_normalise_title() -> None:
+    assert normalise_title("  Café: Long-Context_Reasoning!  ") == "cafe long context reasoning"
+    assert normalise_title("") == ""
+
+
+def test_found_seeds_by_doi_any_case_or_title() -> None:
+    seeds = [
+        PaperRecord(id="a", title="One", doi="10.1/ABC"),
+        PaperRecord(id="b", title="Two: a Title"),
+        PaperRecord(id="c", title="Three", doi="10.1/zzz"),
+    ]
+    hits = [
+        PaperRecord(id="x", title="Different", doi="https://doi.org/10.1/abc"),
+        PaperRecord(id="y", title="two - a title"),
+        PaperRecord(id="z", title="Three (different DOI)", doi="10.1/other"),
+    ]
+    assert found_seeds(seeds, hits) == {"a", "b"}
+    assert found_seeds(seeds, []) == set() and found_seeds([], hits) == set()

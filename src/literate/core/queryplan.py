@@ -1,0 +1,237 @@
+"""The query plan: concept blocks and one query per database, with pilot checks (SPEC §3.8).
+
+The query agent drafts it at ``gather.search`` and the store keeps every version as
+``searches/plan.vNNN.yaml``. The agent submits concepts and queries only
+(:data:`QUERY_AGENT_OUTPUT_SCHEMA`); the checks — each query's pilot run, the database's total and
+which seed papers it found — are filled in by code (:mod:`literate.stages.search`), never by the
+model. Seed papers are matched by DOI (case-insensitive) or by normalised title.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Iterable
+from typing import Annotated, Any, Literal
+
+import jsonschema
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
+
+from literate.connectors.base import FACTORIES, strip_doi
+from literate.core.models import PaperRecord
+
+MAX_CONCEPTS = 8
+MAX_TERMS = 30
+MAX_TERM = 200
+MAX_QUERY = 1000
+MAX_TEXT = 1000
+_NOT_BLANK = r"\S"
+_ERROR_CHARS = 300
+
+Term = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TERM, pattern=_NOT_BLANK)]
+QueryText = Annotated[
+    str, StringConstraints(min_length=1, max_length=MAX_QUERY, pattern=_NOT_BLANK)
+]
+Text = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT, pattern=_NOT_BLANK)]
+
+
+class QueryPlanError(ValueError):
+    """A plan file or agent output that cannot be read as a query plan."""
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Concept(_Frozen):
+    """One concept block: a name and the synonyms a query ORs together."""
+
+    name: Term
+    terms: tuple[Term, ...] = Field(min_length=1, max_length=MAX_TERMS)
+
+
+class PilotCheck(_Frozen):
+    """What running a planned query once showed (filled in by code)."""
+
+    run_id: str
+    status: Literal["ok", "skipped", "failed"]
+    reason: str | None = None
+    total: int | None = Field(default=None, ge=0)
+    returned: int = Field(default=0, ge=0)
+    found_seeds: tuple[str, ...] = ()
+    missed_seeds: tuple[str, ...] = ()
+
+
+class PlannedQuery(_Frozen):
+    """One database's query in its own syntax, why it looks that way, and its check."""
+
+    database: str
+    query: QueryText
+    rationale: Text | None = None
+    check: PilotCheck | None = None
+
+    @model_validator(mode="after")
+    def _known_database(self) -> PlannedQuery:
+        if self.database not in FACTORIES:
+            raise ValueError(
+                f"unknown database {self.database!r}; expected one of {', '.join(FACTORIES)}"
+            )
+        return self
+
+
+class QueryPlan(_Frozen):
+    """A whole plan version: what ``plan.vNNN.yaml`` holds."""
+
+    protocol_version: int = Field(ge=1)
+    concepts: tuple[Concept, ...] = Field(min_length=1, max_length=MAX_CONCEPTS)
+    queries: tuple[PlannedQuery, ...] = Field(min_length=1, max_length=len(FACTORIES))
+    notes: Text | None = None
+    seeds: tuple[str, ...] = ()
+    """Library paper ids the queries should find."""
+    recall: float | None = Field(default=None, ge=0.0, le=1.0)
+    """Share of seeds found by at least one query; ``None`` without seeds or checks."""
+    missed_seeds: tuple[str, ...] = ()
+    """Seeds no query found."""
+
+    @model_validator(mode="after")
+    def _one_query_per_database(self) -> QueryPlan:
+        databases = [q.database for q in self.queries]
+        repeated = sorted({d for d in databases if databases.count(d) > 1})
+        if repeated:
+            raise ValueError(f"one query per database; repeated: {', '.join(repeated)}")
+        return self
+
+
+# ---- file form -----------------------------------------------------------------------------------
+
+
+def plan_to_yaml(plan: QueryPlan) -> str:
+    """``plan`` as YAML, keys in model order; :func:`plan_from_yaml` reverses it."""
+    return yaml.safe_dump(
+        plan.model_dump(mode="json"), sort_keys=False, allow_unicode=True, width=100
+    )
+
+
+def plan_from_yaml(text: str) -> QueryPlan:
+    """Parse a plan file.
+
+    Raises:
+        QueryPlanError: not YAML, or the content breaks the model.
+    """
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise QueryPlanError(f"query plan is not valid YAML: {_short(exc)}") from exc
+    try:
+        return QueryPlan.model_validate(data)
+    except ValidationError as exc:
+        raise QueryPlanError(f"invalid query plan: {_short(exc)}") from exc
+
+
+def _short(exc: Exception) -> str:
+    text = " ".join(str(exc).split())
+    return text if len(text) <= _ERROR_CHARS else text[: _ERROR_CHARS - 1] + "…"
+
+
+# ---- the query agent's output --------------------------------------------------------------------
+
+
+def _string(max_length: int) -> dict[str, Any]:
+    return {"type": "string", "minLength": 1, "maxLength": max_length, "pattern": _NOT_BLANK}
+
+
+QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "concepts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": MAX_CONCEPTS,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": _string(MAX_TERM),
+                    "terms": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MAX_TERMS,
+                        "items": _string(MAX_TERM),
+                    },
+                },
+                "required": ["name", "terms"],
+                "additionalProperties": False,
+            },
+        },
+        "queries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": len(FACTORIES),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "database": {"type": "string", "enum": list(FACTORIES)},
+                    "query": _string(MAX_QUERY),
+                    "rationale": _string(MAX_TEXT),
+                },
+                "required": ["database", "query", "rationale"],
+                "additionalProperties": False,
+            },
+        },
+        "notes": _string(MAX_TEXT),
+    },
+    "required": ["concepts", "queries"],
+    "additionalProperties": False,
+}
+"""What the query agent submits. One query per database is checked by :class:`QueryPlan` (JSON
+schema cannot say "unique by key"), so a repeated database fails the run as invalid output."""
+
+
+def plan_from_output(output: Any, protocol_version: int) -> QueryPlan:
+    """The agent's output as an unchecked plan for ``protocol_version``.
+
+    Raises:
+        QueryPlanError: the output breaks :data:`QUERY_AGENT_OUTPUT_SCHEMA` or the model.
+    """
+    try:
+        jsonschema.validate(output, QUERY_AGENT_OUTPUT_SCHEMA)
+    except jsonschema.ValidationError as exc:
+        raise QueryPlanError(f"invalid query agent output: {_short(exc)}") from exc
+    try:
+        return QueryPlan.model_validate({**output, "protocol_version": protocol_version})
+    except ValidationError as exc:
+        raise QueryPlanError(f"invalid query agent output: {_short(exc)}") from exc
+
+
+# ---- seed matching -------------------------------------------------------------------------------
+
+
+def normalise_title(title: str) -> str:
+    """Lower case, accents and punctuation dropped, single spaces: titles compare equal."""
+    text = unicodedata.normalize("NFKD", title)
+    text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
+    return " ".join(re.sub(r"[^\w\s]|_", " ", text).split())
+
+
+def _keys(record: PaperRecord) -> set[str]:
+    keys = set()
+    doi = strip_doi(record.doi)
+    if doi:
+        keys.add("doi:" + doi.casefold())
+    title = normalise_title(record.title)
+    if title:
+        keys.add("title:" + title)
+    return keys
+
+
+def found_seeds(seeds: Iterable[PaperRecord], hits: Iterable[PaperRecord]) -> set[str]:
+    """Ids of the ``seeds`` found in ``hits``: same DOI (any case) or same normalised title."""
+    hit_keys = set().union(*(_keys(h) for h in hits))
+    return {seed.id for seed in seeds if _keys(seed) & hit_keys}
