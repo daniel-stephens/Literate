@@ -557,3 +557,19 @@ papers, and gets by `EID(…)` or `DOI(…)`; STANDARD view has only the first a
 the ACM Digital Library has no public search API. A 429/503 waits at least its `Retry-After`
 (capped at 60 s). `path_id` refuses `.` and `..` segments, so an id cannot point a `get` at
 another endpoint. PDF links are kept only for open-access copies.
+
+## Citation export (`literate.export.citations`, H4-4 part 1)
+
+`papers_to_bibtex(papers)` and `papers_to_csv(papers)` turn paper records into text, in the order
+given. `export_library(store)` reads every paper in store id order and writes `reports/references.bib`
+and `reports/papers.csv` through `ProjectStore.write_report_artifact` (regenerated, not versioned).
+PRISMA counts are not produced here.
+
+Ported from the prototype's `documents/services/citation_export.py`. A venue becomes `@article` with
+`journal` set to it; an ISBN in `external_ids` and no venue becomes `@book`; anything else is
+`@misc`. Authors are `and`-separated in BibTeX and `"; "`-separated in CSV. The citation key is the
+first author's last token, the year or `NODATE`, five characters of the title, and the paper id,
+capped at 50 characters without dropping the id. ISBN, PMID and arXiv id are read from
+`external_ids` (`isbn`, `pmid`, `arxiv` or `arxiv_id`). Volume, issue and pages are not on
+`PaperRecord`, so they are not invented. BibTeX specials are escaped, and a backslash becomes
+`\textbackslash{}` without that command's braces being escaped again. CSV lines end in `\n`.

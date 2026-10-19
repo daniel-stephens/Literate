@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H4-4a (#60): BibTeX and CSV export of paper records (`literate.export.citations`: `papers_to_bibtex`, `papers_to_csv`, `export_library`), written to `reports/references.bib` and `reports/papers.csv` through the store. Ported from the prototype's `citation_export.py`. PRISMA counts are not in this change.
 - H5-4 (#50): `anthropic` runtime adapter (`literate.runtime.anthropic_adapter`, Messages API with client tools, `submit_output`, retries, usage and cost from hand-written Message fixtures; no live calls). `LITERATE_RUNTIME=anthropic`. Claude list prices in the cost tracker, including compact snapshot ids (`claude-haiku-4-5-20251001`). `anthropic` dependency.
 - H2-3b (#55): IEEE Xplore (`IEEE_API_KEY`) and Scopus (`SCOPUS_API_KEY`, paged past 25) connectors, skipped with a reason without their key; `acm` always skipped (no public search API); `HttpClient(secrets=)` redacts keys from errors and honours `Retry-After` (at most 60 s); `path_id` refuses `.`/`..` segments; OpenAlex PDFs only from open-access locations; Crossref accepts a string title.
 - H2-3a (#53): OpenAlex, Semantic Scholar and Crossref connectors (no key needed; `OPENALEX_EMAIL` and `SEMANTIC_SCHOLAR_API_KEY` sent when set), registered in `connectors.base.FACTORIES`; `get` returns `None` for an unknown id (`HttpClient.get(not_found_ok=True)`); `strip_doi`, `json_body`, `parse_each`, `path_id` helpers; `available_connectors` closes what it built if a factory fails.
