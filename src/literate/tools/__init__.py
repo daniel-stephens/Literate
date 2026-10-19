@@ -11,11 +11,12 @@ from literate.tools.registry import (
     ToolError,
     ToolRegistry,
 )
+from literate.tools.search_tools import register_search_tools
 
 
 def default_registry() -> ToolRegistry:
-    """A registry with every tool implemented so far (the read tools of H0-6b)."""
-    return register_read_tools(ToolRegistry())
+    """A registry with every tool implemented so far: the read tools and ``search_database``."""
+    return register_search_tools(register_read_tools(ToolRegistry()))
 
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "allowed_tools",
     "default_registry",
     "register_read_tools",
+    "register_search_tools",
 ]

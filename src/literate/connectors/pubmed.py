@@ -12,7 +12,14 @@ from typing import Any
 
 import httpx2
 
-from literate.connectors.base import ConnectorError, HttpClient, check_query, record_id
+from literate.connectors.base import (
+    ConnectorError,
+    HttpClient,
+    SearchPage,
+    check_query,
+    record_id,
+    total_of,
+)
 from literate.core.models import PaperRecord
 
 BASE_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
@@ -45,20 +52,26 @@ class PubmedConnector:
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Papers matching ``query`` (PubMed search syntax)."""
+        return self.search_page(query, limit).records
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the total hit count."""
         check_query(query, limit)
         response = self._http.get(
             f"{BASE_URL}/esearch.fcgi",
             params=self._params(db="pubmed", term=query, retmax=limit, retmode="json"),
         )
         try:
-            ids = response.json()["esearchresult"]["idlist"]
+            result = response.json()["esearchresult"]
+            ids = result["idlist"]
         except (ValueError, KeyError, TypeError) as exc:
             raise ConnectorError(f"pubmed: unexpected ESearch answer: {exc}") from exc
         if not isinstance(ids, list):
             raise ConnectorError(
                 f"pubmed: unexpected ESearch answer: idlist is {type(ids).__name__}"
             )
-        return self._fetch([str(i) for i in ids]) if ids else []
+        records = self._fetch([str(i) for i in ids]) if ids else []
+        return SearchPage(records, total_of(result.get("count")))
 
     def get(self, source_id: str) -> PaperRecord | None:
         """One paper by PMID."""

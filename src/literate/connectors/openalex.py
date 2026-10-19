@@ -12,12 +12,14 @@ import httpx2
 from literate.connectors.base import (
     ConnectorError,
     HttpClient,
+    SearchPage,
     check_query,
     json_body,
     parse_each,
     path_id,
     record_id,
     strip_doi,
+    total_of,
 )
 from literate.core.models import PaperRecord
 
@@ -51,12 +53,17 @@ class OpenAlexConnector:
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Works matching ``query`` (full-text search over titles, abstracts and more)."""
+        return self.search_page(query, limit).records
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the total hit count."""
         check_query(query, limit)
         response = self._http.get(API_URL, self._params(search=query, **{"per-page": limit}))
         data = json_body(self.name, response)
         if not isinstance(data, dict):
             raise ConnectorError(f"openalex: expected an object, got {type(data).__name__}")
-        return parse_each(self.name, data.get("results"), parse_work)
+        records = parse_each(self.name, data.get("results"), parse_work)
+        return SearchPage(records, total_of((data.get("meta") or {}).get("count")))
 
     def get(self, source_id: str) -> PaperRecord | None:
         """One work by OpenAlex id (``W123…``) or DOI; ``None`` if OpenAlex has no such work."""
