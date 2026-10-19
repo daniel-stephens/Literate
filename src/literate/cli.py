@@ -1,0 +1,306 @@
+"""The ``literate`` command line (SPEC §3.9).
+
+``new``, ``status``, ``approve``, ``send-back`` and ``show`` work on a project folder through
+:class:`~literate.core.store.ProjectStore` and :class:`~literate.core.machine.StageMachine`; the
+CLI never writes a file itself and never imports a vendor SDK. ``run``, ``chat``, ``export`` and
+``eval`` are registered so the help is complete, and exit with :data:`EXIT_NOT_YET` until their
+backlog items land. Output is plain text, one fact per line, or one JSON object with ``--json``.
+
+Exit codes: 0 success; 2 a usage or user error (unknown project, forbidden transition, bad name);
+3 a command that is not implemented yet.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any, TextIO
+
+from literate import __version__
+from literate.core.machine import StageMachine, TransitionError
+from literate.core.paths import InvalidNameError, projects_root
+from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
+from literate.core.stages import CHECKPOINTS, is_checkpoint
+from literate.core.store import DocumentKind, ProjectStore, StoreError
+
+EXIT_OK = 0
+EXIT_USER_ERROR = 2
+EXIT_NOT_YET = 3
+
+NOT_YET: dict[str, str] = {
+    "run": "H1-2 (scoping agent) and the stage agents that follow",
+    "chat": "H1-3 (project chat)",
+    "export": "H4-4 (exports)",
+    "eval": "H4-5 (make eval)",
+}
+"""Commands in SPEC §3.9 that later backlog items deliver, and which item."""
+
+CLI_ACTOR = "literate-cli"
+"""The ``by`` recorded for the drafting/submit transitions the CLI makes itself. Never approvals."""
+
+
+class CliError(Exception):
+    """A user error the CLI reports on stderr with :data:`EXIT_USER_ERROR`."""
+
+
+# ---- output --------------------------------------------------------------------------------------
+
+
+class Output:
+    """Collects one command's facts and prints them as lines or as one JSON object."""
+
+    def __init__(self, stream: TextIO, as_json: bool) -> None:
+        self._stream = stream
+        self._json = as_json
+        self._facts: dict[str, Any] = {}
+        self._lines: list[str] = []
+
+    def fact(self, key: str, value: Any, line: str | None = None) -> None:
+        """Record ``key: value``; ``line`` is the text form (default ``key: value``)."""
+        self._facts[key] = value
+        self._lines.append(f"{key}: {value}" if line is None else line)
+
+    def text(self, block: str) -> None:
+        """A free-text block (a draft); in JSON mode it is the ``text`` field."""
+        self._facts["text"] = block
+        self._lines.append(block)
+
+    def flush(self) -> None:
+        """Write everything collected."""
+        if self._json:
+            self._stream.write(
+                json.dumps(self._facts, indent=2, sort_keys=True, default=str) + "\n"
+            )
+        else:
+            self._stream.write("\n".join(self._lines) + "\n")
+
+
+# ---- helpers -------------------------------------------------------------------------------------
+
+
+def _root(args: argparse.Namespace) -> Path:
+    return Path(args.projects_dir) if args.projects_dir else projects_root()
+
+
+def _open(args: argparse.Namespace) -> ProjectStore:
+    return ProjectStore.open(_root(args), args.slug)
+
+
+def _checkpoint(name: str) -> str:
+    if not is_checkpoint(name) or name == "done":
+        expected = ", ".join(c for c in CHECKPOINTS if c != "done")
+        raise CliError(f"unknown checkpoint {name!r}; expected one of {expected}")
+    return name
+
+
+def _human(args: argparse.Namespace) -> str:
+    by = args.by if args.by is not None else os.environ.get("USER", "")
+    if not by.strip():
+        raise CliError("--by is required (or set $USER): approvals must name a person")
+    return by
+
+
+# ---- commands ------------------------------------------------------------------------------------
+
+
+def cmd_new(args: argparse.Namespace, out: Output) -> int:
+    """Create a project and submit its ``project`` checkpoint for the user's approval."""
+    bundle = args.bundle or args.type
+    store = ProjectStore.create(_root(args), args.slug, args.name, args.type, bundle)
+    machine = StageMachine(store)
+    machine.start_drafting("project", by=CLI_ACTOR)
+    machine.submit(
+        "project",
+        summary=f"{args.name}: {args.type} review with the {bundle} settings bundle",
+        by=CLI_ACTOR,
+    )
+    out.fact("slug", store.slug)
+    out.fact("name", store.meta.name)
+    out.fact("review_type", store.meta.review_type)
+    out.fact("settings_bundle", store.meta.settings_bundle)
+    out.fact("path", str(store.path))
+    out.fact("checkpoint", machine.current_checkpoint)
+    out.fact("status", machine.status)
+    out.fact(
+        "next",
+        f"literate approve {store.slug} project --by <you>",
+        f"next: review the settings with `literate show {store.slug} project`, "
+        f"then `literate approve {store.slug} project --by <you>`",
+    )
+    return EXIT_OK
+
+
+def cmd_status(args: argparse.Namespace, out: Output) -> int:
+    """Where the project is and how much it has done and spent."""
+    store = _open(args)
+    machine = StageMachine(store)
+    out.fact("slug", store.slug)
+    out.fact("name", store.meta.name)
+    out.fact("review_type", store.meta.review_type)
+    out.fact("settings_bundle", store.meta.settings_bundle)
+    out.fact("protocol_version", store.meta.protocol_version)
+    out.fact("checkpoint", machine.current_checkpoint)
+    out.fact("status", machine.status)
+    out.fact("done", machine.is_done)
+    out.fact("papers", len(store.list_papers()))
+    out.fact("decisions", len(store.read("decisions")))
+    out.fact("answers", len(store.read("answers")))
+    spent = round(sum(c.usd for c in store.read("costs")), 4)
+    out.fact("spent_usd", spent, f"spent_usd: {spent:.4f}")
+    notes = machine.send_back_notes(machine.current_checkpoint)
+    out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
+    return EXIT_OK
+
+
+def cmd_approve(args: argparse.Namespace, out: Output) -> int:
+    """Approve the current checkpoint as a person; the only way a stage advances."""
+    store = _open(args)
+    machine = StageMachine(store)
+    checkpoint = _checkpoint(args.checkpoint)
+    machine.approve(checkpoint, by=_human(args))
+    out.fact("approved", checkpoint)
+    out.fact("checkpoint", machine.current_checkpoint)
+    out.fact("status", machine.status)
+    out.fact("done", machine.is_done)
+    return EXIT_OK
+
+
+def cmd_send_back(args: argparse.Namespace, out: Output) -> int:
+    """Send the current checkpoint back to drafting with a note for the agent."""
+    if not args.note.strip():
+        raise CliError("--note must say what to change")
+    store = _open(args)
+    machine = StageMachine(store)
+    checkpoint = _checkpoint(args.checkpoint)
+    machine.send_back(checkpoint, args.note, by=_human(args))
+    out.fact("sent_back", checkpoint)
+    out.fact("checkpoint", machine.current_checkpoint)
+    out.fact("status", machine.status)
+    out.fact("note", args.note)
+    return EXIT_OK
+
+
+def cmd_show(args: argparse.Namespace, out: Output) -> int:
+    """Print the latest draft for a checkpoint."""
+    store = _open(args)
+    checkpoint = _checkpoint(args.checkpoint)
+    out.fact("slug", store.slug)
+    out.fact("checkpoint", checkpoint)
+    if checkpoint == "project":
+        settings = store.settings
+        out.fact("name", store.meta.name)
+        out.fact("review_type", store.meta.review_type)
+        for key, value in settings.model_dump().items():
+            out.fact(key, value)
+        return EXIT_OK
+    kind: DocumentKind = "protocol" if checkpoint == "scoping" else "brief"
+    latest = store.read_latest(kind)
+    if checkpoint != "scoping":
+        out.fact(
+            "note",
+            f"{checkpoint} has no draft format yet; showing the latest brief",
+            f"note: {checkpoint} has no draft format yet (arrives with its stage); "
+            f"showing the latest brief",
+        )
+    if latest is None:
+        out.fact("version", None, f"nothing to show: the project has no {kind} yet")
+        return EXIT_OK
+    version, text = latest
+    out.fact("document", kind)
+    out.fact("version", version)
+    out.text(text)
+    return EXIT_OK
+
+
+def cmd_not_yet(args: argparse.Namespace, out: Output) -> int:
+    """Placeholder for commands that later backlog items deliver."""
+    sys.stderr.write(
+        f"literate: `{args.command}` is not implemented yet; "
+        f"it arrives with {NOT_YET[args.command]}.\n"
+    )
+    return EXIT_NOT_YET
+
+
+Command = Callable[[argparse.Namespace, Output], int]
+
+
+# ---- parser --------------------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The argument parser for ``literate``."""
+    parser = argparse.ArgumentParser(
+        prog="literate",
+        description="LITERATE: a literature review as approved stages. Agents propose, you decide.",
+    )
+    parser.add_argument("--version", "-V", action="version", version=f"literate {__version__}")
+    parser.add_argument(
+        "--projects-dir",
+        metavar="DIR",
+        default=None,
+        help="folder holding all projects (default: $LITERATE_PROJECTS_DIR or ./projects)",
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="print one JSON object instead of lines"
+    )
+    sub = parser.add_subparsers(dest="command", metavar="<command>")
+
+    new = sub.add_parser("new", help="create a project and submit its settings for approval")
+    new.add_argument("slug", help="project folder name: [a-z0-9][a-z0-9-]*")
+    new.add_argument("--name", required=True, help="human-readable project name")
+    new.add_argument("--type", required=True, choices=REVIEW_TYPES, help="review type")
+    new.add_argument(
+        "--bundle", default=None, choices=bundle_names(), help="settings bundle (default: the type)"
+    )
+    new.set_defaults(func=cmd_new)
+
+    status = sub.add_parser("status", help="current checkpoint, counts and spend")
+    status.add_argument("slug")
+    status.set_defaults(func=cmd_status)
+
+    approve = sub.add_parser("approve", help="approve the current checkpoint (a person only)")
+    approve.add_argument("slug")
+    approve.add_argument("checkpoint", help="the checkpoint awaiting review, e.g. scoping")
+    approve.add_argument("--by", default=None, help="your id (default: $USER)")
+    approve.set_defaults(func=cmd_approve)
+
+    send_back = sub.add_parser("send-back", help="send the current checkpoint back to drafting")
+    send_back.add_argument("slug")
+    send_back.add_argument("checkpoint")
+    send_back.add_argument("--note", required=True, help="what the agent should change")
+    send_back.add_argument("--by", default=None, help="your id (default: $USER)")
+    send_back.set_defaults(func=cmd_send_back)
+
+    show = sub.add_parser("show", help="print the latest draft of a checkpoint")
+    show.add_argument("slug")
+    show.add_argument("checkpoint")
+    show.set_defaults(func=cmd_show)
+
+    for name, item in NOT_YET.items():
+        later = sub.add_parser(name, help=f"(not yet: arrives with {item})")
+        later.add_argument("rest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+        later.set_defaults(func=cmd_not_yet)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI and return the exit status; never raises for user errors."""
+    parser = build_parser()
+    args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
+    if args.command is None:
+        parser.print_help(sys.stderr)
+        return EXIT_USER_ERROR
+    out = Output(sys.stdout, args.json)
+    func: Command = args.func
+    try:
+        code = func(args, out)
+    except (CliError, StoreError, InvalidNameError, UnknownBundleError, TransitionError) as exc:
+        sys.stderr.write(f"literate: {exc}\n")
+        return EXIT_USER_ERROR
+    if code == EXIT_OK:
+        out.flush()
+    return code
