@@ -18,6 +18,7 @@ from literate.tools.textsearch import Document, rank, tokenize
 LIST_LIMIT_DEFAULT = 100
 LIST_LIMIT_MAX = 500
 PAGES_MAX_CHARS_DEFAULT = 40_000
+PAGES_MAX_CHARS_MAX = 200_000
 SEARCH_LIMIT_DEFAULT = 10
 SEARCH_LIMIT_MAX = 50
 
@@ -107,7 +108,7 @@ READ_PAPER_PAGES_SCHEMA: dict[str, Any] = {
             "minItems": 1,
             "description": "Page numbers to read; every page when omitted.",
         },
-        "max_chars": {"type": "integer", "minimum": 100},
+        "max_chars": {"type": "integer", "minimum": 100, "maximum": PAGES_MAX_CHARS_MAX},
     },
     "required": ["paper_id"],
     "additionalProperties": False,
@@ -155,6 +156,7 @@ SEARCH_PAPER_TEXT_SCHEMA: dict[str, Any] = {
         "paper_ids": {
             "type": "array",
             "items": {"type": "string", "minLength": 1},
+            "minItems": 1,
             "description": "Restrict the search to these papers; every paper when omitted.",
         },
         "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
@@ -200,13 +202,16 @@ def search_paper_text(context: ToolContext, arguments: dict[str, Any]) -> dict[s
         ],
     }
     if not hits:
-        result["note"] = (
-            "no searchable terms in the query"
-            if not documents or not _has_terms(arguments["query"])
-            else "no page matches the query"
-        )
-        if not documents:
-            result["note"] = "no paper has extracted text yet"
+        if not _has_terms(arguments["query"]):
+            result["note"] = "no searchable terms in the query"
+        elif not documents:
+            result["note"] = (
+                "none of the given papers has extracted text yet"
+                if arguments.get("paper_ids") is not None
+                else "no paper has extracted text yet"
+            )
+        else:
+            result["note"] = "no page matches the query"
     return result
 
 

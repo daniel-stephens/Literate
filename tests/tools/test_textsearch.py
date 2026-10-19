@@ -14,6 +14,8 @@ def test_tokenize() -> None:
     ]
     assert tokenize("a I x") == []  # stopwords and one-character tokens are dropped
     assert tokenize("") == []
+    # Unicode letters are kept whole; underscores and punctuation split
+    assert tokenize("Schrödinger's naïve café_model") == ["schrödinger", "naïve", "café", "model"]
 
 
 DOCS = [
@@ -59,3 +61,21 @@ def test_snippet() -> None:
     assert "KEYWORD" in piece and len(piece) <= 62 and piece.startswith("…") and piece.endswith("…")
     assert snippet("short   text\nhere", ["text"], 100) == "short text here"
     assert snippet("no match in this " * 10, ["zzz"], 20) == "no match in this no "
+    # whole tokens only: "long" inside "belonging" does not count
+    text = "belonging " * 30 + "a LONG document " + "z " * 30
+    piece = snippet(text, ["long"], 40)
+    assert "LONG" in piece
+    # the first term in the list wins: rank() passes the most informative term first
+    text = "common " * 40 + "RARE word " + "common " * 40
+    assert "RARE" in snippet(text, ["rare", "common"], 30)
+    assert "RARE" not in snippet(text, ["common", "rare"], 30)
+
+
+def test_snippet_is_centred_on_the_most_informative_term() -> None:
+    docs = [
+        Document("p", 1, "long " * 50 + "the NARRATIVES study " + "long " * 50),
+        Document("p", 2, "long long long"),
+        Document("p", 3, "long and longer"),
+    ]
+    hit = next(h for h in rank("long narratives", docs, limit=10) if h.page == 1)
+    assert "NARRATIVES" in hit.snippet  # rarer than "long", so the snippet centres on it

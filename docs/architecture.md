@@ -212,13 +212,14 @@ with the reason, never empty fake content. Every schema refuses unknown properti
   defaults to 100 and may not exceed 500.
 - `read_paper_pages(paper_id, pages?, max_chars?)` → `{paper_id, page_count, pages: [{page, text}],
   truncated}`; the requested pages (default all) in order, capped at `max_chars` (default 40 000) by
-  cutting the last page and setting `truncated`; unknown paper, not-yet-ingested paper and pages out of
-  range are errors.
+  cutting the last page and setting `truncated`; `max_chars` may not exceed 200 000; unknown paper,
+  not-yet-ingested paper and pages out of range are errors.
 - `search_paper_text(query, paper_ids?, limit?)` → `{query, papers_searched, hits: [{paper_id, page,
   score, snippet}], note?}`: BM25 (`literate.tools.textsearch`, k1 = 1.5, b = 0.75, pages as
-  documents, lowercase alphanumeric tokens minus one-character tokens and a short stopword list)
+  documents, lowercase Unicode word tokens minus one-character tokens and a short stopword list)
   over every paper with extracted text or over `paper_ids`; up to `limit` hits (default 10, max 50)
   ordered by score, then paper id, then page, so results are deterministic; a snippet of about 240
-  characters around the first matching term. An empty or stopword-only query, or no match, returns no
+  characters around the page's most informative matching term (highest idf), matched as a whole
+  token. An empty or stopword-only query, or no match, returns no
   hits and a `note`. Unknown `paper_ids` are an error; papers without text are skipped. No embeddings
   and no new dependency in v0.

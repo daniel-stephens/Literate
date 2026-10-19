@@ -14,6 +14,7 @@ from literate.tools.read_tools import (
     LIST_LIMIT_DEFAULT,
     LIST_LIMIT_MAX,
     PAGES_MAX_CHARS_DEFAULT,
+    PAGES_MAX_CHARS_MAX,
     READ_TOOLS,
     SEARCH_LIMIT_MAX,
     list_papers,
@@ -158,6 +159,11 @@ def test_read_paper_pages_errors(store: ProjectStore) -> None:
     assert tool.validate_arguments({"paper_id": "p", "pages": []}) is not None
     assert tool.validate_arguments({"paper_id": "p", "pages": [0]}) is not None
     assert tool.validate_arguments({"paper_id": "p", "max_chars": 10}) is not None
+    assert tool.validate_arguments({"paper_id": "p", "max_chars": PAGES_MAX_CHARS_MAX}) is None
+    assert (
+        tool.validate_arguments({"paper_id": "p", "max_chars": PAGES_MAX_CHARS_MAX + 1}) is not None
+    )
+    assert PAGES_MAX_CHARS_DEFAULT <= PAGES_MAX_CHARS_MAX
 
 
 def test_read_paper_pages_truncation(store: ProjectStore) -> None:
@@ -222,11 +228,20 @@ def test_search_paper_text_edge_cases(store: ProjectStore) -> None:
     # a paper without text is searched as nothing, not an error
     gamma = search_paper_text(ctx(store), {"query": "reasoning", "paper_ids": ["p-gamma"]})
     assert gamma["hits"] == [] and gamma["papers_searched"] == 0
-    assert gamma["note"] == "no paper has extracted text yet"
+    assert gamma["note"] == "none of the given papers has extracted text yet"
+    # a library with no text at all
+    bare = ProjectStore.create(store.path.parent, "bare", "Bare", "scoping")
+    assert search_paper_text(ctx(bare), {"query": "reasoning"})["note"] == (
+        "no paper has extracted text yet"
+    )
+    assert (
+        search_paper_text(ctx(bare), {"query": "the"})["note"] == "no searchable terms in the query"
+    )
     tool = next(t for t in READ_TOOLS if t.name == "search_paper_text")
     assert tool.validate_arguments({}) is not None  # query is required
     assert tool.validate_arguments({"query": "x", "limit": SEARCH_LIMIT_MAX + 1}) is not None
     assert tool.validate_arguments({"query": "x", "paper_ids": [""]}) is not None
+    assert tool.validate_arguments({"query": "x", "paper_ids": []}) is not None  # empty list: no
 
 
 # ---- registration -------------------------------------------------------------------------------
