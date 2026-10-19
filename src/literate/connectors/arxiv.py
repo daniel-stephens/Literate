@@ -30,6 +30,16 @@ class ArxivConnector:
         """``transport`` replaces the network (tests replay recorded answers through it)."""
         self._http = HttpClient(self.name, transport=transport)
 
+    def close(self) -> None:
+        """Release the connection pool."""
+        self._http.close()
+
+    def __enter__(self) -> ArxivConnector:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Papers matching ``query`` (arXiv search syntax, e.g. ``all:"long context"``)."""
         check_query(query, limit)

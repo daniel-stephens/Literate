@@ -49,6 +49,10 @@ class Connector(Protocol):
         """One paper by the database's own id, or ``None`` if it has none by that id."""
         ...
 
+    def close(self) -> None:
+        """Release the connection pool; the connector is not used afterwards."""
+        ...
+
 
 def check_query(query: str, limit: int) -> None:
     """Refuse an empty query or a limit outside 1..:data:`MAX_LIMIT` before any request.
@@ -64,6 +68,8 @@ def check_query(query: str, limit: int) -> None:
 
 def record_id(source: str, source_id: str) -> str:
     """The library id for a database record: ``<source>-<id>``, unsafe characters as ``_``."""
+    # Cut to the store's id length; real source ids (arXiv, PMID, DOI-like) are far shorter, so
+    # two ids that only differ after 128 characters are not a case we expect to meet.
     return f"{source}-{_ID_UNSAFE.sub('_', source_id)}"[:128]
 
 
@@ -120,8 +126,31 @@ class HttpClient:
         """Close the underlying connection pool."""
         self._client.close()
 
+    def __enter__(self) -> HttpClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
 
 ConnectorFactory = Callable[[Mapping[str, str], httpx2.BaseTransport | None], Connector]
+"""Builds a connector from the environment; raises :class:`ConnectorUnavailableError` if not."""
+
+
+def _arxiv(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    from literate.connectors.arxiv import ArxivConnector
+
+    return ArxivConnector(transport=transport)
+
+
+def _pubmed(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    from literate.connectors.pubmed import PubmedConnector
+
+    return PubmedConnector(api_key=env.get("PUBMED_API_KEY"), transport=transport)
+
+
+FACTORIES: dict[str, ConnectorFactory] = {"arxiv": _arxiv, "pubmed": _pubmed}
+"""Every connector by name, in the order searches run; H2-3 registers its connectors here."""
 
 
 def available_connectors(
@@ -129,20 +158,15 @@ def available_connectors(
 ) -> tuple[dict[str, Connector], dict[str, str]]:
     """The connectors that can run with ``env`` (default ``os.environ``), and why the rest cannot.
 
+    The caller closes the connectors it was given (:meth:`Connector.close`).
+
     Returns:
         ``(connectors by name, reasons by name for the skipped ones)``.
     """
-    from literate.connectors.arxiv import ArxivConnector
-    from literate.connectors.pubmed import PubmedConnector
-
     values = os.environ if env is None else env
-    factories: dict[str, ConnectorFactory] = {
-        "arxiv": lambda e, t: ArxivConnector(transport=t),
-        "pubmed": lambda e, t: PubmedConnector(api_key=e.get("PUBMED_API_KEY"), transport=t),
-    }
     ready: dict[str, Connector] = {}
     skipped: dict[str, str] = {}
-    for name, factory in factories.items():
+    for name, factory in FACTORIES.items():
         try:
             ready[name] = factory(values, transport)
         except ConnectorUnavailableError as exc:

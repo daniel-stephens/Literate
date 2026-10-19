@@ -33,6 +33,16 @@ class PubmedConnector:
     def _params(self, **params: Any) -> dict[str, Any]:
         return {**params, "api_key": self._key} if self._key else params
 
+    def close(self) -> None:
+        """Release the connection pool."""
+        self._http.close()
+
+    def __enter__(self) -> PubmedConnector:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Papers matching ``query`` (PubMed search syntax)."""
         check_query(query, limit)
@@ -44,6 +54,10 @@ class PubmedConnector:
             ids = response.json()["esearchresult"]["idlist"]
         except (ValueError, KeyError, TypeError) as exc:
             raise ConnectorError(f"pubmed: unexpected ESearch answer: {exc}") from exc
+        if not isinstance(ids, list):
+            raise ConnectorError(
+                f"pubmed: unexpected ESearch answer: idlist is {type(ids).__name__}"
+            )
         return self._fetch([str(i) for i in ids]) if ids else []
 
     def get(self, source_id: str) -> PaperRecord | None:

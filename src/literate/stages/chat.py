@@ -210,6 +210,8 @@ def chat_turn(
             ok=True, reply=reply, action=action, stop_reason="completed", cost_usd=result.cost_usd
         )
     finally:
+        # If this write fails too, its error replaces the one in flight; both are store failures,
+        # and the run must be recorded whenever the store can still take it.
         record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
 
 

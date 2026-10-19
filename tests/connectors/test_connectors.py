@@ -8,11 +8,13 @@ from pathlib import Path
 import httpx2
 import pytest
 
+from literate.connectors import base
 from literate.connectors.arxiv import API_URL, ArxivConnector, parse_feed
 from literate.connectors.base import (
     MAX_LIMIT,
     Connector,
     ConnectorError,
+    ConnectorUnavailableError,
     HttpClient,
     available_connectors,
     record_id,
@@ -89,6 +91,21 @@ def test_arxiv_error_entry_is_not_a_paper() -> None:
     assert parse_feed(feed) == []
 
 
+def test_arxiv_doi_and_journal_ref() -> None:
+    feed = (
+        '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">'
+        "<entry><id>http://arxiv.org/abs/2101.00001v2</id><title>A  paper</title>"
+        "<published>2021-01-01T00:00:00Z</published>"
+        "<arxiv:doi>10.1000/xyz.1</arxiv:doi>"
+        "<arxiv:journal_ref>J. Test 1 (2021)</arxiv:journal_ref>"
+        "</entry></feed>"
+    )
+    (paper,) = parse_feed(feed)
+    assert paper.doi == "10.1000/xyz.1" and paper.venue == "J. Test 1 (2021)"
+    assert paper.title == "A paper" and paper.year == 2021
+    assert paper.pdf_url == "https://arxiv.org/pdf/2101.00001"  # no pdf link: built from the id
+
+
 @pytest.mark.parametrize("text", ["not xml", "<html><body>Rate limited</body></html>"])
 def test_arxiv_unreadable_answer(text: str) -> None:
     with pytest.raises(ConnectorError, match="arxiv"):
@@ -140,11 +157,30 @@ def test_pubmed_key_get_and_no_hits() -> None:
     assert empty.search("zzzz", 5) == []
 
 
+def test_pubmed_pmc_id_and_medline_date() -> None:
+    xml = (
+        "<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>123</PMID><Article>"
+        "<Journal><JournalIssue><PubDate><MedlineDate>1998 Dec-1999 Jan</MedlineDate></PubDate>"
+        "</JournalIssue></Journal><ArticleTitle>Title</ArticleTitle>"
+        "<AuthorList><Author><CollectiveName>The Group</CollectiveName></Author></AuthorList>"
+        "</Article></MedlineCitation><PubmedData><ArticleIdList>"
+        '<ArticleId IdType="pubmed">123</ArticleId><ArticleId IdType="pmc">PMC456</ArticleId>'
+        "</ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>"
+    )
+    (paper,) = parse_articles(xml)
+    assert paper.year == 1998 and paper.doi is None and paper.abstract is None
+    assert paper.external_ids == {"pmid": "123", "pmc": "PMC456"}
+    assert paper.pdf_url == "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC456/pdf/"
+    assert paper.authors == ["The Group"]
+
+
 @pytest.mark.parametrize(
     "answer",
     [
         httpx2.Response(200, text="not json"),
         httpx2.Response(200, json={"unexpected": True}),
+        httpx2.Response(200, json={"esearchresult": {"idlist": "123"}}),
+        httpx2.Response(200, json={"esearchresult": {"idlist": {"a": "1"}}}),
     ],
 )
 def test_pubmed_unreadable_search(answer: httpx2.Response) -> None:
@@ -221,6 +257,26 @@ def test_available_connectors() -> None:
     ready, skipped = available_connectors(env={})
     assert set(ready) == {"arxiv", "pubmed"} and skipped == {}
     assert all(isinstance(c, Connector) for c in ready.values())
+    for connector in ready.values():
+        connector.close()
+
+
+def test_available_connectors_skips_with_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    def keyed(env: object, transport: object) -> Connector:
+        raise ConnectorUnavailableError("KEYED_API_KEY is not set")
+
+    monkeypatch.setitem(base.FACTORIES, "keyed", keyed)
+    ready, skipped = available_connectors(env={})
+    assert "keyed" not in ready and skipped == {"keyed": "KEYED_API_KEY is not set"}
+    assert set(ready) == {"arxiv", "pubmed"}
+
+
+@pytest.mark.parametrize("connector_class", [ArxivConnector, PubmedConnector])
+def test_connectors_close_their_client(connector_class: type) -> None:
+    with connector_class(transport=_transport(lambda r: httpx2.Response(200), [])) as connector:
+        pass
+    with pytest.raises(RuntimeError):  # a closed httpx client refuses requests
+        connector.search("x", 1)
 
 
 def test_record_ids_are_safe() -> None:

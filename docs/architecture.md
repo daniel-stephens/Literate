@@ -500,5 +500,7 @@ refuses an empty query or a limit outside 1–100 before any request. `HttpClien
 whitespace collapsed, arXiv's "Error" entries skipped). `PubmedConnector` (ported from
 `pubmed_client.py`) runs ESearch (JSON) then EFetch (XML): labelled abstract sections are kept as
 `LABEL: text`, the DOI and PMC id come from the article id list, `PUBMED_API_KEY` is sent when set.
-`available_connectors(env)` builds every connector that can run and reports the others with the
-reason (a missing key); arXiv and PubMed need none.
+`available_connectors(env)` builds every connector in `base.FACTORIES` that can run and reports the
+others with the reason (a factory raising `ConnectorUnavailableError`, e.g. a missing key); arXiv and
+PubMed need none, and H2-3 registers its connectors in `FACTORIES`. Connectors hold a connection
+pool: callers `close()` them or use them as context managers.
