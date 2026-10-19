@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from pathlib import Path
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
-FILENAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,199}$")
+FILENAME_PATTERN = re.compile(r"^[^\W_][\w.\- ]{0,199}$")  # \w is Unicode-aware for str patterns
 
 PROJECTS_DIR_ENV = "LITERATE_PROJECTS_DIR"
 DEFAULT_PROJECTS_DIR = "projects"
@@ -44,14 +45,19 @@ def validate_id(value: str, what: str = "id") -> str:
 
 
 def validate_filename(name: str) -> str:
-    """Return ``name`` if it is a safe single path component for an upload, else raise.
+    """Return the NFC-normalised ``name`` if it is a safe single path component, else raise.
 
-    Allowed: letters, digits, ``.``, ``_``, space and ``-``; must start with a letter or digit (so
-    no hidden files), and must not contain ``..``.
+    Allowed: Unicode letters and digits, ``.``, ``_``, space and ``-``, at most 200 characters.
+    The name must start with a letter or digit (so no hidden files), must not end with a space or
+    a dot (Windows cannot create those), and must not contain ``..``. The returned name is
+    NFC-normalised so that the same visible name always maps to the same file.
     """
-    if not isinstance(name, str) or not FILENAME_PATTERN.fullmatch(name) or ".." in name:
+    if not isinstance(name, str):
         raise InvalidNameError(f"invalid file name {name!r}")
-    return name
+    normalised = unicodedata.normalize("NFC", name)
+    if not FILENAME_PATTERN.fullmatch(normalised) or ".." in normalised or normalised[-1] in " .":
+        raise InvalidNameError(f"invalid file name {name!r}")
+    return normalised
 
 
 def projects_root() -> Path:

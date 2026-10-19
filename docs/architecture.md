@@ -11,20 +11,28 @@ callers pass the root explicitly, so tests use a temporary folder.
 
 Guarantees:
 
-- **Atomic writes.** Every file write goes to a temp file in the same directory and is then `os.replace`d
-  over the target, so a reader sees the old file or the new one, never a partial one. On failure the temp
-  file is removed and the old file is intact.
+- **Atomic writes.** Every file write goes to a temp file in the same directory, is fsynced, then
+  `os.replace`d over the target, then the directory is fsynced, so a reader sees the old file or the new
+  one, never a partial one. On failure the temp file is removed and the old file is intact. `create`
+  builds a new project under a temporary name and renames it into place last, so a failure never leaves
+  a half-made folder under the real slug.
 - **Versioned documents never change.** `write_version(kind, text)` creates the next `vNNN` file for
   `brief` (`brief/brief.vNNN.md`), `protocol` (`protocol/questions.vNNN.yaml`) or `report`
-  (`reports/report.vNNN.md`). `read_latest`, `read_version` and `list_versions` read them. Nothing
-  overwrites an existing version.
+  (`reports/report.vNNN.md`). `read_latest`, `read_version` and `list_versions` read them. The file is
+  created exclusively (hard link from the temp file), so a duplicate version number is an error, never
+  an overwrite.
 - **Logs are append-only.** `append(log, record)` adds one JSON line to `decisions`, `answers`, `chat`,
   `events` or `costs`, after checking the record is the log's model (`Decision`, `Answer`,
-  `ChatMessage`, `Event`, `CostRecord` in `literate.core.models`). `read(log)` returns the records in
-  order. There is no method that truncates or rewrites a log.
+  `ChatMessage`, `Event`, `CostRecord` in `literate.core.models`) and re-validating its values, so a
+  record built with `model_construct` cannot poison the log. Models also validate on assignment.
+  `read(log)` returns the records in order and names the line number if one cannot be parsed.
+  There is no method that truncates or rewrites a log.
 - **Names are validated.** Slugs match `[a-z0-9][a-z0-9-]{0,63}`, paper and run ids
-  `[A-Za-z0-9][A-Za-z0-9_-]{0,127}`, upload names a single safe path component. Anything else raises
-  `InvalidNameError` before any path is built.
+  `[A-Za-z0-9][A-Za-z0-9_-]{0,127}`, upload names a single safe path component (Unicode letters and
+  digits, `.`, `_`, space, `-`; NFC-normalised; no leading dot, no trailing space or dot). Anything
+  else raises `InvalidNameError` before any path is built.
+- **Fixed identity.** `update_meta` refuses to change `slug` or `created`; `open` raises
+  `CorruptProjectError` if `project.yaml` cannot be parsed or names a different slug than its folder.
 
 Other files: `write_paper`/`read_paper`/`list_papers` (`papers/<id>.json`, `PaperRecord`),
 `write_pages`/`read_pages` (`text/<id>.pages.json`, a list of `PageText`), `write_search_run`/
@@ -34,6 +42,8 @@ the regenerated `reports/prisma.json`, `references.bib` and `papers.csv`.
 
 `project.yaml` holds `ProjectMeta`: slug, name, review type, settings bundle, protocol version, creation
 time, and the current stage and status that the stage machine (H0-3) persists through `update_meta`.
+`Decision`, `Answer`, `CostRecord` and `SearchRun` each carry the `protocol_version` they were made
+under (SPEC §2 rule 3).
 
 A test (`tests/core/test_store.py::test_only_store_writes_files`) scans `src/` and fails if any other
 module opens a file for writing or imports a vendor SDK outside `literate.runtime`.

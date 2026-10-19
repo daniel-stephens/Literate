@@ -1,8 +1,10 @@
 """Records stored in a project folder (SPEC §3.1).
 
-All models forbid unknown fields so a typo never silently becomes a new column. Timestamps are
-timezone-aware UTC. Files hold ``model_dump(mode="json")`` output, so every model round-trips
-through JSON and YAML.
+All models forbid unknown fields so a typo never silently becomes a new column, and validate on
+assignment so a record cannot be made invalid after construction. Timestamps are timezone-aware UTC.
+Files hold ``model_dump(mode="json")`` output, so every model round-trips through JSON and YAML.
+
+Decisions, answers and LLM calls carry the protocol version they were made under (SPEC §2 rule 3).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ def utcnow() -> datetime:
 class StoreModel(BaseModel):
     """Base for everything persisted by :class:`literate.core.store.ProjectStore`."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
 
 class ProjectMeta(StoreModel):
@@ -100,6 +102,7 @@ class Decision(StoreModel):
     reason: str = Field(min_length=1)
     confidence: float = Field(ge=0.0, le=1.0)
     by: str
+    protocol_version: int = Field(default=0, ge=0)
     time: datetime = Field(default_factory=utcnow)
 
 
@@ -121,6 +124,7 @@ class Answer(StoreModel):
     """Result of the automatic quote check; ``None`` until it has run."""
     by: str
     verified_by: str | None = None
+    protocol_version: int = Field(default=0, ge=0)
     time: datetime = Field(default_factory=utcnow)
 
 
@@ -153,4 +157,5 @@ class CostRecord(StoreModel):
     usd: float = Field(ge=0.0)
     stage: str | None = None
     prompt_hash: str
+    protocol_version: int = Field(default=0, ge=0)
     time: datetime = Field(default_factory=utcnow)

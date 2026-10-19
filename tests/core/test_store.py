@@ -27,9 +27,11 @@ from literate.core.paths import InvalidNameError
 from literate.core.store import (
     LOGS,
     SUBDIRS,
+    CorruptProjectError,
     ProjectExistsError,
     ProjectNotFoundError,
     ProjectStore,
+    StoreError,
     UnknownRecordError,
 )
 
@@ -103,6 +105,53 @@ def test_create_existing_raises(tmp_path: Path) -> None:
         ProjectStore.create(tmp_path, "taken", "Demo", "scoping")
 
 
+def test_failed_create_leaves_no_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failure part-way through create never leaves a half-made folder under the slug."""
+
+    def boom(self: ProjectStore, meta: ProjectMeta) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ProjectStore, "_write_meta", boom)
+    with pytest.raises(OSError, match="disk full"):
+        ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    monkeypatch.undo()
+    assert list(tmp_path.iterdir()) == []  # neither demo/ nor a .tmp- folder
+    with pytest.raises(ProjectNotFoundError):
+        ProjectStore.open(tmp_path, "demo")
+    ProjectStore.create(tmp_path, "demo", "Demo", "scoping")  # the slug is not stuck
+    assert ProjectStore.list_projects(tmp_path) == ["demo"]
+
+
+def test_open_rejects_corrupt_or_mismatched_meta(tmp_path: Path) -> None:
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    meta_file = store.path / "project.yaml"
+    meta_file.write_text("name: [unclosed\n")
+    with pytest.raises(CorruptProjectError, match="not a valid project file"):
+        ProjectStore.open(tmp_path, "demo")
+    meta_file.write_text("name: Demo\n")  # parses, but misses required fields
+    with pytest.raises(CorruptProjectError, match="not a valid project file"):
+        ProjectStore.open(tmp_path, "demo")
+    # a folder renamed by hand no longer matches the slug inside project.yaml
+    (tmp_path / "demo").rename(tmp_path / "moved")
+    ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    (tmp_path / "moved").rename(tmp_path / "other")
+    (tmp_path / "other" / "project.yaml").write_text(
+        (tmp_path / "demo" / "project.yaml").read_text()
+    )
+    with pytest.raises(CorruptProjectError, match="names slug 'demo'"):
+        ProjectStore.open(tmp_path, "other")
+
+
+def test_list_projects_ignores_temp_and_invalid_folders(tmp_path: Path) -> None:
+    ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    leftover = tmp_path / ".tmp-demo-deadbeef"
+    leftover.mkdir()
+    (leftover / "project.yaml").write_text("x: 1\n")
+    (tmp_path / "Not-A-Slug").mkdir()
+    (tmp_path / "Not-A-Slug" / "project.yaml").write_text("x: 1\n")
+    assert ProjectStore.list_projects(tmp_path) == ["demo"]
+
+
 @pytest.mark.parametrize("slug", ["../escape", "a/b", "Bad", "", "a b"])
 def test_invalid_slug_creates_nothing(tmp_path: Path, slug: str) -> None:
     with pytest.raises(InvalidNameError):
@@ -138,6 +187,10 @@ def test_update_meta_rejects_unknown_field(store: ProjectStore) -> None:
         store.update_meta(colour="blue")
     with pytest.raises(ValidationError):
         store.update_meta(protocol_version=-1)
+    with pytest.raises(ValueError, match="cannot change \\['slug'\\]"):
+        store.update_meta(slug="other")
+    with pytest.raises(ValueError, match="created"):
+        store.update_meta(created=datetime.now(UTC))
     assert (store.path / "project.yaml").read_bytes() == before
     assert store.meta.current_stage == "project"
 
@@ -172,6 +225,19 @@ def test_versioned_documents_increment_and_never_overwrite(store: ProjectStore) 
         store.write_version("diary", "x")  # type: ignore[arg-type]
 
 
+def test_version_files_are_created_exclusively(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even if the version scan were wrong, an existing version file is never replaced."""
+    store.write_version("brief", "first")
+    monkeypatch.setattr(ProjectStore, "list_versions", lambda self, kind: [])
+    with pytest.raises(StoreError, match="refusing to overwrite"):
+        store.write_version("brief", "clobber")
+    monkeypatch.undo()
+    assert store.read_version("brief", 1) == "first"
+    assert sorted(p.name for p in (store.path / "brief").iterdir()) == ["brief.v001.md"]
+
+
 def test_read_latest_when_empty(store: ProjectStore) -> None:
     assert store.read_latest("brief") is None
     assert store.read_latest("protocol") is None
@@ -184,8 +250,12 @@ def test_read_latest_when_empty(store: ProjectStore) -> None:
 def test_logs_are_append_only(store: ProjectStore) -> None:
     d1 = _decision()
     d2 = _decision(paper_id="p2", decision="exclude", reason="not about LLMs")
+    log_file = store.path / "decisions.jsonl"
     store.append("decisions", d1)
+    first = log_file.read_bytes()
     store.append("decisions", d2)
+    second = log_file.read_bytes()
+    assert len(second) > len(first) and second.startswith(first)  # grows; prefix untouched
     assert store.read("decisions") == [d1, d2]
 
     lines = (store.path / "decisions.jsonl").read_text().splitlines()
@@ -226,6 +296,26 @@ def test_append_rejects_wrong_model(store: ProjectStore) -> None:
     with pytest.raises(TypeError, match="takes Decision"):
         store.append("decisions", ChatMessage(role="user", text="hi"))
     assert (store.path / "decisions.jsonl").read_text() == ""
+    # a record mutated into an invalid state is refused at assignment time ...
+    good = _decision()
+    with pytest.raises(ValidationError):
+        good.decision = "maybe"  # type: ignore[assignment]
+    with pytest.raises(ValidationError):
+        good.reason = ""
+    assert good.decision == "include"
+    # ... and one that bypassed validation (model_construct) is refused by append, so the log
+    # never gets a line that would make it unreadable
+    bad = Decision.model_construct(**{**good.model_dump(), "decision": "maybe", "quote": None})
+    with pytest.raises(ValidationError):
+        store.append("decisions", bad)
+    bad_answer = Answer.model_construct(
+        paper_id="p1", question_id="q1", answer="x", quote="", page=0, by="agent"
+    )
+    with pytest.raises(ValidationError):
+        store.append("answers", bad_answer)
+    assert (store.path / "decisions.jsonl").read_text() == ""
+    assert (store.path / "answers.jsonl").read_text() == ""
+    assert store.read("decisions") == []
     # the models themselves refuse incomplete records (SPEC §2 rules 2 and 3)
     with pytest.raises(ValidationError):
         Answer(paper_id="p1", question_id="q1", answer="yes", quote="", page=1, by="agent")
@@ -237,6 +327,32 @@ def test_append_rejects_wrong_model(store: ProjectStore) -> None:
         _decision(decision="maybe")
     with pytest.raises(ValidationError):
         _decision(extra_field=1)
+
+
+def test_read_names_the_corrupt_line(store: ProjectStore) -> None:
+    store.append("decisions", _decision())
+    with open(store.path / "decisions.jsonl", "a") as handle:
+        handle.write("{not json\n")
+    with pytest.raises(CorruptProjectError, match="decisions.jsonl line 2"):
+        store.read("decisions")
+    (store.path / "decisions.jsonl").write_text('{"paper_id": "p1"}\n')
+    with pytest.raises(CorruptProjectError, match="decisions.jsonl line 1"):
+        store.read("decisions")
+
+
+def test_logged_records_carry_a_protocol_version() -> None:
+    """SPEC §2 rule 3: decisions, answers and LLM calls are logged against a protocol version."""
+    assert _decision().protocol_version == 0
+    assert _decision(protocol_version=3).protocol_version == 3
+    answer = Answer(
+        paper_id="p1", question_id="q1", answer="y", quote="q", page=1, by="a", protocol_version=2
+    )
+    assert answer.protocol_version == 2
+    cost = CostRecord(runtime="fake", model="m", tokens_in=1, tokens_out=1, usd=0, prompt_hash="h")
+    assert cost.protocol_version == 0
+    assert SearchRun(run_id="r", database="d", query="q").protocol_version == 0
+    with pytest.raises(ValidationError):
+        _decision(protocol_version=-1)
 
 
 def test_appended_records_survive_a_reopen(store: ProjectStore) -> None:
@@ -262,6 +378,8 @@ def test_write_is_atomic_on_failure(store: ProjectStore, monkeypatch: pytest.Mon
         store.write_paper(_paper("p1", year=2025))
     with pytest.raises(OSError, match="disk full"):
         store.update_meta(current_stage="scoping")
+    monkeypatch.undo()
+    monkeypatch.setattr(os, "link", boom)  # version files are created with link, not replace
     with pytest.raises(OSError, match="disk full"):
         store.write_version("brief", "draft")
     monkeypatch.undo()
@@ -370,7 +488,10 @@ def test_files_roundtrip(store: ProjectStore) -> None:
     for bad in ["../x.pdf", ".env", "a/b.pdf", "a..b"]:
         with pytest.raises(InvalidNameError):
             store.add_file(bad, b"x")
+    (store.path / "files" / ".tmp-abc123~").write_bytes(b"crash leftover")
     assert store.list_files() == ["paper one.pdf"]
+    store.add_file("Müller 2023.pdf", b"x")
+    assert store.list_files() == ["Müller 2023.pdf", "paper one.pdf"]
 
 
 def test_report_artifacts(store: ProjectStore) -> None:
@@ -392,13 +513,62 @@ def test_report_artifacts(store: ProjectStore) -> None:
 # ---- design rules --------------------------------------------------------------------------------
 
 WRITE_PATTERNS = re.compile(
-    r"""open\([^)]*["'][wax]|\.write_text\(|\.write_bytes\(|os\.replace\(|os\.rename\(|"""
-    r"""shutil\.(copy|move)|NamedTemporaryFile|\.mkdir\(|\.touch\(|\.unlink\(|os\.remove\("""
+    r"""open\([^)]*["'](?:[wax]|r\+)|"""  # open()/Path.open() in a writing mode
+    r"""\.(?:write_text|write_bytes|mkdir|touch|unlink|rmdir|rename|symlink_to|hardlink_to)\(|"""
+    r"""\.replace\((?![^)]*["'])|"""  # Path.replace(other); str.replace("a", "b") has literals
+    r"""os\.(?:open|mkdir|makedirs|rename|replace|remove|unlink|rmdir|link|symlink|truncate|"""
+    r"""ftruncate|write)\(|"""
+    r"""shutil\.(?:copy\w*|move|rmtree)\(|"""
+    r"""tempfile\.(?:NamedTemporaryFile|TemporaryFile|mkstemp|mkdtemp|TemporaryDirectory)\("""
 )
 VENDOR_SDKS = re.compile(r"^\s*(import|from)\s+(openai|anthropic|claude_agent_sdk|codex)\b", re.M)
 # Modules allowed to write files. Extend only with a reason: writes to a project folder belong in
 # store.py (SPEC §3.1); writes elsewhere (eval results, exports to a user path) need an entry.
 ALLOWED_WRITERS = {"literate/core/store.py"}
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        'open(p, "w")',
+        "open(p, 'a', encoding='utf-8')",
+        'open(p, mode="x")',
+        'open(p, "r+")',
+        "path.write_text(s)",
+        "path.write_bytes(b)",
+        "path.mkdir(parents=True)",
+        "path.touch()",
+        "path.unlink()",
+        "path.rename(other)",
+        "path.replace(other)",
+        'path.open("w")',
+        "os.open(p, os.O_WRONLY)",
+        "os.mkdir(p)",
+        "os.makedirs(p)",
+        "os.rename(a, b)",
+        "os.replace(a, b)",
+        "os.remove(p)",
+        "os.unlink(p)",
+        "os.link(a, b)",
+        "shutil.copy(a, b)",
+        "shutil.copyfile(a, b)",
+        "shutil.move(a, b)",
+        "shutil.rmtree(p)",
+        "tempfile.NamedTemporaryFile(dir=d)",
+        "tempfile.mkstemp()",
+        "tempfile.mkdtemp()",
+    ],
+)
+def test_write_tripwire_catches_known_patterns(snippet: str) -> None:
+    assert WRITE_PATTERNS.search(snippet), snippet
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    ['open(p, encoding="utf-8")', 'open(p, "r")', "path.read_text()", "os.path.exists(p)"],
+)
+def test_write_tripwire_ignores_reads(snippet: str) -> None:
+    assert not WRITE_PATTERNS.search(snippet), snippet
 
 
 def test_only_store_writes_files() -> None:

@@ -15,7 +15,21 @@ from literate.core.paths import (
 
 BAD_SLUGS = ["a\n", "", "A", "-x", "a/b", "../x", "a..b", "a b", "a" * 65, "x\\y", ".", "ü"]
 BAD_IDS = ["", "-x", "_x", "a/b", "../x", "a.b", "a b", "a" * 129, ".", "a\n"]
-BAD_FILENAMES = ["a.pdf\n", "", ".env", "..", "../x", "a/b", "a\\b", "a..b", "é.pdf", "x" * 201]
+BAD_FILENAMES = [
+    "a.pdf\n",
+    "",
+    ".env",
+    "..",
+    "../x",
+    "a/b",
+    "a\\b",
+    "a..b",
+    "x" * 201,
+    "a.",
+    "a ",
+    "_x",
+    "a\tb",
+]
 
 
 @pytest.mark.parametrize("slug", BAD_SLUGS)
@@ -46,9 +60,19 @@ def test_invalid_filenames_rejected(name: str) -> None:
         validate_filename(name)
 
 
-@pytest.mark.parametrize("name", ["paper.pdf", "My Notes v2.md", "a-b_c.txt"])
+@pytest.mark.parametrize(
+    "name",
+    ["paper.pdf", "My Notes v2.md", "a-b_c.txt", "Müller 2023.pdf", "résumé.pdf", "論文.pdf"],
+)
 def test_valid_filenames_accepted(name: str) -> None:
     assert validate_filename(name) == name
+
+
+def test_filenames_are_nfc_normalised() -> None:
+    decomposed = "Mu\u0308ller.pdf"  # u + combining diaeresis
+    composed = "M\u00fcller.pdf"
+    assert decomposed != composed
+    assert validate_filename(decomposed) == composed
 
 
 def test_projects_root_defaults_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
