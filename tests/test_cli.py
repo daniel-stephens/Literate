@@ -2,14 +2,25 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from literate import __version__
-from literate.cli import EXIT_NOT_YET, EXIT_OK, EXIT_USER_ERROR, NOT_YET, main
+from literate.cli import (
+    EXIT_FAILED,
+    EXIT_NOT_YET,
+    EXIT_OK,
+    EXIT_USER_ERROR,
+    NOT_YET,
+    RUN_LATER,
+    main,
+)
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.models import CostRecord, Decision
 from literate.core.store import ProjectStore
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
 
 
 @pytest.fixture(autouse=True)
@@ -331,7 +342,7 @@ def test_not_yet_commands(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         code, out, err = run(tmp_path, name, "demo", "scoping", "--whatever", capsys=capsys)
         assert code == EXIT_NOT_YET and out == "", name
         assert "not implemented yet" in err and item.split(" ")[0] in err, name
-    assert set(NOT_YET) == {"run", "chat", "export", "eval"}
+    assert set(NOT_YET) == {"chat", "export", "eval"}
 
 
 def test_help_and_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -373,3 +384,179 @@ def test_unknown_project(
     assert main(["new", "envproj", "--name", "E", "--type", "scoping"]) == EXIT_OK
     assert (tmp_path / "envproj" / "project.yaml").is_file()
     capsys.readouterr()
+
+
+# ---- run scoping and edit (H1-2c) ------------------------------------------------------------
+
+SCOPING_OUTPUT: dict[str, Any] = {
+    "review_question": "How are LLMs evaluated on long documents?",
+    "questions": [
+        {"text": "Which benchmark is used?", "answer_type": "text"},
+        {"text": "Is it released?", "answer_type": "yes_no"},
+    ],
+    "inclusion": ["Evaluates an LLM"],
+    "exclusion": ["Not in English"],
+    "recommendation": {"review_type": "scoping", "reason": "Mapping question."},
+    "clarifying_questions": ["Any date limit?"],
+}
+
+
+def _fake(monkeypatch: pytest.MonkeyPatch, *turns: FakeTurn) -> list[str]:
+    """Make the CLI build a fake runtime playing ``turns``; returns the runtime names asked for."""
+    asked: list[str] = []
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        asked.append(name)
+        if name not in ("openai", "fake"):
+            raise ValueError(f"unknown runtime {name!r}")
+        return FakeRuntime(list(turns), tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    return asked
+
+
+def _at_scoping(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> ProjectStore:
+    new(tmp_path, capsys)
+    assert run(tmp_path, "approve", "demo", "project", capsys=capsys)[0] == EXIT_OK
+    return ProjectStore.open(tmp_path, "demo")
+
+
+def test_run_scoping(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_scoping(tmp_path, capsys)
+    asked = _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+    code, out, err = run(tmp_path, "--json", "run", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_OK, err
+    data = json.loads(out)
+    assert data["ok"] is True and data["status"] == "awaiting_review"
+    assert data["protocol_version"] == 1 and data["stop_reason"] == "completed"
+    assert asked == ["fake"]  # LITERATE_RUNTIME picked it
+    store = ProjectStore.open(tmp_path, "demo")
+    assert store.list_versions("protocol") == [1]
+    assert [m.text for m in store.read("chat")] == ["Any date limit?"]
+
+
+def test_run_scoping_with_questions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_scoping(tmp_path, capsys)
+    _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
+    mine = tmp_path / "mine.txt"
+    mine.write_text("- Who funded the work?\n")
+    code, out, err = run(
+        tmp_path,
+        "run",
+        "demo",
+        "scoping",
+        "--questions",
+        str(mine),
+        "--request",
+        "keep it short",
+        "--runtime",
+        "openai",
+        capsys=capsys,
+    )
+    assert code == EXIT_OK, err
+    assert "protocol_version: 1" in out and "cost_usd: 0.0000" in out
+    store = ProjectStore.open(tmp_path, "demo")
+    assert store.list_files() == ["mine.txt"]
+    latest = store.read_latest("protocol")
+    assert latest is not None and "Who funded the work?" in latest[1]
+
+
+def test_run_scoping_bad_inputs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _at_scoping(tmp_path, capsys)
+    asked = _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
+    events = len(store.read("events"))
+    empty = tmp_path / "empty.txt"
+    empty.write_text("\n")
+    good = tmp_path / "good.txt"
+    good.write_text("A question?\n")
+    for args, message in (
+        (["--questions", str(tmp_path / "missing.txt")], "cannot read"),
+        (["--questions", str(good), "--questions", str(empty)], "no questions"),
+        (["--runtime", "nope"], "unknown runtime"),
+    ):
+        code, out, err = run(tmp_path, "run", "demo", "scoping", *args, capsys=capsys)
+        assert code == EXIT_USER_ERROR and message in err and out == "", args
+    store = ProjectStore.open(tmp_path, "demo")
+    assert store.list_files() == [] and len(store.read("events")) == events
+    assert asked == ["nope"]  # the bad lists were refused before a runtime was built
+    monkeypatch.setenv("LITERATE_RUNTIME", "nope")
+    code, _, err = run(tmp_path, "run", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "LITERATE_RUNTIME" in err
+
+
+def test_run_scoping_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_scoping(tmp_path, capsys)
+    _fake(monkeypatch, FakeTurn.failure("HTTP 500"))
+    code, out, err = run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_FAILED
+    assert "status: failed" in out and "reason: error: HTTP 500" in out
+    assert "scoping failed: error: HTTP 500" in err
+    assert ProjectStore.open(tmp_path, "demo").meta.stage_status == "failed"
+
+
+def test_run_wrong_checkpoint_or_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new(tmp_path, capsys)
+    _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT), FakeTurn.final(SCOPING_OUTPUT))
+    code, _, err = run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "at project" in err  # project not approved yet
+    for checkpoint, item in RUN_LATER.items():
+        code, out, err = run(tmp_path, "run", "demo", checkpoint, capsys=capsys)
+        assert code == EXIT_NOT_YET and out == "" and item.split(" ")[0] in err, checkpoint
+    code, _, err = run(tmp_path, "run", "demo", "project", capsys=capsys)
+    assert code == EXIT_NOT_YET and "a person completes" in err
+    run(tmp_path, "approve", "demo", "project", capsys=capsys)
+    assert run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)[0] == 0
+    code, _, err = run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "awaiting_review" in err
+
+
+def test_edit_scoping(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_scoping(tmp_path, capsys)
+    edited = tmp_path / "edited.yaml"
+    edited.write_text("review_question: Mine\nquestions:\n- {id: Q1, text: Only this}\n")
+    # nothing to edit before a draft awaits review
+    code, _, err = run(tmp_path, "edit", "demo", "scoping", str(edited), capsys=capsys)
+    assert code == EXIT_USER_ERROR and "awaits review" in err
+    _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
+    assert run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)[0] == 0
+    store = ProjectStore.open(tmp_path, "demo")
+    events = len(store.read("events"))
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("review_question: x\nquestions: []\n")
+    for args, message in (
+        ([str(bad)], "invalid protocol"),
+        ([str(tmp_path / "missing.yaml")], "cannot read"),
+        ([str(edited), "--by", "agent"], "human id"),
+    ):
+        code, _, err = run(tmp_path, "edit", "demo", "scoping", *args, capsys=capsys)
+        assert code == EXIT_USER_ERROR and message in err, args
+    code, _, err = run(tmp_path, "edit", "demo", "filter", str(edited), capsys=capsys)
+    assert code == EXIT_USER_ERROR and "only the scoping protocol" in err
+    store = ProjectStore.open(tmp_path, "demo")
+    assert store.list_versions("protocol") == [1] and len(store.read("events")) == events
+    # a person's edit becomes version 2 and is what approval adopts
+    code, out, err = run(tmp_path, "edit", "demo", "scoping", str(edited), capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "protocol_version: 2" in out and "status: awaiting_review" in out
+    store = ProjectStore.open(tmp_path, "demo")
+    edit_event = store.read("events")[-1]
+    assert edit_event.kind == "protocol.edited" and edit_event.by == "dana"
+    assert edit_event.data == {"version": 2}
+    assert run(tmp_path, "approve", "demo", "scoping", capsys=capsys)[0] == EXIT_OK
+    store = ProjectStore.open(tmp_path, "demo")
+    assert store.meta.protocol_version == 2
+    latest = store.read_latest("brief")
+    assert latest is not None and "Mine (protocol v2)" in latest[1]

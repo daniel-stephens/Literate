@@ -18,9 +18,9 @@ from literate.core.brief import (
     replace_section,
     review_question_body,
 )
-from literate.core.machine import StageMachine, TransitionError
+from literate.core.machine import StageMachine, TransitionError, require_human
 from literate.core.models import Event
-from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
+from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.store import ProjectStore
 
 FLOW_ACTOR = "literate-flow"
@@ -30,6 +30,7 @@ BRIEF_UPDATED = "brief.updated"
 BRIEF_FAILED = "brief.failed"
 PROTOCOL_ADOPTED = "protocol.adopted"
 PROTOCOL_FAILED = "protocol.failed"
+PROTOCOL_EDITED = "protocol.edited"
 PROTOCOL_CHECKPOINT = "scoping"
 """Approving this checkpoint adopts the latest protocol version for the project."""
 
@@ -164,6 +165,35 @@ class ProjectFlow:
                 stage=checkpoint,
                 by=by,
                 data={"version": version, "summary": update.summary, "recreated": recreated},
+            ),
+        )
+        return version
+
+    def edit_protocol(self, text: str, by: str) -> int:
+        """Replace the scoping draft with a person's edited protocol; returns the new version.
+
+        Only while ``scoping`` awaits review: the person edits, then approves or sends back. The
+        text must parse as a :class:`Protocol`; it is stored in canonical form (YAML comments are
+        not kept) and a ``protocol.edited`` event records who edited it.
+
+        Raises:
+            ApprovalError: ``by`` is not a human id.
+            TransitionError: ``scoping`` is not awaiting review.
+            ProtocolError: the text is not a valid protocol. Nothing is written in any case.
+        """
+        require_human(by, "edit")
+        machine = self._machine
+        if machine.current_checkpoint != PROTOCOL_CHECKPOINT or machine.status != "awaiting_review":
+            raise TransitionError(
+                f"the protocol can be edited only while {PROTOCOL_CHECKPOINT} awaits review; "
+                f"the project is at {machine.current_checkpoint} ({machine.status})"
+            )
+        protocol = protocol_from_yaml(text)
+        version = self._store.write_version("protocol", protocol_to_yaml(protocol))
+        self._store.append(
+            "events",
+            Event(
+                kind=PROTOCOL_EDITED, stage=PROTOCOL_CHECKPOINT, by=by, data={"version": version}
             ),
         )
         return version

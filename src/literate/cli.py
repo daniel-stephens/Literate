@@ -1,13 +1,15 @@
 """The ``literate`` command line (SPEC §3.9).
 
-``new``, ``status``, ``approve``, ``send-back`` and ``show`` work on a project folder through
-:class:`~literate.core.store.ProjectStore` and :class:`~literate.core.machine.StageMachine`; the
-CLI never writes a file itself and never imports a vendor SDK. ``run``, ``chat``, ``export`` and
-``eval`` are registered so the help is complete, and exit with :data:`EXIT_NOT_YET` until their
-backlog items land. Output is plain text, one fact per line, or one JSON object with ``--json``.
+``new``, ``status``, ``approve``, ``send-back``, ``show`` and ``edit`` work on a project folder
+through :class:`~literate.core.flow.ProjectFlow`; ``run scoping`` runs the scoping agent on the
+selected runtime. The CLI never writes a file itself and never imports a vendor SDK (runtimes are
+built by :func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
+``export`` and ``eval`` are registered so the help is complete, and exit with :data:`EXIT_NOT_YET`
+until their backlog items land. Output is plain text, one fact per line, or one JSON object with
+``--json``.
 
-Exit codes: 0 success; 2 a usage or user error (unknown project, forbidden transition, bad name);
-3 a command that is not implemented yet.
+Exit codes: 0 success; 1 the agent ran and its checkpoint failed; 2 a usage or user error (unknown
+project, forbidden transition, bad name or file); 3 a command that is not implemented yet.
 """
 
 from __future__ import annotations
@@ -24,21 +26,35 @@ from literate import __version__
 from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root
+from literate.core.protocol import ProtocolError, parse_question_list
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import DocumentKind, ProjectStore, StoreError
+from literate.runtime.cost import CostTracker
+from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
+from literate.stages.scoping import run_scoping
 
 EXIT_OK = 0
+EXIT_FAILED = 1
 EXIT_USER_ERROR = 2
 EXIT_NOT_YET = 3
 
 NOT_YET: dict[str, str] = {
-    "run": "H1-2 (scoping agent) and the stage agents that follow",
     "chat": "H1-3 (project chat)",
     "export": "H4-4 (exports)",
     "eval": "H4-5 (make eval)",
 }
 """Commands in SPEC §3.9 that later backlog items deliver, and which item."""
+
+RUN_LATER: dict[str, str] = {
+    "gather.upload": "H2-1 (ingestion)",
+    "gather.search": "H2-4 (query agent)",
+    "gather.snowball": "H2-6 (snowballing)",
+    "filter": "H3-1 (filter agent)",
+    "review": "H4-1 (Q&A review agent)",
+    "synthesis": "H4-3 (synthesis agent)",
+}
+"""Checkpoints whose agent a later backlog item delivers; ``run`` exits 3 naming it."""
 
 CLI_ACTOR = "literate-cli"
 """The ``by`` recorded for the drafting/submit transitions `new` makes itself. Never approvals."""
@@ -234,6 +250,84 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_run(args: argparse.Namespace, out: Output) -> int:
+    """Run the agent of a checkpoint (``scoping`` today) and report what it drafted."""
+    checkpoint = _checkpoint(args.checkpoint)
+    if checkpoint != "scoping":
+        later = RUN_LATER.get(checkpoint, "no agent: a person completes this checkpoint")
+        sys.stderr.write(f"literate: `run {checkpoint}` is not implemented yet; {later}.\n")
+        return EXIT_NOT_YET
+    flow = ProjectFlow(_open(args))
+    machine = flow.machine
+    if machine.current_checkpoint != checkpoint or machine.status in (
+        "awaiting_review",
+        "approved",
+    ):
+        raise CliError(
+            f"cannot run {checkpoint}: the project is at {machine.current_checkpoint} "
+            f"({machine.status})"
+        )
+    lists = [_question_list(Path(p)) for p in args.questions]  # all read before anything is written
+    try:
+        name = args.runtime or runtime_name_from_env()
+        tracker = CostTracker(flow.store)
+    except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
+        raise CliError(str(exc)) from exc
+    try:
+        runtime = make_runtime(name, tracker)
+    except Exception as exc:  # e.g. no API key; the adapter's error type lives with its SDK
+        raise CliError(f"cannot start the {name} runtime: {exc}") from exc
+    names = [flow.store.add_file(filename, data).name for filename, data in lists]
+    outcome = run_scoping(
+        flow, runtime, tracker, question_files=names, request=args.request or "", model=args.model
+    )
+    out.fact("checkpoint", checkpoint)
+    out.fact("status", flow.machine.status)
+    out.fact("ok", outcome.ok)
+    out.fact("stop_reason", outcome.stop_reason)
+    out.fact("protocol_version", outcome.protocol_version)
+    out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
+    if outcome.ok:
+        out.fact(
+            "next", f"literate show {flow.store.slug} scoping, then approve, edit or send-back"
+        )
+        return EXIT_OK
+    out.fact("reason", outcome.reason)
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    sys.stderr.write(f"literate: {checkpoint} failed: {outcome.reason}\n")
+    return EXIT_FAILED
+
+
+def _question_list(path: Path) -> tuple[str, bytes]:
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise CliError(f"cannot read {path}: {exc.strerror or exc}") from exc
+    parse_question_list(data, path.name)  # refuse a bad list before anything is written
+    return path.name, data
+
+
+def cmd_edit(args: argparse.Namespace, out: Output) -> int:
+    """Replace the scoping draft with the person's edited protocol file."""
+    checkpoint = _checkpoint(args.checkpoint)
+    if checkpoint != "scoping":
+        raise CliError(
+            f"only the scoping protocol can be edited; {checkpoint} has no editable draft"
+        )
+    by = _human(args)
+    path = Path(args.file)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CliError(f"cannot read {path}: {exc}") from exc
+    flow = ProjectFlow(_open(args))
+    version = flow.edit_protocol(text, by=by)
+    out.fact("edited", checkpoint)
+    out.fact("protocol_version", version)
+    out.fact("status", flow.machine.status)
+    return EXIT_OK
+
+
 def cmd_not_yet(args: argparse.Namespace, out: Output) -> int:
     """Placeholder for commands that later backlog items deliver."""
     sys.stderr.write(
@@ -298,6 +392,30 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("checkpoint")
     show.set_defaults(func=cmd_show)
 
+    run_ = sub.add_parser("run", help="run a checkpoint's agent (scoping today)")
+    run_.add_argument("slug")
+    run_.add_argument("checkpoint", help="the checkpoint to draft, e.g. scoping")
+    run_.add_argument(
+        "--questions",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="your own question list (YAML or one per line); repeatable",
+    )
+    run_.add_argument("--request", default=None, help="extra instructions for the agent")
+    run_.add_argument(
+        "--runtime", default=None, help=f"agent runtime (default: ${RUNTIME_ENV} or openai)"
+    )
+    run_.add_argument("--model", default=None, help="model name for this run")
+    run_.set_defaults(func=cmd_run)
+
+    edit = sub.add_parser("edit", help="replace the scoping draft with your edited protocol")
+    edit.add_argument("slug")
+    edit.add_argument("checkpoint", help="scoping")
+    edit.add_argument("file", help="the edited protocol (YAML, as printed by `show`)")
+    edit.add_argument("--by", default=None, help="your id (default: $USER)")
+    edit.set_defaults(func=cmd_edit)
+
     for name, item in NOT_YET.items():
         later = sub.add_parser(name, help=f"(not yet: arrives with {item})")
         later.add_argument("rest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
@@ -321,7 +439,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     func: Command = args.func
     try:
         code = func(args, out)
-    except (CliError, StoreError, InvalidNameError, UnknownBundleError, TransitionError) as exc:
+    except (
+        CliError,
+        StoreError,
+        InvalidNameError,
+        UnknownBundleError,
+        TransitionError,
+        ProtocolError,
+    ) as exc:
         sys.stderr.write(f"literate: {exc}\n")
         return EXIT_USER_ERROR
     if code == EXIT_OK:

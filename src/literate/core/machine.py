@@ -237,3 +237,14 @@ class StageMachine:
         self._store.append("events", event)
         self._stage, self._status = current_stage, current_status
         self._store.update_meta(current_stage=current_stage, stage_status=current_status)
+
+
+def require_human(by: str, action: str) -> None:
+    """Refuse ``by`` unless it is a human id, exactly as for a send-back (``auto`` is refused).
+
+    For human actions outside the machine's transitions, such as editing a draft.
+
+    Raises:
+        ApprovalError: ``by`` is empty, reserved, padded or not printable.
+    """
+    StageMachine._check_human(by, action, allow_auto=False)

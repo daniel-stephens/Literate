@@ -32,6 +32,10 @@ literate new my-review --name "LLM evaluation" --type scoping   # creates projec
 literate show my-review project                                  # the settings bundle
 literate approve my-review project --by alex                     # the first approval
 literate status my-review                                        # checkpoint, counts, spend
+literate run my-review scoping --questions my-questions.txt     # the scoping agent drafts the protocol
+literate show my-review scoping                                  # the draft protocol (YAML)
+literate edit my-review scoping edited.yaml --by alex            # replace the draft with your edit
+literate approve my-review scoping --by alex                     # adopt the protocol
 literate send-back my-review scoping --note "add a question on cost" --by alex
 literate --json status my-review                                 # one JSON object for scripts
 ```
