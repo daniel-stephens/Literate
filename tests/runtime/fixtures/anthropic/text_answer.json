@@ -1,0 +1,10 @@
+{
+  "id": "msg_fixture_3",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-4-5-20251001",
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "content": [{"type": "text", "text": "Here is a summary of the brief."}],
+  "usage": {"input_tokens": 80, "output_tokens": 9}
+}

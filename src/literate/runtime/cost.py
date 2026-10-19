@@ -2,9 +2,10 @@
 
 Prices are USD per million tokens, keyed by model name; the table is config that the tracker's
 ``prices`` argument can replace or extend. A dated snapshot name an API reports
-(``gpt-4o-mini-2024-07-18``) is priced as its base entry (``gpt-4o-mini``), so the pre-call estimate
-and the post-call record agree; nothing else is inferred, because variants such as ``gpt-5-pro`` or
-``o3-pro`` cost many times their base. A model not in the table is priced at a conservative fallback
+(``gpt-4o-mini-2024-07-18``, or Anthropic's compact ``claude-haiku-4-5-20251001``) is priced as
+its base entry (``gpt-4o-mini``, ``claude-haiku-4-5``), so the pre-call estimate and the post-call
+record agree; nothing else is inferred, because variants such as ``gpt-5-pro`` or ``o3-pro`` cost
+many times their base. A model not in the table is priced at a conservative fallback
 so a typo or an unlisted variant over-estimates rather than under-estimates.
 """
 
@@ -37,8 +38,24 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     "o3-deep-research": (10.00, 40.00),
     "o4-mini": (1.10, 4.40),
     "o4-mini-deep-research": (2.00, 8.00),
+    # Claude list rates, October 2026. Aliases only; a trailing YYYYMMDD snapshot resolves to the
+    # alias. claude-haiku-5-5 is the over-100k-token tier ($0.50/$2.50), above its short-prompt
+    # rate, so a long prompt is never under-charged.
+    "claude-haiku-4-5": (1.00, 5.00),
+    "claude-haiku-5-5": (0.50, 2.50),
+    "claude-sonnet-4-5": (3.00, 15.00),
+    "claude-sonnet-4-6": (3.00, 15.00),
+    "claude-sonnet-5": (2.00, 10.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-4-5": (5.00, 25.00),
+    "claude-opus-4-6": (5.00, 25.00),
+    "claude-opus-4-7": (5.00, 25.00),
+    "claude-opus-4-8": (5.00, 25.00),
+    "claude-opus-5": (5.00, 25.00),
+    "claude-opus-5-5": (4.00, 20.00),
 }
 _SNAPSHOT = re.compile(r"^(?P<base>.+?)-\d{4}-\d{2}-\d{2}$")
+_COMPACT_SNAPSHOT = re.compile(r"^(?P<base>.+?)-\d{8}$")
 FALLBACK_PRICE: tuple[float, float] = (20.00, 120.00)
 """Price for a model not in the table: the most expensive tier, so the budget errs on caution."""
 
@@ -107,14 +124,16 @@ class CostTracker:
         """The price-table entry for ``model``.
 
         An exact match, else the entry left after stripping one trailing snapshot date
-        (``gpt-4o-mini-2024-07-18`` → ``gpt-4o-mini``); ``None`` otherwise. No other inference:
-        ``gpt-5-pro`` is not ``gpt-5`` and an unlisted variant falls back to the conservative rate.
+        (``gpt-4o-mini-2024-07-18`` → ``gpt-4o-mini``, or ``claude-haiku-4-5-20251001`` →
+        ``claude-haiku-4-5``); ``None`` otherwise. No other inference: ``gpt-5-pro`` is not
+        ``gpt-5`` and an unlisted variant falls back to the conservative rate.
         """
         if model in self._prices:
             return model
-        match = _SNAPSHOT.match(model)
-        if match and match.group("base") in self._prices:
-            return match.group("base")
+        for pattern in (_SNAPSHOT, _COMPACT_SNAPSHOT):
+            match = pattern.match(model)
+            if match and match.group("base") in self._prices:
+                return match.group("base")
         return None
 
     def price_of(self, model: str) -> tuple[float, float]:

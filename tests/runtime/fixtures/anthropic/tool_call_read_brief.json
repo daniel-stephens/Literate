@@ -1,0 +1,22 @@
+{
+  "id": "msg_fixture_1",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-4-5-20251001",
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "content": [
+    {
+      "type": "tool_use",
+      "id": "toolu_1",
+      "name": "read_brief",
+      "input": {"version": 1}
+    }
+  ],
+  "usage": {
+    "input_tokens": 100,
+    "output_tokens": 14,
+    "cache_read_input_tokens": 15,
+    "cache_creation_input_tokens": 5
+  }
+}

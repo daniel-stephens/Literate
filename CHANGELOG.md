@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-4 (#50): `anthropic` runtime adapter (`literate.runtime.anthropic_adapter`, Messages API with client tools, `submit_output`, retries, usage and cost from recorded fixtures; no live calls). `LITERATE_RUNTIME=anthropic`. Claude list prices in the cost tracker, including compact snapshot ids (`claude-haiku-4-5-20251001`). `anthropic` dependency.
 - H1-5a (#46): the web UI in `web/` (React, TypeScript, Vite; ESLint, Vitest): typed API client, project picker and creation, the person's id, the stage view with Approve / Send back / Edit protocol; `make web` runs API and UI, `make check` and CI run the UI's lint, build and tests.
 - H1-4a (#42): the HTTP API (`literate.api.app.create_app`, `literate serve`): projects, status, drafts, approve / send-back / edit, chat history and server-sent events from `events.jsonl`; `fastapi` and `uvicorn` dependencies, `httpx` for tests.
 - H1-4b (#44): the API runs the scoping agent as a background job (`POST .../scoping/run` → 202, `GET .../jobs/{id}`) and the chat (`POST /projects/{slug}/chat`); writes are refused while a run is in progress; `JobRunner.outcome`.

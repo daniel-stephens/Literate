@@ -1,0 +1,17 @@
+{
+  "id": "msg_fixture_2",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-4-5-20251001",
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "content": [
+    {
+      "type": "tool_use",
+      "id": "toolu_2",
+      "name": "submit_output",
+      "input": {"questions": ["How are LLMs evaluated on long documents?"]}
+    }
+  ],
+  "usage": {"input_tokens": 260, "output_tokens": 31}
+}
