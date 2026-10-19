@@ -16,6 +16,7 @@ Nothing else may change ``current_stage`` or ``stage_status``; a test scans ``sr
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from literate.core.models import Event
@@ -59,6 +60,7 @@ class StageMachine:
     ``approve``               awaiting_review                       approved, then the next
                                                                     checkpoint at not_started
     ``send_back``             awaiting_review                       sent_back
+    ``reopen``                awaiting_review                       drafting
     ``fail``                  drafting, awaiting_review             failed
     ========================  ====================================  ==================
     """
@@ -170,6 +172,25 @@ class StageMachine:
         if not note.strip():
             raise TransitionError("send_back needs a note saying what to change")
         self._transition("send_back", stage, ("awaiting_review",), "sent_back", by, {"note": note})
+
+    def reopen(self, stage: str, note: str, by: str, data: Mapping[str, Any] | None = None) -> None:
+        """Take a draft back to drafting at a person's word: ``awaiting_review → drafting``.
+
+        For a checkpoint whose draft is reviewed in parts (``gather.search``: the queries, then
+        their results): the person accepts one part and work continues on the next. It never
+        advances the checkpoint, and unlike ``send_back`` its note is not put into the agent's
+        context. ``data`` (for example the plan version approved) is recorded in the same event.
+
+        Raises:
+            ApprovalError: ``by`` is not a human id (``auto`` only with the eval's env flag).
+            TransitionError: no note, or ``stage`` is not current or not awaiting review.
+        """
+        self._check_human(by, "reopen", allow_auto=True)
+        if not note.strip():
+            raise TransitionError("reopen needs a note saying why")
+        self._transition(
+            "reopen", stage, ("awaiting_review",), "drafting", by, {**(data or {}), "note": note}
+        )
 
     @staticmethod
     def _check_human(by: str, action: str, *, allow_auto: bool) -> None:

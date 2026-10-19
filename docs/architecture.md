@@ -75,6 +75,12 @@ Transitions, all on the current checkpoint only:
 | `approve(stage, by)` | `awaiting_review` | `approved`, then the next checkpoint at `not_started` |
 | `send_back(stage, note, by)` | `awaiting_review` | `sent_back` |
 | `fail(stage, reason)` | `drafting`, `awaiting_review` | `failed` |
+| `reopen(stage, note, by, data)` | `awaiting_review` | `drafting` (H2-4c) |
+
+`reopen` is a person's act (human id; `auto` only under the eval flag) for a checkpoint reviewed in
+parts: it accepts one part and returns the checkpoint to drafting for the next, never advancing it.
+Its note is not a send-back note, so it never reaches the agent's context; `data` is stored in the
+same `stage.reopen` event.
 
 Anything else raises `TransitionError` and changes nothing. Approving `synthesis` moves to `done`
 (status `approved`), where no action is accepted.
@@ -295,8 +301,13 @@ taken in `files/` by different content, are refused; identical content is reused
 `$LITERATE_RUNTIME`, else `openai`; the budget from `$LITERATE_BUDGET_USD`), and only then copies the
 lists into `files/` and calls `run_scoping`. A missing API key is `RuntimeConfigError`
 (`runtime.base`, exit 2); any other exception from building a runtime is a bug and propagates. It prints the status, protocol version, stop reason and
-cost; a run whose checkpoint failed prints the same facts plus the reason and exits 1. `run` for a
-later checkpoint exits 3 naming its backlog item. `edit <slug> scoping FILE [--by]` replaces the
+cost; a run whose checkpoint failed prints the same facts plus the reason and exits 1. `run <slug>
+gather.search [--request] [--runtime] [--model]` (H2-4c) runs the approved queries when
+`gather.search` is drafting (or failed) under a current approval of its latest plan, refusing the
+agent-only flags there, and otherwise runs the query agent.
+`approve-queries <slug> [--by]` calls `ProjectFlow.approve_queries`; `show <slug> gather.search`
+prints the latest plan, who approved its queries, and its full runs. `run` for a later checkpoint
+exits 3 naming its backlog item. `edit <slug> scoping FILE [--by]` replaces the
 draft with the person's edited protocol through `ProjectFlow.edit_protocol`: only while `scoping`
 awaits review, only by a human id, only if the file parses as a `Protocol`; it is stored as the next
 version (canonical YAML) with a `protocol.edited` event, and approval then adopts it.
@@ -580,8 +591,9 @@ run with `status: "skipped"` and the reason, a `ConnectorError` one with `status
 normal results for the agent, never tool errors. The result is `{run_id, database, status, reason,
 total, returned, hits: [{id, title, year, doi}]}`. A blank query is a tool error and writes nothing.
 
-`run_pilot(store, provider, database, query, limit, protocol_version=, by=)` is the shared core of
-the tool and of the query agent's checks. It records a `failed` run for any exception from the
+`run_search(store, provider, database, query, limit, protocol_version=, by=, kind=, plan_version=)`
+(called `run_pilot` before H2-4c) is the shared core of the tool, the query agent's checks and the
+full runs. It records a `failed` run for any exception from the
 provider or the connector, not only `ConnectorError` (an unexpected one is also logged to stderr
 with its traceback), and writes the run with `ProjectStore.create_search_run`, which never replaces
 a file: a taken id gets `-2`, `-3`… (`RecordExistsError` after 100 tries).
@@ -600,7 +612,7 @@ and up to one query per database with a rationale; `QueryPlan` refuses a repeate
 JSON schema cannot express, so that fails the run as `invalid_output`.
 
 Code then checks the plan (`check_plan`): each query is run once with `CHECK_LIMIT` = 100 through
-`run_pilot` (`by: query-agent`), and its `PilotCheck` records the run id, status, reason, the
+`run_search` (`by: query-agent`), and its `PilotCheck` records the run id, status, reason, the
 database's total, how many hits came back and which seeds were found or missed. A seed is found when
 a hit has the same DOI (any case, prefix stripped) or the same normalised title (NFKD, accents and
 punctuation dropped, case-folded) of at least four words, so "Editorial" matches nothing. The plan's `recall` is the share of seeds found by any query
@@ -630,3 +642,23 @@ letters and digits, capped at 50 characters. A longer id is cut to 50, and `pape
 copied unchanged (styles print them verbatim); an unbalanced brace in one of those is removed.
 CSV lines end in `\n`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is
 prefixed with `'` so a spreadsheet stores it as text.
+
+## Approving queries, full runs, results (`ProjectFlow.approve_queries`, `run_searches`, H2-4c)
+
+`gather.search` is reviewed twice (SPEC §3.8). `ProjectFlow.approve_queries(by)` needs the
+checkpoint awaiting review with a readable latest plan whose queries are not yet approved. It
+`reopen`s the checkpoint with `data={"queries_approved": N}`, so the approval and the transition are
+one event; `queries_approval(store)` reads the latest `(version, by)` back from the log, and a later
+`send_back` of `gather.search` voids it. So after the results are sent back, the next run always
+drafts a new plan, even if an agent run crashed before writing it.
+`run_searches(flow, provider)` needs `drafting` and the latest plan approved. It runs each query once
+as a `full` search run (`FULL_LIMIT` = 100 records; the database total is recorded), with
+`by` = the approver and `plan_version` = N, keeping the returned `records` in
+`searches/<run_id>.json` for H2-5 to merge. A database that cannot run, or a failed search, is a
+recorded run. If anything breaks before the results are submitted, the checkpoint fails with the
+reason; the next call (from `failed` or `drafting`) runs the queries without a run and retries those
+whose run `failed`, while `ok` and `skipped` runs stand. It then submits with a summary such as `results of plan v1: 6 records (openalex 3 of 287135, arxiv 3 of 982)`.
+`ProjectFlow.approve("gather.search")` refuses until the latest plan's queries are approved and have
+full runs, so the checkpoint approval is always an approval of results. Sending the results back
+leaves the plan approved but no longer the latest once the agent drafts the next one, which then
+needs its own `approve-queries`.

@@ -96,6 +96,10 @@ class SearchRun(StoreModel):
     """The database's total hit count for the query, when it reports one."""
     by: str | None = None
     """Who ran it (an agent id or a person)."""
+    plan_version: int | None = Field(default=None, ge=1)
+    """The query plan a ``full`` run executes."""
+    records: list[PaperRecord] = Field(default_factory=list)
+    """The records a ``full`` run returned, as the database gave them (H2-5 merges them)."""
 
 
 DecisionValue = Literal["include", "exclude", "unsure"]

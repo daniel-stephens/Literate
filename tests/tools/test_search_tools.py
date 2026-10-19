@@ -223,7 +223,7 @@ def test_a_search_that_raises_unexpectedly_is_recorded_and_closed(store: Project
 def test_run_ids_never_overwrite(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
     from literate.tools import search_tools
 
-    monkeypatch.setattr(search_tools, "pilot_run_id", lambda database, query: "pilot-fixed")
+    monkeypatch.setattr(search_tools, "run_id_for", lambda kind, database, query: "pilot-fixed")
     tools = _tools(store, Provider())
     ids = [_call(tools, database="openalex", query="x").output["run_id"] for _ in range(3)]
     assert ids == ["pilot-fixed", "pilot-fixed-2", "pilot-fixed-3"]

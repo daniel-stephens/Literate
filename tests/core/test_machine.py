@@ -148,6 +148,8 @@ def _do(machine: StageMachine, action: str, stage: str, by: str = HUMAN) -> None
         machine.send_back(stage, note="change it", by=by)
     elif action == "fail":
         machine.fail(stage, reason="boom")
+    elif action == "reopen":
+        machine.reopen(stage, note="accepted; continue", by=by)
     else:  # pragma: no cover
         raise AssertionError(action)
 
@@ -226,7 +228,7 @@ def test_auto_approve_only_with_env(
 
 # ---- property-style ------------------------------------------------------------------------------
 
-NON_APPROVE_ACTIONS = ["start_drafting", "submit", "send_back", "fail"]
+NON_APPROVE_ACTIONS = ["start_drafting", "submit", "send_back", "fail", "reopen"]
 ACTORS = ["", "agent", "system", "auto", HUMAN, "reviewer-2"]
 
 
@@ -263,7 +265,9 @@ def test_property_advances_equal_approvals(tmp_path: Path, monkeypatch: pytest.M
         events = machine.history()
         approvals = [e for e in events if e.kind == "stage.approve"]
         assert all(e.by not in {"", "agent", "system"} for e in approvals)
-        decisions = [e for e in events if e.kind in {"stage.approve", "stage.send_back"}]
+        decisions = [
+            e for e in events if e.kind in {"stage.approve", "stage.send_back", "stage.reopen"}
+        ]
         assert all(e.by not in {"", "agent", "system"} for e in decisions)
         index = CHECKPOINTS.index(machine.current_checkpoint)
         assert index == len(approvals)  # position == number of approvals, always
@@ -443,3 +447,49 @@ def test_only_machine_changes_stage_fields() -> None:
         and STAGE_FIELD_WRITE.search(f.read_text())
     ]
     assert offenders == [], offenders
+
+
+# ---- reopen (H2-4c) ------------------------------------------------------------------------------
+
+
+def test_reopen_returns_a_reviewed_draft_to_drafting(
+    machine: StageMachine, store: ProjectStore
+) -> None:
+    machine.start_drafting("project")
+    machine.submit("project", summary="s")
+    machine.reopen("project", note="part one accepted", by=HUMAN, data={"plan_version": 2})
+    assert machine.current_checkpoint == "project" and machine.status == "drafting"
+    event = store.read("events")[-1]
+    assert event.kind == "stage.reopen" and event.by == HUMAN
+    assert event.data["note"] == "part one accepted" and event.data["plan_version"] == 2
+    assert machine.send_back_notes("project") == []  # not the agent's context
+    assert StageMachine(store).status == "drafting"  # replayed after a restart
+
+
+@pytest.mark.parametrize("by", ["", "agent", "system", " dana", "auto"])
+def test_reopen_needs_a_human(machine: StageMachine, by: str) -> None:
+    machine.start_drafting("project")
+    machine.submit("project")
+    with pytest.raises(ApprovalError):
+        machine.reopen("project", note="x", by=by)
+    assert machine.status == "awaiting_review"
+
+
+def test_reopen_by_auto_only_with_the_flag(
+    machine: StageMachine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+    machine.start_drafting("project")
+    machine.submit("project")
+    machine.reopen("project", note="eval", by="auto")
+    assert machine.status == "drafting"
+
+
+def test_reopen_needs_a_note_and_awaiting_review(machine: StageMachine) -> None:
+    with pytest.raises(TransitionError, match="not_started"):
+        machine.reopen("project", note="x", by=HUMAN)
+    machine.start_drafting("project")
+    machine.submit("project")
+    with pytest.raises(TransitionError, match="note"):
+        machine.reopen("project", note="  ", by=HUMAN)
+    assert machine.status == "awaiting_review"

@@ -19,8 +19,13 @@ Older rows: `docs/progress-archive.md`.
 | 2026-10-19 19:45Z | #53 H2-3a OpenAlex, Semantic Scholar, Crossref | #54 | 1 | Approved in round 1 with four minors and two nits, folded into H2-3b: OpenAlex PDF only from an open-access location, untested `ARXIV:`/bare-id `get`, `path_id` let `..` reach another endpoint, DOI case across sources (DECISIONS row; H2-5 casefolds), `Retry-After`, a string Crossref title. Semantic Scholar without a key needed four tries 20 s apart to record one answer. | 0.00 (no live LLM calls) |
 | 2026-10-19 20:05Z | #55 H2-3b IEEE Xplore, Scopus; ACM unavailable | #57 | 1 | The database keys in `.env` turned out to be empty, so the IEEE/Scopus success fixtures are synthetic (marked; to be re-recorded) and only the rejection bodies are real; ACM has no public search API and is always skipped with a reason. Approved in round 1 with two minors and two nits, folded into H2-4a: encoded keys and httpx2 INFO logging could still leak the IEEE key, Scopus `get` took any `http…` id as a DOI, a duplicate DECISIONS row. Lesson: check a credential is non-empty before reading an API rejection as "key invalid". | 0.00 (no live LLM calls) |
 | 2026-10-19 21:10Z | #58 H2-4a `search_database`, hit totals | #59 | 2 | Approved in round 1 with two minors (an unexpected exception or a same-second id could lose a pilot record) and a nit, folded into H2-4b. The owner's #56 (H5-4) merged first; my merge was refused and the branch deletion that followed closed the PR. Recovered by pushing the old head, reopening and force-pushing the rebase; round 2 re-approved the rebase. Lesson: confirm `state == MERGED` before deleting a branch. | 0.00 (no live LLM calls) |
+| 2026-10-19 22:00Z | #61 H2-4b query agent and checked query plan | #63 | 2 | Round 1 major: after a send-back the agent was asked to revise a plan it could not read (no tool reads `searches/`); the first message now holds the latest plan with its checks. Minors fixed: a broken factory left the checkpoint drafting, failures after the agent were not recorded, generic titles inflated recall (four-word minimum). Round 2 approved with a minor and a nit, folded into H2-4c. Lesson: when an agent revises a draft, test that the draft is in what the agent can see, not only that the notes are. | 0.00 (no live LLM calls) |
 
 ## Lead notes
+
+- 2026-10-19: PR #63 (H2-4b) was about 1,230 changed lines. The plan model, the agent and the code
+  that checks the plan were kept together because the model has no writer without the other two.
+  H2-4c was sized against the guideline.
 
 - 2026-10-18: PR #4 (H0-2) is about 1,200 changed lines against the ~600 guideline in AGENTS §2. The
   store is one class whose guarantees only make sense together, and about half the diff is tests and

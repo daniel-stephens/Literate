@@ -12,8 +12,8 @@ import pytest
 from literate.connectors.arxiv import ArxivConnector
 from literate.connectors.base import Connector, ConnectorUnavailableError
 from literate.connectors.openalex import OpenAlexConnector
-from literate.core.flow import ProjectFlow
-from literate.core.machine import TransitionError
+from literate.core.flow import QUERIES_APPROVED, ProjectFlow, full_runs, queries_approval
+from literate.core.machine import ApprovalError, TransitionError
 from literate.core.models import PaperRecord
 from literate.core.protocol import Criterion, Protocol, Question, protocol_to_yaml
 from literate.core.queryplan import plan_from_yaml
@@ -21,7 +21,8 @@ from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN, NOTES_HEADING
-from literate.stages.search import AGENT_ID, CHECK_LIMIT, run_query_agent
+from literate.stages.search import AGENT_ID, CHECK_LIMIT, FULL_LIMIT, run_query_agent, run_searches
+from literate.tools.search_tools import run_search
 
 HUMAN = "dana"
 FIXTURES = Path(__file__).parents[1] / "connectors" / "fixtures"
@@ -234,7 +235,7 @@ def test_sent_back_path(flow: ProjectFlow, tracker: CostTracker) -> None:
     (task,) = runtime.tasks
     assert NOTES_HEADING in task.system and "add PubMed with MeSH terms" in task.system
     first = task.messages[0].content
-    assert "The previous plan (v1)" in first  # the agent can see what it is asked to revise
+    assert "The latest plan (v1)" in first  # the agent can see what it is asked to revise
     assert '("large language model" OR LLM) AND "long context"' in first
     assert "total: 287135" in first and "found_seeds:" in first and "- p-doi" in first
     plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
@@ -376,3 +377,206 @@ def test_a_failure_after_the_agent_fails_the_checkpoint(
     assert flow.machine.status == "failed"
     assert "no space left" in _events(flow, "stage.fail")[-1].data["reason"]
     assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == "completed"  # the run is recorded
+
+
+# ---- approving the queries and running them (H2-4c) ---------------------------------------------
+
+
+def _planned(flow: ProjectFlow, tracker: CostTracker, **changes: Any) -> None:
+    assert _run(flow, tracker, FakeTurn.final(_output(**changes)))[0].ok
+
+
+def test_approve_queries_reopens_with_the_plan_version(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _planned(flow, tracker)
+    assert flow.approve_queries(by=HUMAN) == 1
+    assert flow.machine.current_checkpoint == "gather.search"
+    assert flow.machine.status == "drafting"
+    reopen = _events(flow, "stage.reopen")[-1]
+    assert reopen.by == HUMAN and reopen.data[QUERIES_APPROVED] == 1
+    assert queries_approval(flow.store) == (1, HUMAN)
+    assert flow.machine.send_back_notes("gather.search") == []  # not the agent's context
+
+
+def test_approve_queries_is_refused_otherwise(flow: ProjectFlow, tracker: CostTracker) -> None:
+    with pytest.raises(TransitionError, match="awaits review"):
+        flow.approve_queries(by=HUMAN)  # nothing drafted yet
+    flow.start_drafting("gather.search", by=HUMAN)
+    flow.submit("gather.search", by=HUMAN)  # submitted without a plan
+    with pytest.raises(TransitionError, match="no query plan"):
+        flow.approve_queries(by=HUMAN)
+    flow.send_back("gather.search", "draft a plan", by=HUMAN)
+    _planned(flow, tracker)
+    with pytest.raises(ApprovalError):
+        flow.approve_queries(by="agent")
+    before = len(flow.store.read("events"))
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    with pytest.raises(TransitionError, match="already approved"):
+        flow.approve_queries(by=HUMAN)  # the results await review now
+    assert len(flow.store.read("events")) > before
+    assert flow.machine.status == "awaiting_review"
+
+
+def test_run_searches_runs_each_query_once_and_submits(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    provider = Provider()
+    results = run_searches(flow, provider)
+    assert results.plan_version == 1
+    assert [r.database for r in results.runs] == ["openalex", "arxiv"]
+    openalex, arxiv = results.runs
+    assert openalex.kind == "full" and openalex.plan_version == 1 and openalex.by == HUMAN
+    assert openalex.status == "ok" and openalex.total == 287135 and openalex.hits == 3
+    assert [r.id for r in openalex.records] == openalex.raw_ids and openalex.records[0].title
+    assert arxiv.total == 982 and len(arxiv.records) == 3
+    assert [
+        r.url.params.get("per-page") or r.url.params.get("max_results") for r in provider.requests
+    ] == [
+        str(FULL_LIMIT),
+        str(FULL_LIMIT),
+    ]
+    stored = flow.store.read_search_run(openalex.run_id)
+    assert stored.records == openalex.records  # the raw results are in the log
+    assert results.summary == "results of plan v1: 6 records (openalex 3 of 287135, arxiv 3 of 982)"
+    assert flow.machine.status == "awaiting_review"
+    submit = _events(flow, "stage.submit")[-1]
+    assert submit.by == HUMAN and submit.data["summary"] == results.summary
+    # approving the checkpoint now approves the results and moves on
+    flow.approve("gather.search", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.snowball"
+
+
+def test_unavailable_databases_are_recorded_runs(flow: ProjectFlow, tracker: CostTracker) -> None:
+    queries = [
+        {"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Broad."},
+        {"database": "arxiv", "query": "all:llm", "rationale": "Preprints."},
+    ]
+    _planned(flow, tracker, queries=queries)
+    flow.approve_queries(by=HUMAN)
+    results = run_searches(flow, Provider())
+    scopus, _ = results.runs
+    assert scopus.status == "skipped" and scopus.reason == "SCOPUS_API_KEY is not set"
+    assert results.summary == "results of plan v1: 3 records (scopus skipped, arxiv 3 of 982)"
+
+
+def test_run_searches_resumes_after_a_crash(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_search(  # the openalex query ran before the process died
+        flow.store,
+        Provider(),
+        "openalex",
+        "x",
+        FULL_LIMIT,
+        protocol_version=1,
+        by=HUMAN,
+        kind="full",
+        plan_version=1,
+    )
+    provider = Provider()
+    results = run_searches(flow, provider)
+    assert len(provider.requests) == 1 and provider.requests[0].url.host == "export.arxiv.org"
+    assert [r.database for r in results.runs] == ["openalex", "arxiv"]
+    assert len(full_runs(flow.store, 1)) == 2
+
+
+def test_run_searches_is_refused_without_an_approved_plan(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    with pytest.raises(TransitionError, match="drafting"):
+        run_searches(flow, Provider())  # not_started
+    flow.start_drafting("gather.search", by=AGENT_ID)
+    with pytest.raises(TransitionError, match="not approved"):
+        run_searches(flow, Provider())
+    _planned(flow, tracker)
+    with pytest.raises(TransitionError, match="drafting"):
+        run_searches(flow, Provider())  # the plan awaits review
+    assert full_runs(flow.store, 1) == []
+
+
+def test_the_checkpoint_approves_results_not_plans(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _planned(flow, tracker)
+    with pytest.raises(TransitionError, match="approve the queries first"):
+        flow.approve("gather.search", by=HUMAN)
+    flow.approve_queries(by=HUMAN)
+    flow.submit("gather.search", by=HUMAN)  # submitted without running the queries
+    with pytest.raises(TransitionError, match="have not run yet"):
+        flow.approve("gather.search", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.search"
+
+
+def test_sending_back_results_starts_a_new_plan(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    flow.send_back("gather.search", "too many preprints; add PubMed", by=HUMAN)
+    queries = [{"database": "pubmed", "query": "llm[tiab]", "rationale": "Clinical."}]
+    outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output(queries=queries)))
+    assert outcome.ok and outcome.plan_version == 2
+    assert "too many preprints" in runtime.tasks[0].system
+    with pytest.raises(TransitionError, match="approve the queries first"):
+        flow.approve("gather.search", by=HUMAN)  # plan v2 has not been approved
+    assert flow.approve_queries(by=HUMAN) == 2
+
+
+# ---- PR #65 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_send_back_voids_the_queries_approval(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    flow.send_back("gather.search", "add PubMed", by=HUMAN)
+    assert queries_approval(flow.store) is None
+    # the query agent starts drafting plan v2 and the process dies before writing it
+    flow.start_drafting("gather.search", by=AGENT_ID)
+    with pytest.raises(TransitionError, match="not approved"):
+        run_searches(flow, Provider())  # the rejected v1 results are not resubmitted
+    assert flow.machine.status == "drafting"
+    with pytest.raises(TransitionError):
+        flow.approve("gather.search", by=HUMAN)
+
+
+class _Flaky(Provider):
+    """arXiv answers 404 (not retried, so no backoff) until ``healthy`` is set."""
+
+    healthy = False
+
+    def __call__(self, name: str) -> Connector:
+        if name == "arxiv" and not self.healthy:
+            return ArxivConnector(
+                transport=httpx2.MockTransport(lambda r: httpx2.Response(404)),
+            )
+        return super().__call__(name)
+
+
+def test_failed_runs_are_recorded_and_retried_on_resume(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    real_submit = flow.submit
+
+    def broken_submit(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(flow, "submit", broken_submit)
+    provider = _Flaky()
+    with pytest.raises(OSError, match="disk full"):
+        run_searches(flow, provider)
+    assert flow.machine.status == "failed"
+    assert "disk full" in _events(flow, "stage.fail")[-1].data["reason"]
+    failed = [r for r in full_runs(flow.store, 1) if r.database == "arxiv"]
+    assert [r.status for r in failed] == ["failed"] and "HTTP 404" in (failed[0].reason or "")
+    # the disk is fixed and arXiv is back: resume
+    monkeypatch.setattr(flow, "submit", real_submit)
+    provider.healthy = True
+    provider.requests.clear()
+    results = run_searches(flow, provider)
+    assert [r.url.host for r in provider.requests] == ["export.arxiv.org"]  # openalex stood
+    assert [(r.database, r.status) for r in results.runs] == [("openalex", "ok"), ("arxiv", "ok")]
+    assert flow.machine.status == "awaiting_review"
