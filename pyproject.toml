@@ -15,6 +15,8 @@ dependencies = [
     "jsonschema==4.26.0",
     "openai==3.35.1",
     "pdfplumber==0.11.10",
+    "fastapi==0.149.0",
+    "uvicorn==0.54.0",
 ]
 
 [project.optional-dependencies]
@@ -25,6 +27,7 @@ dev = [
     "types-PyYAML==6.0.12.20250516",
     "types-jsonschema==4.26.0.20261006",
     "httpx2==2.14.0",
+    "httpx==0.28.1",
 ]
 
 [project.scripts]

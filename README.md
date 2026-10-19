@@ -39,6 +39,7 @@ literate approve my-review scoping --by alex                     # adopt the pro
 literate chat my-review "what is still missing?"                 # ask; it may propose a command
 literate upload my-review papers/*.pdf                           # add PDFs; drives gather.upload
 literate show my-review gather.upload                            # the library
+literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex
 literate --json status my-review                                 # one JSON object for scripts

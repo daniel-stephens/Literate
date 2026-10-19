@@ -414,3 +414,22 @@ checkpoint with `N papers in the library: A added, D duplicates, F failed`; at a
 it only adds papers. `literate upload <slug> FILE...` prints one line per file (added, duplicate or
 failed with the reason) and exits 1 if any file failed; `literate show <slug> gather.upload` lists
 the library.
+
+## HTTP API (`literate.api.app`, H1-4a)
+
+`create_app(projects_dir)` is a FastAPI app over `ProjectFlow`, served by `literate serve` (127.0.0.1:8000
+by default; one local user, no authentication). Routes: `POST /projects` (like `new`), `GET /projects`,
+`GET /projects/{slug}` (like `status --json`), `GET /projects/{slug}/checkpoints/{checkpoint}` (like
+`show --json`), `POST .../approve` and `POST .../send-back` (body `by`, and `note`),
+`PUT /projects/{slug}/checkpoints/scoping/protocol` (body `by`, `text`; like `edit`),
+`GET /projects/{slug}/chat?limit=` and `GET /projects/{slug}/events`. `status_view` and `draft_view`
+build the same JSON the CLI prints with `--json`, and a test compares them. Approve, send-back and
+edit go through the flow and the machine, so the human-only rule is the machine's; no other route
+writes a checkpoint. Errors are `{"detail": <message>}`: 404 unknown project, 409 refused transition
+or existing project, 422 invalid input.
+
+`GET /projects/{slug}/events` is server-sent events read from `events.jsonl` itself (the source of
+truth, so events recorded by the CLI or an agent appear too): every line as a message with `id` = its
+line number, `event` = its `kind` and `data` = the line, then new lines as they are appended (polled
+every 0.5 s; a line without its newline yet waits). `after=N` or `Last-Event-ID: N` resumes after line
+N; `follow=false` ends after the existing lines.
