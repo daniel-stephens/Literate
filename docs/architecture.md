@@ -224,3 +224,22 @@ with the reason, never empty fake content. Every schema refuses unknown properti
   token. An empty or stopword-only query, or no match, returns no
   hits and a `note`. Unknown `paper_ids` are an error; papers without text are skipped. No embeddings
   and no new dependency in v0.
+## Settings bundles (`literate.core.review_types`, H0-7)
+
+`ReviewSettings` is the typed bundle of SPEC §3.3: `name`, `reviewers` (1 or 2),
+`agent_may_exclude_alone`, `human_checks` (`all`, `unsure_and_includes` or `spot_check:<fraction>`,
+kept as the spec's string and parsed on demand into `HumanChecks`, whose `applies_to(decision)` says
+whether a human must check a decision by rule), `quality_scoring`, `required_fields`,
+`reporting_checklist` (`PRISMA-ScR`, `PRISMA-2020+PRISMA-S` or `PRISMA-RR-draft`) and
+`calibration_size` (default 20). Bundles are frozen, strict pydantic models with unknown fields
+forbidden; `required_fields` is a tuple, so a stage cannot change the shared bundle in place either.
+`applies_to` refuses an unknown decision value rather than answering "no check needed".
+`BUNDLES` is a read-only mapping of the three built-ins (`scoping`, `systematic`, `rapid`), reached
+through `get_bundle(name)` (`UnknownBundleError` otherwise) and listed by `bundle_names()`.
+
+The store is wired to it: `ProjectStore.create` calls `validate_bundle(review_type, settings_bundle)`
+before creating anything, so an unknown type or bundle never produces a folder, and `store.settings`
+returns the bundle named in `project.yaml` (raising `UnknownBundleError` if that name is unknown to
+this build; opening the folder itself still works, because the store is not the validator). Stages read
+`store.settings` rather than hard-coding behaviour; the dual-reviewer and quality-scoring features
+that `systematic` and `rapid` switch on are later backlog items.

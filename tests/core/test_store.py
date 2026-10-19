@@ -649,3 +649,30 @@ def test_only_store_writes_files() -> None:
             offenders.append(rel)
         assert not VENDOR_SDKS.search(text) or rel.startswith("literate/runtime/"), rel
     assert offenders == [], f"file writes outside ProjectStore: {offenders}"
+
+
+def test_create_validates_review_type(tmp_path: Path) -> None:
+    from literate.core.review_types import UnknownBundleError
+
+    with pytest.raises(UnknownBundleError, match="unknown review type"):
+        ProjectStore.create(tmp_path, "demo", "Demo", "umbrella")
+    with pytest.raises(UnknownBundleError, match="unknown settings bundle"):
+        ProjectStore.create(tmp_path, "demo", "Demo", "scoping", settings_bundle="fast")
+    assert not (tmp_path / "demo").exists()  # nothing was created
+    assert not any(tmp_path.iterdir())
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "rapid", settings_bundle="systematic")
+    assert store.meta.review_type == "rapid" and store.meta.settings_bundle == "systematic"
+
+
+def test_settings_bundle_of_project(tmp_path: Path) -> None:
+    from literate.core.review_types import BUNDLES, UnknownBundleError
+
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    assert store.settings is BUNDLES["scoping"]
+    assert ProjectStore.open(tmp_path, "demo").settings.reporting_checklist == "PRISMA-ScR"
+    # a folder naming a bundle this build does not have still opens; reading the bundle fails
+    store.update_meta(settings_bundle="fast")
+    reopened = ProjectStore.open(tmp_path, "demo")
+    assert reopened.meta.settings_bundle == "fast"
+    with pytest.raises(UnknownBundleError):
+        _ = reopened.settings
