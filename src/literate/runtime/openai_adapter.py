@@ -328,19 +328,18 @@ def _to_wire(message: Message) -> dict[str, Any]:
 
 
 def _assistant_wire(content: str | None, tool_calls: Any) -> dict[str, Any]:
-    return {
-        "role": "assistant",
-        "content": content,
-        "tool_calls": [
-            {
-                "id": c.id,
-                "type": "function",
-                "function": {"name": c.function.name, "arguments": c.function.arguments},
-            }
-            for c in (tool_calls or [])
-            if getattr(c, "type", "function") == "function"
-        ],
-    }
+    calls = [
+        {
+            "id": c.id,
+            "type": "function",
+            "function": {"name": c.function.name, "arguments": c.function.arguments},
+        }
+        for c in (tool_calls or [])
+        if getattr(c, "type", "function") == "function"
+    ]
+    if not calls:  # the API requires content unless tool_calls is non-empty
+        return {"role": "assistant", "content": content or ""}
+    return {"role": "assistant", "content": content, "tool_calls": calls}
 
 
 def _tool_wire(result: ToolResult) -> dict[str, Any]:

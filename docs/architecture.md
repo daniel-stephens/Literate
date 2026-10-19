@@ -120,9 +120,10 @@ a restart keeps counting. The budget comes from `LITERATE_BUDGET_USD` (default 2
 negatives are rejected. A task's own `budget_remaining_usd` is a second, per-task cap that the runtime
 enforces on top: it stops with `budget` once the task's spending plus the next estimate would exceed it.
 The estimate covers everything the model would see on that turn, tool results included. Prices are a table of
-USD per million tokens keyed by model name, replaceable through `prices`; a dated name the API reports
-(`gpt-4o-mini-2024-07-18`) resolves to the longest base entry it extends (`gpt-4o-mini`), so the
-pre-call estimate and the post-call record use the same rate; a model that matches nothing is charged
+USD per million tokens keyed by model name, replaceable through `prices`; a dated snapshot name the
+API reports (`gpt-4o-mini-2024-07-18`) resolves to its base entry (`gpt-4o-mini`), so the pre-call
+estimate and the post-call record use the same rate. Nothing else is inferred: `gpt-5-pro` and `o3-pro`
+are listed at their own (much higher) rates, and any other unlisted variant or unknown model is charged
 at a conservative fallback rate and its record carries `price_source: "fallback"`.
 
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is

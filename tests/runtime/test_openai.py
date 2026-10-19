@@ -318,7 +318,7 @@ def test_unsupported_tool_call_type_is_reported_but_not_echoed(tracker: CostTrac
         result.trace[0].result.error is not None and "unsupported" in result.trace[0].result.error
     )
     second = client.requests[1]["messages"]
-    assert second[2]["role"] == "assistant" and second[2]["tool_calls"] == []
+    assert second[2] == {"role": "assistant", "content": ""}  # no empty tool_calls, content set
     assert all(m["role"] != "tool" for m in second)  # no orphan tool message for the API to reject
 
 
