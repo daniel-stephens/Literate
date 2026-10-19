@@ -25,8 +25,8 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 from literate import __version__
 from literate.core.brief import BriefMissingError
 from literate.core.flow import ProjectFlow
+from literate.core.jobs import JobRunner
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_slug
 from literate.core.protocol import ProtocolError
@@ -50,6 +51,14 @@ from literate.core.store import (
     StoreError,
     UnknownRecordError,
 )
+from literate.runtime.base import AgentRuntime, RuntimeConfigError
+from literate.runtime.cost import CostTracker
+from literate.runtime.select import make_runtime, runtime_name_from_env
+from literate.stages.chat import MAX_MESSAGE, chat_turn
+from literate.stages.scoping import load_question_lists, run_scoping
+
+RuntimeFactory = Callable[[str, CostTracker], AgentRuntime]
+"""Builds a runtime by name: :func:`~literate.runtime.select.make_runtime`, or a test's fake."""
 
 API_ACTOR = "literate-api"
 """The ``by`` on the project-creation transitions the API makes itself (never approvals)."""
@@ -84,13 +93,97 @@ class ProtocolEdit(HumanAction):
     text: str = Field(min_length=1)
 
 
-def create_app(projects_dir: Path | None = None) -> FastAPI:
-    """The API app for the projects under ``projects_dir`` (default: ``projects_root()``)."""
+class RunScoping(BaseModel):
+    """Body of the scoping run: like ``literate run scoping`` (question lists already uploaded)."""
+
+    request: str = Field(default="", max_length=4000)
+    question_files: list[str] = Field(default_factory=list, max_length=20)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class ChatIn(BaseModel):
+    """Body of a chat message."""
+
+    text: str
+    runtime: str | None = None
+    model: str | None = None
+
+
+class JobNotFoundError(LookupError):
+    """No such job in this project (404)."""
+
+
+class InputError(ValueError):
+    """A request the API refuses as invalid input (422)."""
+
+
+class _Projects:
+    """Per-project job runners and the "a scoping run is in progress" flag (one local user)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._runners: dict[str, JobRunner] = {}
+        self._busy: set[str] = set()
+
+    def runner(self, store: ProjectStore) -> JobRunner:
+        with self._lock:
+            if store.slug not in self._runners:
+                self._runners[store.slug] = JobRunner(store, stage="scoping")
+            return self._runners[store.slug]
+
+    def find(self, slug: str) -> JobRunner | None:
+        with self._lock:
+            return self._runners.get(slug)
+
+    def refuse_if_busy(self, slug: str) -> None:
+        """Raise if a scoping run is in progress for the project."""
+        with self._lock:
+            if slug in self._busy:
+                raise TransitionError(f"a scoping run is in progress for {slug!r}; wait for it")
+
+    def claim(self, slug: str) -> None:
+        """Mark the project busy until :meth:`release` (call under the project's write lock)."""
+        with self._lock:
+            self._busy.add(slug)
+
+    def release(self, slug: str) -> None:
+        """The run is over: writes are allowed again."""
+        with self._lock:
+            self._busy.discard(slug)
+
+    def close(self) -> None:
+        with self._lock:
+            runners = list(self._runners.values())
+        for runner in runners:
+            runner.close()
+
+
+def create_app(
+    projects_dir: Path | None = None, runtime_factory: RuntimeFactory | None = None
+) -> FastAPI:
+    """The API app for the projects under ``projects_dir`` (default: ``projects_root()``).
+
+    ``runtime_factory`` builds agent runtimes (default :func:`make_runtime`); tests pass one that
+    returns the fake runtime.
+    """
     root = projects_dir if projects_dir is not None else projects_root()
-    app = FastAPI(title="LITERATE", version=__version__)
+    build_runtime: RuntimeFactory = runtime_factory or make_runtime
+    projects = _Projects()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        projects.close()  # let a running scoping job finish before the process exits
+
+    app = FastAPI(title="LITERATE", version=__version__, lifespan=lifespan)
 
     @app.exception_handler(ProjectNotFoundError)
     async def _not_found(request: Request, exc: ProjectNotFoundError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    @app.exception_handler(JobNotFoundError)
+    async def _no_job(request: Request, exc: JobNotFoundError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=404)
 
     @app.exception_handler(TransitionError)
@@ -101,7 +194,13 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     async def _exists(request: Request, exc: ProjectExistsError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
-    for error in (UnknownRecordError, InvalidNameError, UnknownBundleError, ProtocolError):
+    for error in (
+        UnknownRecordError,
+        InvalidNameError,
+        UnknownBundleError,
+        ProtocolError,
+        InputError,
+    ):
 
         @app.exception_handler(error)
         async def _invalid(request: Request, exc: Exception) -> JSONResponse:
@@ -120,15 +219,36 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     locks_guard = threading.Lock()
 
     @contextmanager
-    def writing(slug: str) -> Iterator[None]:
-        """Hold the project's lock for one write: check-and-append in the machine stays atomic."""
+    def locked(slug: str) -> Iterator[None]:
+        """Hold the project's lock without refusing while a run is in progress (status reads)."""
         with locks_guard:
             lock = locks.setdefault(slug, threading.Lock())
         with lock:
             yield
 
+    @contextmanager
+    def writing(slug: str) -> Iterator[None]:
+        """Hold the project's lock for one write: check-and-append in the machine stays atomic."""
+        validate_slug(slug)  # no lock is created for a name that cannot be a project
+        with locks_guard:
+            lock = locks.setdefault(slug, threading.Lock())
+        with lock:
+            projects.refuse_if_busy(slug)  # a running scoping job writes on its own thread
+            yield
+
     def flow(slug: str) -> ProjectFlow:
         return ProjectFlow(ProjectStore.open(root, slug))
+
+    def runtime_for(store: ProjectStore, name: str | None) -> tuple[CostTracker, AgentRuntime]:
+        try:
+            chosen = name or runtime_name_from_env()
+            tracker = CostTracker(store)
+        except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
+            raise InputError(str(exc)) from exc
+        try:
+            return tracker, build_runtime(chosen, tracker)
+        except (ValueError, RuntimeConfigError) as exc:  # no API key; bugs propagate as 500
+            raise InputError(f"cannot start the {chosen} runtime: {exc}") from exc
 
     @app.post("/projects", status_code=201)
     def create_project(body: NewProject) -> dict[str, Any]:
@@ -153,7 +273,8 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     @app.get("/projects/{slug}")
     def status(slug: str) -> dict[str, Any]:
         """Where the project is and what it has done and spent (like ``status --json``)."""
-        with writing(slug):  # building the machine may repair project.yaml: serialise it
+        validate_slug(slug)  # no lock is created for a name that cannot be a project
+        with locked(slug):  # building the machine may repair project.yaml: serialise it
             return status_view(ProjectStore.open(root, slug))
 
     @app.get("/projects/{slug}/checkpoints/{checkpoint}")
@@ -198,6 +319,88 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
             "edited": "scoping",
             "protocol_version": version,
             "status": project.machine.status,
+        }
+
+    @app.post("/projects/{slug}/checkpoints/scoping/run", status_code=202)
+    def run_scoping_job(slug: str, body: RunScoping) -> dict[str, Any]:
+        """Start the scoping agent as a background job; follow it with the job route or events.
+
+        Every check runs under the project's write lock, before anything is written; the project
+        is then marked busy until the job ends, so no other write can interleave with the run.
+        """
+        with writing(slug):
+            project = flow(slug)
+            machine = project.machine
+            if machine.current_checkpoint != "scoping" or machine.status in (
+                "awaiting_review",
+                "approved",
+            ):
+                raise TransitionError(
+                    f"cannot run scoping: the project is at {machine.current_checkpoint} "
+                    f"({machine.status})"
+                )
+            load_question_lists(project, body.question_files)  # 422 before anything is written
+            tracker, runtime = runtime_for(project.store, body.runtime)
+
+            def job() -> dict[str, Any]:
+                outcome = run_scoping(
+                    project,
+                    runtime,
+                    tracker,
+                    question_files=body.question_files,
+                    request=body.request,
+                    model=body.model,
+                )
+                return outcome.model_dump()
+
+            projects.claim(slug)
+            try:
+                # released only once the outcome is stored and job.done is written, so no write
+                # can land between the run and the job's own record of it
+                job_id = projects.runner(project.store).submit(
+                    "run scoping", job, on_finish=lambda _: projects.release(slug)
+                )
+            except BaseException:
+                projects.release(slug)
+                raise
+        return {"job_id": job_id}
+
+    @app.get("/projects/{slug}/jobs/{job_id}")
+    def job_status(slug: str, job_id: str) -> dict[str, Any]:
+        """A job's state (``running``, ``done`` or ``failed``) and, once finished, its result."""
+        ProjectStore.open(root, slug)  # 404 for an unknown project
+        runner = projects.find(slug)
+        try:
+            if runner is None:
+                raise KeyError(job_id)
+            outcome = runner.outcome(job_id)
+        except KeyError:
+            raise JobNotFoundError(f"no job {job_id!r} in project {slug!r}") from None
+        if outcome is None:
+            return {"job_id": job_id, "state": "running"}
+        return {
+            "job_id": job_id,
+            "state": "done" if outcome.ok else "failed",
+            "result": outcome.result,
+            "error": outcome.error,
+        }
+
+    @app.post("/projects/{slug}/chat")
+    def chat(slug: str, body: ChatIn) -> dict[str, Any]:
+        """One chat turn: the reply and any proposed command (a failed turn is ``ok: false``)."""
+        if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
+            raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
+        with writing(slug):  # the turn writes the chat, events and costs
+            project = flow(slug)
+            tracker, runtime = runtime_for(project.store, body.runtime)
+            reply = chat_turn(project, runtime, tracker, body.text, model=body.model)
+        return {
+            "ok": reply.ok,
+            "reply": reply.reply,
+            "proposed": reply.action.model_dump() if reply.action is not None else None,
+            "stop_reason": reply.stop_reason,
+            "reason": reply.reason,
+            "cost_usd": reply.cost_usd,
         }
 
     @app.get("/projects/{slug}/chat")
