@@ -162,3 +162,38 @@ The model is the task's hint, else `LITERATE_OPENAI_MODEL`, else `gpt-4o-mini`; 
 `max_completion_tokens` are passed through. Tests never call the API: an in-memory client returns
 responses built from recorded JSON under `tests/runtime/fixtures/openai/` or raises SDK exceptions, and
 a test patches `socket.connect` to prove no network is touched.
+
+## Tool registry and allowlists (`literate.tools`, H0-6a)
+
+`literate.tools.registry.Tool(name, description, parameters, fn)` is one stage tool: the name and
+JSON schema the model sees (its `spec` is the runtime contract's `ToolSpec`) and the function
+`fn(context, arguments)` that runs. Names are lower snake case; `approve`, `send_back` and
+`submit_output` are reserved (design rule 1: an agent can never be handed an approve tool; the
+runtime's synthetic output tool cannot collide with a real one). The schema is checked when the tool is
+built, and must describe an object; a `Tool` that breaks these rules fails at construction with a
+pydantic `ValidationError`. `ToolRegistry` holds every tool by name (`register`, `add`, the
+`@registry.tool(...)` decorator, `get`, `spec`, `names`); a duplicate name is a `RegistryError`, and
+`add`/`tool` report a reserved name or a bad schema as `RegistryError` as well, so a loader can catch
+one exception type. The default schema is an object that accepts no arguments.
+
+`literate.tools.allowlists.ALLOWLISTS` maps every checkpoint except `done` to the frozenset of tool
+names its agent may call (design rule 4), following the table in SPEC §3.8: the read tools
+(`read_brief`, `read_protocol`, `list_papers`, `read_paper_pages`, `search_paper_text`) plus
+`write_draft` at the drafting checkpoints, `search_database` only at `gather.search`,
+`fetch_references`/`fetch_citations` only at `gather.snowball`, `record_decision` only at `filter`,
+`record_answer` only at `review`; `project` has none. Lists are keyed by checkpoint, not stage, because
+the gather sub-steps differ. A name may be on a list before its tool exists.
+
+`StageTools(registry, ToolContext(store, checkpoint, protocol_version, by))` is the `ToolExecutor` a
+stage hands to the runtime. `specs()` returns the specs of the allowed tools that are registered, sorted
+by name, for `AgentTask.tools`. `call(ToolCall)` refuses a tool that is not on the checkpoint's list
+(even if registered), reports an allowed-but-unregistered tool as not implemented, validates the
+arguments against the schema with `jsonschema`, runs the function with the context, and requires a
+JSON-serialisable output. A `ToolError` raised by the tool passes its message through; any other
+exception becomes `"<tool> failed with <Type>: <message>"`. Every outcome is an error `ToolResult`,
+never an exception into the runtime. Every call, successful or not, appends one `Event` of kind
+`tool.call` to `events.jsonl` through the store, with the tool name, call id, argument *keys*, `ok`, the
+error, the output size and the duration; argument values and outputs are not copied into the log,
+and validation messages, which quote the offending value, are cut at 300 characters. The audit write
+is the one thing in `call()` that can raise (a store error): a call that cannot be audited must not
+look like success, and both runtimes turn that exception into an error result.
