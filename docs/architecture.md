@@ -289,3 +289,21 @@ send-back notes under `# Notes from the reviewer`; the tools are the checkpoint'
 registry implements it; `budget_remaining_usd` is what the cost tracker has left; `stage` and
 `protocol_version` come from the project. With no brief it raises `BriefMissingError` rather than
 calling a model without the shared memory.
+
+
+## Protocol document (`literate.core.protocol`, H1-2a)
+
+A protocol version (`protocol/questions.vNNN.yaml`) is a `Protocol`: the `review_question`, the
+`questions` (`Q1…`, each with an `answer_type` of `text`, `yes_no`, `number` or `category`, the
+categories for a category question, a `source` of `agent` or `user`, and `duplicate_of` when a merge
+found a twin), the `inclusion` (`I1…`) and `exclusion` (`E1…`) criteria, the agent's
+`recommendation` (review type and reason) and its `clarifying_questions`. Models are frozen;
+`protocol_to_yaml` and `protocol_from_yaml` convert to and from the file, and every read error is a
+`ProtocolError` with a short reason.
+
+The scoping agent submits `SCOPING_OUTPUT_SCHEMA` (texts only; every array and string bounded);
+`protocol_from_output` validates it and assigns the ids. `parse_question_list(data, filename)` reads
+a user's list (YAML, or plain text one per line) as `source: user` questions, and
+`merge_questions(user, agent)` puts the user's questions first and the agent's after them, flagging
+rather than dropping an agent question that repeats a user one (`is_duplicate`: same normalised
+text, or similarity ≥ 0.85).
