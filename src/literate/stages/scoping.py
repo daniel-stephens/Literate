@@ -137,9 +137,11 @@ def run_scoping(
         by=AGENT_ID,
     )
     spent_before = tracker.spent_usd
+    usage_known = True
     try:
         result = runtime.run(task, tools)
     except Exception as exc:  # a runtime bug must still leave a recorded failure
+        usage_known = False  # turns and tokens before the exception are lost; cost is not
         result = AgentResult(
             model=task.model or "unknown",
             runtime=getattr(runtime, "name", "unknown"),
@@ -147,7 +149,7 @@ def run_scoping(
             error=f"runtime raised {type(exc).__name__}: {exc}",
             cost_usd=max(0.0, tracker.spent_usd - spent_before),  # calls made before it raised
         )
-    _record_run(flow, result)
+    _record_run(flow, result, usage_known=usage_known)
     if not result.ok:
         return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
     try:
@@ -214,7 +216,7 @@ def _summary(protocol: Protocol, version: int) -> str:
     )
 
 
-def _record_run(flow: ProjectFlow, result: AgentResult) -> None:
+def _record_run(flow: ProjectFlow, result: AgentResult, *, usage_known: bool = True) -> None:
     flow.store.append(
         "events",
         Event(
@@ -231,6 +233,7 @@ def _record_run(flow: ProjectFlow, result: AgentResult) -> None:
                 "tokens_out": result.usage.tokens_out,
                 "cost_usd": result.cost_usd,
                 "error": result.error,
+                "usage_known": usage_known,
             },
         ),
     )

@@ -8,6 +8,7 @@ flow adds what else must happen around them: the brief gets a new version after 
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from literate.core.brief import (
@@ -22,6 +23,8 @@ from literate.core.machine import StageMachine, TransitionError, require_human
 from literate.core.models import Event
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.store import ProjectStore
+
+_log = logging.getLogger(__name__)
 
 FLOW_ACTOR = "literate-flow"
 """The ``by`` on the project-creation transitions the flow makes itself (never approvals)."""
@@ -119,10 +122,6 @@ class ProjectFlow:
             number, _ = adopted
             try:
                 self._store.update_meta(protocol_version=number)
-                self._store.append(
-                    "events",
-                    Event(kind=PROTOCOL_ADOPTED, stage=checkpoint, by=by, data={"version": number}),
-                )
             except Exception as exc:  # recorded, never silent; the approval already stands
                 self._store.append(
                     "events",
@@ -134,6 +133,16 @@ class ProjectFlow:
                     ),
                 )
                 adopted = None  # the brief must not show a protocol the project did not adopt
+            else:
+                try:
+                    self._store.append(
+                        "events",
+                        Event(
+                            kind=PROTOCOL_ADOPTED, stage=checkpoint, by=by, data={"version": number}
+                        ),
+                    )
+                except Exception:  # project.yaml holds the adoption; only its event is missing
+                    _log.exception("protocol v%s adopted but its event was not recorded", number)
         update = BriefUpdate(
             checkpoint=checkpoint,
             by=by,

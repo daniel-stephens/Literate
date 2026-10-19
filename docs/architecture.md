@@ -337,4 +337,7 @@ validated before the machine approves (no protocol, or an unreadable one, is a `
 and nothing is written), then `project.yaml` gets the `protocol_version`, a `protocol.adopted` event
 is recorded, and the brief's `Review question` section shows the question, the questions, the
 criteria and the recommendation, one line each. If recording the adoption fails, the approval
-stands, a `protocol.failed` event records the error and the brief does not claim the protocol.
+stands, a `protocol.failed` event records the error and the brief does not claim the protocol. If
+only the `protocol.adopted` event cannot be appended, `project.yaml` already holds the adoption, so
+the brief shows it and the missing event is logged to stderr. `agent.run` carries `usage_known:
+false` when the runtime raised: its turns and tokens are lost, while its cost comes from the cost log.
