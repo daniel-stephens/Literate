@@ -366,7 +366,6 @@ recent chat.
 Both agents start through `stages.base.run_agent`, which turns an exception from the runtime into an
 `error` result carrying the spend recorded during the run, and `stages.base.record_agent_run`, which
 writes the `agent.run` event.
-stands, a `protocol.failed` event records the error and the brief does not claim the protocol.
 
 ## Ingestion (`literate.ingest`, H2-1a)
 
@@ -378,7 +377,8 @@ text is empty). An empty file, a file without a `%PDF-` header, a corrupt or enc
 normalising ligatures and hyphenation is the quote check's job (SPEC §3.8).
 
 `extract_metadata(pages)` reads the first two pages: the title (the first line of at least three
-words that is not a journal, licence, arXiv or e-mail line, joined with a wrapped second line), the
+words before the abstract heading that is not a venue, licence, arXiv, e-mail or author-list line,
+joined with a wrapped second line; none if the abstract comes first), the
 abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index terms`, de-hyphenated,
 at most 3,000 characters), a DOI, an arXiv id and a year (from the arXiv id, else the first plausible
 year on page 1). It returns `None` for anything it does not find.
@@ -387,5 +387,8 @@ year on page 1). It returns `None` for anything it does not find.
 either records `ingest.duplicate` (the same bytes are already a paper) or writes
 `text/<id>.pages.json` and `papers/<id>.json` (`source` and `found_via` `upload`, `file`,
 `text_path`, `page_count`; the title falls back to the file name) and records `ingest.done` with
-pages, characters, whether a title was found, and the page warnings. A failure records
-`ingest.failed` with the reason, writes no paper and raises `IngestError`.
+pages, characters, whether a title was found, and the page warnings. Any failure, during
+extraction or while writing, records `ingest.failed` with the reason (and `pages_written` when a
+page map was left without its paper; ingesting the same bytes again rewrites it), writes no paper
+record and raises `IngestError`. Encrypted PDFs are recognised by pdfminer's exception classes along
+the cause chain, not only by the message.

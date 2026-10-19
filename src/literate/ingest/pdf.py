@@ -64,8 +64,7 @@ def extract_pages(data: bytes) -> Extraction:
     except PdfReadError:
         raise
     except Exception as exc:
-        message = str(exc).lower()
-        if "password" in message or "encrypt" in message:
+        if _is_encryption_error(exc):
             raise PdfReadError("the PDF is password-protected or encrypted") from exc
         raise PdfReadError(f"cannot read the PDF: {type(exc).__name__}: {exc}") from exc
     if not any(page.text.strip() for page in pages):
@@ -73,3 +72,20 @@ def extract_pages(data: bytes) -> Extraction:
             f"no text on any of {len(pages)} pages; it may be scanned images without OCR"
         )
     return Extraction(pages=pages, warnings=warnings)
+
+
+def _is_encryption_error(exc: BaseException) -> bool:
+    """Whether ``exc`` or its causes are pdfminer's password or encryption errors.
+
+    pdfminer raises ``PDFPasswordIncorrect`` (often with an empty message) or
+    ``PDFEncryptionError``; pdfplumber may wrap them. The class names are checked along the cause
+    chain, and the message as a fallback.
+    """
+    seen: BaseException | None = exc
+    while seen is not None:
+        name = type(seen).__name__.lower()
+        text = str(seen).lower()
+        if "password" in name or "encrypt" in name or "password" in text or "encrypt" in text:
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False

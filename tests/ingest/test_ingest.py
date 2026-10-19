@@ -83,6 +83,22 @@ def test_encrypted(monkeypatch: pytest.MonkeyPatch) -> None:
         extract_pages(make_pdf(PAPER))
 
 
+class PDFPasswordIncorrect(Exception):  # noqa: N818 -- named like pdfminer's, no message
+    pass
+
+
+def test_encrypted_by_exception_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    def locked(*args: Any, **kwargs: Any) -> Any:
+        try:
+            raise PDFPasswordIncorrect()
+        except PDFPasswordIncorrect as inner:
+            raise RuntimeError("wrapped") from inner
+
+    monkeypatch.setattr("literate.ingest.pdf.pdfplumber.open", locked)
+    with pytest.raises(PdfReadError, match="password-protected or encrypted"):
+        extract_pages(make_pdf(PAPER))
+
+
 def test_no_text() -> None:
     with pytest.raises(NoTextError, match="no text on any of 2 pages"):
         extract_pages(make_pdf([[], []]))
@@ -137,6 +153,27 @@ def test_abstract_after_a_dash() -> None:
         _pages("A Paper With A Title\nAbstract\u2014We test dashes.\n1. Introduction")
     )
     assert meta.abstract == "We test dashes."
+
+
+@pytest.mark.parametrize(
+    "first_page",
+    [
+        "x\nAbstract\nWe evaluate how well models reason over text.",
+        "Short\nAnn Author, Bob Writer\nAbstract\nWe evaluate how well models reason.",
+        "Short\nAnn Author and Bob Writer\nAbstract: We evaluate models.",
+    ],
+)
+def test_no_title_is_better_than_an_invented_one(first_page: str) -> None:
+    assert extract_metadata(_pages(first_page)).title is None
+
+
+def test_venue_words_inside_a_title() -> None:
+    meta = extract_metadata(
+        _pages(
+            "Journal of Things, Vol. 3\nNeural Volume Rendering of Scenes\nAnn Author, Bob Writer"
+        )
+    )
+    assert meta.title == "Neural Volume Rendering of Scenes"
 
 
 def test_metadata_missing() -> None:
@@ -212,3 +249,20 @@ def test_failure_writes_no_paper(store: ProjectStore, data: bytes, error: str) -
 def test_unknown_file(store: ProjectStore) -> None:
     with pytest.raises(UnknownRecordError):
         ingest_file(store, "missing.pdf")
+
+
+def test_failure_after_extraction_is_recorded(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.add_file("a.pdf", make_pdf(PAPER))
+
+    def broken(record: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "write_paper", broken)
+    with pytest.raises(IngestError, match="OSError: disk full"):
+        ingest_file(store, "a.pdf")
+    assert store.list_papers() == []
+    (event,) = store.read("events")
+    assert event.kind == INGEST_FAILED and event.data["pages_written"] is True
+    assert event.data["error"] == "OSError: disk full"

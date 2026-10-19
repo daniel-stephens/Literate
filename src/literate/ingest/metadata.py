@@ -30,10 +30,14 @@ _SECTION = re.compile(
     re.IGNORECASE,
 )
 _NOT_TITLE = re.compile(
-    r"(arxiv:|preprint|under review|proceedings|conference|journal|vol\.|volume|copyright|"
-    r"licen[cs]e|@|https?://|^\d+$|^page \d+)",
+    r"(arxiv:|preprint|under review|copyright|licen[cs]e|@|https?://|^\d+$|^page \d+|"
+    r"^(proceedings|journal|conference|vol\.|volume)\b|\b(vol\.|volume)\s*\d)",
     re.IGNORECASE,
 )
+"""Lines that are venue, licence, arXiv or contact lines, not a title. Venue words count only at
+the start of a line or before a volume number, so "Neural Volume Rendering" stays a title."""
+_NAME = re.compile(r"^[A-Z][\w.'\-]*(\s+[A-Z][\w.'\-]*){0,3}\*?\d*$")
+"""One author name: up to four capitalised words (initials, hyphens, a footnote mark)."""
 
 
 class PaperMetadata(BaseModel):
@@ -67,10 +71,15 @@ def extract_metadata(pages: Sequence[PageText]) -> PaperMetadata:
 def _title(first_page: str) -> str | None:
     lines = [line.strip() for line in first_page.splitlines()]
     for index, line in enumerate(lines):
-        if len(line) < 10 or len(line.split()) < 3 or _NOT_TITLE.search(line):
-            continue
         if _ABSTRACT.match(line):
-            return None  # reached the abstract without a title
+            return None  # reached the abstract without a title: better none than an invented one
+        if (
+            len(line) < 10
+            or len(line.split()) < 3
+            or _NOT_TITLE.search(line)
+            or _is_author_line(line)
+        ):
+            continue
         title = line
         follow = lines[index + 1] if index + 1 < len(lines) else ""
         # a title wrapped onto a second line: no comma (author lists have them), no digits
@@ -85,6 +94,12 @@ def _title(first_page: str) -> str | None:
             title = f"{title} {follow}"
         return title[:MAX_TITLE]
     return None
+
+
+def _is_author_line(line: str) -> bool:
+    """A comma- or "and"-separated list of names, such as ``Ann Author, Bob Writer``."""
+    parts = [p.strip() for p in re.split(r",|\band\b|&", line) if p.strip()]
+    return len(parts) >= 2 and all(_NAME.match(p) for p in parts)
 
 
 def _abstract(text: str) -> str | None:

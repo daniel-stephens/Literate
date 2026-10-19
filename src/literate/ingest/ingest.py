@@ -65,22 +65,36 @@ def ingest_file(store: ProjectStore, name: str, *, by: str = INGEST_ACTOR) -> In
         reason = f"{type(exc).__name__}: {exc}"
         _event(store, INGEST_FAILED, by, {"file": name, "paper_id": paper_id, "error": reason})
         raise IngestError(f"{name}: {reason}") from exc
-    meta = extract_metadata(extraction.pages)
-    text_path = store.write_pages(paper_id, extraction.pages)
-    paper = PaperRecord(
-        id=paper_id,
-        title=meta.title or PurePath(name).stem,
-        year=meta.year,
-        doi=meta.doi,
-        abstract=meta.abstract,
-        external_ids={"arxiv": meta.arxiv_id} if meta.arxiv_id else {},
-        source="upload",
-        found_via="upload",
-        file=name,
-        text_path=text_path,
-        page_count=len(extraction.pages),
-    )
-    store.write_paper(paper)
+    pages_written = False
+    try:  # everything after extraction is recorded too; the paper record is written last
+        meta = extract_metadata(extraction.pages)
+        paper = PaperRecord(
+            id=paper_id,
+            title=meta.title or PurePath(name).stem,
+            year=meta.year,
+            doi=meta.doi,
+            abstract=meta.abstract,
+            external_ids={"arxiv": meta.arxiv_id} if meta.arxiv_id else {},
+            source="upload",
+            found_via="upload",
+            file=name,
+            text_path=f"text/{paper_id}.pages.json",
+            page_count=len(extraction.pages),
+        )
+        store.write_pages(paper_id, extraction.pages)
+        pages_written = True
+        store.write_paper(paper)
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        # a page map left without a paper is harmless (no paper points at it, and ingesting the
+        # same bytes again rewrites it), but the event says so
+        _event(
+            store,
+            INGEST_FAILED,
+            by,
+            {"file": name, "paper_id": paper_id, "error": reason, "pages_written": pages_written},
+        )
+        raise IngestError(f"{name}: {reason}") from exc
     _event(
         store,
         INGEST_DONE,
