@@ -307,3 +307,24 @@ a user's list (YAML, or plain text one per line) as `source: user` questions, an
 `merge_questions(user, agent)` puts the user's questions first and the agent's after them, flagging
 rather than dropping an agent question that repeats a user one (`is_duplicate`: same normalised
 text, or similarity ≥ 0.85).
+
+## Scoping agent (`literate.stages.scoping`, H1-2b)
+
+`run_scoping(flow, runtime, tracker, question_files=..., request=...)` is one agent run at the
+`scoping` checkpoint. It reads the named question lists first (a bad list raises `ProtocolError`
+before any transition or model call), starts drafting (or resumes a checkpoint left `drafting`),
+builds the task with `build_task` (brief, send-back notes, the `scoping` tools) and a first message
+holding the person's request, their questions, the text uploads (up to 20,000 characters) and the
+names of other uploads, and runs it with `SCOPING_OUTPUT_SCHEMA` as the output schema. Every run
+appends an `agent.run` event. A completed run's output becomes a `Protocol` (the user's questions
+merged in first), is written as the next protocol version, its clarifying questions are appended to
+`chat.jsonl` as `agent` messages, and the checkpoint is submitted with a summary. A runtime error,
+max turns, budget, schema-invalid output, an output the protocol model refuses, or an exception
+from the runtime fails the checkpoint with the reason; nothing is written or submitted in its place.
+
+Approving `scoping` through `ProjectFlow.approve` adopts the latest protocol version: it is read and
+validated before the machine approves (no protocol, or an unreadable one, is a `TransitionError`
+and nothing is written), then `project.yaml` gets the `protocol_version`, a `protocol.adopted` event
+is recorded, and the brief's `Review question` section shows the question, the questions, the
+criteria and the recommendation, one line each. If recording the adoption fails, the approval
+stands, a `protocol.failed` event records the error and the brief does not claim the protocol.

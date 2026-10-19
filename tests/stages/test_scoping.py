@@ -1,0 +1,354 @@
+"""The scoping agent with the fake runtime (issue H1-2b): happy path, send-back, tool error,
+invalid output, runtime failures, budget, and adopting the protocol on approval."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from literate.core.brief import EMPTY_QUESTION, section
+from literate.core.flow import PROTOCOL_ADOPTED, PROTOCOL_FAILED, ProjectFlow
+from literate.core.machine import TransitionError
+from literate.core.protocol import ProtocolError, protocol_from_yaml
+from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.base import NOTES_HEADING
+from literate.stages.scoping import AGENT_ID, AGENT_RUN, MAX_UPLOAD_CHARS, run_scoping
+from literate.tools.allowlists import allowed_tools
+
+HUMAN = "dana"
+
+
+def _output(**changes: Any) -> dict[str, Any]:
+    output: dict[str, Any] = {
+        "review_question": "How are LLMs evaluated on long-document reasoning?",
+        "questions": [
+            {"text": "Which benchmark is used?", "answer_type": "text"},
+            {"text": "Is the benchmark released?", "answer_type": "yes_no"},
+        ],
+        "inclusion": ["Evaluates an LLM"],
+        "exclusion": ["Not in English"],
+        "recommendation": {"review_type": "scoping", "reason": "A mapping question."},
+        "clarifying_questions": ["Should multimodal documents count?", "Any date limit?"],
+    }
+    output.update(changes)
+    return output
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    flow.approve("project", by=HUMAN)
+    return flow
+
+
+@pytest.fixture
+def tracker(flow: ProjectFlow) -> CostTracker:
+    return CostTracker(flow.store, budget_usd=5.0)
+
+
+def _run(flow: ProjectFlow, tracker: CostTracker, *turns: FakeTurn, **kw: Any) -> Any:
+    runtime = FakeRuntime(list(turns), tracker)
+    return run_scoping(flow, runtime, tracker, **kw), runtime
+
+
+def _events(flow: ProjectFlow, kind: str) -> list[Any]:
+    return [e for e in flow.store.read("events") if e.kind == kind]
+
+
+# ---- happy path ----------------------------------------------------------------------------------
+
+
+def test_happy_path(flow: ProjectFlow, tracker: CostTracker) -> None:
+    store = flow.store
+    store.add_file("notes.md", b"We care about narrative QA over whole books.")
+    store.add_file("paper.pdf", b"%PDF-1.4")
+    outcome, runtime = _run(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok and outcome.protocol_version == 1 and outcome.stop_reason == "completed"
+    assert flow.machine.current_checkpoint == "scoping"
+    assert flow.machine.status == "awaiting_review"
+    latest = store.read_latest("protocol")
+    assert latest is not None and latest[0] == 1
+    protocol = protocol_from_yaml(latest[1])
+    assert [q.id for q in protocol.questions] == ["Q1", "Q2"]
+    assert protocol.recommendation is not None
+    # the clarifying questions go to the chat, from the agent
+    chat = store.read("chat")
+    assert [(m.role, m.text, m.stage) for m in chat] == [
+        ("agent", "Should multimodal documents count?", "scoping"),
+        ("agent", "Any date limit?", "scoping"),
+    ]
+    # the submit summary and the run record
+    submit = _events(flow, "stage.submit")[-1]
+    assert submit.by == AGENT_ID
+    assert submit.data["summary"] == (
+        "protocol v1: 2 questions, 1 inclusion and 1 exclusion criteria; recommends scoping"
+    )
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["runtime"] == "fake" and run.data["stop_reason"] == "completed"
+    assert run.data["turns"] == 1 and run.data["tokens_in"] == 100
+    assert run.data["cost_usd"] == outcome.cost_usd
+    assert len(store.read("costs")) == 1
+    # what the agent saw: the brief, the text upload, the other upload by name, scoping tools only
+    (task,) = runtime.tasks
+    assert "# Brief: Demo review" in task.system
+    first = task.messages[0].content
+    assert "narrative QA over whole books" in first and "paper.pdf" in first
+    assert "%PDF" not in first and "previous draft" not in first
+    names = {t.name for t in task.tools}
+    assert names <= allowed_tools("scoping") and "approve" not in names
+    assert task.stage == "scoping"
+
+
+def test_long_uploads_are_cut(flow: ProjectFlow, tracker: CostTracker) -> None:
+    flow.store.add_file("a.txt", b"x" * (MAX_UPLOAD_CHARS + 10))
+    flow.store.add_file("b.txt", b"second")
+    _, runtime = _run(flow, tracker, FakeTurn.final(_output()))
+    first = runtime.tasks[0].messages[0].content
+    assert first.count("x") >= MAX_UPLOAD_CHARS and "[… cut" in first
+    assert "second" not in first and "b.txt" in first  # over the limit: listed by name only
+
+
+def test_question_lists_are_merged(flow: ProjectFlow, tracker: CostTracker) -> None:
+    flow.store.add_file("mine.txt", b"- Which benchmark is used?\n- Who funded the work?\n")
+    outcome, runtime = _run(
+        flow, tracker, FakeTurn.final(_output()), question_files=["mine.txt"], request="Be brief."
+    )
+    assert outcome.ok
+    first = runtime.tasks[0].messages[0].content
+    assert "Who funded the work?" in first and "Be brief." in first
+    assert first.count("Who funded the work?") == 1  # not shown again as a text upload
+    assert "Upload: mine.txt" not in first
+    latest = flow.store.read_latest("protocol")
+    assert latest is not None
+    questions = protocol_from_yaml(latest[1]).questions
+    assert [(q.id, q.source, q.duplicate_of) for q in questions] == [
+        ("Q1", "user", None),
+        ("Q2", "user", None),
+        ("Q3", "agent", "Q1"),
+        ("Q4", "agent", None),
+    ]
+
+
+def test_bad_question_list_raises_before_anything(flow: ProjectFlow, tracker: CostTracker) -> None:
+    flow.store.add_file("empty.txt", b"\n\n")
+    events = len(flow.store.read("events"))
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker)
+    with pytest.raises(ProtocolError, match="no questions"):
+        run_scoping(flow, runtime, tracker, question_files=["empty.txt"])
+    assert runtime.tasks == [] and len(flow.store.read("events")) == events
+    assert flow.machine.status == "not_started"
+
+
+# ---- send back -----------------------------------------------------------------------------------
+
+
+def test_sent_back_path(flow: ProjectFlow, tracker: CostTracker) -> None:
+    assert _run(flow, tracker, FakeTurn.final(_output()))[0].ok
+    flow.send_back("scoping", "add a question on input length", by=HUMAN)
+    second = _output(
+        questions=[
+            {"text": "Which benchmark is used?", "answer_type": "text"},
+            {"text": "How long are the inputs?", "answer_type": "number"},
+        ]
+    )
+    outcome, runtime = _run(flow, tracker, FakeTurn.final(second))
+    assert outcome.ok and outcome.protocol_version == 2
+    (task,) = runtime.tasks
+    assert NOTES_HEADING in task.system and "add a question on input length" in task.system
+    assert "protocol v1 (read_protocol)" in task.messages[0].content
+    latest = flow.store.read_latest("protocol")
+    assert latest is not None and "How long are the inputs?" in latest[1]
+    assert flow.machine.status == "awaiting_review"
+
+
+# ---- failures ------------------------------------------------------------------------------------
+
+
+def test_tool_error_is_returned_to_the_agent(flow: ProjectFlow, tracker: CostTracker) -> None:
+    outcome, runtime = _run(
+        flow,
+        tracker,
+        FakeTurn.calls(ToolCall(id="c1", name="read_protocol")),  # no protocol yet: a tool error
+        FakeTurn.final(_output()),
+    )
+    assert outcome.ok and flow.machine.status == "awaiting_review"
+    run = _events(flow, AGENT_RUN)[-1]
+    assert run.data["tool_calls"] == 1 and run.data["turns"] == 2
+    (tool_event,) = _events(flow, "tool.call")
+    assert tool_event.by == AGENT_ID and tool_event.data["ok"] is False
+    assert "no protocol yet" in tool_event.data["error"]
+
+
+@pytest.mark.parametrize(
+    ("turns", "stop_reason", "reason"),
+    [
+        ([FakeTurn.final({"review_question": "x"})], "invalid_output", "invalid_output"),
+        (
+            [
+                FakeTurn.final(
+                    _output(
+                        questions=[{"text": "q", "answer_type": "category", "categories": ["a"]}]
+                    )
+                )
+            ],
+            "invalid_output",
+            "invalid_output",
+        ),
+        ([FakeTurn.failure("HTTP 500 from the API")], "error", "HTTP 500"),
+        (
+            [FakeTurn.calls(ToolCall(id=f"c{n}", name="read_brief")) for n in range(3)],
+            "max_turns",
+            "max_turns",
+        ),
+        ([FakeTurn.final(_output())], "budget", "budget"),
+    ],
+)
+def test_failures_fail_the_checkpoint(
+    flow: ProjectFlow,
+    tracker: CostTracker,
+    turns: list[FakeTurn],
+    stop_reason: str,
+    reason: str,
+) -> None:
+    model = "fake-1"
+    if stop_reason == "budget":  # a priced model and a budget smaller than one call
+        tracker, model = CostTracker(flow.store, budget_usd=0.001), "gpt-4o"
+    outcome = run_scoping(flow, FakeRuntime(turns, tracker, model=model), tracker, max_turns=2)
+    assert not outcome.ok and outcome.stop_reason == stop_reason
+    assert outcome.reason is not None and reason in outcome.reason
+    assert flow.machine.status == "failed"
+    fail = _events(flow, "stage.fail")[-1]
+    assert fail.by == AGENT_ID and reason in fail.data["reason"]
+    assert flow.store.read_latest("protocol") is None
+    assert _events(flow, "stage.submit")[-1].stage == "project"  # scoping never submitted
+    assert flow.store.read("chat") == []
+    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == stop_reason
+    # a failed checkpoint can be drafted again
+    assert _run(flow, CostTracker(flow.store, budget_usd=5.0), FakeTurn.final(_output()))[0].ok
+
+
+class _Exploding:
+    """Pays for one call, then raises: an adapter bug after money was spent."""
+
+    name = "boom"
+
+    def __init__(self, tracker: CostTracker) -> None:
+        self._tracker = tracker
+
+    def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
+        self._tracker.record(
+            runtime=self.name,
+            model="gpt-4o",
+            tokens_in=1000,
+            tokens_out=100,
+            stage=task.stage,
+            prompt_hash="h",
+        )
+        raise RuntimeError("adapter bug")
+
+
+def test_runtime_exception_fails_the_checkpoint(flow: ProjectFlow, tracker: CostTracker) -> None:
+    outcome = run_scoping(flow, _Exploding(tracker), tracker)
+    assert not outcome.ok and outcome.reason == "error: runtime raised RuntimeError: adapter bug"
+    assert flow.machine.status == "failed"
+    assert outcome.cost_usd == pytest.approx(tracker.spent_usd) and outcome.cost_usd > 0
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["stop_reason"] == "error" and run.data["runtime"] == "boom"
+    assert run.data["cost_usd"] == outcome.cost_usd
+
+
+def test_wrong_checkpoint_or_status(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "early", "Early", "scoping")  # still at `project`
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    with pytest.raises(TransitionError, match="not 'scoping'"):
+        _run(flow, tracker, FakeTurn.final(_output()))
+    flow.approve("project", by=HUMAN)
+    assert _run(flow, tracker, FakeTurn.final(_output()))[0].ok
+    with pytest.raises(TransitionError):  # awaiting review: a person must act first
+        _run(flow, tracker, FakeTurn.final(_output()))
+    assert flow.store.list_versions("protocol") == [1]
+
+
+def test_resumes_a_crashed_draft(flow: ProjectFlow, tracker: CostTracker) -> None:
+    flow.start_drafting("scoping", by=AGENT_ID)  # a run that died before submitting
+    outcome, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok and len(_events(flow, "stage.start_drafting")) == 2  # project + scoping
+
+
+# ---- approval adopts the protocol ----------------------------------------------------------------
+
+
+def test_approval_adopts_the_protocol(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _run(flow, tracker, FakeTurn.final(_output()))
+    assert flow.store.meta.protocol_version == 0
+    brief_version = flow.approve("scoping", by=HUMAN)
+    assert flow.store.meta.protocol_version == 1
+    assert flow.machine.current_checkpoint == "gather.upload"
+    (adopted,) = _events(flow, PROTOCOL_ADOPTED)
+    assert adopted.data == {"version": 1} and adopted.by == HUMAN
+    latest = flow.store.read_latest("brief")
+    assert latest is not None and latest[0] == brief_version
+    body = section(latest[1], "Review question")
+    assert body is not None
+    assert body.startswith("How are LLMs evaluated on long-document reasoning? (protocol v1)")
+    assert "- Q2 (yes_no) Is the benchmark released?" in body
+    assert "- I1 Evaluates an LLM" in body and "- E1 Not in English" in body
+    assert "Recommended review type: scoping" in body
+    log = section(latest[1], "Stage log")
+    assert log is not None and "scoping approved by dana (protocol v1)" in log
+
+
+def test_approval_needs_a_readable_protocol(flow: ProjectFlow) -> None:
+    flow.start_drafting("scoping", by=AGENT_ID)
+    flow.submit("scoping", by=AGENT_ID)  # submitted with no protocol written
+    events = len(flow.store.read("events"))
+    with pytest.raises(TransitionError, match="no protocol"):
+        flow.approve("scoping", by=HUMAN)
+    flow.store.write_version("protocol", "review_question: x\nquestions: []\n")
+    with pytest.raises(TransitionError, match="protocol v1 cannot be approved"):
+        flow.approve("scoping", by=HUMAN)
+    assert len(flow.store.read("events")) == events
+    assert flow.machine.status == "awaiting_review" and flow.store.meta.protocol_version == 0
+
+
+def test_completed_output_the_protocol_refuses(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The schema and the model agree today; if they ever drift, the stage still fails cleanly."""
+
+    def refuse(output: Any) -> Any:
+        raise ProtocolError("invalid scoping output: drifted")
+
+    monkeypatch.setattr("literate.stages.scoping.protocol_from_output", refuse)
+    outcome, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    assert not outcome.ok and outcome.stop_reason == "invalid_output"
+    assert outcome.reason == "invalid_output: invalid scoping output: drifted"
+    assert flow.machine.status == "failed" and flow.store.read_latest("protocol") is None
+    # the runtime itself completed; its record says so
+    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == "completed"
+
+
+def test_failed_adoption_is_recorded(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(flow, tracker, FakeTurn.final(_output()))
+
+    real = flow.store.update_meta
+
+    def broken(**changes: Any) -> Any:
+        if "protocol_version" in changes:  # the machine's own writes still work
+            raise OSError("disk full")
+        return real(**changes)
+
+    monkeypatch.setattr(flow.store, "update_meta", broken)
+    flow.approve("scoping", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.upload"  # the approval stands
+    (failed,) = _events(flow, PROTOCOL_FAILED)
+    assert failed.data == {"version": 1, "error": "OSError: disk full"}
+    assert _events(flow, PROTOCOL_ADOPTED) == []
+    latest = flow.store.read_latest("brief")
+    assert latest is not None and section(latest[1], "Review question") == EMPTY_QUESTION

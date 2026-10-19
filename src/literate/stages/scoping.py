@@ -1,0 +1,243 @@
+"""The scoping agent: drafts the protocol for the person to approve (SPEC §3.8, scoping row).
+
+One :func:`run_scoping` call is one agent run at the ``scoping`` checkpoint. The agent reads the
+brief (in its system prompt), the user's text uploads and any question list, and submits a
+protocol: the review question, the question set, inclusion and exclusion criteria and a review-type
+recommendation (:data:`~literate.core.protocol.SCOPING_OUTPUT_SCHEMA`). The run writes it as the
+next ``protocol/questions.vNNN.yaml``, posts the agent's clarifying questions to the project chat
+and submits the checkpoint. Anything short of a valid protocol fails the checkpoint with the reason;
+nothing is ever submitted in its place. Approval is the person's, through
+:meth:`~literate.core.flow.ProjectFlow.approve`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from pydantic import BaseModel, ConfigDict
+
+from literate.core.flow import ProjectFlow
+from literate.core.machine import TransitionError
+from literate.core.models import ChatMessage, Event
+from literate.core.protocol import (
+    SCOPING_OUTPUT_SCHEMA,
+    Protocol,
+    ProtocolError,
+    Question,
+    merge_questions,
+    parse_question_list,
+    protocol_from_output,
+    protocol_to_yaml,
+)
+from literate.runtime.base import AgentResult, AgentRuntime, Message
+from literate.runtime.cost import CostTracker
+from literate.stages.base import build_task
+
+CHECKPOINT = "scoping"
+AGENT_ID = "scoping-agent"
+"""The ``by`` on the scoping agent's transitions, chat messages and tool calls."""
+AGENT_RUN = "agent.run"
+TEXT_UPLOADS = (".txt", ".md")
+MAX_UPLOAD_CHARS = 20_000
+"""Most characters of text uploads put into the agent's first message, in total."""
+
+SYSTEM_PROMPT = """You are the scoping agent of LITERATE, a literature review assistant.
+
+Your job is to draft the review protocol for the person running this review. You propose; the
+person decides. You cannot approve anything.
+
+Draft:
+- review_question: one clear question the review answers.
+- questions: the questions to answer for every included paper (usually 4 to 10). Each has an
+  answer_type: "text", "yes_no", "number" or "category" (a category question lists at least two
+  categories).
+- inclusion and exclusion: short, checkable criteria a screener can apply to a title and abstract.
+- recommendation: the review type that fits ("scoping", "systematic" or "rapid") and why.
+- clarifying_questions: what you would ask the person before going further (at most a few).
+
+Ground everything in the project brief and the uploads below. If the person supplied questions,
+they are kept as they are: do not repeat them; add only what is missing. If notes from the
+reviewer are present, the previous draft was sent back: address every note. You may read the
+previous draft with read_protocol. Submit the protocol with submit_output."""
+
+
+class ScopingOutcome(BaseModel):
+    """What one scoping run did."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool
+    """``True`` when a protocol was written and the checkpoint submitted for review."""
+    stop_reason: str
+    protocol_version: int | None = None
+    reason: str | None = None
+    """Why the checkpoint failed, when it did."""
+    cost_usd: float = 0.0
+
+
+def load_question_lists(flow: ProjectFlow, names: Sequence[str]) -> tuple[Question, ...]:
+    """The user's questions from the named ``files/`` uploads, in order, numbered ``Q1…``.
+
+    Raises:
+        ProtocolError: a list cannot be read (see :func:`parse_question_list`).
+        UnknownRecordError: no such upload.
+    """
+    questions: list[Question] = []
+    for name in names:
+        questions.extend(parse_question_list(flow.store.read_file(name), name))
+    return merge_questions(questions, ())
+
+
+def run_scoping(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    *,
+    question_files: Sequence[str] = (),
+    request: str = "",
+    model: str | None = None,
+    max_turns: int = 10,
+    seed: int | None = None,
+) -> ScopingOutcome:
+    """Run the scoping agent once and submit its protocol, or fail the checkpoint with the reason.
+
+    Args:
+        question_files: uploads in ``files/`` holding the user's own questions; merged into the
+            draft, user questions first.
+        request: extra instructions from the person, added to the first message.
+
+    Raises:
+        TransitionError: the project is not at ``scoping`` or the checkpoint cannot be drafted
+            (for example it is awaiting review). Nothing is written.
+        ProtocolError: a question list cannot be read. Raised before any transition or model call.
+    """
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT:
+        raise TransitionError(
+            f"the project is at {machine.current_checkpoint!r}, not {CHECKPOINT!r}"
+        )
+    user_questions = load_question_lists(flow, question_files)
+    if machine.status != "drafting":  # a crashed run left it drafting: resume as is
+        flow.start_drafting(CHECKPOINT, by=AGENT_ID)
+    task, tools = build_task(
+        flow.store,
+        CHECKPOINT,
+        SYSTEM_PROMPT,
+        tracker,
+        messages=[
+            Message(
+                role="user",
+                content=_first_message(flow, user_questions, request, set(question_files)),
+            )
+        ],
+        output_schema=SCOPING_OUTPUT_SCHEMA,
+        model=model,
+        max_turns=max_turns,
+        seed=seed,
+        by=AGENT_ID,
+    )
+    spent_before = tracker.spent_usd
+    try:
+        result = runtime.run(task, tools)
+    except Exception as exc:  # a runtime bug must still leave a recorded failure
+        result = AgentResult(
+            model=task.model or "unknown",
+            runtime=getattr(runtime, "name", "unknown"),
+            stop_reason="error",
+            error=f"runtime raised {type(exc).__name__}: {exc}",
+            cost_usd=max(0.0, tracker.spent_usd - spent_before),  # calls made before it raised
+        )
+    _record_run(flow, result)
+    if not result.ok:
+        return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
+    try:
+        protocol = protocol_from_output(result.output)
+        if user_questions:
+            merged = merge_questions(user_questions, protocol.questions)
+            protocol = Protocol.model_validate({**protocol.model_dump(), "questions": merged})
+    except (ProtocolError, ValueError) as exc:
+        return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
+    store = flow.store
+    version = store.write_version("protocol", protocol_to_yaml(protocol))
+    for text in protocol.clarifying_questions:
+        store.append("chat", ChatMessage(role="agent", text=text, stage=CHECKPOINT))
+    flow.submit(CHECKPOINT, summary=_summary(protocol, version), by=AGENT_ID)
+    return ScopingOutcome(
+        ok=True, stop_reason=result.stop_reason, protocol_version=version, cost_usd=result.cost_usd
+    )
+
+
+def _first_message(
+    flow: ProjectFlow, user_questions: Sequence[Question], request: str, lists: set[str]
+) -> str:
+    store = flow.store
+    parts = ["Draft the protocol for this review."]
+    if request.strip():
+        parts.append(f"The person asks:\n{request.strip()}")
+    if user_questions:
+        listed = "\n".join(f"- {q.text}" for q in user_questions)
+        parts.append(
+            f"The person's own questions (kept as they are; do not repeat them):\n{listed}"
+        )
+    budget = MAX_UPLOAD_CHARS
+    texts: list[str] = []
+    others: list[str] = []
+    for name in store.list_files():
+        if name in lists:  # already shown above as the person's questions
+            continue
+        if not name.lower().endswith(TEXT_UPLOADS) or budget <= 0:
+            others.append(name)
+            continue
+        text = store.read_file(name).decode("utf-8", errors="replace")
+        shown = text[:budget]
+        budget -= len(shown)
+        cut = "\n[… cut: the uploads are longer than this message allows]" if shown != text else ""
+        texts.append(f"## Upload: {name}\n{shown}{cut}")
+    if texts:
+        parts.append("Text uploads:\n\n" + "\n\n".join(texts))
+    if others:
+        parts.append("Other uploads (not shown): " + ", ".join(others))
+    latest = store.list_versions("protocol")
+    if latest:
+        parts.append(f"A previous draft exists: protocol v{latest[-1]} (read_protocol).")
+    return "\n\n".join(parts)
+
+
+def _summary(protocol: Protocol, version: int) -> str:
+    recommended = (
+        f"; recommends {protocol.recommendation.review_type}" if protocol.recommendation else ""
+    )
+    return (
+        f"protocol v{version}: {len(protocol.questions)} questions, "
+        f"{len(protocol.inclusion)} inclusion and {len(protocol.exclusion)} exclusion criteria"
+        f"{recommended}"
+    )
+
+
+def _record_run(flow: ProjectFlow, result: AgentResult) -> None:
+    flow.store.append(
+        "events",
+        Event(
+            kind=AGENT_RUN,
+            stage=CHECKPOINT,
+            by=AGENT_ID,
+            data={
+                "runtime": result.runtime,
+                "model": result.model,
+                "stop_reason": result.stop_reason,
+                "turns": result.turns,
+                "tool_calls": len(result.trace),
+                "tokens_in": result.usage.tokens_in,
+                "tokens_out": result.usage.tokens_out,
+                "cost_usd": result.cost_usd,
+                "error": result.error,
+            },
+        ),
+    )
+
+
+def _fail(flow: ProjectFlow, stop_reason: str, reason: str, result: AgentResult) -> ScopingOutcome:
+    flow.fail(CHECKPOINT, reason, by=AGENT_ID)
+    return ScopingOutcome(
+        ok=False, stop_reason=stop_reason, reason=reason, cost_usd=result.cost_usd
+    )
