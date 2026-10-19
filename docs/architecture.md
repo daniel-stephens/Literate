@@ -504,3 +504,16 @@ whitespace collapsed, arXiv's "Error" entries skipped). `PubmedConnector` (porte
 others with the reason (a factory raising `ConnectorUnavailableError`, e.g. a missing key); arXiv and
 PubMed need none, and H2-3 registers its connectors in `FACTORIES`. Connectors hold a connection
 pool: callers `close()` them or use them as context managers.
+
+H2-3a adds three keyless JSON connectors. `OpenAlexConnector` (`/works`, `search`, `per-page`;
+`get` by `W…` id or `doi:<DOI>`) rebuilds the abstract from OpenAlex's inverted index, takes the PDF
+from the primary or best open-access location, and adds `arxiv` (from a `10.48550/arXiv.` DOI) and
+`pmid` to `external_ids`. `SemanticScholarConnector` (`/graph/v1/paper/search`; `get` by paper id
+or `DOI:`/`ARXIV:`/`PMID:` prefix) sends `x-api-key` when `SEMANTIC_SCHOLAR_API_KEY` is set and
+relies on `HttpClient`'s 429 retries without it. `CrossrefConnector` (`/works`, `query`, `rows`;
+`get` by DOI) strips JATS tags from abstracts and takes the year from `issued`. OpenAlex and
+Crossref send `mailto=$OPENALEX_EMAIL` when it is set. Shared helpers in `base`: `strip_doi`,
+`json_body`, `path_id` (quotes an id for a URL path) and `parse_each` (a result list that is not a
+list of objects, or an item of the wrong shape, raises `ConnectorError`). A `get` whose answer is
+404 returns `None` (`HttpClient.get(not_found_ok=True)`). If a factory raises anything other than
+`ConnectorUnavailableError`, `available_connectors` closes the connectors it had built and re-raises.
