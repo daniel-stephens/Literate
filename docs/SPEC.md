@@ -201,6 +201,12 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H1-2 Scoping agent: reads uploads, chats, drafts question set + criteria + review-type recommendation;
   output schema; import a user's question list (merge by default, see DECISIONS).
 - H1-3 `literate chat` for the project chat, routed through the project flow.
+- H1-4 Scoping API: the FastAPI app with only the operations scoping needs (create a project, status,
+  show, run scoping, edit scoping, approve, send back, chat and chat history) plus
+  `GET /projects/{id}/events` (SSE). Built so H5-1 only adds endpoints for later stages.
+- H1-5 Scoping web UI: stage view (project settings and scoping draft with Approve / Send back / Edit)
+  and the always-visible chat panel, on the H1-4 API; `make web` starts API and UI together. Built so
+  H5-2 to H5-3 only add screens.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.
@@ -224,8 +230,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H4-5 `make eval` on the benchmark papers (§6), results written to `eval/results/`.
 
 **H5 — Interfaces and runtimes**
-- H5-1 FastAPI app + SSE events for all CLI operations.
-- H5-2 Web UI: stage view + chat panel.
+- H5-1 FastAPI app + SSE events for all CLI operations (extends H1-4).
+- H5-2 Web UI: stage view + chat panel for every stage (extends H1-5).
 - H5-3 Web UI: paper table and answer grid with the PDF viewer jumping to the quoted page.
 - H5-4 `anthropic` runtime adapter, tested with recorded fixtures; live comparison once a key exists.
 - H5-5 MCP server exposing the stage tools; `claude_agent_sdk` and `codex` runtime adapters using it.
