@@ -35,6 +35,9 @@ MAX_QUERY = 1000
 MAX_TEXT = 1000
 _NOT_BLANK = r"\S"
 _ERROR_CHARS = 300
+MIN_TITLE_WORDS = 4
+"""A seed is matched by title alone only if its normalised title has this many words: a short or
+generic title ("Introduction", "Editorial") would match unrelated papers and inflate recall."""
 
 Term = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TERM, pattern=_NOT_BLANK)]
 QueryText = Annotated[
@@ -226,7 +229,7 @@ def _keys(record: PaperRecord) -> set[str]:
     if doi:
         keys.add("doi:" + doi.casefold())
     title = normalise_title(record.title)
-    if title:
+    if len(title.split()) >= MIN_TITLE_WORDS:
         keys.add("title:" + title)
     return keys
 

@@ -590,8 +590,10 @@ a file: a taken id gets `-2`, `-3`… (`RecordExistsError` after 100 tries).
 
 `run_query_agent(flow, runtime, tracker, provider=, request=)` runs at `gather.search` once the
 protocol is adopted (`TransitionError` otherwise; resumes a crashed `drafting`). Its first message
-holds the adopted protocol, the databases that can run (each factory is tried through the provider)
-and why the others cannot, and the seed papers (the library's papers, up to 50 shown). Its tools are
+holds the adopted protocol, the databases that can run (each factory is tried through the provider;
+one that raises anything is unavailable with an `unexpected …` reason) and why the others cannot,
+the seed papers (the library's papers, up to 50 shown) and, after a send-back, the previous plan
+with its checks (up to 20,000 characters), so the agent revises what the reviewer saw. Its tools are
 the `gather.search` allowlist: `read_brief`, `read_protocol` and `search_database` (pilots it runs
 are logged like any other). It submits `QUERY_AGENT_OUTPUT_SCHEMA`: 1–8 concepts with 1–30 terms,
 and up to one query per database with a rationale; `QueryPlan` refuses a repeated database, which
@@ -601,8 +603,10 @@ Code then checks the plan (`check_plan`): each query is run once with `CHECK_LIM
 `run_pilot` (`by: query-agent`), and its `PilotCheck` records the run id, status, reason, the
 database's total, how many hits came back and which seeds were found or missed. A seed is found when
 a hit has the same DOI (any case, prefix stripped) or the same normalised title (NFKD, accents and
-punctuation dropped, case-folded). The plan's `recall` is the share of seeds found by any query
+punctuation dropped, case-folded) of at least four words, so "Editorial" matches nothing. The plan's `recall` is the share of seeds found by any query
 (`None` without seeds), a lower bound since only the first 100 hits are compared; `missed_seeds`
 lists the rest. The plan is written as the next `query_plan` version and the checkpoint is submitted
 with a summary such as `query plan v1: 2 queries (openalex 287135 hits, arxiv 982 hits); seed recall
-2/3`. Any failure fails the checkpoint with the reason and writes no plan and no check runs.
+2/3`. An agent failure fails the checkpoint with the reason and writes no plan and no check runs; a
+failure while checking, writing or submitting the plan also fails it (`stop_reason: error`), after
+the agent run and its cost are recorded.

@@ -233,7 +233,10 @@ def test_sent_back_path(flow: ProjectFlow, tracker: CostTracker) -> None:
     assert outcome.ok and outcome.plan_version == 2
     (task,) = runtime.tasks
     assert NOTES_HEADING in task.system and "add PubMed with MeSH terms" in task.system
-    assert "A previous plan exists: plan v1." in task.messages[0].content
+    first = task.messages[0].content
+    assert "The previous plan (v1)" in first  # the agent can see what it is asked to revise
+    assert '("large language model" OR LLM) AND "long context"' in first
+    assert "total: 287135" in first and "found_seeds:" in first and "- p-doi" in first
     plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
     assert [q.database for q in plan.queries] == ["openalex", "arxiv", "pubmed"]
     assert flow.machine.status == "awaiting_review"
@@ -339,3 +342,37 @@ def test_refused_while_awaiting_review(flow: ProjectFlow, tracker: CostTracker) 
     with pytest.raises(TransitionError):
         _run(flow, tracker, FakeTurn.final(_output()))
     assert flow.store.list_versions("query_plan") == [1]
+
+
+# ---- PR #63 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_broken_factory_makes_the_database_unavailable(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    class Broken(Provider):
+        def __call__(self, name: str) -> Connector:
+            if name == "crossref":
+                raise RuntimeError("factory bug")
+            return super().__call__(name)
+
+    outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output()), provider=Broken())
+    assert outcome.ok
+    assert (
+        "- crossref: unexpected RuntimeError: factory bug" in runtime.tasks[0].messages[0].content
+    )
+
+
+def test_a_failure_after_the_agent_fails_the_checkpoint(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk(*args: Any, **kwargs: Any) -> int:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(flow.store, "write_version", full_disk)
+    outcome, _, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    assert not outcome.ok and outcome.stop_reason == "error"
+    assert outcome.reason is not None and "no space left on device" in outcome.reason
+    assert flow.machine.status == "failed"
+    assert "no space left" in _events(flow, "stage.fail")[-1].data["reason"]
+    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == "completed"  # the run is recorded

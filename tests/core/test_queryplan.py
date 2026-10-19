@@ -102,13 +102,15 @@ def test_normalise_title() -> None:
 def test_found_seeds_by_doi_any_case_or_title() -> None:
     seeds = [
         PaperRecord(id="a", title="One", doi="10.1/ABC"),
-        PaperRecord(id="b", title="Two: a Title"),
+        PaperRecord(id="b", title="Two: a Title of Four Words"),
         PaperRecord(id="c", title="Three", doi="10.1/zzz"),
+        PaperRecord(id="d", title="Editorial"),  # too short to match by title alone
     ]
     hits = [
         PaperRecord(id="x", title="Different", doi="https://doi.org/10.1/abc"),
-        PaperRecord(id="y", title="two - a title"),
+        PaperRecord(id="y", title="two - a title of four words"),
         PaperRecord(id="z", title="Three (different DOI)", doi="10.1/other"),
+        PaperRecord(id="w", title="EDITORIAL"),
     ]
     assert found_seeds(seeds, hits) == {"a", "b"}
     assert found_seeds(seeds, []) == set() and found_seeds([], hits) == set()

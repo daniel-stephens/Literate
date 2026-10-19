@@ -12,6 +12,7 @@ nothing is submitted in its place. Approving the queries and running them is H2-
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict
@@ -35,7 +36,7 @@ from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.tools.read_tools import register_read_tools
-from literate.tools.registry import ToolRegistry
+from literate.tools.registry import ToolRegistry, shorten
 from literate.tools.search_tools import ConnectorProvider, register_search_tools, run_pilot
 
 CHECKPOINT = "gather.search"
@@ -44,6 +45,10 @@ AGENT_ID = "query-agent"
 CHECK_LIMIT = 100
 """Hits fetched when code checks a planned query; seed recall is measured on these."""
 MAX_SEEDS_SHOWN = 50
+MAX_PLAN_CHARS = 20_000
+"""Most characters of the previous plan shown to the agent after a send-back."""
+
+_log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are the query agent of LITERATE, a literature review assistant.
 
@@ -85,6 +90,9 @@ def database_availability(provider: ConnectorProvider) -> dict[str, str | None]:
             provider(name).close()
         except ConnectorUnavailableError as exc:
             availability[name] = str(exc)
+        except Exception as exc:  # a broken factory makes the database unavailable, visibly
+            _log.exception("building the %s connector failed", name)
+            availability[name] = shorten(f"unexpected {type(exc).__name__}: {exc}")
         else:
             availability[name] = None
     return availability
@@ -152,9 +160,14 @@ def run_query_agent(
         draft = plan_from_output(result.output, protocol_version)
     except QueryPlanError as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
-    plan = check_plan(store, draft, seeds, connectors)
-    version = store.write_version("query_plan", plan_to_yaml(plan))
-    flow.submit(CHECKPOINT, summary=_summary(plan, version), by=AGENT_ID)
+    try:
+        plan = check_plan(store, draft, seeds, connectors)
+        version = store.write_version("query_plan", plan_to_yaml(plan))
+        flow.submit(CHECKPOINT, summary=_summary(plan, version), by=AGENT_ID)
+    except Exception as exc:  # the run is paid for; its failure must be recorded, not lost
+        _log.exception("checking or writing the query plan failed")
+        reason = shorten(f"error: checking or writing the plan failed: {type(exc).__name__}: {exc}")
+        return _fail(flow, "error", reason, result)
     return SearchOutcome(
         ok=True, stop_reason=result.stop_reason, plan_version=version, cost_usd=result.cost_usd
     )
@@ -233,9 +246,15 @@ def _first_message(
         )
     else:
         parts.append("There are no seed papers in the library yet.")
-    latest = store.list_versions("query_plan")
-    if latest:
-        parts.append(f"A previous plan exists: plan v{latest[-1]}.")
+    latest = store.read_latest("query_plan")
+    if latest is not None:
+        version, text = latest
+        previous = text[:MAX_PLAN_CHARS]
+        cut = "\n[… cut: the plan is longer than this message allows]" if previous != text else ""
+        parts.append(
+            f"The previous plan (v{version}), with each query's checked total and the seed papers "
+            f"it found and missed; revise it as the reviewer's notes ask:\n{previous.rstrip()}{cut}"
+        )
     return "\n\n".join(parts)
 
 

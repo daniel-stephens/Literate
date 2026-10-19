@@ -25,7 +25,7 @@ from literate.connectors.base import (
 )
 from literate.core.models import PaperRecord, SearchRun, utcnow
 from literate.core.store import ProjectStore, RecordExistsError
-from literate.tools.registry import Tool, ToolContext, ToolError, ToolRegistry
+from literate.tools.registry import Tool, ToolContext, ToolError, ToolRegistry, shorten
 
 _log = logging.getLogger(__name__)
 
@@ -148,8 +148,7 @@ def run_pilot(
 
 
 def _unexpected(exc: Exception) -> str:
-    text = " ".join(f"unexpected {type(exc).__name__}: {exc}".split())
-    return text if len(text) <= 300 else text[:299] + "…"
+    return shorten(f"unexpected {type(exc).__name__}: {exc}")
 
 
 def make_search_database(provider: ConnectorProvider) -> Tool:
