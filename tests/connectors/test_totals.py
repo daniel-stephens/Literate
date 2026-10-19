@@ -54,7 +54,7 @@ CASES: list[tuple[str, Callable[[], Connector], int, int]] = [
 def test_search_page_reports_the_total(
     name: str, build: Callable[[], Connector], total: int, returned: int
 ) -> None:
-    with build() as connector:  # type: ignore[attr-defined]
+    with build() as connector:
         page = connector.search_page("long context reasoning", limit=3)
         assert isinstance(page, SearchPage) and connector.name == name
         assert page.total == total and len(page.records) == returned

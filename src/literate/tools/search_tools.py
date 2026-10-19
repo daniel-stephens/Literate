@@ -11,6 +11,7 @@ can act on rather than errors. Connectors come from a provider so tests can repl
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -22,8 +23,11 @@ from literate.connectors.base import (
     check_query,
     connector_for,
 )
-from literate.core.models import SearchRun, utcnow
-from literate.tools.registry import Tool, ToolContext, ToolError, ToolRegistry
+from literate.core.models import PaperRecord, SearchRun, utcnow
+from literate.core.store import ProjectStore, RecordExistsError
+from literate.tools.registry import Tool, ToolContext, ToolError, ToolRegistry, shorten
+
+_log = logging.getLogger(__name__)
 
 PILOT_LIMIT_DEFAULT = 10
 PILOT_LIMIT_MAX = 25
@@ -56,16 +60,95 @@ SEARCH_DATABASE_SCHEMA: dict[str, Any] = {
 }
 
 
-def pilot_run_id(context: ToolContext, database: str, query: str) -> str:
-    """A new run id: ``pilot-<UTC time>-<database>-<query hash>``, suffixed ``-2``… if taken."""
+MAX_ID_TRIES = 100
+
+
+def pilot_run_id(database: str, query: str) -> str:
+    """The base run id: ``pilot-<UTC time>-<database>-<6 hex of the query's sha256>``."""
     digest = hashlib.sha256(query.encode("utf-8")).hexdigest()[:6]
-    base = f"pilot-{utcnow():%Y%m%dT%H%M%S}-{database}-{digest}"
-    taken = set(context.store.list_search_runs())
-    run_id, n = base, 1
-    while run_id in taken:
-        n += 1
-        run_id = f"{base}-{n}"
-    return run_id
+    return f"pilot-{utcnow():%Y%m%dT%H%M%S}-{database}-{digest}"
+
+
+def create_run(store: ProjectStore, run: SearchRun) -> SearchRun:
+    """Write ``run`` under its id, or ``<id>-2``, ``<id>-3``… if taken; never overwrites a run.
+
+    Raises:
+        RecordExistsError: :data:`MAX_ID_TRIES` ids in a row are taken.
+    """
+    base = run.run_id
+    for n in range(1, MAX_ID_TRIES + 1):
+        candidate = run if n == 1 else run.model_copy(update={"run_id": f"{base}-{n}"})
+        try:
+            store.create_search_run(candidate)
+        except RecordExistsError:
+            continue
+        return candidate
+    raise RecordExistsError(f"no free search run id after {base}-{MAX_ID_TRIES}")
+
+
+def run_pilot(
+    store: ProjectStore,
+    provider: ConnectorProvider,
+    database: str,
+    query: str,
+    limit: int,
+    *,
+    protocol_version: int,
+    by: str,
+) -> tuple[SearchRun, list[PaperRecord]]:
+    """Run ``query`` once against ``database`` and write it as a ``pilot`` search run.
+
+    A database that cannot run is a ``skipped`` run and a connector failure a ``failed`` one, both
+    with the reason; neither raises. The connector is closed afterwards.
+
+    Returns:
+        The run as written and the records it returned.
+
+    Raises:
+        ValueError: an empty query or a limit outside 1..100 (nothing is written).
+    """
+    query = query.strip()
+    check_query(query, limit)
+    run = SearchRun(
+        run_id=pilot_run_id(database, query),
+        database=database,
+        query=query,
+        protocol_version=protocol_version,
+        kind="pilot",
+        by=by,
+    )
+    records: list[PaperRecord] = []
+    try:
+        connector = provider(database)
+    except ConnectorUnavailableError as exc:
+        run = run.model_copy(update={"status": "skipped", "reason": str(exc)})
+    except Exception as exc:  # a broken provider still leaves a recorded run
+        _log.exception("building the %s connector failed", database)
+        run = run.model_copy(update={"status": "failed", "reason": _unexpected(exc)})
+    else:
+        try:
+            page = connector.search_page(query, limit)
+        except ConnectorError as exc:
+            run = run.model_copy(update={"status": "failed", "reason": str(exc)})
+        except Exception as exc:  # a connector bug still leaves a recorded run
+            _log.exception("the %s search failed unexpectedly", database)
+            run = run.model_copy(update={"status": "failed", "reason": _unexpected(exc)})
+        else:
+            records = page.records
+            run = run.model_copy(
+                update={
+                    "hits": len(records),
+                    "raw_ids": [r.id for r in records],
+                    "total": page.total,
+                }
+            )
+        finally:
+            connector.close()
+    return create_run(store, run), records
+
+
+def _unexpected(exc: Exception) -> str:
+    return shorten(f"unexpected {type(exc).__name__}: {exc}")
 
 
 def make_search_database(provider: ConnectorProvider) -> Tool:
@@ -73,45 +156,18 @@ def make_search_database(provider: ConnectorProvider) -> Tool:
 
     def search_database(context: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
         database = str(arguments["database"])
-        query = str(arguments["query"]).strip()
-        limit = int(arguments.get("limit", PILOT_LIMIT_DEFAULT))
         try:
-            check_query(query, limit)
+            run, records = run_pilot(
+                context.store,
+                provider,
+                database,
+                str(arguments["query"]),
+                int(arguments.get("limit", PILOT_LIMIT_DEFAULT)),
+                protocol_version=context.protocol_version,
+                by=context.by,
+            )
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
-        run = SearchRun(
-            run_id=pilot_run_id(context, database, query),
-            database=database,
-            query=query,
-            protocol_version=context.protocol_version,
-            kind="pilot",
-            by=context.by,
-        )
-        hits: list[dict[str, Any]] = []
-        try:
-            connector = provider(database)
-        except ConnectorUnavailableError as exc:
-            run = run.model_copy(update={"status": "skipped", "reason": str(exc)})
-        else:
-            try:
-                page = connector.search_page(query, limit)
-            except ConnectorError as exc:
-                run = run.model_copy(update={"status": "failed", "reason": str(exc)})
-            else:
-                run = run.model_copy(
-                    update={
-                        "hits": len(page.records),
-                        "raw_ids": [r.id for r in page.records],
-                        "total": page.total,
-                    }
-                )
-                hits = [
-                    {"id": r.id, "title": r.title, "year": r.year, "doi": r.doi}
-                    for r in page.records
-                ]
-            finally:
-                connector.close()
-        context.store.write_search_run(run)
         return {
             "run_id": run.run_id,
             "database": database,
@@ -119,7 +175,7 @@ def make_search_database(provider: ConnectorProvider) -> Tool:
             "reason": run.reason,
             "total": run.total,
             "returned": run.hits,
-            "hits": hits,
+            "hits": [{"id": r.id, "title": r.title, "year": r.year, "doi": r.doi} for r in records],
         }
 
     return Tool(

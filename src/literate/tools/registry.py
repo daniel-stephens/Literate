@@ -112,7 +112,7 @@ class Tool(BaseModel):
             path = "/".join(str(p) for p in exc.absolute_path) or "<root>"
             return (
                 f"arguments do not match the schema at {path} ({exc.validator}): "
-                f"{_shorten(exc.message)}"
+                f"{shorten(exc.message)}"
             )
         return None
 
@@ -286,7 +286,7 @@ class StageTools:
                     "call_id": call.id,
                     "argument_keys": sorted(call.arguments),
                     "ok": result.error is None,
-                    "error": None if result.error is None else _shorten(result.error),
+                    "error": None if result.error is None else shorten(result.error),
                     "output_chars": output_size,
                     "ms": round(seconds * 1000, 1),
                     "protocol_version": self._context.protocol_version,
@@ -295,5 +295,7 @@ class StageTools:
         )
 
 
-def _shorten(text: str, limit: int = MAX_ERROR_CHARS) -> str:
+def shorten(text: str, limit: int = MAX_ERROR_CHARS) -> str:
+    """``text`` on one line and cut to ``limit`` characters, for messages that reach the log."""
+    text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1] + "…"

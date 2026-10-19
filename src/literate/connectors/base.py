@@ -84,6 +84,14 @@ class Connector(Protocol):
         """Release the connection pool; the connector is not used afterwards."""
         ...
 
+    def __enter__(self) -> Connector:
+        """Use the connector in a ``with`` block; it is closed on the way out."""
+        ...
+
+    def __exit__(self, *exc: object) -> None:
+        """Close the connector."""
+        ...
+
 
 def check_query(query: str, limit: int) -> None:
     """Refuse an empty query or a limit outside 1..:data:`MAX_LIMIT` before any request.

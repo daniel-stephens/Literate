@@ -17,8 +17,8 @@ Guarantees:
   builds a new project under a temporary name and renames it into place last, so a failure never leaves
   a half-made folder under the real slug.
 - **Versioned documents never change.** `write_version(kind, text)` creates the next `vNNN` file for
-  `brief` (`brief/brief.vNNN.md`), `protocol` (`protocol/questions.vNNN.yaml`) or `report`
-  (`reports/report.vNNN.md`). `read_latest`, `read_version` and `list_versions` read them. The file is
+  `brief` (`brief/brief.vNNN.md`), `protocol` (`protocol/questions.vNNN.yaml`), `report`
+  (`reports/report.vNNN.md`) or `query_plan` (`searches/plan.vNNN.yaml`, H2-4b). `read_latest`, `read_version` and `list_versions` read them. The file is
   created exclusively (hard link from the temp file; on file systems without hard links such as exFAT
   or some network mounts, an `O_EXCL` create), so a duplicate version number is an error, never an
   overwrite.
@@ -579,6 +579,37 @@ the query's sha256>`, suffixed `-2`, `-3` if taken. A database that cannot run (
 run with `status: "skipped"` and the reason, a `ConnectorError` one with `status: "failed"`; both are
 normal results for the agent, never tool errors. The result is `{run_id, database, status, reason,
 total, returned, hits: [{id, title, year, doi}]}`. A blank query is a tool error and writes nothing.
+
+`run_pilot(store, provider, database, query, limit, protocol_version=, by=)` is the shared core of
+the tool and of the query agent's checks. It records a `failed` run for any exception from the
+provider or the connector, not only `ConnectorError` (an unexpected one is also logged to stderr
+with its traceback), and writes the run with `ProjectStore.create_search_run`, which never replaces
+a file: a taken id gets `-2`, `-3`… (`RecordExistsError` after 100 tries).
+
+## Query agent and query plan (`literate.stages.search`, `literate.core.queryplan`, H2-4b)
+
+`run_query_agent(flow, runtime, tracker, provider=, request=)` runs at `gather.search` once the
+protocol is adopted (`TransitionError` otherwise; resumes a crashed `drafting`). Its first message
+holds the adopted protocol, the databases that can run (each factory is tried through the provider;
+one that raises anything is unavailable with an `unexpected …` reason) and why the others cannot,
+the seed papers (the library's papers, up to 50 shown) and, after a send-back, the previous plan
+with its checks (up to 20,000 characters), so the agent revises what the reviewer saw. Its tools are
+the `gather.search` allowlist: `read_brief`, `read_protocol` and `search_database` (pilots it runs
+are logged like any other). It submits `QUERY_AGENT_OUTPUT_SCHEMA`: 1–8 concepts with 1–30 terms,
+and up to one query per database with a rationale; `QueryPlan` refuses a repeated database, which
+JSON schema cannot express, so that fails the run as `invalid_output`.
+
+Code then checks the plan (`check_plan`): each query is run once with `CHECK_LIMIT` = 100 through
+`run_pilot` (`by: query-agent`), and its `PilotCheck` records the run id, status, reason, the
+database's total, how many hits came back and which seeds were found or missed. A seed is found when
+a hit has the same DOI (any case, prefix stripped) or the same normalised title (NFKD, accents and
+punctuation dropped, case-folded) of at least four words, so "Editorial" matches nothing. The plan's `recall` is the share of seeds found by any query
+(`None` without seeds), a lower bound since only the first 100 hits are compared; `missed_seeds`
+lists the rest. The plan is written as the next `query_plan` version and the checkpoint is submitted
+with a summary such as `query plan v1: 2 queries (openalex 287135 hits, arxiv 982 hits); seed recall
+2/3`. An agent failure fails the checkpoint with the reason and writes no plan and no check runs; a
+failure while checking, writing or submitting the plan also fails it (`stop_reason: error`), after
+the agent run and its cost are recorded.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 
