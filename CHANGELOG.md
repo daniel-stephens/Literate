@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-3a (#53): OpenAlex, Semantic Scholar and Crossref connectors (no key needed; `OPENALEX_EMAIL` and `SEMANTIC_SCHOLAR_API_KEY` sent when set), registered in `connectors.base.FACTORIES`; `get` returns `None` for an unknown id (`HttpClient.get(not_found_ok=True)`); `strip_doi`, `json_body`, `parse_each`, `path_id` helpers; `available_connectors` closes what it built if a factory fails.
 - H2-2 (#41): connectors (`literate.connectors`): `Connector` interface, `HttpClient` with retries, arXiv and PubMed clients ported from the prototype, `available_connectors`; recorded fixtures replayed in tests; `PaperRecord.pdf_url`; `httpx2` is a direct dependency.
 - H1-5b (#49): the web UI's chat panel, "Run scoping agent" with job polling, and live updates from the API's events (`new_only=true` on the events route); the job route reports `running` until writes are accepted again; Node 22.22+/24.15+ required (`engines`).
 - H1-5a (#46): the web UI in `web/` (React, TypeScript, Vite; ESLint, Vitest): typed API client, project picker and creation, the person's id, the stage view with Approve / Send back / Edit protocol; `make web` runs API and UI, `make check` and CI run the UI's lint, build and tests.

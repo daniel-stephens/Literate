@@ -1,0 +1,161 @@
+{
+    "total": 102590,
+    "offset": 0,
+    "next": 3,
+    "data": [
+        {
+            "paperId": "b47507f12a8b7d26f78a484e32a08d61d3f87358",
+            "externalIds": {
+                "ArXiv": "2406.10149",
+                "DBLP": "journals/corr/abs-2406-10149",
+                "DOI": "10.48550/arXiv.2406.10149",
+                "CorpusId": 270521583
+            },
+            "url": "https://www.semanticscholar.org/paper/b47507f12a8b7d26f78a484e32a08d61d3f87358",
+            "title": "BABILong: Testing the Limits of LLMs with Long Context Reasoning-in-a-Haystack",
+            "venue": "Neural Information Processing Systems",
+            "year": 2024,
+            "openAccessPdf": {
+                "url": "",
+                "status": null,
+                "license": null,
+                "disclaimer": "Notice: Paper or abstract available at https://arxiv.org/abs/2406.10149, which is subject to the license by the author or copyright owner provided with this content. Please go to the source to verify the license and copyright information for your use."
+            },
+            "authors": [
+                {
+                    "authorId": "51114080",
+                    "name": "Yuri Kuratov"
+                },
+                {
+                    "authorId": "2176183932",
+                    "name": "A. Bulatov"
+                },
+                {
+                    "authorId": "2284590453",
+                    "name": "Petr Anokhin"
+                },
+                {
+                    "authorId": "2306782862",
+                    "name": "I. Rodkin"
+                },
+                {
+                    "authorId": "2284591109",
+                    "name": "Dmitry Sorokin"
+                },
+                {
+                    "authorId": "2284590611",
+                    "name": "Artyom Y. Sorokin"
+                },
+                {
+                    "authorId": "3359236",
+                    "name": "M. Burtsev"
+                }
+            ],
+            "abstract": "In recent years, the input context sizes of large language models (LLMs) have increased dramatically. However, existing evaluation methods have not kept pace, failing to comprehensively assess the efficiency of models in handling long contexts. To bridge this gap, we introduce the BABILong benchmark, designed to test language models' ability to reason across facts distributed in extremely long documents. BABILong includes a diverse set of 20 reasoning tasks, including fact chaining, simple induction, deduction, counting, and handling lists/sets. These tasks are challenging on their own, and even more demanding when the required facts are scattered across long natural text. Our evaluations show that popular LLMs effectively utilize only 10-20\\% of the context and their performance declines sharply with increased reasoning complexity. Among alternatives to in-context reasoning, Retrieval-Augmented Generation methods achieve a modest 60\\% accuracy on single-fact question answering, independent of context length. Among context extension methods, the highest performance is demonstrated by recurrent memory transformers after fine-tuning, enabling the processing of lengths up to 50 million tokens. The BABILong benchmark is extendable to any length to support the evaluation of new upcoming models with increased capabilities, and we provide splits up to 10 million token lengths."
+        },
+        {
+            "paperId": "a99751e5572a2b887d627a62e11a4570b3c4f654",
+            "externalIds": {
+                "DBLP": "journals/corr/abs-2501-15089",
+                "ArXiv": "2501.15089",
+                "DOI": "10.48550/arXiv.2501.15089",
+                "CorpusId": 275920605
+            },
+            "url": "https://www.semanticscholar.org/paper/a99751e5572a2b887d627a62e11a4570b3c4f654",
+            "title": "LongReason: A Synthetic Long-Context Reasoning Benchmark via Context Expansion",
+            "venue": "arXiv.org",
+            "year": 2025,
+            "openAccessPdf": {
+                "url": "",
+                "status": null,
+                "license": null,
+                "disclaimer": "Notice: Paper or abstract available at https://arxiv.org/abs/2501.15089, which is subject to the license by the author or copyright owner provided with this content. Please go to the source to verify the license and copyright information for your use."
+            },
+            "authors": [
+                {
+                    "authorId": "2342406721",
+                    "name": "Zhan Ling"
+                },
+                {
+                    "authorId": "2342585802",
+                    "name": "Kang Liu"
+                },
+                {
+                    "authorId": "2342409708",
+                    "name": "Kai Yan"
+                },
+                {
+                    "authorId": "2342453545",
+                    "name": "Yifan Yang"
+                },
+                {
+                    "authorId": "2339579489",
+                    "name": "Weijian Lin"
+                },
+                {
+                    "authorId": "2342406155",
+                    "name": "Ting-Han Fan"
+                },
+                {
+                    "authorId": "2343061732",
+                    "name": "Lingfeng Shen"
+                },
+                {
+                    "authorId": "2336923378",
+                    "name": "Zhengyin Du"
+                },
+                {
+                    "authorId": "2341524466",
+                    "name": "Jie-Cao Chen"
+                }
+            ],
+            "abstract": "Large language models (LLMs) have demonstrated remarkable progress in understanding long-context inputs. However, benchmarks for evaluating the long-context reasoning abilities of LLMs fall behind the pace. Existing benchmarks often focus on a narrow range of tasks or those that do not demand complex reasoning. To address this gap and enable a more comprehensive evaluation of the long-context reasoning capabilities of current LLMs, we propose a new synthetic benchmark, LongReason, which is constructed by synthesizing long-context reasoning questions from a varied set of short-context reasoning questions through context expansion. LongReason consists of 794 multiple-choice reasoning questions with diverse reasoning patterns across three task categories: reading comprehension, logical inference, and mathematical word problems. We evaluate 21 LLMs on LongReason, revealing that most models experience significant performance drops as context length increases. Our further analysis shows that even state-of-the-art LLMs still have significant room for improvement in providing robust reasoning across different tasks. We have open-sourced LongReason under https://huggingface.co/datasets/lz1bytedance/LongReason to support the comprehensive evaluation of LLMs'long-context reasoning capabilities."
+        },
+        {
+            "paperId": "32c3cb0b077f939ca7dcfd9419dcd2d0a66ee204",
+            "externalIds": {
+                "DBLP": "journals/corr/abs-2512-04307",
+                "ArXiv": "2512.04307",
+                "DOI": "10.48550/arXiv.2512.04307",
+                "CorpusId": 283557002
+            },
+            "url": "https://www.semanticscholar.org/paper/32c3cb0b077f939ca7dcfd9419dcd2d0a66ee204",
+            "title": "Evaluating Long-Context Reasoning in LLM-Based WebAgents",
+            "venue": "arXiv.org",
+            "year": 2025,
+            "openAccessPdf": {
+                "url": "",
+                "status": null,
+                "license": null,
+                "disclaimer": "Notice: Paper or abstract available at https://arxiv.org/abs/2512.04307, which is subject to the license by the author or copyright owner provided with this content. Please go to the source to verify the license and copyright information for your use."
+            },
+            "authors": [
+                {
+                    "authorId": "2396358381",
+                    "name": "Andy Chung"
+                },
+                {
+                    "authorId": "2365993236",
+                    "name": "Yi-Chi Zhang"
+                },
+                {
+                    "authorId": "2398859968",
+                    "name": "Kaixiang Lin"
+                },
+                {
+                    "authorId": "2391612815",
+                    "name": "Aditya Rawal"
+                },
+                {
+                    "authorId": "2288100488",
+                    "name": "Qiaozi Gao"
+                },
+                {
+                    "authorId": "2263597653",
+                    "name": "Joyce Chai"
+                }
+            ],
+            "abstract": "As large language model (LLM)-based agents become increasingly integrated into daily digital interactions, their ability to reason across long interaction histories becomes crucial for providing personalized and contextually aware assistance. However, the performance of these agents in long context scenarios, particularly for action-taking WebAgents operating in realistic web environments, remains largely unexplored. This paper introduces a benchmark for evaluating long context reasoning capabilities of WebAgents through sequentially dependent subtasks that require retrieval and application of information from extended interaction histories. We develop a novel evaluation framework that simulates multi-session user interactions by injecting irrelevant task trajectories between dependent subtasks, creating contexts ranging from 25,000 to 150,000 tokens. Through extensive evaluation of four popular models, Claude-3.7, GPT-4.1, Llama 4, and o4-mini, we observe a dramatic performance degradation as context length increases, with success rates dropping from 40-50\\% in baseline conditions to less than 10\\% in long context scenarios. Our detailed error analysis reveals that agents primarily fail due to getting stuck in loops and losing track of original task objectives. We further propose an implicit RAG approach that provides modest improvements by generating task-relevant summaries, though fundamental limitations in long context reasoning persist. These findings highlight critical challenges for deploying WebAgents in realistic, long-term user interaction scenarios and provide insights for developing more robust agent architectures capable of maintaining coherent task execution across extended contexts."
+        }
+    ]
+}

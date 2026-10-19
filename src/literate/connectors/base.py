@@ -15,6 +15,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import quote
 
 import httpx2
 
@@ -97,8 +98,17 @@ class HttpClient:
         self._backoff = backoff
         self._sleep = sleep
 
-    def get(self, url: str, params: Mapping[str, Any] | None = None) -> httpx2.Response:
+    def get(
+        self,
+        url: str,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        *,
+        not_found_ok: bool = False,
+    ) -> httpx2.Response:
         """The response to ``GET url``; retried on 429/5xx and transport errors.
+
+        With ``not_found_ok`` a 404 is returned rather than raised (a ``get`` by an unknown id).
 
         Raises:
             ConnectorError: a non-retryable status, or still failing after the retries.
@@ -108,13 +118,15 @@ class HttpClient:
             if attempt:
                 self._sleep(self._backoff * 2 ** (attempt - 1))
             try:
-                response = self._client.get(url, params=params)
+                response = self._client.get(url, params=params, headers=headers)
             except httpx2.HTTPError as exc:  # timeouts and connection errors
                 problem = f"{type(exc).__name__}: {exc}"
                 continue
             if response.status_code in RETRY_STATUSES:
                 problem = f"HTTP {response.status_code}"
                 continue
+            if response.status_code == 404 and not_found_ok:
+                return response
             if response.is_error:
                 raise ConnectorError(f"{self._connector}: HTTP {response.status_code} from {url}")
             return response
@@ -149,7 +161,33 @@ def _pubmed(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> C
     return PubmedConnector(api_key=env.get("PUBMED_API_KEY"), transport=transport)
 
 
-FACTORIES: dict[str, ConnectorFactory] = {"arxiv": _arxiv, "pubmed": _pubmed}
+def _openalex(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    from literate.connectors.openalex import OpenAlexConnector
+
+    return OpenAlexConnector(email=env.get("OPENALEX_EMAIL"), transport=transport)
+
+
+def _semantic_scholar(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    from literate.connectors.semantic_scholar import SemanticScholarConnector
+
+    return SemanticScholarConnector(
+        api_key=env.get("SEMANTIC_SCHOLAR_API_KEY"), transport=transport
+    )
+
+
+def _crossref(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    from literate.connectors.crossref import CrossrefConnector
+
+    return CrossrefConnector(email=env.get("OPENALEX_EMAIL"), transport=transport)
+
+
+FACTORIES: dict[str, ConnectorFactory] = {
+    "arxiv": _arxiv,
+    "pubmed": _pubmed,
+    "openalex": _openalex,
+    "semantic_scholar": _semantic_scholar,
+    "crossref": _crossref,
+}
 """Every connector by name, in the order searches run; H2-3 registers its connectors here."""
 
 
@@ -171,4 +209,58 @@ def available_connectors(
             ready[name] = factory(values, transport)
         except ConnectorUnavailableError as exc:
             skipped[name] = str(exc)
+        except BaseException:
+            for connector in ready.values():  # nothing to hand back: release what was built
+                connector.close()
+            raise
     return ready, skipped
+
+
+def strip_doi(value: str | None) -> str | None:
+    """A DOI without its ``https://doi.org/`` or ``doi:`` prefix, or ``None``."""
+    if not value:
+        return None
+    doi = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", value.strip(), flags=re.IGNORECASE)
+    return doi or None
+
+
+def json_body(connector: str, response: httpx2.Response) -> Any:
+    """The JSON of ``response``.
+
+    Raises:
+        ConnectorError: the body is not JSON.
+    """
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise ConnectorError(f"{connector}: the answer is not JSON: {exc}") from exc
+
+
+def path_id(source_id: str) -> str:
+    """``source_id`` quoted for a URL path; ``/`` and ``:`` are kept (DOIs, ``DOI:`` prefixes)."""
+    return quote(source_id.strip(), safe="/:")
+
+
+def parse_each(
+    connector: str, items: object, parse: Callable[[dict[str, Any]], PaperRecord | None]
+) -> list[PaperRecord]:
+    """``parse`` applied to each item of a JSON result list; items it rejects are left out.
+
+    Raises:
+        ConnectorError: ``items`` is not a list of objects, or an item has an unexpected shape.
+    """
+    if not isinstance(items, list):
+        raise ConnectorError(f"{connector}: expected a list of results, got {type(items).__name__}")
+    papers = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ConnectorError(
+                f"{connector}: expected a result object, got {type(item).__name__}"
+            )
+        try:
+            paper = parse(item)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ConnectorError(f"{connector}: a result has an unexpected shape: {exc}") from exc
+        if paper is not None:
+            papers.append(paper)
+    return papers
