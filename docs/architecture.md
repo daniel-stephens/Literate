@@ -454,3 +454,18 @@ cache lags, and the next open repairs it from the log (`update_meta` never write
 `POST /projects/{slug}/chat` (body `text`, `runtime`, `model`) runs one `chat_turn` under the write lock
 and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
 failed turn is 200 with `ok: false`. `create_app(..., runtime_factory=)` lets tests use the fake runtime.
+## Web UI (`web/`, H1-5a)
+
+React + TypeScript + Vite, no router or state library (AGENTS §4). `web/src/api.ts` is a typed client
+for the API (every call to `/api/*`, which Vite proxies to `literate serve`; errors carry the API's
+`detail`, FastAPI's validation lists joined into one message). `App.tsx` holds the person's id (kept in
+`localStorage`, editable in the header), the project picker (the URL hash is the chosen project) and the
+new-project form. `StageView.tsx` is screen 1 of SPEC §3.9: the current checkpoint and status, the
+project settings at `project`, the latest protocol (version and YAML) at `scoping`, the send-back
+notes, and, only while the checkpoint awaits review and a person's id is set, Approve, Send back (with a
+note) and Edit protocol (saved as a new version; an invalid protocol keeps the text and shows the
+API's message). The UI has no "auto" approver; the API and the machine still decide.
+
+Tests (Vitest, jsdom, Testing Library) stub `fetch`; none needs the API or the network.
+`make web-check` (part of `make check`) runs `npm run lint && npm run build && npm test`; `make setup`
+runs `npm ci`; CI installs Node 24.

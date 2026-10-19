@@ -3,6 +3,8 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-5a (#46): the web UI in `web/` (React, TypeScript, Vite; ESLint, Vitest): typed API client, project picker and creation, the person's id, the stage view with Approve / Send back / Edit protocol; `make web` runs API and UI, `make check` and CI run the UI's lint, build and tests.
+- H1-4a (#42): the HTTP API (`literate.api.app.create_app`, `literate serve`): projects, status, drafts, approve / send-back / edit, chat history and server-sent events from `events.jsonl`; `fastapi` and `uvicorn` dependencies, `httpx` for tests.
 - H1-4b (#44): the API runs the scoping agent as a background job (`POST .../scoping/run` → 202, `GET .../jobs/{id}`) and the chat (`POST /projects/{slug}/chat`); writes are refused while a run is in progress; `JobRunner.outcome`.
 - H1-4a (#42): the HTTP API (`literate.api.app.create_app`, `literate serve`): projects, status, drafts, approve / send-back / edit, chat history and server-sent events from `events.jsonl`; `fastapi` and `uvicorn` dependencies, `httpx` for tests. `ProjectStore.update_meta` now re-reads `project.yaml` and merges under a per-project process lock (a stale store object never writes old fields back; an unreadable file raises `CorruptProjectError`).
 - H2-1b (#36): `literate.core.jobs.JobRunner` (one worker thread, `job.*` events), `literate.ingest.upload.upload_files` and `literate upload <slug> FILE...` (ingestion jobs; drafts and submits `gather.upload` when it is current), `literate show <slug> gather.upload` lists the library.

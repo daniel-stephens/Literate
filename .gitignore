@@ -33,3 +33,4 @@ web/.vite/
 .DS_Store
 .idea/
 .vscode/
+web/*.tsbuildinfo
