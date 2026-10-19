@@ -349,10 +349,10 @@ def test_event_is_written_before_meta(
     def boom(self: ProjectStore, **changes: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(ProjectStore, "update_meta", boom)
-    with pytest.raises(OSError, match="disk full"):
-        machine.submit("project", summary="s")
-    monkeypatch.undo()
+    with monkeypatch.context() as patched:
+        patched.setattr(ProjectStore, "update_meta", boom)
+        with pytest.raises(OSError, match="disk full"):
+            machine.submit("project", summary="s")
     assert machine.status == "awaiting_review"  # the instance matches the log
     assert [e.kind for e in store.read("events")] == ["stage.start_drafting", "stage.submit"]
     assert store.meta.stage_status == "drafting"  # the cache is stale ...

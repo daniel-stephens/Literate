@@ -1,0 +1,188 @@
+"""The runtime contract (SPEC §3.4): what a stage hands to a backend and what it gets back.
+
+Stage code builds an :class:`AgentTask` (system prompt, messages, tool specs as JSON schema, output
+schema, model hint, turn and budget limits) and calls ``runtime.run(task, tools)``. The runtime runs
+the tool-use loop, calling back into the :class:`ToolExecutor` for every tool call, and returns an
+:class:`AgentResult` with the final output, the tool-call trace, usage and cost. A result always
+comes back; a failure is a ``stop_reason`` other than ``completed``, never a fake success.
+
+Everything here is a plain pydantic record so the same task can be serialised and handed to a
+runtime in another process (the Claude Agent SDK and Codex adapters, backlog H5-5).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Literal, Protocol, runtime_checkable
+
+import jsonschema
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class RuntimeModel(BaseModel):
+    """Base for the runtime records: unknown fields are an error."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ToolSpec(RuntimeModel):
+    """A tool the agent may call, described the way LLM APIs expect it."""
+
+    name: str = Field(min_length=1)
+    description: str
+    parameters: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+    """JSON schema of the arguments object."""
+
+
+class ToolCall(RuntimeModel):
+    """One tool invocation requested by the model."""
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolResult(RuntimeModel):
+    """What a tool returned for one call; ``error`` set means it failed and ``output`` is empty."""
+
+    call_id: str
+    name: str
+    output: Any = None
+    error: str | None = None
+
+
+class Message(RuntimeModel):
+    """One conversation turn: tool calls on assistant messages, results on ``tool`` messages."""
+
+    role: Literal["user", "assistant", "tool"]
+    content: str = ""
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+    tool_result: ToolResult | None = None
+
+
+class Usage(RuntimeModel):
+    """Token counts summed over every model call of one run."""
+
+    tokens_in: int = Field(default=0, ge=0)
+    tokens_out: int = Field(default=0, ge=0)
+    calls: int = Field(default=0, ge=0)
+
+
+class AgentTask(RuntimeModel):
+    """Everything a runtime needs to run one agent step."""
+
+    system: str
+    messages: list[Message] = Field(default_factory=list)
+    tools: list[ToolSpec] = Field(default_factory=list)
+    output_schema: dict[str, Any] | None = None
+    """JSON schema the final output must satisfy; ``None`` accepts any output."""
+    model: str | None = None
+    """Model hint; the runtime's default applies when ``None``. Names are config, not code."""
+    max_turns: int = Field(default=10, ge=1)
+    max_output_tokens: int = Field(default=4096, ge=1)
+    budget_remaining_usd: float = Field(ge=0.0)
+    """A per-task cap: the runtime stops with ``budget`` once the task's own spending plus the next
+    call's estimate would exceed it. The cost tracker's run-wide budget applies on top."""
+    stage: str | None = None
+    protocol_version: int = Field(default=0, ge=0)
+    seed: int | None = None
+
+
+StopReason = Literal["completed", "max_turns", "budget", "error", "invalid_output"]
+
+
+class TraceEntry(RuntimeModel):
+    """A tool call and what came back, in the order they happened."""
+
+    turn: int = Field(ge=1)
+    call: ToolCall
+    result: ToolResult
+
+
+class AgentResult(RuntimeModel):
+    """The outcome of :meth:`AgentRuntime.run`."""
+
+    output: Any = None
+    """The final output, already validated against the task's schema when ``stop_reason`` is
+    ``completed``; the raw (invalid) output when it is ``invalid_output``; ``None`` otherwise."""
+    trace: list[TraceEntry] = Field(default_factory=list)
+    usage: Usage = Field(default_factory=Usage)
+    cost_usd: float = Field(default=0.0, ge=0.0)
+    model: str
+    runtime: str
+    stop_reason: StopReason
+    error: str | None = None
+    turns: int = Field(default=0, ge=0)
+
+    @property
+    def ok(self) -> bool:
+        """``True`` only for a completed, schema-valid run."""
+        return self.stop_reason == "completed"
+
+
+@runtime_checkable
+class ToolExecutor(Protocol):
+    """What the runtime calls back into for each tool call (the registry of backlog H0-6)."""
+
+    def call(self, call: ToolCall) -> ToolResult:
+        """Run one tool call; failures come back as ``error`` on the result, not as exceptions."""
+        ...
+
+
+@runtime_checkable
+class AgentRuntime(Protocol):
+    """A backend that runs one :class:`AgentTask` to an :class:`AgentResult`."""
+
+    name: str
+
+    def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
+        """Run the tool-use loop; always returns a result and never raises for agent failures."""
+        ...
+
+
+def prompt_hash(task: AgentTask) -> str:
+    """Stable sha256 of system prompt, messages, tool specs and schema: what the model saw."""
+    payload = {
+        "system": task.system,
+        "messages": [m.model_dump(mode="json") for m in task.messages],
+        "tools": [t.model_dump(mode="json") for t in task.tools],
+        "output_schema": task.output_schema,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
+    """Check ``output`` against a JSON ``schema``: ``None`` if valid, else the error message."""
+    if schema is None:
+        return None
+    try:
+        jsonschema.validate(output, schema)
+    except jsonschema.ValidationError as exc:
+        path = "/".join(str(p) for p in exc.absolute_path) or "<root>"
+        return f"output does not match the schema at {path}: {exc.message}"
+    except jsonschema.SchemaError as exc:
+        return f"the output schema itself is invalid: {exc.message}"
+    return None
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token count for budget checks before a call: about four characters per token."""
+    return max(1, len(text) // 4)
+
+
+def task_text(task: AgentTask, messages: list[Message] | None = None) -> str:
+    """All prompt text the model will see, for token estimates before a call.
+
+    Args:
+        task: The task (system prompt and tool specs).
+        messages: The conversation so far, including tool results; defaults to ``task.messages``.
+    """
+    parts = [task.system]
+    for message in task.messages if messages is None else messages:
+        parts.append(message.content)
+        parts.extend(json.dumps(c.model_dump(mode="json")) for c in message.tool_calls)
+        if message.tool_result is not None:
+            parts.append(json.dumps(message.tool_result.model_dump(mode="json")))
+    parts.extend(json.dumps(t.model_dump(mode="json")) for t in task.tools)
+    return "\n".join(parts)
