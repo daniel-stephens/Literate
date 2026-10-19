@@ -660,5 +660,32 @@ reason; the next call (from `failed` or `drafting`) runs the queries without a r
 whose run `failed`, while `ok` and `skipped` runs stand. It then submits with a summary such as `results of plan v1: 6 records (openalex 3 of 287135, arxiv 3 of 982)`.
 `ProjectFlow.approve("gather.search")` refuses until the latest plan's queries are approved and have
 full runs, so the checkpoint approval is always an approval of results. Sending the results back
-leaves the plan approved but no longer the latest once the agent drafts the next one, which then
-needs its own `approve-queries`.
+voids the queries approval at once; the next run drafts a new plan, which needs its own
+`approve-queries`.
+
+## Deduplication and PRISMA identification (`literate.core.dedupe`, `literate.core.prisma`, H2-5)
+
+`same_paper(a, b)`: matching DOIs (case and `https://doi.org/` ignored) mean the same paper and two
+different DOIs mean different papers. Otherwise the normalised titles (`queryplan.normalise_title`)
+must be at least `TITLE_RATIO` = 0.9 similar (`difflib` ratio) and the years must agree, or one must
+be missing. `merge_records(kept, duplicate)` fills the kept record's empty `doi`, `abstract`, `venue`,
+`year`, `pdf_url`, `url` and empty `authors` from the duplicate and combines `external_ids` (the
+kept record's own ids win). It never changes `id`, `title`, `file`, `text_path`, `page_count`,
+`source` or `found_via`. `dedupe(library, incoming)` processes the incoming records in order against
+the library and the records already added, and returns `added`, `enriched` (library papers that
+gained something) and `merged` (`(incoming id, kept id)` pairs). The inputs are not modified, and
+merging the same batch twice adds nothing.
+
+`ProjectFlow.approve("gather.search")` merges once the machine has approved: `preview_merge` runs
+`dedupe` over the library and the approved plan's full-run records, the added and enriched papers
+are written, and a `papers.merged` event records `plan_version`, `identified`, `duplicates`,
+`added`, `enriched` and up to 1,000 `merges` pairs. Like the brief update, a failure here is a
+`papers.failed` event and the approval stands. Records from pilot runs, or from results that were
+sent back, never reach `papers/`. The results summary previews the counts ("4 new after removing 2
+duplicates").
+
+`identification(store)` derives the PRISMA identification box from the log alone. Per merged plan
+it lists the newest full run of each query in plan order (`DatabaseCount`: database, run id, status,
+records retrieved, the database's total, reason). Uploads are the distinct papers of `ingest.done`
+events. Duplicates and records after deduplication come from `papers.merged`. `show <slug>
+gather.search` prints the counts once results are merged.

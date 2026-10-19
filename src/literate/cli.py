@@ -28,6 +28,7 @@ from literate.core.brief import BriefMissingError
 from literate.core.flow import ProjectFlow, full_runs, queries_approval
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
+from literate.core.prisma import identification
 from literate.core.protocol import ProtocolError, parse_question_list
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
@@ -307,6 +308,15 @@ def _show_search(store: ProjectStore, out: Output) -> int:
                 for r in runs
             )
             or "runs: none yet",
+        )
+    counts = identification(store)
+    if counts.databases:
+        out.fact(
+            "identification",
+            counts.model_dump(mode="json"),
+            f"identified: {counts.records_from_databases} from databases, "
+            f"{counts.records_from_uploads} uploaded; {counts.duplicates_removed} duplicates "
+            f"removed; {counts.records_after_duplicates_removed} in the library",
         )
     return EXIT_OK
 

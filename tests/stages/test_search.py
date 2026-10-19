@@ -441,7 +441,10 @@ def test_run_searches_runs_each_query_once_and_submits(
     ]
     stored = flow.store.read_search_run(openalex.run_id)
     assert stored.records == openalex.records  # the raw results are in the log
-    assert results.summary == "results of plan v1: 6 records (openalex 3 of 287135, arxiv 3 of 982)"
+    assert results.summary == (  # the two seed papers are duplicates
+        "results of plan v1: 6 records (openalex 3 of 287135, arxiv 3 of 982); "
+        "4 new after removing 2 duplicates"
+    )
     assert flow.machine.status == "awaiting_review"
     submit = _events(flow, "stage.submit")[-1]
     assert submit.by == HUMAN and submit.data["summary"] == results.summary
@@ -460,7 +463,10 @@ def test_unavailable_databases_are_recorded_runs(flow: ProjectFlow, tracker: Cos
     results = run_searches(flow, Provider())
     scopus, _ = results.runs
     assert scopus.status == "skipped" and scopus.reason == "SCOPUS_API_KEY is not set"
-    assert results.summary == "results of plan v1: 3 records (scopus skipped, arxiv 3 of 982)"
+    assert results.summary == (
+        "results of plan v1: 3 records (scopus skipped, arxiv 3 of 982); "
+        "2 new after removing 1 duplicates"
+    )
 
 
 def test_run_searches_resumes_after_a_crash(flow: ProjectFlow, tracker: CostTracker) -> None:
@@ -580,3 +586,93 @@ def test_failed_runs_are_recorded_and_retried_on_resume(
     assert [r.url.host for r in provider.requests] == ["export.arxiv.org"]  # openalex stood
     assert [(r.database, r.status) for r in results.runs] == [("openalex", "ok"), ("arxiv", "ok")]
     assert flow.machine.status == "awaiting_review"
+
+
+# ---- merging approved results and PRISMA identification (H2-5) ----------------------------------
+
+
+def _approved_results(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    flow.approve("gather.search", by=HUMAN)
+
+
+def test_approving_results_merges_them_into_the_library_once(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.flow import PAPERS_MERGED
+
+    before = set(flow.store.list_papers())
+    _approved_results(flow, tracker)
+    papers = set(flow.store.list_papers())
+    added = papers - before
+    assert len(added) == 4  # six records, two of them the seed papers
+    assert "openalex-W4406880071" not in added  # merged into the seed p-doi
+    seed = flow.store.read_paper("p-doi")
+    assert seed.external_ids["openalex"] == "W4406880071"  # enriched, same id
+    assert seed.title == "Something else entirely" and seed.source == "upload"
+    (merged,) = _events(flow, PAPERS_MERGED)
+    assert merged.by == HUMAN and merged.stage == "gather.search"
+    assert merged.data["plan_version"] == 1 and merged.data["identified"] == 6
+    assert merged.data["duplicates"] == 2 and merged.data["added"] == 4
+    assert merged.data["enriched"] == 2
+    assert ["openalex-W4406880071", "p-doi"] in merged.data["merges"]
+    assert flow.machine.current_checkpoint == "gather.snowball"
+    # the merge is idempotent: running it again (a retry) adds nothing
+    flow._merge_results(1, HUMAN)
+    assert set(flow.store.list_papers()) == papers
+    assert _events(flow, PAPERS_MERGED)[-1].data["added"] == 0
+
+
+def test_unapproved_records_never_enter_the_library(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    before = set(flow.store.list_papers())
+    _planned(flow, tracker)  # pilot checks ran
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())  # full runs exist
+    flow.send_back("gather.search", "start again", by=HUMAN)  # results rejected
+    assert set(flow.store.list_papers()) == before
+
+
+def test_a_failed_merge_is_recorded_and_the_approval_stands(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.flow import PAPERS_FAILED
+
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+
+    def full_disk(record: PaperRecord) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(flow.store, "write_paper", full_disk)
+    flow.approve("gather.search", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.snowball"
+    (failed,) = _events(flow, PAPERS_FAILED)
+    assert failed.data["plan_version"] == 1 and "no space left" in failed.data["error"]
+
+
+def test_identification_counts_come_from_the_log(flow: ProjectFlow, tracker: CostTracker) -> None:
+    from literate.core.prisma import identification
+
+    assert identification(flow.store).databases == ()  # nothing approved yet
+    _approved_results(flow, tracker)
+    counts = identification(flow.store)
+    assert [(d.database, d.records, d.total, d.status) for d in counts.databases] == [
+        ("openalex", 3, 287135, "ok"),
+        ("arxiv", 3, 982, "ok"),
+    ]
+    assert counts.records_from_databases == 6
+    assert counts.records_from_uploads == 0  # the fixture's seeds were written, not uploaded
+    assert counts.duplicates_removed == 2
+    assert counts.records_after_duplicates_removed == 4
+
+
+def test_ingest_event_name_matches() -> None:
+    from literate.core import prisma
+    from literate.ingest import ingest
+
+    assert prisma.INGEST_DONE == ingest.INGEST_DONE
