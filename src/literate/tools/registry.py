@@ -5,8 +5,10 @@ function ``fn(context, arguments)``. Tools are collected in one :class:`ToolRegi
 :class:`StageTools` is what a runtime calls back into (the ``ToolExecutor`` of
 ``literate.runtime.base``): it holds one checkpoint's allowlist, offers the model the specs of the
 allowed tools that exist, and runs a call only if the tool is allowed and the arguments match the
-schema. Every failure comes back as an error ``ToolResult``; nothing here raises into the runtime.
-Every call, successful or not, is summarised as a ``tool.call`` event in ``events.jsonl``.
+schema. Every failure comes back as an error ``ToolResult``, not an exception. Every call,
+successful or not, is summarised as a ``tool.call`` event in ``events.jsonl``; the one thing that
+does raise is that audit write failing (a store error), because a call that cannot be audited must
+not look like success. Both runtimes turn such an exception into an error result.
 
 Design rule 1: no tool can be named ``approve`` or ``send_back``, so an agent can never be handed
 one. ``submit_output`` is reserved for the runtime's synthetic final-answer tool.
@@ -20,7 +22,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import jsonschema
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from literate.core.models import Event
 from literate.core.store import ProjectStore
@@ -32,6 +34,13 @@ RESERVED_NAMES: frozenset[str] = frozenset({"approve", "send_back", "submit_outp
 
 TOOL_CALL_EVENT = "tool.call"
 """``Event.kind`` of the summary recorded for every tool call."""
+
+NO_ARGUMENTS: dict[str, Any] = {"type": "object", "properties": {}, "additionalProperties": False}
+"""The arguments schema of a tool that takes none; the default for :class:`Tool`."""
+
+MAX_ERROR_CHARS = 300
+"""Validation messages quote the offending value; they are cut here so a 20 KB draft sent as the
+wrong type does not end up in the audit log."""
 
 
 class RegistryError(Exception):
@@ -64,7 +73,7 @@ class Tool(BaseModel):
 
     name: str = Field(min_length=1, pattern=r"^[a-z][a-z0-9_]*$")
     description: str = Field(min_length=1)
-    parameters: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+    parameters: dict[str, Any] = Field(default_factory=lambda: dict(NO_ARGUMENTS))
     """JSON schema of the arguments object."""
     fn: ToolFunction = Field(exclude=True, repr=False)
 
@@ -92,12 +101,19 @@ class Tool(BaseModel):
         return ToolSpec(name=self.name, description=self.description, parameters=self.parameters)
 
     def validate_arguments(self, arguments: dict[str, Any]) -> str | None:
-        """``None`` when ``arguments`` match the schema, else the error message."""
+        """``None`` when ``arguments`` match the schema, else a short error message.
+
+        The message names the path and the failed schema keyword; the ``jsonschema`` text, which
+        quotes the offending value, is cut at :data:`MAX_ERROR_CHARS`.
+        """
         try:
             jsonschema.validate(arguments, self.parameters)
         except jsonschema.ValidationError as exc:
             path = "/".join(str(p) for p in exc.absolute_path) or "<root>"
-            return f"arguments do not match the schema at {path}: {exc.message}"
+            return (
+                f"arguments do not match the schema at {path} ({exc.validator}): "
+                f"{_shorten(exc.message)}"
+            )
         return None
 
 
@@ -112,6 +128,10 @@ class ToolRegistry:
     def register(self, tool: Tool) -> Tool:
         """Add ``tool``; returns it so registration can be chained.
 
+        A reserved name or an invalid schema is refused earlier, when the :class:`Tool` is built
+        (pydantic ``ValidationError``, a ``ValueError``); :meth:`tool` and :meth:`add` report those
+        as :class:`RegistryError` too.
+
         Raises:
             RegistryError: a tool with that name is already registered.
         """
@@ -123,17 +143,37 @@ class ToolRegistry:
     def tool(
         self, name: str, description: str, parameters: dict[str, Any] | None = None
     ) -> Callable[[ToolFunction], ToolFunction]:
-        """Decorator form of :meth:`register`: ``@registry.tool("read_brief", "…", schema)``."""
+        """Decorator form of :meth:`add`: ``@registry.tool("read_brief", "…", schema)``."""
 
         def decorate(fn: ToolFunction) -> ToolFunction:
-            self.register(
-                Tool(name=name, description=description, fn=fn)
-                if parameters is None
-                else Tool(name=name, description=description, parameters=parameters, fn=fn)
-            )
+            self.add(name, description, fn, parameters)
             return fn
 
         return decorate
+
+    def add(
+        self,
+        name: str,
+        description: str,
+        fn: ToolFunction,
+        parameters: dict[str, Any] | None = None,
+    ) -> Tool:
+        """Build a :class:`Tool` and register it; every refusal is a :class:`RegistryError`.
+
+        Raises:
+            RegistryError: reserved or malformed name, invalid schema, or duplicate name.
+        """
+        try:
+            tool = Tool(
+                name=name,
+                description=description,
+                parameters=NO_ARGUMENTS if parameters is None else parameters,
+                fn=fn,
+            )
+        except ValidationError as exc:
+            problems = "; ".join(str(e["msg"]) for e in exc.errors())
+            raise RegistryError(f"cannot register tool {name!r}: {problems}") from exc
+        return self.register(tool)
 
     def get(self, name: str) -> Tool:
         """The tool called ``name``.
@@ -201,13 +241,15 @@ class StageTools:
     def call(self, call: ToolCall) -> ToolResult:
         """Run one tool call; every failure is an error result and every call is recorded."""
         started = time.monotonic()
-        result = self._run(call)
-        self._record(call, result, time.monotonic() - started)
+        result, output_chars = self._run(call)
+        self._record(call, result, output_chars, time.monotonic() - started)
         return result
 
-    def _run(self, call: ToolCall) -> ToolResult:
-        def failed(message: str) -> ToolResult:
-            return ToolResult(call_id=call.id, name=call.name, error=message)
+    def _run(self, call: ToolCall) -> tuple[ToolResult, int]:
+        """The result and the size of its serialised output (0 on failure)."""
+
+        def failed(message: str) -> tuple[ToolResult, int]:
+            return ToolResult(call_id=call.id, name=call.name, error=message), 0
 
         if call.name not in self._allowed:
             return failed(
@@ -227,15 +269,12 @@ class StageTools:
         except Exception as exc:  # the agent must see the failure; the stage must not die
             return failed(f"{call.name} failed with {type(exc).__name__}: {exc}")
         try:
-            json.dumps(output)
+            serialised = json.dumps(output)
         except (TypeError, ValueError) as exc:
             return failed(f"{call.name} returned a value that is not JSON: {exc}")
-        return ToolResult(call_id=call.id, name=call.name, output=output)
+        return ToolResult(call_id=call.id, name=call.name, output=output), len(serialised)
 
-    def _record(self, call: ToolCall, result: ToolResult, seconds: float) -> None:
-        output_size = 0
-        if result.error is None:
-            output_size = len(json.dumps(result.output))
+    def _record(self, call: ToolCall, result: ToolResult, output_size: int, seconds: float) -> None:
         self._context.store.append(
             "events",
             Event(
@@ -247,10 +286,14 @@ class StageTools:
                     "call_id": call.id,
                     "argument_keys": sorted(call.arguments),
                     "ok": result.error is None,
-                    "error": result.error,
+                    "error": None if result.error is None else _shorten(result.error),
                     "output_chars": output_size,
                     "ms": round(seconds * 1000, 1),
                     "protocol_version": self._context.protocol_version,
                 },
             ),
         )
+
+
+def _shorten(text: str, limit: int = MAX_ERROR_CHARS) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"

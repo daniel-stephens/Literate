@@ -170,8 +170,11 @@ JSON schema the model sees (its `spec` is the runtime contract's `ToolSpec`) and
 `fn(context, arguments)` that runs. Names are lower snake case; `approve`, `send_back` and
 `submit_output` are reserved (design rule 1: an agent can never be handed an approve tool; the
 runtime's synthetic output tool cannot collide with a real one). The schema is checked when the tool is
-built, and must describe an object. `ToolRegistry` holds every tool by name (`register`, the
-`@registry.tool(...)` decorator, `get`, `spec`, `names`); a duplicate name is a `RegistryError`.
+built, and must describe an object; a `Tool` that breaks these rules fails at construction with a
+pydantic `ValidationError`. `ToolRegistry` holds every tool by name (`register`, `add`, the
+`@registry.tool(...)` decorator, `get`, `spec`, `names`); a duplicate name is a `RegistryError`, and
+`add`/`tool` report a reserved name or a bad schema as `RegistryError` as well, so a loader can catch
+one exception type. The default schema is an object that accepts no arguments.
 
 `literate.tools.allowlists.ALLOWLISTS` maps every checkpoint except `done` to the frozenset of tool
 names its agent may call (design rule 4), following the table in SPEC §3.8: the read tools
@@ -190,4 +193,7 @@ JSON-serialisable output. A `ToolError` raised by the tool passes its message th
 exception becomes `"<tool> failed with <Type>: <message>"`. Every outcome is an error `ToolResult`,
 never an exception into the runtime. Every call, successful or not, appends one `Event` of kind
 `tool.call` to `events.jsonl` through the store, with the tool name, call id, argument *keys*, `ok`, the
-error, the output size and the duration; argument values and outputs are not copied into the log.
+error, the output size and the duration; argument values and outputs are not copied into the log,
+and validation messages, which quote the offending value, are cut at 300 characters. The audit write
+is the one thing in `call()` that can raise (a store error): a call that cannot be audited must not
+look like success, and both runtimes turn that exception into an error result.

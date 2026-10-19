@@ -16,6 +16,8 @@ from literate.runtime.base import (
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.tools.registry import (
+    MAX_ERROR_CHARS,
+    NO_ARGUMENTS,
     RESERVED_NAMES,
     TOOL_CALL_EVENT,
     RegistryError,
@@ -92,9 +94,11 @@ def test_register_and_spec() -> None:
     assert "read_brief" in reg and "other" not in reg
     assert reg.names() == ["read_brief"] and len(reg) == 1
     assert reg.get("read_brief") is tool
-    # default schema: an object with no properties
+    # default schema: an object with no properties, and none allowed
     plain = Tool(name="list_papers", description="List", fn=echo)
-    assert plain.spec.parameters == {"type": "object", "properties": {}}
+    assert plain.spec.parameters == NO_ARGUMENTS
+    assert plain.validate_arguments({}) is None
+    assert plain.validate_arguments({"x": 1}) is not None
     # the function is not part of the serialised tool
     assert "fn" not in tool.model_dump()
 
@@ -104,6 +108,9 @@ def test_register_and_spec() -> None:
         return "protocol"
 
     assert reg.get("read_protocol").fn is read_protocol
+    assert reg.get("read_protocol").parameters == NO_ARGUMENTS
+    added = reg.add("list_papers", "List", echo, ECHO_SCHEMA)
+    assert reg.get("list_papers") is added and added.parameters == ECHO_SCHEMA
     with pytest.raises(RegistryError, match="no tool named"):
         reg.get("missing")
     with pytest.raises(RegistryError, match="no tool named"):
@@ -119,6 +126,16 @@ def test_reserved_and_duplicate_names() -> None:
     reg.register(Tool(name="read_brief", description="once", fn=echo))
     with pytest.raises(RegistryError, match="already registered"):
         reg.register(Tool(name="read_brief", description="twice", fn=echo))
+    # the registry's own constructors report every refusal as RegistryError
+    with pytest.raises(RegistryError, match="already registered"):
+        reg.add("read_brief", "thrice", echo)
+    with pytest.raises(RegistryError, match="reserved"):
+        reg.add("approve", "never", echo)
+    with pytest.raises(RegistryError, match="invalid JSON schema"):
+        reg.tool("t", "d", {"type": "nonsense"})(echo)
+    with pytest.raises(RegistryError, match="pattern"):
+        reg.add("Bad Name", "d", echo)
+    assert reg.names() == ["read_brief"]
     with pytest.raises(RegistryError, match="already registered"):
         ToolRegistry(
             [Tool(name="a", description="x", fn=echo), Tool(name="a", description="y", fn=echo)]
@@ -213,6 +230,12 @@ def test_invalid_arguments(store: ProjectStore, registry: ToolRegistry) -> None:
     tools = StageTools(registry, context(store))
     missing = tools.call(ToolCall(id="c1", name="read_brief", arguments={}))
     assert missing.error is not None and "'text' is a required property" in missing.error
+    assert "(required)" in missing.error  # the failed keyword is named
+    # the jsonschema message quotes the offending value: it is cut, so a large wrong-typed draft
+    # never reaches the result or the audit log in full
+    huge = tools.call(ToolCall(id="c4", name="read_brief", arguments={"text": ["x" * 5000]}))
+    assert huge.error is not None and len(huge.error) < MAX_ERROR_CHARS + 100
+    assert "(type)" in huge.error and huge.error.endswith("…")
     wrong = tools.call(ToolCall(id="c2", name="read_brief", arguments={"text": "a", "times": 0}))
     assert wrong.error is not None and "times" in wrong.error
     extra = tools.call(ToolCall(id="c3", name="read_brief", arguments={"text": "a", "x": 1}))
@@ -249,15 +272,19 @@ def test_every_call_is_recorded(store: ProjectStore, registry: ToolRegistry) -> 
     tools.call(ToolCall(id="bad", name="read_brief", arguments={"times": 1}))
     tools.call(ToolCall(id="no", name="record_decision", arguments={"text": "x"}))
     tools.call(ToolCall(id="err", name="read_protocol"))
+    tools.call(ToolCall(id="huge", name="read_brief", arguments={"text": 7, "times": "y" * 5000}))
     events = [e for e in store.read("events") if e.kind == TOOL_CALL_EVENT]
-    assert [e.data["call_id"] for e in events] == ["ok", "bad", "no", "err"]
+    assert [e.data["call_id"] for e in events] == ["ok", "bad", "no", "err", "huge"]
     for event in events:
         assert event.stage == "scoping" and event.by == "scoping-agent"
         assert event.data["protocol_version"] == 2
         assert event.data["ms"] >= 0
         assert "secret" not in str(event.data)  # argument values are not copied into the log
         assert "arguments" not in event.data and "output" not in event.data
-    ok, bad, no, err = events
+        assert len(event.data["error"] or "") <= MAX_ERROR_CHARS
+    ok, bad, no, err, huge = events
+    assert huge.data["ok"] is False and "y" * 5000 not in huge.data["error"]
+    assert len(huge.data["error"]) == MAX_ERROR_CHARS  # cut, with the ellipsis
     assert ok.data["ok"] is True and ok.data["error"] is None
     assert ok.data["tool"] == "read_brief"
     assert ok.data["argument_keys"] == ["text", "times"]
