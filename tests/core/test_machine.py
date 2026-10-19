@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import random
 import re
 from collections.abc import Callable
@@ -15,8 +16,9 @@ from literate.core.machine import (
     StageMachine,
     TransitionError,
 )
+from literate.core.models import Event
 from literate.core.stages import CHECKPOINTS
-from literate.core.store import ProjectStore
+from literate.core.store import CorruptProjectError, ProjectStore
 
 ROOT = Path(__file__).resolve().parents[2]
 HUMAN = "dana"
@@ -182,6 +184,21 @@ def test_approve_requires_human(machine: StageMachine, store: ProjectStore, by: 
     assert machine.current_checkpoint == "scoping"
 
 
+@pytest.mark.parametrize("by", ["", "agent", "system", "auto"])
+def test_send_back_requires_human(
+    machine: StageMachine, store: ProjectStore, by: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")  # even then, 'auto' cannot write a send-back note
+    machine.start_drafting("project")
+    machine.submit("project")
+    with pytest.raises(ApprovalError):
+        machine.send_back("project", note="change it", by=by)
+    assert machine.status == "awaiting_review"
+    assert len(machine.history()) == 2
+    machine.send_back("project", note="change it", by=HUMAN)
+    assert machine.status == "sent_back"
+
+
 def test_auto_approve_only_with_env(
     machine: StageMachine, store: ProjectStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -212,7 +229,7 @@ ACTORS = ["", "agent", "system", "auto", HUMAN, "reviewer-2"]
 
 
 def _random_machine_runs(
-    seed: int, actions: list[str], tmp_path: Path, observe: Callable[[StageMachine, bool], None]
+    seed: int, actions: list[str], tmp_path: Path, observe: Callable[[StageMachine], None]
 ) -> None:
     rng = random.Random(seed)
     for run in range(40):
@@ -222,16 +239,13 @@ def _random_machine_runs(
             action = rng.choice(actions)
             stage = machine.current_checkpoint if rng.random() < 0.8 else rng.choice(CHECKPOINTS)
             by = rng.choice(ACTORS)
-            try:
+            with contextlib.suppress(TransitionError):
                 _do(machine, action, stage, by=by)
-            except TransitionError:
-                observe(machine, False)
-            else:
-                observe(machine, True)
+            observe(machine)
 
 
 def test_property_nothing_advances_without_approve(tmp_path: Path) -> None:
-    def observe(machine: StageMachine, ok: bool) -> None:
+    def observe(machine: StageMachine) -> None:
         assert machine.current_checkpoint == "project"
         assert not machine.is_done
 
@@ -241,15 +255,17 @@ def test_property_nothing_advances_without_approve(tmp_path: Path) -> None:
 
 def test_property_advances_equal_approvals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Across random sequences (auto-approve on for some), every advance is one approve event."""
-    counts: dict[int, tuple[int, int]] = {}
+    positions: list[int] = []
 
-    def observe(machine: StageMachine, ok: bool) -> None:
+    def observe(machine: StageMachine) -> None:
         events = machine.history()
         approvals = [e for e in events if e.kind == "stage.approve"]
         assert all(e.by not in {"", "agent", "system"} for e in approvals)
+        decisions = [e for e in events if e.kind in {"stage.approve", "stage.send_back"}]
+        assert all(e.by not in {"", "agent", "system"} for e in decisions)
         index = CHECKPOINTS.index(machine.current_checkpoint)
         assert index == len(approvals)  # position == number of approvals, always
-        counts[id(machine)] = (index, len(approvals))
+        positions.append(index)
 
     for seed in range(5):
         if seed % 2:
@@ -257,7 +273,7 @@ def test_property_advances_equal_approvals(tmp_path: Path, monkeypatch: pytest.M
         else:
             monkeypatch.delenv(AUTO_APPROVE_ENV, raising=False)
         _random_machine_runs(seed, [*NON_APPROVE_ACTIONS, "approve"], tmp_path, observe)
-    assert any(index > 0 for index, _ in counts.values())  # the sequences did advance sometimes
+    assert max(positions) > 0  # the sequences did advance sometimes
 
 
 # ---- persistence and resume ----------------------------------------------------------------------
@@ -323,6 +339,31 @@ def test_resume_after_reopen(store: ProjectStore, tmp_path: Path) -> None:
     assert len(resumed.history()) == 10
 
 
+def test_event_is_written_before_meta(
+    store: ProjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the project.yaml write fails, the event is already on disk and the instance follows it."""
+    machine = StageMachine(store)
+    machine.start_drafting("project")
+
+    def boom(self: ProjectStore, **changes: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ProjectStore, "update_meta", boom)
+    with pytest.raises(OSError, match="disk full"):
+        machine.submit("project", summary="s")
+    monkeypatch.undo()
+    assert machine.status == "awaiting_review"  # the instance matches the log
+    assert [e.kind for e in store.read("events")] == ["stage.start_drafting", "stage.submit"]
+    assert store.meta.stage_status == "drafting"  # the cache is stale ...
+    resumed = StageMachine(ProjectStore.open(tmp_path, "demo"))
+    assert resumed.status == "awaiting_review"  # ... and repaired on the next start
+    assert ProjectStore.open(tmp_path, "demo").meta.stage_status == "awaiting_review"
+    machine.approve("project", by=HUMAN)  # no duplicate submit event is needed or produced
+    assert [e.kind for e in store.read("events")][-1] == "stage.approve"
+    assert len(store.read("events")) == 3
+
+
 def test_resume_repairs_meta_from_events(store: ProjectStore, tmp_path: Path) -> None:
     machine = StageMachine(store)
     _pass(machine, "project")
@@ -337,8 +378,36 @@ def test_resume_repairs_meta_from_events(store: ProjectStore, tmp_path: Path) ->
     fresh = ProjectStore.create(tmp_path, "fresh", "Fresh", "scoping")
     assert StageMachine(fresh).current_checkpoint == "project"
     fresh.update_meta(current_stage="nowhere")
-    with pytest.raises(TransitionError, match="unknown checkpoint"):
+    with pytest.raises(CorruptProjectError, match="unknown checkpoint"):
         StageMachine(ProjectStore.open(tmp_path, "fresh"))
+
+
+def test_corrupt_last_event_is_rejected_without_touching_meta(
+    store: ProjectStore, tmp_path: Path
+) -> None:
+    machine = StageMachine(store)
+    machine.start_drafting("project")
+    before = (store.path / "project.yaml").read_bytes()
+    bad = Event(
+        kind="stage.submit",
+        stage="project",
+        data={"current_stage": "nowhere", "current_status": "drafting"},
+    )
+    store.append("events", bad)
+    with pytest.raises(CorruptProjectError, match="last stage event names unknown checkpoint"):
+        StageMachine(ProjectStore.open(tmp_path, "demo"))
+    assert (store.path / "project.yaml").read_bytes() == before
+    store.append(
+        "events",
+        Event(
+            kind="stage.x",
+            stage="project",
+            data={"current_stage": "project", "current_status": "sideways"},
+        ),
+    )
+    with pytest.raises(CorruptProjectError, match="unknown status 'sideways'"):
+        StageMachine(ProjectStore.open(tmp_path, "demo"))
+    assert (store.path / "project.yaml").read_bytes() == before
 
 
 def test_done_is_terminal(machine: StageMachine) -> None:
@@ -354,11 +423,16 @@ def test_done_is_terminal(machine: StageMachine) -> None:
 
 # ---- design rule ---------------------------------------------------------------------------------
 
-STAGE_FIELD_WRITE = re.compile(r"\b(current_stage|stage_status)\s*=")
+# Assignments and keyword arguments only (`=(?!=)` skips `==` comparisons, which the CLI and API
+# legitimately make). A tripwire, not a proof: `update_meta(**{"current_stage": ...})` would pass.
+STAGE_FIELD_WRITE = re.compile(r"\b(current_stage|stage_status)\s*=(?!=)")
 
 
 def test_only_machine_changes_stage_fields() -> None:
     """Nothing but the machine may set current_stage / stage_status (SPEC §2 rule 1)."""
+    assert STAGE_FIELD_WRITE.search('store.update_meta(current_stage="x")')
+    assert STAGE_FIELD_WRITE.search("meta.stage_status = 'x'")
+    assert not STAGE_FIELD_WRITE.search('if meta.current_stage == "done":')
     src = ROOT / "src"
     offenders = [
         str(f.relative_to(src))

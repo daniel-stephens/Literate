@@ -82,6 +82,7 @@ Anything else raises `TransitionError` and changes nothing. Approving `synthesis
 **The approval rule (SPEC §2 rule 1) is code, not prompt.** `approve` is the only transition that
 advances, and it requires a human id: `""`, `"agent"` and `"system"` raise `ApprovalError`; `"auto"` is
 accepted only when `LITERATE_AUTO_APPROVE=1` (the eval) and the event then records `by: "auto"`.
+`send_back` is a checkpoint decision too and takes the same human ids (never `auto`).
 Agents never get an approve tool; the CLI (H0-8) and the chat (H1-3) call these methods and there is no
 other path. A property-style test runs random action sequences and checks that the checkpoint index
 always equals the number of approve events.
@@ -89,7 +90,8 @@ always equals the number of approve events.
 **Persistence and resume.** Every transition appends an `Event` with `kind="stage.<action>"`, the stage,
 the actor and `data` (`from_status`, `to_status`, `current_stage`, `current_status`, plus `summary`,
 `note` or `reason`) to `events.jsonl` first, then updates `project.yaml`. The events log is the source of
-truth: on construction the machine replays `stage.*` events and repairs `project.yaml` if a crash left it
-behind, so a restarted process resumes at the same checkpoint and status (the prototype restarted at
-step 0). `send_back_notes(stage)` returns the notes of every send-back of a stage, oldest first, for the
+truth: a transition appends the event, adopts the new state in memory, then refreshes `project.yaml`;
+on construction the machine replays `stage.*` events (validating checkpoint and status, raising
+`CorruptProjectError` otherwise) and repairs `project.yaml` if a crash left it behind, so a restarted
+process resumes at the same checkpoint and status (the prototype restarted at step 0). `send_back_notes(stage)` returns the notes of every send-back of a stage, oldest first, for the
 agent's context on the next draft. A test scans `src/` so that only `machine.py` sets the stage fields.

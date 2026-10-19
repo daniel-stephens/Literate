@@ -19,8 +19,8 @@ import os
 from typing import Any
 
 from literate.core.models import Event
-from literate.core.stages import CHECKPOINTS, Status, next_checkpoint, stage_of
-from literate.core.store import ProjectStore
+from literate.core.stages import STATUSES, Status, is_checkpoint, next_checkpoint, stage_of
+from literate.core.store import CorruptProjectError, ProjectStore
 
 AUTO_APPROVE_ENV = "LITERATE_AUTO_APPROVE"
 AUTO_APPROVER = "auto"
@@ -35,7 +35,10 @@ class TransitionError(Exception):
 
 
 class ApprovalError(TransitionError):
-    """The approver may not approve: an agent, an empty id, or ``auto`` without the env flag."""
+    """The actor may not make a checkpoint decision (approve or send back).
+
+    Raised for an agent, the system, an empty id, or ``auto`` without the env flag.
+    """
 
 
 def auto_approve_enabled() -> bool:
@@ -66,15 +69,22 @@ class StageMachine:
         replayed = self._replay()
         if replayed is None:
             stage, status = meta.current_stage, meta.stage_status
+            self._check_state(stage, status, "project.yaml")
         else:
             stage, status = replayed
+            self._check_state(stage, status, "the last stage event")
             if (stage, status) != (meta.current_stage, meta.stage_status):
                 # project.yaml lags events.jsonl (crash between the two writes): repair the cache.
                 store.update_meta(current_stage=stage, stage_status=status)
-        if stage not in CHECKPOINTS:
-            raise TransitionError(f"project.yaml names unknown checkpoint {stage!r}")
         self._stage = stage
         self._status: str = status
+
+    @staticmethod
+    def _check_state(stage: str, status: str, source: str) -> None:
+        if not is_checkpoint(stage):
+            raise CorruptProjectError(f"{source} names unknown checkpoint {stage!r}")
+        if status not in STATUSES:
+            raise CorruptProjectError(f"{source} names unknown status {status!r}")
 
     # ---- state -----------------------------------------------------------------------------------
 
@@ -143,17 +153,33 @@ class StageMachine:
             ApprovalError: ``by`` is empty, an agent, or ``auto`` without the env flag.
             TransitionError: ``stage`` is not current or is not awaiting review.
         """
-        if not isinstance(by, str) or (by in RESERVED_APPROVERS and by != AUTO_APPROVER):
-            raise ApprovalError(f"approval needs a human id, got {by!r}")
-        if by == AUTO_APPROVER and not auto_approve_enabled():
-            raise ApprovalError(f"'auto' may approve only when {AUTO_APPROVE_ENV}=1")
+        self._check_human(by, "approve", allow_auto=True)
         self._transition("approve", stage, ("awaiting_review",), "approved", by, advance=True)
 
     def send_back(self, stage: str, note: str, by: str) -> None:
-        """Return the draft to the agent with a note: ``awaiting_review → sent_back``."""
+        """Return the draft to the agent with a note: ``awaiting_review → sent_back``.
+
+        A checkpoint decision like approve, so ``by`` must be a human id (``auto`` is not accepted:
+        an unattended run has nobody to write the note).
+
+        Raises:
+            ApprovalError: ``by`` is empty, an agent, the system or ``auto``.
+            TransitionError: No note, or ``stage`` is not current or not awaiting review.
+        """
+        self._check_human(by, "send_back", allow_auto=False)
         if not note.strip():
             raise TransitionError("send_back needs a note saying what to change")
         self._transition("send_back", stage, ("awaiting_review",), "sent_back", by, {"note": note})
+
+    @staticmethod
+    def _check_human(by: str, action: str, *, allow_auto: bool) -> None:
+        if not isinstance(by, str) or (by in RESERVED_APPROVERS and by != AUTO_APPROVER):
+            raise ApprovalError(f"{action} needs a human id, got {by!r}")
+        if by == AUTO_APPROVER:
+            if not allow_auto:
+                raise ApprovalError(f"{action} cannot be done by 'auto'")
+            if not auto_approve_enabled():
+                raise ApprovalError(f"'auto' may approve only when {AUTO_APPROVE_ENV}=1")
 
     def fail(self, stage: str, reason: str, by: str = "agent") -> None:
         """Record that drafting or review could not complete: ``→ failed``. Never a fake success."""
@@ -201,6 +227,9 @@ class StageMachine:
                 "current_status": current_status,
             },
         )
-        self._store.append("events", event)  # the log is the source of truth: write it first
-        self._store.update_meta(current_stage=current_stage, stage_status=current_status)
+        # The log is the source of truth: append the event, adopt the new state, then refresh the
+        # project.yaml cache. If the cache write fails, this instance still matches the log and the
+        # next StageMachine over the store repairs the file.
+        self._store.append("events", event)
         self._stage, self._status = current_stage, current_status
+        self._store.update_meta(current_stage=current_stage, stage_status=current_status)
