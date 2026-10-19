@@ -163,6 +163,35 @@ The model is the task's hint, else `LITERATE_OPENAI_MODEL`, else `gpt-4o-mini`; 
 responses built from recorded JSON under `tests/runtime/fixtures/openai/` or raises SDK exceptions, and
 a test patches `socket.connect` to prove no network is touched.
 
+## The `anthropic` runtime (`literate.runtime.anthropic_adapter`, H5-4)
+
+`AnthropicRuntime(tracker, client=None, model=None, max_retries=3, backoff_seconds=1.0, sleep=time.sleep)`
+talks to the Messages API with client-side tools, the same call the prototype's
+`agents/services/llm_service.py` (`AnthropicClient`) made, and runs the loop above. Select it with
+`LITERATE_RUNTIME=anthropic` or `make_runtime("anthropic", tracker)`. There is no `ANTHROPIC_API_KEY`
+in this environment, so nothing here calls the live API; the live comparison waits on a key.
+
+The wire format differs from OpenAI, the stop reasons do not:
+
+- Each `ToolSpec` becomes a tool with `input_schema`. `submit_output` is added when the task has an
+  output schema, and a text answer where a schema was required gets the same one nudge. Tool results
+  go back as `tool_result` blocks on a single `user` message (the API has no `tool` role). `system`
+  is a parameter, not a message. `AgentTask.seed` is not sent: the Messages API has none.
+- `stop_reason="max_tokens"` (cut off), `refusal` (blocked), `model_context_window_exceeded`, an
+  unexpected reason such as `pause_turn`, an empty message, a missing `usage` object, and a content
+  block this adapter did not request (server tools) are errors. `thinking` blocks are echoed
+  unchanged so a later turn stays valid; this adapter does not turn thinking on.
+- Token counts are the response's `input_tokens` and `output_tokens`. Cache-read tokens are counted
+  as input and cache-write tokens are counted double (the 1-hour write rate), so a reported cache is
+  never free and never under-charged. The adapter does not request prompt caching.
+- Retries match the openai adapter: rate limit, connection, timeout and 5xx, with the SDK's own
+  retries disabled. A dated snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
+
+The model is the task's hint, else `LITERATE_ANTHROPIC_MODEL`, else `claude-haiku-4-5`. Tests use
+hand-written JSON under `tests/runtime/fixtures/anthropic/` that follows the SDK's `Message` schema
+(nothing was captured from the live API; there is no key) and the same socket patch as the openai
+tests. Replace those files with real responses once a key exists.
+
 ## Tool registry and allowlists (`literate.tools`, H0-6a)
 
 `literate.tools.registry.Tool(name, description, parameters, fn)` is one stage tool: the name and

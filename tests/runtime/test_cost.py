@@ -159,6 +159,25 @@ def test_dated_model_names_resolve_to_their_base_price(store: ProjectStore) -> N
     assert record.model == "gpt-4o-mini-2024-07-18"
 
 
+def test_anthropic_snapshot_ids(store: ProjectStore) -> None:
+    tracker = CostTracker(store, budget_usd=100.0)
+    assert tracker.resolve_model("claude-haiku-4-5-20251001") == "claude-haiku-4-5"
+    assert tracker.price_of("claude-haiku-4-5-20251001") == DEFAULT_PRICES["claude-haiku-4-5"]
+    assert tracker.price_of("claude-sonnet-4-5-20250929") == DEFAULT_PRICES["claude-sonnet-4-5"]
+    assert tracker.resolve_model("claude-haiku-4-5-2025100") is None  # not an 8-digit date
+    assert DEFAULT_PRICES["claude-haiku-5-5"] == (0.50, 2.50)  # the long-prompt tier
+    record = tracker.record(
+        runtime="anthropic",
+        model="claude-haiku-4-5-20251001",
+        tokens_in=1_000_000,
+        tokens_out=0,
+        stage=None,
+        prompt_hash="h",
+    )
+    assert record.price_source == "table"
+    assert record.usd == pytest.approx(DEFAULT_PRICES["claude-haiku-4-5"][0])
+
+
 def test_budget_from_env(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
     assert budget_from_env() == DEFAULT_BUDGET_USD == 25.0
     assert CostTracker(store).budget_usd == 25.0
