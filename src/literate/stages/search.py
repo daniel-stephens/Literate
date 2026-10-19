@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, ConfigDict
 
 from literate.connectors.base import FACTORIES, ConnectorUnavailableError, connector_for
-from literate.core.flow import ProjectFlow, full_runs, queries_approval
+from literate.core.flow import ProjectFlow, full_runs, preview_merge, queries_approval
 from literate.core.machine import TransitionError
 from literate.core.models import PaperRecord, SearchRun
 from literate.core.queryplan import (
@@ -333,6 +333,7 @@ def run_searches(
     try:
         plan = plan_from_yaml(latest[1])
         connectors = provider or (lambda name: connector_for(name))
+        # keyed by database: a plan has at most one query per database (QueryPlan enforces it)
         done = {run.database for run in full_runs(store, version) if run.status != "failed"}
         for planned in plan.queries:
             if planned.database in done:
@@ -348,9 +349,13 @@ def run_searches(
                 kind="full",
                 plan_version=version,
             )
-        newest = {run.database: run for run in full_runs(store, version)}  # later ids win
+        # later ids win; one query per database, as above
+        newest = {run.database: run for run in full_runs(store, version)}
         runs = tuple(newest[q.database] for q in plan.queries if q.database in newest)
-        summary = _results_summary(version, runs)
+        preview = preview_merge(store, version)
+        summary = _results_summary(
+            version, runs, new=len(preview.added), duplicates=preview.duplicates
+        )
         flow.submit(CHECKPOINT, summary=summary, by=approver)
     except Exception as exc:  # recorded; the next call resumes where this one stopped
         _log.exception("running the queries of plan v%s failed", version)
@@ -363,7 +368,7 @@ def run_searches(
     return SearchResults(plan_version=version, runs=runs, summary=summary)
 
 
-def _results_summary(version: int, runs: Sequence[SearchRun]) -> str:
+def _results_summary(version: int, runs: Sequence[SearchRun], *, new: int, duplicates: int) -> str:
     parts = []
     for run in runs:
         if run.status != "ok":
@@ -372,4 +377,7 @@ def _results_summary(version: int, runs: Sequence[SearchRun]) -> str:
             total = "unknown" if run.total is None else str(run.total)
             parts.append(f"{run.database} {run.hits} of {total}")
     records = sum(run.hits for run in runs)
-    return f"results of plan v{version}: {records} records ({', '.join(parts)})"
+    return (
+        f"results of plan v{version}: {records} records ({', '.join(parts)}); "
+        f"{new} new after removing {duplicates} duplicates"
+    )

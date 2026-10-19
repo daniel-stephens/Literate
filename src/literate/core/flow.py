@@ -19,6 +19,7 @@ from literate.core.brief import (
     replace_section,
     review_question_body,
 )
+from literate.core.dedupe import DedupeResult, dedupe
 from literate.core.machine import StageMachine, TransitionError, require_human
 from literate.core.models import Event, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
@@ -39,6 +40,10 @@ PROTOCOL_CHECKPOINT = "scoping"
 """Approving this checkpoint adopts the latest protocol version for the project."""
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
+PAPERS_MERGED = "papers.merged"
+PAPERS_FAILED = "papers.failed"
+MAX_MERGES_LOGGED = 1000
+"""Most ``[incoming, into]`` pairs a ``papers.merged`` event lists; its counts are always whole."""
 QUERIES_APPROVED = "queries_approved"
 """Key of the approved plan version in the ``stage.reopen`` event that approves the queries."""
 
@@ -70,6 +75,13 @@ def full_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
     """The ``full`` search runs of ``plan_version``, oldest id first."""
     runs = [store.read_search_run(run_id) for run_id in store.list_search_runs()]
     return [r for r in runs if r.kind == "full" and r.plan_version == plan_version]
+
+
+def preview_merge(store: ProjectStore, plan_version: int) -> DedupeResult:
+    """What merging ``plan_version``'s full runs into the library would do; writes nothing."""
+    library = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+    incoming = [record for run in full_runs(store, plan_version) for record in run.records]
+    return dedupe(library, incoming)
 
 
 class ProjectFlow:
@@ -151,8 +163,10 @@ class ProjectFlow:
                 nothing is written.
         """
         adopted = self._protocol_to_adopt(checkpoint)
-        self._check_search_results(checkpoint)
+        results = self._check_search_results(checkpoint)
         self._machine.approve(checkpoint, by=by)
+        if results is not None:
+            self._merge_results(results, by)
         if adopted is not None:
             number, _ = adopted
             try:
@@ -288,7 +302,47 @@ class ProjectFlow:
         )
         return version
 
-    def _check_search_results(self, checkpoint: str) -> None:
+    def _merge_results(self, plan_version: int, by: str) -> None:
+        """Add the approved results to the library: duplicates merged, one ``papers.merged`` event.
+
+        Runs after the approval, which stands whatever happens here; a failure is recorded as
+        ``papers.failed``. Re-running it adds nothing, because every record is then a duplicate.
+        """
+        try:
+            incoming = sum(len(r.records) for r in full_runs(self._store, plan_version))
+            result = preview_merge(self._store, plan_version)
+            for record in (*result.enriched, *result.added):
+                self._store.write_paper(record)
+        except Exception as exc:  # recorded, never silent; the approval already stands
+            _log.exception("merging the results of plan v%s failed", plan_version)
+            self._store.append(
+                "events",
+                Event(
+                    kind=PAPERS_FAILED,
+                    stage=SEARCH_CHECKPOINT,
+                    by=by,
+                    data={"plan_version": plan_version, "error": f"{type(exc).__name__}: {exc}"},
+                ),
+            )
+            return
+        self._store.append(
+            "events",
+            Event(
+                kind=PAPERS_MERGED,
+                stage=SEARCH_CHECKPOINT,
+                by=by,
+                data={
+                    "plan_version": plan_version,
+                    "identified": incoming,
+                    "duplicates": result.duplicates,
+                    "added": len(result.added),
+                    "enriched": len(result.enriched),
+                    "merges": [list(pair) for pair in result.merged[:MAX_MERGES_LOGGED]],
+                },
+            ),
+        )
+
+    def _check_search_results(self, checkpoint: str) -> int | None:
         """Refuse approving ``gather.search`` until the latest plan was approved and has run."""
         machine = self._machine
         if (
@@ -296,7 +350,7 @@ class ProjectFlow:
             or machine.current_checkpoint != checkpoint
             or machine.status != "awaiting_review"
         ):
-            return  # not this checkpoint, or the machine will refuse with its own reason
+            return None  # not this checkpoint, or the machine will refuse with its own reason
         versions = self._store.list_versions("query_plan")
         approval = queries_approval(self._store)
         if not versions or approval is None or approval[0] != versions[-1]:
@@ -308,6 +362,7 @@ class ProjectFlow:
             raise TransitionError(
                 f"the queries of plan v{versions[-1]} have not run yet; run {SEARCH_CHECKPOINT}"
             )
+        return versions[-1]
 
     def _protocol_to_adopt(self, checkpoint: str) -> tuple[int, Protocol] | None:
         """The latest protocol when approving ``scoping`` is due; ``None`` for other approvals."""
