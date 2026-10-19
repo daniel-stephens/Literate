@@ -1,0 +1,40 @@
+{
+  "total_records": 2,
+  "total_searched": 6123456,
+  "articles": [
+    {
+      "doi": "10.1109/SYNTH.2025.0000001",
+      "title": "Synthetic Example: Evaluating  Long-Context Reasoning in Language Models",
+      "publisher": "IEEE",
+      "rank": 1,
+      "authors": {
+        "authors": [
+          {"full_name": "Ada Example", "author_order": 1, "id": 1},
+          {"full_name": "Ben Sample", "author_order": 2, "id": 2}
+        ]
+      },
+      "access_type": "OPEN_ACCESS",
+      "content_type": "Conferences",
+      "abstract": "A synthetic abstract written from the documented IEEE Xplore\nresponse format.",
+      "article_number": "10000001",
+      "pdf_url": "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=10000001",
+      "html_url": "https://ieeexplore.ieee.org/document/10000001/",
+      "abstract_url": "https://ieeexplore.ieee.org/document/10000001/",
+      "publication_title": "2025 Synthetic Conference on Examples (SCE)",
+      "publication_year": 2025,
+      "publication_date": "12-15 June 2025"
+    },
+    {
+      "doi": "10.1109/SYNTH.2024.0000002",
+      "title": "Synthetic Example: A Paywalled Journal Article",
+      "authors": {"authors": [{"full_name": "Cy Placeholder", "author_order": 1, "id": 3}]},
+      "access_type": "LOCKED",
+      "content_type": "Journals",
+      "article_number": "10000002",
+      "pdf_url": "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=10000002",
+      "html_url": "https://ieeexplore.ieee.org/document/10000002/",
+      "publication_title": "IEEE Transactions on Synthetic Examples",
+      "publication_year": "2024"
+    }
+  ]
+}

@@ -546,3 +546,14 @@ Crossref send `mailto=$OPENALEX_EMAIL` when it is set. Shared helpers in `base`:
 list of objects, or an item of the wrong shape, raises `ConnectorError`). A `get` whose answer is
 404 returns `None` (`HttpClient.get(not_found_ok=True)`). If a factory raises anything other than
 `ConnectorUnavailableError`, `available_connectors` closes the connectors it had built and re-raises.
+
+H2-3b adds the keyed databases. `IeeeConnector` (ported from `ieee_client.py`; `querytext`,
+`max_records`; `get` by article number) needs `IEEE_API_KEY`, which IEEE takes as a query parameter,
+so `HttpClient(secrets=…)` replaces it with `***` in every error. `ScopusConnector` (ported from
+`scopus_client.py`; `X-ELS-APIKey` header, STANDARD view) needs `SCOPUS_API_KEY`, fetches pages of
+25 until the limit or `opensearch:totalResults`, treats the "Result set was empty" entry as no
+papers, and gets by `EID(…)` or `DOI(…)`; STANDARD view has only the first author and no abstract.
+`require_key` turns an unset or blank key into `ConnectorUnavailableError`. `acm` is always skipped:
+the ACM Digital Library has no public search API. A 429/503 waits at least its `Retry-After`
+(capped at 60 s). `path_id` refuses `.` and `..` segments, so an id cannot point a `get` at
+another endpoint. PDF links are kept only for open-access copies.
