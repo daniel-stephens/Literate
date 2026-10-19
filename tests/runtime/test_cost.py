@@ -125,7 +125,8 @@ def test_dated_model_names_resolve_to_their_base_price(store: ProjectStore) -> N
     assert tracker.resolve_model("gpt-4o-mini-2024-07-18") == "gpt-4o-mini"  # longest, not gpt-4o
     assert tracker.resolve_model("gpt-4o-2024-08-06") == "gpt-4o"
     assert tracker.resolve_model("gpt-4o") == "gpt-4o"
-    assert tracker.resolve_model("gpt-4o-minimal") is None  # no separator: not a variant
+    assert tracker.resolve_model("gpt-4o-minimal") == "gpt-4o"  # a suffixed variant of a base
+    assert tracker.resolve_model("gpt-4ox") is None  # no separator: not a variant
     assert tracker.resolve_model("gpt-9-ultra") is None
     assert tracker.price_of("gpt-4o-mini-2024-07-18") == DEFAULT_PRICES["gpt-4o-mini"]
     assert tracker.is_known_model("o3-2025-04-16")
