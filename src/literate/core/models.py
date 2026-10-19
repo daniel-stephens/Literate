@@ -1,0 +1,156 @@
+"""Records stored in a project folder (SPEC §3.1).
+
+All models forbid unknown fields so a typo never silently becomes a new column. Timestamps are
+timezone-aware UTC. Files hold ``model_dump(mode="json")`` output, so every model round-trips
+through JSON and YAML.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def utcnow() -> datetime:
+    """Current time, timezone-aware UTC."""
+    return datetime.now(UTC)
+
+
+class StoreModel(BaseModel):
+    """Base for everything persisted by :class:`literate.core.store.ProjectStore`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ProjectMeta(StoreModel):
+    """Contents of ``project.yaml``: identity, review type and the current stage position."""
+
+    slug: str
+    name: str
+    review_type: str
+    settings_bundle: str
+    protocol_version: int = Field(default=0, ge=0)
+    created: datetime = Field(default_factory=utcnow)
+    current_stage: str = "project"
+    stage_status: str = "not_started"
+
+
+class PaperRecord(StoreModel):
+    """A paper in the library: ``papers/<id>.json``.
+
+    Minimal for now; H2-5 (normalisation and deduplication) extends it.
+    """
+
+    id: str
+    title: str
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = None
+    doi: str | None = None
+    abstract: str | None = None
+    venue: str | None = None
+    url: str | None = None
+    external_ids: dict[str, str] = Field(default_factory=dict)
+    source: str = "upload"
+    """Where the metadata came from: ``upload`` or a connector name."""
+    found_via: str = "upload"
+    """How the paper entered the library: ``upload``, ``search:<run_id>`` or
+    ``snowball:<paper_id>``."""
+    file: str | None = None
+    """Name of the uploaded file under ``files/``, if any."""
+    text_path: str | None = None
+    """Relative path of the page-text file under ``text/``, once ingested."""
+    page_count: int | None = Field(default=None, ge=0)
+    added: datetime = Field(default_factory=utcnow)
+
+
+class PageText(StoreModel):
+    """One page of extracted text; a list of these is ``text/<paper_id>.pages.json``."""
+
+    page: int = Field(ge=1)
+    text: str
+
+
+class SearchRun(StoreModel):
+    """One query against one database: ``searches/<run_id>.json``."""
+
+    run_id: str
+    database: str
+    query: str
+    time: datetime = Field(default_factory=utcnow)
+    protocol_version: int = Field(default=0, ge=0)
+    status: Literal["ok", "skipped", "failed"] = "ok"
+    reason: str | None = None
+    """Why the run was skipped or failed (for example: no API key)."""
+    hits: int = Field(default=0, ge=0)
+    raw_ids: list[str] = Field(default_factory=list)
+
+
+DecisionValue = Literal["include", "exclude", "unsure"]
+
+
+class Decision(StoreModel):
+    """A screening decision in ``decisions.jsonl``; always carries its criterion and reason."""
+
+    paper_id: str
+    stage: str
+    decision: DecisionValue
+    criterion: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    confidence: float = Field(ge=0.0, le=1.0)
+    by: str
+    time: datetime = Field(default_factory=utcnow)
+
+
+QuoteCheck = Literal["exact", "fuzzy", "wrong_page", "not_found"]
+
+
+class Answer(StoreModel):
+    """An answer to one question for one paper in ``answers.jsonl``.
+
+    Always carries its quote and page number (SPEC §2 rule 2).
+    """
+
+    paper_id: str
+    question_id: str
+    answer: str
+    quote: str = Field(min_length=1)
+    page: int = Field(ge=1)
+    quote_check: QuoteCheck | None = None
+    """Result of the automatic quote check; ``None`` until it has run."""
+    by: str
+    verified_by: str | None = None
+    time: datetime = Field(default_factory=utcnow)
+
+
+class ChatMessage(StoreModel):
+    """A project chat message in ``chat.jsonl``."""
+
+    role: Literal["user", "agent", "system"]
+    text: str
+    stage: str | None = None
+    time: datetime = Field(default_factory=utcnow)
+
+
+class Event(StoreModel):
+    """A stage transition, job, tool call summary or error in ``events.jsonl``."""
+
+    kind: str
+    stage: str | None = None
+    by: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+    time: datetime = Field(default_factory=utcnow)
+
+
+class CostRecord(StoreModel):
+    """One LLM call in ``costs.jsonl``."""
+
+    runtime: str
+    model: str
+    tokens_in: int = Field(ge=0)
+    tokens_out: int = Field(ge=0)
+    usd: float = Field(ge=0.0)
+    stage: str | None = None
+    prompt_hash: str
+    time: datetime = Field(default_factory=utcnow)
