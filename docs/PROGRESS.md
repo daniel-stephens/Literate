@@ -7,6 +7,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
+| 2026-10-18 21:45 | #1 H0-1 repo scaffold | #2 | 2 | Round 1 found the review gate itself could not run `make check` in a fresh worktree; `review.sh` now runs `make setup` there first. Session 1 ended mid round 2; session 2 resumed, re-ran the review (APPROVE) and merged. | 0.00 (no live LLM calls) |
 
 ## Preflight
 
