@@ -343,22 +343,23 @@ def create_app(
             tracker, runtime = runtime_for(project.store, body.runtime)
 
             def job() -> dict[str, Any]:
-                try:
-                    outcome = run_scoping(
-                        project,
-                        runtime,
-                        tracker,
-                        question_files=body.question_files,
-                        request=body.request,
-                        model=body.model,
-                    )
-                    return outcome.model_dump()
-                finally:
-                    projects.release(slug)
+                outcome = run_scoping(
+                    project,
+                    runtime,
+                    tracker,
+                    question_files=body.question_files,
+                    request=body.request,
+                    model=body.model,
+                )
+                return outcome.model_dump()
 
             projects.claim(slug)
             try:
-                job_id = projects.runner(project.store).submit("run scoping", job)
+                # released only once the outcome is stored and job.done is written, so no write
+                # can land between the run and the job's own record of it
+                job_id = projects.runner(project.store).submit(
+                    "run scoping", job, on_finish=lambda _: projects.release(slug)
+                )
             except BaseException:
                 projects.release(slug)
                 raise
@@ -392,10 +393,7 @@ def create_app(
         with writing(slug):  # the turn writes the chat, events and costs
             project = flow(slug)
             tracker, runtime = runtime_for(project.store, body.runtime)
-            try:
-                reply = chat_turn(project, runtime, tracker, body.text, model=body.model)
-            except ValueError as exc:  # too long
-                raise InputError(str(exc)) from exc
+            reply = chat_turn(project, runtime, tracker, body.text, model=body.model)
         return {
             "ok": reply.ok,
             "reply": reply.reply,

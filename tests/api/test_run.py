@@ -115,6 +115,12 @@ def test_run_refusals_write_nothing(client: TestClient, factory: Factory, tmp_pa
         ({"runtime": "nope"}, 422, "unknown runtime"),
         ({"runtime": "nokey"}, 422, "OPENAI_API_KEY"),
     ]
+    unapproved = client.post(
+        "/projects", json={"slug": "fresh", "name": "Fresh", "review_type": "scoping"}
+    )
+    assert unapproved.status_code == 201
+    early = client.post("/projects/fresh/checkpoints/scoping/run", json={})
+    assert early.status_code == 409 and "at project" in early.json()["detail"]
     for body, code, message in cases:
         response = client.post("/projects/demo/checkpoints/scoping/run", json=body)
         assert response.status_code == code and message in response.json()["detail"], body
@@ -132,10 +138,10 @@ class _Blocking:
 
     name = "blocking"
 
-    def __init__(self, tracker_output: dict[str, Any]) -> None:
+    def __init__(self, output: dict[str, Any]) -> None:
         self.release = threading.Event()
         self.started = threading.Event()
-        self._output = tracker_output
+        self._output = output
 
     def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
         self.started.set()
@@ -217,3 +223,23 @@ def test_chat_refusals(client: TestClient, factory: Factory, tmp_path: Path) -> 
     no_brief = client.post("/projects/bare/chat", json={"text": "hi"})
     assert no_brief.status_code == 409 and "no brief" in no_brief.json()["detail"]
     assert ProjectStore.open(tmp_path, "demo").read("chat") == []
+
+
+def test_project_is_busy_until_the_job_is_recorded(
+    client: TestClient, factory: Factory, tmp_path: Path
+) -> None:
+    """When a write is accepted again, job.done is already in the log."""
+    factory.scripts.append([FakeTurn.final(OUTPUT)])
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    sent = None
+    for _ in range(500):
+        sent = client.post(
+            "/projects/demo/checkpoints/scoping/send-back", json={"by": HUMAN, "note": "add cost"}
+        )
+        if sent.status_code != 409 or "in progress" not in sent.json()["detail"]:
+            break
+        time.sleep(0.005)
+    assert sent is not None and sent.status_code == 200
+    kinds = [e.kind for e in ProjectStore.open(tmp_path, "demo").read("events")]
+    assert kinds.index("job.done") < kinds.index("stage.send_back")
+    assert _wait(client, job_id)["state"] == "done"

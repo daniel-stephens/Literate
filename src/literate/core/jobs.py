@@ -44,6 +44,9 @@ class JobOutcome(BaseModel):
     """The exception itself, for callers that branch on its type."""
 
 
+_Item = tuple[str, str, Callable[[], Any], Callable[[JobOutcome], None] | None]
+
+
 class JobRunner:
     """One worker thread running jobs in submission order, each recorded as events."""
 
@@ -55,7 +58,7 @@ class JobRunner:
         """
         self._store = store
         self._stage = stage
-        self._queue: queue.Queue[tuple[str, str, Callable[[], Any]] | None] = queue.Queue()
+        self._queue: queue.Queue[_Item | None] = queue.Queue()
         self._lock = threading.RLock()
         self._outcomes: dict[str, JobOutcome] = {}
         self._order: list[str] = []
@@ -63,8 +66,17 @@ class JobRunner:
         self._thread: threading.Thread | None = None
         self._closed = False
 
-    def submit(self, name: str, fn: Callable[[], Any]) -> str:
+    def submit(
+        self,
+        name: str,
+        fn: Callable[[], Any],
+        *,
+        on_finish: Callable[[JobOutcome], None] | None = None,
+    ) -> str:
         """Queue ``fn`` to run after the jobs before it; returns the job id.
+
+        ``on_finish`` is called on the worker thread with the job's outcome once it is stored and
+        its ``job.done``/``job.failed`` event is written (an exception it raises is ignored).
 
         Raises:
             RuntimeError: the runner was closed.
@@ -77,7 +89,7 @@ class JobRunner:
         if self._thread is None:
             self._thread = threading.Thread(target=self._work, name="literate-jobs", daemon=True)
             self._thread.start()
-        self._queue.put((job_id, name, fn))
+        self._queue.put((job_id, name, fn, on_finish))
         return job_id
 
     def wait(self) -> list[JobOutcome]:
@@ -116,7 +128,7 @@ class JobRunner:
             if item is None:
                 self._queue.task_done()
                 return
-            job_id, name, fn = item
+            job_id, name, fn, on_finish = item
             try:
                 with self._lock:  # the job's own store writes are serialised with job.* events
                     self._run(job_id, name, fn)
@@ -132,6 +144,9 @@ class JobRunner:
                     with contextlib.suppress(Exception):
                         self._record(JOB_FAILED, job_id, name, error=error)
             finally:
+                if on_finish is not None:
+                    with contextlib.suppress(Exception):  # a callback must not stop the worker
+                        on_finish(self._outcomes[job_id])
                 self._queue.task_done()
 
     def _run(self, job_id: str, name: str, fn: Callable[[], Any]) -> None:

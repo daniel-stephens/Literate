@@ -112,3 +112,20 @@ def test_system_exit_in_a_job_is_recorded(store: ProjectStore) -> None:
     assert second.ok and second.result == "ok"
     failed = [e.data for e in store.read("events") if e.kind == JOB_FAILED]
     assert failed == [{"job_id": "job-0001", "name": "leave", "error": "SystemExit: 3"}]
+
+
+def test_on_finish_runs_after_the_outcome_is_recorded(store: ProjectStore) -> None:
+    seen: list[tuple[bool, list[str]]] = []
+
+    def finished(outcome: object) -> None:
+        kinds = [e.kind for e in store.read("events")]
+        seen.append((getattr(outcome, "ok", None) is True, kinds))
+        raise RuntimeError("ignored")
+
+    with JobRunner(store) as runner:
+        runner.submit("job", lambda: 1, on_finish=finished)
+        runner.submit("after", lambda: 2)
+        outcomes = runner.wait()
+    assert [o.ok for o in outcomes] == [True, True]  # a failing callback stops nothing
+    ((ok, kinds),) = seen
+    assert ok and kinds[-1] == JOB_DONE
