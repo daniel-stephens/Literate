@@ -1,4 +1,9 @@
-"""The anthropic runtime adapter, driven by recorded responses (issue #50)."""
+"""The anthropic runtime adapter, driven by hand-written Message fixtures (issue #50).
+
+The JSON under ``fixtures/anthropic/`` follows the SDK schema. Nothing was captured from
+the live API: there is no ``ANTHROPIC_API_KEY``. Replace the files with real responses
+when a key exists.
+"""
 
 from __future__ import annotations
 

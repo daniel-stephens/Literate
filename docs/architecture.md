@@ -188,7 +188,9 @@ The wire format differs from OpenAI, the stop reasons do not:
   retries disabled. A dated snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 
 The model is the task's hint, else `LITERATE_ANTHROPIC_MODEL`, else `claude-haiku-4-5`. Tests use
-recorded JSON under `tests/runtime/fixtures/anthropic/` and the same socket patch as the openai tests.
+hand-written JSON under `tests/runtime/fixtures/anthropic/` that follows the SDK's `Message` schema
+(nothing was captured from the live API; there is no key) and the same socket patch as the openai
+tests. Replace those files with real responses once a key exists.
 
 ## Tool registry and allowlists (`literate.tools`, H0-6a)
 

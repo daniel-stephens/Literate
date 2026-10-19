@@ -38,9 +38,12 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     "o3-deep-research": (10.00, 40.00),
     "o4-mini": (1.10, 4.40),
     "o4-mini-deep-research": (2.00, 8.00),
-    # Claude list rates, October 2026. Aliases only; a trailing YYYYMMDD snapshot resolves to the
-    # alias. claude-haiku-5-5 is the over-100k-token tier ($0.50/$2.50), above its short-prompt
-    # rate, so a long prompt is never under-charged.
+    # Claude API list rates checked 2026-10-19 at
+    # https://platform.claude.com/docs/en/about-claude/pricing (USD per 1M tokens).
+    # Aliases only; a trailing YYYYMMDD snapshot resolves to the alias.
+    # claude-haiku-5-5's short-prompt rate is $0.10/$0.50; this row is the over-100k tier
+    # ($0.50/$2.50) so a long prompt is never under-charged. claude-opus-5-5 ($4/$20) is the
+    # published rate, below claude-opus-5 ($5/$25).
     "claude-haiku-4-5": (1.00, 5.00),
     "claude-haiku-5-5": (0.50, 2.50),
     "claude-sonnet-4-5": (3.00, 15.00),

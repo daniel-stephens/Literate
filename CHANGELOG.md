@@ -3,7 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
-- H5-4 (#50): `anthropic` runtime adapter (`literate.runtime.anthropic_adapter`, Messages API with client tools, `submit_output`, retries, usage and cost from recorded fixtures; no live calls). `LITERATE_RUNTIME=anthropic`. Claude list prices in the cost tracker, including compact snapshot ids (`claude-haiku-4-5-20251001`). `anthropic` dependency.
+- H5-4 (#50): `anthropic` runtime adapter (`literate.runtime.anthropic_adapter`, Messages API with client tools, `submit_output`, retries, usage and cost from hand-written Message fixtures; no live calls). `LITERATE_RUNTIME=anthropic`. Claude list prices in the cost tracker, including compact snapshot ids (`claude-haiku-4-5-20251001`). `anthropic` dependency.
 - H2-2 (#41): connectors (`literate.connectors`): `Connector` interface, `HttpClient` with retries, arXiv and PubMed clients ported from the prototype, `available_connectors`; recorded fixtures replayed in tests; `PaperRecord.pdf_url`; `httpx2` is a direct dependency.
 - H1-5b (#49): the web UI's chat panel, "Run scoping agent" with job polling, and live updates from the API's events (`new_only=true` on the events route); the job route reports `running` until writes are accepted again; Node 22.22+/24.15+ required (`engines`).
 - H1-5a (#46): the web UI in `web/` (React, TypeScript, Vite; ESLint, Vitest): typed API client, project picker and creation, the person's id, the stage view with Approve / Send back / Edit protocol; `make web` runs API and UI, `make check` and CI run the UI's lint, build and tests.

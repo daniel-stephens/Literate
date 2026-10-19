@@ -2,8 +2,7 @@
 
 Ported in spirit from the prototype's ``agents/services/llm_service.py`` (``AnthropicClient``),
 which called ``messages.create``; here the call sits inside the same tool-use loop the openai
-runtime runs,
-with retries, usage accounting and budget checks.
+runtime runs, with retries, usage accounting and budget checks.
 
 The final output is requested through a synthetic ``submit_output`` tool whose parameters are the
 task's output schema, so the loop is uniform: a turn either calls tools, submits the output, or
