@@ -135,6 +135,11 @@ def test_csv_rows_and_quoting() -> None:
     assert by_formula["abstract"] == "'-n"
     assert by_formula["venue"] == "'@venue"
     assert by_formula["doi"] == "'+10.1"
+    tabbed = _paper(title="\t=1", abstract="\r=2")
+    tabbed_row = list(csv.reader(StringIO(papers_to_csv([tabbed]))))[1]
+    by_tab = dict(zip(CSV_COLUMNS, tabbed_row, strict=True))
+    assert by_tab["title"] == "'\t=1"
+    assert by_tab["abstract"] == "'\r=2"
 
 
 def test_empty_library() -> None:

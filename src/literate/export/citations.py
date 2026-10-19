@@ -56,8 +56,8 @@ def papers_to_csv(papers: Sequence[PaperRecord]) -> str:
 
     Authors are joined with ``"; "`` so a comma inside a name stays in one column. Fields that
     contain commas or quotes are quoted by the csv writer. A cell that starts with ``=``, ``+``,
-    ``-`` or ``@`` is prefixed with ``'`` so a spreadsheet does not treat it as a formula. Lines
-    end in ``\\n``.
+    ``-``, ``@``, a tab or a carriage return is prefixed with ``'`` so a spreadsheet does not treat
+    it as a formula. Lines end in ``\\n``.
     """
     buffer = StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
@@ -254,6 +254,6 @@ def _csv_row(paper: PaperRecord) -> list[str]:
 
 def _csv_cell(value: str) -> str:
     """Prefix a formula-like cell so a spreadsheet stores it as text."""
-    if value.startswith(("=", "+", "-", "@")):
+    if value.startswith(("=", "+", "-", "@", "\t", "\r")):
         return "'" + value
     return value

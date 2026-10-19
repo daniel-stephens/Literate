@@ -597,5 +597,5 @@ letters and digits, capped at 50 characters. A longer id is cut to 50, and `pape
 `PaperRecord`, so they are not invented. Text fields escape BibTeX specials, and a backslash becomes
 `\textbackslash{}` without that command's braces being escaped again. `doi`, `url` and `eprint` are
 copied unchanged (styles print them verbatim); an unbalanced brace in one of those is removed.
-CSV lines end in `\n`. A cell that starts with `=`, `+`, `-` or `@` is prefixed with `'` so a
-spreadsheet stores it as text.
+CSV lines end in `\n`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is
+prefixed with `'` so a spreadsheet stores it as text.
