@@ -266,3 +266,21 @@ def test_failure_after_extraction_is_recorded(
     (event,) = store.read("events")
     assert event.kind == INGEST_FAILED and event.data["pages_written"] is True
     assert event.data["error"] == "OSError: disk full"
+
+
+def test_title_starting_with_abstract() -> None:
+    meta = extract_metadata(
+        _pages(
+            "Abstract Meaning Representation for Sembanking\nAnn Author, Bob Writer\n"
+            "Abstract\nWe describe a semantic bank.\n1 Introduction"
+        )
+    )
+    assert meta.title == "Abstract Meaning Representation for Sembanking"
+    assert meta.abstract == "We describe a semantic bank."
+
+
+def test_title_case_title_with_and_is_not_an_author_list() -> None:
+    meta = extract_metadata(
+        _pages("Graph Neural Networks and Transformers\nUniversity of X, Department of Y")
+    )
+    assert meta.title == "Graph Neural Networks and Transformers"

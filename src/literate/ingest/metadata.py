@@ -24,7 +24,9 @@ SEARCH_PAGES = 2
 _DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>]+)", re.IGNORECASE)
 _ARXIV = re.compile(r"arXiv:\s?(\d{4}\.\d{4,5})(v\d+)?", re.IGNORECASE)
 _YEAR = re.compile(r"\b(19[5-9]\d|20\d\d)\b")
-_ABSTRACT = re.compile(r"^\s*abstract\b[\s.:\u2014\u2013-]*", re.IGNORECASE)
+_ABSTRACT = re.compile(r"^\s*abstract\s*(?:[.:\u2014\u2013-]+\s*|$)", re.IGNORECASE)
+"""The abstract heading: the word alone, or followed by ``.``, ``:`` or a dash; "Abstract Meaning
+Representation for Sembanking" is a title, not the heading."""
 _SECTION = re.compile(
     r"^\s*((\d+|[IVX]+)\.?\s+)?(introduction|keywords|key\s*words|index terms|ccs concepts)\b",
     re.IGNORECASE,
@@ -36,8 +38,8 @@ _NOT_TITLE = re.compile(
 )
 """Lines that are venue, licence, arXiv or contact lines, not a title. Venue words count only at
 the start of a line or before a volume number, so "Neural Volume Rendering" stays a title."""
-_NAME = re.compile(r"^[A-Z][\w.'\-]*(\s+[A-Z][\w.'\-]*){0,3}\*?\d*$")
-"""One author name: up to four capitalised words (initials, hyphens, a footnote mark)."""
+_NAME = re.compile(r"^[A-Z][\w.'\-]*(\s+[A-Z][\w.'\-]*){1,3}\*?\d*$")
+"""One author name: two to four capitalised words (initials, hyphens, a footnote mark)."""
 
 
 class PaperMetadata(BaseModel):
