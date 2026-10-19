@@ -13,6 +13,7 @@ import httpx2
 from literate.connectors.base import (
     ConnectorError,
     HttpClient,
+    PaperNotFoundError,
     SearchPage,
     check_query,
     json_body,
@@ -83,6 +84,44 @@ class SemanticScholarConnector:
             return None
         papers = parse_each(self.name, [json_body(self.name, response)], parse_paper)
         return papers[0] if papers else None
+
+    def resolve(self, paper: PaperRecord) -> str | None:
+        """The paper's S2 id, else ``DOI:<DOI>``, else ``ARXIV:<id>``; ``None`` without any."""
+        if paper.external_ids.get("s2"):
+            return paper.external_ids["s2"]
+        doi = strip_doi(paper.doi)
+        if doi:
+            return f"DOI:{doi}"
+        arxiv = paper.external_ids.get("arxiv")
+        return f"ARXIV:{arxiv}" if arxiv else None
+
+    def references(self, source_id: str, limit: int = 20) -> SearchPage:
+        """The papers ``source_id`` cites; S2 gives no total for this list."""
+        return self._linked(source_id, "references", "citedPaper", limit)
+
+    def citations(self, source_id: str, limit: int = 20) -> SearchPage:
+        """The papers citing ``source_id``; S2 gives no total for this list."""
+        return self._linked(source_id, "citations", "citingPaper", limit)
+
+    def _linked(self, source_id: str, path: str, key: str, limit: int) -> SearchPage:
+        check_query(source_id, limit)
+        response = self._http.get(
+            f"{API_URL}/{path_id(source_id)}/{path}",
+            {"fields": FIELDS, "limit": limit},
+            headers=self._headers,
+            not_found_ok=True,
+        )
+        if response.status_code == 404:
+            raise PaperNotFoundError(f"semantic_scholar: no paper {source_id.strip()!r}")
+        data = json_body(self.name, response)
+        if not isinstance(data, dict):
+            raise ConnectorError(f"semantic_scholar: expected an object, got {type(data).__name__}")
+        items = data.get("data", [])
+        if not isinstance(items, list):
+            raise ConnectorError("semantic_scholar: expected a list of linked papers")
+        # an unresolved reference comes back with ``paperId: null``; parse_paper leaves it out
+        linked = [item.get(key) if isinstance(item, dict) else item for item in items]
+        return SearchPage(parse_each(self.name, [p for p in linked if p is not None], parse_paper))
 
 
 def parse_paper(paper: dict[str, Any]) -> PaperRecord | None:

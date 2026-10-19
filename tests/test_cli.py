@@ -784,7 +784,10 @@ def test_gather_search_from_plan_to_results(
     assert code == EXIT_OK, err
     assert "checkpoint: gather.snowball" in out
     code, out, _ = run(tmp_path, "show", "demo", "gather.search", capsys=capsys)
-    assert "identified: 6 from databases, 0 uploaded; 0 duplicates removed; 6 in the library" in out
+    assert (
+        "identified: 6 from databases, 0 uploaded; 0 duplicates removed; 6 after duplicates removed"
+        in out
+    )
 
 
 def test_gather_search_cli_errors(

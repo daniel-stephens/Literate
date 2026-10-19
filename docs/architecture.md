@@ -689,3 +689,23 @@ it lists the newest full run of each query in plan order (`DatabaseCount`: datab
 records retrieved, the database's total, reason). Uploads are the distinct papers of `ingest.done`
 events. Duplicates and records after deduplication come from `papers.merged`. `show <slug>
 gather.search` prints the counts once results are merged.
+
+## Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a)
+
+`CitationSource` (`connectors.base`) is a connector that can `resolve(paper)` to its own id and
+return `references(id, limit)` (what the paper cites) and `citations(id, limit)` (what cites it) as
+a `SearchPage`. A paper the source does not know raises `PaperNotFoundError`. `OpenAlexConnector`
+resolves the stored OpenAlex id, else `doi:<DOI>`, else the arXiv DOI. Its `references` reads the
+work's `referenced_works` (the total is their number) and fetches up to `limit` of them in one
+`filter=openalex_id:W1|W2…` request; `citations` uses `filter=cites:<W id>` with OpenAlex's count
+as the total. `SemanticScholarConnector` resolves the stored S2 id, else `DOI:`, else `ARXIV:`, and
+reads `/paper/{id}/references` (`citedPaper`) and `/citations` (`citingPaper`). S2 gives no total
+there, and unresolved entries (`paperId: null`) are left out.
+
+`fetch_references(paper_id, database, limit?)` and `fetch_citations(...)` are on the
+`gather.snowball` allowlist and in `default_registry()`. `database` is `openalex` or
+`semantic_scholar`, `limit` 1–50 (default 20), and `paper_id` must be in the library (else a tool
+error). `run_citation_lookup` writes every call as a `SearchRun` of kind `references` or `citations`
+with `seed_paper`, the resolved id as `query`, and the records returned. A source that cannot run,
+a paper it cannot resolve (`unresolvable: …`) or does not know is `skipped`, and a failed or broken
+lookup is `failed`, always with the reason.

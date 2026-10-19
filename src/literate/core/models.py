@@ -90,8 +90,9 @@ class SearchRun(StoreModel):
     hits: int = Field(default=0, ge=0)
     """How many records this run returned."""
     raw_ids: list[str] = Field(default_factory=list)
-    kind: Literal["pilot", "full"] = "full"
-    """``pilot``: a query agent's trial search for counts; ``full``: an approved query's run."""
+    kind: Literal["pilot", "full", "references", "citations"] = "full"
+    """``pilot``: a query agent's trial search for counts; ``full``: an approved query's run;
+    ``references`` / ``citations``: a snowballing lookup for :attr:`seed_paper`."""
     total: int | None = Field(default=None, ge=0)
     """The database's total hit count for the query, when it reports one."""
     by: str | None = None
@@ -99,7 +100,9 @@ class SearchRun(StoreModel):
     plan_version: int | None = Field(default=None, ge=1)
     """The query plan a ``full`` run executes."""
     records: list[PaperRecord] = Field(default_factory=list)
-    """The records a ``full`` run returned, as the database gave them (H2-5 merges them)."""
+    """The records a ``full`` or snowballing run returned, as the database gave them."""
+    seed_paper: str | None = None
+    """The library paper whose references or citations a snowballing run looked up."""
 
 
 DecisionValue = Literal["include", "exclude", "unsure"]

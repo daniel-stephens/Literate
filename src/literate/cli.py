@@ -316,7 +316,7 @@ def _show_search(store: ProjectStore, out: Output) -> int:
             counts.model_dump(mode="json"),
             f"identified: {counts.records_from_databases} from databases, "
             f"{counts.records_from_uploads} uploaded; {counts.duplicates_removed} duplicates "
-            f"removed; {counts.records_after_duplicates_removed} in the library",
+            f"removed; {counts.records_after_duplicates_removed} after duplicates removed",
         )
     return EXIT_OK
 
