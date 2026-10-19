@@ -10,6 +10,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 | 2026-10-18 21:45 | #1 H0-1 repo scaffold | #2 | 2 | Round 1 found the review gate itself could not run `make check` in a fresh worktree; `review.sh` now runs `make setup` there first. Session 1 ended mid round 2; session 2 resumed, re-ran the review (APPROVE) and merged. | 0.00 (no live LLM calls) |
 | 2026-10-18 22:50 | #3 H0-2 ProjectStore | #4 | 3 | Round 1: re-validate records on append, add `protocol_version` to log models, hardening (temp-folder create, exclusive version files, Unicode upload names). Round 2: re-validate non-log writes, hard-link fallback, Windows fsync. Round 3 approved; its leftover minor and nits are tech-debt issue #5. Lesson: size issues to ~600 lines; the reviewer reads deeply and three rounds is the cap. | 0.00 (no live LLM calls) |
 | 2026-10-18 23:20 | #6 H0-3 stage machine | #7 | 2 | Round 1: adopt in-memory state right after the event append, validate replayed state, human-only send-back, tripwire regex. Round 2 approved with two nits, folded into PR for H0-4. | 0.00 (no live LLM calls) |
+| 2026-10-18 23:55 | #8 H0-4 runtime contract, fake runtime, cost tracker | #9 | 2 | Round 1: `price_source` on cost records, estimates that grow with tool results, per-task cap enforced, finite budgets only. Round 2 approved with one nit, folded into PR for H0-5. | 0.00 (no live LLM calls) |
 
 ## Lead notes
 
@@ -17,6 +18,10 @@ an end-of-run summary before stopping (AGENTS.md §9).
   store is one class whose guarantees only make sense together, and about half the diff is tests and
   docs; splitting it would have produced a PR that could not be reviewed against SPEC §3.1 as a whole.
   Later issues are sized to the guideline (the stage machine and the runtime are separate items).
+
+- 2026-10-19: PR #11 (H0-5) is about 960 changed lines, again over the ~600 guideline; fixtures and
+  the adapter tests are most of it. H0-6 (tool registry) is being split so the registry and the read
+  tools are separate issues.
 
 ## Preflight
 

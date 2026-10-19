@@ -120,6 +120,45 @@ def test_unknown_model_uses_fallback_price(store: ProjectStore) -> None:
     assert priced.cost_of("gpt-9-ultra", 1_000_000, 1_000_000) == pytest.approx(3.0)
 
 
+def test_dated_model_names_resolve_to_their_base_price(store: ProjectStore) -> None:
+    tracker = CostTracker(store, budget_usd=100.0)
+    assert tracker.resolve_model("gpt-4o-mini-2024-07-18") == "gpt-4o-mini"
+    assert tracker.resolve_model("gpt-4o-2024-08-06") == "gpt-4o"
+    assert tracker.resolve_model("gpt-4o") == "gpt-4o"
+    assert tracker.price_of("gpt-4o-mini-2024-07-18") == DEFAULT_PRICES["gpt-4o-mini"]
+    assert tracker.is_known_model("o3-2025-04-16")
+    # only a trailing snapshot date is stripped: variants are never priced as their base
+    for variant in [
+        "gpt-4o-minimal",
+        "gpt-4ox",
+        "gpt-9-ultra",
+        "gpt-5-turbo",
+        "o3-mega",
+        "o4-mini-x",
+    ]:
+        assert tracker.resolve_model(variant) is None, variant
+        assert tracker.price_of(variant) == FALLBACK_PRICE
+    assert tracker.resolve_model("gpt-5-turbo-2026-01-01") is None  # unknown base stays unknown
+    # the expensive variants are listed, so they are priced at their own rate, not the base's
+    assert tracker.price_of("gpt-5-pro") == DEFAULT_PRICES["gpt-5-pro"] != DEFAULT_PRICES["gpt-5"]
+    assert tracker.price_of("o3-pro-2025-06-10") == DEFAULT_PRICES["o3-pro"] != DEFAULT_PRICES["o3"]
+    assert tracker.price_of("o3-deep-research") != DEFAULT_PRICES["o3"]
+    assert tracker.cost_of("gpt-5-pro", 1_000_000, 0) > tracker.cost_of("gpt-5", 1_000_000, 0) * 10
+    # the pre-call estimate and the post-call record agree for a dated name
+    estimate = tracker.check("gpt-4o-mini", 1_000_000, 100_000)
+    record = tracker.record(
+        runtime="openai",
+        model="gpt-4o-mini-2024-07-18",
+        tokens_in=1_000_000,
+        tokens_out=100_000,
+        stage=None,
+        prompt_hash="h",
+    )
+    assert record.usd == pytest.approx(estimate)
+    assert record.price_source == "table"
+    assert record.model == "gpt-4o-mini-2024-07-18"
+
+
 def test_budget_from_env(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
     assert budget_from_env() == DEFAULT_BUDGET_USD == 25.0
     assert CostTracker(store).budget_usd == 25.0

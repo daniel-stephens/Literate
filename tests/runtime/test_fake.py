@@ -217,7 +217,7 @@ def test_estimate_grows_with_tool_results(store: ProjectStore) -> None:
     assert result.turns == 1  # the first, small call went through; the grown second one did not
 
 
-def test_fake_turn_is_one_kind(tracker: CostTracker) -> None:
+def test_fake_turn_is_one_kind() -> None:
     with pytest.raises(ValueError, match="not several"):
         FakeTurn(tool_calls=[ToolCall(id="c", name="t")], output={}, has_output=True)
     with pytest.raises(ValueError, match="not several"):

@@ -1,0 +1,14 @@
+{
+  "id": "chatcmpl-fixture-3",
+  "object": "chat.completion",
+  "created": 1760800002,
+  "model": "gpt-4o-mini-2024-07-18",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {"role": "assistant", "content": "Here is a summary of the brief."}
+    }
+  ],
+  "usage": {"prompt_tokens": 80, "completion_tokens": 9, "total_tokens": 89}
+}

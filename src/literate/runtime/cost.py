@@ -1,14 +1,18 @@
 """The cost tracker: every LLM call is recorded and none may cross the budget (SPEC §3.4).
 
 Prices are USD per million tokens, keyed by model name; the table is config that the tracker's
-``prices`` argument can replace or extend. A model not in the table is priced at a conservative
-fallback so a typo over-estimates rather than under-estimates spending.
+``prices`` argument can replace or extend. A dated snapshot name an API reports
+(``gpt-4o-mini-2024-07-18``) is priced as its base entry (``gpt-4o-mini``), so the pre-call estimate
+and the post-call record agree; nothing else is inferred, because variants such as ``gpt-5-pro`` or
+``o3-pro`` cost many times their base. A model not in the table is priced at a conservative fallback
+so a typo or an unlisted variant over-estimates rather than under-estimates.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import re
 
 from literate.core.models import CostRecord
 from literate.core.store import ProjectStore
@@ -27,10 +31,15 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     "gpt-5": (1.25, 10.00),
     "gpt-5-mini": (0.25, 2.00),
     "gpt-5-nano": (0.05, 0.40),
+    "gpt-5-pro": (15.00, 120.00),
     "o3": (2.00, 8.00),
+    "o3-pro": (20.00, 80.00),
+    "o3-deep-research": (10.00, 40.00),
     "o4-mini": (1.10, 4.40),
+    "o4-mini-deep-research": (2.00, 8.00),
 }
-FALLBACK_PRICE: tuple[float, float] = (15.00, 75.00)
+_SNAPSHOT = re.compile(r"^(?P<base>.+?)-\d{4}-\d{2}-\d{2}$")
+FALLBACK_PRICE: tuple[float, float] = (20.00, 120.00)
 """Price for a model not in the table: the most expensive tier, so the budget errs on caution."""
 
 
@@ -94,13 +103,28 @@ class CostTracker:
         """USD left before the budget is reached (never negative)."""
         return max(0.0, self._budget - self._spent)
 
+    def resolve_model(self, model: str) -> str | None:
+        """The price-table entry for ``model``.
+
+        An exact match, else the entry left after stripping one trailing snapshot date
+        (``gpt-4o-mini-2024-07-18`` → ``gpt-4o-mini``); ``None`` otherwise. No other inference:
+        ``gpt-5-pro`` is not ``gpt-5`` and an unlisted variant falls back to the conservative rate.
+        """
+        if model in self._prices:
+            return model
+        match = _SNAPSHOT.match(model)
+        if match and match.group("base") in self._prices:
+            return match.group("base")
+        return None
+
     def price_of(self, model: str) -> tuple[float, float]:
-        """Input and output USD per million tokens for ``model`` (fallback for unknown models)."""
-        return self._prices.get(model, FALLBACK_PRICE)
+        """Input and output USD per million tokens for ``model`` (fallback when unresolved)."""
+        resolved = self.resolve_model(model)
+        return self._prices[resolved] if resolved is not None else FALLBACK_PRICE
 
     def is_known_model(self, model: str) -> bool:
-        """Whether ``model`` has an entry in the price table."""
-        return model in self._prices
+        """Whether ``model`` resolves to an entry in the price table."""
+        return self.resolve_model(model) is not None
 
     def cost_of(self, model: str, tokens_in: int, tokens_out: int) -> float:
         """USD for a call with these token counts."""

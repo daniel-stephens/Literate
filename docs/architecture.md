@@ -120,7 +120,10 @@ a restart keeps counting. The budget comes from `LITERATE_BUDGET_USD` (default 2
 negatives are rejected. A task's own `budget_remaining_usd` is a second, per-task cap that the runtime
 enforces on top: it stops with `budget` once the task's spending plus the next estimate would exceed it.
 The estimate covers everything the model would see on that turn, tool results included. Prices are a table of
-USD per million tokens keyed by model name, replaceable through `prices`; an unknown model is charged
+USD per million tokens keyed by model name, replaceable through `prices`; a dated snapshot name the
+API reports (`gpt-4o-mini-2024-07-18`) resolves to its base entry (`gpt-4o-mini`), so the pre-call
+estimate and the post-call record use the same rate. Nothing else is inferred: `gpt-5-pro` and `o3-pro`
+are listed at their own (much higher) rates, and any other unlisted variant or unknown model is charged
 at a conservative fallback rate and its record carries `price_source: "fallback"`.
 
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
@@ -129,3 +132,33 @@ becomes an error result), a final output (schema-checked), or an error. Every tu
 the tracker, so stage tests cover the happy path, tool errors, invalid output, API errors, turn limits
 and budget exhaustion without a network. A script can also be a callable from the messages so far to the
 next turn.
+
+## The `openai` runtime (`literate.runtime.openai_adapter`, H0-5)
+
+`OpenAIRuntime(tracker, client=None, model=None, max_retries=3, backoff_seconds=1.0, sleep=time.sleep)`
+is the default backend (`LITERATE_RUNTIME=openai`; `literate.runtime.select.make_runtime` builds a
+runtime by name). It talks to the Chat Completions API with function tools, the same API the prototype's
+`agents/services/llm_service.py` used, and runs the loop described above for the fake runtime:
+
+- Each `ToolSpec` becomes a function tool. When the task has an output schema, a synthetic
+  `submit_output` tool whose parameters are that schema is added; the model ends the run by calling it,
+  and the arguments are validated with `jsonschema` (`completed` or `invalid_output`). Without a schema
+  the assistant's text is the output. A text answer where a schema was required gets one nudge to call
+  `submit_output`, then counts as `invalid_output`; a valid JSON text answer is accepted as is.
+- Tool calls are parsed (`ToolCall`), executed through the `ToolExecutor` (an exception or unparsable
+  arguments become an error `ToolResult`), appended to the trace, and sent back as `tool` messages.
+- Before every call the budget is checked (tracker, then the task's own cap) from an estimate of the
+  whole conversation so far. After every call the response's real `prompt_tokens` and
+  `completion_tokens` are recorded through the tracker with the model name the API reported, the stage,
+  the prompt hash and the protocol version.
+- Retries: `RateLimitError`, `APIConnectionError`, `APITimeoutError` and any 5xx `APIStatusError` are
+  retried up to `max_retries` times with exponential backoff (`backoff_seconds * 2**attempt`); 4xx errors
+  are not. The SDK's own retries are disabled so this is the only retry policy. Exhausting the retries
+  or hitting a 4xx returns `stop_reason="error"` with the exception's name and message.
+- `finish_reason="length"` (cut off) and `content_filter` (blocked) are errors; an empty text answer
+  where text was the expected output is `invalid_output`. Never a partial or fake success.
+
+The model is the task's hint, else `LITERATE_OPENAI_MODEL`, else `gpt-4o-mini`; `seed` and
+`max_completion_tokens` are passed through. Tests never call the API: an in-memory client returns
+responses built from recorded JSON under `tests/runtime/fixtures/openai/` or raises SDK exceptions, and
+a test patches `socket.connect` to prove no network is touched.
