@@ -197,3 +197,28 @@ error, the output size and the duration; argument values and outputs are not cop
 and validation messages, which quote the offending value, are cut at 300 characters. The audit write
 is the one thing in `call()` that can raise (a store error): a call that cannot be audited must not
 look like success, and both runtimes turn that exception into an error result.
+
+## The read tools (`literate.tools.read_tools`, `literate.tools.textsearch`, H0-6b)
+
+Five tools give every drafting checkpoint its read-only view of the project; `register_read_tools`
+puts them on a registry and `literate.tools.default_registry()` returns a registry with every tool
+implemented so far. Each is a plain function over `context.store`; a store error becomes a `ToolError`
+with the reason, never empty fake content. Every schema refuses unknown properties.
+
+- `read_brief()` → the latest brief `{version, text}`; an error when there is no brief yet.
+- `read_protocol(version?)` → the latest protocol, or one version; an error if missing.
+- `list_papers(limit?, offset?)` → `{count, offset, papers: [...]}` with id, title, authors, year,
+  doi, `found_via`, `page_count` and `has_text` per paper, sorted by id; no abstracts; `limit`
+  defaults to 100 and may not exceed 500.
+- `read_paper_pages(paper_id, pages?, max_chars?)` → `{paper_id, page_count, pages: [{page, text}],
+  truncated}`; the requested pages (default all) in order, capped at `max_chars` (default 40 000) by
+  cutting the last page and setting `truncated`; unknown paper, not-yet-ingested paper and pages out of
+  range are errors.
+- `search_paper_text(query, paper_ids?, limit?)` → `{query, papers_searched, hits: [{paper_id, page,
+  score, snippet}], note?}`: BM25 (`literate.tools.textsearch`, k1 = 1.5, b = 0.75, pages as
+  documents, lowercase alphanumeric tokens minus one-character tokens and a short stopword list)
+  over every paper with extracted text or over `paper_ids`; up to `limit` hits (default 10, max 50)
+  ordered by score, then paper id, then page, so results are deterministic; a snippet of about 240
+  characters around the first matching term. An empty or stopword-only query, or no match, returns no
+  hits and a `note`. Unknown `paper_ids` are an error; papers without text are skipped. No embeddings
+  and no new dependency in v0.

@@ -1,6 +1,7 @@
 """Tool registry with per-checkpoint allowlists and the stage tools (SPEC §3.5)."""
 
 from literate.tools.allowlists import ALLOWLISTS, allowed_tools
+from literate.tools.read_tools import register_read_tools
 from literate.tools.registry import (
     RESERVED_NAMES,
     RegistryError,
@@ -10,6 +11,12 @@ from literate.tools.registry import (
     ToolError,
     ToolRegistry,
 )
+
+
+def default_registry() -> ToolRegistry:
+    """A registry with every tool implemented so far (the read tools of H0-6b)."""
+    return register_read_tools(ToolRegistry())
+
 
 __all__ = [
     "ALLOWLISTS",
@@ -21,4 +28,6 @@ __all__ = [
     "ToolError",
     "ToolRegistry",
     "allowed_tools",
+    "default_registry",
+    "register_read_tools",
 ]
