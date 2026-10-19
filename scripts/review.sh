@@ -4,6 +4,8 @@
 # Usage: scripts/review.sh <pr-number>
 # Env:   REVIEWER=claude|codex   force a reviewer (default: the tool that is NOT the builder, if installed)
 #        BUILDER=claude|codex    which tool is building (set by the kickoff prompt)
+#        REVIEW_MODEL            model for a claude reviewer (default: opus)
+#        REVIEW_EFFORT           effort for a claude reviewer (default: medium)
 #
 # Exit codes: 0 = APPROVE, 1 = CHANGES_REQUESTED, 2 = the review could not run.
 # The review is posted on the PR as a comment whose first line is the verdict.
@@ -89,6 +91,7 @@ set +e
 case "$REV" in
   claude)
     ( cd "$WT" && claude -p "$(cat "$PROMPT_FILE")" \
+        --model "${REVIEW_MODEL:-opus}" --effort "${REVIEW_EFFORT:-medium}" \
         --allowedTools "Read,Grep,Glob,Bash(make setup),Bash(make check),Bash(make test),Bash(pytest:*),Bash(ruff:*),Bash(mypy:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(npm run lint),Bash(npm test)" \
         --add-dir "$WORK" ) > "$OUT"
     ;;

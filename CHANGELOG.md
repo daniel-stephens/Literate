@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- chore: lower token use. `scripts/review.sh` pins the reviewer to `REVIEW_MODEL` (default `opus`) and `REVIEW_EFFORT` (default `medium`); the review prompt reads only SPEC §2, the sections the issue implements, and AGENTS.md §2 step 4 and §3; AGENTS.md defers non-trivial minors to one `tech-debt` issue per PR, splits oversized branches before review, archives old PROGRESS rows and asks for one issue per session.
 - H0-7 (#16): settings bundles (`literate.core.review_types`: `ReviewSettings`, `HumanChecks`, built-in `scoping`/`systematic`/`rapid` bundles, `get_bundle`, `validate_bundle`); `ProjectStore.create` validates the review type and bundle and `store.settings` returns the project's bundle.
 - H0-6b (#14): the read tools `read_brief`, `read_protocol`, `list_papers`, `read_paper_pages` and `search_paper_text` (`literate.tools.read_tools`), BM25 page search without a new dependency (`literate.tools.textsearch`), `register_read_tools` and `literate.tools.default_registry()`.
 - H0-6a (#12): tool registry (`literate.tools.registry`: `Tool`, `ToolRegistry`, `ToolContext`, `ToolError`, reserved names `approve`/`send_back`/`submit_output`), per-checkpoint allowlists (`literate.tools.allowlists`) and the `StageTools` executor that enforces the allowlist, validates arguments against the tool's JSON schema, turns every failure into an error result and records a `tool.call` event per call.
