@@ -32,10 +32,12 @@ MAX_REPLY = 4000
 MAX_MESSAGE = 4000
 """Longest message a person may send, in characters."""
 MAX_ACTION_TEXT = 1000
+"""Longest request or note in a proposed action, in characters."""
 
 RUNNABLE: frozenset[str] = frozenset({"scoping"})
 """Checkpoints whose agent ``literate run`` can start today; later stages add theirs."""
 NOT_RUNNABLE_STATUSES = ("awaiting_review", "approved")
+"""Statuses in which ``literate run`` refuses to draft the checkpoint again."""
 
 _REPLY: dict[str, Any] = {
     "type": "string",
@@ -223,10 +225,10 @@ def _action(flow: ProjectFlow, raw: dict[str, Any] | None) -> ChatAction | None:
         text = raw.get("request", "")
         command = f"literate run {slug} {checkpoint}"
         if text.strip():
-            command += f" --request {shlex.quote(text)}"
+            command += f" --request={shlex.quote(text)}"  # "=" so a leading "-" is not an option
         return ChatAction(kind="run", checkpoint=checkpoint, text=text, command=command)
     note = raw["note"]
-    command = f"literate send-back {slug} {checkpoint} --note {shlex.quote(note)}"
+    command = f"literate send-back {slug} {checkpoint} --note={shlex.quote(note)}"
     return ChatAction(kind="send_back", checkpoint=checkpoint, text=note, command=command)
 
 

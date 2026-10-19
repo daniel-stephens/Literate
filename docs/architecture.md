@@ -366,3 +366,29 @@ recent chat.
 Both agents start through `stages.base.run_agent`, which turns an exception from the runtime into an
 `error` result carrying the spend recorded during the run, and `stages.base.record_agent_run`, which
 writes the `agent.run` event.
+
+## Ingestion (`literate.ingest`, H2-1a)
+
+`extract_pages(data)` opens a PDF with pdfplumber (ported from the prototype's
+`documents/services/ingestion_service.py`) and returns an `Extraction`: one `PageText` per page,
+numbered from 1, pages without text included, plus a warning per page whose extraction raised (its
+text is empty). An empty file, a file without a `%PDF-` header, a corrupt or encrypted PDF raise
+`PdfReadError`; a PDF with no text anywhere raises `NoTextError`. Text is kept as extracted;
+normalising ligatures and hyphenation is the quote check's job (SPEC §3.8).
+
+`extract_metadata(pages)` reads the first two pages: the title (the first line of at least three
+words before the abstract heading that is not a venue, licence, arXiv, e-mail or author-list line,
+joined with a wrapped second line; none if the abstract comes first), the
+abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index terms`, de-hyphenated,
+at most 3,000 characters), a DOI, an arXiv id and a year (from the arXiv id, else the first plausible
+year on page 1). It returns `None` for anything it does not find.
+
+`ingest_file(store, name)` reads `files/<name>`, names the paper `p-<first 12 hex of SHA-256>`, and
+either records `ingest.duplicate` (the same bytes are already a paper) or writes
+`text/<id>.pages.json` and `papers/<id>.json` (`source` and `found_via` `upload`, `file`,
+`text_path`, `page_count`; the title falls back to the file name) and records `ingest.done` with
+pages, characters, whether a title was found, and the page warnings. Any failure, during
+extraction or while writing, records `ingest.failed` with the reason (and `pages_written` when a
+page map was left without its paper; ingesting the same bytes again rewrites it), writes no paper
+record and raises `IngestError`. Encrypted PDFs are recognised by pdfminer's exception classes along
+the cause chain, not only by the message.

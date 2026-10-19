@@ -1,0 +1,149 @@
+"""Basic metadata read from a paper's own text: title, abstract, DOI, arXiv id, year (SPEC §3.7).
+
+Heuristics only, adapted from the fallbacks in the prototype's
+``documents/services/metadata_extractor.py`` (``_extract_title_fallback``,
+``_extract_abstract_fallback``); the prototype's LLM extraction is not ported in v0. Anything that
+cannot be found is ``None``: a missing title is better than an invented one.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from datetime import UTC, datetime
+
+from pydantic import BaseModel, ConfigDict
+
+from literate.core.models import PageText
+
+MAX_ABSTRACT = 3000
+MAX_TITLE = 300
+SEARCH_PAGES = 2
+"""Metadata is looked for on the first pages only."""
+
+_DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>]+)", re.IGNORECASE)
+_ARXIV = re.compile(r"arXiv:\s?(\d{4}\.\d{4,5})(v\d+)?", re.IGNORECASE)
+_YEAR = re.compile(r"\b(19[5-9]\d|20\d\d)\b")
+_ABSTRACT = re.compile(r"^\s*abstract\b[\s.:\u2014\u2013-]*", re.IGNORECASE)
+_SECTION = re.compile(
+    r"^\s*((\d+|[IVX]+)\.?\s+)?(introduction|keywords|key\s*words|index terms|ccs concepts)\b",
+    re.IGNORECASE,
+)
+_NOT_TITLE = re.compile(
+    r"(arxiv:|preprint|under review|copyright|licen[cs]e|@|https?://|^\d+$|^page \d+|"
+    r"^(proceedings|journal|conference|vol\.|volume)\b|\b(vol\.|volume)\s*\d)",
+    re.IGNORECASE,
+)
+"""Lines that are venue, licence, arXiv or contact lines, not a title. Venue words count only at
+the start of a line or before a volume number, so "Neural Volume Rendering" stays a title."""
+_NAME = re.compile(r"^[A-Z][\w.'\-]*(\s+[A-Z][\w.'\-]*){0,3}\*?\d*$")
+"""One author name: up to four capitalised words (initials, hyphens, a footnote mark)."""
+
+
+class PaperMetadata(BaseModel):
+    """What the text says about the paper; ``None`` where it says nothing recognisable."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str | None = None
+    abstract: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    year: int | None = None
+
+
+def extract_metadata(pages: Sequence[PageText]) -> PaperMetadata:
+    """Read title, abstract, DOI, arXiv id and year from the first pages of a paper."""
+    head = [p.text for p in pages[:SEARCH_PAGES]]
+    first = head[0] if head else ""
+    text = "\n".join(head)
+    arxiv = _ARXIV.search(text)
+    arxiv_id = arxiv.group(1) if arxiv else None
+    return PaperMetadata(
+        title=_title(first),
+        abstract=_abstract(text),
+        doi=_doi(text),
+        arxiv_id=arxiv_id,
+        year=_year(first, arxiv_id),
+    )
+
+
+def _title(first_page: str) -> str | None:
+    lines = [line.strip() for line in first_page.splitlines()]
+    for index, line in enumerate(lines):
+        if _ABSTRACT.match(line):
+            return None  # reached the abstract without a title: better none than an invented one
+        if (
+            len(line) < 10
+            or len(line.split()) < 3
+            or _NOT_TITLE.search(line)
+            or _is_author_line(line)
+        ):
+            continue
+        title = line
+        follow = lines[index + 1] if index + 1 < len(lines) else ""
+        # a title wrapped onto a second line: no comma (author lists have them), no digits
+        if (
+            not title.endswith((".", ":", "?"))
+            and len(follow.split()) >= 2
+            and not re.search(r"[,@\d]", follow)
+            and not _ABSTRACT.match(follow)
+            and not _NOT_TITLE.search(follow)
+            and follow[:1].isupper()
+        ):
+            title = f"{title} {follow}"
+        return title[:MAX_TITLE]
+    return None
+
+
+def _is_author_line(line: str) -> bool:
+    """A comma- or "and"-separated list of names, such as ``Ann Author, Bob Writer``."""
+    parts = [p.strip() for p in re.split(r",|\band\b|&", line) if p.strip()]
+    return len(parts) >= 2 and all(_NAME.match(p) for p in parts)
+
+
+def _abstract(text: str) -> str | None:
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        match = _ABSTRACT.match(line)
+        if not match:
+            continue
+        body: list[str] = []
+        rest = line[match.end() :].strip()
+        if rest:
+            body.append(rest)
+        for following in lines[index + 1 :]:
+            if _SECTION.match(following):
+                break
+            body.append(following.strip())
+        joined = _join_lines(body)
+        return joined[:MAX_ABSTRACT] or None
+    return None
+
+
+def _join_lines(lines: list[str]) -> str:
+    out = ""
+    for line in lines:
+        if not line:
+            continue
+        if out.endswith("-") and line[:1].islower():
+            out = out[:-1] + line  # a word hyphenated across the line break
+        else:
+            out = f"{out} {line}" if out else line
+    return out
+
+
+def _doi(text: str) -> str | None:
+    match = _DOI.search(text)
+    return match.group(1).rstrip(".,;)]}") if match else None
+
+
+def _year(first_page: str, arxiv_id: str | None) -> int | None:
+    if arxiv_id:  # yymm.nnnnn: the submission month is reliable
+        return 2000 + int(arxiv_id[:2])
+    latest = datetime.now(UTC).year + 1
+    for match in _YEAR.finditer(first_page):
+        year = int(match.group(1))
+        if year <= latest:
+            return year
+    return None
