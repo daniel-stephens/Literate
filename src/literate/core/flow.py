@@ -29,6 +29,7 @@ FLOW_ACTOR = "literate-flow"
 BRIEF_UPDATED = "brief.updated"
 BRIEF_FAILED = "brief.failed"
 PROTOCOL_ADOPTED = "protocol.adopted"
+PROTOCOL_FAILED = "protocol.failed"
 PROTOCOL_CHECKPOINT = "scoping"
 """Approving this checkpoint adopts the latest protocol version for the project."""
 
@@ -115,11 +116,23 @@ class ProjectFlow:
         self._machine.approve(checkpoint, by=by)
         if adopted is not None:
             number, _ = adopted
-            self._store.update_meta(protocol_version=number)
-            self._store.append(
-                "events",
-                Event(kind=PROTOCOL_ADOPTED, stage=checkpoint, by=by, data={"version": number}),
-            )
+            try:
+                self._store.update_meta(protocol_version=number)
+                self._store.append(
+                    "events",
+                    Event(kind=PROTOCOL_ADOPTED, stage=checkpoint, by=by, data={"version": number}),
+                )
+            except Exception as exc:  # recorded, never silent; the approval already stands
+                self._store.append(
+                    "events",
+                    Event(
+                        kind=PROTOCOL_FAILED,
+                        stage=checkpoint,
+                        by=by,
+                        data={"version": number, "error": f"{type(exc).__name__}: {exc}"},
+                    ),
+                )
+                adopted = None  # the brief must not show a protocol the project did not adopt
         update = BriefUpdate(
             checkpoint=checkpoint,
             by=by,

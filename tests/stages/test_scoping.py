@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from literate.core.brief import section
-from literate.core.flow import PROTOCOL_ADOPTED, ProjectFlow
+from literate.core.brief import EMPTY_QUESTION, section
+from literate.core.flow import PROTOCOL_ADOPTED, PROTOCOL_FAILED, ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.protocol import ProtocolError, protocol_from_yaml
 from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
@@ -120,6 +120,8 @@ def test_question_lists_are_merged(flow: ProjectFlow, tracker: CostTracker) -> N
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
     assert "Who funded the work?" in first and "Be brief." in first
+    assert first.count("Who funded the work?") == 1  # not shown again as a text upload
+    assert "Upload: mine.txt" not in first
     latest = flow.store.read_latest("protocol")
     assert latest is not None
     questions = protocol_from_yaml(latest[1]).questions
@@ -176,8 +178,9 @@ def test_tool_error_is_returned_to_the_agent(flow: ProjectFlow, tracker: CostTra
     assert outcome.ok and flow.machine.status == "awaiting_review"
     run = _events(flow, AGENT_RUN)[-1]
     assert run.data["tool_calls"] == 1 and run.data["turns"] == 2
-    tool_events = _events(flow, "tool.call")
-    assert tool_events and tool_events[-1].by == AGENT_ID
+    (tool_event,) = _events(flow, "tool.call")
+    assert tool_event.by == AGENT_ID and tool_event.data["ok"] is False
+    assert "no protocol yet" in tool_event.data["error"]
 
 
 @pytest.mark.parametrize(
@@ -229,16 +232,33 @@ def test_failures_fail_the_checkpoint(
 
 
 class _Exploding:
+    """Pays for one call, then raises: an adapter bug after money was spent."""
+
     name = "boom"
 
+    def __init__(self, tracker: CostTracker) -> None:
+        self._tracker = tracker
+
     def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
+        self._tracker.record(
+            runtime=self.name,
+            model="gpt-4o",
+            tokens_in=1000,
+            tokens_out=100,
+            stage=task.stage,
+            prompt_hash="h",
+        )
         raise RuntimeError("adapter bug")
 
 
 def test_runtime_exception_fails_the_checkpoint(flow: ProjectFlow, tracker: CostTracker) -> None:
-    outcome = run_scoping(flow, _Exploding(), tracker)
-    assert not outcome.ok and outcome.reason == "runtime raised RuntimeError: adapter bug"
+    outcome = run_scoping(flow, _Exploding(tracker), tracker)
+    assert not outcome.ok and outcome.reason == "error: runtime raised RuntimeError: adapter bug"
     assert flow.machine.status == "failed"
+    assert outcome.cost_usd == pytest.approx(tracker.spent_usd) and outcome.cost_usd > 0
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["stop_reason"] == "error" and run.data["runtime"] == "boom"
+    assert run.data["cost_usd"] == outcome.cost_usd
 
 
 def test_wrong_checkpoint_or_status(tmp_path: Path) -> None:
@@ -310,3 +330,25 @@ def test_completed_output_the_protocol_refuses(
     assert flow.machine.status == "failed" and flow.store.read_latest("protocol") is None
     # the runtime itself completed; its record says so
     assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == "completed"
+
+
+def test_failed_adoption_is_recorded(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(flow, tracker, FakeTurn.final(_output()))
+
+    real = flow.store.update_meta
+
+    def broken(**changes: Any) -> Any:
+        if "protocol_version" in changes:  # the machine's own writes still work
+            raise OSError("disk full")
+        return real(**changes)
+
+    monkeypatch.setattr(flow.store, "update_meta", broken)
+    flow.approve("scoping", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.upload"  # the approval stands
+    (failed,) = _events(flow, PROTOCOL_FAILED)
+    assert failed.data == {"version": 1, "error": "OSError: disk full"}
+    assert _events(flow, PROTOCOL_ADOPTED) == []
+    latest = flow.store.read_latest("brief")
+    assert latest is not None and section(latest[1], "Review question") == EMPTY_QUESTION

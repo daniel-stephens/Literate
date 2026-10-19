@@ -124,17 +124,29 @@ def run_scoping(
         CHECKPOINT,
         SYSTEM_PROMPT,
         tracker,
-        messages=[Message(role="user", content=_first_message(flow, user_questions, request))],
+        messages=[
+            Message(
+                role="user",
+                content=_first_message(flow, user_questions, request, set(question_files)),
+            )
+        ],
         output_schema=SCOPING_OUTPUT_SCHEMA,
         model=model,
         max_turns=max_turns,
         seed=seed,
         by=AGENT_ID,
     )
+    spent_before = tracker.spent_usd
     try:
         result = runtime.run(task, tools)
     except Exception as exc:  # a runtime bug must still leave a recorded failure
-        return _fail(flow, "error", f"runtime raised {type(exc).__name__}: {exc}", 0.0)
+        result = AgentResult(
+            model=task.model or "unknown",
+            runtime=getattr(runtime, "name", "unknown"),
+            stop_reason="error",
+            error=f"runtime raised {type(exc).__name__}: {exc}",
+            cost_usd=max(0.0, tracker.spent_usd - spent_before),  # calls made before it raised
+        )
     _record_run(flow, result)
     if not result.ok:
         return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
@@ -155,7 +167,9 @@ def run_scoping(
     )
 
 
-def _first_message(flow: ProjectFlow, user_questions: Sequence[Question], request: str) -> str:
+def _first_message(
+    flow: ProjectFlow, user_questions: Sequence[Question], request: str, lists: set[str]
+) -> str:
     store = flow.store
     parts = ["Draft the protocol for this review."]
     if request.strip():
@@ -169,13 +183,12 @@ def _first_message(flow: ProjectFlow, user_questions: Sequence[Question], reques
     texts: list[str] = []
     others: list[str] = []
     for name in store.list_files():
-        if not name.lower().endswith(TEXT_UPLOADS):
+        if name in lists:  # already shown above as the person's questions
+            continue
+        if not name.lower().endswith(TEXT_UPLOADS) or budget <= 0:
             others.append(name)
             continue
         text = store.read_file(name).decode("utf-8", errors="replace")
-        if budget <= 0:
-            others.append(name)
-            continue
         shown = text[:budget]
         budget -= len(shown)
         cut = "\n[… cut: the uploads are longer than this message allows]" if shown != text else ""
@@ -223,9 +236,8 @@ def _record_run(flow: ProjectFlow, result: AgentResult) -> None:
     )
 
 
-def _fail(
-    flow: ProjectFlow, stop_reason: str, reason: str, result: AgentResult | float
-) -> ScopingOutcome:
+def _fail(flow: ProjectFlow, stop_reason: str, reason: str, result: AgentResult) -> ScopingOutcome:
     flow.fail(CHECKPOINT, reason, by=AGENT_ID)
-    cost = result if isinstance(result, float) else result.cost_usd
-    return ScopingOutcome(ok=False, stop_reason=stop_reason, reason=reason, cost_usd=cost)
+    return ScopingOutcome(
+        ok=False, stop_reason=stop_reason, reason=reason, cost_usd=result.cost_usd
+    )

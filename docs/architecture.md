@@ -308,7 +308,6 @@ a user's list (YAML, or plain text one per line) as `source: user` questions, an
 rather than dropping an agent question that repeats a user one (`is_duplicate`: same normalised
 text, or similarity ≥ 0.85).
 
-
 ## Scoping agent (`literate.stages.scoping`, H1-2b)
 
 `run_scoping(flow, runtime, tracker, question_files=..., request=...)` is one agent run at the
@@ -327,4 +326,5 @@ Approving `scoping` through `ProjectFlow.approve` adopts the latest protocol ver
 validated before the machine approves (no protocol, or an unreadable one, is a `TransitionError`
 and nothing is written), then `project.yaml` gets the `protocol_version`, a `protocol.adopted` event
 is recorded, and the brief's `Review question` section shows the question, the questions, the
-criteria and the recommendation, one line each.
+criteria and the recommendation, one line each. If recording the adoption fails, the approval
+stands, a `protocol.failed` event records the error and the brief does not claim the protocol.
