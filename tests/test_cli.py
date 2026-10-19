@@ -652,7 +652,7 @@ def test_chat(
     assert code == EXIT_OK, err
     data = json.loads(out)
     assert data["reply"] == "I can redraft it."
-    assert data["proposed"]["command"] == "literate run demo scoping --request 'add cost'"
+    assert data["proposed"]["command"] == "literate run demo scoping --request='add cost'"
     store = ProjectStore.open(tmp_path, "demo")
     assert store.meta.stage_status == "not_started"  # the chat never acts
     code, out, _ = run(tmp_path, "--json", "chat", "demo", capsys=capsys)

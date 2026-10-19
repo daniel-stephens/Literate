@@ -113,14 +113,14 @@ def _awaiting_review(flow: ProjectFlow) -> None:
             False,
             {"kind": "run", "checkpoint": "scoping", "request": "add a question on cost"},
             "run",
-            "literate run demo scoping --request 'add a question on cost'",
+            "literate run demo scoping --request='add a question on cost'",
         ),
         (False, {"kind": "run", "checkpoint": "scoping"}, "run", "literate run demo scoping"),
         (
             True,
             {"kind": "send_back", "checkpoint": "scoping", "note": "add a question on cost"},
             "send_back",
-            "literate send-back demo scoping --note 'add a question on cost'",
+            "literate send-back demo scoping --note='add a question on cost'",
         ),
     ],
 )
@@ -208,7 +208,7 @@ def test_quoting_in_commands(flow: ProjectFlow, tracker: CostTracker) -> None:
     _awaiting_review(flow)
     reply, _ = _turn(flow, tracker, "x", FakeTurn.final({"reply": "ok", "action": action}))
     assert reply.action.command == (
-        "literate send-back demo scoping --note 'don'\"'\"'t; rm -rf x'"
+        "literate send-back demo scoping --note='don'\"'\"'t; rm -rf x'"
     )
 
 
@@ -267,3 +267,10 @@ def test_system_messages_reach_the_agent(flow: ProjectFlow, tracker: CostTracker
     _, runtime = _turn(flow, tracker, "again", FakeTurn.final({"reply": "ok"}))
     contents = [m.content for m in runtime.tasks[0].messages]
     assert contents[0] == "first" and contents[1].startswith("[system] The chat agent")
+
+
+def test_leading_dash_stays_a_value(flow: ProjectFlow, tracker: CostTracker) -> None:
+    action = {"kind": "run", "checkpoint": "scoping", "request": "-cost"}
+    reply, _ = _turn(flow, tracker, "x", FakeTurn.final({"reply": "ok", "action": action}))
+    assert reply.action is not None
+    assert reply.action.command == "literate run demo scoping --request=-cost"
