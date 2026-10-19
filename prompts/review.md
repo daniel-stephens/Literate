@@ -33,7 +33,8 @@ posts your output.
 
 `scripts/review.sh` runs `make check` on the checkout before you start and gives you the log (see the
 paths below; the last line is the exit status). Report that result; you may re-run `make check` if your
-sandbox allows it, but a refused command is not a failure. If the check fails, that is a blocker.
+sandbox allows it, but a refused command is not a failure. `exit status: n/a` means the script could not run
+it; run it yourself or report it as not run. If the check fails, that is a blocker.
 
 On a re-review: first go through every earlier finding and say whether it was fixed, reasonably declined,
 or not handled. Then review the new changes.

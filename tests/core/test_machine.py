@@ -169,7 +169,9 @@ def test_only_current_checkpoint_accepts_actions(machine: StageMachine) -> None:
 # ---- the approval rule ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("by", ["", "agent", "system", "auto"])
+@pytest.mark.parametrize(
+    "by", ["", "agent", "system", "auto", " agent ", "kim ", "kim\n## Stage log", "a\tb"]
+)
 def test_approve_requires_human(machine: StageMachine, store: ProjectStore, by: str) -> None:
     machine.start_drafting("project")
     machine.submit("project")

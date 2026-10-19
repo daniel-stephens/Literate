@@ -263,3 +263,29 @@ reports its errors. `show` prints the settings bundle for `project`, the latest 
 Output is `key: value` lines, or one JSON object with `--json` (the same facts). Errors from the
 store, the names module, the bundles and the machine are printed as `literate: <message>` on stderr
 with exit 2; `--version` prints the version and no command prints the help with exit 2.
+
+
+## Brief, project flow and task builder (`literate.core.brief`, `literate.core.flow`, `literate.stages.base`, H1-1)
+
+The brief (SPEC §2 rule 6) is Markdown with four fixed sections: `Project`, `Review question`,
+`Decisions so far` and `Stage log`. `initial_brief(meta, settings)` renders the first version from the
+project record and its settings bundle; `section`, `replace_section` and `append_stage_section`
+transform the text without touching other sections (a later stage replaces `Review question`; every
+approval adds one dated line to `Stage log`); a body with a `## ` heading line is refused, since it would add a section). Writing is the store's job (`brief/brief.vNNN.md`).
+
+`ProjectFlow` is what the CLI and the API drive. `ProjectFlow.create(...)` creates the store, writes
+brief v1 and submits the `project` checkpoint as `literate-flow`; `start_drafting`, `submit`,
+`send_back` and `fail` delegate to the `StageMachine` unchanged, so the human-only rule is still
+decided in one place. `approve(checkpoint, by, summary)` lets the machine decide, then writes the
+next brief version with the stage-log line and appends a `brief.updated` event; if the machine
+refuses, nothing is written; if the brief write fails, the approval stands and a `brief.failed`
+event records the error. If the project has no brief, the flow writes one from `initial_brief` and
+sets `recreated: true` in the `brief.updated` event. The flow never approves on its own.
+
+`literate.stages.base.build_task(store, checkpoint, system, tracker, ...)` is how every stage agent
+starts a call: it returns the `AgentTask` and the `StageTools` executor to run it with. The system
+prompt is the stage's text, then the latest brief under `# Project brief (vN)`, then the checkpoint's
+send-back notes under `# Notes from the reviewer`; the tools are the checkpoint's allowlist as the
+registry implements it; `budget_remaining_usd` is what the cost tracker has left; `stage` and
+`protocol_version` come from the project. With no brief it raises `BriefMissingError` rather than
+calling a model without the shared memory.
