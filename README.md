@@ -24,3 +24,20 @@ make web      # web UI dev server (backlog H5-2)
 
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5).
+
+## Using the command line
+
+```
+literate new my-review --name "LLM evaluation" --type scoping   # creates projects/my-review
+literate show my-review project                                  # the settings bundle
+literate approve my-review project --by alex                     # the first approval
+literate status my-review                                        # checkpoint, counts, spend
+literate send-back my-review scoping --note "add a question on cost" --by alex
+literate --json status my-review                                 # one JSON object for scripts
+```
+
+Projects live under `./projects` or `$LITERATE_PROJECTS_DIR` (`--projects-dir` overrides both).
+Only an approval advances a stage, and only a person can approve: `--by` names you (default `$USER`);
+`agent`, `system` and `auto` are refused (`auto` only works under `LITERATE_AUTO_APPROVE=1`, the
+eval's mode). `run`, `chat`, `export` and `eval` are listed in `literate --help` and exit with code 3
+until their backlog items land. Exit codes: 0 ok, 2 user error (message on stderr), 3 not yet.

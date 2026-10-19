@@ -243,3 +243,23 @@ returns the bundle named in `project.yaml` (raising `UnknownBundleError` if that
 this build; opening the folder itself still works, because the store is not the validator). Stages read
 `store.settings` rather than hard-coding behaviour; the dual-reviewer and quality-scoring features
 that `systematic` and `rapid` switch on are later backlog items.
+
+## Command line (`literate.cli`, H0-8)
+
+`literate` is an argparse program with one function per sub-command, each `(args, Output) -> exit
+code`. Commands open the project through `ProjectStore` and drive `StageMachine`; the CLI writes no
+file itself and imports no vendor SDK. `new <slug> --name --type [--bundle]` creates the folder and
+runs the `project` checkpoint to `awaiting_review` (`start_drafting` and `submit` by `literate-cli`),
+so the user's first action is `approve <slug> project --by <id>`. `status` prints checkpoint, status,
+counts of papers, decisions and answers, USD spent (summed from `costs.jsonl`; the raw sum in JSON,
+four decimals in text) and the current checkpoint's send-back notes (the list in JSON, the count in
+text). `show project` nests the bundle under `settings`, so the project's `name` and the bundle's
+do not collide. Text mode prints booleans as `true`/`false` and sequences comma-separated. `approve` and `send-back` pass straight to the machine with `--by`
+(default `$USER`; refused if empty), so the human-only rule stays in the machine and the CLI only
+reports its errors. `show` prints the settings bundle for `project`, the latest protocol for
+`scoping`, and the latest brief with a note for every other checkpoint. `run`, `chat`, `export` and
+`eval` exist in the help and exit 3 with the backlog item that delivers them.
+
+Output is `key: value` lines, or one JSON object with `--json` (the same facts). Errors from the
+store, the names module, the bundles and the machine are printed as `literate: <message>` on stderr
+with exit 2; `--version` prints the version and no command prints the help with exit 2.
