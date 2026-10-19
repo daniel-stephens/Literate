@@ -132,6 +132,13 @@ class ReviewSettings(BaseModel):
     def _parses(cls, text: str) -> str:
         return str(HumanChecks.parse(text))
 
+    @field_validator("required_fields", mode="before")
+    @classmethod
+    def _tuple_from_list(cls, fields: object) -> object:
+        # A JSON dump or a parsed YAML/JSON dict carries a list; accept it on the way in but keep
+        # the tuple inside, so the shared bundle cannot be changed in place. Never a bare string.
+        return tuple(fields) if isinstance(fields, list) else fields
+
     @field_validator("required_fields")
     @classmethod
     def _non_empty_names(cls, fields: tuple[str, ...]) -> tuple[str, ...]:

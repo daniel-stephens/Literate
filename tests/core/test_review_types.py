@@ -43,7 +43,7 @@ def test_fields_and_validation() -> None:
         {"required_fields": ()},
         {"required_fields": ("title", "title")},
         {"required_fields": (" title",)},
-        {"required_fields": ["title"]},  # strict: a list is not a tuple
+        {"required_fields": "title"},  # a bare string is not a list of names
         {"reporting_checklist": "PRISMA-2020"},
         {"calibration_size": 0},
         {"name": ""},
@@ -147,6 +147,18 @@ def test_builtin_bundles() -> None:
     with pytest.raises(TypeError):
         BUNDLES["mine"] = BUNDLES["scoping"]  # type: ignore[index]
     assert tuple(BUNDLES) == REVIEW_TYPES  # same order, derived from one Literal
+
+
+def test_round_trips_through_json_and_dicts() -> None:
+    for bundle in BUNDLES.values():
+        dumped = bundle.model_dump(mode="json")
+        assert dumped["required_fields"] == list(bundle.required_fields)  # a list in JSON form
+        again = ReviewSettings.model_validate(dumped)  # a list on the way in …
+        assert again == bundle
+        assert isinstance(again.required_fields, tuple)  # … a tuple inside
+        assert ReviewSettings.model_validate_json(bundle.model_dump_json()) == bundle
+    with_list = ReviewSettings(**{**SCOPING, "required_fields": ["title", "year"]})
+    assert with_list.required_fields == ("title", "year")
 
 
 def test_bundles_cannot_be_changed_in_place() -> None:
