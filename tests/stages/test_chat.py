@@ -143,7 +143,7 @@ def test_action_is_proposed_not_done(
     (proposed,) = _events(flow, ACTION_PROPOSED)
     assert proposed.data["command"] == command and proposed.by == AGENT_ID
     kinds = [e.kind for e in flow.store.read("events")][events:]
-    assert kinds == [AGENT_RUN, ACTION_PROPOSED]  # no transition
+    assert kinds == [ACTION_PROPOSED, AGENT_RUN]  # no transition; agent.run comes last
     assert f"# Actions possible now\n{kind}" in runtime.tasks[0].system
 
 
@@ -274,3 +274,36 @@ def test_leading_dash_stays_a_value(flow: ProjectFlow, tracker: CostTracker) -> 
     reply, _ = _turn(flow, tracker, "x", FakeTurn.final({"reply": "ok", "action": action}))
     assert reply.action is not None
     assert reply.action.command == "literate run demo scoping --request=-cost"
+
+
+def test_agent_run_is_written_after_the_reply(flow: ProjectFlow, tracker: CostTracker) -> None:
+    """A UI reloading the chat on agent.run must find the reply (or the failure) already there."""
+    seen: list[list[str]] = []
+    real = flow.store.append
+
+    def watch(log: Any, record: Any) -> None:
+        real(log, record)
+        if getattr(record, "kind", "") == AGENT_RUN:
+            seen.append([m.role for m in flow.store.read("chat")])
+
+    flow.store.append = watch  # type: ignore[method-assign]
+    _turn(flow, tracker, "hello", FakeTurn.final({"reply": "Hi."}))
+    _turn(flow, tracker, "again", FakeTurn.failure("HTTP 500"))
+    assert seen == [["user", "agent"], ["user", "agent", "user", "system"]]
+
+
+def test_agent_run_is_recorded_even_if_the_reply_cannot_be_written(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    real = flow.store.append
+
+    def broken_chat(log: Any, record: Any) -> None:
+        if log == "chat" and getattr(record, "role", "") == "agent":
+            raise OSError("disk full")
+        real(log, record)
+
+    flow.store.append = broken_chat  # type: ignore[method-assign]
+    with pytest.raises(OSError):
+        _turn(flow, tracker, "hello", FakeTurn.final({"reply": "Hi."}))
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["stop_reason"] == "completed"

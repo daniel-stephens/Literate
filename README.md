@@ -56,5 +56,6 @@ until their backlog items land. Exit codes: 0 ok, 2 user error (message on stder
 `make web` starts the API (`literate serve`, 127.0.0.1:8000) and the web UI's dev server together
 (Vite prints its address, usually http://localhost:5173); Ctrl-C stops both. Pick or create a project,
 enter your id in the header (it is sent with every decision), and approve, send back or edit the
-draft of the current checkpoint. `make setup` installs the UI's pinned packages (`npm ci`, Node 18+);
-`make check` runs its lint, build and tests too.
+draft of the current checkpoint, run the scoping agent, and use the chat beside it. `make setup`
+installs the UI's pinned packages (`npm ci`; Node 22.22+ or 24.15+, which the pinned Vite, Vitest and
+jsdom need); `make check` runs its lint, build and tests too.

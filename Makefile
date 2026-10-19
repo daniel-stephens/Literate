@@ -31,7 +31,7 @@ setup:
 install-dev:
 	@$(INSTALLER) -e ".[dev]"
 
-## web-setup: install the web UI's pinned packages (needs Node 18+ and npm)
+## web-setup: install the web UI's pinned packages (needs Node 22.22+ or 24.15+, and npm)
 web-setup:
 	@cd web && npm ci --no-audit --no-fund --loglevel=error
 

@@ -3,6 +3,11 @@
 // person's id; the API (and behind it the stage machine) still decides.
 import { useEffect, useState } from "react";
 import { api, type Draft, type ProjectStatus } from "./api";
+import { useProjectEvents } from "./events";
+
+const POLL_MS = 1000;
+const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
+const RUNNABLE = new Set(["scoping"]); // checkpoints whose agent the API can run today
 
 interface Props {
   slug: string;
@@ -17,6 +22,52 @@ export default function StageView({ slug, person }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0); // bump to reload after an action
+  const [request, setRequest] = useState("");
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null); // kept across reloads
+
+  // anything recorded by the agent, the CLI or another tab reloads the view
+  useProjectEvents(slug, () => setRevision((n) => n + 1));
+
+  useEffect(() => {
+    if (jobId === null) return;
+    let failures = 0;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // one poll at a time: the next is scheduled only when the previous answer is in
+    const poll = () => {
+      api
+        .job(slug, jobId)
+        .then((job) => {
+          failures = 0;
+          if (stopped) return;
+          if (job.state === "running") {
+            timer = setTimeout(poll, POLL_MS);
+            return;
+          }
+          setJobId(null);
+          const result = job.result;
+          if (job.state === "failed") setRunError(job.error ?? "the run failed");
+          else if (result && !result.ok) setRunError(`The scoping agent failed: ${result.reason}`);
+          setRevision((n) => n + 1);
+        })
+        .catch((err: Error) => {
+          if (stopped) return;
+          failures += 1; // a network blip must not lose track of a run that is still going
+          if (failures < POLL_FAILURES) {
+            timer = setTimeout(poll, POLL_MS);
+            return;
+          }
+          setJobId(null);
+          setRunError(`Lost track of the run: ${err.message}`);
+        });
+    };
+    timer = setTimeout(poll, POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [slug, jobId]);
 
   useEffect(() => {
     let current = true; // ignore answers that arrive after the project changed
@@ -27,7 +78,10 @@ export default function StageView({ slug, person }: Props) {
         if (!current) return;
         setStatus(loaded);
         setDraft(shown);
-        setError(null);
+        setError(null); // a load that works clears a load that failed; a run's failure stays
+        if (loaded.checkpoint !== "scoping" || loaded.status !== "awaiting_review") {
+          setEditing(null); // nothing left to edit: the draft is no longer under review
+        }
       })
       .catch((err: Error) => {
         if (current) setError(err.message);
@@ -55,6 +109,11 @@ export default function StageView({ slug, person }: Props) {
     return <main>{error ? <p className="error">{error}</p> : <p>Loading…</p>}</main>;
   }
   const awaiting = status.status === "awaiting_review";
+  const canRun =
+    RUNNABLE.has(status.checkpoint) &&
+    !["awaiting_review", "approved"].includes(status.status) &&
+    jobId === null &&
+    !busy;
   const canDecide = awaiting && person.trim() !== "" && !busy;
   const checkpoint = status.checkpoint;
 
@@ -63,14 +122,14 @@ export default function StageView({ slug, person }: Props) {
       <h1>{status.name}</h1>
       <p>
         <span className="status" data-testid="position">
-          {checkpoint} · {status.status.replace("_", " ")}
+          {checkpoint} · {status.status.replaceAll("_", " ")}
         </span>{" "}
         · protocol v{status.protocol_version} · {status.papers} papers · $
         {status.spent_usd.toFixed(4)}
       </p>
-      {error && (
+      {(error ?? runError) && (
         <p className="error" role="alert">
-          {error}
+          {error ?? runError}
         </p>
       )}
       {awaiting && person.trim() === "" && (
@@ -89,6 +148,31 @@ export default function StageView({ slug, person }: Props) {
       )}
 
       <DraftPanel draft={draft} />
+
+      {jobId !== null && <p data-testid="running">The {checkpoint} agent is drafting…</p>}
+      {canRun && (
+        <div className="actions">
+          <input
+            aria-label="Request for the agent"
+            placeholder="Anything the agent should know (optional)"
+            value={request}
+            onChange={(e) => setRequest(e.target.value)}
+          />
+          <button
+            onClick={() =>
+              void act(
+                async () => {
+                  setRunError(null);
+                  setJobId((await api.runScoping(slug, request)).job_id);
+                },
+                () => setRequest(""),
+              )
+            }
+          >
+            Run {checkpoint} agent
+          </button>
+        </div>
+      )}
 
       {awaiting && (
         <div className="actions">
