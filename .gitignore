@@ -1,17 +1,35 @@
+# secrets
 .env
 .env.*
 !.env.example
+
+# run output
 .review/
 .run/
-.venv/
-__pycache__/
-*.pyc
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-node_modules/
-web/dist/
 projects/*/
 !projects/.gitkeep
 eval/papers/*.pdf
+
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# node
+node_modules/
+web/dist/
+web/.vite/
+
+# editors and OS
 .DS_Store
+.idea/
+.vscode/

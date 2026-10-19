@@ -10,3 +10,16 @@ This repository is built autonomously by coding agents. Start with:
 - `docs/SPEC.md`: what is being built, and the backlog
 - `docs/DECISIONS.md`: decisions so far
 - `docs/PROGRESS.md`: what has been done
+
+## Quick start (developers)
+
+```
+make setup    # creates .venv with Python 3.11+ and installs the package with dev dependencies
+make check    # ruff format --check, ruff check, mypy src/, pytest — the gate for every PR
+make test     # unit tests only (never call a real LLM or the network)
+make eval     # live, budget-capped evaluation (backlog H4-5); never part of `make check`
+make web      # web UI dev server (backlog H5-2)
+```
+
+Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
+`tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5).

@@ -1,0 +1,47 @@
+"""The Makefile is the PR gate; these tests pin what `make check` runs (issue #1, H0-1)."""
+
+import re
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MAKEFILE = (ROOT / "Makefile").read_text()
+
+
+def _recipe(target: str) -> str:
+    """Return the recipe lines of a Makefile target."""
+    match = re.search(rf"^{target}:[^\n]*\n((?:\t[^\n]*\n)*)", MAKEFILE, re.MULTILINE)
+    assert match, f"target {target!r} not found"
+    return match.group(1)
+
+
+def _prerequisites(target: str) -> list[str]:
+    match = re.search(rf"^{target}:([^\n]*)", MAKEFILE, re.MULTILINE)
+    assert match, f"target {target!r} not found"
+    return match.group(1).split()
+
+
+def test_check_target_runs_all_four_tools() -> None:
+    order = _prerequisites("check")
+    assert order == ["format", "lint", "type", "test"]
+    assert "ruff format --check" in _recipe("format")
+    assert "ruff check" in _recipe("lint")
+    assert "mypy src" in _recipe("type")
+    assert "pytest" in _recipe("test")
+
+
+def test_check_does_not_run_eval() -> None:
+    assert "eval" not in _prerequisites("check")
+    for target in ("format", "lint", "type", "test"):
+        assert "eval" not in _recipe(target)
+
+
+def test_required_targets_exist() -> None:
+    for target in ("setup", "check", "test", "eval", "web"):
+        assert re.search(rf"^{target}:", MAKEFILE, re.MULTILINE), target
+
+
+def test_type_check_is_strict_and_tests_live_in_tests() -> None:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert config["tool"]["mypy"]["strict"] is True
+    assert config["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
