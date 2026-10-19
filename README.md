@@ -39,6 +39,12 @@ literate approve my-review scoping --by alex                     # adopt the pro
 literate chat my-review "what is still missing?"                 # ask; it may propose a command
 literate upload my-review papers/*.pdf                           # add PDFs; drives gather.upload
 literate show my-review gather.upload                            # the library
+literate approve my-review gather.upload --by alex
+literate run my-review gather.search                             # the query agent drafts a plan
+literate show my-review gather.search                            # queries, totals, seed recall
+literate approve-queries my-review --by alex                     # accept the queries...
+literate run my-review gather.search                             # ...run them in full
+literate approve my-review gather.search --by alex               # approve the results
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex

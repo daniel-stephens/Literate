@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from literate.connectors.base import (
     FACTORIES,
@@ -63,10 +63,10 @@ SEARCH_DATABASE_SCHEMA: dict[str, Any] = {
 MAX_ID_TRIES = 100
 
 
-def pilot_run_id(database: str, query: str) -> str:
-    """The base run id: ``pilot-<UTC time>-<database>-<6 hex of the query's sha256>``."""
+def run_id_for(kind: str, database: str, query: str) -> str:
+    """The base run id: ``<kind>-<UTC time>-<database>-<6 hex of the query's sha256>``."""
     digest = hashlib.sha256(query.encode("utf-8")).hexdigest()[:6]
-    return f"pilot-{utcnow():%Y%m%dT%H%M%S}-{database}-{digest}"
+    return f"{kind}-{utcnow():%Y%m%dT%H%M%S}-{database}-{digest}"
 
 
 def create_run(store: ProjectStore, run: SearchRun) -> SearchRun:
@@ -86,7 +86,7 @@ def create_run(store: ProjectStore, run: SearchRun) -> SearchRun:
     raise RecordExistsError(f"no free search run id after {base}-{MAX_ID_TRIES}")
 
 
-def run_pilot(
+def run_search(
     store: ProjectStore,
     provider: ConnectorProvider,
     database: str,
@@ -95,11 +95,14 @@ def run_pilot(
     *,
     protocol_version: int,
     by: str,
+    kind: Literal["pilot", "full"] = "pilot",
+    plan_version: int | None = None,
 ) -> tuple[SearchRun, list[PaperRecord]]:
-    """Run ``query`` once against ``database`` and write it as a ``pilot`` search run.
+    """Run ``query`` once against ``database`` and write it as a search run of ``kind``.
 
     A database that cannot run is a ``skipped`` run and a connector failure a ``failed`` one, both
-    with the reason; neither raises. The connector is closed afterwards.
+    with the reason; neither raises. The connector is closed afterwards. A ``full`` run keeps the
+    records it returned; a pilot keeps only their ids.
 
     Returns:
         The run as written and the records it returned.
@@ -110,12 +113,13 @@ def run_pilot(
     query = query.strip()
     check_query(query, limit)
     run = SearchRun(
-        run_id=pilot_run_id(database, query),
+        run_id=run_id_for(kind, database, query),
         database=database,
         query=query,
         protocol_version=protocol_version,
-        kind="pilot",
+        kind=kind,
         by=by,
+        plan_version=plan_version,
     )
     records: list[PaperRecord] = []
     try:
@@ -140,6 +144,7 @@ def run_pilot(
                     "hits": len(records),
                     "raw_ids": [r.id for r in records],
                     "total": page.total,
+                    "records": records if kind == "full" else [],
                 }
             )
         finally:
@@ -157,7 +162,7 @@ def make_search_database(provider: ConnectorProvider) -> Tool:
     def search_database(context: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
         database = str(arguments["database"])
         try:
-            run, records = run_pilot(
+            run, records = run_search(
                 context.store,
                 provider,
                 database,

@@ -235,6 +235,7 @@ def _keys(record: PaperRecord) -> set[str]:
 
 
 def found_seeds(seeds: Iterable[PaperRecord], hits: Iterable[PaperRecord]) -> set[str]:
-    """Ids of the ``seeds`` found in ``hits``: same DOI (any case) or same normalised title."""
+    """Ids of the ``seeds`` found in ``hits``: same DOI (any case), or the same normalised title
+    when it has at least :data:`MIN_TITLE_WORDS` words."""
     hit_keys = set().union(*(_keys(h) for h in hits))
     return {seed.id for seed in seeds if _keys(seed) & hit_keys}

@@ -324,7 +324,7 @@ def test_show(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
     assert code == EXIT_OK and "no draft format yet" in out and "# Brief: Demo" in out
     store.write_version("brief", "# Brief\nabout LLM evaluation")
-    code, out, _ = run(tmp_path, "--json", "show", "demo", "gather.search", capsys=capsys)
+    code, out, _ = run(tmp_path, "--json", "show", "demo", "synthesis", capsys=capsys)
     data = json.loads(out)
     assert data["document"] == "brief" and data["version"] == 2 and "about LLM" in data["text"]
     assert "note" in data
@@ -732,3 +732,81 @@ def test_upload_while_awaiting_review(tmp_path: Path, capsys: pytest.CaptureFixt
     assert run(tmp_path, "upload", "demo", str(pdf), capsys=capsys)[0] == EXIT_OK
     code, out, err = run(tmp_path, "upload", "demo", str(pdf), capsys=capsys)
     assert code == EXIT_USER_ERROR and out == "" and "send it back to add papers" in err
+
+
+# ---- gather.search (H2-4c) -----------------------------------------------------------------------
+
+
+def _at_gather_search(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> ProjectStore:
+    from tests.stages.test_search import Provider, _to_gather_search
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_gather_search(flow, [])
+    monkeypatch.setattr("literate.stages.search.connector_for", lambda name: Provider()(name))
+    return flow.store
+
+
+def test_gather_search_from_plan_to_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_search import _output
+
+    _at_gather_search(tmp_path, capsys, monkeypatch)
+    _fake(monkeypatch, FakeTurn.final(_output()))
+    code, out, err = run(
+        tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    assert "plan_version: 1" in out and "approve-queries" in out
+    code, out, _ = run(tmp_path, "show", "demo", "gather.search", capsys=capsys)
+    assert "document: query_plan" in out and "queries: not approved" in out
+    assert "total: 287135" in out
+    # the checkpoint cannot be approved on the plan alone
+    code, _, err = run(tmp_path, "approve", "demo", "gather.search", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "approve the queries first" in err
+    code, out, err = run(tmp_path, "approve-queries", "demo", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "approved_plan: 1" in out and "status: drafting" in out
+    code, out, err = run(tmp_path, "--json", "run", "demo", "gather.search", capsys=capsys)
+    assert code == EXIT_OK, err
+    data = json.loads(out)
+    assert data["status"] == "awaiting_review" and data["plan_version"] == 1
+    assert [(r["database"], r["status"], r["total"]) for r in data["runs"]] == [
+        ("openalex", "ok", 287135),
+        ("arxiv", "ok", 982),
+    ]
+    code, out, _ = run(tmp_path, "--json", "show", "demo", "gather.search", capsys=capsys)
+    shown = json.loads(out)
+    assert shown["queries_approved_by"] == "dana" and len(shown["runs"]) == 2
+    code, out, err = run(tmp_path, "approve", "demo", "gather.search", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "checkpoint: gather.snowball" in out
+
+
+def test_gather_search_cli_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_search import _output
+
+    _at_gather_search(tmp_path, capsys, monkeypatch)
+    code, _, err = run(tmp_path, "approve-queries", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "awaits review" in err
+    code, out, _ = run(tmp_path, "show", "demo", "gather.search", capsys=capsys)
+    assert code == EXIT_OK and "no query plan yet" in out
+    code, _, err = run(
+        tmp_path, "run", "demo", "gather.search", "--questions", "q.txt", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "scoping only" in err
+    _fake(monkeypatch, FakeTurn.final({"concepts": []}))
+    code, out, err = run(
+        tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_FAILED and "invalid_output" in err and "ok: false" in out
+    _fake(monkeypatch, FakeTurn.final(_output()))
+    assert run(tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys)[0] == 0
+    code, _, err = run(tmp_path, "approve-queries", "demo", "--by", "agent", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "human id" in err
+    code, _, err = run(tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "awaiting_review" in err

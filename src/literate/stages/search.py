@@ -18,9 +18,9 @@ from collections.abc import Sequence
 from pydantic import BaseModel, ConfigDict
 
 from literate.connectors.base import FACTORIES, ConnectorUnavailableError, connector_for
-from literate.core.flow import ProjectFlow
+from literate.core.flow import ProjectFlow, full_runs, queries_approval
 from literate.core.machine import TransitionError
-from literate.core.models import PaperRecord
+from literate.core.models import PaperRecord, SearchRun
 from literate.core.queryplan import (
     QUERY_AGENT_OUTPUT_SCHEMA,
     PilotCheck,
@@ -29,6 +29,7 @@ from literate.core.queryplan import (
     QueryPlanError,
     found_seeds,
     plan_from_output,
+    plan_from_yaml,
     plan_to_yaml,
 )
 from literate.core.store import ProjectStore
@@ -37,11 +38,13 @@ from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.tools.read_tools import register_read_tools
 from literate.tools.registry import ToolRegistry, shorten
-from literate.tools.search_tools import ConnectorProvider, register_search_tools, run_pilot
+from literate.tools.search_tools import ConnectorProvider, register_search_tools, run_search
 
 CHECKPOINT = "gather.search"
 AGENT_ID = "query-agent"
 """The ``by`` on the query agent's transitions, tool calls and search runs."""
+FULL_LIMIT = 100
+"""Most records one full run keeps (the connectors' limit in v0); the database total is recorded."""
 CHECK_LIMIT = 100
 """Hits fetched when code checks a planned query; seed recall is measured on these."""
 MAX_SEEDS_SHOWN = 50
@@ -186,7 +189,7 @@ def check_plan(
     checked: list[PlannedQuery] = []
     found_any: set[str] = set()
     for planned in plan.queries:
-        run, records = run_pilot(
+        run, records = run_search(
             store,
             provider,
             planned.database,
@@ -252,8 +255,9 @@ def _first_message(
         previous = text[:MAX_PLAN_CHARS]
         cut = "\n[… cut: the plan is longer than this message allows]" if previous != text else ""
         parts.append(
-            f"The previous plan (v{version}), with each query's checked total and the seed papers "
-            f"it found and missed; revise it as the reviewer's notes ask:\n{previous.rstrip()}{cut}"
+            f"The latest plan (v{version}), with each query's checked total and the seed papers it "
+            f"found and missed. If notes from the reviewer are present, revise it as they ask:\n"
+            f"{previous.rstrip()}{cut}"
         )
     return "\n\n".join(parts)
 
@@ -280,3 +284,78 @@ def _count(query: PlannedQuery) -> str:
 def _fail(flow: ProjectFlow, stop_reason: str, reason: str, result: AgentResult) -> SearchOutcome:
     flow.fail(CHECKPOINT, reason, by=AGENT_ID)
     return SearchOutcome(ok=False, stop_reason=stop_reason, reason=reason, cost_usd=result.cost_usd)
+
+
+class SearchResults(BaseModel):
+    """What running an approved plan's queries did."""
+
+    model_config = ConfigDict(frozen=True)
+
+    plan_version: int
+    runs: tuple[SearchRun, ...]
+    """The plan's full runs, one per query, in plan order."""
+    summary: str
+
+
+def run_searches(
+    flow: ProjectFlow, provider: ConnectorProvider | None = None, *, limit: int = FULL_LIMIT
+) -> SearchResults:
+    """Run every query of the approved plan once (``full`` runs) and submit the results.
+
+    The runs are by the person who approved the queries and tagged with the plan version; each keeps
+    the records it returned. A database that cannot run, or a search that fails, is a recorded
+    ``skipped`` or ``failed`` run, never a silent gap. After a crash, only the queries without a
+    run are run again. No model is called.
+
+    Raises:
+        TransitionError: ``gather.search`` is not drafting, or its latest plan is not the approved
+            one (approve the queries first). Nothing is written.
+    """
+    machine = flow.machine
+    store = flow.store
+    if machine.current_checkpoint != CHECKPOINT or machine.status != "drafting":
+        raise TransitionError(
+            f"searches run while {CHECKPOINT} is drafting after its queries were approved; "
+            f"the project is at {machine.current_checkpoint} ({machine.status})"
+        )
+    approval = queries_approval(store)
+    latest = store.read_latest("query_plan")
+    if approval is None or latest is None or approval[0] != latest[0]:
+        raise TransitionError(
+            "the latest query plan is not approved; run the query agent, then approve its queries"
+        )
+    version, approver = approval
+    plan = plan_from_yaml(latest[1])
+    connectors = provider or (lambda name: connector_for(name))
+    done = {run.database for run in full_runs(store, version)}
+    for planned in plan.queries:
+        if planned.database in done:
+            continue
+        run_search(
+            store,
+            connectors,
+            planned.database,
+            planned.query,
+            limit,
+            protocol_version=plan.protocol_version,
+            by=approver,
+            kind="full",
+            plan_version=version,
+        )
+    by_database = {run.database: run for run in full_runs(store, version)}
+    runs = tuple(by_database[q.database] for q in plan.queries if q.database in by_database)
+    summary = _results_summary(version, runs)
+    flow.submit(CHECKPOINT, summary=summary, by=approver)
+    return SearchResults(plan_version=version, runs=runs, summary=summary)
+
+
+def _results_summary(version: int, runs: Sequence[SearchRun]) -> str:
+    parts = []
+    for run in runs:
+        if run.status != "ok":
+            parts.append(f"{run.database} {run.status}")
+        else:
+            total = "unknown" if run.total is None else str(run.total)
+            parts.append(f"{run.database} {run.hits} of {total}")
+    records = sum(run.hits for run in runs)
+    return f"results of plan v{version}: {records} records ({', '.join(parts)})"

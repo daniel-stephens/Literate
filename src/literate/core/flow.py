@@ -20,8 +20,9 @@ from literate.core.brief import (
     review_question_body,
 )
 from literate.core.machine import StageMachine, TransitionError, require_human
-from literate.core.models import Event
+from literate.core.models import Event, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
+from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.store import ProjectStore
 
 _log = logging.getLogger(__name__)
@@ -36,6 +37,32 @@ PROTOCOL_FAILED = "protocol.failed"
 PROTOCOL_EDITED = "protocol.edited"
 PROTOCOL_CHECKPOINT = "scoping"
 """Approving this checkpoint adopts the latest protocol version for the project."""
+SEARCH_CHECKPOINT = "gather.search"
+"""Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
+QUERIES_APPROVED = "queries_approved"
+"""Key of the approved plan version in the ``stage.reopen`` event that approves the queries."""
+
+
+def queries_approval(store: ProjectStore) -> tuple[int, str] | None:
+    """The latest approved query plan version and who approved it, or ``None``."""
+    approval = None
+    for event in store.read("events"):
+        version = event.data.get(QUERIES_APPROVED)
+        if (
+            event.kind == "stage.reopen"
+            and event.stage == SEARCH_CHECKPOINT
+            and isinstance(version, int)
+            and not isinstance(version, bool)
+            and event.by
+        ):
+            approval = (version, event.by)
+    return approval
+
+
+def full_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
+    """The ``full`` search runs of ``plan_version``, oldest id first."""
+    runs = [store.read_search_run(run_id) for run_id in store.list_search_runs()]
+    return [r for r in runs if r.kind == "full" and r.plan_version == plan_version]
 
 
 class ProjectFlow:
@@ -117,6 +144,7 @@ class ProjectFlow:
                 nothing is written.
         """
         adopted = self._protocol_to_adopt(checkpoint)
+        self._check_search_results(checkpoint)
         self._machine.approve(checkpoint, by=by)
         if adopted is not None:
             number, _ = adopted
@@ -206,6 +234,73 @@ class ProjectFlow:
             ),
         )
         return version
+
+    def approve_queries(self, by: str) -> int:
+        """Approve the latest query plan and reopen ``gather.search`` so its queries can run.
+
+        The first of the checkpoint's two reviews (SPEC §3.8): the person accepts the queries; the
+        checkpoint goes back to drafting for the searches
+        (:func:`literate.stages.search.run_searches`), and approving the checkpoint later approves
+        their results. The approval is recorded in the
+        one ``stage.reopen`` event (``queries_approved``: the plan version), so it cannot be split
+        from the transition.
+
+        Returns:
+            The approved plan version.
+
+        Raises:
+            ApprovalError: ``by`` is not a human id.
+            TransitionError: ``gather.search`` is not awaiting review, it has no readable plan, or
+                the latest plan is already approved (its results are what awaits review).
+        """
+        require_human(by, "approve queries", allow_auto=True)
+        machine = self._machine
+        if machine.current_checkpoint != SEARCH_CHECKPOINT or machine.status != "awaiting_review":
+            raise TransitionError(
+                f"queries can be approved only while {SEARCH_CHECKPOINT} awaits review; "
+                f"the project is at {machine.current_checkpoint} ({machine.status})"
+            )
+        latest = self._store.read_latest("query_plan")
+        if latest is None:
+            raise TransitionError(f"{SEARCH_CHECKPOINT} has no query plan; run the query agent")
+        version, text = latest
+        approval = queries_approval(self._store)
+        if approval is not None and approval[0] == version:
+            raise TransitionError(
+                f"the queries of plan v{version} are already approved; their results await review"
+            )
+        try:
+            plan_from_yaml(text)
+        except QueryPlanError as exc:
+            raise TransitionError(f"plan v{version} cannot be approved: {exc}") from exc
+        machine.reopen(
+            SEARCH_CHECKPOINT,
+            note=f"queries of plan v{version} approved; run them",
+            by=by,
+            data={QUERIES_APPROVED: version},
+        )
+        return version
+
+    def _check_search_results(self, checkpoint: str) -> None:
+        """Refuse approving ``gather.search`` until the latest plan was approved and has run."""
+        machine = self._machine
+        if (
+            checkpoint != SEARCH_CHECKPOINT
+            or machine.current_checkpoint != checkpoint
+            or machine.status != "awaiting_review"
+        ):
+            return  # not this checkpoint, or the machine will refuse with its own reason
+        versions = self._store.list_versions("query_plan")
+        approval = queries_approval(self._store)
+        if not versions or approval is None or approval[0] != versions[-1]:
+            raise TransitionError(
+                f"approve the queries first (literate approve-queries), then their results; "
+                f"{SEARCH_CHECKPOINT} awaits review of a query plan"
+            )
+        if not full_runs(self._store, versions[-1]):
+            raise TransitionError(
+                f"the queries of plan v{versions[-1]} have not run yet; run {SEARCH_CHECKPOINT}"
+            )
 
     def _protocol_to_adopt(self, checkpoint: str) -> tuple[int, Protocol] | None:
         """The latest protocol when approving ``scoping`` is due; ``None`` for other approvals."""

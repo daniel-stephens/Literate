@@ -2,7 +2,8 @@
 
 ``new``, ``status``, ``approve``, ``send-back``, ``show`` and ``edit`` work on a project folder
 through :class:`~literate.core.flow.ProjectFlow`; ``run scoping`` runs the scoping agent on the
-selected runtime. The CLI never writes a file itself and never imports a vendor SDK (runtimes are
+selected runtime; ``run gather.search`` runs the query agent, or the approved queries after
+``approve-queries``. The CLI never writes a file itself and never imports a vendor SDK (runtimes are
 built by :func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
 ``export`` and ``eval`` are registered so the help is complete, and exit with :data:`EXIT_NOT_YET`
 until their backlog items land. Output is plain text, one fact per line, or one JSON object with
@@ -24,7 +25,7 @@ from typing import Any, TextIO
 
 from literate import __version__
 from literate.core.brief import BriefMissingError
-from literate.core.flow import ProjectFlow
+from literate.core.flow import ProjectFlow, full_runs, queries_approval
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
@@ -37,6 +38,7 @@ from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
 from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.scoping import run_scoping
+from literate.stages.search import run_query_agent, run_searches
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -51,7 +53,6 @@ NOT_YET: dict[str, str] = {
 
 RUN_LATER: dict[str, str] = {
     "gather.upload": "no agent: add papers with `literate upload`",
-    "gather.search": "H2-4 (query agent)",
     "gather.snowball": "H2-6 (snowballing)",
     "filter": "H3-1 (filter agent)",
     "review": "H4-1 (Q&A review agent)",
@@ -238,6 +239,8 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
             or "no papers in the library yet",
         )
         return EXIT_OK
+    if checkpoint == "gather.search":
+        return _show_search(store, out)
     if checkpoint == "project":
         settings = store.settings.model_dump()
         out.fact("name", store.meta.name)
@@ -264,10 +267,109 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def _show_search(store: ProjectStore, out: Output) -> int:
+    """The latest query plan, whether its queries are approved, and its full runs if any."""
+    latest = store.read_latest("query_plan")
+    if latest is None:
+        out.fact(
+            "version", None, "nothing to show: no query plan yet (literate run … gather.search)"
+        )
+        return EXIT_OK
+    version, text = latest
+    approval = queries_approval(store)
+    approved = approval is not None and approval[0] == version
+    out.fact("document", "query_plan")
+    out.fact("version", version)
+    out.fact(
+        "queries_approved_by",
+        approval[1] if approved and approval else None,
+        f"queries approved by: {approval[1]}" if approved and approval else "queries: not approved",
+    )
+    out.text(text)
+    if approved:
+        runs = full_runs(store, version)
+        out.fact(
+            "runs",
+            [
+                {
+                    "run_id": r.run_id,
+                    "database": r.database,
+                    "status": r.status,
+                    "hits": r.hits,
+                    "total": r.total,
+                    "reason": r.reason,
+                }
+                for r in runs
+            ],
+            "\n".join(
+                f"{r.database}  {r.status}  {r.hits} of {r.total if r.total is not None else '?'}"
+                + (f"  ({r.reason})" if r.reason else "")
+                for r in runs
+            )
+            or "runs: none yet",
+        )
+    return EXIT_OK
+
+
+def cmd_approve_queries(args: argparse.Namespace, out: Output) -> int:
+    """Approve the latest query plan so its queries can run (the first gather.search review)."""
+    flow = ProjectFlow(_open(args))
+    version = flow.approve_queries(by=_human(args))
+    out.fact("approved_plan", version)
+    out.fact("checkpoint", flow.machine.current_checkpoint)
+    out.fact("status", flow.machine.status)
+    out.fact("next", f"literate run {flow.store.slug} gather.search  (runs the approved queries)")
+    return EXIT_OK
+
+
+def _run_search(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
+    """``run gather.search``: the approved queries if their turn has come, else the query agent."""
+    store = flow.store
+    approval = queries_approval(store)
+    latest = store.list_versions("query_plan")
+    out.fact("checkpoint", "gather.search")
+    if (
+        flow.machine.status == "drafting"
+        and approval is not None
+        and latest
+        and approval[0] == latest[-1]
+    ):
+        results = run_searches(flow)
+        out.fact("status", flow.machine.status)
+        out.fact("plan_version", results.plan_version)
+        out.fact(
+            "runs",
+            [
+                {"database": r.database, "status": r.status, "hits": r.hits, "total": r.total}
+                for r in results.runs
+            ],
+            results.summary,
+        )
+        out.fact("next", f"literate show {store.slug} gather.search, then approve or send-back")
+        return EXIT_OK
+    tracker, runtime = _runtime(args, store)
+    outcome = run_query_agent(flow, runtime, tracker, request=args.request or "", model=args.model)
+    out.fact("status", flow.machine.status)
+    out.fact("ok", outcome.ok)
+    out.fact("stop_reason", outcome.stop_reason)
+    out.fact("plan_version", outcome.plan_version)
+    out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
+    if outcome.ok:
+        out.fact(
+            "next",
+            f"literate show {store.slug} gather.search, then approve-queries or send-back",
+        )
+        return EXIT_OK
+    out.fact("reason", outcome.reason)
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    sys.stderr.write(f"literate: gather.search failed: {outcome.reason}\n")
+    return EXIT_FAILED
+
+
 def cmd_run(args: argparse.Namespace, out: Output) -> int:
-    """Run the agent of a checkpoint (``scoping`` today) and report what it drafted."""
+    """Run the agent of a checkpoint (``scoping``, ``gather.search``) and report what it drafted."""
     checkpoint = _checkpoint(args.checkpoint)
-    if checkpoint != "scoping":
+    if checkpoint not in ("scoping", "gather.search"):
         later = RUN_LATER.get(checkpoint, "no agent: a person completes this checkpoint")
         sys.stderr.write(f"literate: `run {checkpoint}` is not implemented yet; {later}.\n")
         return EXIT_NOT_YET
@@ -281,6 +383,10 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
             f"cannot run {checkpoint}: the project is at {machine.current_checkpoint} "
             f"({machine.status})"
         )
+    if checkpoint == "gather.search":
+        if args.questions:
+            raise CliError("--questions is for scoping only")
+        return _run_search(args, out, flow)
     lists = _question_lists(flow.store, [Path(p) for p in args.questions])  # before any write
     tracker, runtime = _runtime(args, flow.store)
     existing = set(flow.store.list_files())  # an identical list already there is reused
@@ -499,7 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("checkpoint")
     show.set_defaults(func=cmd_show)
 
-    run_ = sub.add_parser("run", help="run a checkpoint's agent (scoping today)")
+    run_ = sub.add_parser("run", help="run a checkpoint's agent (scoping, gather.search)")
     run_.add_argument("slug")
     run_.add_argument("checkpoint", help="the checkpoint to draft, e.g. scoping")
     run_.add_argument(
@@ -515,6 +621,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_.add_argument("--model", default=None, help="model name for this run")
     run_.set_defaults(func=cmd_run)
+
+    approve_queries = sub.add_parser(
+        "approve-queries", help="approve the query plan so its queries run (gather.search)"
+    )
+    approve_queries.add_argument("slug")
+    approve_queries.add_argument("--by", default=None, help="your id (default: $USER)")
+    approve_queries.set_defaults(func=cmd_approve_queries)
 
     upload = sub.add_parser("upload", help="add PDFs to the library (drives gather.upload)")
     upload.add_argument("slug")
