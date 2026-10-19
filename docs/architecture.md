@@ -398,13 +398,16 @@ the cause chain, not only by the message.
 `JobRunner(store, stage)` runs submitted callables in order on one worker thread and records
 `job.queued`, `job.started` and `job.done` or `job.failed` (with the error) for each; `wait()`
 returns a `JobOutcome` per job (result or error and exception) in submission order, and an exception
-in one job never stops the next. One worker keeps the store's writes serial; a lock covers the
-`job.queued` event written from the caller's thread. The CLI waits for its jobs; the API (H5-1)
+in one job never stops the next (anything a job raises, `SystemExit` included, is recorded and the
+worker carries on). The runner's lock is held while a job runs and while any `job.*` event is
+written, so a job's store writes never interleave with a `job.queued` from the caller's thread;
+writes made outside the runner while jobs run are the caller's to avoid. The CLI waits for its jobs; the API (H5-1)
 will not.
 
 `upload_files(flow, paths, by)` is how a person adds PDFs. It refuses a non-human id, then reads and
 name-checks every path before anything is written (two files with one name, or a name already used
-in `files/` by different content, are refused; the same content is reused). It copies the files and
+in `files/` by different content, are refused, comparing names case-folded because macOS treats
+`A.pdf` and `a.pdf` as one file; the same content is reused under the stored name). It copies the files and
 ingests each one as a job. At `gather.upload` it starts drafting as the person (unless already
 drafting; awaiting review must be sent back first) and, once the library holds a paper, submits the
 checkpoint with `N papers in the library: A added, D duplicates, F failed`; at any other checkpoint

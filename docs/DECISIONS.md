@@ -65,7 +65,8 @@ overturn any entry marked `assumed`.
 | 2026-10-19 | A page whose text cannot be extracted keeps its number with empty text and is reported in `ingest.done` `warnings`; a PDF with no text on any page fails with `NoTextError` (no OCR in v0) | Page numbers must stay true for quotes (rule 2); one bad page must not lose a paper | assumed |
 <<<<<<< HEAD
 | 2026-10-19 | A scoping-only API (H1-4) and web UI (H1-5) are built right after H1-3, ahead of H2, and H5-1/H5-2 extend them | The owner wants to try scoping in a browser while the rest is built | Owner |
-=======
 | 2026-10-19 | Background jobs run on one worker thread per `JobRunner`, recorded as `job.*` events; the CLI waits for them | Store writes stay serial without file locking (single local user, SPEC §4); the API can submit without waiting | assumed |
+=======
+| 2026-10-19 | Background jobs run on one worker thread per `JobRunner`, recorded as `job.*` events; the runner's lock is held while a job runs and while `job.*` events are written; the CLI waits for them | Store writes stay serial without file locking (single local user, SPEC §4); the API can submit without waiting | assumed |
 | 2026-10-19 | `literate upload` (beyond SPEC §3.9) adds PDFs at any checkpoint; at `gather.upload` it drafts the checkpoint as the person and submits it once the library has a paper; while it awaits review, more papers need a send-back | `gather.upload` has no agent: the person's upload is the draft, and approving it is still a separate act | assumed |
 >>>>>>> c538d3c (feat(ingest,cli): background ingestion jobs and literate upload driving gather.upload (#36))

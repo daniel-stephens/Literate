@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from literate.core.jobs import JOB_DONE, JOB_FAILED, JOB_QUEUED, JOB_STARTED, JobRunner
+from literate.core.models import Event
 from literate.core.store import ProjectStore
 
 
@@ -78,3 +80,33 @@ def test_event_log_failure_does_not_hang(
         runner.submit("job", lambda: 1)
         (outcome,) = runner.wait()
     assert not outcome.ok and "disk full" in (outcome.error or "")
+
+
+def test_a_running_job_holds_the_lock(store: ProjectStore) -> None:
+    """A job's own store writes never interleave with job.queued from the caller's thread."""
+    started = threading.Event()
+
+    def slow_writer() -> None:
+        started.set()
+        time.sleep(0.2)
+        store.append("events", Event(kind="test.write", data={}))
+
+    with JobRunner(store) as runner:
+        runner.submit("slow", slow_writer)
+        assert started.wait(5)
+        runner.submit("second", lambda: None)  # blocks until the slow job is done
+        runner.wait()
+    kinds = [(e.kind, e.data.get("job_id")) for e in store.read("events")]
+    assert kinds.index(("test.write", None)) < kinds.index((JOB_QUEUED, "job-0002"))
+
+
+def test_system_exit_in_a_job_is_recorded(store: ProjectStore) -> None:
+    def leave() -> None:
+        raise SystemExit(3)
+
+    with JobRunner(store) as runner:
+        runner.submit("leave", leave)
+        runner.submit("after", lambda: "ok")
+        first, second = runner.wait()
+    assert not first.ok and first.error == "SystemExit: 3"
+    assert second.ok and second.result == "ok"

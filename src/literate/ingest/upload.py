@@ -66,7 +66,9 @@ def read_uploads(flow: ProjectFlow, paths: list[Path]) -> list[tuple[str, bytes]
         UploadError: unreadable path, unsafe name or a name clash.
     """
     store = flow.store
-    existing = set(store.list_files())
+    # names are compared case-folded: on a case-insensitive filesystem (the macOS default)
+    # "A.pdf" and "a.pdf" are one file, and one would replace the other
+    existing = {name.casefold(): name for name in store.list_files()}
     files: list[tuple[str, bytes]] = []
     for path in paths:
         try:
@@ -77,10 +79,13 @@ def read_uploads(flow: ProjectFlow, paths: list[Path]) -> list[tuple[str, bytes]
             data = path.read_bytes()
         except OSError as exc:
             raise UploadError(f"cannot read {path}: {exc.strerror or exc}") from exc
-        if any(name == seen for seen, _ in files):
-            raise UploadError(f"two files are named {name!r}; rename one")
-        if name in existing and store.read_file(name) != data:
-            raise UploadError(f"files/{name} already holds a different file; rename yours")
+        if any(name.casefold() == seen.casefold() for seen, _ in files):
+            raise UploadError(f"two files are named {name!r} (ignoring case); rename one")
+        taken = existing.get(name.casefold())
+        if taken is not None and store.read_file(taken) != data:
+            raise UploadError(f"files/{taken} already holds a different file; rename yours")
+        if taken is not None:
+            name = taken  # the same content under the stored spelling is reused
         files.append((name, data))
     return files
 

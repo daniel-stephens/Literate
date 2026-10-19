@@ -117,3 +117,22 @@ def test_only_a_person_uploads(flow: ProjectFlow, tmp_path: Path) -> None:
     with pytest.raises(ApprovalError):
         upload_files(flow, [_pdf(tmp_path, "a.pdf", "A Study Of Long Documents")], by="agent")
     assert flow.store.list_files() == []
+
+
+def test_names_that_differ_only_in_case(flow: ProjectFlow, tmp_path: Path) -> None:
+    lower = _pdf(tmp_path, "a.pdf", "A Study Of Long Documents")
+    upper_dir = tmp_path / "upper"
+    upper_dir.mkdir()
+    upper = upper_dir / "A.pdf"
+    upper.write_bytes(make_pdf([["A Different Study Of Reasoning"]]))
+    with pytest.raises(UploadError, match="ignoring case"):
+        upload_files(flow, [lower, upper], by=HUMAN)
+    assert flow.store.list_files() == []
+    upload_files(flow, [lower], by=HUMAN)
+    with pytest.raises(UploadError, match="files/a.pdf already holds a different file"):
+        upload_files(flow, [upper], by=HUMAN)
+    same = upper_dir / "A.PDF"
+    same.write_bytes(lower.read_bytes())
+    report = upload_files(flow, [same], by=HUMAN)  # same bytes: reused under the stored name
+    assert report.items[0].file == "a.pdf" and report.items[0].duplicate
+    assert flow.store.list_files() == ["a.pdf"]

@@ -2,9 +2,11 @@
 
 :class:`JobRunner` runs submitted callables in order on one worker thread and records each job in
 ``events.jsonl``: ``job.queued``, ``job.started``, then ``job.done`` or ``job.failed`` with the
-error. One worker keeps the store's writes serial, which is all a single local user needs (SPEC §4);
-the runner's lock also covers the ``job.queued`` event written from the caller's thread. The CLI
-submits and waits; the API (H5-1) will submit and return.
+error. The runner's lock is held while a job runs and while any ``job.*`` event is written, so a
+job's own store writes never interleave with a ``job.queued`` written from the caller's thread;
+writes made outside the runner while jobs run are the caller's to avoid (the CLI waits). That is
+all a single local user needs (SPEC §4). The CLI submits and waits; the API (H5-1) will submit and
+return.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ class JobRunner:
         self._store = store
         self._stage = stage
         self._queue: queue.Queue[tuple[str, str, Callable[[], Any]] | None] = queue.Queue()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._outcomes: dict[str, JobOutcome] = {}
         self._order: list[str] = []
         self._counter = itertools.count(1)
@@ -90,9 +92,11 @@ class JobRunner:
             self._thread.join()
 
     def __enter__(self) -> JobRunner:
+        """The runner itself; leaving the block closes it after the queued jobs finish."""
         return self
 
     def __exit__(self, *exc: object) -> None:
+        """Close the runner (see :meth:`close`)."""
         self.close()
 
     def _work(self) -> None:
@@ -103,27 +107,36 @@ class JobRunner:
                 return
             job_id, name, fn = item
             try:
-                self._record(JOB_STARTED, job_id, name)
-                try:
-                    result = fn()
-                except Exception as exc:  # a failed job is recorded and the next one runs
-                    error = f"{type(exc).__name__}: {exc}"
-                    self._outcomes[job_id] = JobOutcome(
-                        id=job_id, name=name, ok=False, error=error, exception=exc
-                    )
-                    self._record(JOB_FAILED, job_id, name, error=error)
-                else:
-                    self._outcomes[job_id] = JobOutcome(
-                        id=job_id, name=name, ok=True, result=result
-                    )
-                    self._record(JOB_DONE, job_id, name)
-            except Exception as exc:  # the event log itself failed: keep the outcome, never hang
+                with self._lock:  # the job's own store writes are serialised with job.* events
+                    self._run(job_id, name, fn)
+            except BaseException as exc:  # the event log failed, or SystemExit: recorded, and the
+                # worker carries on, because a dead worker would leave wait() blocked for ever
                 self._outcomes.setdefault(
                     job_id,
-                    JobOutcome(id=job_id, name=name, ok=False, error=str(exc), exception=exc),
+                    JobOutcome(
+                        id=job_id,
+                        name=name,
+                        ok=False,
+                        error=f"{type(exc).__name__}: {exc}",
+                        exception=exc,
+                    ),
                 )
             finally:
                 self._queue.task_done()
+
+    def _run(self, job_id: str, name: str, fn: Callable[[], Any]) -> None:
+        self._record(JOB_STARTED, job_id, name)
+        try:
+            result = fn()
+        except Exception as exc:  # a failed job is recorded and the next one runs
+            error = f"{type(exc).__name__}: {exc}"
+            self._outcomes[job_id] = JobOutcome(
+                id=job_id, name=name, ok=False, error=error, exception=exc
+            )
+            self._record(JOB_FAILED, job_id, name, error=error)
+        else:
+            self._outcomes[job_id] = JobOutcome(id=job_id, name=name, ok=True, result=result)
+            self._record(JOB_DONE, job_id, name)
 
     def _record(self, kind: str, job_id: str, name: str, **extra: object) -> None:
         with self._lock:
