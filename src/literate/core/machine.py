@@ -177,6 +177,8 @@ class StageMachine:
             raise ApprovalError(f"{action} needs a human id, got {by!r}")
         if by != by.strip():  # " agent " must not slip past the reserved names
             raise ApprovalError(f"{action} needs an id without surrounding spaces, got {by!r}")
+        if not by.isprintable():  # a newline would reach the brief's stage log
+            raise ApprovalError(f"{action} needs an id without control characters, got {by!r}")
         if by == AUTO_APPROVER:
             if not allow_auto:
                 raise ApprovalError(f"{action} cannot be done by 'auto'")
