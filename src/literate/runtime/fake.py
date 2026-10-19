@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from literate.runtime.base import (
     AgentResult,
@@ -45,6 +45,13 @@ class FakeTurn(RuntimeModel):
     error: str | None = None
     tokens_in: int = Field(default=100, ge=0)
     tokens_out: int = Field(default=50, ge=0)
+
+    @model_validator(mode="after")
+    def _at_most_one_kind(self) -> FakeTurn:
+        kinds = sum([bool(self.tool_calls), self.has_output, self.error is not None])
+        if kinds > 1:
+            raise ValueError("a FakeTurn is tool calls, or an output, or an error, not several")
+        return self
 
     @classmethod
     def calls(cls, *calls: ToolCall, **kw: Any) -> FakeTurn:
@@ -118,10 +125,22 @@ class FakeRuntime:
                 return finish(
                     "error", error="the fake script ran out of turns", turns=turn_number - 1
                 )
+            # Estimate from everything the model would see now, tool results included (the prompt
+            # grows every turn), against the run-wide budget and then the task's own cap.
+            tokens_in_estimate = estimate_tokens(task_text(task, messages))
             try:
-                self._tracker.check(model, estimate_tokens(task_text(task)), task.max_output_tokens)
+                estimate = self._tracker.check(model, tokens_in_estimate, task.max_output_tokens)
             except BudgetExceededError as exc:
                 return finish("budget", error=str(exc), turns=turn_number - 1)
+            if cost + estimate > task.budget_remaining_usd:
+                return finish(
+                    "budget",
+                    error=(
+                        f"call estimated at ${estimate:.4f} would take this task from ${cost:.4f} "
+                        f"past its cap of ${task.budget_remaining_usd:.4f}"
+                    ),
+                    turns=turn_number - 1,
+                )
             record = self._tracker.record(
                 runtime=self.name,
                 model=model,

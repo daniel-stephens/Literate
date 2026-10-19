@@ -97,6 +97,7 @@ crash left it behind, so a restarted process resumes at the same checkpoint and 
 prototype restarted at step 0). `send_back_notes(stage)` returns the notes of every send-back of a
 stage, oldest first, for the agent's context on the next draft. A test scans `src/` so that only
 `machine.py` sets the stage fields.
+
 ## Runtime contract, fake runtime and cost tracker (`literate.runtime`, H0-4)
 
 `literate.runtime.base` is the contract between stage code and any backend. A stage builds an
@@ -115,9 +116,12 @@ in another process (H5-5) can receive them. `prompt_hash(task)` is a sha256 of w
 through the store (`record(...)` → `CostRecord` with runtime, model, tokens, USD, stage, prompt hash,
 protocol version) and refuses a call before it is made when `spent + estimate > budget` (`check(model,
 tokens_in, max_tokens_out)` raises `BudgetExceededError`). It starts from the USD already in the log, so
-a restart keeps counting. The budget comes from `LITERATE_BUDGET_USD` (default 25). Prices are a table of
+a restart keeps counting. The budget comes from `LITERATE_BUDGET_USD` (default 25); NaN, infinity and
+negatives are rejected. A task's own `budget_remaining_usd` is a second, per-task cap that the runtime
+enforces on top: it stops with `budget` once the task's spending plus the next estimate would exceed it.
+The estimate covers everything the model would see on that turn, tool results included. Prices are a table of
 USD per million tokens keyed by model name, replaceable through `prices`; an unknown model is charged
-at a conservative fallback rate and its record says so.
+at a conservative fallback rate and its record carries `price_source: "fallback"`.
 
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
 tool calls (executed through the executor, results fed back as `tool` messages; an executor exception

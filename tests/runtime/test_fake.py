@@ -184,6 +184,46 @@ def test_budget_exceeded(store: ProjectStore) -> None:
     assert len(result.trace) == 1
 
 
+def test_task_budget_is_enforced(tracker: CostTracker, store: ProjectStore) -> None:
+    """The task's own cap stops the run even when the run-wide budget has room."""
+    call = ToolCall(id="c", name="read_brief")
+    turns = [
+        FakeTurn.calls(call, tokens_in=1000, tokens_out=1000),  # really costs 0.003
+        FakeTurn.final({"questions": ["q"]}),
+    ]
+    result = FakeRuntime(turns, tracker).run(_task(budget_remaining_usd=0.009), Tools())
+    assert result.stop_reason == "budget"
+    assert result.turns == 1
+    assert result.error is not None and "its cap" in result.error
+    assert tracker.remaining() > 9.0  # the run-wide budget was not the limit
+    assert len(store.read("costs")) == 1
+    generous = FakeRuntime(turns, tracker).run(_task(budget_remaining_usd=1.0), Tools())
+    assert generous.ok
+
+
+def test_estimate_grows_with_tool_results(store: ProjectStore) -> None:
+    """A turn after a huge tool result is refused even though the first turn was cheap."""
+    prices = {"fake-1": (100.0, 0.0)}  # input-priced only, so the estimate tracks prompt size
+    call = ToolCall(id="c", name="big")
+
+    class Big:
+        def call(self, call: ToolCall) -> ToolResult:
+            return ToolResult(call_id=call.id, name=call.name, output="x" * 400_000)  # ~100k tokens
+
+    turns = [FakeTurn.calls(call, tokens_in=10, tokens_out=1), FakeTurn.final({"questions": ["q"]})]
+    tight = CostTracker(store, budget_usd=5.0, prices=prices)  # 100k tokens * $100/M = $10 > $5
+    result = FakeRuntime(turns, tight).run(_task(max_output_tokens=1), Big())
+    assert result.stop_reason == "budget"
+    assert result.turns == 1  # the first, small call went through; the grown second one did not
+
+
+def test_fake_turn_is_one_kind(tracker: CostTracker) -> None:
+    with pytest.raises(ValueError, match="not several"):
+        FakeTurn(tool_calls=[ToolCall(id="c", name="t")], output={}, has_output=True)
+    with pytest.raises(ValueError, match="not several"):
+        FakeTurn(error="x", output={}, has_output=True)
+
+
 def test_callable_script_reacts_to_tool_results(tracker: CostTracker) -> None:
     def script(messages: list[Message]) -> FakeTurn:
         results = [m.tool_result for m in messages if m.role == "tool" and m.tool_result]

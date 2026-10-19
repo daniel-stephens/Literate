@@ -115,6 +115,19 @@ def test_token_estimate_and_task_text() -> None:
     assert "You draft scoping questions." in text
     assert "Draft three questions." in text
     assert "read_brief" in text
+    # the conversation so far, tool calls and tool results included, grows the estimate
+    call = ToolCall(id="c1", name="read_brief", arguments={"version": 1})
+    grown = [
+        *_task().messages,
+        Message(role="assistant", tool_calls=[call]),
+        Message(
+            role="tool", tool_result=ToolResult(call_id="c1", name="read_brief", output="x" * 4000)
+        ),
+    ]
+    longer = task_text(_task(), grown)
+    assert '"version": 1' in longer
+    assert "x" * 4000 in longer
+    assert estimate_tokens(longer) > estimate_tokens(text) + 900
 
 
 def test_protocols_are_runtime_checkable() -> None:

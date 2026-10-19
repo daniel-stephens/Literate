@@ -82,6 +82,8 @@ class AgentTask(RuntimeModel):
     max_turns: int = Field(default=10, ge=1)
     max_output_tokens: int = Field(default=4096, ge=1)
     budget_remaining_usd: float = Field(ge=0.0)
+    """A per-task cap: the runtime stops with ``budget`` once the task's own spending plus the next
+    call's estimate would exceed it. The cost tracker's run-wide budget applies on top."""
     stage: str | None = None
     protocol_version: int = Field(default=0, ge=0)
     seed: int | None = None
@@ -169,8 +171,18 @@ def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
-def task_text(task: AgentTask) -> str:
-    """All prompt text of a task, for token estimates."""
-    parts = [task.system, *(m.content for m in task.messages)]
+def task_text(task: AgentTask, messages: list[Message] | None = None) -> str:
+    """All prompt text the model will see, for token estimates before a call.
+
+    Args:
+        task: The task (system prompt and tool specs).
+        messages: The conversation so far, including tool results; defaults to ``task.messages``.
+    """
+    parts = [task.system]
+    for message in task.messages if messages is None else messages:
+        parts.append(message.content)
+        parts.extend(json.dumps(c.model_dump(mode="json")) for c in message.tool_calls)
+        if message.tool_result is not None:
+            parts.append(json.dumps(message.tool_result.model_dump(mode="json")))
     parts.extend(json.dumps(t.model_dump(mode="json")) for t in task.tools)
     return "\n".join(parts)

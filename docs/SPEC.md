@@ -97,7 +97,7 @@ bundle rather than hard-coding behaviour, but their extra features are later bac
 ```python
 class AgentRuntime(Protocol):
     name: str
-    def run(self, task: AgentTask) -> AgentResult: ...
+    def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult: ...
 ```
 `AgentTask`: system prompt, messages, tool specs (JSON schema), model hint, max turns, budget remaining.
 `AgentResult`: final output (validated against the stage's output schema), tool-call trace, usage, cost.

@@ -108,7 +108,13 @@ def test_unknown_model_uses_fallback_price(store: ProjectStore) -> None:
         prompt_hash="h",
     )
     assert record.usd == FALLBACK_PRICE[0]
-    assert "gpt-9-ultra" in record.model and "unpriced" in record.model
+    assert record.model == "gpt-9-ultra"  # the name stays grouping-friendly
+    assert record.price_source == "fallback"
+    assert store.read("costs")[-1].price_source == "fallback"
+    known = tracker.record(
+        runtime="openai", model="gpt-4o", tokens_in=1, tokens_out=0, stage=None, prompt_hash="h"
+    )
+    assert known.price_source == "table"
     priced = CostTracker(store, budget_usd=100.0, prices={"gpt-9-ultra": (1.0, 2.0)})
     assert priced.is_known_model("gpt-9-ultra")
     assert priced.cost_of("gpt-9-ultra", 1_000_000, 1_000_000) == pytest.approx(3.0)
@@ -123,9 +129,10 @@ def test_budget_from_env(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -
     assert budget_from_env() == 3.5
     assert CostTracker(store).budget_usd == 3.5
     assert CostTracker(store, budget_usd=0.1).budget_usd == 0.1  # explicit argument wins
-    for bad in ["abc", "-1", "nan"]:
+    for bad in ["abc", "-1", "nan", "inf", "-inf"]:
         monkeypatch.setenv(BUDGET_ENV, bad)
         with pytest.raises(ValueError, match=BUDGET_ENV):
             budget_from_env()
-    with pytest.raises(ValueError):
-        CostTracker(store, budget_usd=-5)
+    for bad_value in [-5, float("nan"), float("inf")]:
+        with pytest.raises(ValueError, match="finite, non-negative"):
+            CostTracker(store, budget_usd=bad_value)

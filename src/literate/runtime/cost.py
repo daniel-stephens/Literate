@@ -7,6 +7,7 @@ fallback so a typo over-estimates rather than under-estimates spending.
 
 from __future__ import annotations
 
+import math
 import os
 
 from literate.core.models import CostRecord
@@ -55,8 +56,8 @@ def budget_from_env() -> float:
         value = float(raw)
     except ValueError as exc:
         raise ValueError(f"{BUDGET_ENV}={raw!r} is not a number") from exc
-    if value < 0 or value != value:  # negative or NaN
-        raise ValueError(f"{BUDGET_ENV}={raw!r} must be a non-negative number")
+    if math.isnan(value) or math.isinf(value) or value < 0:
+        raise ValueError(f"{BUDGET_ENV}={raw!r} must be a finite, non-negative number")
     return value
 
 
@@ -74,8 +75,8 @@ class CostTracker:
     ) -> None:
         self._store = store
         self._budget = budget_from_env() if budget_usd is None else float(budget_usd)
-        if self._budget < 0:
-            raise ValueError("budget must be non-negative")
+        if math.isnan(self._budget) or math.isinf(self._budget) or self._budget < 0:
+            raise ValueError("budget must be a finite, non-negative number")
         self._prices = {**DEFAULT_PRICES, **(prices or {})}
         self._spent = sum(record.usd for record in store.read("costs"))
 
@@ -132,13 +133,14 @@ class CostTracker:
         usd = self.cost_of(model, tokens_in, tokens_out)
         record = CostRecord(
             runtime=runtime,
-            model=model if self.is_known_model(model) else f"{model} (unpriced; fallback rate)",
+            model=model,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             usd=usd,
             stage=stage,
             prompt_hash=prompt_hash,
             protocol_version=protocol_version,
+            price_source="table" if self.is_known_model(model) else "fallback",
         )
         self._store.append("costs", record)
         self._spent += usd
