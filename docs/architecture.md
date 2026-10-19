@@ -257,12 +257,24 @@ text). `show project` nests the bundle under `settings`, so the project's `name`
 do not collide. Text mode prints booleans as `true`/`false` and sequences comma-separated. `approve` and `send-back` pass straight to the machine with `--by`
 (default `$USER`; refused if empty), so the human-only rule stays in the machine and the CLI only
 reports its errors. `show` prints the settings bundle for `project`, the latest protocol for
-`scoping`, and the latest brief with a note for every other checkpoint. `run`, `chat`, `export` and
-`eval` exist in the help and exit 3 with the backlog item that delivers them.
+`scoping`, and the latest brief with a note for every other checkpoint. `chat`, `export` and `eval`
+exist in the help and exit 3 with the backlog item that delivers them.
+
+`run <slug> scoping [--questions FILE]... [--request TEXT] [--runtime NAME] [--model M]` (H1-2c)
+reads, name-checks and parses every question list first (two lists with one name, or a name already
+taken in `files/` by different content, are refused; identical content is reused), builds the runtime (`--runtime`, else
+`$LITERATE_RUNTIME`, else `openai`; the budget from `$LITERATE_BUDGET_USD`), and only then copies the
+lists into `files/` and calls `run_scoping`. A missing API key is `RuntimeConfigError`
+(`runtime.base`, exit 2); any other exception from building a runtime is a bug and propagates. It prints the status, protocol version, stop reason and
+cost; a run whose checkpoint failed prints the same facts plus the reason and exits 1. `run` for a
+later checkpoint exits 3 naming its backlog item. `edit <slug> scoping FILE [--by]` replaces the
+draft with the person's edited protocol through `ProjectFlow.edit_protocol`: only while `scoping`
+awaits review, only by a human id, only if the file parses as a `Protocol`; it is stored as the next
+version (canonical YAML) with a `protocol.edited` event, and approval then adopts it.
 
 Output is `key: value` lines, or one JSON object with `--json` (the same facts). Errors from the
-store, the names module, the bundles and the machine are printed as `literate: <message>` on stderr
-with exit 2; `--version` prints the version and no command prints the help with exit 2.
+store, the names module, the bundles, the protocol and the machine are printed as `literate: <message>`
+on stderr with exit 2; `--version` prints the version and no command prints the help with exit 2.
 
 ## Brief, project flow and task builder (`literate.core.brief`, `literate.core.flow`, `literate.stages.base`, H1-1)
 
@@ -327,4 +339,7 @@ validated before the machine approves (no protocol, or an unreadable one, is a `
 and nothing is written), then `project.yaml` gets the `protocol_version`, a `protocol.adopted` event
 is recorded, and the brief's `Review question` section shows the question, the questions, the
 criteria and the recommendation, one line each. If recording the adoption fails, the approval
-stands, a `protocol.failed` event records the error and the brief does not claim the protocol.
+stands, a `protocol.failed` event records the error and the brief does not claim the protocol. If
+only the `protocol.adopted` event cannot be appended, `project.yaml` already holds the adoption, so
+the brief shows it and the missing event is logged to stderr. `agent.run` carries `usage_known:
+false` when the runtime raised: its turns and tokens are lost, while its cost comes from the cost log.

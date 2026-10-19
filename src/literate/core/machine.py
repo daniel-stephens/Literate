@@ -173,17 +173,7 @@ class StageMachine:
 
     @staticmethod
     def _check_human(by: str, action: str, *, allow_auto: bool) -> None:
-        if not isinstance(by, str) or (by in RESERVED_APPROVERS and by != AUTO_APPROVER):
-            raise ApprovalError(f"{action} needs a human id, got {by!r}")
-        if by != by.strip():  # " agent " must not slip past the reserved names
-            raise ApprovalError(f"{action} needs an id without surrounding spaces, got {by!r}")
-        if not by.isprintable():  # a newline would reach the brief's stage log
-            raise ApprovalError(f"{action} needs an id without control characters, got {by!r}")
-        if by == AUTO_APPROVER:
-            if not allow_auto:
-                raise ApprovalError(f"{action} cannot be done by 'auto'")
-            if not auto_approve_enabled():
-                raise ApprovalError(f"'auto' may approve only when {AUTO_APPROVE_ENV}=1")
+        require_human(by, action, allow_auto=allow_auto)
 
     def fail(self, stage: str, reason: str, by: str = "agent") -> None:
         """Record that drafting or review could not complete: ``→ failed``. Never a fake success."""
@@ -237,3 +227,25 @@ class StageMachine:
         self._store.append("events", event)
         self._stage, self._status = current_stage, current_status
         self._store.update_meta(current_stage=current_stage, stage_status=current_status)
+
+
+def require_human(by: str, action: str, *, allow_auto: bool = False) -> None:
+    """Refuse ``by`` unless it is a human id: the rule behind approve, send-back and edits.
+
+    ``auto`` passes only with ``allow_auto`` and ``LITERATE_AUTO_APPROVE=1`` (eval approvals).
+
+    Raises:
+        ApprovalError: ``by`` is empty, reserved, padded or not printable, or ``auto`` where it is
+            not allowed.
+    """
+    if not isinstance(by, str) or (by in RESERVED_APPROVERS and by != AUTO_APPROVER):
+        raise ApprovalError(f"{action} needs a human id, got {by!r}")
+    if by != by.strip():  # " agent " must not slip past the reserved names
+        raise ApprovalError(f"{action} needs an id without surrounding spaces, got {by!r}")
+    if not by.isprintable():  # a newline would reach the brief's stage log
+        raise ApprovalError(f"{action} needs an id without control characters, got {by!r}")
+    if by == AUTO_APPROVER:
+        if not allow_auto:
+            raise ApprovalError(f"{action} cannot be done by 'auto'")
+        if not auto_approve_enabled():
+            raise ApprovalError(f"'auto' may approve only when {AUTO_APPROVE_ENV}=1")

@@ -89,6 +89,7 @@ def test_happy_path(flow: ProjectFlow, tracker: CostTracker) -> None:
     )
     (run,) = _events(flow, AGENT_RUN)
     assert run.data["runtime"] == "fake" and run.data["stop_reason"] == "completed"
+    assert run.data["usage_known"] is True
     assert run.data["turns"] == 1 and run.data["tokens_in"] == 100
     assert run.data["cost_usd"] == outcome.cost_usd
     assert len(store.read("costs")) == 1
@@ -258,6 +259,7 @@ def test_runtime_exception_fails_the_checkpoint(flow: ProjectFlow, tracker: Cost
     assert outcome.cost_usd == pytest.approx(tracker.spent_usd) and outcome.cost_usd > 0
     (run,) = _events(flow, AGENT_RUN)
     assert run.data["stop_reason"] == "error" and run.data["runtime"] == "boom"
+    assert run.data["usage_known"] is False  # zero tokens here are unknown, not zero
     assert run.data["cost_usd"] == outcome.cost_usd
 
 
@@ -352,3 +354,28 @@ def test_failed_adoption_is_recorded(
     assert _events(flow, PROTOCOL_ADOPTED) == []
     latest = flow.store.read_latest("brief")
     assert latest is not None and section(latest[1], "Review question") == EMPTY_QUESTION
+
+
+def test_adoption_stands_when_only_its_event_fails(
+    flow: ProjectFlow,
+    tracker: CostTracker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _run(flow, tracker, FakeTurn.final(_output()))
+    real = flow.store.append
+
+    def broken(log: Any, record: Any) -> None:
+        if getattr(record, "kind", None) == PROTOCOL_ADOPTED:
+            raise OSError("disk full")
+        real(log, record)
+
+    monkeypatch.setattr(flow.store, "append", broken)
+    flow.approve("scoping", by=HUMAN)
+    assert flow.store.meta.protocol_version == 1  # project.yaml holds the adoption
+    assert _events(flow, PROTOCOL_FAILED) == [] and _events(flow, PROTOCOL_ADOPTED) == []
+    assert "protocol v1 adopted but its event was not recorded" in caplog.text
+    latest = flow.store.read_latest("brief")
+    assert latest is not None
+    body = section(latest[1], "Review question")
+    assert body is not None and "(protocol v1)" in body  # the brief agrees with project.yaml
