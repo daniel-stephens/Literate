@@ -610,3 +610,23 @@ with a summary such as `query plan v1: 2 queries (openalex 287135 hits, arxiv 98
 2/3`. An agent failure fails the checkpoint with the reason and writes no plan and no check runs; a
 failure while checking, writing or submitting the plan also fails it (`stop_reason: error`), after
 the agent run and its cost are recorded.
+
+## Citation export (`literate.export.citations`, H4-4 part 1)
+
+`papers_to_bibtex(papers)` and `papers_to_csv(papers)` turn paper records into text, in the order
+given. `export_library(store)` reads every paper in store id order and writes `reports/references.bib`
+and `reports/papers.csv` through `ProjectStore.write_report_artifact` (regenerated, not versioned).
+PRISMA counts are not produced here.
+
+Ported from the prototype's `documents/services/citation_export.py`. A venue becomes `@article` with
+`journal` set to it; an ISBN in `external_ids` and no venue becomes `@book`; anything else is
+`@misc`. Authors are `and`-separated in BibTeX and `"; "`-separated in CSV. The citation key is the
+first author's last token, the year or `NODATE`, five characters of the title, and the paper id's
+letters and digits, capped at 50 characters. A longer id is cut to 50, and `papers_to_bibtex` adds
+`a`, `b`, … when two papers would otherwise share a key. ISBN, PMID and arXiv id are read from
+`external_ids` (`isbn`, `pmid`, `arxiv` or `arxiv_id`). Volume, issue and pages are not on
+`PaperRecord`, so they are not invented. Text fields escape BibTeX specials, and a backslash becomes
+`\textbackslash{}` without that command's braces being escaped again. `doi`, `url` and `eprint` are
+copied unchanged (styles print them verbatim); an unbalanced brace in one of those is removed.
+CSV lines end in `\n`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is
+prefixed with `'` so a spreadsheet stores it as text.
