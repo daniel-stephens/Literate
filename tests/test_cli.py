@@ -46,6 +46,19 @@ def test_new_creates_project(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     kinds = [e.kind for e in store.read("events")]
     assert kinds == ["stage.start_drafting", "stage.submit"]  # no approval by the CLI itself
     assert all(e.by == "literate-cli" for e in store.read("events"))
+
+
+def test_new_writes_brief(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    store = new(tmp_path, capsys)
+    latest = store.read_latest("brief")
+    assert latest is not None and latest[0] == 1
+    assert "# Brief: Demo" in latest[1] and "## Stage log" in latest[1]
+    assert (store.path / "brief" / "brief.v001.md").is_file()
+    # approving appends to the brief and reports the new version
+    code, out, _ = run(tmp_path, "approve", "demo", "project", "--by", "alex", capsys=capsys)
+    assert code == EXIT_OK and "brief_version: 2" in out
+    latest = store.read_latest("brief")
+    assert latest is not None and latest[0] == 2 and "project approved by alex" in latest[1]
     # an explicit bundle, as JSON
     code, out, _ = run(
         tmp_path,
@@ -295,12 +308,17 @@ def test_show(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "document: protocol" in out and "version: 2" in out and "- q2" in out
     # other checkpoints show the brief with a note
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
-    assert code == EXIT_OK and "no draft format yet" in out and "no brief yet" in out
+    assert code == EXIT_OK and "no draft format yet" in out and "# Brief: Demo" in out
     store.write_version("brief", "# Brief\nabout LLM evaluation")
     code, out, _ = run(tmp_path, "--json", "show", "demo", "gather.search", capsys=capsys)
     data = json.loads(out)
-    assert data["document"] == "brief" and data["version"] == 1 and "about LLM" in data["text"]
+    assert data["document"] == "brief" and data["version"] == 2 and "about LLM" in data["text"]
     assert "note" in data
+    # a project with its brief folder emptied says so
+    for file in (store.path / "brief").iterdir():
+        file.unlink()
+    code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
+    assert code == EXIT_OK and "nothing to show: the project has no brief yet" in out
     code, _, err = run(tmp_path, "show", "demo", "nope", capsys=capsys)
     assert code == EXIT_USER_ERROR and "unknown checkpoint" in err
 

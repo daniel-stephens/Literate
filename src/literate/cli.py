@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from literate import __version__
+from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
@@ -40,7 +41,7 @@ NOT_YET: dict[str, str] = {
 """Commands in SPEC §3.9 that later backlog items deliver, and which item."""
 
 CLI_ACTOR = "literate-cli"
-"""The ``by`` recorded for the drafting/submit transitions the CLI makes itself. Never approvals."""
+"""The ``by`` recorded for the drafting/submit transitions `new` makes itself. Never approvals."""
 
 
 class CliError(Exception):
@@ -122,18 +123,13 @@ def _human(args: argparse.Namespace) -> str:
 
 
 def cmd_new(args: argparse.Namespace, out: Output) -> int:
-    """Create a project and submit its ``project`` checkpoint for the user's approval."""
+    """Create a project (brief v1 included) and submit ``project`` for the user's approval."""
     if not args.name.strip():
         raise CliError("--name must not be empty")
-    bundle = args.bundle or args.type
-    store = ProjectStore.create(_root(args), args.slug, args.name, args.type, bundle)
-    machine = StageMachine(store)
-    machine.start_drafting("project", by=CLI_ACTOR)
-    machine.submit(
-        "project",
-        summary=f"{args.name}: {args.type} review with the {bundle} settings bundle",
-        by=CLI_ACTOR,
+    flow = ProjectFlow.create(
+        _root(args), args.slug, args.name, args.type, args.bundle or args.type, by=CLI_ACTOR
     )
+    store, machine = flow.store, flow.machine
     out.fact("slug", store.slug)
     out.fact("name", store.meta.name)
     out.fact("review_type", store.meta.review_type)
@@ -174,14 +170,20 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
 
 def cmd_approve(args: argparse.Namespace, out: Output) -> int:
     """Approve the current checkpoint as a person; the only way a stage advances."""
-    store = _open(args)
-    machine = StageMachine(store)
+    flow = ProjectFlow(_open(args))
     checkpoint = _checkpoint(args.checkpoint)
-    machine.approve(checkpoint, by=_human(args))
+    brief_version = flow.approve(checkpoint, by=_human(args))
     out.fact("approved", checkpoint)
-    out.fact("checkpoint", machine.current_checkpoint)
-    out.fact("status", machine.status)
-    out.fact("done", machine.is_done)
+    out.fact("checkpoint", flow.machine.current_checkpoint)
+    out.fact("status", flow.machine.status)
+    out.fact("done", flow.machine.is_done)
+    out.fact(
+        "brief_version",
+        brief_version,
+        f"brief_version: {brief_version}"
+        if brief_version is not None
+        else "brief_version: not updated (see events.jsonl)",
+    )
     return EXIT_OK
 
 

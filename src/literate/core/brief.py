@@ -1,0 +1,119 @@
+"""The project brief: the one shared memory of a review (SPEC §2 rule 6).
+
+A Markdown document with fixed ``##`` headings, versioned in ``brief/`` by the store. It is created
+with the project, put into every agent's system prompt (``literate.stages.base.build_task``) and
+given a new version after every approved checkpoint (``literate.core.flow.ProjectFlow``). The
+helpers here only transform text; writing goes through :class:`~literate.core.store.ProjectStore`.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from literate.core.models import ProjectMeta, utcnow
+from literate.core.review_types import ReviewSettings
+
+HEADINGS: tuple[str, ...] = ("Project", "Review question", "Decisions so far", "Stage log")
+"""The sections every brief has, in order."""
+
+EMPTY_QUESTION = "_Not set yet: the scoping stage drafts it._"
+EMPTY_DECISIONS = "_None yet._"
+EMPTY_LOG = "_No checkpoint approved yet._"
+
+
+class BriefMissingError(Exception):
+    """The project has no brief version, so an agent call cannot be built."""
+
+
+class BriefUpdate(BaseModel):
+    """What an approval adds to the brief's stage log."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    checkpoint: str = Field(min_length=1)
+    by: str = Field(min_length=1)
+    summary: str = ""
+    protocol_version: int = Field(default=0, ge=0)
+    time: datetime = Field(default_factory=utcnow)
+
+
+def initial_brief(meta: ProjectMeta, settings: ReviewSettings) -> str:
+    """The first brief: project facts and the settings bundle, with the other sections empty."""
+    bundle = (
+        f"{settings.name} ({settings.reviewers} reviewer{'s' if settings.reviewers > 1 else ''}; "
+        f"human checks: {settings.human_checks}; "
+        f"agent may exclude alone: {'yes' if settings.agent_may_exclude_alone else 'no'}; "
+        f"quality scoring: {'yes' if settings.quality_scoring else 'no'}; "
+        f"checklist: {settings.reporting_checklist}; "
+        f"calibration: {settings.calibration_size} papers; "
+        f"required fields: {', '.join(settings.required_fields)})"
+    )
+    project = "\n".join(
+        [
+            f"- Name: {meta.name}",
+            f"- Slug: {meta.slug}",
+            f"- Review type: {meta.review_type}",
+            f"- Settings bundle: {bundle}",
+            f"- Created: {_stamp(meta.created)}",
+        ]
+    )
+    return (
+        f"# Brief: {meta.name}\n\n"
+        f"## {HEADINGS[0]}\n{project}\n\n"
+        f"## {HEADINGS[1]}\n{EMPTY_QUESTION}\n\n"
+        f"## {HEADINGS[2]}\n{EMPTY_DECISIONS}\n\n"
+        f"## {HEADINGS[3]}\n{EMPTY_LOG}\n"
+    )
+
+
+def section(text: str, heading: str) -> str | None:
+    """The body of the ``## heading`` section (without the heading line), or ``None`` if absent."""
+    match = _section_pattern(heading).search(text)
+    return match.group("body").strip("\n") if match else None
+
+
+def replace_section(text: str, heading: str, body: str) -> str:
+    """``text`` with the body of ``## heading`` replaced by ``body``; the rest is untouched.
+
+    Raises:
+        ValueError: the brief has no such section.
+    """
+    match = _section_pattern(heading).search(text)
+    if match is None:
+        raise ValueError(f"the brief has no section {heading!r}")
+    return text[: match.start("body")] + body.strip("\n") + "\n\n" + text[match.end("body") :]
+
+
+def append_stage_section(text: str, update: BriefUpdate) -> str:
+    """``text`` with one dated line added to the ``Stage log`` section.
+
+    The line is ``- <time> — <checkpoint> approved by <by> (protocol v<n>): <summary>``; the
+    placeholder shown before the first approval is removed. Everything outside the stage log is
+    byte-for-byte unchanged.
+    """
+    heading = HEADINGS[3]
+    current = section(text, heading)
+    if current is None:
+        raise ValueError(f"the brief has no section {heading!r}")
+    summary = " ".join(update.summary.split()) or "approved"
+    line = (
+        f"- {_stamp(update.time)} — {update.checkpoint} approved by {update.by} "
+        f"(protocol v{update.protocol_version}): {summary}"
+    )
+    body = line if current.strip() in ("", EMPTY_LOG) else f"{current}\n{line}"
+    return replace_section(text, heading, body)
+
+
+def _stamp(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _section_pattern(heading: str) -> re.Pattern[str]:
+    # the body runs to the next "## " heading or the end of the text; a trailing newline is kept
+    # outside the body so that the following heading stays separated
+    return re.compile(
+        rf"^## {re.escape(heading)}[ \t]*\n(?P<body>.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL
+    )
