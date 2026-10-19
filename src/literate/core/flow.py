@@ -104,6 +104,7 @@ class ProjectFlow:
         )
         try:
             latest = self._store.read_latest("brief")
+            recreated = latest is None  # recorded below; never a silent repair
             text = latest[1] if latest else initial_brief(self._store.meta, self._store.settings)
             version = self._store.write_version("brief", append_stage_section(text, update))
         except Exception as exc:  # recorded, never silent; the approval already stands
@@ -123,7 +124,7 @@ class ProjectFlow:
                 kind=BRIEF_UPDATED,
                 stage=checkpoint,
                 by=by,
-                data={"version": version, "summary": update.summary},
+                data={"version": version, "summary": update.summary, "recreated": recreated},
             ),
         )
         return version

@@ -66,11 +66,12 @@ def test_build_task(flow: ProjectFlow) -> None:
     flow.start_drafting("scoping")
     flow.submit("scoping")
     flow.send_back("scoping", "shorter criteria", by=HUMAN)
+    before = tracker.remaining()
     tracker.record(
         runtime="fake",
-        model="fake-1",
-        tokens_in=0,
-        tokens_out=0,
+        model="gpt-4o",
+        tokens_in=100_000,
+        tokens_out=10_000,
         stage="scoping",
         prompt_hash="h",
     )
@@ -78,7 +79,7 @@ def test_build_task(flow: ProjectFlow) -> None:
     assert task.system.index(NOTES_HEADING) > task.system.index(BRIEF_HEADING)
     notes = task.system.split(NOTES_HEADING)[1]
     assert notes.index("- add a question on cost") < notes.index("- shorter criteria")
-    assert task.budget_remaining_usd == tracker.remaining()
+    assert task.budget_remaining_usd == tracker.remaining() < before
     # a different registry and checkpoint
     registry = ToolRegistry([Tool(name="record_answer", description="x", fn=lambda c, a: "ok")])
     task, tools = build_task(store, "review", "sys", tracker, registry=registry)

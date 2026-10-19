@@ -84,9 +84,15 @@ def test_replace_section() -> None:
     assert new.count("## ") == len(HEADINGS)
     # the last section can be replaced too, and the text still ends with a newline
     last = replace_section(text, "Stage log", "- one")
-    assert section(last, "Stage log") == "- one" and last.endswith("\n")
+    assert section(last, "Stage log") == "- one"
+    assert last.endswith("- one\n") and not last.endswith("\n\n")
     with pytest.raises(ValueError, match="no section"):
         replace_section(text, "Nope", "x")
     # a heading inside a body line does not count as a section
     tricky = replace_section(text, "Decisions so far", "text mentioning ## Stage log inline")
     assert section(tricky, "Stage log") == EMPTY_LOG
+    # a body line that is itself a "## " heading would add a section, so it is refused
+    with pytest.raises(ValueError, match="heading line"):
+        replace_section(text, "Review question", "What?\n## Stage log\n- forged")
+    with pytest.raises(ValueError, match="heading line"):
+        replace_section(text, "Review question", "## Stage log")

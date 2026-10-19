@@ -12,7 +12,7 @@ from literate.core.brief import section
 from literate.core.flow import BRIEF_FAILED, BRIEF_UPDATED, FLOW_ACTOR, ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV, StageMachine, TransitionError
 from literate.core.stages import CHECKPOINTS
-from literate.core.store import StoreError
+from literate.core.store import ProjectStore, StoreError
 
 HUMAN = "dana"
 
@@ -49,7 +49,7 @@ def test_approve_updates_brief(flow: ProjectFlow) -> None:
     assert log is not None and "project approved by dana (protocol v0): settings confirmed" in log
     events = flow.store.read("events")
     assert [e.kind for e in events[-2:]] == ["stage.approve", BRIEF_UPDATED]
-    assert events[-1].data == {"version": 2, "summary": "settings confirmed"}
+    assert events[-1].data == {"version": 2, "summary": "settings confirmed", "recreated": False}
     assert events[-1].by == HUMAN and events[-1].stage == "project"
     # default summary; versions keep counting
     flow.start_drafting("scoping")
@@ -60,6 +60,18 @@ def test_approve_updates_brief(flow: ProjectFlow) -> None:
         latest is not None
         and "scoping approved by dana (protocol v0): scoping approved" in latest[1]
     )
+
+
+def test_missing_brief_is_recreated_and_recorded(tmp_path: Path) -> None:
+    store = ProjectStore.create(tmp_path, "bare", "Bare", "scoping")  # no brief written
+    flow = ProjectFlow(store)
+    flow.start_drafting("project", by=FLOW_ACTOR)
+    flow.submit("project", by=FLOW_ACTOR)
+    assert flow.approve("project", by=HUMAN) == 1
+    latest = store.read_latest("brief")
+    assert latest is not None and "project approved by dana" in latest[1]
+    event = store.read("events")[-1]
+    assert event.kind == BRIEF_UPDATED and event.data["recreated"] is True
 
 
 def test_refused_approval_leaves_brief(flow: ProjectFlow) -> None:

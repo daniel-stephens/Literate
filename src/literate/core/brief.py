@@ -79,12 +79,17 @@ def replace_section(text: str, heading: str, body: str) -> str:
     """``text`` with the body of ``## heading`` replaced by ``body``; the rest is untouched.
 
     Raises:
-        ValueError: the brief has no such section.
+        ValueError: the brief has no such section, or ``body`` has a line starting with ``## ``
+            (it would add a second section and corrupt the brief).
     """
+    if _HEADING_LINE.search(body):
+        raise ValueError("a section body must not contain a '## ' heading line")
     match = _section_pattern(heading).search(text)
     if match is None:
         raise ValueError(f"the brief has no section {heading!r}")
-    return text[: match.start("body")] + body.strip("\n") + "\n\n" + text[match.end("body") :]
+    rest = text[match.end("body") :]
+    gap = "\n\n" if rest else "\n"  # the last section ends with one newline, like v1
+    return text[: match.start("body")] + body.strip("\n") + gap + rest
 
 
 def append_stage_section(text: str, update: BriefUpdate) -> str:
@@ -105,6 +110,9 @@ def append_stage_section(text: str, update: BriefUpdate) -> str:
     )
     body = line if current.strip() in ("", EMPTY_LOG) else f"{current}\n{line}"
     return replace_section(text, heading, body)
+
+
+_HEADING_LINE = re.compile(r"^## ", re.MULTILINE)
 
 
 def _stamp(when: datetime) -> str:
