@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-2b (#27): the scoping agent (`literate.stages.scoping.run_scoping`): drafts the protocol from the brief, text uploads and the user's question lists, writes `protocol/questions.vNNN.yaml`, posts clarifying questions to the chat, records an `agent.run` event and submits; any failure fails the checkpoint with the reason. Approving `scoping` adopts the latest protocol (`protocol_version`, `protocol.adopted` event, brief `Review question` section).
 - H1-2a (#23): the protocol document (`literate.core.protocol`: `Question`, `Criterion`, `Recommendation`, `Protocol`, YAML round-trip, `SCOPING_OUTPUT_SCHEMA` and `protocol_from_output`, `parse_question_list` for YAML or plain-text lists, `merge_questions` with duplicates flagged).
 - H1-1 (#22): the project brief (`literate.core.brief`: four fixed sections, section replace, stage-log append), `literate.core.flow.ProjectFlow` (brief v1 on create, a new brief version and a `brief.updated`/`brief.failed` event after every approval), `literate.stages.base.build_task` (latest brief and send-back notes in the system prompt, checkpoint tools, budget from the tracker); `literate new` and `approve` go through the flow; the machine refuses approver ids with surrounding spaces.
 - chore: `scripts/review.sh` runs `make check` on the PR checkout itself and passes the log to the reviewer, whose sandbox refused the command in PR #24's first two rounds.

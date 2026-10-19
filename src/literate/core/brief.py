@@ -14,6 +14,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from literate.core.models import ProjectMeta, utcnow
+from literate.core.protocol import Protocol
 from literate.core.review_types import ReviewSettings
 
 HEADINGS: tuple[str, ...] = ("Project", "Review question", "Decisions so far", "Stage log")
@@ -114,6 +115,21 @@ def append_stage_section(text: str, update: BriefUpdate) -> str:
 
 
 _HEADING_LINE = re.compile(r"^## ", re.MULTILINE)
+
+
+def review_question_body(version: int, protocol: Protocol) -> str:
+    """The ``Review question`` section for an approved protocol: question, questions, criteria."""
+    lines = [f"{_one_line(protocol.review_question)} (protocol v{version})", "", "Questions:"]
+    for q in protocol.questions:
+        kind = q.answer_type + (f": {_one_line(', '.join(q.categories))}" if q.categories else "")
+        lines.append(f"- {q.id} ({kind}) {_one_line(q.text)}")
+    for title, items in (("Inclusion", protocol.inclusion), ("Exclusion", protocol.exclusion)):
+        if items:
+            lines += ["", f"{title}:"] + [f"- {c.id} {_one_line(c.text)}" for c in items]
+    if protocol.recommendation is not None:
+        rec = protocol.recommendation
+        lines += ["", f"Recommended review type: {rec.review_type} ({_one_line(rec.reason)})"]
+    return "\n".join(lines)
 
 
 def _one_line(text: str) -> str:

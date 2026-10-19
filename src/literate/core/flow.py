@@ -10,9 +10,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from literate.core.brief import BriefUpdate, append_stage_section, initial_brief
-from literate.core.machine import StageMachine
+from literate.core.brief import (
+    HEADINGS,
+    BriefUpdate,
+    append_stage_section,
+    initial_brief,
+    replace_section,
+    review_question_body,
+)
+from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Event
+from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
 from literate.core.store import ProjectStore
 
 FLOW_ACTOR = "literate-flow"
@@ -20,6 +28,9 @@ FLOW_ACTOR = "literate-flow"
 
 BRIEF_UPDATED = "brief.updated"
 BRIEF_FAILED = "brief.failed"
+PROTOCOL_ADOPTED = "protocol.adopted"
+PROTOCOL_CHECKPOINT = "scoping"
+"""Approving this checkpoint adopts the latest protocol version for the project."""
 
 
 class ProjectFlow:
@@ -92,10 +103,23 @@ class ProjectFlow:
             The new brief version, or ``None`` if the brief could not be written; that failure is
             recorded as a ``brief.failed`` event and never hides the approval, which stands.
 
+        Approving ``scoping`` also adopts the latest protocol version: ``project.yaml`` gets its
+        ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
+        ``Review question`` section shows it.
+
         Raises:
-            TransitionError: the machine refused; nothing is written.
+            TransitionError: the machine refused, or ``scoping`` has no readable protocol to adopt;
+                nothing is written.
         """
+        adopted = self._protocol_to_adopt(checkpoint)
         self._machine.approve(checkpoint, by=by)
+        if adopted is not None:
+            number, _ = adopted
+            self._store.update_meta(protocol_version=number)
+            self._store.append(
+                "events",
+                Event(kind=PROTOCOL_ADOPTED, stage=checkpoint, by=by, data={"version": number}),
+            )
         update = BriefUpdate(
             checkpoint=checkpoint,
             by=by,
@@ -106,6 +130,8 @@ class ProjectFlow:
             latest = self._store.read_latest("brief")
             recreated = latest is None  # recorded below; never a silent repair
             text = latest[1] if latest else initial_brief(self._store.meta, self._store.settings)
+            if adopted is not None:
+                text = replace_section(text, HEADINGS[1], review_question_body(*adopted))
             version = self._store.write_version("brief", append_stage_section(text, update))
         except Exception as exc:  # recorded, never silent; the approval already stands
             self._store.append(
@@ -128,3 +154,21 @@ class ProjectFlow:
             ),
         )
         return version
+
+    def _protocol_to_adopt(self, checkpoint: str) -> tuple[int, Protocol] | None:
+        """The latest protocol when approving ``scoping`` is due; ``None`` for other approvals."""
+        machine = self._machine
+        if (
+            checkpoint != PROTOCOL_CHECKPOINT
+            or machine.current_checkpoint != checkpoint
+            or machine.status != "awaiting_review"
+        ):
+            return None  # nothing to adopt, or the machine will refuse with its own reason
+        latest = self._store.read_latest("protocol")
+        if latest is None:
+            raise TransitionError("scoping has no protocol to approve; run the scoping agent first")
+        number, text = latest
+        try:
+            return number, protocol_from_yaml(text)
+        except ProtocolError as exc:
+            raise TransitionError(f"protocol v{number} cannot be approved: {exc}") from exc

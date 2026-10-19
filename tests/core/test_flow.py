@@ -53,12 +53,15 @@ def test_approve_updates_brief(flow: ProjectFlow) -> None:
     assert events[-1].by == HUMAN and events[-1].stage == "project"
     # default summary; versions keep counting
     flow.start_drafting("scoping")
+    flow.store.write_version(
+        "protocol", "review_question: Why\nquestions:\n- {id: Q1, text: How}\n"
+    )
     flow.submit("scoping", summary="draft")
     assert flow.approve("scoping", by=HUMAN) == 3
     latest = flow.store.read_latest("brief")
     assert (
         latest is not None
-        and "scoping approved by dana (protocol v0): scoping approved" in latest[1]
+        and "scoping approved by dana (protocol v1): scoping approved" in latest[1]
     )
 
 
