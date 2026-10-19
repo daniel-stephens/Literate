@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.review/
+.run/
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+node_modules/
+web/dist/
+projects/*/
+!projects/.gitkeep
+eval/papers/*.pdf
+.DS_Store

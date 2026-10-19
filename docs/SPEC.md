@@ -1,0 +1,232 @@
+# Literate v0 (the harness) — Specification and Backlog
+
+Source of truth for *what* to build. `AGENTS.md` says *how* to work. Decisions are in `docs/DECISIONS.md`.
+
+## 1. What this is
+
+LITERATE is an end-to-end literature review agent. This repository builds its **harness**: the engine that
+runs a review as a sequence of stages, each drafted by an agent and approved by a person, with everything
+saved so the review is traceable and reproducible. The full product (accounts, multi-user, hosted database)
+comes later and will be built on top of this harness.
+
+v0 delivers:
+- a pipeline of six stages with human checkpoints, driven by a stage machine;
+- one agent per stage, each with only the tools it needs;
+- a runtime layer so the same stage agents run on different backends: the Anthropic API, the OpenAI API,
+  and, as adapters, the Claude Agent SDK (Claude Code) and the Codex CLI;
+- a project folder that holds every draft, decision, answer, quote and cost;
+- a command-line interface and a thin web UI;
+- an evaluation run on the papers in the prototype's `media/documents/`.
+
+v0 implements the **scoping review** type only, with the settings model ready for systematic and rapid.
+
+## 2. Design rules (a PR that breaks one of these gets a blocker)
+
+1. **Agents propose, people decide.** Only an approval advances a stage. The rule lives in the stage
+   machine's code, not in a prompt. An agent can never call "approve".
+2. **Every claim traces to a source.** Every extracted answer carries a quote and a page number; every
+   screening decision carries the criterion and the reason.
+3. **The review is reproducible.** Every query, database, run time, hit count, decision and LLM call is
+   logged against a protocol version. PRISMA counts are computed from the log, never typed.
+4. **One orchestrator, one agent per stage.** Each stage agent gets an explicit tool allowlist.
+5. **The agent earns trust before it works alone.** Filtering and Q&A review begin with a calibration
+   against human labels; every quote is checked against the paper's text automatically.
+6. **One shared memory.** A versioned project brief is read at the start of every agent call and updated
+   after every approved stage.
+7. **Runtime-neutral.** Stage logic never imports a vendor SDK. Only `src/literate/runtime/` does.
+
+## 3. Architecture
+
+```
+CLI (literate …)        Web UI (React)
+        \                 /
+         FastAPI + SSE events  ← only the web UI uses this
+                 |
+            Project flow  ── stage machine, checkpoints, job queue, budget
+                 |
+            Stage agents  ── scoping · query · search · snowball · filter · review · synthesis
+                 |
+       Tool registry (per-stage allowlist)      Runtime adapters
+       ingest · search · connectors · export     anthropic · openai · claude-agent-sdk · codex · fake
+                 |
+            Project store (folder of files; SQLite index optional later)
+```
+
+### 3.1 Project store
+One folder per review under `projects/<slug>/`:
+```
+project.yaml          name, review type, settings bundle, protocol version, created, current stage
+brief/                brief.v001.md, brief.v002.md …  (latest = highest)
+protocol/             questions.v001.yaml (question set + inclusion/exclusion criteria), …
+files/                uploads (papers, notes, question lists)
+papers/               <paper_id>.json   (metadata, source, how found, text path, page map)
+text/                 <paper_id>.pages.json   (page-numbered extracted text)
+searches/             <run_id>.json   (query, database, time, hits, raw ids)
+decisions.jsonl       screening decisions: paper, stage, decision, criterion, reason, confidence, by, time
+answers.jsonl         paper, question, answer, quote, page, quote_check, by, verified_by
+notes/                manual review notes per paper
+reports/              report.v001.md, prisma.json, references.bib, papers.csv
+chat.jsonl            project chat messages
+events.jsonl          every stage transition, job, tool call (summary), error
+costs.jsonl           every LLM call: runtime, model, tokens in/out, USD, stage, prompt hash
+```
+All writes go through one `ProjectStore` class: append-only for `.jsonl`, new version files for versioned
+documents, atomic file replace. Nothing else writes to the project folder.
+
+### 3.2 Stage machine
+Stages: `project → scoping → gather → filter → review → synthesis → done`.
+`gather` covers upload, database search and citation snowballing (sub-steps, each with its own
+checkpoint). Checkpoint status per stage: `not_started → drafting → awaiting_review → approved` or
+`→ sent_back → drafting`, plus `failed`. Rules:
+- Only `approve(stage, by=<human id>)` moves to the next stage. `auto` is a valid approver **only** when
+  `LITERATE_AUTO_APPROVE=1` (used by the eval), and it is recorded as `by: "auto"`.
+- `send_back(stage, note)` returns the stage to `drafting` with the note added to the agent's context.
+- State persists in `project.yaml` + `events.jsonl`; restarting the process resumes at the current stage
+  and status (the prototype restarted at step 0: do not repeat that).
+- The chat can request a stage action ("search for more papers"); it goes through the same transitions.
+
+### 3.3 Settings bundles (review types)
+`src/literate/core/review_types.py` defines a typed bundle per review type:
+`reviewers` (1|2), `agent_may_exclude_alone` (bool), `human_checks` (`all` | `unsure_and_includes` |
+`spot_check:<fraction>`), `quality_scoring` (bool), `required_fields`, `reporting_checklist`
+(`PRISMA-ScR` | `PRISMA-2020+PRISMA-S` | `PRISMA-RR-draft`), `calibration_size` (default 20).
+v0 implements `scoping`. `systematic` and `rapid` exist as bundles and validate, and stages read the
+bundle rather than hard-coding behaviour, but their extra features are later backlog items.
+
+### 3.4 Runtime layer
+```python
+class AgentRuntime(Protocol):
+    name: str
+    def run(self, task: AgentTask) -> AgentResult: ...
+```
+`AgentTask`: system prompt, messages, tool specs (JSON schema), model hint, max turns, budget remaining.
+`AgentResult`: final output (validated against the stage's output schema), tool-call trace, usage, cost.
+The runtime runs the tool-use loop and calls back into the tool registry; it never touches the store
+directly. Adapters:
+- `fake`: scripted responses for tests (required by every stage's tests).
+- `anthropic`: Messages API with tool use.
+- `openai`: OpenAI API with function/tool calling.
+- `claude_agent_sdk`: runs the stage through the Claude Agent SDK, exposing the stage's tools as custom
+  tools. (Backlog H5.)
+- `codex`: runs the stage through the Codex CLI non-interactively, with tools exposed via an MCP server
+  that this repo provides. (Backlog H5.)
+Select with `--runtime` or `LITERATE_RUNTIME`; default `openai` (the only key available now). Model names are config, not code.
+Retries with backoff on rate limits and 5xx; every call goes through the cost tracker, which refuses a
+call that would exceed the budget.
+
+### 3.5 Tools
+Registered in one `ToolRegistry`; each tool has a name, JSON schema, a pure-ish function, and tests.
+Each stage declares its allowlist. Initial tools: `read_brief`, `read_protocol`, `list_papers`,
+`read_paper_pages`, `search_paper_text` (embedding or BM25 over pages), `search_database`,
+`fetch_references`, `fetch_citations`, `record_decision`, `record_answer`, `write_draft`.
+`record_*` and `write_draft` write *drafts* only; nothing an agent writes is final until approved.
+
+### 3.6 Connectors
+One `Connector` interface (`search(query, limit) -> list[PaperRecord]`, `get(id)`), ported from the
+prototype's `documents/services/api_clients/` (arXiv, PubMed, IEEE, ACM, Scopus) plus new OpenAlex,
+Semantic Scholar and Crossref clients. Records normalised to one `PaperRecord`; duplicates merged by DOI,
+then by normalised fuzzy title + year. Unit tests use recorded fixtures only. Keys:
+`IEEE_API_KEY`, `ACM_API_KEY`, `SCOPUS_API_KEY`, `PUBMED_API_KEY` (optional), `OPENALEX_EMAIL`,
+`SEMANTIC_SCHOLAR_API_KEY` (optional). A connector with no key is skipped with a recorded reason.
+
+### 3.7 Ingestion
+Port the prototype's PDF extraction (`documents/services/ingestion_service.py`, pdfplumber) and keep page
+numbers: output is a page map, `[{page: 1, text: …}, …]`. Metadata extraction ported from
+`documents/services/metadata_extractor.py`. Ingestion runs as a background job.
+
+### 3.8 Stages
+| Stage | Agent drafts | Human checkpoint | Output saved |
+|---|---|---|---|
+| scoping | Reads uploads and the brief; asks clarifying questions in chat; drafts the question set, inclusion/exclusion criteria, review-type recommendation | Edit, approve or send back the protocol | `protocol/questions.vNNN.yaml`, brief update |
+| gather.upload | — | Human adds PDFs | papers + page text |
+| gather.search | Queries per database from the question set (concept blocks, synonyms, per-database syntax), pilot counts | Approve queries, then approve results | `searches/*.json`, papers |
+| gather.snowball | References and citing papers of included papers | Approve what enters the library | papers tagged `found_via` |
+| filter | Calibration on N papers against human labels, then include/exclude/unsure per paper with criterion, reason, confidence | Confirm or overturn per the bundle's `human_checks` | `decisions.jsonl`, calibration result |
+| review | Calibration on a few papers, then an answer per paper × question with quote + page; quote check runs automatically | Verify or edit answers; failed quote checks always shown first | `answers.jsonl` |
+| synthesis | Themes, gaps and contradictions per question; draft report with citations | Edit and sign off | `reports/*`, PRISMA counts, BibTeX, CSV |
+
+**Quote check:** normalise whitespace, hyphenation and ligatures, then exact match on the cited page, then
+fuzzy match (ratio ≥ 0.9) on the cited page ±1. Result: `exact`, `fuzzy`, `wrong_page`, `not_found`.
+`not_found` answers can never be auto-approved.
+
+**Calibration:** agreement = share of papers where agent and human agree (and Cohen's kappa). In the eval,
+the human labels come from `eval/labels/*.yaml`.
+
+### 3.9 Interfaces
+- **CLI** (`literate`): `new`, `status`, `run <stage>`, `show <stage>`, `approve <stage>`,
+  `send-back <stage> --note`, `chat`, `export`, `eval`.
+- **API:** FastAPI app exposing the same operations plus `GET /projects/{id}/events` (server-sent events).
+- **Web UI** (`web/`): four screens: (1) stage view with the current draft and Approve / Send back;
+  (2) chat panel, always visible; (3) paper table with decisions, reasons and filters (unsure first);
+  (4) answer grid, papers × questions, where a cell opens the paper at the quoted page with the quote
+  highlighted.
+
+## 4. Non-goals for v0
+Accounts and auth beyond a single local user; a hosted database; systematic and rapid review features
+beyond their bundles; paywalled full-text retrieval; deployment.
+
+## 5. Quality bar
+- `make check` green on every merge.
+- Each stage has tests with the fake runtime covering: happy path, sent-back path, tool error, schema-
+  invalid agent output, budget exceeded.
+- The stage machine has property-style tests: no sequence of calls advances a stage without `approve`.
+
+## 6. Evaluation (`make eval`, live, budget-capped)
+Project: `projects/eval-benchmarks/`, built from the PDFs in the prototype's `media/documents/` (copy them into
+`eval/papers/`; do not commit PDFs larger than 10 MB; reference them by path instead).
+Review question (assumed; see DECISIONS): *How are large language models evaluated on multi-step reasoning
+and investigation over long documents or narratives?* Review type: scoping. Search is optional in the eval
+(network may be unavailable); upload is the source.
+Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
+- quote-check rate (`exact` + `fuzzy` / all answers), target ≥ 0.9;
+- filter agreement with `eval/labels/filter.yaml` (written by the Lead from the abstracts as a stand-in
+  until a human replaces it — mark it `provisional: true`);
+- answers per paper × question filled, cost per stage, total cost, wall time.
+
+## 7. Backlog (in order; each line becomes one issue, split if large)
+
+**H0 — Foundations**
+- H0-1 Repo scaffold: `pyproject.toml`, `src/literate`, `tests/`, `Makefile` (`check`, `test`, `eval`,
+  `web`), ruff + mypy + pytest config, `.gitignore`, GitHub Actions CI running `make check`.
+- H0-2 `ProjectStore` with the folder layout in §3.1, versioned documents, append-only logs, atomic writes.
+- H0-3 Stage machine (§3.2) with persistence, resume, approve/send-back, auto-approve mode; property tests.
+- H0-4 Runtime interface + `fake` runtime + cost tracker and budget (§3.4).
+- H0-5 `openai` runtime adapter with tool-use loop, retries, usage and cost (the default runtime).
+- H0-6 Tool registry with per-stage allowlists and the brief/protocol/paper read tools.
+- H0-7 Settings bundles (§3.3) for scoping, systematic, rapid; validation; scoping fully wired.
+- H0-8 CLI skeleton: `new`, `status`, `approve`, `send-back`, `show`.
+
+**H1 — Scoping**
+- H1-1 Brief: create, version, update after each approved stage; read at the start of each agent call.
+- H1-2 Scoping agent: reads uploads, chats, drafts question set + criteria + review-type recommendation;
+  output schema; import a user's question list (merge by default, see DECISIONS).
+- H1-3 `literate chat` for the project chat, routed through the project flow.
+
+**H2 — Gather**
+- H2-1 Ingestion with page maps, ported from the prototype; background job.
+- H2-2 Connector interface + port arXiv and PubMed clients; recorded fixtures.
+- H2-3 Port IEEE, ACM, Scopus; add OpenAlex, Semantic Scholar, Crossref.
+- H2-4 Query agent: per-database queries, pilot counts, seed-paper recall check.
+- H2-5 Normalise and deduplicate; PRISMA identification counts from the log.
+- H2-6 Snowballing via OpenAlex / Semantic Scholar with approval gate.
+
+**H3 — Filter**
+- H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).
+- H3-2 Calibration flow and agreement metrics; bundle-driven human checks.
+- H3-3 Manual filter path and the shared decision record.
+
+**H4 — Review and synthesis**
+- H4-1 Q&A review agent with quote + page; quote check (§3.8).
+- H4-2 Review calibration; manual notes path.
+- H4-3 Synthesis agent: themes, gaps, contradictions; report draft with citations.
+- H4-4 Exports: PRISMA counts (`prisma.json` + rendered diagram), BibTeX, CSV; port from the prototype's
+  `citation_export.py`, `document_export.py`, `report_generator.py`.
+- H4-5 `make eval` on the benchmark papers (§6), results written to `eval/results/`.
+
+**H5 — Interfaces and runtimes**
+- H5-1 FastAPI app + SSE events for all CLI operations.
+- H5-2 Web UI: stage view + chat panel.
+- H5-3 Web UI: paper table and answer grid with the PDF viewer jumping to the quoted page.
+- H5-4 `anthropic` runtime adapter, tested with recorded fixtures; live comparison once a key exists.
+- H5-5 MCP server exposing the stage tools; `claude_agent_sdk` and `codex` runtime adapters using it.
+- H5-6 Docs: README quick start, architecture page, how to add a stage, a tool, a runtime, a review type.

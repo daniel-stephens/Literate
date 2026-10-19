@@ -1,0 +1,23 @@
+# Decisions
+
+Each entry: date, decision, reason, who decided. Agents add entries for assumptions they make; a human may
+overturn any entry marked `assumed`.
+
+| Date | Decision | Reason | By |
+|---|---|---|---|
+| 2026-09-24 | LITERATE is a new system; the prototype in `../LiteratureAgent/` is a source of parts, not a foundation | Prototype's agent framework, workflow engine and data model don't fit a project-based review | Owner (design doc) |
+| 2026-10-18 | Build a rough version of all six stages first, then deepen each | Shows real problems early | Owner |
+| 2026-10-18 | Start with the agent harness; decide the product stack later | Test the agents on real papers before building the product | Owner |
+| 2026-10-18 | First test set: the papers in the prototype's `media/documents/` | Already available | Owner |
+| 2026-10-18 | Cover both biomedical and computer-science databases | Owner's target users span both | Owner |
+| 2026-10-18 | Support scoping, systematic and rapid reviews as settings bundles on one pipeline; build scoping first, then systematic, then rapid | Same stages, different strictness; scoping fits the test set and is least strict | Owner |
+| 2026-10-18 | Reporting standards: PRISMA-ScR + JBI (scoping), PRISMA 2020 + PRISMA-S with Cochrane or Kitchenham (systematic), PRISMA-RR when published (rapid); PRISMA-P-style protocol for all | Standard practice | Owner |
+| 2026-10-18 | Harness must run on several runtimes (Anthropic API, OpenAI API, Claude Agent SDK, Codex); stage logic stays vendor-neutral | Owner wants it to work on Claude Code, Codex, etc. | Owner |
+| 2026-10-18 | Thin web UI: FastAPI + React, four screens | Reviewing many decisions and an answer grid needs tables, not a terminal | assumed |
+| 2026-10-18 | Eval review question: "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?" | Fits the benchmark papers in `media/` | assumed |
+| 2026-10-18 | Eval filter labels written by the Lead from abstracts, marked provisional, until a human provides real ones | No hand-made labels available yet | assumed |
+| 2026-10-18 | Answers are free text plus an optional type per question (yes/no, number, category) | Lets answers line up in a table without forcing types | assumed |
+| 2026-10-18 | An uploaded question list merges with the agent's draft (duplicates flagged), rather than replacing it | Keeps the user's questions and the agent's additions visible | assumed |
+| 2026-10-18 | Full text: open access plus PDFs the user uploads | Paywalled retrieval is out of scope | assumed |
+| 2026-10-18 | Repository, folder and project are named **Literate** (GitHub repo `Literate`, folder `~/Desktop/Literate`, next to the prototype) | Owner's request | Owner |
+| 2026-10-18 | Only an OpenAI key is available: the harness's default runtime is `openai`; the `anthropic` adapter is built later and tested with the fake runtime only | No Anthropic API key | Owner |
