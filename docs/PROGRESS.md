@@ -8,6 +8,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
 | 2026-10-18 21:45 | #1 H0-1 repo scaffold | #2 | 2 | Round 1 found the review gate itself could not run `make check` in a fresh worktree; `review.sh` now runs `make setup` there first. Session 1 ended mid round 2; session 2 resumed, re-ran the review (APPROVE) and merged. | 0.00 (no live LLM calls) |
+| 2026-10-18 22:50 | #3 H0-2 ProjectStore | #4 | 3 | Round 1: re-validate records on append, add `protocol_version` to log models, hardening (temp-folder create, exclusive version files, Unicode upload names). Round 2: re-validate non-log writes, hard-link fallback, Windows fsync. Round 3 approved; its leftover minor and nits are tech-debt issue #5. Lesson: size issues to ~600 lines; the reviewer reads deeply and three rounds is the cap. | 0.00 (no live LLM calls) |
 
 ## Lead notes
 

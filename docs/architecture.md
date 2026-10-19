@@ -57,3 +57,39 @@ module opens a file for writing or imports a vendor SDK outside `literate.runtim
 
 Assumption: one local process owns a project folder at a time, so there is no cross-process locking in
 v0 (recorded in `docs/DECISIONS.md`).
+
+## Stage machine (`literate.core.machine`, H0-3)
+
+`StageMachine(store)` moves a project through its checkpoints (`literate.core.stages.CHECKPOINTS`):
+`project`, `scoping`, `gather.upload`, `gather.search`, `gather.snowball`, `filter`, `review`,
+`synthesis`, `done`. The three `gather.*` checkpoints are the sub-steps of the `gather` stage, each with
+its own approval; `stage_of("gather.search")` is `"gather"`. `ProjectMeta.current_stage` holds the
+checkpoint name and `stage_status` its status.
+
+Transitions, all on the current checkpoint only:
+
+| method | from | to |
+|---|---|---|
+| `start_drafting(stage)` | `not_started`, `sent_back`, `failed` | `drafting` |
+| `submit(stage, summary)` | `drafting` | `awaiting_review` |
+| `approve(stage, by)` | `awaiting_review` | `approved`, then the next checkpoint at `not_started` |
+| `send_back(stage, note, by)` | `awaiting_review` | `sent_back` |
+| `fail(stage, reason)` | `drafting`, `awaiting_review` | `failed` |
+
+Anything else raises `TransitionError` and changes nothing. Approving `synthesis` moves to `done`
+(status `approved`), where no action is accepted.
+
+**The approval rule (SPEC §2 rule 1) is code, not prompt.** `approve` is the only transition that
+advances, and it requires a human id: `""`, `"agent"` and `"system"` raise `ApprovalError`; `"auto"` is
+accepted only when `LITERATE_AUTO_APPROVE=1` (the eval) and the event then records `by: "auto"`.
+Agents never get an approve tool; the CLI (H0-8) and the chat (H1-3) call these methods and there is no
+other path. A property-style test runs random action sequences and checks that the checkpoint index
+always equals the number of approve events.
+
+**Persistence and resume.** Every transition appends an `Event` with `kind="stage.<action>"`, the stage,
+the actor and `data` (`from_status`, `to_status`, `current_stage`, `current_status`, plus `summary`,
+`note` or `reason`) to `events.jsonl` first, then updates `project.yaml`. The events log is the source of
+truth: on construction the machine replays `stage.*` events and repairs `project.yaml` if a crash left it
+behind, so a restarted process resumes at the same checkpoint and status (the prototype restarted at
+step 0). `send_back_notes(stage)` returns the notes of every send-back of a stage, oldest first, for the
+agent's context on the next draft. A test scans `src/` so that only `machine.py` sets the stage fields.
