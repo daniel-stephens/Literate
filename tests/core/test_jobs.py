@@ -110,3 +110,5 @@ def test_system_exit_in_a_job_is_recorded(store: ProjectStore) -> None:
         first, second = runner.wait()
     assert not first.ok and first.error == "SystemExit: 3"
     assert second.ok and second.result == "ok"
+    failed = [e.data for e in store.read("events") if e.kind == JOB_FAILED]
+    assert failed == [{"job_id": "job-0001", "name": "leave", "error": "SystemExit: 3"}]
