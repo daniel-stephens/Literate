@@ -21,9 +21,9 @@ def _prerequisites(target: str) -> list[str]:
     return match.group(1).split()
 
 
-def test_check_target_runs_all_four_tools() -> None:
+def test_check_target_runs_all_four_tools_and_the_web_ui() -> None:
     order = _prerequisites("check")
-    assert order == ["format", "lint", "type", "test"]
+    assert order == ["format", "lint", "type", "test", "web-check"]
     assert "ruff format --check" in _recipe("format")
     assert "ruff check" in _recipe("lint")
     assert "mypy src" in _recipe("type")
@@ -32,8 +32,15 @@ def test_check_target_runs_all_four_tools() -> None:
 
 def test_check_does_not_run_eval() -> None:
     assert "eval" not in _prerequisites("check")
-    for target in ("format", "lint", "type", "test"):
+    for target in ("format", "lint", "type", "test", "web-check"):
         assert "eval" not in _recipe(target)
+
+
+def test_web_check_runs_lint_build_and_tests() -> None:
+    # AGENTS.md §3: for the web UI, `npm run lint && npm run build && npm test`
+    assert "npm run lint && npm run build && npm test" in _recipe("web-check")
+    assert "npm ci" in _recipe("web-setup")
+    assert "web-setup" in _recipe("setup")
 
 
 def test_required_targets_exist() -> None:

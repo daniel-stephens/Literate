@@ -50,3 +50,11 @@ Only an approval advances a stage, and only a person can approve: `--by` names y
 `agent`, `system` and `auto` are refused (`auto` only works under `LITERATE_AUTO_APPROVE=1`, the
 eval's mode). `run`, `chat`, `export` and `eval` are listed in `literate --help` and exit with code 3
 until their backlog items land. Exit codes: 0 ok, 2 user error (message on stderr), 3 not yet.
+
+## The web UI
+
+`make web` starts the API (`literate serve`, 127.0.0.1:8000) and the web UI's dev server together
+(Vite prints its address, usually http://localhost:5173); Ctrl-C stops both. Pick or create a project,
+enter your id in the header (it is sent with every decision), and approve, send back or edit the
+draft of the current checkpoint. `make setup` installs the UI's pinned packages (`npm ci`, Node 18+);
+`make check` runs its lint, build and tests too.

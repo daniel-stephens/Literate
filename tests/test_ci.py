@@ -17,3 +17,12 @@ def test_ci_runs_make_check() -> None:
     runs = [step.get("run", "") for step in steps]
     assert any(run.strip() == "make setup" for run in runs)
     assert any(run.strip() == "make check" for run in runs)
+
+
+def test_ci_has_node_for_the_web_ui() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["check"]["steps"]
+    node = [s for s in steps if str(s.get("uses", "")).startswith("actions/setup-node")]
+    assert node and int(str(node[0]["with"]["node-version"])) >= 18
+    names = [str(s.get("uses", "")) + str(s.get("run", "")) for s in steps]
+    assert names.index(str(node[0]["uses"])) < names.index("make setup")
