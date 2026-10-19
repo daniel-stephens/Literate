@@ -2,6 +2,8 @@
 
 import importlib
 
+import pytest
+
 import literate
 from literate.__main__ import main
 
@@ -15,12 +17,11 @@ def test_version_and_subpackages() -> None:
         assert module.__doc__, f"literate.{name} needs a module docstring"
 
 
-def test_main_prints_version(capsys: object) -> None:
+def test_main_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--version"]) == 0
-    out = capsys.readouterr().out  # type: ignore[attr-defined]
-    assert literate.__version__ in out
+    assert literate.__version__ in capsys.readouterr().out
 
 
-def test_main_without_args_is_a_placeholder(capsys: object) -> None:
+def test_main_without_args_is_a_placeholder(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([]) == 0
-    assert "H0-8" in capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "H0-8" in capsys.readouterr().out

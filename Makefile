@@ -2,9 +2,10 @@
 
 VENV      := .venv
 PY        := $(VENV)/bin/python
-# First interpreter on PATH that is 3.11 or newer (the system python3 may be older).
-BOOT_PY   := $(shell for p in python3.12 python3.13 python3.11 python3; do \
-                 command -v $$p >/dev/null 2>&1 && $$p -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' && { echo $$p; break; }; done)
+# Interpreters tried, in order, when creating the venv; the first one that is 3.11+ wins (the system
+# python3 may be older). Detection runs only inside `setup`, not on every make invocation.
+BOOT_CANDIDATES := python3.12 python3.13 python3.11 python3
+IS_311 = -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'
 # Prefer uv (inside the venv, then system) for installs; fall back to pip.
 INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip install --python $(PY) -q"; \
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
@@ -14,8 +15,13 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
-	@test -n "$(BOOT_PY)" || { echo "No Python 3.11+ found on PATH"; exit 1; }
-	@test -x $(PY) || $(BOOT_PY) -m venv $(VENV)
+	@if [ -x $(PY) ] && ! $(PY) $(IS_311); then echo "Recreating $(VENV): its Python is older than 3.11"; rm -rf $(VENV); fi
+	@if [ ! -x $(PY) ]; then \
+	  for p in $(BOOT_CANDIDATES); do \
+	    if command -v $$p >/dev/null 2>&1 && $$p $(IS_311); then echo "Creating $(VENV) with $$p"; $$p -m venv $(VENV); break; fi; \
+	  done; \
+	  test -x $(PY) || { echo "No Python 3.11+ found on PATH (tried: $(BOOT_CANDIDATES))"; exit 1; }; \
+	fi
 	@$(PY) -m pip install -q --upgrade pip
 	@command -v uv >/dev/null 2>&1 || test -x $(VENV)/bin/uv || $(PY) -m pip install -q uv
 	@$(MAKE) --no-print-directory install-dev

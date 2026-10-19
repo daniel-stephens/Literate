@@ -1,6 +1,7 @@
 """The Makefile is the PR gate; these tests pin what `make check` runs (issue #1, H0-1)."""
 
 import re
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,3 +39,9 @@ def test_check_does_not_run_eval() -> None:
 def test_required_targets_exist() -> None:
     for target in ("setup", "check", "test", "eval", "web"):
         assert re.search(rf"^{target}:", MAKEFILE, re.MULTILINE), target
+
+
+def test_type_check_is_strict_and_tests_live_in_tests() -> None:
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert config["tool"]["mypy"]["strict"] is True
+    assert config["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
