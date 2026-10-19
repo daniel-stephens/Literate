@@ -425,6 +425,16 @@ def cmd_upload(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_serve(args: argparse.Namespace, out: Output) -> int:
+    """Serve the HTTP API for the web UI until interrupted (127.0.0.1 by default)."""
+    import uvicorn  # only this command needs the server
+
+    from literate.api.app import create_app
+
+    uvicorn.run(create_app(_root(args)), host=args.host, port=args.port, log_level="info")
+    return EXIT_OK
+
+
 def cmd_not_yet(args: argparse.Namespace, out: Output) -> int:
     """Placeholder for commands that later backlog items deliver."""
     sys.stderr.write(
@@ -511,6 +521,11 @@ def build_parser() -> argparse.ArgumentParser:
     upload.add_argument("files", nargs="+", metavar="FILE", help="PDF files to add")
     upload.add_argument("--by", default=None, help="your id (default: $USER)")
     upload.set_defaults(func=cmd_upload)
+
+    serve = sub.add_parser("serve", help="serve the HTTP API for the web UI")
+    serve.add_argument("--host", default="127.0.0.1", help="address to bind (default 127.0.0.1)")
+    serve.add_argument("--port", type=int, default=8000, help="port (default 8000)")
+    serve.set_defaults(func=cmd_serve)
 
     chat = sub.add_parser("chat", help="talk to the project; the chat may propose a stage action")
     chat.add_argument("slug")

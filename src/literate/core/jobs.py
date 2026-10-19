@@ -113,6 +113,7 @@ class JobRunner:
             except BaseException as exc:  # the event log failed, or SystemExit: recorded, and the
                 # worker carries on, because a dead worker would leave wait() blocked for ever
                 error = f"{type(exc).__name__}: {exc}"
+                # if only the job.started write failed, job.failed below can stand without it
                 if job_id not in self._outcomes:  # the job itself raised past _run's handler
                     self._outcomes[job_id] = JobOutcome(
                         id=job_id, name=name, ok=False, error=error, exception=exc

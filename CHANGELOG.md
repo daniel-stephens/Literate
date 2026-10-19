@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-4a (#42): the HTTP API (`literate.api.app.create_app`, `literate serve`): projects, status, drafts, approve / send-back / edit, chat history and server-sent events from `events.jsonl`; `fastapi` and `uvicorn` dependencies, `httpx` for tests.
 - H2-1b (#36): `literate.core.jobs.JobRunner` (one worker thread, `job.*` events), `literate.ingest.upload.upload_files` and `literate upload <slug> FILE...` (ingestion jobs; drafts and submits `gather.upload` when it is current), `literate show <slug> gather.upload` lists the library.
 - chore: backlog adds H1-4 (scoping API) and H1-5 (scoping web UI) ahead of H2; H5-1 and H5-2 extend them.
 - H2-1a (#33): PDF ingestion (`literate.ingest`): `extract_pages` keeps a page-numbered text map (empty pages kept, failing pages reported), `extract_metadata` reads title, abstract, DOI, arXiv id and year from the first pages, `ingest_file` writes the paper (content-hash id `p-<12 hex>`) and its page map with `ingest.done`/`ingest.duplicate`/`ingest.failed` events; `pdfplumber` dependency.

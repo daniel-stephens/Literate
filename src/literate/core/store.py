@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 from typing import Any, Literal, TypeVar, overload
@@ -216,6 +217,31 @@ def _load_json(target: Path, what: str) -> Any:
         raise CorruptProjectError(f"{what} ({target.name}) is not valid JSON: {exc}") from exc
 
 
+_META_LOCKS: dict[Path, threading.RLock] = {}
+_META_LOCKS_GUARD = threading.Lock()
+
+
+def _meta_lock(path: Path) -> threading.RLock:
+    with _META_LOCKS_GUARD:
+        return _META_LOCKS.setdefault(path.resolve(), threading.RLock())
+
+
+def _load_meta(path: Path, slug: str) -> ProjectMeta:
+    """Read and validate ``project.yaml`` of the project folder ``path``."""
+    meta_file = path / META_FILE
+    try:
+        with open(meta_file, encoding="utf-8") as handle:
+            raw = yaml.safe_load(handle)
+        meta = ProjectMeta.model_validate(raw)
+    except (OSError, yaml.YAMLError, ValidationError) as exc:
+        raise CorruptProjectError(f"{meta_file} is not a valid project file: {exc}") from exc
+    if meta.slug != slug:
+        raise CorruptProjectError(
+            f"{meta_file} names slug {meta.slug!r} but the folder is {slug!r}"
+        )
+    return meta
+
+
 class ProjectStore:
     """All reads and writes for one project folder ``<root>/<slug>/``.
 
@@ -295,20 +321,9 @@ class ProjectStore:
         """
         validate_slug(slug)
         path = Path(root) / slug
-        meta_file = path / META_FILE
-        if not meta_file.is_file():
+        if not (path / META_FILE).is_file():
             raise ProjectNotFoundError(f"no project {slug!r} under {root}")
-        try:
-            with open(meta_file, encoding="utf-8") as handle:
-                raw = yaml.safe_load(handle)
-            meta = ProjectMeta.model_validate(raw)
-        except (yaml.YAMLError, ValidationError) as exc:
-            raise CorruptProjectError(f"{meta_file} is not a valid project file: {exc}") from exc
-        if meta.slug != slug:
-            raise CorruptProjectError(
-                f"{meta_file} names slug {meta.slug!r} but the folder is {slug!r}"
-            )
-        return cls(path, meta)
+        return cls(path, _load_meta(path, slug))
 
     @staticmethod
     def list_projects(root: Path) -> list[str]:
@@ -360,8 +375,13 @@ class ProjectStore:
             raise ValueError(
                 f"cannot change {sorted(fixed)}: they are fixed when the project is created"
             )
-        meta = ProjectMeta.model_validate({**self._meta.model_dump(), **changes})
-        self._write_meta(meta)
+        # Read-merge-write on what is on disk, under a lock shared by every store object of this
+        # project in the process: a store opened earlier (a cached, stale meta) must never write its
+        # old fields back over a newer change, such as an approval's protocol_version.
+        with _meta_lock(self._path):
+            current = _load_meta(self._path, self._meta.slug)
+            meta = ProjectMeta.model_validate({**current.model_dump(), **changes})
+            self._write_meta(meta)
         return self.meta
 
     def _write_meta(self, meta: ProjectMeta) -> None:

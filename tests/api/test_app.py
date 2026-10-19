@@ -1,0 +1,317 @@
+"""The scoping API (issue H1-4a): same facts as the CLI, the approval rule, SSE events."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from literate.api.app import _event_stream, create_app, status_view
+from literate.cli import main
+from literate.core.flow import ProjectFlow
+from literate.core.machine import AUTO_APPROVE_ENV
+from literate.core.models import ChatMessage
+from literate.core.store import ProjectStore
+
+HUMAN = "dana"
+PROTOCOL = "review_question: Why\nquestions:\n- {id: Q1, text: How}\n"
+
+
+@pytest.fixture(autouse=True)
+def _no_auto(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(AUTO_APPROVE_ENV, raising=False)
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> TestClient:
+    return TestClient(create_app(tmp_path))
+
+
+def _new(client: TestClient, slug: str = "demo") -> dict[str, Any]:
+    response = client.post(
+        "/projects", json={"slug": slug, "name": "Demo", "review_type": "scoping"}
+    )
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+def _cli_json(tmp_path: Path, capsys: pytest.CaptureFixture[str], *args: str) -> Any:
+    assert main(["--projects-dir", str(tmp_path), "--json", *args]) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+# ---- same facts as the CLI -----------------------------------------------------------------------
+
+
+def test_create_list_status_show_match_the_cli(
+    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    created = _new(client)
+    assert created["checkpoint"] == "project" and created["status"] == "awaiting_review"
+    assert client.get("/projects").json() == {"projects": ["demo"]}
+    assert client.get("/projects/demo").json() == _cli_json(tmp_path, capsys, "status", "demo")
+    for checkpoint in ("project", "scoping", "filter"):
+        api = client.get(f"/projects/demo/checkpoints/{checkpoint}").json()
+        assert api == _cli_json(tmp_path, capsys, "show", "demo", checkpoint), checkpoint
+    ProjectStore.open(tmp_path, "demo").write_version("protocol", PROTOCOL)
+    api = client.get("/projects/demo/checkpoints/scoping").json()
+    assert api == _cli_json(tmp_path, capsys, "show", "demo", "scoping")
+    assert api["text"] == PROTOCOL and api["version"] == 1
+
+
+def test_errors(client: TestClient, tmp_path: Path) -> None:
+    assert client.get("/projects/ghost").status_code == 404
+    assert "ghost" in client.get("/projects/ghost").json()["detail"]
+    _new(client)
+    again = client.post("/projects", json={"slug": "demo", "name": "D", "review_type": "scoping"})
+    assert again.status_code == 409
+    bad = client.post("/projects", json={"slug": "Bad Slug", "name": "D", "review_type": "scoping"})
+    assert bad.status_code == 422
+    unknown = client.post("/projects", json={"slug": "x", "name": "D", "review_type": "umbrella"})
+    assert unknown.status_code == 422 and not (tmp_path / "x").exists()
+    blank = client.post("/projects", json={"slug": "y", "name": " ", "review_type": "scoping"})
+    assert blank.status_code == 422 and not (tmp_path / "y").exists()
+    assert client.get("/projects/demo/checkpoints/nope").status_code == 422
+    assert client.get("/projects/demo/checkpoints/done").status_code == 422
+
+
+# ---- only a person advances a stage --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("by", ["", "agent", "system", " agent ", "auto"])
+def test_approve_needs_a_person(client: TestClient, tmp_path: Path, by: str) -> None:
+    _new(client)
+    events = len(ProjectStore.open(tmp_path, "demo").read("events"))
+    response = client.post("/projects/demo/checkpoints/project/approve", json={"by": by})
+    assert response.status_code == 409 and response.json()["detail"]
+    assert len(ProjectStore.open(tmp_path, "demo").read("events")) == events
+    assert client.post("/projects/demo/checkpoints/project/approve", json={}).status_code == 422
+
+
+def test_auto_only_with_the_eval_flag(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _new(client)
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+    response = client.post("/projects/demo/checkpoints/project/approve", json={"by": "auto"})
+    assert response.status_code == 200 and response.json()["checkpoint"] == "scoping"
+
+
+def test_approve_send_back_edit(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    approved = client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+    assert approved.json() == {
+        "approved": "project",
+        "checkpoint": "scoping",
+        "status": "not_started",
+        "done": False,
+        "brief_version": 2,
+    }
+    # wrong status: nothing to approve or send back yet
+    assert (
+        client.post("/projects/demo/checkpoints/scoping/approve", json={"by": HUMAN}).status_code
+        == 409
+    )
+    store = ProjectStore.open(tmp_path, "demo")
+    store.write_version("protocol", PROTOCOL)
+    flow = ProjectFlow(store)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.submit("scoping", by="scoping-agent")
+    edit = client.put(
+        "/projects/demo/checkpoints/scoping/protocol",
+        json={"by": HUMAN, "text": "review_question: Mine\nquestions:\n- {id: Q1, text: Only}\n"},
+    )
+    assert edit.json() == {"edited": "scoping", "protocol_version": 2, "status": "awaiting_review"}
+    invalid = client.put(
+        "/projects/demo/checkpoints/scoping/protocol",
+        json={"by": HUMAN, "text": "review_question: x\nquestions: []\n"},
+    )
+    assert invalid.status_code == 422 and "invalid protocol" in invalid.json()["detail"]
+    by_agent = client.put(
+        "/projects/demo/checkpoints/scoping/protocol", json={"by": "agent", "text": PROTOCOL}
+    )
+    assert by_agent.status_code == 409
+    blank_note = client.post(
+        "/projects/demo/checkpoints/scoping/send-back", json={"by": HUMAN, "note": " "}
+    )
+    assert blank_note.status_code == 422
+    sent = client.post(
+        "/projects/demo/checkpoints/scoping/send-back", json={"by": HUMAN, "note": "add cost"}
+    )
+    assert sent.json()["status"] == "sent_back" and sent.json()["note"] == "add cost"
+    assert ProjectStore.open(tmp_path, "demo").list_versions("protocol") == [1, 2]
+
+
+def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
+    """Only approve moves a stage; every other route is a read, a send-back or an edit."""
+    routes = {
+        (method, route.path)  # type: ignore[attr-defined]
+        for route in client.app.routes  # type: ignore[attr-defined]
+        for method in getattr(route, "methods", set())
+    }
+    writes = {(m, p) for m, p in routes if m in {"POST", "PUT", "PATCH", "DELETE"}}
+    assert writes == {
+        ("POST", "/projects"),
+        ("POST", "/projects/{slug}/checkpoints/{checkpoint}/approve"),
+        ("POST", "/projects/{slug}/checkpoints/{checkpoint}/send-back"),
+        ("PUT", "/projects/{slug}/checkpoints/scoping/protocol"),
+    }
+
+
+# ---- chat history and events ---------------------------------------------------------------------
+
+
+def test_chat_history(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    store = ProjectStore.open(tmp_path, "demo")
+    for n in range(3):
+        store.append("chat", ChatMessage(role="user", text=f"m{n}"))
+    assert [m["text"] for m in client.get("/projects/demo/chat").json()["messages"]] == [
+        "m0",
+        "m1",
+        "m2",
+    ]
+    assert [m["text"] for m in client.get("/projects/demo/chat?limit=2").json()["messages"]] == [
+        "m1",
+        "m2",
+    ]
+    assert client.get("/projects/demo/chat?limit=0").status_code == 422
+
+
+def _parse_sse(text: str) -> list[dict[str, Any]]:
+    messages = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines())
+        messages.append({"id": int(fields["id"]), "event": fields["event"], "data": fields["data"]})
+    return messages
+
+
+def test_events_replay_and_resume(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+    response = client.get("/projects/demo/events?follow=false")
+    assert response.headers["content-type"].startswith("text/event-stream")
+    messages = _parse_sse(response.text)
+    lines = (tmp_path / "demo" / "events.jsonl").read_text().splitlines()
+    assert [m["id"] for m in messages] == list(range(1, len(lines) + 1))
+    assert [m["data"] for m in messages] == lines
+    assert [m["event"] for m in messages][:3] == [
+        "stage.start_drafting",
+        "stage.submit",
+        "stage.approve",
+    ]
+    resumed = _parse_sse(client.get("/projects/demo/events?follow=false&after=2").text)
+    assert [m["id"] for m in resumed] == list(range(3, len(lines) + 1))
+    by_header = client.get(
+        "/projects/demo/events?follow=false", headers={"Last-Event-ID": str(len(lines) - 1)}
+    )
+    assert [m["id"] for m in _parse_sse(by_header.text)] == [len(lines)]
+    assert client.get("/projects/ghost/events?follow=false").status_code == 404
+
+
+def test_event_stream_follows_new_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """New lines appear after the existing ones; a half-written line waits for its newline."""
+    monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
+    path = tmp_path / "events.jsonl"
+    path.write_text('{"kind": "a"}\n{"kind": "b"')  # the second line is still being written
+
+    async def collect() -> list[str]:
+        stream = _event_stream(path, 0, follow=True)
+        out = [await anext(stream)]
+        with path.open("a") as handle:
+            handle.write('}\n{"kind": "c"}\n')
+        out.append(await anext(stream))
+        out.append(await anext(stream))
+        await stream.aclose()
+        return out
+
+    got = asyncio.run(collect())
+    assert [chunk.split("\n")[1] for chunk in got] == ["event: a", "event: b", "event: c"]
+    assert got[1].startswith("id: 2\n")
+
+
+def test_concurrent_approvals_are_decided_one_at_a_time(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    barrier = threading.Barrier(4)
+    codes: list[int] = []
+
+    def approve() -> None:
+        barrier.wait()
+        response = client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+        codes.append(response.status_code)
+
+    threads = [threading.Thread(target=approve) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(codes) == [200, 409, 409, 409]
+    events = ProjectStore.open(tmp_path, "demo").read("events")
+    assert len([e for e in events if e.kind == "stage.approve"]) == 1
+    assert ProjectStore.open(tmp_path, "demo").list_versions("brief") == [1, 2]
+
+
+def test_corrupt_store_is_a_server_error(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    with (tmp_path / "demo" / "events.jsonl").open("a") as handle:
+        handle.write("{not json\n")
+    response = client.get("/projects/demo")
+    assert response.status_code == 500 and response.json()["detail"]
+
+
+def test_half_written_multibyte_character_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
+    path = tmp_path / "events.jsonl"
+    line = '{"kind": "chat", "data": {"text": "caf\u00e9"}}\n'.encode()
+    split = line.index(b"\xc3") + 1  # stop inside the two-byte "\u00e9"
+    path.write_bytes(b"\n" + line[:split])
+
+    async def collect() -> str:
+        stream = _event_stream(path, 0, follow=True)
+        task = asyncio.ensure_future(anext(stream))
+        await asyncio.sleep(0.05)
+        assert not task.done()  # nothing sent for the half-written line
+        with path.open("ab") as handle:
+            handle.write(line[split:])
+        chunk = await task
+        await stream.aclose()
+        return chunk
+
+    chunk = asyncio.run(collect())
+    assert chunk.startswith("id: 2\n")  # the blank first line keeps its number
+    assert "caf\u00e9" in chunk
+
+
+def test_a_stale_read_cannot_undo_an_approval(client: TestClient, tmp_path: Path) -> None:
+    """A store opened before an approval repairs the stage without writing old fields back."""
+    _new(client)
+    client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+    store = ProjectStore.open(tmp_path, "demo")
+    store.write_version("protocol", PROTOCOL)
+    flow = ProjectFlow(store)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.submit("scoping", by="scoping-agent")
+    stale = ProjectStore.open(tmp_path, "demo")  # a read that opened the project now ...
+    assert stale.meta.protocol_version == 0
+    approved = client.post("/projects/demo/checkpoints/scoping/approve", json={"by": HUMAN})
+    assert approved.status_code == 200  # ... while the approval ran
+    view = status_view(stale)  # its machine sees the log ahead of its copy and repairs the stage
+    assert view["checkpoint"] == "gather.upload"
+    fresh = ProjectStore.open(tmp_path, "demo")
+    assert fresh.meta.protocol_version == 1 and fresh.meta.current_stage == "gather.upload"
+
+
+def test_bad_last_event_id_replays_everything(client: TestClient) -> None:
+    _new(client)
+    for header in ("\u00b2".encode(), b"abc", b"-3"):  # "\u00b2".isdigit() is True
+        response = client.get(
+            "/projects/demo/events?follow=false", headers={"Last-Event-ID": header}
+        )
+        assert response.status_code == 200 and _parse_sse(response.text)[0]["id"] == 1, header
