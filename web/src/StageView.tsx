@@ -32,12 +32,19 @@ export default function StageView({ slug, person }: Props) {
   useEffect(() => {
     if (jobId === null) return;
     let failures = 0;
-    const timer = setInterval(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // one poll at a time: the next is scheduled only when the previous answer is in
+    const poll = () => {
       api
         .job(slug, jobId)
         .then((job) => {
           failures = 0;
-          if (job.state === "running") return;
+          if (stopped) return;
+          if (job.state === "running") {
+            timer = setTimeout(poll, POLL_MS);
+            return;
+          }
           setJobId(null);
           const result = job.result;
           if (job.state === "failed") setRunError(job.error ?? "the run failed");
@@ -45,13 +52,21 @@ export default function StageView({ slug, person }: Props) {
           setRevision((n) => n + 1);
         })
         .catch((err: Error) => {
+          if (stopped) return;
           failures += 1; // a network blip must not lose track of a run that is still going
-          if (failures < POLL_FAILURES) return;
+          if (failures < POLL_FAILURES) {
+            timer = setTimeout(poll, POLL_MS);
+            return;
+          }
           setJobId(null);
           setRunError(`Lost track of the run: ${err.message}`);
         });
-    }, POLL_MS);
-    return () => clearInterval(timer);
+    };
+    timer = setTimeout(poll, POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [slug, jobId]);
 
   useEffect(() => {

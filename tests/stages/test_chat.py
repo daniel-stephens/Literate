@@ -290,3 +290,20 @@ def test_agent_run_is_written_after_the_reply(flow: ProjectFlow, tracker: CostTr
     _turn(flow, tracker, "hello", FakeTurn.final({"reply": "Hi."}))
     _turn(flow, tracker, "again", FakeTurn.failure("HTTP 500"))
     assert seen == [["user", "agent"], ["user", "agent", "user", "system"]]
+
+
+def test_agent_run_is_recorded_even_if_the_reply_cannot_be_written(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    real = flow.store.append
+
+    def broken_chat(log: Any, record: Any) -> None:
+        if log == "chat" and getattr(record, "role", "") == "agent":
+            raise OSError("disk full")
+        real(log, record)
+
+    flow.store.append = broken_chat  # type: ignore[method-assign]
+    with pytest.raises(OSError):
+        _turn(flow, tracker, "hello", FakeTurn.final({"reply": "Hi."}))
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["stop_reason"] == "completed"
