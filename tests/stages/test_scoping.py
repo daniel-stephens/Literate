@@ -193,7 +193,7 @@ def test_tool_error_is_returned_to_the_agent(flow: ProjectFlow, tracker: CostTra
                 )
             ],
             "invalid_output",
-            "two distinct categories",
+            "invalid_output",
         ),
         ([FakeTurn.failure("HTTP 500 from the API")], "error", "HTTP 500"),
         (
@@ -223,10 +223,7 @@ def test_failures_fail_the_checkpoint(
     assert flow.store.read_latest("protocol") is None
     assert _events(flow, "stage.submit")[-1].stage == "project"  # scoping never submitted
     assert flow.store.read("chat") == []
-    # the run record keeps the runtime's own stop reason: a schema-valid output that the protocol
-    # model refuses was a completed run, failed afterwards by the stage
-    runtime_stop = "completed" if "categories" in reason else stop_reason
-    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == runtime_stop
+    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == stop_reason
     # a failed checkpoint can be drafted again
     assert _run(flow, CostTracker(flow.store, budget_usd=5.0), FakeTurn.final(_output()))[0].ok
 
@@ -296,3 +293,20 @@ def test_approval_needs_a_readable_protocol(flow: ProjectFlow) -> None:
         flow.approve("scoping", by=HUMAN)
     assert len(flow.store.read("events")) == events
     assert flow.machine.status == "awaiting_review" and flow.store.meta.protocol_version == 0
+
+
+def test_completed_output_the_protocol_refuses(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The schema and the model agree today; if they ever drift, the stage still fails cleanly."""
+
+    def refuse(output: Any) -> Any:
+        raise ProtocolError("invalid scoping output: drifted")
+
+    monkeypatch.setattr("literate.stages.scoping.protocol_from_output", refuse)
+    outcome, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    assert not outcome.ok and outcome.stop_reason == "invalid_output"
+    assert outcome.reason == "invalid_output: invalid scoping output: drifted"
+    assert flow.machine.status == "failed" and flow.store.read_latest("protocol") is None
+    # the runtime itself completed; its record says so
+    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == "completed"

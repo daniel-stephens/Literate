@@ -74,6 +74,7 @@ class Question(_Frozen):
 
     @model_validator(mode="after")
     def _categories_match_type(self) -> Question:
+        # the same rule as the two shapes in _QUESTION_SHAPES below; change both together
         if self.answer_type == "category":
             if len(set(self.categories)) < 2 or len(set(self.categories)) != len(self.categories):
                 raise ValueError("a category question needs at least two distinct categories")
