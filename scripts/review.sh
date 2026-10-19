@@ -68,6 +68,18 @@ if [[ -f "$WT/Makefile" ]]; then
     || { echo "review.sh: make setup failed in the worktree; see $WORK/setup-round-$ROUND.log" >&2; exit 2; }
 fi
 
+# Run `make check` here too and hand the reviewer the log: the reviewer's tool sandbox does not always
+# allow the exact command it tries (a pipe or a `cd` prefix is refused), and the Codex reviewer is
+# read-only. The reviewer reports this result and may re-run the check if its sandbox allows.
+CHECK_LOG="$WORK/check-round-$ROUND.log"
+if [[ -f "$WT/Makefile" ]]; then
+  set +e
+  ( cd "$WT" && make check ) > "$CHECK_LOG" 2>&1
+  CHECK_STATUS=$?
+  set -e
+  echo "exit status: $CHECK_STATUS" >> "$CHECK_LOG"
+fi
+
 # ---- build the prompt ----------------------------------------------------------------------------
 PROMPT_FILE="$WORK/prompt.md"
 {
@@ -79,6 +91,7 @@ PROMPT_FILE="$WORK/prompt.md"
   echo "- Diff: $WORK/diff.patch"
   echo "- Earlier rounds and replies: $WORK/history.md"
   echo "- Checkout of the PR branch (your working directory): $WT"
+  echo "- \`make check\` output for this checkout, run by review.sh (last line is the exit status): $CHECK_LOG"
   echo "- AGENTS.md and docs/SPEC.md are in that checkout."
 } > "$PROMPT_FILE"
 
@@ -92,7 +105,7 @@ case "$REV" in
   claude)
     ( cd "$WT" && claude -p "$(cat "$PROMPT_FILE")" \
         --model "${REVIEW_MODEL:-opus}" --effort "${REVIEW_EFFORT:-medium}" \
-        --allowedTools "Read,Grep,Glob,Bash(make setup),Bash(make check),Bash(make test),Bash(pytest:*),Bash(ruff:*),Bash(mypy:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(npm run lint),Bash(npm test)" \
+        --allowedTools "Read,Grep,Glob,Bash(make setup),Bash(make check),Bash(make check:*),Bash(make test),Bash(pytest:*),Bash(ruff:*),Bash(mypy:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(npm run lint),Bash(npm test)" \
         --add-dir "$WORK" ) > "$OUT"
     ;;
   codex)
