@@ -8,7 +8,9 @@ from typing import Any
 import jsonschema
 import pytest
 
+from literate.core.brief import BriefMissingError
 from literate.core.flow import ProjectFlow
+from literate.core.store import ProjectStore
 from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -16,9 +18,10 @@ from literate.stages.base import AGENT_RUN
 from literate.stages.chat import (
     ACTION_PROPOSED,
     AGENT_ID,
-    CHAT_OUTPUT_SCHEMA,
     HISTORY,
     MAX_MESSAGE,
+    allowed_actions,
+    chat_output_schema,
     chat_turn,
 )
 from literate.tools.allowlists import READ_TOOLS
@@ -98,56 +101,111 @@ def test_tools_are_read_only(flow: ProjectFlow, tracker: CostTracker) -> None:
     assert "not available at checkpoint 'chat'" in calls[1].data["error"]
 
 
+def _awaiting_review(flow: ProjectFlow) -> None:
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.submit("scoping", summary="draft", by="scoping-agent")
+
+
 @pytest.mark.parametrize(
-    ("action", "kind", "command"),
+    ("awaiting", "action", "kind", "command"),
     [
         (
+            False,
             {"kind": "run", "checkpoint": "scoping", "request": "add a question on cost"},
             "run",
             "literate run demo scoping --request 'add a question on cost'",
         ),
-        ({"kind": "run", "checkpoint": "scoping"}, "run", "literate run demo scoping"),
+        (False, {"kind": "run", "checkpoint": "scoping"}, "run", "literate run demo scoping"),
         (
-            {"kind": "send_back", "checkpoint": "scoping", "note": "shorter criteria"},
+            True,
+            {"kind": "send_back", "checkpoint": "scoping", "note": "add a question on cost"},
             "send_back",
-            "literate send-back demo scoping --note 'shorter criteria'",
+            "literate send-back demo scoping --note 'add a question on cost'",
         ),
     ],
 )
 def test_action_is_proposed_not_done(
-    flow: ProjectFlow, tracker: CostTracker, action: dict[str, Any], kind: str, command: str
+    flow: ProjectFlow,
+    tracker: CostTracker,
+    awaiting: bool,
+    action: dict[str, Any],
+    kind: str,
+    command: str,
 ) -> None:
-    status = flow.machine.status
-    reply, _ = _turn(
+    if awaiting:
+        _awaiting_review(flow)
+    events = len(flow.store.read("events"))
+    reply, runtime = _turn(
         flow, tracker, "please", FakeTurn.final({"reply": "Run this.", "action": action})
     )
     assert reply.ok and reply.action is not None
     assert reply.action.kind == kind and reply.action.command == command
     (proposed,) = _events(flow, ACTION_PROPOSED)
     assert proposed.data["command"] == command and proposed.by == AGENT_ID
-    assert flow.machine.status == status and _events(flow, "stage.start_drafting")[-1].stage == (
-        "project"
-    )
+    kinds = [e.kind for e in flow.store.read("events")][events:]
+    assert kinds == [AGENT_RUN, ACTION_PROPOSED]  # no transition
+    assert f"# Actions possible now\n{kind}" in runtime.tasks[0].system
+
+
+def test_allowed_actions() -> None:
+    assert allowed_actions("scoping", "not_started") == ["run"]
+    assert allowed_actions("scoping", "failed") == ["run"]
+    assert allowed_actions("scoping", "awaiting_review") == ["send_back"]
+    assert allowed_actions("gather.upload", "not_started") == []  # no agent to run yet
+    assert allowed_actions("filter", "awaiting_review") == ["send_back"]
 
 
 @pytest.mark.parametrize(
-    "action",
+    ("status", "action"),
     [
-        {"kind": "approve", "checkpoint": "scoping"},
-        {"kind": "run", "checkpoint": "project"},
-        {"kind": "run", "checkpoint": "done"},
-        {"kind": "send_back", "checkpoint": "scoping"},
-        {"kind": "send_back", "checkpoint": "scoping", "note": " "},
-        {"kind": "run", "checkpoint": "scoping", "by": "auto"},
+        ("not_started", {"kind": "approve", "checkpoint": "scoping"}),
+        ("not_started", {"kind": "run", "checkpoint": "filter"}),  # not the current checkpoint
+        ("not_started", {"kind": "send_back", "checkpoint": "scoping", "note": "x"}),
+        ("awaiting_review", {"kind": "run", "checkpoint": "scoping"}),  # the CLI would refuse
+        ("awaiting_review", {"kind": "send_back", "checkpoint": "scoping"}),
+        ("awaiting_review", {"kind": "send_back", "checkpoint": "scoping", "note": " "}),
+        ("not_started", {"kind": "run", "checkpoint": "scoping", "by": "auto"}),
     ],
 )
-def test_schema_refuses_other_actions(action: dict[str, Any]) -> None:
+def test_schema_refuses_actions_that_would_fail(status: str, action: dict[str, Any]) -> None:
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate({"reply": "ok", "action": action}, CHAT_OUTPUT_SCHEMA)
+        jsonschema.validate(
+            {"reply": "ok", "action": action}, chat_output_schema("scoping", status)
+        )
+
+
+def test_no_action_where_none_is_possible() -> None:
+    schema = chat_output_schema("gather.upload", "not_started")
+    jsonschema.validate({"reply": "ok", "action": None}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(
+            {"reply": "ok", "action": {"kind": "run", "checkpoint": "gather.upload"}}, schema
+        )
+
+
+def test_run_proposed_while_awaiting_review_fails_the_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _awaiting_review(flow)
+    action = {"kind": "run", "checkpoint": "scoping", "request": "add cost"}
+    reply, _ = _turn(flow, tracker, "redo it", FakeTurn.final({"reply": "ok", "action": action}))
+    assert not reply.ok and reply.stop_reason == "invalid_output"
+    assert _events(flow, ACTION_PROPOSED) == []
+
+
+def test_no_brief_writes_nothing(tmp_path: Path) -> None:
+    store = ProjectStore.create(tmp_path, "bare", "Bare", "scoping")  # no brief
+    flow = ProjectFlow(store)
+    tracker = CostTracker(store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final({"reply": "ok"})], tracker)
+    with pytest.raises(BriefMissingError):
+        chat_turn(flow, runtime, tracker, "hello")
+    assert store.read("chat") == [] and runtime.tasks == []
 
 
 def test_quoting_in_commands(flow: ProjectFlow, tracker: CostTracker) -> None:
     action = {"kind": "send_back", "checkpoint": "scoping", "note": "don't; rm -rf x"}
+    _awaiting_review(flow)
     reply, _ = _turn(flow, tracker, "x", FakeTurn.final({"reply": "ok", "action": action}))
     assert reply.action.command == (
         "literate send-back demo scoping --note 'don'\"'\"'t; rm -rf x'"

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from literate import __version__
+from literate.core.brief import BriefMissingError
 from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
@@ -467,7 +468,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     chat = sub.add_parser("chat", help="talk to the project; the chat may propose a stage action")
     chat.add_argument("slug")
-    chat.add_argument("message", nargs="?", default=None, help="your message (none: show the chat)")
+    chat.add_argument(
+        "message",
+        nargs="?",
+        default=None,
+        help="your message (none: show the chat); put -- before a message that starts with -",
+    )
     chat.add_argument(
         "--runtime", default=None, help=f"agent runtime (default: ${RUNTIME_ENV} or openai)"
     )
@@ -511,6 +517,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         UnknownBundleError,
         TransitionError,
         ProtocolError,
+        BriefMissingError,
     ) as exc:
         sys.stderr.write(f"literate: {exc}\n")
         return EXIT_USER_ERROR

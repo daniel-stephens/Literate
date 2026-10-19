@@ -17,7 +17,6 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import ProjectFlow
 from literate.core.models import ChatMessage, Event
-from literate.core.stages import CHECKPOINTS
 from literate.runtime.base import AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
@@ -29,63 +28,97 @@ ACTION_PROPOSED = "chat.action_proposed"
 HISTORY = 20
 """How many earlier chat messages the agent sees."""
 MAX_REPLY = 4000
+"""Longest reply the agent may give, in characters."""
 MAX_MESSAGE = 4000
 """Longest message a person may send, in characters."""
+MAX_ACTION_TEXT = 1000
 
-_DRAFTED = [c for c in CHECKPOINTS if c not in ("project", "done")]
+RUNNABLE: frozenset[str] = frozenset({"scoping"})
+"""Checkpoints whose agent ``literate run`` can start today; later stages add theirs."""
+NOT_RUNNABLE_STATUSES = ("awaiting_review", "approved")
 
-CHAT_OUTPUT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "reply": {"type": "string", "minLength": 1, "maxLength": MAX_REPLY, "pattern": r"\S"},
-        "action": {
-            "anyOf": [
-                {"type": "null"},
-                {
-                    "type": "object",
-                    "properties": {
-                        "kind": {"type": "string", "enum": ["run"]},
-                        "checkpoint": {"type": "string", "enum": _DRAFTED},
-                        "request": {"type": "string", "maxLength": 1000},
-                    },
-                    "required": ["kind", "checkpoint"],
-                    "additionalProperties": False,
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "kind": {"type": "string", "enum": ["send_back"]},
-                        "checkpoint": {"type": "string", "enum": _DRAFTED},
-                        "note": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 1000,
-                            "pattern": r"\S",
-                        },
-                    },
-                    "required": ["kind", "checkpoint", "note"],
-                    "additionalProperties": False,
-                },
-            ]
-        },
-    },
-    "required": ["reply"],
-    "additionalProperties": False,
+_REPLY: dict[str, Any] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": MAX_REPLY,
+    "pattern": r"\S",
 }
-"""The chat agent's output: a reply and at most one proposed action (never approve)."""
+
+
+def allowed_actions(checkpoint: str, status: str) -> list[str]:
+    """The actions the chat may propose now: they must be ones the person's command would accept.
+
+    ``run`` only for the current checkpoint, when it has an agent and is not awaiting review or
+    approved; ``send_back`` only while the current checkpoint awaits review. Never approve.
+    """
+    actions = []
+    if checkpoint in RUNNABLE and status not in NOT_RUNNABLE_STATUSES:
+        actions.append("run")
+    if status == "awaiting_review":
+        actions.append("send_back")
+    return actions
+
+
+def chat_output_schema(checkpoint: str, status: str) -> dict[str, Any]:
+    """The chat agent's output for this state: a reply, and an action only where one is valid.
+
+    The action's checkpoint is always the current one, so a schema-valid proposal is a command the
+    stage machine and the CLI accept as things stand.
+    """
+    shapes: list[dict[str, Any]] = [{"type": "null"}]
+    allowed = allowed_actions(checkpoint, status)
+    if "run" in allowed:
+        shapes.append(
+            {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["run"]},
+                    "checkpoint": {"type": "string", "enum": [checkpoint]},
+                    "request": {"type": "string", "maxLength": MAX_ACTION_TEXT},
+                },
+                "required": ["kind", "checkpoint"],
+                "additionalProperties": False,
+            }
+        )
+    if "send_back" in allowed:
+        shapes.append(
+            {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["send_back"]},
+                    "checkpoint": {"type": "string", "enum": [checkpoint]},
+                    "note": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_ACTION_TEXT,
+                        "pattern": r"\S",
+                    },
+                },
+                "required": ["kind", "checkpoint", "note"],
+                "additionalProperties": False,
+            }
+        )
+    return {
+        "type": "object",
+        "properties": {"reply": _REPLY, "action": {"anyOf": shapes}},
+        "required": ["reply"],
+        "additionalProperties": False,
+    }
+
 
 SYSTEM_PROMPT = """You are the project chat of LITERATE, a literature review assistant.
 
 Answer the person's message briefly and concretely, from the project brief below, the protocol and
 the papers (use the read tools when you need them). You cannot change the project.
 
-If the message asks for a stage action, propose it in "action" and say in your reply that the person
-can run the command shown to them:
-- {"kind": "run", "checkpoint": ..., "request": ...}: draft the checkpoint again, with the request
-  passed to its agent ("add a question on cost").
-- {"kind": "send_back", "checkpoint": ..., "note": ...}: return the draft awaiting review to its
-  agent with the note.
-Only the person approves; never propose approving. Otherwise leave "action" null.
+If the message asks for a stage action and it is possible now (see "Actions possible now" below),
+propose it in "action" and say in your reply that the person can run the command shown to them:
+- {"kind": "run", "checkpoint": <current>, "request": ...}: draft the current checkpoint, with the
+  request passed to its agent ("add a question on cost").
+- {"kind": "send_back", "checkpoint": <current>, "note": ...}: return the draft awaiting review to
+  its agent with the note; this is how to ask for changes to a draft awaiting review.
+If the action is not possible now, say why instead. Only the person approves; never propose
+approving. Otherwise leave "action" null.
 Submit your answer with submit_output."""
 
 
@@ -133,25 +166,29 @@ def chat_turn(
 
     Raises:
         ValueError: ``text`` is blank or longer than :data:`MAX_MESSAGE`. Nothing is written.
+        BriefMissingError: the project has no brief. Nothing is written.
     """
     if not text.strip() or len(text) > MAX_MESSAGE:
         raise ValueError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
     store = flow.store
-    checkpoint = flow.machine.current_checkpoint
+    checkpoint, status = flow.machine.current_checkpoint, flow.machine.status
     history = store.read("chat")[-HISTORY:]
-    store.append("chat", ChatMessage(role="user", text=text, stage=checkpoint))
-    task, tools = build_task(
+    possible = ", ".join(allowed_actions(checkpoint, status)) or "none"
+    task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CONTEXT,
-        SYSTEM_PROMPT + f"\n\n# Where the project is\n{checkpoint} ({flow.machine.status})\n",
+        SYSTEM_PROMPT
+        + f"\n\n# Where the project is\n{checkpoint} ({status})\n"
+        + f"\n# Actions possible now\n{possible}\n",
         tracker,
         messages=[*(_as_message(m) for m in history), Message(role="user", content=text)],
-        output_schema=CHAT_OUTPUT_SCHEMA,
+        output_schema=chat_output_schema(checkpoint, status),
         model=model,
         max_turns=max_turns,
         seed=seed,
         by=AGENT_ID,
     )
+    store.append("chat", ChatMessage(role="user", text=text, stage=checkpoint))
     result, usage_known = run_agent(runtime, task, tools, tracker)
     record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
     if not result.ok:

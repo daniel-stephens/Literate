@@ -351,8 +351,12 @@ agent once and appends its reply. The agent's context is `chat`, not a checkpoin
 (`CONTEXT_ALLOWLISTS["chat"]`) is the read tools only, and its events have `stage: chat`. Its system
 prompt holds the brief and where the project is (checkpoint and status); its messages are the last
 20 chat messages (agent replies as assistant turns, `system` messages marked) and the new one. Its
-output (`CHAT_OUTPUT_SCHEMA`) is a `reply` and at most one `action`: `run` (checkpoint, request) or
-`send_back` (checkpoint, note) for a drafted checkpoint; approve is not in the schema. A proposed
+output (`chat_output_schema(checkpoint, status)`) is a `reply` and at most one `action`, built for
+the project's state so that only a command the CLI would accept can be proposed: `run` (with a
+request) for the current checkpoint when it has an agent and is not awaiting review or approved,
+`send_back` (with a note) when it awaits review; approve is never in the schema. The system prompt
+lists the actions possible now. The task is built before anything is written, so a project with no
+brief gets `BriefMissingError` (exit 2 in the CLI) and no orphan message. A proposed
 action is recorded as a `chat.action_proposed` event and returned with the shell-quoted `literate`
 command that does it; the chat never transitions a stage, so the person stays the one who acts. A
 failed run appends a `system` chat message with the reason. `literate chat <slug> "text"` prints the

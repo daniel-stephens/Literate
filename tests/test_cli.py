@@ -676,3 +676,6 @@ def test_chat_errors(
     assert code == EXIT_USER_ERROR and "unknown runtime" in err
     code, _, err = run(tmp_path, "chat", "ghost", "hi", capsys=capsys)
     assert code == EXIT_USER_ERROR and "ghost" in err
+    ProjectStore.create(tmp_path, "bare", "Bare", "scoping")  # made without a brief
+    code, _, err = run(tmp_path, "chat", "bare", "hi", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "no brief" in err
