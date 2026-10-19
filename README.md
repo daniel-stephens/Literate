@@ -36,6 +36,8 @@ literate run my-review scoping --questions my-questions.txt     # the scoping ag
 literate show my-review scoping                                  # the draft protocol (YAML)
 literate edit my-review scoping edited.yaml --by alex            # replace the draft with your edit
 literate approve my-review scoping --by alex                     # adopt the protocol
+literate chat my-review "what is still missing?"                 # ask; it may propose a command
+literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex
 literate --json status my-review                                 # one JSON object for scripts
 ```

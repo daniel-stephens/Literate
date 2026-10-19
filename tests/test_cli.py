@@ -343,7 +343,7 @@ def test_not_yet_commands(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         code, out, err = run(tmp_path, name, "demo", "scoping", "--whatever", capsys=capsys)
         assert code == EXIT_NOT_YET and out == "", name
         assert "not implemented yet" in err and item.split(" ")[0] in err, name
-    assert set(NOT_YET) == {"chat", "export", "eval"}
+    assert set(NOT_YET) == {"export", "eval"}
 
 
 def test_help_and_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -626,3 +626,53 @@ def test_runtime_errors(
     monkeypatch.setattr("literate.cli.make_runtime", bug)
     with pytest.raises(TypeError):  # a programming error is not dressed up as a user error
         main(["--projects-dir", str(tmp_path), "run", "demo", "scoping"])
+
+
+# ---- chat (H1-3) ---------------------------------------------------------------------------------
+
+
+def test_chat(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_scoping(tmp_path, capsys)
+    code, out, _ = run(tmp_path, "chat", "demo", capsys=capsys)
+    assert code == EXIT_OK and "no chat messages yet" in out
+    action = {"kind": "run", "checkpoint": "scoping", "request": "add cost"}
+    _fake(monkeypatch, FakeTurn.final({"reply": "Scoping is next."}))
+    code, out, err = run(
+        tmp_path, "chat", "demo", "where are we?", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    assert out.startswith("ok: true") and "Scoping is next." in out
+    assert "proposed" not in out
+    _fake(monkeypatch, FakeTurn.final({"reply": "I can redraft it.", "action": action}))
+    code, out, err = run(
+        tmp_path, "--json", "chat", "demo", "redo it with cost", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    data = json.loads(out)
+    assert data["reply"] == "I can redraft it."
+    assert data["proposed"]["command"] == "literate run demo scoping --request 'add cost'"
+    store = ProjectStore.open(tmp_path, "demo")
+    assert store.meta.stage_status == "not_started"  # the chat never acts
+    code, out, _ = run(tmp_path, "--json", "chat", "demo", capsys=capsys)
+    messages = json.loads(out)["messages"]
+    assert [m["role"] for m in messages] == ["user", "agent", "user", "agent"]
+    code, out, _ = run(tmp_path, "chat", "demo", capsys=capsys)
+    assert "[user] where are we?" in out and "[agent] I can redraft it." in out
+
+
+def test_chat_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_scoping(tmp_path, capsys)
+    _fake(monkeypatch, FakeTurn.failure("HTTP 500"))
+    code, out, err = run(tmp_path, "chat", "demo", "hi", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_FAILED and "reason: error: HTTP 500" in out
+    assert "the chat agent failed" in err
+    code, _, err = run(tmp_path, "chat", "demo", "  ", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "blank" in err
+    code, _, err = run(tmp_path, "chat", "demo", "hi", "--runtime", "nope", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "unknown runtime" in err
+    code, _, err = run(tmp_path, "chat", "ghost", "hi", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "ghost" in err

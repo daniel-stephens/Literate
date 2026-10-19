@@ -29,15 +29,20 @@ ALLOWLISTS: dict[str, frozenset[str]] = {
 }
 """Tool names per checkpoint; ``done`` has no agent and no entry."""
 
+CONTEXT_ALLOWLISTS: dict[str, frozenset[str]] = {"chat": READ_TOOLS}
+"""Agents that are not a checkpoint's drafter: the project chat reads, it never drafts."""
+
 
 def allowed_tools(checkpoint: str) -> frozenset[str]:
-    """The tool names the agent at ``checkpoint`` may call.
+    """The tool names the agent at ``checkpoint`` (or the ``chat`` context) may call.
 
     Raises:
         ValueError: ``checkpoint`` is not a checkpoint with an agent (``done`` or an unknown name).
     """
+    if checkpoint in CONTEXT_ALLOWLISTS:
+        return CONTEXT_ALLOWLISTS[checkpoint]
     if checkpoint not in ALLOWLISTS:
-        expected = ", ".join(c for c in CHECKPOINTS if c in ALLOWLISTS)
+        expected = ", ".join([c for c in CHECKPOINTS if c in ALLOWLISTS] + list(CONTEXT_ALLOWLISTS))
         raise ValueError(
             f"no tool allowlist for checkpoint {checkpoint!r}; expected one of {expected}"
         )

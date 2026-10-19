@@ -343,3 +343,22 @@ stands, a `protocol.failed` event records the error and the brief does not claim
 only the `protocol.adopted` event cannot be appended, `project.yaml` already holds the adoption, so
 the brief shows it and the missing event is logged to stderr. `agent.run` carries `usage_known:
 false` when the runtime raised: its turns and tokens are lost, while its cost comes from the cost log.
+
+## Project chat (`literate.stages.chat`, H1-3)
+
+`chat_turn(flow, runtime, tracker, text)` appends the person's message to `chat.jsonl`, runs the chat
+agent once and appends its reply. The agent's context is `chat`, not a checkpoint: its allowlist
+(`CONTEXT_ALLOWLISTS["chat"]`) is the read tools only, and its events have `stage: chat`. Its system
+prompt holds the brief and where the project is (checkpoint and status); its messages are the last
+20 chat messages (agent replies as assistant turns, `system` messages marked) and the new one. Its
+output (`CHAT_OUTPUT_SCHEMA`) is a `reply` and at most one `action`: `run` (checkpoint, request) or
+`send_back` (checkpoint, note) for a drafted checkpoint; approve is not in the schema. A proposed
+action is recorded as a `chat.action_proposed` event and returned with the shell-quoted `literate`
+command that does it; the chat never transitions a stage, so the person stays the one who acts. A
+failed run appends a `system` chat message with the reason. `literate chat <slug> "text"` prints the
+reply and any proposed command (exit 1 when the turn failed); `literate chat <slug>` prints the
+recent chat.
+
+Both agents start through `stages.base.run_agent`, which turns an exception from the runtime into an
+`error` result carrying the spend recorded during the run, and `stages.base.record_agent_run`, which
+writes the `agent.run` event.
