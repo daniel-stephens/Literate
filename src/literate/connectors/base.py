@@ -24,6 +24,8 @@ from literate.core.models import PaperRecord
 MAX_LIMIT = 100
 """Most results one search may ask for."""
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+MAX_RETRY_AFTER = 60.0
+"""Longest ``Retry-After`` (seconds) the client honours; a longer one is capped to this."""
 USER_AGENT = "literate/0.0.1 (literature review harness)"
 _ID_UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -86,8 +88,11 @@ class HttpClient:
         retries: int = 3,
         backoff: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
+        secrets: tuple[str, ...] = (),
     ) -> None:
+        """``secrets`` (API keys) are replaced by ``***`` in every error message."""
         self._connector = connector
+        self._secrets = tuple(s for s in secrets if s)
         self._client = httpx2.Client(
             transport=transport,
             timeout=timeout,
@@ -114,25 +119,36 @@ class HttpClient:
             ConnectorError: a non-retryable status, or still failing after the retries.
         """
         problem = ""
+        wait_at_least = 0.0
         for attempt in range(self._retries + 1):
             if attempt:
-                self._sleep(self._backoff * 2 ** (attempt - 1))
+                self._sleep(max(self._backoff * 2 ** (attempt - 1), wait_at_least))
             try:
                 response = self._client.get(url, params=params, headers=headers)
             except httpx2.HTTPError as exc:  # timeouts and connection errors
-                problem = f"{type(exc).__name__}: {exc}"
+                problem = self._redact(f"{type(exc).__name__}: {exc}")
                 continue
             if response.status_code in RETRY_STATUSES:
                 problem = f"HTTP {response.status_code}"
+                wait_at_least = _retry_after(response)
                 continue
             if response.status_code == 404 and not_found_ok:
                 return response
             if response.is_error:
-                raise ConnectorError(f"{self._connector}: HTTP {response.status_code} from {url}")
+                raise ConnectorError(
+                    self._redact(f"{self._connector}: HTTP {response.status_code} from {url}")
+                )
             return response
         raise ConnectorError(
-            f"{self._connector}: {problem} from {url} after {self._retries + 1} attempts"
+            self._redact(
+                f"{self._connector}: {problem} from {url} after {self._retries + 1} attempts"
+            )
         )
+
+    def _redact(self, text: str) -> str:
+        for secret in self._secrets:
+            text = text.replace(secret, "***")
+        return text
 
     def close(self) -> None:
         """Close the underlying connection pool."""
@@ -181,14 +197,48 @@ def _crossref(env: Mapping[str, str], transport: httpx2.BaseTransport | None) ->
     return CrossrefConnector(email=env.get("OPENALEX_EMAIL"), transport=transport)
 
 
+def _ieee(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    from literate.connectors.ieee import IeeeConnector
+
+    return IeeeConnector(api_key=require_key(env, "IEEE_API_KEY"), transport=transport)
+
+
+def _acm(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    raise ConnectorUnavailableError(
+        "the ACM Digital Library has no public search API; ACM papers (10.1145 DOIs) are found "
+        "through OpenAlex and Crossref"
+    )
+
+
+def _scopus(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+    from literate.connectors.scopus import ScopusConnector
+
+    return ScopusConnector(api_key=require_key(env, "SCOPUS_API_KEY"), transport=transport)
+
+
 FACTORIES: dict[str, ConnectorFactory] = {
     "arxiv": _arxiv,
     "pubmed": _pubmed,
     "openalex": _openalex,
     "semantic_scholar": _semantic_scholar,
     "crossref": _crossref,
+    "ieee": _ieee,
+    "acm": _acm,
+    "scopus": _scopus,
 }
 """Every connector by name, in the order searches run; H2-3 registers its connectors here."""
+
+
+def require_key(env: Mapping[str, str], variable: str) -> str:
+    """The value of ``variable`` in ``env``.
+
+    Raises:
+        ConnectorUnavailableError: it is unset or blank.
+    """
+    value = (env.get(variable) or "").strip()
+    if not value:
+        raise ConnectorUnavailableError(f"{variable} is not set")
+    return value
 
 
 def available_connectors(
@@ -237,8 +287,24 @@ def json_body(connector: str, response: httpx2.Response) -> Any:
 
 
 def path_id(source_id: str) -> str:
-    """``source_id`` quoted for a URL path; ``/`` and ``:`` are kept (DOIs, ``DOI:`` prefixes)."""
-    return quote(source_id.strip(), safe="/:")
+    """``source_id`` quoted for a URL path; ``/`` and ``:`` are kept (DOIs, ``DOI:`` prefixes).
+
+    Raises:
+        ValueError: a ``.`` or ``..`` segment, which would make the URL name another endpoint.
+    """
+    key = source_id.strip()
+    if any(segment in {".", ".."} for segment in key.split("/")):
+        raise ValueError(f"an id must not contain '.' or '..' path segments, got {source_id!r}")
+    return quote(key, safe="/:")
+
+
+def _retry_after(response: httpx2.Response) -> float:
+    """The seconds a 429/503 asks to wait (``Retry-After``), capped; 0 if absent or a date."""
+    value = response.headers.get("Retry-After", "").strip()
+    try:
+        return min(max(float(value), 0.0), MAX_RETRY_AFTER)
+    except ValueError:
+        return 0.0
 
 
 def parse_each(

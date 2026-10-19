@@ -287,7 +287,9 @@ def test_available_connectors_lists_all_five_without_keys() -> None:
     ready, skipped = available_connectors(env={})
     try:
         assert list(ready) == ["arxiv", "pubmed", "openalex", "semantic_scholar", "crossref"]
-        assert skipped == {} and all(isinstance(c, Connector) for c in ready.values())
+        assert set(skipped) == {"ieee", "acm", "scopus"} and all(
+            isinstance(c, Connector) for c in ready.values()
+        )
     finally:
         for connector in ready.values():
             connector.close()
@@ -327,3 +329,82 @@ def test_available_connectors_closes_what_it_built_when_a_factory_breaks(
 )
 def test_strip_doi(value: str | None, doi: str | None) -> None:
     assert strip_doi(value) == doi
+
+
+# ---- PR #54 round 1 ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("primary", "best", "pdf"),
+    [
+        ({"is_oa": False, "pdf_url": "https://publisher.example/paywalled.pdf"}, {}, None),
+        (
+            {"is_oa": True, "pdf_url": "https://publisher.example/open.pdf"},
+            {},
+            "https://publisher.example/open.pdf",
+        ),
+        (
+            {"is_oa": False, "pdf_url": "https://publisher.example/paywalled.pdf"},
+            {"pdf_url": "https://repo.example/open.pdf"},
+            "https://repo.example/open.pdf",
+        ),
+    ],
+)
+def test_openalex_pdf_is_only_an_open_access_copy(
+    primary: dict[str, Any], best: dict[str, Any], pdf: str | None
+) -> None:
+    work = {"id": "https://openalex.org/W1", "title": "T", "primary_location": primary}
+    connector = OpenAlexConnector(
+        transport=_transport(_answer({"results": [{**work, "best_oa_location": best}]}), [])
+    )
+    (paper,) = connector.search("x", 1)
+    assert paper.pdf_url == pdf
+
+
+@pytest.mark.parametrize(
+    "source_id",
+    ["ARXIV:2406.10149", "b47507f12a8b7d26f78a484e32a08d61d3f87358", "PMID:39000001"],
+)
+def test_semantic_scholar_get_by_other_ids(source_id: str) -> None:
+    seen: list[httpx2.Request] = []
+    paper = _json("s2_search.json")["data"][0]
+    connector = SemanticScholarConnector(transport=_transport(_answer(paper), seen))
+    assert connector.get(source_id) is not None
+    assert seen[0].url.path == f"/graph/v1/paper/{source_id}"
+
+
+@pytest.mark.parametrize("connector_class", NEW)
+@pytest.mark.parametrize("source_id", ["../authors/A1", "W1/../../x", "10.1/./x"])
+def test_get_refuses_dot_segments(connector_class: type, source_id: str) -> None:
+    seen: list[httpx2.Request] = []
+    connector = connector_class(transport=_transport(_answer({}), seen))
+    with pytest.raises(ValueError, match="path segments"):
+        connector.get(source_id)
+    assert seen == []
+
+
+def test_path_id_quotes_but_keeps_doi_slashes() -> None:
+    assert base.path_id(" 10.1000/a b?c#d ") == "10.1000/a%20b%3Fc%23d"
+    assert base.path_id("DOI:10.1/x") == "DOI:10.1/x"
+
+
+def test_crossref_title_as_a_string() -> None:
+    item = {"DOI": "10.1/x", "title": "A Whole Title"}
+    connector = CrossrefConnector(transport=_transport(_answer({"message": {"items": [item]}}), []))
+    (paper,) = connector.search("x", 1)
+    assert paper.title == "A Whole Title"
+
+
+@pytest.mark.parametrize(
+    ("header", "wait"), [("7", 7.0), ("600", 60.0), ("soon", 1.0), (None, 1.0)]
+)
+def test_retry_after_is_honoured_and_capped(header: str | None, wait: float) -> None:
+    sleeps: list[float] = []
+    seen: list[httpx2.Request] = []
+    busy = httpx2.Response(429, headers={"Retry-After": header} if header else {})
+    answers = [busy, httpx2.Response(200, text="ok")]
+    client = base.HttpClient(
+        "test", transport=_transport(lambda r: answers[len(seen) - 1], seen), sleep=sleeps.append
+    )
+    assert client.get("https://example.test/x").text == "ok"
+    assert sleeps == [wait]  # the larger of the backoff (1 s) and Retry-After, at most 60 s
