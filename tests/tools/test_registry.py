@@ -234,7 +234,9 @@ def test_invalid_arguments(store: ProjectStore, registry: ToolRegistry) -> None:
     # the jsonschema message quotes the offending value: it is cut, so a large wrong-typed draft
     # never reaches the result or the audit log in full
     huge = tools.call(ToolCall(id="c4", name="read_brief", arguments={"text": ["x" * 5000]}))
-    assert huge.error is not None and len(huge.error) < MAX_ERROR_CHARS + 100
+    prefix = "arguments do not match the schema at text (type): "
+    assert huge.error is not None and huge.error.startswith(prefix)
+    assert len(huge.error) == len(prefix) + MAX_ERROR_CHARS  # the jsonschema text is cut exactly
     assert "(type)" in huge.error and huge.error.endswith("…")
     wrong = tools.call(ToolCall(id="c2", name="read_brief", arguments={"text": "a", "times": 0}))
     assert wrong.error is not None and "times" in wrong.error

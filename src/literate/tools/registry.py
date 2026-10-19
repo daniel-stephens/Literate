@@ -167,7 +167,7 @@ class ToolRegistry:
             tool = Tool(
                 name=name,
                 description=description,
-                parameters=NO_ARGUMENTS if parameters is None else parameters,
+                parameters=dict(NO_ARGUMENTS) if parameters is None else parameters,
                 fn=fn,
             )
         except ValidationError as exc:
