@@ -13,18 +13,24 @@ it was created with.
 
 from __future__ import annotations
 
+import re
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from literate.core.models import DecisionValue
 
 ReviewType = Literal["scoping", "systematic", "rapid"]
-REVIEW_TYPES: tuple[str, ...] = ("scoping", "systematic", "rapid")
+REVIEW_TYPES: tuple[str, ...] = get_args(ReviewType)
+DECISION_VALUES: tuple[str, ...] = get_args(DecisionValue)
 
 HumanChecksMode = Literal["all", "unsure_and_includes", "spot_check"]
 ReportingChecklist = Literal["PRISMA-ScR", "PRISMA-2020+PRISMA-S", "PRISMA-RR-draft"]
 
 SPOT_CHECK_PREFIX = "spot_check:"
+_FRACTION = re.compile(r"^(0|1|0?\.\d+|1\.0+)$")
+"""A plain decimal fraction: ``0.2``, ``.25``, ``1``; no exponents, spaces or underscores."""
 
 
 class UnknownBundleError(ValueError):
@@ -44,23 +50,35 @@ class HumanChecks(BaseModel):
 
     mode: HumanChecksMode
     fraction: float | None = Field(default=None, gt=0.0, le=1.0)
+    """Required for ``spot_check``, forbidden otherwise."""
+
+    @model_validator(mode="after")
+    def _fraction_matches_mode(self) -> HumanChecks:
+        if self.mode == "spot_check" and self.fraction is None:
+            raise ValueError("spot_check needs a fraction")
+        if self.mode != "spot_check" and self.fraction is not None:
+            raise ValueError(f"{self.mode} takes no fraction")
+        return self
 
     @classmethod
     def parse(cls, text: str) -> HumanChecks:
         """From the spec's string form: ``all``, ``unsure_and_includes`` or ``spot_check:0.2``.
 
+        The fraction must be a plain decimal in (0, 1] (``0.2``, ``.25``, ``1``); exponents,
+        spaces and underscores are rejected so the stored string is exactly what was written.
+
         Raises:
             ValueError: the text is not one of those forms or the fraction is not in (0, 1].
         """
-        if text in ("all", "unsure_and_includes"):
-            return cls(mode=text)  # type: ignore[arg-type]
+        if text == "all":
+            return cls(mode="all")
+        if text == "unsure_and_includes":
+            return cls(mode="unsure_and_includes")
         if text.startswith(SPOT_CHECK_PREFIX):
             raw = text[len(SPOT_CHECK_PREFIX) :]
-            try:
-                fraction = float(raw)
-            except ValueError:
-                raise ValueError(f"spot_check fraction {raw!r} is not a number") from None
-            return cls(mode="spot_check", fraction=fraction)
+            if not _FRACTION.match(raw):
+                raise ValueError(f"spot_check fraction {raw!r} must be a decimal in (0, 1]")
+            return cls(mode="spot_check", fraction=float(raw))
         raise ValueError(
             f"human_checks must be 'all', 'unsure_and_includes' or 'spot_check:<fraction>', "
             f"not {text!r}"
@@ -68,11 +86,20 @@ class HumanChecks(BaseModel):
 
     def __str__(self) -> str:
         if self.mode == "spot_check":
-            return f"{SPOT_CHECK_PREFIX}{self.fraction:g}"
+            return f"{SPOT_CHECK_PREFIX}{self.fraction!r}"
         return self.mode
 
-    def applies_to(self, decision: str) -> bool:
-        """Whether a human must check a decision with this value (include, exclude or unsure)."""
+    def applies_to(self, decision: DecisionValue) -> bool:
+        """Whether a human must check a decision with this value by rule.
+
+        Raises:
+            ValueError: ``decision`` is not ``include``, ``exclude`` or ``unsure``; a typo must not
+            read as "nobody needs to look".
+        """
+        if decision not in DECISION_VALUES:
+            raise ValueError(
+                f"unknown decision {decision!r}; expected one of {', '.join(DECISION_VALUES)}"
+            )
         if self.mode == "all":
             return True
         if self.mode == "unsure_and_includes":
@@ -83,8 +110,9 @@ class HumanChecks(BaseModel):
 class ReviewSettings(BaseModel):
     """The settings bundle of one review type (SPEC §3.3).
 
-    Frozen; unknown fields are an error; values are checked strictly (``"yes"`` is not a bool), so a
-    typo in a bundle fails at import rather than changing how strict a review is.
+    Frozen, and its only collection is a tuple, so stage code cannot change a bundle in place;
+    unknown fields are an error; values are checked strictly (``"yes"`` is not a bool), so a typo
+    in a bundle fails at import rather than changing how strict a review is.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -95,7 +123,7 @@ class ReviewSettings(BaseModel):
     human_checks: str
     """The spec's string form; :attr:`checks` is the parsed one."""
     quality_scoring: bool
-    required_fields: list[str] = Field(min_length=1)
+    required_fields: tuple[str, ...] = Field(min_length=1)
     reporting_checklist: ReportingChecklist
     calibration_size: int = Field(default=20, ge=1)
 
@@ -106,7 +134,7 @@ class ReviewSettings(BaseModel):
 
     @field_validator("required_fields")
     @classmethod
-    def _non_empty_names(cls, fields: list[str]) -> list[str]:
+    def _non_empty_names(cls, fields: tuple[str, ...]) -> tuple[str, ...]:
         if any(not f or f != f.strip() for f in fields):
             raise ValueError("required_fields must be non-empty names without surrounding spaces")
         if len(set(fields)) != len(fields):
@@ -127,7 +155,7 @@ BUNDLES: MappingProxyType[str, ReviewSettings] = MappingProxyType(
             agent_may_exclude_alone=False,
             human_checks="unsure_and_includes",
             quality_scoring=False,
-            required_fields=["title", "year", "source"],
+            required_fields=("title", "year", "source"),
             reporting_checklist="PRISMA-ScR",
             calibration_size=20,
         ),
@@ -137,7 +165,7 @@ BUNDLES: MappingProxyType[str, ReviewSettings] = MappingProxyType(
             agent_may_exclude_alone=False,
             human_checks="all",
             quality_scoring=True,
-            required_fields=["title", "year", "source", "doi"],
+            required_fields=("title", "year", "source", "doi"),
             reporting_checklist="PRISMA-2020+PRISMA-S",
             calibration_size=20,
         ),
@@ -147,7 +175,7 @@ BUNDLES: MappingProxyType[str, ReviewSettings] = MappingProxyType(
             agent_may_exclude_alone=True,
             human_checks="spot_check:0.2",
             quality_scoring=False,
-            required_fields=["title", "year", "source"],
+            required_fields=("title", "year", "source"),
             reporting_checklist="PRISMA-RR-draft",
             calibration_size=10,
         ),

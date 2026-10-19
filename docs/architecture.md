@@ -231,7 +231,9 @@ with the reason, never empty fake content. Every schema refuses unknown properti
 kept as the spec's string and parsed on demand into `HumanChecks`, whose `applies_to(decision)` says
 whether a human must check a decision by rule), `quality_scoring`, `required_fields`,
 `reporting_checklist` (`PRISMA-ScR`, `PRISMA-2020+PRISMA-S` or `PRISMA-RR-draft`) and
-`calibration_size` (default 20). Bundles are frozen pydantic models with unknown fields forbidden.
+`calibration_size` (default 20). Bundles are frozen, strict pydantic models with unknown fields
+forbidden; `required_fields` is a tuple, so a stage cannot change the shared bundle in place either.
+`applies_to` refuses an unknown decision value rather than answering "no check needed".
 `BUNDLES` is a read-only mapping of the three built-ins (`scoping`, `systematic`, `rapid`), reached
 through `get_bundle(name)` (`UnknownBundleError` otherwise) and listed by `bundle_names()`.
 
