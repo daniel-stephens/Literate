@@ -192,24 +192,27 @@ def chat_turn(
     )
     store.append("chat", ChatMessage(role="user", text=text, stage=checkpoint))
     result, usage_known = run_agent(runtime, task, tools, tracker)
-    # agent.run is the turn's last write: a UI that reloads the chat on it sees the reply
-    if not result.ok:
-        reason = f"{result.stop_reason}: {result.error}"
-        failed = _fail(flow, checkpoint, result.stop_reason, reason, result.cost_usd)
-        record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
-        return failed
-    reply = str(result.output["reply"])
-    store.append("chat", ChatMessage(role="agent", text=reply, stage=checkpoint))
-    action = _action(flow, result.output.get("action"))
-    if action is not None:
-        store.append(
-            "events",
-            Event(kind=ACTION_PROPOSED, stage=CONTEXT, by=AGENT_ID, data=action.model_dump()),
+    # agent.run is the turn's last write, so a UI that reloads the chat on it sees the reply; it
+    # is written even if a chat write fails, because the call has been paid for (AGENTS §4)
+    try:
+        if not result.ok:
+            reason = f"{result.stop_reason}: {result.error}"
+            return _fail(flow, checkpoint, result.stop_reason, reason, result.cost_usd)
+        reply = str(result.output["reply"])
+        store.append("chat", ChatMessage(role="agent", text=reply, stage=checkpoint))
+        action = _action(flow, result.output.get("action"))
+        if action is not None:
+            store.append(
+                "events",
+                Event(kind=ACTION_PROPOSED, stage=CONTEXT, by=AGENT_ID, data=action.model_dump()),
+            )
+        return ChatReply(
+            ok=True, reply=reply, action=action, stop_reason="completed", cost_usd=result.cost_usd
         )
-    record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
-    return ChatReply(
-        ok=True, reply=reply, action=action, stop_reason="completed", cost_usd=result.cost_usd
-    )
+    finally:
+        # If this write fails too, its error replaces the one in flight; both are store failures,
+        # and the run must be recorded whenever the store can still take it.
+        record_agent_run(store, CONTEXT, AGENT_ID, result, usage_known=usage_known)
 
 
 def _as_message(message: ChatMessage) -> Message:

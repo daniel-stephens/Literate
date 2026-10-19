@@ -295,6 +295,43 @@ describe("StageView", () => {
     await waitFor(() => expect(screen.queryByLabelText("Protocol YAML")).not.toBeInTheDocument());
   });
 
+  it("never starts a poll while the previous one is still waiting", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const current = { status: status({ status: "not_started" }) };
+    let release: (() => void) | null = null;
+    let jobRequests = 0;
+    mockApi(scopingAwaitingReview(current));
+    const plain = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST" && url.endsWith("/scoping/run")) {
+          return new Response(JSON.stringify({ job_id: "job-0001" }), { status: 202 });
+        }
+        if (url.endsWith("/jobs/job-0001")) {
+          jobRequests += 1;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return new Response(JSON.stringify({ job_id: "job-0001", state: "running" }), { status: 200 });
+        }
+        return plain(url, init);
+      }),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Run scoping agent" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5500); // five poll intervals while the first answer hangs
+    });
+    expect(jobRequests).toBe(1);
+    await act(async () => {
+      release?.();
+      await vi.advanceTimersByTimeAsync(1500); // answered: the next poll is scheduled
+    });
+    expect(jobRequests).toBe(2);
+    vi.useRealTimers();
+  });
+
   it("keeps tracking a run through a failed poll", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const current = { status: status({ status: "not_started" }) };
