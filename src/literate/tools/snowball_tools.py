@@ -11,14 +11,15 @@ a failed lookup ``failed``, both with the reason and neither raised.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any, Literal
 
 from literate.connectors.base import (
-    MAX_LIMIT,
     CitationSource,
     ConnectorError,
     ConnectorUnavailableError,
     PaperNotFoundError,
+    SearchPage,
 )
 from literate.core.models import PaperRecord, SearchRun
 from literate.core.paths import validate_id
@@ -53,10 +54,10 @@ def run_citation_lookup(
 
     Raises:
         UnknownRecordError: no such paper in the library (nothing is written).
-        ValueError: ``limit`` outside 1..100.
+        ValueError: ``limit`` outside 1..:data:`LOOKUP_LIMIT_MAX`.
     """
-    if not 1 <= limit <= MAX_LIMIT:
-        raise ValueError(f"limit must be between 1 and {MAX_LIMIT}, got {limit}")
+    if not 1 <= limit <= LOOKUP_LIMIT_MAX:
+        raise ValueError(f"limit must be between 1 and {LOOKUP_LIMIT_MAX}, got {limit}")
     paper = store.read_paper(paper_id)
     run = SearchRun(
         run_id=run_id_for(direction, database, paper_id),
@@ -79,8 +80,8 @@ def run_citation_lookup(
         try:
             if not isinstance(connector, CitationSource):
                 raise ConnectorError(f"{database}: has no citation lookups")
-            key = connector.resolve(paper)
-            if key is None:
+            keys = connector.resolve(paper)
+            if not keys:
                 run = run.model_copy(
                     update={
                         "status": "skipped",
@@ -89,20 +90,22 @@ def run_citation_lookup(
                     }
                 )
             else:
-                run = run.model_copy(update={"query": key})
                 lookup = connector.references if direction == "references" else connector.citations
-                page = lookup(key, limit)
+                page, key = _first_known(lookup, keys, limit)
                 records = page.records
                 run = run.model_copy(
                     update={
+                        "query": key,
                         "hits": len(records),
                         "raw_ids": [r.id for r in records],
                         "total": page.total,
                         "records": records,
                     }
                 )
-        except PaperNotFoundError as exc:
-            run = run.model_copy(update={"status": "skipped", "reason": str(exc)})
+        except _NotFoundError as exc:
+            run = run.model_copy(
+                update={"status": "skipped", "reason": str(exc.error), "query": exc.key}
+            )
         except ConnectorError as exc:
             run = run.model_copy(update={"status": "failed", "reason": str(exc)})
         except Exception as exc:  # a connector bug still leaves a recorded run
@@ -111,6 +114,30 @@ def run_citation_lookup(
         finally:
             connector.close()
     return create_run(store, run), records
+
+
+class _NotFoundError(Exception):
+    """None of a paper's ids is known to the source; carries the last one tried."""
+
+    def __init__(self, error: PaperNotFoundError, key: str) -> None:
+        super().__init__(str(error))
+        self.error = error
+        self.key = key
+
+
+def _first_known(
+    lookup: Callable[[str, int], SearchPage], keys: list[str], limit: int
+) -> tuple[SearchPage, str]:
+    """The first of ``keys`` the source knows, and its page; the next is tried after a 404."""
+    for key in keys[:-1]:
+        try:
+            return lookup(key, limit), key
+        except PaperNotFoundError:
+            continue
+    try:
+        return lookup(keys[-1], limit), keys[-1]
+    except PaperNotFoundError as exc:
+        raise _NotFoundError(exc, keys[-1]) from exc
 
 
 def _unexpected(exc: Exception) -> str:
@@ -178,8 +205,11 @@ def make_lookup_tool(direction: Direction, provider: ConnectorProvider) -> Tool:
     return Tool(
         name=f"fetch_{direction}",
         description=(
-            ("The papers a library paper cites (backward snowballing). " if backward else "")
-            + ("The papers citing a library paper (forward snowballing). " if not backward else "")
+            (
+                "The papers a library paper cites (backward snowballing). "
+                if backward
+                else "The papers citing a library paper (forward snowballing). "
+            )
             + "Returns the total and the first hits; a paper the source cannot resolve comes back "
             "as status 'skipped' with the reason. Every call is logged."
         ),

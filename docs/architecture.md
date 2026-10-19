@@ -692,7 +692,9 @@ gather.search` prints the counts once results are merged.
 
 ## Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a)
 
-`CitationSource` (`connectors.base`) is a connector that can `resolve(paper)` to its own id and
+`CitationSource` (`connectors.base`) is a connector that can `resolve(paper)` to its own ids (best
+first; `run_citation_lookup` tries the next one when the source answers 404, so an unknown DOI
+falls back to the arXiv id, version suffix dropped) and
 return `references(id, limit)` (what the paper cites) and `citations(id, limit)` (what cites it) as
 a `SearchPage`. A paper the source does not know raises `PaperNotFoundError`. `OpenAlexConnector`
 resolves the stored OpenAlex id, else `doi:<DOI>`, else the arXiv DOI. Its `references` reads the
@@ -704,8 +706,29 @@ there, and unresolved entries (`paperId: null`) are left out.
 
 `fetch_references(paper_id, database, limit?)` and `fetch_citations(...)` are on the
 `gather.snowball` allowlist and in `default_registry()`. `database` is `openalex` or
-`semantic_scholar`, `limit` 1–50 (default 20), and `paper_id` must be in the library (else a tool
+`semantic_scholar`, `limit` 1–50 (default 20, also enforced by `run_citation_lookup`), and `paper_id` must be in the library (else a tool
 error). `run_citation_lookup` writes every call as a `SearchRun` of kind `references` or `citations`
 with `seed_paper`, the resolved id as `query`, and the records returned. A source that cannot run,
 a paper it cannot resolve (`unresolvable: …`) or does not know is `skipped`, and a failed or broken
 lookup is `failed`, always with the reason.
+
+## Snowball step (`literate.stages.snowball`, `literate.core.snowball`, H2-6b)
+
+`run_snowball(flow, runtime, tracker, provider=, limit=20)` drafts `gather.snowball` once a protocol
+is adopted. Code first runs `lookup_all`: the references and citations of every library paper in
+both snowball sources, each a logged run by `snowball-agent`. `candidates_draft` then deduplicates
+the returned records against the library and each other (`dedupe`). Every new record is a
+`Candidate` naming the lookups that found it (`FoundBy`: seed, direction, database, run id). Those
+found from more seeds come first, and only the first `MAX_SHOWN` = 300 are shown to the agent; the
+rest stay in the draft with `shown: false`. With no candidates the agent is not called, and an empty
+draft is submitted (`stop_reason: no_candidates`).
+
+The agent sees the adopted protocol and the shown candidates (id, title, year, venue, how each was
+found, 300 characters of abstract). After a send-back it also sees the latest draft. It has the
+`gather.snowball` tools (`read_brief`, `list_papers`, `fetch_references`, `fetch_citations`) and
+submits `SNOWBALL_OUTPUT_SCHEMA`: `selected: [{id, reason}]` and optional notes. `SnowballDraft`
+refuses an id that is not a shown candidate, or one selected twice, so the run fails as
+`invalid_output`. The draft is written as the next `snowball` version
+(`searches/snowball.vNNN.yaml`) and submitted with a summary such as `snowball v1: 12 lookups, 12
+new candidates, 2 selected`. A failure in the lookups, the agent or the write fails the checkpoint
+with the reason and writes no draft.

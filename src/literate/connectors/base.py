@@ -103,8 +103,9 @@ class CitationSource(Protocol):
 
     name: str
 
-    def resolve(self, paper: PaperRecord) -> str | None:
-        """The id to look ``paper`` up by here, or ``None`` if it has none this source can use."""
+    def resolve(self, paper: PaperRecord) -> list[str]:
+        """The ids to look ``paper`` up by here, best first; empty if it has none this source can
+        use. A caller tries the next one when the source does not know the previous one."""
         ...
 
     def references(self, source_id: str, limit: int = 20) -> SearchPage:
@@ -124,6 +125,12 @@ class CitationSource(Protocol):
             ConnectorError: the lookup failed.
         """
         ...
+
+
+def arxiv_id(paper: PaperRecord) -> str | None:
+    """The paper's arXiv id without a version suffix (``2406.10149v2`` → ``2406.10149``)."""
+    value = (paper.external_ids.get("arxiv") or "").strip()
+    return re.sub(r"v\d+$", "", value) or None
 
 
 def check_query(query: str, limit: int) -> None:

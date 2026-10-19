@@ -64,23 +64,33 @@ def test_both_are_citation_sources() -> None:
     [
         (
             PaperRecord(
-                id="a", title="t", doi="10.1/x", external_ids={"openalex": "W1", "s2": "abc"}
+                id="a",
+                title="t",
+                doi="10.1/x",
+                external_ids={"openalex": "W1", "s2": "abc", "arxiv": "2406.10149v2"},
             ),
-            "W1",
-            "abc",
+            ["W1", "doi:10.1/x", "doi:10.48550/arXiv.2406.10149"],
+            ["abc", "DOI:10.1/x", "ARXIV:2406.10149"],  # the version suffix is dropped
         ),
-        (PaperRecord(id="b", title="t", doi="https://doi.org/10.1/X"), "doi:10.1/X", "DOI:10.1/X"),
         (
-            PaperRecord(id="c", title="t", external_ids={"arxiv": "2406.10149"}),
-            "doi:10.48550/arXiv.2406.10149",
-            "ARXIV:2406.10149",
+            PaperRecord(id="b", title="t", doi="https://doi.org/10.1/X"),
+            ["doi:10.1/X"],
+            ["DOI:10.1/X"],
         ),
-        (PaperRecord(id="d", title="t"), None, None),
+        (
+            PaperRecord(
+                id="c",
+                title="t",
+                doi="10.48550/arXiv.2406.10149",
+                external_ids={"arxiv": "2406.10149"},
+            ),
+            ["doi:10.48550/arXiv.2406.10149"],  # the arXiv DOI is not asked twice
+            ["DOI:10.48550/arXiv.2406.10149", "ARXIV:2406.10149"],
+        ),
+        (PaperRecord(id="d", title="t"), [], []),
     ],
 )
-def test_resolving_a_library_paper(
-    paper: PaperRecord, openalex: str | None, s2: str | None
-) -> None:
+def test_resolving_a_library_paper(paper: PaperRecord, openalex: list[str], s2: list[str]) -> None:
     assert OpenAlexConnector().resolve(paper) == openalex
     assert SemanticScholarConnector().resolve(paper) == s2
 

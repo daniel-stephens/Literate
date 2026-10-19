@@ -154,3 +154,48 @@ def test_offered_at_gather_snowball_only(store: ProjectStore) -> None:
         ).available()
         assert ("fetch_references" in available and "fetch_citations" in available) is offered
     assert SNOWBALL_SOURCES == ("openalex", "semantic_scholar")
+
+
+# ---- PR #70 round 1 ------------------------------------------------------------------------------
+
+
+def test_an_unknown_doi_falls_back_to_the_arxiv_id(store: ProjectStore) -> None:
+    store.write_paper(
+        PaperRecord(
+            id="p-both", title="t", doi="10.1/missing", external_ids={"arxiv": "2406.10149v3"}
+        )
+    )
+    provider = Provider()
+    out = _call(
+        _tools(store, provider), "fetch_references", paper_id="p-both", database="semantic_scholar"
+    ).output
+    assert out["status"] == "ok" and out["returned"] == 3
+    paths = [r.url.path for r in provider.requests]
+    assert paths == [
+        "/graph/v1/paper/DOI:10.1/missing/references",
+        "/graph/v1/paper/ARXIV:2406.10149/references",
+    ]
+    assert store.read_search_run(out["run_id"]).query == "ARXIV:2406.10149"
+
+
+def test_every_id_unknown_is_skipped_with_the_last_one_tried(store: ProjectStore) -> None:
+    store.write_paper(PaperRecord(id="p-gone", title="t", doi="10.1/missing"))
+    out = _call(
+        _tools(store, Provider()), "fetch_citations", paper_id="p-gone", database="openalex"
+    ).output
+    run = store.read_search_run(out["run_id"])
+    assert (
+        run.status == "skipped"
+        and run.query == "doi:10.1/missing"
+        and "no work" in (run.reason or "")
+    )
+
+
+def test_lookups_are_capped_at_fifty(store: ProjectStore) -> None:
+    from literate.tools.snowball_tools import run_citation_lookup
+
+    with pytest.raises(ValueError, match="between 1 and 50"):
+        run_citation_lookup(
+            store, Provider(), "openalex", "p-deep", "references", 51, protocol_version=1, by="dana"
+        )
+    assert store.list_search_runs() == []

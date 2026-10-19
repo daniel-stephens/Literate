@@ -14,6 +14,7 @@ from literate.connectors.base import (
     HttpClient,
     PaperNotFoundError,
     SearchPage,
+    arxiv_id,
     check_query,
     json_body,
     parse_each,
@@ -80,15 +81,18 @@ class OpenAlexConnector:
         papers = parse_each(self.name, [json_body(self.name, response)], parse_work)
         return papers[0] if papers else None
 
-    def resolve(self, paper: PaperRecord) -> str | None:
-        """The paper's OpenAlex id, else ``doi:<DOI>``, else its arXiv DOI; ``None`` without any."""
+    def resolve(self, paper: PaperRecord) -> list[str]:
+        """The paper's OpenAlex id, its ``doi:<DOI>`` and its arXiv DOI, those it has, in order."""
+        keys = []
         if paper.external_ids.get("openalex"):
-            return paper.external_ids["openalex"]
+            keys.append(paper.external_ids["openalex"])
         doi = strip_doi(paper.doi)
         if doi:
-            return f"doi:{doi}"
-        arxiv = paper.external_ids.get("arxiv")
-        return f"doi:10.48550/arXiv.{arxiv}" if arxiv else None
+            keys.append(f"doi:{doi}")
+        arxiv = arxiv_id(paper)
+        if arxiv and f"doi:10.48550/arxiv.{arxiv}".casefold() not in {k.casefold() for k in keys}:
+            keys.append(f"doi:10.48550/arXiv.{arxiv}")
+        return keys
 
     def references(self, source_id: str, limit: int = 20) -> SearchPage:
         """The works ``source_id`` cites, fetched in one request; the total is how many it lists."""
