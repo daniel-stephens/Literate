@@ -87,11 +87,41 @@ Agents never get an approve tool; the CLI (H0-8) and the chat (H1-3) call these 
 other path. A property-style test runs random action sequences and checks that the checkpoint index
 always equals the number of approve events.
 
-**Persistence and resume.** Every transition appends an `Event` with `kind="stage.<action>"`, the stage,
-the actor and `data` (`from_status`, `to_status`, `current_stage`, `current_status`, plus `summary`,
-`note` or `reason`) to `events.jsonl` first, then updates `project.yaml`. The events log is the source of
-truth: a transition appends the event, adopts the new state in memory, then refreshes `project.yaml`;
-on construction the machine replays `stage.*` events (validating checkpoint and status, raising
-`CorruptProjectError` otherwise) and repairs `project.yaml` if a crash left it behind, so a restarted
-process resumes at the same checkpoint and status (the prototype restarted at step 0). `send_back_notes(stage)` returns the notes of every send-back of a stage, oldest first, for the
-agent's context on the next draft. A test scans `src/` so that only `machine.py` sets the stage fields.
+**Persistence and resume.** Every transition appends an `Event` with `kind="stage.<action>"`, the
+stage, the actor and `data` (`from_status`, `to_status`, `current_stage`, `current_status`, plus
+`summary`, `note` or `reason`) to `events.jsonl` first, then updates `project.yaml`. The events log
+is the source of truth: a transition appends the event, adopts the new state in memory, then
+refreshes `project.yaml`; on construction the machine replays `stage.*` events (validating
+checkpoint and status, raising `CorruptProjectError` otherwise) and repairs `project.yaml` if a
+crash left it behind, so a restarted process resumes at the same checkpoint and status (the
+prototype restarted at step 0). `send_back_notes(stage)` returns the notes of every send-back of a
+stage, oldest first, for the agent's context on the next draft. A test scans `src/` so that only
+`machine.py` sets the stage fields.
+## Runtime contract, fake runtime and cost tracker (`literate.runtime`, H0-4)
+
+`literate.runtime.base` is the contract between stage code and any backend. A stage builds an
+`AgentTask` (system prompt, `Message` list, `ToolSpec` list as JSON schema, optional `output_schema`,
+model hint, `max_turns`, `max_output_tokens`, `budget_remaining_usd`, stage, protocol version, seed)
+and calls `runtime.run(task, tools)`, where `tools` is a `ToolExecutor` (the registry of H0-6: one
+`call(ToolCall) -> ToolResult` method). The runtime owns the tool-use loop and returns an
+`AgentResult`: `output` (validated against the schema), `trace` of tool calls and results, `usage`,
+`cost_usd`, `model`, `runtime`, `turns` and a `stop_reason`: `completed`, `max_turns`, `budget`, `error`
+or `invalid_output`. Only `completed` is success (`result.ok`); every failure is a result with a reason,
+never an exception and never a fake success. Tasks and results are plain pydantic records so an adapter
+in another process (H5-5) can receive them. `prompt_hash(task)` is a sha256 of what the model saw
+(system, messages, tools, schema; not the limits); `validate_output` uses `jsonschema`.
+
+`literate.runtime.cost.CostTracker(store, budget_usd, prices)` records every LLM call to `costs.jsonl`
+through the store (`record(...)` → `CostRecord` with runtime, model, tokens, USD, stage, prompt hash,
+protocol version) and refuses a call before it is made when `spent + estimate > budget` (`check(model,
+tokens_in, max_tokens_out)` raises `BudgetExceededError`). It starts from the USD already in the log, so
+a restart keeps counting. The budget comes from `LITERATE_BUDGET_USD` (default 25). Prices are a table of
+USD per million tokens keyed by model name, replaceable through `prices`; an unknown model is charged
+at a conservative fallback rate and its record says so.
+
+`literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
+tool calls (executed through the executor, results fed back as `tool` messages; an executor exception
+becomes an error result), a final output (schema-checked), or an error. Every turn is charged through
+the tracker, so stage tests cover the happy path, tool errors, invalid output, API errors, turn limits
+and budget exhaustion without a network. A script can also be a callable from the messages so far to the
+next turn.

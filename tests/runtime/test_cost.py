@@ -1,0 +1,131 @@
+"""Cost tracker and budget (issue #8, H0-4)."""
+
+from pathlib import Path
+
+import pytest
+
+from literate.core.models import CostRecord
+from literate.core.store import ProjectStore
+from literate.runtime.cost import (
+    BUDGET_ENV,
+    DEFAULT_BUDGET_USD,
+    DEFAULT_PRICES,
+    FALLBACK_PRICE,
+    BudgetExceededError,
+    CostTracker,
+    budget_from_env,
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_budget_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(BUDGET_ENV, raising=False)
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> ProjectStore:
+    return ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+
+
+def test_record_appends_cost_record(store: ProjectStore) -> None:
+    tracker = CostTracker(store, budget_usd=1.0)
+    assert tracker.spent_usd == 0.0
+    assert tracker.remaining() == 1.0
+    record = tracker.record(
+        runtime="fake",
+        model="gpt-4o-mini",
+        tokens_in=1_000_000,
+        tokens_out=100_000,
+        stage="scoping",
+        prompt_hash="abc",
+        protocol_version=2,
+    )
+    assert isinstance(record, CostRecord)
+    assert record.usd == pytest.approx(0.15 + 0.06)
+    assert tracker.spent_usd == pytest.approx(0.21)
+    assert tracker.remaining() == pytest.approx(0.79)
+    logged = store.read("costs")
+    assert len(logged) == 1
+    assert logged[0].model == "gpt-4o-mini"
+    assert logged[0].stage == "scoping"
+    assert logged[0].prompt_hash == "abc"
+    assert logged[0].protocol_version == 2
+    assert logged[0].runtime == "fake"
+    assert tracker.cost_of("fake-1", 10_000, 10_000) == 0.0
+
+
+def test_tracker_resumes_from_costs_log(store: ProjectStore) -> None:
+    first = CostTracker(store, budget_usd=1.0)
+    first.record(
+        runtime="fake", model="gpt-4o", tokens_in=100_000, tokens_out=0, stage=None, prompt_hash="h"
+    )
+    second = CostTracker(ProjectStore.open(store.path.parent, "demo"), budget_usd=1.0)
+    assert second.spent_usd == pytest.approx(0.25)
+    assert second.remaining() == pytest.approx(0.75)
+
+
+def test_check_refuses_call_over_budget(store: ProjectStore) -> None:
+    tracker = CostTracker(store, budget_usd=0.5)
+    # 100k in + 10k out on gpt-4o = 0.25 + 0.10 = 0.35: fits
+    assert tracker.check("gpt-4o", 100_000, 10_000) == pytest.approx(0.35)
+    tracker.record(
+        runtime="fake",
+        model="gpt-4o",
+        tokens_in=100_000,
+        tokens_out=10_000,
+        stage=None,
+        prompt_hash="h",
+    )
+    with pytest.raises(BudgetExceededError) as info:
+        tracker.check("gpt-4o", 100_000, 10_000)  # another 0.35 would reach 0.70 > 0.5
+    assert info.value.spent_usd == pytest.approx(0.35)
+    assert info.value.budget_usd == 0.5
+    assert info.value.estimated_usd == pytest.approx(0.35)
+    assert "past the budget" in str(info.value)
+    assert len(store.read("costs")) == 1  # the refused call was not recorded
+    assert tracker.check("gpt-4o", 10_000, 1_000) == pytest.approx(0.035)  # smaller call still fits
+    # exactly reaching the budget is allowed; crossing it is not
+    exact = CostTracker(store, budget_usd=0.35 + 0.35)
+    assert exact.check("gpt-4o", 100_000, 10_000) == pytest.approx(0.35)
+    zero = CostTracker(store, budget_usd=0.35)
+    with pytest.raises(BudgetExceededError):
+        zero.check("gpt-4o", 1, 0)
+    assert zero.check("fake-1", 1_000_000, 1_000_000) == 0.0  # free calls always fit
+
+
+def test_unknown_model_uses_fallback_price(store: ProjectStore) -> None:
+    tracker = CostTracker(store, budget_usd=100.0)
+    assert not tracker.is_known_model("gpt-9-ultra")
+    assert tracker.price_of("gpt-9-ultra") == FALLBACK_PRICE
+    assert FALLBACK_PRICE[0] >= max(p[0] for p in DEFAULT_PRICES.values())
+    assert FALLBACK_PRICE[1] >= max(p[1] for p in DEFAULT_PRICES.values())
+    record = tracker.record(
+        runtime="openai",
+        model="gpt-9-ultra",
+        tokens_in=1_000_000,
+        tokens_out=0,
+        stage=None,
+        prompt_hash="h",
+    )
+    assert record.usd == FALLBACK_PRICE[0]
+    assert "gpt-9-ultra" in record.model and "unpriced" in record.model
+    priced = CostTracker(store, budget_usd=100.0, prices={"gpt-9-ultra": (1.0, 2.0)})
+    assert priced.is_known_model("gpt-9-ultra")
+    assert priced.cost_of("gpt-9-ultra", 1_000_000, 1_000_000) == pytest.approx(3.0)
+
+
+def test_budget_from_env(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert budget_from_env() == DEFAULT_BUDGET_USD == 25.0
+    assert CostTracker(store).budget_usd == 25.0
+    monkeypatch.setenv(BUDGET_ENV, "")
+    assert budget_from_env() == 25.0
+    monkeypatch.setenv(BUDGET_ENV, "3.5")
+    assert budget_from_env() == 3.5
+    assert CostTracker(store).budget_usd == 3.5
+    assert CostTracker(store, budget_usd=0.1).budget_usd == 0.1  # explicit argument wins
+    for bad in ["abc", "-1", "nan"]:
+        monkeypatch.setenv(BUDGET_ENV, bad)
+        with pytest.raises(ValueError, match=BUDGET_ENV):
+            budget_from_env()
+    with pytest.raises(ValueError):
+        CostTracker(store, budget_usd=-5)

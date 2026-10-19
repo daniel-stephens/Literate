@@ -1,0 +1,133 @@
+"""Runtime contract records and helpers (issue #8, H0-4)."""
+
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from literate.runtime.base import (
+    AgentResult,
+    AgentRuntime,
+    AgentTask,
+    Message,
+    ToolCall,
+    ToolExecutor,
+    ToolResult,
+    ToolSpec,
+    TraceEntry,
+    Usage,
+    estimate_tokens,
+    prompt_hash,
+    task_text,
+    validate_output,
+)
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"questions": {"type": "array", "items": {"type": "string"}, "minItems": 1}},
+    "required": ["questions"],
+    "additionalProperties": False,
+}
+
+
+def _task(**overrides: object) -> AgentTask:
+    base: dict[str, object] = {
+        "system": "You draft scoping questions.",
+        "messages": [Message(role="user", content="Draft three questions.")],
+        "tools": [ToolSpec(name="read_brief", description="Read the brief")],
+        "output_schema": SCHEMA,
+        "model": "fake-1",
+        "max_turns": 4,
+        "budget_remaining_usd": 1.0,
+        "stage": "scoping",
+        "protocol_version": 1,
+    }
+    return AgentTask.model_validate({**base, **overrides})
+
+
+def test_task_and_result_roundtrip() -> None:
+    task = _task()
+    assert AgentTask.model_validate_json(task.model_dump_json()) == task
+    call = ToolCall(id="c1", name="read_brief", arguments={"version": 1})
+    result = AgentResult(
+        output={"questions": ["q1"]},
+        trace=[
+            TraceEntry(
+                turn=1,
+                call=call,
+                result=ToolResult(call_id="c1", name="read_brief", output="brief text"),
+            )
+        ],
+        usage=Usage(tokens_in=10, tokens_out=5, calls=2),
+        cost_usd=0.001,
+        model="fake-1",
+        runtime="fake",
+        stop_reason="completed",
+    )
+    assert AgentResult.model_validate_json(result.model_dump_json()) == result
+    assert result.ok
+    assert not result.model_copy(update={"stop_reason": "budget"}).ok
+    assert json.loads(result.model_dump_json())["trace"][0]["call"]["arguments"] == {"version": 1}
+    # unknown fields and bad values are rejected
+    with pytest.raises(ValidationError):
+        AgentTask.model_validate({**task.model_dump(), "temperature": 0.2})
+    with pytest.raises(ValidationError):
+        _task(max_turns=0)
+    with pytest.raises(ValidationError):
+        _task(budget_remaining_usd=-1)
+    with pytest.raises(ValidationError):
+        AgentResult(model="m", runtime="fake", stop_reason="gave_up")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Message(role="model", content="x")  # type: ignore[arg-type]
+    assert ToolSpec(name="t", description="d").parameters == {"type": "object", "properties": {}}
+
+
+def test_prompt_hash_is_stable() -> None:
+    task = _task()
+    assert prompt_hash(task) == prompt_hash(_task())
+    assert len(prompt_hash(task)) == 64
+    changed = _task(messages=[Message(role="user", content="Draft four questions.")])
+    assert prompt_hash(changed) != prompt_hash(task)
+    assert prompt_hash(_task(system="other")) != prompt_hash(task)
+    assert prompt_hash(_task(tools=[])) != prompt_hash(task)
+    assert prompt_hash(_task(output_schema=None)) != prompt_hash(task)
+    # limits and hints are not part of what the model saw
+    assert prompt_hash(_task(max_turns=9, budget_remaining_usd=5.0, model="x")) == prompt_hash(task)
+
+
+def test_validate_output() -> None:
+    assert validate_output({"questions": ["q1"]}, SCHEMA) is None
+    assert validate_output("anything", None) is None
+    problem = validate_output({"questions": []}, SCHEMA)
+    assert problem is not None and "questions" in problem and "schema" in problem
+    problem = validate_output({"questions": ["q"], "extra": 1}, SCHEMA)
+    assert problem is not None and "<root>" in problem
+    problem = validate_output("not an object", SCHEMA)
+    assert problem is not None
+    problem = validate_output({}, {"type": "nonsense"})
+    assert problem is not None and "schema itself is invalid" in problem
+
+
+def test_token_estimate_and_task_text() -> None:
+    assert estimate_tokens("") == 1
+    assert estimate_tokens("a" * 400) == 100
+    text = task_text(_task())
+    assert "You draft scoping questions." in text
+    assert "Draft three questions." in text
+    assert "read_brief" in text
+
+
+def test_protocols_are_runtime_checkable() -> None:
+    class Executor:
+        def call(self, call: ToolCall) -> ToolResult:
+            return ToolResult(call_id=call.id, name=call.name, output="ok")
+
+    class Runtime:
+        name = "x"
+
+        def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
+            return AgentResult(model="m", runtime="x", stop_reason="completed")
+
+    assert isinstance(Executor(), ToolExecutor)
+    assert isinstance(Runtime(), AgentRuntime)
+    assert not isinstance(object(), ToolExecutor)
