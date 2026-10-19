@@ -19,8 +19,9 @@ Guarantees:
 - **Versioned documents never change.** `write_version(kind, text)` creates the next `vNNN` file for
   `brief` (`brief/brief.vNNN.md`), `protocol` (`protocol/questions.vNNN.yaml`) or `report`
   (`reports/report.vNNN.md`). `read_latest`, `read_version` and `list_versions` read them. The file is
-  created exclusively (hard link from the temp file), so a duplicate version number is an error, never
-  an overwrite.
+  created exclusively (hard link from the temp file; on file systems without hard links such as exFAT
+  or some network mounts, an `O_EXCL` create), so a duplicate version number is an error, never an
+  overwrite.
 - **Logs are append-only.** `append(log, record)` adds one JSON line to `decisions`, `answers`, `chat`,
   `events` or `costs`, after checking the record is the log's model (`Decision`, `Answer`,
   `ChatMessage`, `Event`, `CostRecord` in `literate.core.models`) and re-validating its values, so a
@@ -31,8 +32,14 @@ Guarantees:
   `[A-Za-z0-9][A-Za-z0-9_-]{0,127}`, upload names a single safe path component (Unicode letters and
   digits, `.`, `_`, space, `-`; NFC-normalised; no leading dot, no trailing space or dot). Anything
   else raises `InvalidNameError` before any path is built.
+- **Every write re-validates.** `write_paper`, `write_pages`, `write_search_run` and `append` validate
+  the record's current values before writing (`model_copy(update=…)` and `model_construct` bypass
+  pydantic's checks). Every read wraps a parse or validation failure, or a missing log file, in
+  `CorruptProjectError`, so callers catch one family: `StoreError`.
 - **Fixed identity.** `update_meta` refuses to change `slug` or `created`; `open` raises
   `CorruptProjectError` if `project.yaml` cannot be parsed or names a different slug than its folder.
+- **Platform note.** The directory fsync after a write is skipped on Windows, where a directory cannot
+  be opened for fsync; writes stay atomic there, only durability across a power loss is weaker.
 
 Other files: `write_paper`/`read_paper`/`list_papers` (`papers/<id>.json`, `PaperRecord`),
 `write_pages`/`read_pages` (`text/<id>.pages.json`, a list of `PageText`), `write_search_run`/

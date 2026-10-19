@@ -16,6 +16,7 @@ Nothing else in ``src/`` writes under a project folder; ``tests/core/test_store.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -23,7 +24,7 @@ import shutil
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any, Literal, overload
+from typing import Any, Literal, TypeVar, overload
 
 import yaml
 from pydantic import ValidationError
@@ -41,6 +42,8 @@ from literate.core.models import (
     StoreModel,
 )
 from literate.core.paths import SLUG_PATTERN, validate_filename, validate_id, validate_slug
+
+_M = TypeVar("_M", bound=StoreModel)
 
 META_FILE = "project.yaml"
 TEMP_PREFIX = ".tmp-"
@@ -62,9 +65,20 @@ VERSIONED: dict[str, tuple[str, str]] = {
     "protocol": ("protocol", "questions.v{n:03d}.yaml"),
     "report": ("reports", "report.v{n:03d}.md"),
 }
-_VERSION_RE = re.compile(r"\.v(\d{3,})\.")
+
+
+def _version_regex(pattern: str) -> re.Pattern[str]:
+    """Regex that fullmatches a version file name for ``pattern`` and captures the number."""
+    prefix, suffix = pattern.split("{n:03d}")
+    return re.compile(re.escape(prefix) + r"(\d{3,})" + re.escape(suffix))
+
+
+_VERSION_RES = {kind: _version_regex(pattern) for kind, (_, pattern) in VERSIONED.items()}
 
 REPORT_ARTIFACTS = frozenset({"prisma.json", "references.bib", "papers.csv"})
+
+# errno values meaning "this file system cannot hard-link"; any other OSError from os.link is real
+_NO_HARDLINK_ERRNOS = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV})
 
 
 class StoreError(Exception):
@@ -88,7 +102,13 @@ class CorruptProjectError(StoreError):
 
 
 def _fsync_dir(folder: Path) -> None:
-    """Flush a directory entry change (a rename or a new file) to disk."""
+    """Flush a directory entry change (a rename or a new file) to disk.
+
+    Skipped on Windows, where a directory cannot be opened for fsync; the write itself is still
+    atomic there, only its durability across a power loss is weaker.
+    """
+    if os.name == "nt":  # pragma: no cover - platform specific
+        return
     fd = os.open(folder, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -127,7 +147,12 @@ def _atomic_write(target: Path, data: bytes) -> None:
 
 
 def _atomic_create(target: Path, data: bytes) -> None:
-    """Create ``target`` with ``data`` atomically; fail if it already exists (never overwrite)."""
+    """Create ``target`` with ``data``; fail if it already exists (never overwrite).
+
+    The fsynced temp file is hard-linked into place, which is atomic and exclusive. On a file system
+    without hard links (exFAT, some network mounts) the fallback is an exclusive ``O_EXCL`` create
+    followed by the write, which is still never an overwrite but can briefly expose a partial file.
+    """
     tmp_name: str | None = None
     try:
         tmp_name = _write_temp(target, data)
@@ -135,10 +160,26 @@ def _atomic_create(target: Path, data: bytes) -> None:
             os.link(tmp_name, target)  # fails with FileExistsError instead of replacing
         except FileExistsError as exc:
             raise StoreError(f"refusing to overwrite existing {target}") from exc
+        except OSError as exc:
+            if exc.errno not in _NO_HARDLINK_ERRNOS:
+                raise
+            _exclusive_write(target, data)  # hard links unsupported here
         _fsync_dir(target.parent)
     finally:
         if tmp_name is not None:
             Path(tmp_name).unlink(missing_ok=True)
+
+
+def _exclusive_write(target: Path, data: bytes) -> None:
+    """Create ``target`` with ``O_EXCL`` and write ``data``; raise ``StoreError`` if it exists."""
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError as exc:
+        raise StoreError(f"refusing to overwrite existing {target}") from exc
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def _append_line(target: Path, line: str) -> None:
@@ -154,6 +195,24 @@ def _append_line(target: Path, line: str) -> None:
 def _dump_json(value: Any) -> bytes:
     """Serialise a JSON value (already in ``model_dump(mode="json")`` form) with sorted keys."""
     return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
+def _validated(record: StoreModel) -> dict[str, Any]:
+    """Re-validate ``record`` from its field values and return its JSON form.
+
+    ``model_copy(update=...)`` and ``model_construct`` bypass validation, so every write checks the
+    values again rather than trusting the instance.
+    """
+    model = type(record)
+    return model.model_validate(record.model_dump(mode="json")).model_dump(mode="json")
+
+
+def _load_json(target: Path, what: str) -> Any:
+    """Parse a JSON file, raising ``CorruptProjectError`` if it cannot be read as JSON."""
+    try:
+        return json.loads(target.read_bytes())
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise CorruptProjectError(f"{what} ({target.name}) is not valid JSON: {exc}") from exc
 
 
 class ProjectStore:
@@ -214,11 +273,11 @@ class ProjectStore:
             store = cls(building, meta)
             store._write_meta(meta)
             os.rename(building, path)
-            _fsync_dir(root)
         except BaseException:
             shutil.rmtree(building, ignore_errors=True)
             raise
         store._path = path
+        _fsync_dir(root)  # after the rename: the project exists even if this raises
         return store
 
     @classmethod
@@ -308,12 +367,12 @@ class ProjectStore:
 
     def list_versions(self, kind: DocumentKind) -> list[int]:
         """Version numbers present for ``kind`` (``brief``, ``protocol``, ``report``), ascending."""
-        folder, pattern = self._version_dir(kind)
-        prefix = pattern.split(".v")[0]
+        folder, _ = self._version_dir(kind)
+        regex = _VERSION_RES[kind]
         versions = []
         for file in folder.iterdir():
-            match = _VERSION_RE.search(file.name)
-            if match and file.name.startswith(prefix + ".v"):
+            match = regex.fullmatch(file.name)
+            if match:
                 versions.append(int(match.group(1)))
         return sorted(versions)
 
@@ -353,7 +412,10 @@ class ProjectStore:
     def _log_file(self, log: str) -> tuple[Path, type[StoreModel]]:
         if log not in LOGS:
             raise ValueError(f"unknown log {log!r}; expected one of {sorted(LOGS)}")
-        return self._path / f"{log}.jsonl", LOGS[log]
+        target = self._path / f"{log}.jsonl"
+        if not target.is_file():
+            raise CorruptProjectError(f"{target.name} is missing from the project folder")
+        return target, LOGS[log]
 
     def append(self, log: LogName, record: StoreModel) -> None:
         """Append one record to a log. The record must be an instance of the log's model.
@@ -365,12 +427,12 @@ class ProjectStore:
             ValueError: Unknown log name.
             TypeError: The record is not the right model for this log.
             pydantic.ValidationError: The record's current values are not valid for the model.
+            CorruptProjectError: The log file has been removed from the project folder.
         """
         target, model = self._log_file(log)
         if not isinstance(record, model):
             raise TypeError(f"log {log!r} takes {model.__name__}, not {type(record).__name__}")
-        payload = model.model_validate(record.model_dump(mode="json")).model_dump(mode="json")
-        _append_line(target, json.dumps(payload, sort_keys=True))
+        _append_line(target, json.dumps(_validated(record), sort_keys=True))
 
     @overload
     def read(self, log: Literal["decisions"]) -> list[Decision]: ...
@@ -387,7 +449,8 @@ class ProjectStore:
         """All records of a log, in the order they were appended.
 
         Raises:
-            CorruptProjectError: A line cannot be parsed or validated; the message names the line.
+            CorruptProjectError: The log file is missing, or a line cannot be parsed or validated
+                (the message names the line).
         """
         target, model = self._log_file(log)
         records: list[StoreModel] = []
@@ -408,18 +471,28 @@ class ProjectStore:
 
     def write_paper(self, record: PaperRecord) -> None:
         """Create or replace ``papers/<id>.json``."""
-        _atomic_write(self._paper_file(record.id), _dump_json(record.model_dump(mode="json")))
+        _atomic_write(self._paper_file(record.id), _dump_json(_validated(record)))
 
     def read_paper(self, paper_id: str) -> PaperRecord:
         """Read one paper record.
 
         Raises:
             UnknownRecordError: No such paper.
+            CorruptProjectError: The file is not valid JSON or not a valid record.
         """
         target = self._paper_file(paper_id)
         if not target.is_file():
             raise UnknownRecordError(f"no paper {paper_id!r}")
-        return PaperRecord.model_validate_json(target.read_bytes())
+        return self._validate_file(PaperRecord, _load_json(target, "paper"), target)
+
+    @staticmethod
+    def _validate_file(model: type[_M], raw: Any, target: Path) -> _M:
+        try:
+            return model.model_validate(raw)
+        except ValidationError as exc:
+            raise CorruptProjectError(
+                f"{target.name} is not a valid {model.__name__}: {exc}"
+            ) from exc
 
     def has_paper(self, paper_id: str) -> bool:
         """Whether ``papers/<id>.json`` exists."""
@@ -435,7 +508,7 @@ class ProjectStore:
     def write_pages(self, paper_id: str, pages: list[PageText]) -> str:
         """Write ``text/<id>.pages.json`` and return its path relative to the project folder."""
         target = self._pages_file(paper_id)
-        _atomic_write(target, _dump_json([p.model_dump(mode="json") for p in pages]))
+        _atomic_write(target, _dump_json([_validated(p) for p in pages]))
         return str(target.relative_to(self._path))
 
     def read_pages(self, paper_id: str) -> list[PageText]:
@@ -443,12 +516,15 @@ class ProjectStore:
 
         Raises:
             UnknownRecordError: The paper has no extracted text.
+            CorruptProjectError: The file is not valid JSON or not a list of pages.
         """
         target = self._pages_file(paper_id)
         if not target.is_file():
             raise UnknownRecordError(f"no page text for paper {paper_id!r}")
-        raw = json.loads(target.read_text(encoding="utf-8"))
-        return [PageText.model_validate(item) for item in raw]
+        raw = _load_json(target, "page text")
+        if not isinstance(raw, list):
+            raise CorruptProjectError(f"{target.name} is not a list of pages")
+        return [self._validate_file(PageText, item, target) for item in raw]
 
     # ---- search runs -----------------------------------------------------------------------------
 
@@ -457,18 +533,19 @@ class ProjectStore:
 
     def write_search_run(self, run: SearchRun) -> None:
         """Create or replace ``searches/<run_id>.json``."""
-        _atomic_write(self._search_file(run.run_id), _dump_json(run.model_dump(mode="json")))
+        _atomic_write(self._search_file(run.run_id), _dump_json(_validated(run)))
 
     def read_search_run(self, run_id: str) -> SearchRun:
         """Read one search run.
 
         Raises:
             UnknownRecordError: No such run.
+            CorruptProjectError: The file is not valid JSON or not a valid run.
         """
         target = self._search_file(run_id)
         if not target.is_file():
             raise UnknownRecordError(f"no search run {run_id!r}")
-        return SearchRun.model_validate_json(target.read_bytes())
+        return self._validate_file(SearchRun, _load_json(target, "search run"), target)
 
     def list_search_runs(self) -> list[str]:
         """Ids of all search runs, sorted."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -238,6 +239,33 @@ def test_version_files_are_created_exclusively(
     assert sorted(p.name for p in (store.path / "brief").iterdir()) == ["brief.v001.md"]
 
 
+def test_version_create_falls_back_without_hard_links(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a file system without hard links the version is still created exclusively."""
+
+    def no_links(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        raise OSError(errno.ENOTSUP, "hard links not supported")
+
+    monkeypatch.setattr(os, "link", no_links)
+    assert store.write_version("brief", "first") == 1
+    assert store.read_latest("brief") == (1, "first")
+    monkeypatch.setattr(ProjectStore, "list_versions", lambda self, kind: [])
+    with pytest.raises(StoreError, match="refusing to overwrite"):
+        store.write_version("brief", "clobber")
+    monkeypatch.undo()
+    assert store.read_version("brief", 1) == "first"
+    assert sorted(p.name for p in (store.path / "brief").iterdir()) == ["brief.v001.md"]
+
+
+def test_list_versions_ignores_lookalike_files(store: ProjectStore) -> None:
+    store.write_version("brief", "first")
+    for name in ["brief.v009.md.bak", "brief.v010.md~", "old-brief.v011.md", "brief.v12.md"]:
+        (store.path / "brief" / name).write_text("x")
+    assert store.list_versions("brief") == [1]
+    assert store.write_version("brief", "second") == 2
+
+
 def test_read_latest_when_empty(store: ProjectStore) -> None:
     assert store.read_latest("brief") is None
     assert store.read_latest("protocol") is None
@@ -338,6 +366,15 @@ def test_read_names_the_corrupt_line(store: ProjectStore) -> None:
     (store.path / "decisions.jsonl").write_text('{"paper_id": "p1"}\n')
     with pytest.raises(CorruptProjectError, match="decisions.jsonl line 1"):
         store.read("decisions")
+
+
+def test_missing_log_file_is_reported(store: ProjectStore) -> None:
+    (store.path / "events.jsonl").unlink()
+    with pytest.raises(CorruptProjectError, match="events.jsonl is missing"):
+        store.read("events")
+    with pytest.raises(CorruptProjectError, match="events.jsonl is missing"):
+        store.append("events", Event(kind="x"))
+    assert not (store.path / "events.jsonl").exists()  # append did not quietly recreate it
 
 
 def test_logged_records_carry_a_protocol_version() -> None:
@@ -445,6 +482,37 @@ def test_paper_and_text_roundtrip(store: ProjectStore) -> None:
         store.write_paper(_paper("../escape"))
     with pytest.raises(ValidationError):
         PageText(page=0, text="")
+
+
+def test_file_writes_revalidate_and_reads_report_corruption(store: ProjectStore) -> None:
+    """model_copy(update=...) bypasses validation; the store re-checks values before writing."""
+    record = _paper("p1", page_count=2)
+    store.write_paper(record)
+    with pytest.raises(ValidationError):
+        store.write_paper(record.model_copy(update={"page_count": -1}))
+    assert store.read_paper("p1").page_count == 2
+    with pytest.raises(ValidationError):
+        store.write_pages("p1", [PageText.model_construct(page=0, text="x")])
+    run = SearchRun(run_id="r1", database="d", query="q")
+    with pytest.raises(ValidationError):
+        store.write_search_run(run.model_copy(update={"hits": -5}))
+    assert store.list_search_runs() == []
+
+    (store.path / "papers" / "p1.json").write_text("{not json")
+    with pytest.raises(CorruptProjectError, match="not valid JSON"):
+        store.read_paper("p1")
+    (store.path / "papers" / "p1.json").write_text('{"id": "p1"}')
+    with pytest.raises(CorruptProjectError, match="not a valid PaperRecord"):
+        store.read_paper("p1")
+    (store.path / "text" / "p1.pages.json").write_text('{"page": 1}')
+    with pytest.raises(CorruptProjectError, match="not a list of pages"):
+        store.read_pages("p1")
+    (store.path / "text" / "p1.pages.json").write_text('[{"page": 0, "text": ""}]')
+    with pytest.raises(CorruptProjectError, match="not a valid PageText"):
+        store.read_pages("p1")
+    (store.path / "searches" / "r1.json").write_text("[]")
+    with pytest.raises(CorruptProjectError, match="not a valid SearchRun"):
+        store.read_search_run("r1")
 
 
 def test_search_run_roundtrip(store: ProjectStore) -> None:
