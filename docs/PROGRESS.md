@@ -8,6 +8,21 @@ an end-of-run summary before stopping (AGENTS.md §9).
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
 
+## Preflight
+
+**2026-10-18 21:20 (session 1) — successful.**
+- Tools: `git` 2.50.1, `gh` 2.x authenticated as `daniel-stephens` (scopes: repo, workflow), `node` 24.17,
+  `npm` 11.13, `claude` 2.1.301. `codex` is not installed, so Claude Code reviews as a fresh
+  non-interactive process (`BUILDER=claude`, reviewer falls back to `claude`). `uv` is not installed
+  system-wide; `make setup` installs it into `.venv` with pip.
+- Python: the default `python3` is 3.8.1; `make setup` uses Homebrew `python3.12` (3.12.11).
+- `scripts/review.sh` flags (`-p`, `--allowedTools`, `--add-dir`) verified against `claude --help`.
+- Repository: `git init -b main`, scaffold committed, `gh repo create Literate --private --source . --push`
+  → https://github.com/daniel-stephens/Literate. Labels and milestones H0–H5 created.
+- Prototype found at `../LiteratureAgent/` (absolute: `/Users/danielstephens/Desktop/LiteratureAgent`),
+  read-only. Its `.env` was copied to `./.env` (git-ignored); `OPENAI_API_KEY` is set. `ANTHROPIC_API_KEY`
+  is not available. Benchmark PDFs: 9 files, 46 MB, in `../LiteratureAgent/media/documents/`.
+
 ## Run summaries
 
 _None yet._
