@@ -53,6 +53,8 @@ class PaperRecord(StoreModel):
     abstract: str | None = None
     venue: str | None = None
     url: str | None = None
+    pdf_url: str | None = None
+    """Where an open-access PDF may be downloaded, when the source says so."""
     external_ids: dict[str, str] = Field(default_factory=dict)
     source: str = "upload"
     """Where the metadata came from: ``upload`` or a connector name."""
