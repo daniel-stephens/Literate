@@ -426,10 +426,13 @@ by default; one local user, no authentication). Routes: `POST /projects` (like `
 build the same JSON the CLI prints with `--json`, and a test compares them. Approve, send-back and
 edit go through the flow and the machine, so the human-only rule is the machine's; no other route
 writes a checkpoint. Errors are `{"detail": <message>}`: 404 unknown project, 409 refused transition
-or existing project, 422 invalid input.
+or existing project, 422 invalid input, 500 a store that cannot be read or written. Routes run on a
+thread pool, so every write route holds its project's lock (built inside it, the flow replays the
+log it then writes): two approvals sent at once are decided in turn and the second gets 409. Reads
+take no lock.
 
 `GET /projects/{slug}/events` is server-sent events read from `events.jsonl` itself (the source of
 truth, so events recorded by the CLI or an agent appear too): every line as a message with `id` = its
 line number, `event` = its `kind` and `data` = the line, then new lines as they are appended (polled
-every 0.5 s; a line without its newline yet waits). `after=N` or `Last-Event-ID: N` resumes after line
+every 0.5 s, as bytes, so a line without its newline yet waits, even mid-character). `after=N` or `Last-Event-ID: N` resumes after line
 N; `follow=false` ends after the existing lines.

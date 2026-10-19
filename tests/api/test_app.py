@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,9 @@ from fastapi.testclient import TestClient
 
 from literate.api.app import _event_stream, create_app
 from literate.cli import main
+from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
+from literate.core.models import ChatMessage
 from literate.core.store import ProjectStore
 
 HUMAN = "dana"
@@ -116,8 +119,6 @@ def test_approve_send_back_edit(client: TestClient, tmp_path: Path) -> None:
     )
     store = ProjectStore.open(tmp_path, "demo")
     store.write_version("protocol", PROTOCOL)
-    from literate.core.flow import ProjectFlow
-
     flow = ProjectFlow(store)
     flow.start_drafting("scoping", by="scoping-agent")
     flow.submit("scoping", by="scoping-agent")
@@ -167,8 +168,6 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
 
 def test_chat_history(client: TestClient, tmp_path: Path) -> None:
     _new(client)
-    from literate.core.models import ChatMessage
-
     store = ProjectStore.open(tmp_path, "demo")
     for n in range(3):
         store.append("chat", ChatMessage(role="user", text=f"m{n}"))
@@ -234,3 +233,57 @@ def test_event_stream_follows_new_lines(tmp_path: Path, monkeypatch: pytest.Monk
     got = asyncio.run(collect())
     assert [chunk.split("\n")[1] for chunk in got] == ["event: a", "event: b", "event: c"]
     assert got[1].startswith("id: 2\n")
+
+
+def test_concurrent_approvals_are_decided_one_at_a_time(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    barrier = threading.Barrier(4)
+    codes: list[int] = []
+
+    def approve() -> None:
+        barrier.wait()
+        response = client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+        codes.append(response.status_code)
+
+    threads = [threading.Thread(target=approve) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(codes) == [200, 409, 409, 409]
+    events = ProjectStore.open(tmp_path, "demo").read("events")
+    assert len([e for e in events if e.kind == "stage.approve"]) == 1
+    assert ProjectStore.open(tmp_path, "demo").list_versions("brief") == [1, 2]
+
+
+def test_corrupt_store_is_a_server_error(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    with (tmp_path / "demo" / "events.jsonl").open("a") as handle:
+        handle.write("{not json\n")
+    response = client.get("/projects/demo")
+    assert response.status_code == 500 and response.json()["detail"]
+
+
+def test_half_written_multibyte_character_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
+    path = tmp_path / "events.jsonl"
+    line = '{"kind": "chat", "data": {"text": "caf\u00e9"}}\n'.encode()
+    split = line.index(b"\xc3") + 1  # stop inside the two-byte "\u00e9"
+    path.write_bytes(b"\n" + line[:split])
+
+    async def collect() -> str:
+        stream = _event_stream(path, 0, follow=True)
+        task = asyncio.ensure_future(anext(stream))
+        await asyncio.sleep(0.05)
+        assert not task.done()  # nothing sent for the half-written line
+        with path.open("ab") as handle:
+            handle.write(line[split:])
+        chunk = await task
+        await stream.aclose()
+        return chunk
+
+    chunk = asyncio.run(collect())
+    assert chunk.startswith("id: 2\n")  # the blank first line keeps its number
+    assert "caf\u00e9" in chunk

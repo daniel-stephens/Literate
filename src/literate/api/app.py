@@ -6,16 +6,24 @@ change a checkpoint are approve, send-back and edit, and each needs a person's i
 the same facts as the CLI's ``--json`` output. ``GET /projects/{slug}/events`` streams
 ``events.jsonl`` as server-sent events, so anything the CLI or an agent records shows up in the UI.
 
-Errors are JSON ``{"detail": <message>}``: 404 for an unknown project, 409 for a refused transition,
-422 for invalid input. One local user (SPEC §4): no authentication; ``literate serve`` binds to
-127.0.0.1. Later stages add routes here (H5-1).
+Errors are JSON ``{"detail": <message>}``: 404 for an unknown project, 409 for a refused
+transition, 422 for invalid input, 500 for a store that cannot be read or written (a corrupt file,
+a disk error).
+
+FastAPI runs these routes on a thread pool, so every route that writes holds its project's lock:
+two approvals sent at once are decided one after the other, and the second is refused by the
+machine. Reads take no lock; the one write a read can make (the machine repairing ``project.yaml``
+from ``events.jsonl``) writes the state the log already says. One local user (SPEC §4): no
+authentication; ``literate serve`` binds to 127.0.0.1. Later stages add routes here (H5-1).
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+import threading
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +45,7 @@ from literate.core.store import (
     ProjectNotFoundError,
     ProjectStore,
     StoreError,
+    UnknownRecordError,
 )
 
 API_ACTOR = "literate-api"
@@ -89,15 +98,31 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     async def _exists(request: Request, exc: ProjectExistsError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
-    for error in (StoreError, InvalidNameError, UnknownBundleError, ProtocolError):
+    for error in (UnknownRecordError, InvalidNameError, UnknownBundleError, ProtocolError):
 
         @app.exception_handler(error)
         async def _invalid(request: Request, exc: Exception) -> JSONResponse:
             return JSONResponse({"detail": str(exc)}, status_code=422)
 
+    @app.exception_handler(StoreError)
+    async def _store_failed(request: Request, exc: StoreError) -> JSONResponse:
+        # a corrupt project or a disk error: not the caller's input
+        return JSONResponse({"detail": str(exc)}, status_code=500)
+
     @app.exception_handler(BriefMissingError)
     async def _no_brief(request: Request, exc: BriefMissingError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    locks: dict[str, threading.Lock] = {}
+    locks_guard = threading.Lock()
+
+    @contextmanager
+    def writing(slug: str) -> Iterator[None]:
+        """Hold the project's lock for one write: check-and-append in the machine stays atomic."""
+        with locks_guard:
+            lock = locks.setdefault(slug, threading.Lock())
+        with lock:
+            yield
 
     def flow(slug: str) -> ProjectFlow:
         return ProjectFlow(ProjectStore.open(root, slug))
@@ -105,15 +130,16 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     @app.post("/projects", status_code=201)
     def create_project(body: NewProject) -> dict[str, Any]:
         """Create a project and submit its settings for the person's approval (like ``new``)."""
-        created = ProjectFlow.create(
-            root,
-            body.slug,
-            body.name,
-            body.review_type,
-            body.settings_bundle or body.review_type,
-            by=API_ACTOR,
-        )
-        return status_view(created.store)
+        with writing(body.slug):
+            created = ProjectFlow.create(
+                root,
+                body.slug,
+                body.name,
+                body.review_type,
+                body.settings_bundle or body.review_type,
+                by=API_ACTOR,
+            )
+            return status_view(created.store)
 
     @app.get("/projects")
     def list_projects() -> dict[str, Any]:
@@ -133,8 +159,9 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/approve")
     def approve(slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
         """Approve the checkpoint awaiting review, as a person; the only way a stage advances."""
-        project = flow(slug)
-        brief_version = project.approve(_checkpoint(checkpoint), by=body.by)
+        with writing(slug):
+            project = flow(slug)  # built under the lock: it replays the log it will write to
+            brief_version = project.approve(_checkpoint(checkpoint), by=body.by)
         return {
             "approved": checkpoint,
             "checkpoint": project.machine.current_checkpoint,
@@ -146,8 +173,9 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/send-back")
     def send_back(slug: str, checkpoint: str, body: SendBack) -> dict[str, Any]:
         """Send the draft awaiting review back to its agent with a note."""
-        project = flow(slug)
-        project.send_back(_checkpoint(checkpoint), body.note, by=body.by)
+        with writing(slug):
+            project = flow(slug)
+            project.send_back(_checkpoint(checkpoint), body.note, by=body.by)
         return {
             "sent_back": checkpoint,
             "checkpoint": project.machine.current_checkpoint,
@@ -158,8 +186,9 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     @app.put("/projects/{slug}/checkpoints/scoping/protocol")
     def edit_protocol(slug: str, body: ProtocolEdit) -> dict[str, Any]:
         """Replace the scoping draft with the person's edited protocol (like ``edit``)."""
-        project = flow(slug)
-        version = project.edit_protocol(body.text, by=body.by)
+        with writing(slug):
+            project = flow(slug)
+            version = project.edit_protocol(body.text, by=body.by)
         return {
             "edited": "scoping",
             "protocol_version": version,
@@ -252,24 +281,25 @@ def _sse(index: int, line: str) -> str:
 async def _event_stream(path: Path, after: int, follow: bool) -> AsyncIterator[str]:
     """Lines of ``events.jsonl`` after line ``after`` (ids are 1-based line numbers), then new ones.
 
-    Only complete lines are sent: a line still being written (no newline yet) waits for the next
-    poll. With ``follow`` false the stream ends after the lines already there.
+    The file is read as bytes and only complete lines are decoded, so a poll that lands in the
+    middle of a write (even inside a multi-byte character) just waits for the rest. Blank lines
+    keep their number but are not sent. With ``follow`` false the stream ends after the lines
+    already there.
     """
     line_number = 0
     offset = 0
-    pending = ""
+    pending = b""
     while True:
         if path.exists():
-            with path.open("r", encoding="utf-8") as handle:
+            with path.open("rb") as handle:
                 handle.seek(offset)
                 chunk = handle.read()
                 offset = handle.tell()
-            *complete, pending = (pending + chunk).split("\n")
-            for line in complete:
-                if not line.strip():
-                    continue
+            *complete, pending = (pending + chunk).split(b"\n")
+            for raw in complete:
                 line_number += 1
-                if line_number > after:
+                line = raw.decode("utf-8", errors="replace")
+                if line_number > after and line.strip():
                     yield _sse(line_number, line)
         if not follow:
             return
