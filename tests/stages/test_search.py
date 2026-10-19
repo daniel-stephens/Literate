@@ -1,0 +1,378 @@
+"""The query agent with the fake runtime and replayed connectors (issue H2-4b): happy path, checks
+and seed recall, send-back, tool error, invalid output, runtime failures and budget."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+
+from literate.connectors.arxiv import ArxivConnector
+from literate.connectors.base import Connector, ConnectorUnavailableError
+from literate.connectors.openalex import OpenAlexConnector
+from literate.core.flow import ProjectFlow
+from literate.core.machine import TransitionError
+from literate.core.models import PaperRecord
+from literate.core.protocol import Criterion, Protocol, Question, protocol_to_yaml
+from literate.core.queryplan import plan_from_yaml
+from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.base import AGENT_RUN, NOTES_HEADING
+from literate.stages.search import AGENT_ID, CHECK_LIMIT, run_query_agent
+
+HUMAN = "dana"
+FIXTURES = Path(__file__).parents[1] / "connectors" / "fixtures"
+ANSWERS = {
+    "openalex": (FIXTURES / "openalex_search.json").read_text(encoding="utf-8"),
+    "arxiv": (FIXTURES / "arxiv_search.xml").read_text(encoding="utf-8"),
+}
+SEEDS = [
+    # in the OpenAlex answer under 10.48550/arxiv.2501.15089: found by DOI, whatever the case
+    PaperRecord(id="p-doi", title="Something else entirely", doi="10.48550/ARXIV.2501.15089"),
+    # the first arXiv entry, without a DOI: found by its normalised title
+    PaperRecord(id="p-title", title="PERK - long-context reasoning as test-time learning!"),
+    PaperRecord(id="p-missed", title="A paper no query finds", doi="10.9/none"),
+]
+
+
+class Provider:
+    """OpenAlex and arXiv replay their recorded answers; every other database is unavailable."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+
+    def __call__(self, name: str) -> Connector:
+        if name not in ANSWERS:
+            raise ConnectorUnavailableError(f"{name.upper()}_API_KEY is not set")
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            self.requests.append(request)
+            return httpx2.Response(200, text=ANSWERS[name])
+
+        transport = httpx2.MockTransport(handler)
+        if name == "openalex":
+            return OpenAlexConnector(transport=transport)
+        return ArxivConnector(transport=transport)
+
+
+def _output(**changes: Any) -> dict[str, Any]:
+    output: dict[str, Any] = {
+        "concepts": [
+            {"name": "large language models", "terms": ["large language model", "LLM"]},
+            {"name": "long-context reasoning", "terms": ["long context", "multi-step reasoning"]},
+        ],
+        "queries": [
+            {
+                "database": "openalex",
+                "query": '("large language model" OR LLM) AND "long context"',
+                "rationale": "Full-text search across fields.",
+            },
+            {
+                "database": "arxiv",
+                "query": 'all:"long context" AND all:reasoning',
+                "rationale": "Preprints dominate this field.",
+            },
+        ],
+        "notes": "PubMed left out: little clinical work on this question.",
+    }
+    output.update(changes)
+    return output
+
+
+def _protocol() -> Protocol:
+    return Protocol(
+        review_question="How are LLMs evaluated on long-document reasoning?",
+        questions=(Question(id="Q1", text="Which benchmark is used?"),),
+        inclusion=(Criterion(id="I1", text="Evaluates an LLM"),),
+    )
+
+
+def _to_gather_search(flow: ProjectFlow, seeds: list[PaperRecord]) -> None:
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    flow.start_drafting("gather.upload", by=HUMAN)
+    for seed in seeds:
+        flow.store.write_paper(seed)
+    flow.submit("gather.upload", by=HUMAN)
+    flow.approve("gather.upload", by=HUMAN)
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_gather_search(flow, SEEDS)
+    return flow
+
+
+@pytest.fixture
+def tracker(flow: ProjectFlow) -> CostTracker:
+    return CostTracker(flow.store, budget_usd=5.0)
+
+
+def _run(
+    flow: ProjectFlow, tracker: CostTracker, *turns: FakeTurn, **kw: Any
+) -> tuple[Any, FakeRuntime, Provider]:
+    runtime = FakeRuntime(list(turns), tracker)
+    provider = kw.pop("provider", Provider())
+    return run_query_agent(flow, runtime, tracker, provider=provider, **kw), runtime, provider
+
+
+def _events(flow: ProjectFlow, kind: str) -> list[Any]:
+    return [e for e in flow.store.read("events") if e.kind == kind]
+
+
+# ---- happy path ----------------------------------------------------------------------------------
+
+
+def test_happy_path_writes_a_checked_plan_and_submits(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    outcome, runtime, provider = _run(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok and outcome.plan_version == 1 and outcome.stop_reason == "completed"
+    assert flow.machine.current_checkpoint == "gather.search"
+    assert flow.machine.status == "awaiting_review"
+    latest = flow.store.read_latest("query_plan")
+    assert latest is not None and latest[0] == 1
+    plan = plan_from_yaml(latest[1])
+    assert plan.protocol_version == 1 and plan.concepts[0].name == "large language models"
+    openalex, arxiv = plan.queries
+    assert openalex.check is not None and arxiv.check is not None
+    assert openalex.check.status == "ok" and openalex.check.total == 287135
+    assert arxiv.check.status == "ok" and arxiv.check.total == 982
+    assert openalex.check.found_seeds == ("p-doi",)
+    assert arxiv.check.found_seeds == ("p-title",)
+    assert openalex.check.missed_seeds == ("p-missed", "p-title")  # library order (by id)
+    assert plan.seeds == ("p-doi", "p-missed", "p-title")
+    assert plan.recall == pytest.approx(2 / 3) and plan.missed_seeds == ("p-missed",)
+    # each planned query was run once by code with the check limit, as a logged pilot
+    assert [
+        r.url.params.get("per-page") or r.url.params.get("max_results") for r in provider.requests
+    ] == [
+        str(CHECK_LIMIT),
+        str(CHECK_LIMIT),
+    ]
+    runs = [flow.store.read_search_run(i) for i in flow.store.list_search_runs()]
+    assert {r.run_id for r in runs} == {openalex.check.run_id, arxiv.check.run_id}
+    assert all(r.kind == "pilot" and r.by == AGENT_ID and r.protocol_version == 1 for r in runs)
+    (submit,) = [e for e in _events(flow, "stage.submit") if e.stage == "gather.search"]
+    assert submit.by == AGENT_ID
+    assert submit.data["summary"] == (
+        "query plan v1: 2 queries (openalex 287135 hits, arxiv 982 hits); seed recall 2/3"
+    )
+
+
+def test_the_agent_sees_protocol_databases_and_seeds(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _, runtime, _ = _run(flow, tracker, FakeTurn.final(_output()), request="favour recall")
+    (task,) = runtime.tasks
+    first = task.messages[0].content
+    assert "favour recall" in first
+    assert "The adopted protocol (v1)" in first and "Which benchmark is used?" in first
+    assert "Databases available: arxiv, openalex" in first
+    assert "- scopus: SCOPUS_API_KEY is not set" in first
+    assert "PERK - long-context reasoning as test-time learning!" in first
+    assert "(doi 10.48550/ARXIV.2501.15089)" in first
+    assert [t.name for t in task.tools] == ["read_brief", "read_protocol", "search_database"]
+    assert "# Project brief" in task.system
+
+
+def test_agent_pilots_are_logged_too(flow: ProjectFlow, tracker: CostTracker) -> None:
+    pilot = ToolCall(
+        id="c1", name="search_database", arguments={"database": "openalex", "query": "LLM"}
+    )
+    outcome, _, _ = _run(flow, tracker, FakeTurn.calls(pilot), FakeTurn.final(_output()))
+    assert outcome.ok
+    (tool_event,) = _events(flow, "tool.call")
+    assert tool_event.by == AGENT_ID and tool_event.data["ok"] is True
+    assert len(flow.store.list_search_runs()) == 3  # the agent's pilot and the two checks
+
+
+def test_a_query_for_an_unavailable_database_is_checked_as_skipped(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    queries = [{"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Broad."}]
+    outcome, _, _ = _run(flow, tracker, FakeTurn.final(_output(queries=queries)))
+    assert outcome.ok
+    plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
+    (scopus,) = plan.queries
+    assert scopus.check is not None and scopus.check.status == "skipped"
+    assert scopus.check.reason == "SCOPUS_API_KEY is not set"
+    assert plan.recall == 0.0 and plan.missed_seeds == plan.seeds
+
+
+def test_no_seed_papers(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "empty", "Empty", "scoping")
+    _to_gather_search(flow, [])
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok
+    plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
+    assert plan.seeds == () and plan.recall is None and plan.missed_seeds == ()
+    assert "no seed papers in the library" in runtime.tasks[0].messages[0].content
+    assert _events(flow, "stage.submit")[-1].data["summary"].endswith("; no seed papers")
+
+
+# ---- send-back and resume ------------------------------------------------------------------------
+
+
+def test_sent_back_path(flow: ProjectFlow, tracker: CostTracker) -> None:
+    assert _run(flow, tracker, FakeTurn.final(_output()))[0].ok
+    flow.send_back("gather.search", "add PubMed with MeSH terms", by=HUMAN)
+    queries = [
+        *_output()["queries"],
+        {"database": "pubmed", "query": "llm[tiab]", "rationale": "Clinical angle."},
+    ]
+    outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output(queries=queries)))
+    assert outcome.ok and outcome.plan_version == 2
+    (task,) = runtime.tasks
+    assert NOTES_HEADING in task.system and "add PubMed with MeSH terms" in task.system
+    first = task.messages[0].content
+    assert "The previous plan (v1)" in first  # the agent can see what it is asked to revise
+    assert '("large language model" OR LLM) AND "long context"' in first
+    assert "total: 287135" in first and "found_seeds:" in first and "- p-doi" in first
+    plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
+    assert [q.database for q in plan.queries] == ["openalex", "arxiv", "pubmed"]
+    assert flow.machine.status == "awaiting_review"
+
+
+def test_resumes_a_crashed_draft(flow: ProjectFlow, tracker: CostTracker) -> None:
+    flow.start_drafting("gather.search", by=AGENT_ID)  # a run that died before submitting
+    outcome, _, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok and flow.machine.status == "awaiting_review"
+
+
+# ---- failures ------------------------------------------------------------------------------------
+
+
+def test_tool_error_is_returned_to_the_agent(flow: ProjectFlow, tracker: CostTracker) -> None:
+    bad = ToolCall(id="c1", name="search_database", arguments={"database": "google", "query": "x"})
+    outcome, _, _ = _run(flow, tracker, FakeTurn.calls(bad), FakeTurn.final(_output()))
+    assert outcome.ok
+    (tool_event,) = _events(flow, "tool.call")
+    assert tool_event.data["ok"] is False and "database" in tool_event.data["error"]
+    assert len(flow.store.list_search_runs()) == 2  # only the checks
+
+
+@pytest.mark.parametrize(
+    ("turns", "stop_reason", "reason", "run_stop"),
+    [
+        ([FakeTurn.final({"concepts": []})], "invalid_output", "invalid_output", "invalid_output"),
+        (  # schema-valid, so the runtime completes; the model refuses the repeated database
+            [FakeTurn.final(_output(queries=[_output()["queries"][0]] * 2))],
+            "invalid_output",
+            "one query per database",
+            "completed",
+        ),
+        ([FakeTurn.failure("HTTP 500 from the API")], "error", "HTTP 500", "error"),
+        (
+            [FakeTurn.calls(ToolCall(id=f"c{n}", name="read_brief")) for n in range(3)],
+            "max_turns",
+            "max_turns",
+            "max_turns",
+        ),
+        ([FakeTurn.final(_output())], "budget", "budget", "budget"),
+    ],
+)
+def test_failures_fail_the_checkpoint(
+    flow: ProjectFlow,
+    tracker: CostTracker,
+    turns: list[FakeTurn],
+    stop_reason: str,
+    reason: str,
+    run_stop: str,
+) -> None:
+    model = "fake-1"
+    if stop_reason == "budget":  # a priced model and a budget smaller than one call
+        tracker, model = CostTracker(flow.store, budget_usd=0.001), "gpt-4o"
+    provider = Provider()
+    outcome = run_query_agent(
+        flow, FakeRuntime(turns, tracker, model=model), tracker, provider=provider, max_turns=2
+    )
+    assert not outcome.ok and outcome.stop_reason == stop_reason
+    assert outcome.reason is not None and reason in outcome.reason
+    assert flow.machine.status == "failed"
+    fail = _events(flow, "stage.fail")[-1]
+    assert fail.by == AGENT_ID and reason in fail.data["reason"]
+    assert flow.store.read_latest("query_plan") is None
+    assert flow.store.list_search_runs() == [] and provider.requests == []  # nothing checked
+    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == run_stop
+    # a failed checkpoint can be drafted again
+    again = CostTracker(flow.store, budget_usd=5.0)
+    assert _run(flow, again, FakeTurn.final(_output()))[0].ok
+
+
+class _Exploding:
+    """Raises from inside the runtime: an adapter bug."""
+
+    name = "boom"
+
+    def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
+        raise RuntimeError("adapter bug")
+
+
+def test_runtime_exception_fails_the_checkpoint(flow: ProjectFlow, tracker: CostTracker) -> None:
+    outcome = run_query_agent(flow, _Exploding(), tracker, provider=Provider())
+    assert not outcome.ok and outcome.reason == "error: runtime raised RuntimeError: adapter bug"
+    assert flow.machine.status == "failed"
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["usage_known"] is False
+
+
+def test_wrong_checkpoint_status_or_no_protocol(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    with pytest.raises(TransitionError, match="not 'gather.search'"):
+        _run(flow, tracker, FakeTurn.final(_output()))
+    _to_gather_search(flow, [])
+    flow.store.update_meta(protocol_version=0)  # as if scoping had adopted nothing
+    with pytest.raises(TransitionError, match="no adopted protocol"):
+        _run(flow, tracker, FakeTurn.final(_output()))
+    assert flow.machine.status == "not_started"
+
+
+def test_refused_while_awaiting_review(flow: ProjectFlow, tracker: CostTracker) -> None:
+    assert _run(flow, tracker, FakeTurn.final(_output()))[0].ok
+    with pytest.raises(TransitionError):
+        _run(flow, tracker, FakeTurn.final(_output()))
+    assert flow.store.list_versions("query_plan") == [1]
+
+
+# ---- PR #63 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_broken_factory_makes_the_database_unavailable(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    class Broken(Provider):
+        def __call__(self, name: str) -> Connector:
+            if name == "crossref":
+                raise RuntimeError("factory bug")
+            return super().__call__(name)
+
+    outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output()), provider=Broken())
+    assert outcome.ok
+    assert (
+        "- crossref: unexpected RuntimeError: factory bug" in runtime.tasks[0].messages[0].content
+    )
+
+
+def test_a_failure_after_the_agent_fails_the_checkpoint(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full_disk(*args: Any, **kwargs: Any) -> int:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(flow.store, "write_version", full_disk)
+    outcome, _, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    assert not outcome.ok and outcome.stop_reason == "error"
+    assert outcome.reason is not None and "no space left on device" in outcome.reason
+    assert flow.machine.status == "failed"
+    assert "no space left" in _events(flow, "stage.fail")[-1].data["reason"]
+    assert _events(flow, AGENT_RUN)[-1].data["stop_reason"] == "completed"  # the run is recorded

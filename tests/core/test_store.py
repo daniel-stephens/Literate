@@ -32,6 +32,7 @@ from literate.core.store import (
     ProjectExistsError,
     ProjectNotFoundError,
     ProjectStore,
+    RecordExistsError,
     StoreError,
     UnknownRecordError,
 )
@@ -676,3 +677,11 @@ def test_settings_bundle_of_project(tmp_path: Path) -> None:
     assert reopened.meta.settings_bundle == "fast"
     with pytest.raises(UnknownBundleError):
         _ = reopened.settings
+
+
+def test_create_search_run_never_replaces(store: ProjectStore) -> None:
+    run = SearchRun(run_id="pilot-1", database="arxiv", query="x", kind="pilot")
+    store.create_search_run(run)
+    with pytest.raises(RecordExistsError, match="pilot-1"):
+        store.create_search_run(run.model_copy(update={"query": "other"}))
+    assert store.read_search_run("pilot-1").query == "x"

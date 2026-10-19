@@ -63,7 +63,8 @@ class OpenAlexConnector:
         if not isinstance(data, dict):
             raise ConnectorError(f"openalex: expected an object, got {type(data).__name__}")
         records = parse_each(self.name, data.get("results"), parse_work)
-        return SearchPage(records, total_of((data.get("meta") or {}).get("count")))
+        meta = data.get("meta")
+        return SearchPage(records, total_of(meta.get("count") if isinstance(meta, dict) else None))
 
     def get(self, source_id: str) -> PaperRecord | None:
         """One work by OpenAlex id (``W123…``) or DOI; ``None`` if OpenAlex has no such work."""
