@@ -15,11 +15,13 @@ import httpx2
 from literate.connectors.base import (
     ConnectorError,
     HttpClient,
+    SearchPage,
     check_query,
     json_body,
     parse_each,
     record_id,
     strip_doi,
+    total_of,
 )
 from literate.core.models import PaperRecord
 
@@ -50,6 +52,10 @@ class IeeeConnector:
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Articles matching ``query`` (IEEE Xplore query text)."""
+        return self.search_page(query, limit).records
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the total hit count."""
         check_query(query, limit)
         return self._articles({"querytext": query, "max_records": limit})
 
@@ -58,16 +64,17 @@ class IeeeConnector:
         number = source_id.strip()
         if not number.isdigit():
             raise ValueError(f"an IEEE article number is digits only, got {source_id!r}")
-        papers = self._articles({"article_number": number})
+        papers = self._articles({"article_number": number}).records
         return papers[0] if papers else None
 
-    def _articles(self, params: dict[str, Any]) -> list[PaperRecord]:
+    def _articles(self, params: dict[str, Any]) -> SearchPage:
         response = self._http.get(API_URL, {**params, "format": "json", "apikey": self._key})
         data = json_body(self.name, response)
         if not isinstance(data, dict):
             raise ConnectorError(f"ieee: expected an object, got {type(data).__name__}")
         # with no hits the API leaves out ``articles`` (it answers ``{"total_records": 0, …}``)
-        return parse_each(self.name, data.get("articles", []), parse_article)
+        records = parse_each(self.name, data.get("articles", []), parse_article)
+        return SearchPage(records, total_of(data.get("total_records")))
 
 
 def parse_article(article: dict[str, Any]) -> PaperRecord | None:

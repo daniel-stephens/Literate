@@ -557,3 +557,25 @@ papers, and gets by `EID(…)` or `DOI(…)`; STANDARD view has only the first a
 the ACM Digital Library has no public search API. A 429/503 waits at least its `Retry-After`
 (capped at 60 s). `path_id` refuses `.` and `..` segments, so an id cannot point a `get` at
 another endpoint. PDF links are kept only for open-access copies.
+
+Every connector also has `search_page(query, limit) -> SearchPage(records, total)`, where `total` is
+the database's own hit count for the query (arXiv `opensearch:totalResults`, PubMed ESearch `count`,
+OpenAlex `meta.count`, Semantic Scholar `total`, Crossref `total-results`, IEEE `total_records`,
+Scopus `opensearch:totalResults`), or `None` when the answer has none; `search` returns its records.
+`connector_for(name, env, transport)` builds one connector from `FACTORIES`. Importing
+`connectors.base` sets the `httpx2` logger to WARNING, because httpx2 logs request URLs (query string
+and IEEE's key included) at INFO; `HttpClient` also redacts the percent- and plus-encoded forms of
+each secret.
+
+## Pilot searches (`literate.tools.search_tools`, H2-4a)
+
+`search_database(database, query, limit?)` is on the `gather.search` allowlist and in
+`default_registry()`. `database` is an enum of `FACTORIES`, `query` 1–1000 characters with a
+non-space, `limit` 1–25 (default 10). One call builds the connector through a provider
+(`connector_for` by default; tests pass their own), runs `search_page`, closes the connector and
+writes a `SearchRun` with `kind: "pilot"`, the database's `total`, `hits` (records returned),
+`raw_ids`, `protocol_version` and `by`. Run ids are `pilot-<UTC yyyymmddThhmmss>-<database>-<6 hex of
+the query's sha256>`, suffixed `-2`, `-3` if taken. A database that cannot run (no key, ACM) is a
+run with `status: "skipped"` and the reason, a `ConnectorError` one with `status: "failed"`; both are
+normal results for the agent, never tool errors. The result is `{run_id, database, status, reason,
+total, returned, hits: [{id, title, year, doi}]}`. A blank query is a tool error and writes nothing.

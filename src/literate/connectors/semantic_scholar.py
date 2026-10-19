@@ -13,12 +13,14 @@ import httpx2
 from literate.connectors.base import (
     ConnectorError,
     HttpClient,
+    SearchPage,
     check_query,
     json_body,
     parse_each,
     path_id,
     record_id,
     strip_doi,
+    total_of,
 )
 from literate.core.models import PaperRecord
 
@@ -50,6 +52,10 @@ class SemanticScholarConnector:
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Papers matching ``query`` (relevance search)."""
+        return self.search_page(query, limit).records
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the total hit count."""
         check_query(query, limit)
         response = self._http.get(
             f"{API_URL}/search",
@@ -60,7 +66,8 @@ class SemanticScholarConnector:
         if not isinstance(data, dict):
             raise ConnectorError(f"semantic_scholar: expected an object, got {type(data).__name__}")
         # with no hits the API leaves out ``data`` (it answers ``{"total": 0, "offset": 0}``)
-        return parse_each(self.name, data.get("data", []), parse_paper)
+        records = parse_each(self.name, data.get("data", []), parse_paper)
+        return SearchPage(records, total_of(data.get("total")))
 
     def get(self, source_id: str) -> PaperRecord | None:
         """One paper by S2 id, or ``DOI:…``/``ARXIV:…``/``PMID:…``; ``None`` if unknown."""

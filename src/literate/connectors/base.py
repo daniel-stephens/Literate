@@ -10,16 +10,21 @@ it as skipped with the reason.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 import httpx2
 
 from literate.core.models import PaperRecord
+
+# httpx2 logs every request URL at INFO, query string included, and IEEE takes its key there.
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 MAX_LIMIT = 100
 """Most results one search may ask for."""
@@ -38,6 +43,25 @@ class ConnectorUnavailableError(ConnectorError):
     """The connector cannot run here (for example its API key is not set)."""
 
 
+@dataclass(frozen=True)
+class SearchPage:
+    """The records one search returned and the database's total hit count for the query."""
+
+    records: list[PaperRecord] = field(default_factory=list)
+    total: int | None = None
+    """How many records match in the whole database (``None`` if it does not say)."""
+
+
+def total_of(value: object) -> int | None:
+    """A hit count from an API answer (an int or a digit string), or ``None``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    text = str(value).strip() if value is not None else ""
+    return int(text) if text.isdigit() else None
+
+
 @runtime_checkable
 class Connector(Protocol):
     """One bibliographic database."""
@@ -46,6 +70,10 @@ class Connector(Protocol):
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Papers matching ``query``, at most ``limit`` (1 to :data:`MAX_LIMIT`)."""
+        ...
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the database's total hit count for ``query``."""
         ...
 
     def get(self, source_id: str) -> PaperRecord | None:
@@ -92,7 +120,12 @@ class HttpClient:
     ) -> None:
         """``secrets`` (API keys) are replaced by ``***`` in every error message."""
         self._connector = connector
-        self._secrets = tuple(s for s in secrets if s)
+        # the key as given and as it appears in a URL (percent- or plus-encoded)
+        self._secrets = tuple(
+            dict.fromkeys(
+                form for s in secrets if s for form in (s, quote(s, safe=""), quote_plus(s))
+            )
+        )
         self._client = httpx2.Client(
             transport=transport,
             timeout=timeout,
@@ -227,6 +260,20 @@ FACTORIES: dict[str, ConnectorFactory] = {
     "scopus": _scopus,
 }
 """Every connector by name, in the order searches run; H2-3 registers its connectors here."""
+
+
+def connector_for(
+    name: str, env: Mapping[str, str] | None = None, transport: httpx2.BaseTransport | None = None
+) -> Connector:
+    """Build the one connector called ``name`` with ``env`` (default ``os.environ``).
+
+    Raises:
+        KeyError: no connector has that name.
+        ConnectorUnavailableError: it cannot run here (for example its key is not set).
+    """
+    if name not in FACTORIES:
+        raise KeyError(f"no connector {name!r}; expected one of {', '.join(FACTORIES)}")
+    return FACTORIES[name](os.environ if env is None else env, transport)
 
 
 def require_key(env: Mapping[str, str], variable: str) -> str:

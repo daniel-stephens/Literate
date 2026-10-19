@@ -7,9 +7,11 @@ key is available to record real answers (see ``fixtures/README.md``); the error 
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, quote_plus
 
 import httpx2
 import pytest
@@ -144,6 +146,26 @@ def test_ieee_rejected_key_is_reported_without_the_key() -> None:
     assert len(seen) == 1  # a refused key is not retried
 
 
+@pytest.mark.parametrize("key", [KEY, "a+b/c=d e"])
+def test_the_key_never_reaches_an_error_message_even_url_encoded(key: str) -> None:
+    def leaky(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError(f"cannot reach {request.url}", request=request)
+
+    client = HttpClient(
+        "ieee", transport=_transport(leaky, []), sleep=lambda s: None, secrets=(key,)
+    )
+    with pytest.raises(ConnectorError) as caught:
+        client.get(IEEE_URL, {"apikey": key})
+    message = str(caught.value)
+    assert "***" in message
+    for form in (key, quote(key, safe=""), quote_plus(key)):
+        assert form not in message
+
+
+def test_request_urls_are_not_logged_at_info() -> None:
+    assert logging.getLogger("httpx2").getEffectiveLevel() >= logging.WARNING
+
+
 def test_the_key_never_reaches_an_error_message() -> None:
     def leaky(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError(f"cannot reach {request.url}", request=request)
@@ -223,8 +245,9 @@ def test_scopus_stops_at_the_total() -> None:
     ("source_id", "query"),
     [
         ("2-s2.0-85000000001", "EID(2-s2.0-85000000001)"),
-        ("10.1016/j.synth.2025.000001", "DOI(10.1016/j.synth.2025.000001)"),
-        ("https://doi.org/10.1016/j.synth.2025.000001", "DOI(10.1016/j.synth.2025.000001)"),
+        ("10.1016/j.synth.2025.000001", 'DOI("10.1016/j.synth.2025.000001")'),
+        ("https://doi.org/10.1016/j.synth.2025.000001", 'DOI("10.1016/j.synth.2025.000001")'),
+        ("10.1002/(SICI)1097-4571(199806)49:8", 'DOI("10.1002/(SICI)1097-4571(199806)49:8")'),
     ],
 )
 def test_scopus_get_by_eid_or_doi(source_id: str, query: str) -> None:
@@ -239,8 +262,9 @@ def test_scopus_get_by_eid_or_doi(source_id: str, query: str) -> None:
 
 def test_scopus_get_refuses_other_ids_and_finds_nothing() -> None:
     connector = ScopusConnector(KEY, transport=_transport(_answer(_json("scopus_empty.json")), []))
-    with pytest.raises(ValueError, match="EID"):
-        connector.get("85000000001")
+    for bad in ("85000000001", "https://example.com/x", 'doi:10.1/"x"'):
+        with pytest.raises(ValueError, match="EID"):
+            connector.get(bad)
     assert connector.get("2-s2.0-1") is None
 
 

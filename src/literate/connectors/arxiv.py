@@ -13,11 +13,22 @@ import xml.etree.ElementTree as ET
 
 import httpx2
 
-from literate.connectors.base import ConnectorError, HttpClient, check_query, record_id
+from literate.connectors.base import (
+    ConnectorError,
+    HttpClient,
+    SearchPage,
+    check_query,
+    record_id,
+    total_of,
+)
 from literate.core.models import PaperRecord
 
 API_URL = "https://export.arxiv.org/api/query"
-NS = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
+NS = {
+    "atom": "http://www.w3.org/2005/Atom",
+    "arxiv": "http://arxiv.org/schemas/atom",
+    "opensearch": "http://a9.com/-/spec/opensearch/1.1/",
+}
 _VERSION = re.compile(r"v\d+$")
 
 
@@ -42,12 +53,16 @@ class ArxivConnector:
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Papers matching ``query`` (arXiv search syntax, e.g. ``all:"long context"``)."""
+        return self.search_page(query, limit).records
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the total hit count."""
         check_query(query, limit)
         response = self._http.get(
             API_URL,
             params={"search_query": query, "start": 0, "max_results": limit, "sortBy": "relevance"},
         )
-        return parse_feed(response.text)
+        return parse_feed_page(response.text)
 
     def get(self, source_id: str) -> PaperRecord | None:
         """One paper by arXiv id (``2507.06415`` or ``2507.06415v3``)."""
@@ -64,6 +79,15 @@ def parse_feed(text: str) -> list[PaperRecord]:
     Raises:
         ConnectorError: the text is not an Atom feed.
     """
+    return parse_feed_page(text).records
+
+
+def parse_feed_page(text: str) -> SearchPage:
+    """:func:`parse_feed` with the feed's ``opensearch:totalResults``.
+
+    Raises:
+        ConnectorError: the text is not an Atom feed.
+    """
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
@@ -75,7 +99,7 @@ def parse_feed(text: str) -> list[PaperRecord]:
         paper = _entry(entry)
         if paper is not None:
             papers.append(paper)
-    return papers
+    return SearchPage(papers, total_of(_text(root, "opensearch:totalResults")))
 
 
 def _text(entry: ET.Element, path: str) -> str:

@@ -88,7 +88,14 @@ class SearchRun(StoreModel):
     reason: str | None = None
     """Why the run was skipped or failed (for example: no API key)."""
     hits: int = Field(default=0, ge=0)
+    """How many records this run returned."""
     raw_ids: list[str] = Field(default_factory=list)
+    kind: Literal["pilot", "full"] = "full"
+    """``pilot``: a query agent's trial search for counts; ``full``: an approved query's run."""
+    total: int | None = Field(default=None, ge=0)
+    """The database's total hit count for the query, when it reports one."""
+    by: str | None = None
+    """Who ran it (an agent id or a person)."""
 
 
 DecisionValue = Literal["include", "exclude", "unsure"]
