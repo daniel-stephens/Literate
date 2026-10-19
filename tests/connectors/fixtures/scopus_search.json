@@ -1,0 +1,43 @@
+{
+  "search-results": {
+    "opensearch:totalResults": "2",
+    "opensearch:startIndex": "0",
+    "opensearch:itemsPerPage": "2",
+    "opensearch:Query": {"@role": "request", "@searchTerms": "TITLE-ABS-KEY(long context reasoning)", "@startPage": "0"},
+    "entry": [
+      {
+        "@_fa": "true",
+        "link": [
+          {"@_fa": "true", "@ref": "self", "@href": "https://api.elsevier.com/content/abstract/scopus_id/85000000001"},
+          {"@_fa": "true", "@ref": "scopus", "@href": "https://www.scopus.com/inward/record.uri?partnerID=HzOxMe3b&scp=85000000001&origin=inward"},
+          {"@_fa": "true", "@ref": "scopus-citedby", "@href": "https://www.scopus.com/inward/citedby.uri?partnerID=HzOxMe3b&scp=85000000001&origin=inward"}
+        ],
+        "prism:url": "https://api.elsevier.com/content/abstract/scopus_id/85000000001",
+        "dc:identifier": "SCOPUS_ID:85000000001",
+        "eid": "2-s2.0-85000000001",
+        "dc:title": "Synthetic example: long-context reasoning benchmarks for clinical notes",
+        "dc:creator": "Example A.",
+        "prism:publicationName": "Journal of Synthetic Examples",
+        "prism:coverDate": "2025-03-01",
+        "prism:coverDisplayDate": "March 2025",
+        "prism:doi": "10.1016/j.synth.2025.000001",
+        "pubmed-id": "39000001",
+        "citedby-count": "3",
+        "subtypeDescription": "Article",
+        "openaccess": "0",
+        "openaccessFlag": false
+      },
+      {
+        "@_fa": "true",
+        "link": [{"@_fa": "true", "@ref": "self", "@href": "https://api.elsevier.com/content/abstract/scopus_id/85000000002"}],
+        "prism:url": "https://api.elsevier.com/content/abstract/scopus_id/85000000002",
+        "dc:identifier": "SCOPUS_ID:85000000002",
+        "eid": "2-s2.0-85000000002",
+        "dc:title": "Synthetic example: a conference paper without a DOI",
+        "prism:publicationName": "Proceedings of the Synthetic Workshop",
+        "prism:coverDate": "2024-11-20",
+        "subtypeDescription": "Conference Paper"
+      }
+    ]
+  }
+}

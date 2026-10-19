@@ -89,6 +89,8 @@ def parse_item(item: dict[str, Any]) -> PaperRecord | None:
     """One Crossref work as a paper record, or ``None`` without a DOI or title."""
     doi = strip_doi(item.get("DOI"))
     titles = item.get("title") or []
+    if isinstance(titles, str):  # Crossref sends a list; a bare string is still one title
+        titles = [titles]
     title = " ".join(str(titles[0]).split()) if titles else ""
     if not doi or not title:
         return None

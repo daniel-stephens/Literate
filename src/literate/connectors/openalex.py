@@ -111,7 +111,8 @@ def parse_work(work: dict[str, Any]) -> PaperRecord | None:
         abstract=abstract_from_index(work.get("abstract_inverted_index")),
         venue=source.get("display_name") or None,
         url=location.get("landing_page_url") or openalex_url,
-        pdf_url=location.get("pdf_url") or best.get("pdf_url") or None,
+        # the open-access copy first; the primary location's PDF only if it is open access itself
+        pdf_url=best.get("pdf_url") or (location.get("is_oa") and location.get("pdf_url")) or None,
         external_ids=external,
         source="openalex",
         found_via="search",

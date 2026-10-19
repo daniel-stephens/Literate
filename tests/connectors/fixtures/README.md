@@ -16,3 +16,18 @@ curl -s "https://api.crossref.org/works?query=long%20context%20reasoning&rows=3"
 tries 20 s apart to record `s2_search.json`.
 
 Re-recording changes the papers; update the assertions in `tests/connectors/test_connectors.py`.
+
+## Synthetic fixtures (IEEE Xplore, Scopus)
+
+`ieee_search.json`, `scopus_search.json` and `scopus_empty.json` are **synthetic**: written by hand
+from the documented formats of the IEEE Xplore Metadata API and the Scopus Search API (STANDARD
+view), because no valid key was available to record real answers (2026-10-19). Replace them with
+recordings when keys exist:
+
+```
+curl -s "https://ieeexploreapi.ieee.org/api/v1/search/articles?querytext=long%20context%20reasoning&max_records=2&format=json&apikey=$IEEE_API_KEY" -o ieee_search.json
+curl -s -H "X-ELS-APIKey: $SCOPUS_API_KEY" -H "Accept: application/json" "https://api.elsevier.com/content/search/scopus?query=TITLE-ABS-KEY(long%20context%20reasoning)&count=2&view=STANDARD" -o scopus_search.json
+```
+
+Check that a recording does not contain the key before committing it. `ieee_developer_inactive.html`
+(403) and `scopus_invalid_key.json` (401) are real answers to a request without a key.
