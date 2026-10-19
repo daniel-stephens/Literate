@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-1b (#36): `literate.core.jobs.JobRunner` (one worker thread, `job.*` events), `literate.ingest.upload.upload_files` and `literate upload <slug> FILE...` (ingestion jobs; drafts and submits `gather.upload` when it is current), `literate show <slug> gather.upload` lists the library.
 - chore: backlog adds H1-4 (scoping API) and H1-5 (scoping web UI) ahead of H2; H5-1 and H5-2 extend them.
 - H2-1a (#33): PDF ingestion (`literate.ingest`): `extract_pages` keeps a page-numbered text map (empty pages kept, failing pages reported), `extract_metadata` reads title, abstract, DOI, arXiv id and year from the first pages, `ingest_file` writes the paper (content-hash id `p-<12 hex>`) and its page map with `ingest.done`/`ingest.duplicate`/`ingest.failed` events; `pdfplumber` dependency.
 - H1-3 (#31): the project chat (`literate.stages.chat.chat_turn`, `literate chat <slug> [message]`): answers from the brief and the read tools, proposes `run` or `send_back` actions as commands for the person (`chat.action_proposed`), never acts; `stages.base.run_agent` and `record_agent_run` shared by the scoping and chat agents.

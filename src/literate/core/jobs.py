@@ -1,0 +1,150 @@
+"""Background jobs with an audit trail (SPEC §3.7 "Ingestion runs as a background job").
+
+:class:`JobRunner` runs submitted callables in order on one worker thread and records each job in
+``events.jsonl``: ``job.queued``, ``job.started``, then ``job.done`` or ``job.failed`` with the
+error. The runner's lock is held while a job runs and while any ``job.*`` event is written, so a
+job's own store writes never interleave with a ``job.queued`` written from the caller's thread;
+writes made outside the runner while jobs run are the caller's to avoid (the CLI waits). That is
+all a single local user needs (SPEC §4). The CLI submits and waits; the API (H5-1) will submit and
+return.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import itertools
+import queue
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from literate.core.models import Event
+from literate.core.store import ProjectStore
+
+JOB_QUEUED = "job.queued"
+JOB_STARTED = "job.started"
+JOB_DONE = "job.done"
+JOB_FAILED = "job.failed"
+JOB_ACTOR = "literate-jobs"
+
+
+class JobOutcome(BaseModel):
+    """How one job ended: its return value, or the error it raised."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    id: str
+    name: str
+    ok: bool
+    result: Any = None
+    error: str | None = None
+    exception: BaseException | None = None
+    """The exception itself, for callers that branch on its type."""
+
+
+class JobRunner:
+    """One worker thread running jobs in submission order, each recorded as events."""
+
+    def __init__(self, store: ProjectStore, stage: str | None = None) -> None:
+        """
+        Args:
+            store: Where the job events go.
+            stage: The ``stage`` on those events (the checkpoint the jobs serve).
+        """
+        self._store = store
+        self._stage = stage
+        self._queue: queue.Queue[tuple[str, str, Callable[[], Any]] | None] = queue.Queue()
+        self._lock = threading.RLock()
+        self._outcomes: dict[str, JobOutcome] = {}
+        self._order: list[str] = []
+        self._counter = itertools.count(1)
+        self._thread: threading.Thread | None = None
+        self._closed = False
+
+    def submit(self, name: str, fn: Callable[[], Any]) -> str:
+        """Queue ``fn`` to run after the jobs before it; returns the job id.
+
+        Raises:
+            RuntimeError: the runner was closed.
+        """
+        if self._closed:
+            raise RuntimeError("the job runner is closed")
+        job_id = f"job-{next(self._counter):04d}"
+        self._record(JOB_QUEUED, job_id, name)
+        self._order.append(job_id)
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._work, name="literate-jobs", daemon=True)
+            self._thread.start()
+        self._queue.put((job_id, name, fn))
+        return job_id
+
+    def wait(self) -> list[JobOutcome]:
+        """Block until every submitted job has finished; outcomes in submission order."""
+        self._queue.join()
+        return [self._outcomes[job_id] for job_id in self._order]
+
+    def close(self) -> None:
+        """Finish the queued jobs and stop the worker; nothing can be submitted afterwards."""
+        self._closed = True
+        if self._thread is not None:
+            self._queue.put(None)
+            self._thread.join()
+
+    def __enter__(self) -> JobRunner:
+        """The runner itself; leaving the block closes it after the queued jobs finish."""
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Close the runner (see :meth:`close`)."""
+        self.close()
+
+    def _work(self) -> None:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                self._queue.task_done()
+                return
+            job_id, name, fn = item
+            try:
+                with self._lock:  # the job's own store writes are serialised with job.* events
+                    self._run(job_id, name, fn)
+            except BaseException as exc:  # the event log failed, or SystemExit: recorded, and the
+                # worker carries on, because a dead worker would leave wait() blocked for ever
+                error = f"{type(exc).__name__}: {exc}"
+                if job_id not in self._outcomes:  # the job itself raised past _run's handler
+                    self._outcomes[job_id] = JobOutcome(
+                        id=job_id, name=name, ok=False, error=error, exception=exc
+                    )
+                    # the log write may be what failed; the in-memory outcome stands either way
+                    with contextlib.suppress(Exception):
+                        self._record(JOB_FAILED, job_id, name, error=error)
+            finally:
+                self._queue.task_done()
+
+    def _run(self, job_id: str, name: str, fn: Callable[[], Any]) -> None:
+        self._record(JOB_STARTED, job_id, name)
+        try:
+            result = fn()
+        except Exception as exc:  # a failed job is recorded and the next one runs
+            error = f"{type(exc).__name__}: {exc}"
+            self._outcomes[job_id] = JobOutcome(
+                id=job_id, name=name, ok=False, error=error, exception=exc
+            )
+            self._record(JOB_FAILED, job_id, name, error=error)
+        else:
+            self._outcomes[job_id] = JobOutcome(id=job_id, name=name, ok=True, result=result)
+            self._record(JOB_DONE, job_id, name)
+
+    def _record(self, kind: str, job_id: str, name: str, **extra: object) -> None:
+        with self._lock:
+            self._store.append(
+                "events",
+                Event(
+                    kind=kind,
+                    stage=self._stage,
+                    by=JOB_ACTOR,
+                    data={"job_id": job_id, "name": name, **extra},
+                ),
+            )
