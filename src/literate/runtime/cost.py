@@ -1,8 +1,10 @@
 """The cost tracker: every LLM call is recorded and none may cross the budget (SPEC §3.4).
 
 Prices are USD per million tokens, keyed by model name; the table is config that the tracker's
-``prices`` argument can replace or extend. A model not in the table is priced at a conservative
-fallback so a typo over-estimates rather than under-estimates spending.
+``prices`` argument can replace or extend. A name is resolved by the longest table entry it starts
+with, so the dated names an API reports (``gpt-4o-mini-2024-07-18``) are priced as their base model
+(``gpt-4o-mini``) and the pre-call estimate and the post-call record agree. A model that matches
+nothing is priced at a conservative fallback so a typo over-estimates rather than under-estimates.
 """
 
 from __future__ import annotations
@@ -94,13 +96,30 @@ class CostTracker:
         """USD left before the budget is reached (never negative)."""
         return max(0.0, self._budget - self._spent)
 
+    def resolve_model(self, model: str) -> str | None:
+        """The price-table entry for ``model``.
+
+        An exact match, else the longest entry that ``model`` extends with a ``-``, ``.``, ``:``,
+        ``@`` or ``/`` suffix (``gpt-4o-mini-2024-07-18`` → ``gpt-4o-mini``, not ``gpt-4o``);
+        ``None`` when nothing matches.
+        """
+        if model in self._prices:
+            return model
+        candidates = [
+            name
+            for name in self._prices
+            if model.startswith(name) and model[len(name) : len(name) + 1] in "-.:@/"
+        ]
+        return max(candidates, key=len) if candidates else None
+
     def price_of(self, model: str) -> tuple[float, float]:
-        """Input and output USD per million tokens for ``model`` (fallback for unknown models)."""
-        return self._prices.get(model, FALLBACK_PRICE)
+        """Input and output USD per million tokens for ``model`` (fallback when unresolved)."""
+        resolved = self.resolve_model(model)
+        return self._prices[resolved] if resolved is not None else FALLBACK_PRICE
 
     def is_known_model(self, model: str) -> bool:
-        """Whether ``model`` has an entry in the price table."""
-        return model in self._prices
+        """Whether ``model`` resolves to an entry in the price table."""
+        return self.resolve_model(model) is not None
 
     def cost_of(self, model: str, tokens_in: int, tokens_out: int) -> float:
         """USD for a call with these token counts."""

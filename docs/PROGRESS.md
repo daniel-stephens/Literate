@@ -19,6 +19,10 @@ an end-of-run summary before stopping (AGENTS.md §9).
   docs; splitting it would have produced a PR that could not be reviewed against SPEC §3.1 as a whole.
   Later issues are sized to the guideline (the stage machine and the runtime are separate items).
 
+- 2026-10-19: PR #11 (H0-5) is about 960 changed lines, again over the ~600 guideline; fixtures and
+  the adapter tests are most of it. H0-6 (tool registry) is being split so the registry and the read
+  tools are separate issues.
+
 ## Preflight
 
 **2026-10-18 21:20 (session 1) — successful.**

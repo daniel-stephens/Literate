@@ -205,6 +205,12 @@ class OpenAIRuntime:
                 return finish(
                     "error", error="the response was cut off (finish_reason=length)", turns=turn
                 )
+            if choice.finish_reason == "content_filter":
+                return finish(
+                    "error",
+                    error="the response was blocked (finish_reason=content_filter)",
+                    turns=turn,
+                )
 
             calls, parse_errors = _tool_calls_of(reply)
             if calls or parse_errors:
@@ -220,13 +226,14 @@ class OpenAIRuntime:
                     trace.append(TraceEntry(turn=turn, call=call, result=result))
                     messages.append(Message(role="tool", tool_result=result))
                     wire.append(_tool_wire(result))
-                for call_id, name, error in parse_errors:
+                for call_id, name, error, echoed in parse_errors:
                     result = ToolResult(call_id=call_id, name=name, error=error)
                     trace.append(
                         TraceEntry(turn=turn, call=ToolCall(id=call_id, name=name), result=result)
                     )
                     messages.append(Message(role="tool", tool_result=result))
-                    wire.append(_tool_wire(result))
+                    if echoed:  # the API only accepts a tool message for a call it was shown
+                        wire.append(_tool_wire(result))
                 if submitted is not None:
                     problem = validate_output(submitted.arguments, task.output_schema)
                     if problem is not None:
@@ -240,6 +247,13 @@ class OpenAIRuntime:
             messages.append(Message(role="assistant", content=text))
             wire.append({"role": "assistant", "content": text})
             if task.output_schema is None:
+                if not text.strip():
+                    return finish(
+                        "invalid_output",
+                        output=text,
+                        error="the model returned an empty answer",
+                        turns=turn,
+                    )
                 return finish("completed", output=text, turns=turn)
             parsed = _json_or_none(text)
             if parsed is not None and validate_output(parsed, task.output_schema) is None:
@@ -338,24 +352,27 @@ def _tool_wire(result: ToolResult) -> dict[str, Any]:
     }
 
 
-def _tool_calls_of(reply: Any) -> tuple[list[ToolCall], list[tuple[str, str, str]]]:
-    """Split the reply's tool calls into parsed calls and (id, name, error) for unparsable ones."""
+def _tool_calls_of(reply: Any) -> tuple[list[ToolCall], list[tuple[str, str, str, bool]]]:
+    """Split the reply's tool calls into parsed calls and ``(id, name, error, echoed)`` tuples.
+
+    ``echoed`` says whether the call is sent back to the API in the assistant message (function
+    calls are; unsupported call types are dropped, so no ``tool`` message may follow them either).
+    """
     calls: list[ToolCall] = []
-    errors: list[tuple[str, str, str]] = []
+    errors: list[tuple[str, str, str, bool]] = []
     for raw in reply.tool_calls or []:
-        if getattr(raw, "type", "function") != "function":
-            errors.append(
-                (raw.id, getattr(raw, "type", "?"), f"unsupported tool call type {raw.type!r}")
-            )
+        kind = getattr(raw, "type", "function")
+        if kind != "function":
+            errors.append((raw.id, str(kind), f"unsupported tool call type {kind!r}", False))
             continue
         name = raw.function.name
         try:
             arguments = json.loads(raw.function.arguments or "{}")
         except json.JSONDecodeError as exc:
-            errors.append((raw.id, name, f"tool arguments are not valid JSON: {exc}"))
+            errors.append((raw.id, name, f"tool arguments are not valid JSON: {exc}", True))
             continue
         if not isinstance(arguments, dict):
-            errors.append((raw.id, name, "tool arguments must be a JSON object"))
+            errors.append((raw.id, name, "tool arguments must be a JSON object", True))
             continue
         calls.append(ToolCall(id=raw.id, name=name, arguments=arguments))
     return calls, errors

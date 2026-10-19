@@ -111,6 +111,17 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(MODEL_ENV, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test here runs with sockets disabled: the adapter must never reach the API."""
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("network access attempted")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> ProjectStore:
     return ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
@@ -232,7 +243,8 @@ def test_usage_and_cost_are_recorded(tracker: CostTracker, store: ProjectStore) 
         result.usage.tokens_in == 380 and result.usage.tokens_out == 45 and result.usage.calls == 2
     )
     assert result.cost_usd == pytest.approx(sum(c.usd for c in costs))
-    assert all(c.price_source == "fallback" for c in costs)  # dated name: priced conservatively
+    assert all(c.price_source == "table" for c in costs)  # dated name resolves to gpt-4o-mini
+    assert costs[0].usd == pytest.approx(tracker.cost_of("gpt-4o-mini", 120, 14))
     assert tracker.spent_usd == pytest.approx(result.cost_usd)
 
 
@@ -294,12 +306,43 @@ def test_bad_tool_arguments(tracker: CostTracker) -> None:
     assert all(json.loads(m["content"])["error"] for m in tool_messages)
 
 
+def test_unsupported_tool_call_type_is_reported_but_not_echoed(tracker: CostTracker) -> None:
+    data = fixture("tool_call_read_brief")
+    data["choices"][0]["message"]["tool_calls"] = [
+        {"id": "x1", "type": "custom", "custom": {"name": "weird", "input": "?"}},
+    ]
+    rt, client = runtime(tracker, [data, fixture("submit_output")])
+    result = rt.run(_task(), Tools())
+    assert result.ok
+    assert (
+        result.trace[0].result.error is not None and "unsupported" in result.trace[0].result.error
+    )
+    second = client.requests[1]["messages"]
+    assert second[2]["role"] == "assistant" and second[2]["tool_calls"] == []
+    assert all(m["role"] != "tool" for m in second)  # no orphan tool message for the API to reject
+
+
 def test_truncated_response(tracker: CostTracker) -> None:
     rt, _ = runtime(tracker, [text_response("partial", finish_reason="length")])
     result = rt.run(_task(), Tools())
     assert result.stop_reason == "error"
     assert "cut off" in str(result.error)
     assert result.turns == 1 and result.usage.calls == 1
+
+
+def test_content_filter_and_empty_answer_are_not_success(tracker: CostTracker) -> None:
+    rt, _ = runtime(tracker, [text_response("", finish_reason="content_filter")])
+    result = rt.run(_task(output_schema=None), Tools())
+    assert result.stop_reason == "error"
+    assert "content_filter" in str(result.error)
+    rt, _ = runtime(tracker, [text_response("")])
+    result = rt.run(_task(output_schema=None), Tools())
+    assert result.stop_reason == "invalid_output"
+    assert "empty" in str(result.error)
+    data = text_response("")
+    data["choices"][0]["message"]["content"] = None
+    rt, _ = runtime(tracker, [data])
+    assert rt.run(_task(output_schema=None), Tools()).stop_reason == "invalid_output"
 
 
 def test_max_turns(tracker: CostTracker) -> None:
@@ -361,10 +404,7 @@ def test_retries_exhausted(tracker: CostTracker, store: ProjectStore) -> None:
     assert store.read("costs") == []
 
 
-def test_no_network(tracker: CostTracker, monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_network(*args: object, **kwargs: object) -> None:
-        raise AssertionError("network access attempted")
-
-    monkeypatch.setattr(socket.socket, "connect", no_network)
-    rt, _ = runtime(tracker, [fixture("submit_output")])
-    assert rt.run(_task(), Tools()).ok
+def test_no_network() -> None:
+    """The module-wide guard is active: a real connection attempt fails loudly."""
+    with pytest.raises(AssertionError, match="network access attempted"):
+        socket.create_connection(("127.0.0.1", 9), timeout=0.01)

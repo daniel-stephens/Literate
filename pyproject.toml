@@ -23,6 +23,7 @@ dev = [
     "pytest==8.4.1",
     "types-PyYAML==6.0.12.20250516",
     "types-jsonschema==4.26.0.20261006",
+    "httpx2==2.14.0",
 ]
 
 [project.scripts]

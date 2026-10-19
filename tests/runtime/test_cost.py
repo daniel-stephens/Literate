@@ -120,6 +120,30 @@ def test_unknown_model_uses_fallback_price(store: ProjectStore) -> None:
     assert priced.cost_of("gpt-9-ultra", 1_000_000, 1_000_000) == pytest.approx(3.0)
 
 
+def test_dated_model_names_resolve_to_their_base_price(store: ProjectStore) -> None:
+    tracker = CostTracker(store, budget_usd=100.0)
+    assert tracker.resolve_model("gpt-4o-mini-2024-07-18") == "gpt-4o-mini"  # longest, not gpt-4o
+    assert tracker.resolve_model("gpt-4o-2024-08-06") == "gpt-4o"
+    assert tracker.resolve_model("gpt-4o") == "gpt-4o"
+    assert tracker.resolve_model("gpt-4o-minimal") is None  # no separator: not a variant
+    assert tracker.resolve_model("gpt-9-ultra") is None
+    assert tracker.price_of("gpt-4o-mini-2024-07-18") == DEFAULT_PRICES["gpt-4o-mini"]
+    assert tracker.is_known_model("o3-2025-04-16")
+    # the pre-call estimate and the post-call record agree for a dated name
+    estimate = tracker.check("gpt-4o-mini", 1_000_000, 100_000)
+    record = tracker.record(
+        runtime="openai",
+        model="gpt-4o-mini-2024-07-18",
+        tokens_in=1_000_000,
+        tokens_out=100_000,
+        stage=None,
+        prompt_hash="h",
+    )
+    assert record.usd == pytest.approx(estimate)
+    assert record.price_source == "table"
+    assert record.model == "gpt-4o-mini-2024-07-18"
+
+
 def test_budget_from_env(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
     assert budget_from_env() == DEFAULT_BUDGET_USD == 25.0
     assert CostTracker(store).budget_usd == 25.0

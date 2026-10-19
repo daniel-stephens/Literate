@@ -120,7 +120,9 @@ a restart keeps counting. The budget comes from `LITERATE_BUDGET_USD` (default 2
 negatives are rejected. A task's own `budget_remaining_usd` is a second, per-task cap that the runtime
 enforces on top: it stops with `budget` once the task's spending plus the next estimate would exceed it.
 The estimate covers everything the model would see on that turn, tool results included. Prices are a table of
-USD per million tokens keyed by model name, replaceable through `prices`; an unknown model is charged
+USD per million tokens keyed by model name, replaceable through `prices`; a dated name the API reports
+(`gpt-4o-mini-2024-07-18`) resolves to the longest base entry it extends (`gpt-4o-mini`), so the
+pre-call estimate and the post-call record use the same rate; a model that matches nothing is charged
 at a conservative fallback rate and its record carries `price_source: "fallback"`.
 
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
@@ -152,7 +154,8 @@ runtime by name). It talks to the Chat Completions API with function tools, the 
   retried up to `max_retries` times with exponential backoff (`backoff_seconds * 2**attempt`); 4xx errors
   are not. The SDK's own retries are disabled so this is the only retry policy. Exhausting the retries
   or hitting a 4xx returns `stop_reason="error"` with the exception's name and message.
-- `finish_reason="length"` is an error (the output was cut off), never a partial success.
+- `finish_reason="length"` (cut off) and `content_filter` (blocked) are errors; an empty text answer
+  where text was the expected output is `invalid_output`. Never a partial or fake success.
 
 The model is the task's hint, else `LITERATE_OPENAI_MODEL`, else `gpt-4o-mini`; `seed` and
 `max_completion_tokens` are passed through. Tests never call the API: an in-memory client returns
