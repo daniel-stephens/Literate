@@ -317,3 +317,9 @@ def test_bad_last_event_id_replays_everything(client: TestClient) -> None:
             "/projects/demo/events?follow=false", headers={"Last-Event-ID": header}
         )
         assert response.status_code == 200 and _parse_sse(response.text)[0]["id"] == 1, header
+
+
+def test_no_lock_for_impossible_names(client: TestClient) -> None:
+    assert client.get("/projects/Bad%20Name").status_code == 422
+    response = client.post("/projects/Bad%20Name/checkpoints/project/approve", json={"by": HUMAN})
+    assert response.status_code == 422

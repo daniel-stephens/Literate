@@ -229,6 +229,7 @@ def create_app(
     @contextmanager
     def writing(slug: str) -> Iterator[None]:
         """Hold the project's lock for one write: check-and-append in the machine stays atomic."""
+        validate_slug(slug)  # no lock is created for a name that cannot be a project
         with locks_guard:
             lock = locks.setdefault(slug, threading.Lock())
         with lock:
@@ -272,6 +273,7 @@ def create_app(
     @app.get("/projects/{slug}")
     def status(slug: str) -> dict[str, Any]:
         """Where the project is and what it has done and spent (like ``status --json``)."""
+        validate_slug(slug)  # no lock is created for a name that cannot be a project
         with locked(slug):  # building the machine may repair project.yaml: serialise it
             return status_view(ProjectStore.open(root, slug))
 
