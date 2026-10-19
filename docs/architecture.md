@@ -438,3 +438,19 @@ truth, so events recorded by the CLI or an agent appear too): every line as a me
 line number, `event` = its `kind` and `data` = the line, then new lines as they are appended (polled
 every 0.5 s, as bytes, so a line without its newline yet waits, even mid-character). `after=N` or `Last-Event-ID: N` resumes after line
 N; `follow=false` ends after the existing lines.
+
+### Running scoping and the chat through the API (H1-4b)
+
+`POST /projects/{slug}/checkpoints/scoping/run` (body `request`, `question_files` already in `files/`,
+`runtime`, `model`) makes the same checks as `literate run scoping` under the project's write lock
+(checkpoint and status 409; unreadable lists, unknown runtime, missing API key 422; a bug in a runtime
+factory 500), then marks the project busy and submits `run_scoping` to the project's `JobRunner`,
+answering 202 `{job_id}`. `GET /projects/{slug}/jobs/{job_id}` reports `running`, then `done` (the
+`ScopingOutcome` as `result`) or `failed`. While a run is in progress every write route for that
+project, a second run and the chat answer 409, so nothing interleaves with the job's writes.
+Status still answers during a run (it takes the lock but not the busy check); if its machine
+repairs `project.yaml` from a replay a moment older than the job's last transition, only the stage
+cache lags, and the next open repairs it from the log (`update_meta` never writes other fields back).
+`POST /projects/{slug}/chat` (body `text`, `runtime`, `model`) runs one `chat_turn` under the write lock
+and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
+failed turn is 200 with `ok: false`. `create_app(..., runtime_factory=)` lets tests use the fake runtime.

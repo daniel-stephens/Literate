@@ -160,6 +160,8 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/approve"),
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/send-back"),
         ("PUT", "/projects/{slug}/checkpoints/scoping/protocol"),
+        ("POST", "/projects/{slug}/checkpoints/scoping/run"),  # drafts; never approves (H1-4b)
+        ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)
     }
 
 

@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-4b (#44): the API runs the scoping agent as a background job (`POST .../scoping/run` → 202, `GET .../jobs/{id}`) and the chat (`POST /projects/{slug}/chat`); writes are refused while a run is in progress; `JobRunner.outcome`.
 - H1-4a (#42): the HTTP API (`literate.api.app.create_app`, `literate serve`): projects, status, drafts, approve / send-back / edit, chat history and server-sent events from `events.jsonl`; `fastapi` and `uvicorn` dependencies, `httpx` for tests.
 - H2-1b (#36): `literate.core.jobs.JobRunner` (one worker thread, `job.*` events), `literate.ingest.upload.upload_files` and `literate upload <slug> FILE...` (ingestion jobs; drafts and submits `gather.upload` when it is current), `literate show <slug> gather.upload` lists the library.
 - chore: backlog adds H1-4 (scoping API) and H1-5 (scoping web UI) ahead of H2; H5-1 and H5-2 extend them.

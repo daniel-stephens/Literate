@@ -85,6 +85,16 @@ class JobRunner:
         self._queue.join()
         return [self._outcomes[job_id] for job_id in self._order]
 
+    def outcome(self, job_id: str) -> JobOutcome | None:
+        """How the job ended, or ``None`` while it is queued or running.
+
+        Raises:
+            KeyError: no job with that id was submitted to this runner.
+        """
+        if job_id not in self._order:
+            raise KeyError(job_id)
+        return self._outcomes.get(job_id)
+
     def close(self) -> None:
         """Finish the queued jobs and stop the worker; nothing can be submitted afterwards."""
         self._closed = True
