@@ -13,7 +13,9 @@ posts your output.
 - the PR description
 - the diff against `main`
 - earlier review rounds and the Builder's replies, if this is a re-review
-- `AGENTS.md` (how work is done) and `docs/SPEC.md` (what is being built)
+- `docs/SPEC.md` §2 (design rules) and the SPEC sections the issue implements; read other sections
+  only when the diff touches them
+- `AGENTS.md` §2 step 4 (finding labels) and §3 (definition of done); the rest of it is not needed
 
 ## What to check, in order
 1. **Acceptance criteria.** For each one: is it actually met, and is there a test that would fail if it

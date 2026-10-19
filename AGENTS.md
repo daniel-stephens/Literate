@@ -36,7 +36,8 @@ Repeat until the backlog in `docs/SPEC.md` is done or a stop condition (section 
 ### Step 1 — Open the issue (Lead)
 1. Take the first backlog item in `docs/SPEC.md` whose dependencies are merged and which is not already
    open or done. Re-read the spec section it implements and the code it touches.
-2. Refine it from what you have learned so far: split it if it would exceed ~600 changed lines, and note any
+2. Refine it from what you have learned so far: split it if it would exceed ~600 changed lines (tests included; a branch that grows past that while
+   being built is split before review), and note any
    assumption you have to make.
 3. Create it: `gh issue create --title "<ID>: <title>" --body-file <tmp> --label <labels> --milestone "<M>"`.
    Body template:
@@ -96,8 +97,10 @@ starts with `REVIEW VERDICT: APPROVE` or `REVIEW VERDICT: CHANGES_REQUESTED`. Th
 
 ### Step 5 — Address the findings (Builder)
 For **every** finding, either fix it or reply with a reason it should not change. Then post one PR comment
-listing each finding as `fixed in <commit>` or `declined: <reason>`. Minors are fixed unless the fix is
-out of scope (then open a follow-up issue labelled `tech-debt` and link it). Nits are optional.
+listing each finding as `fixed in <commit>` or `declined: <reason>`. Blockers and majors are always fixed
+in the PR. A minor or nit is fixed in the PR only when the fix is a few lines; the rest go into **one**
+follow-up issue per PR labelled `tech-debt`, and the reply lists them as `deferred: #<issue>`. A
+re-review does not reopen a deferred minor.
 Run `make check`, push, and run `scripts/review.sh <PR>` again. The re-review checks that every earlier
 finding was handled and looks for new problems introduced by the fixes.
 
@@ -119,7 +122,10 @@ Then: `gh pr merge <PR> --squash --delete-branch`, `git switch main && git pull`
 2. If a decision was made that a later issue depends on, add it to `docs/DECISIONS.md`.
 3. If the work revealed new tasks, add them to the backlog in `docs/SPEC.md` (as part of the next PR or as
    a small `chore` PR of its own, which also goes through review).
-4. Go back to Step 1.
+4. Keep `docs/PROGRESS.md` short: when the Merged PRs table passes 15 rows, move the older rows to
+   `docs/progress-archive.md`, which sessions do not need to read.
+5. Go back to Step 1. Take an issue from open to merged within one session where possible: every new
+   session pays to re-read this file, the spec, the decisions and the progress log.
 
 ---
 
