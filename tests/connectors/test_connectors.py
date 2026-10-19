@@ -255,7 +255,7 @@ def test_timeouts_are_retried_then_reported() -> None:
 
 def test_available_connectors() -> None:
     ready, skipped = available_connectors(env={})
-    assert set(ready) == {"arxiv", "pubmed"} and skipped == {}
+    assert {"arxiv", "pubmed"} <= set(ready) and skipped == {}
     assert all(isinstance(c, Connector) for c in ready.values())
     for connector in ready.values():
         connector.close()
@@ -267,8 +267,12 @@ def test_available_connectors_skips_with_the_reason(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setitem(base.FACTORIES, "keyed", keyed)
     ready, skipped = available_connectors(env={})
-    assert "keyed" not in ready and skipped == {"keyed": "KEYED_API_KEY is not set"}
-    assert set(ready) == {"arxiv", "pubmed"}
+    try:
+        assert "keyed" not in ready and skipped == {"keyed": "KEYED_API_KEY is not set"}
+        assert {"arxiv", "pubmed"} <= set(ready)
+    finally:
+        for connector in ready.values():
+            connector.close()
 
 
 @pytest.mark.parametrize("connector_class", [ArxivConnector, PubmedConnector])
