@@ -469,3 +469,18 @@ API's message). The UI has no "auto" approver; the API and the machine still dec
 Tests (Vitest, jsdom, Testing Library) stub `fetch`; none needs the API or the network.
 `make web-check` (part of `make check`) runs `npm run lint && npm run build && npm test`; `make setup`
 runs `npm ci`; CI installs Node 24.
+
+### Chat panel, run button and live updates (H1-5b)
+
+`ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
+message (`POST /projects/{slug}/chat`), and shows a proposed action as its command for the person to
+run; it never runs it. A failed turn shows its reason. The stage view offers "Run scoping agent" (with
+an optional request) when the checkpoint has an agent the API can run and is not awaiting review or
+approved; it polls `GET .../jobs/{id}` every second and reloads when the job is no longer `running`,
+showing a failed run's reason. The job route reports `running` until the project accepts writes again,
+so the buttons are usable as soon as the run is reported done.
+
+`events.ts` opens one `EventSource` per component on `/api/projects/{slug}/events?new_only=true` (only
+events recorded from then on; a browser reconnect still resumes from `Last-Event-ID`) and re-reads
+through the API when a stage, protocol, brief, job or agent-run event arrives; the stream is closed
+when the project changes. Tests drive a stand-in `EventSource` (`web/src/setupTests.ts`).

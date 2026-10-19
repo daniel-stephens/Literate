@@ -3,6 +3,10 @@
 // person's id; the API (and behind it the stage machine) still decides.
 import { useEffect, useState } from "react";
 import { api, type Draft, type ProjectStatus } from "./api";
+import { useProjectEvents } from "./events";
+
+const POLL_MS = 1000;
+const RUNNABLE = new Set(["scoping"]); // checkpoints whose agent the API can run today
 
 interface Props {
   slug: string;
@@ -17,6 +21,32 @@ export default function StageView({ slug, person }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0); // bump to reload after an action
+  const [request, setRequest] = useState("");
+  const [jobId, setJobId] = useState<string | null>(null);
+
+  // anything recorded by the agent, the CLI or another tab reloads the view
+  useProjectEvents(slug, () => setRevision((n) => n + 1));
+
+  useEffect(() => {
+    if (jobId === null) return;
+    const timer = setInterval(() => {
+      api
+        .job(slug, jobId)
+        .then((job) => {
+          if (job.state === "running") return;
+          setJobId(null);
+          const result = job.result;
+          if (job.state === "failed") setError(job.error ?? "the run failed");
+          else if (result && !result.ok) setError(`The scoping agent failed: ${result.reason}`);
+          setRevision((n) => n + 1);
+        })
+        .catch((err: Error) => {
+          setJobId(null);
+          setError(err.message);
+        });
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [slug, jobId]);
 
   useEffect(() => {
     let current = true; // ignore answers that arrive after the project changed
@@ -27,7 +57,9 @@ export default function StageView({ slug, person }: Props) {
         if (!current) return;
         setStatus(loaded);
         setDraft(shown);
-        setError(null);
+        if (loaded.checkpoint !== "scoping" || loaded.status !== "awaiting_review") {
+          setEditing(null); // nothing left to edit: the draft is no longer under review
+        }
       })
       .catch((err: Error) => {
         if (current) setError(err.message);
@@ -55,6 +87,11 @@ export default function StageView({ slug, person }: Props) {
     return <main>{error ? <p className="error">{error}</p> : <p>Loading…</p>}</main>;
   }
   const awaiting = status.status === "awaiting_review";
+  const canRun =
+    RUNNABLE.has(status.checkpoint) &&
+    !["awaiting_review", "approved"].includes(status.status) &&
+    jobId === null &&
+    !busy;
   const canDecide = awaiting && person.trim() !== "" && !busy;
   const checkpoint = status.checkpoint;
 
@@ -63,7 +100,7 @@ export default function StageView({ slug, person }: Props) {
       <h1>{status.name}</h1>
       <p>
         <span className="status" data-testid="position">
-          {checkpoint} · {status.status.replace("_", " ")}
+          {checkpoint} · {status.status.replaceAll("_", " ")}
         </span>{" "}
         · protocol v{status.protocol_version} · {status.papers} papers · $
         {status.spent_usd.toFixed(4)}
@@ -89,6 +126,28 @@ export default function StageView({ slug, person }: Props) {
       )}
 
       <DraftPanel draft={draft} />
+
+      {jobId !== null && <p data-testid="running">The {checkpoint} agent is drafting…</p>}
+      {canRun && (
+        <div className="actions">
+          <input
+            aria-label="Request for the agent"
+            placeholder="Anything the agent should know (optional)"
+            value={request}
+            onChange={(e) => setRequest(e.target.value)}
+          />
+          <button
+            onClick={() =>
+              void act(
+                async () => setJobId((await api.runScoping(slug, request)).job_id),
+                () => setRequest(""),
+              )
+            }
+          >
+            Run {checkpoint} agent
+          </button>
+        </div>
+      )}
 
       {awaiting && (
         <div className="actions">

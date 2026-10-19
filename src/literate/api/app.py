@@ -147,6 +147,11 @@ class _Projects:
         with self._lock:
             self._busy.add(slug)
 
+    def is_busy(self, slug: str) -> bool:
+        """Whether a scoping run is still in progress (its job.done may not be written yet)."""
+        with self._lock:
+            return slug in self._busy
+
     def release(self, slug: str) -> None:
         """The run is over: writes are allowed again."""
         with self._lock:
@@ -376,7 +381,9 @@ def create_app(
             outcome = runner.outcome(job_id)
         except KeyError:
             raise JobNotFoundError(f"no job {job_id!r} in project {slug!r}") from None
-        if outcome is None:
+        if outcome is None or projects.is_busy(slug):
+            # "done" only once the project accepts writes again, so a UI that waits for it can
+            # act at once; the outcome is stored a moment before job.done and the release
             return {"job_id": job_id, "state": "running"}
         return {
             "job_id": job_id,
@@ -414,16 +421,24 @@ def create_app(
         slug: str,
         after: int | None = Query(default=None, ge=0),
         follow: bool = True,
+        new_only: bool = False,
         last_event_id: str | None = Header(default=None),
     ) -> StreamingResponse:
-        """Every event as server-sent events, then new ones as they are recorded."""
+        """Every event as server-sent events, then new ones as they are recorded.
+
+        Where to start: after line ``after``; else after ``Last-Event-ID`` (what a browser sends
+        when it reconnects, so nothing is missed); else, with ``new_only``, after the lines already
+        there when the request arrives (a UI that has just loaded the current state); else line 1.
+        """
         store = ProjectStore.open(root, slug)  # 404 before the stream starts
         start = after
         if start is None and last_event_id is not None:
             try:
                 start = max(0, int(last_event_id))
             except ValueError:
-                start = None  # an id this server never sent: replay from the start
+                start = None  # an id this server never sent: fall through
+        if start is None and new_only:
+            start = _line_count(store.path / "events.jsonl")
         return StreamingResponse(
             _event_stream(store.path / "events.jsonl", start or 0, follow),
             media_type="text/event-stream",
@@ -479,6 +494,14 @@ def _checkpoint(name: str) -> str:
         expected = ", ".join(c for c in CHECKPOINTS if c != "done")
         raise InvalidNameError(f"unknown checkpoint {name!r}; expected one of {expected}")
     return name
+
+
+def _line_count(path: Path) -> int:
+    """Complete lines in ``path`` now (a line still being written is not counted)."""
+    if not path.exists():
+        return 0
+    with path.open("rb") as handle:
+        return handle.read().count(b"\n")
 
 
 def _sse(index: int, line: str) -> str:
