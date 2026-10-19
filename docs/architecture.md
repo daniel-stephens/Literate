@@ -251,8 +251,10 @@ code`. Commands open the project through `ProjectStore` and drive `StageMachine`
 file itself and imports no vendor SDK. `new <slug> --name --type [--bundle]` creates the folder and
 runs the `project` checkpoint to `awaiting_review` (`start_drafting` and `submit` by `literate-cli`),
 so the user's first action is `approve <slug> project --by <id>`. `status` prints checkpoint, status,
-counts of papers, decisions and answers, USD spent (summed from `costs.jsonl`) and the current
-checkpoint's send-back notes. `approve` and `send-back` pass straight to the machine with `--by`
+counts of papers, decisions and answers, USD spent (summed from `costs.jsonl`; the raw sum in JSON,
+four decimals in text) and the current checkpoint's send-back notes (the list in JSON, the count in
+text). `show project` nests the bundle under `settings`, so the project's `name` and the bundle's
+do not collide. Text mode prints booleans as `true`/`false` and sequences comma-separated. `approve` and `send-back` pass straight to the machine with `--by`
 (default `$USER`; refused if empty), so the human-only rule stays in the machine and the CLI only
 reports its errors. `show` prints the settings bundle for `project`, the latest protocol for
 `scoping`, and the latest brief with a note for every other checkpoint. `run`, `chat`, `export` and

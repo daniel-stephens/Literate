@@ -77,6 +77,11 @@ def test_new_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     )
     assert code == EXIT_USER_ERROR and "invalid project slug" in err
     assert not (tmp_path / "Bad Slug").exists()
+    code, out, err = run(
+        tmp_path, "new", "blank", "--name", "  ", "--type", "scoping", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "--name must not be empty" in err
+    assert not (tmp_path / "blank").exists()
     with pytest.raises(SystemExit) as exc:  # argparse rejects an unknown type
         run(tmp_path, "new", "demo2", "--name", "x", "--type", "umbrella", capsys=capsys)
     assert exc.value.code == 2
@@ -126,7 +131,16 @@ def test_status(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     lines = out.splitlines()
     assert "checkpoint: project" in lines and "status: awaiting_review" in lines
     assert "papers: 0" in lines and "decisions: 1" in lines and "answers: 0" in lines
-    assert "spent_usd: 0.1234" in lines and "send_back_notes: 0" in lines and "done: False" in lines
+    assert "spent_usd: 0.1234" in lines and "send_back_notes: 0" in lines and "done: false" in lines
+    # JSON keeps the raw sum (a tiny spend is not rounded to zero)
+    store.append(
+        "costs",
+        CostRecord(
+            runtime="fake", model="fake-1", tokens_in=1, tokens_out=1, usd=0.00001, prompt_hash="h"
+        ),
+    )
+    code, out, _ = run(tmp_path, "--json", "status", "demo", capsys=capsys)
+    assert json.loads(out)["spent_usd"] == pytest.approx(0.12341)
 
 
 def test_status_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -178,6 +192,14 @@ def test_approve_default_by(
     assert code == EXIT_OK
     store = ProjectStore.open(tmp_path, "demo")
     assert [e.by for e in store.read("events") if e.kind == "stage.approve"] == ["dana"]
+    # --by is stripped, so padding cannot smuggle a reserved id past the machine
+    new(tmp_path, capsys, slug="padded")
+    code, _, err = run(tmp_path, "approve", "padded", "project", "--by", " agent ", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "agent" in err
+    code, _, _ = run(tmp_path, "approve", "padded", "project", "--by", " kim ", capsys=capsys)
+    assert code == EXIT_OK
+    padded = ProjectStore.open(tmp_path, "padded")
+    assert [e.by for e in padded.read("events") if e.kind == "stage.approve"] == ["kim"]
     # with no --by and no $USER, approving is refused
     new(tmp_path, capsys, slug="two")
     monkeypatch.delenv("USER")
@@ -254,8 +276,16 @@ def test_show(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store = new(tmp_path, capsys)
     code, out, err = run(tmp_path, "show", "demo", "project", capsys=capsys)
     assert code == EXIT_OK and err == ""
-    assert "review_type: scoping" in out and "reviewers: 1" in out
-    assert "human_checks: unsure_and_includes" in out and "reporting_checklist: PRISMA-ScR" in out
+    assert "name: Demo" in out and "review_type: scoping" in out and "  reviewers: 1" in out
+    assert (
+        "  human_checks: unsure_and_includes" in out and "  reporting_checklist: PRISMA-ScR" in out
+    )
+    assert "  required_fields: title, year, source" in out and "  quality_scoring: false" in out
+    code, out, _ = run(tmp_path, "--json", "show", "demo", "project", capsys=capsys)
+    data = json.loads(out)
+    assert data["name"] == "Demo"  # the project's name, not the bundle's
+    assert data["settings"]["name"] == "scoping" and data["settings"]["reviewers"] == 1
+    assert data["settings"]["required_fields"] == ["title", "year", "source"]
     # scoping shows the protocol; none yet
     code, out, _ = run(tmp_path, "show", "demo", "scoping", capsys=capsys)
     assert code == EXIT_OK and "nothing to show: the project has no protocol yet" in out
@@ -309,7 +339,9 @@ def test_help_and_version(capsys: pytest.CaptureFixture[str]) -> None:
     assert exc.value.code == 0
 
 
-def test_unknown_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_unknown_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     for args in (
         ["status", "ghost"],
         ["approve", "ghost", "project", "--by", "a"],
@@ -319,11 +351,7 @@ def test_unknown_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
         assert code == EXIT_USER_ERROR and out == "" and "no project 'ghost'" in err, args
     assert not any(tmp_path.iterdir())  # nothing was written
     # the projects dir defaults to the environment variable
-    monkey = pytest.MonkeyPatch()
-    monkey.setenv("LITERATE_PROJECTS_DIR", str(tmp_path))
-    try:
-        assert main(["new", "envproj", "--name", "E", "--type", "scoping"]) == EXIT_OK
-    finally:
-        monkey.undo()
+    monkeypatch.setenv("LITERATE_PROJECTS_DIR", str(tmp_path))
+    assert main(["new", "envproj", "--name", "E", "--type", "scoping"]) == EXIT_OK
     assert (tmp_path / "envproj" / "project.yaml").is_file()
     capsys.readouterr()

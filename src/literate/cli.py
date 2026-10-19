@@ -60,9 +60,13 @@ class Output:
         self._lines: list[str] = []
 
     def fact(self, key: str, value: Any, line: str | None = None) -> None:
-        """Record ``key: value``; ``line`` is the text form (default ``key: value``)."""
+        """Record ``key: value``; ``line`` is the text form (default ``key: <value>``).
+
+        In text mode booleans print as ``true``/``false``, lists and tuples comma-separated and
+        ``None`` as ``-``; JSON mode keeps the values as they are.
+        """
         self._facts[key] = value
-        self._lines.append(f"{key}: {value}" if line is None else line)
+        self._lines.append(f"{key}: {_plain(value)}" if line is None else line)
 
     def text(self, block: str) -> None:
         """A free-text block (a draft); in JSON mode it is the ``text`` field."""
@@ -77,6 +81,16 @@ class Output:
             )
         else:
             self._stream.write("\n".join(self._lines) + "\n")
+
+
+def _plain(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "-"
+    if isinstance(value, list | tuple):
+        return ", ".join(_plain(v) for v in value)
+    return str(value)
 
 
 # ---- helpers -------------------------------------------------------------------------------------
@@ -98,8 +112,8 @@ def _checkpoint(name: str) -> str:
 
 
 def _human(args: argparse.Namespace) -> str:
-    by = args.by if args.by is not None else os.environ.get("USER", "")
-    if not by.strip():
+    by = (args.by if args.by is not None else os.environ.get("USER", "")).strip()
+    if not by:
         raise CliError("--by is required (or set $USER): approvals must name a person")
     return by
 
@@ -109,6 +123,8 @@ def _human(args: argparse.Namespace) -> str:
 
 def cmd_new(args: argparse.Namespace, out: Output) -> int:
     """Create a project and submit its ``project`` checkpoint for the user's approval."""
+    if not args.name.strip():
+        raise CliError("--name must not be empty")
     bundle = args.bundle or args.type
     store = ProjectStore.create(_root(args), args.slug, args.name, args.type, bundle)
     machine = StageMachine(store)
@@ -149,7 +165,7 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("papers", len(store.list_papers()))
     out.fact("decisions", len(store.read("decisions")))
     out.fact("answers", len(store.read("answers")))
-    spent = round(sum(c.usd for c in store.read("costs")), 4)
+    spent = sum(c.usd for c in store.read("costs"))
     out.fact("spent_usd", spent, f"spent_usd: {spent:.4f}")
     notes = machine.send_back_notes(machine.current_checkpoint)
     out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
@@ -191,11 +207,11 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
     out.fact("slug", store.slug)
     out.fact("checkpoint", checkpoint)
     if checkpoint == "project":
-        settings = store.settings
+        settings = store.settings.model_dump()
         out.fact("name", store.meta.name)
         out.fact("review_type", store.meta.review_type)
-        for key, value in settings.model_dump().items():
-            out.fact(key, value)
+        lines = "\n".join(f"  {key}: {_plain(value)}" for key, value in settings.items())
+        out.fact("settings", settings, f"settings:\n{lines}")
         return EXIT_OK
     kind: DocumentKind = "protocol" if checkpoint == "scoping" else "brief"
     latest = store.read_latest(kind)
@@ -288,7 +304,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the CLI and return the exit status; never raises for user errors."""
+    """Run the CLI and return the exit status.
+
+    Errors from the project (store, names, bundles, machine) are reported on stderr with
+    :data:`EXIT_USER_ERROR`. Usage errors (unknown option, bad choice, missing argument) are
+    argparse's: it prints the usage and raises ``SystemExit(2)``.
+    """
     parser = build_parser()
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     if args.command is None:
