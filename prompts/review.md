@@ -31,7 +31,9 @@ posts your output.
 6. **Fit with the backlog.** Will an interface here force a rewrite of a later backlog item?
 7. **Clarity.** Names, structure, docstrings, docs and CHANGELOG updated.
 
-Run `make check` (or the commands it runs) and report the result. If it fails, that is a blocker.
+`scripts/review.sh` runs `make check` on the checkout before you start and gives you the log (see the
+paths below; the last line is the exit status). Report that result; you may re-run `make check` if your
+sandbox allows it, but a refused command is not a failure. If the check fails, that is a blocker.
 
 On a re-review: first go through every earlier finding and say whether it was fixed, reasonably declined,
 or not handled. Then review the new changes.

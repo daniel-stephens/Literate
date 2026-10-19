@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- chore: `scripts/review.sh` runs `make check` on the PR checkout itself and passes the log to the reviewer, whose sandbox refused the command in PR #24's first two rounds.
 - H0-8 (#18): the `literate` command line (`literate.cli`): `new`, `status`, `approve`, `send-back`, `show`, `--json`, `--projects-dir`; `run`, `chat`, `export` and `eval` registered as not-yet commands (exit 3).
 - chore: lower token use. `scripts/review.sh` pins the reviewer to `REVIEW_MODEL` (default `opus`) and `REVIEW_EFFORT` (default `medium`); the review prompt reads only SPEC §2, the sections the issue implements, and AGENTS.md §2 step 4 and §3; AGENTS.md defers non-trivial minors to one `tech-debt` issue per PR, splits oversized branches before review, archives old PROGRESS rows and asks for one issue per session.
 - H0-7 (#16): settings bundles (`literate.core.review_types`: `ReviewSettings`, `HumanChecks`, built-in `scoping`/`systematic`/`rapid` bundles, `get_bundle`, `validate_bundle`); `ProjectStore.create` validates the review type and bundle and `store.settings` returns the project's bundle.
