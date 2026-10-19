@@ -14,12 +14,14 @@ import httpx2
 from literate.connectors.base import (
     ConnectorError,
     HttpClient,
+    SearchPage,
     check_query,
     json_body,
     parse_each,
     path_id,
     record_id,
     strip_doi,
+    total_of,
 )
 from literate.core.models import PaperRecord
 
@@ -54,12 +56,17 @@ class CrossrefConnector:
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Works matching ``query`` (bibliographic search)."""
+        return self.search_page(query, limit).records
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the total hit count."""
         check_query(query, limit)
         data = json_body(self.name, self._http.get(API_URL, self._params(query=query, rows=limit)))
         message = data.get("message") if isinstance(data, dict) else None
         if not isinstance(message, dict):
             raise ConnectorError("crossref: expected an object with a message")
-        return parse_each(self.name, message.get("items"), parse_item)
+        records = parse_each(self.name, message.get("items"), parse_item)
+        return SearchPage(records, total_of(message.get("total-results")))
 
     def get(self, source_id: str) -> PaperRecord | None:
         """One work by DOI; ``None`` if Crossref has no such DOI."""

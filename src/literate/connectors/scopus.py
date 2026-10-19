@@ -17,11 +17,13 @@ import httpx2
 from literate.connectors.base import (
     ConnectorError,
     HttpClient,
+    SearchPage,
     check_query,
     json_body,
     parse_each,
     record_id,
     strip_doi,
+    total_of,
 )
 from literate.core.models import PaperRecord
 
@@ -54,32 +56,39 @@ class ScopusConnector:
 
     def search(self, query: str, limit: int = 10) -> list[PaperRecord]:
         """Documents matching ``query`` (Scopus syntax, e.g. ``TITLE-ABS-KEY(…)``)."""
+        return self.search_page(query, limit).records
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        """:meth:`search` with the total hit count."""
         check_query(query, limit)
         papers: list[PaperRecord] = []
         start = 0
+        total: int | None = None
         while len(papers) < limit:
             count = min(PAGE_SIZE, limit - len(papers))
-            entries, total = self._page(query, start, count)
+            entries, page_total = self._page(query, start, count)
+            total = page_total if total is None else total
             papers.extend(parse_each(self.name, entries, parse_entry))
             start += count
-            if len(entries) < count or start >= total:
+            if len(entries) < count or start >= (page_total or 0):
                 break
-        return papers[:limit]
+        return SearchPage(papers[:limit], total)
 
     def get(self, source_id: str) -> PaperRecord | None:
         """One document by EID (``2-s2.0-…``) or DOI."""
         key = source_id.strip()
+        doi = strip_doi(key) or ""
         if _EID.match(key):
             query = f"EID({key})"
-        elif doi := strip_doi(key) if key.lower().startswith(("10.", "doi:", "http")) else None:
-            query = f"DOI({doi})"
+        elif doi.startswith("10.") and '"' not in doi:
+            query = f'DOI("{doi}")'  # quoted: old SICI DOIs contain parentheses
         else:
             raise ValueError(f"a Scopus id is an EID (2-s2.0-…) or a DOI, got {source_id!r}")
         entries, _ = self._page(query, 0, 1)
         papers = parse_each(self.name, entries, parse_entry)
         return papers[0] if papers else None
 
-    def _page(self, query: str, start: int, count: int) -> tuple[list[Any], int]:
+    def _page(self, query: str, start: int, count: int) -> tuple[list[Any], int | None]:
         response = self._http.get(
             API_URL,
             {"query": query, "start": start, "count": count, "view": "STANDARD"},
@@ -96,8 +105,7 @@ class ScopusConnector:
             )
         # an empty result set is one entry holding only an error message
         entries = [e for e in entries if not (isinstance(e, dict) and "error" in e)]
-        total = str(results.get("opensearch:totalResults") or "0")
-        return entries, int(total) if total.isdigit() else 0
+        return entries, total_of(results.get("opensearch:totalResults"))
 
 
 def parse_entry(entry: dict[str, Any]) -> PaperRecord | None:

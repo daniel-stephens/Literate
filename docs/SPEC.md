@@ -212,7 +212,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H2-1 Ingestion with page maps, ported from the prototype; background job.
 - H2-2 Connector interface + port arXiv and PubMed clients; recorded fixtures.
 - H2-3 Port IEEE, ACM, Scopus; add OpenAlex, Semantic Scholar, Crossref.
-- H2-4 Query agent: per-database queries, pilot counts, seed-paper recall check.
+- H2-4 Query agent: per-database queries, pilot counts, seed-paper recall check. (Split: H2-4a `search_database` and
+  hit totals; H2-4b query agent and plan; H2-4c approve queries, run them, submit results.)
 - H2-5 Normalise and deduplicate; PRISMA identification counts from the log.
 - H2-6 Snowballing via OpenAlex / Semantic Scholar with approval gate.
 
