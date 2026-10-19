@@ -15,8 +15,8 @@ from literate.core.protocol import ProtocolError, protocol_from_yaml
 from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
-from literate.stages.base import NOTES_HEADING
-from literate.stages.scoping import AGENT_ID, AGENT_RUN, MAX_UPLOAD_CHARS, run_scoping
+from literate.stages.base import AGENT_RUN, NOTES_HEADING
+from literate.stages.scoping import AGENT_ID, MAX_UPLOAD_CHARS, run_scoping
 from literate.tools.allowlists import allowed_tools
 
 HUMAN = "dana"

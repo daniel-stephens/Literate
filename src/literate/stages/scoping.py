@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
-from literate.core.models import ChatMessage, Event
+from literate.core.models import ChatMessage
 from literate.core.protocol import (
     SCOPING_OUTPUT_SCHEMA,
     Protocol,
@@ -31,12 +31,11 @@ from literate.core.protocol import (
 )
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
-from literate.stages.base import build_task
+from literate.stages.base import build_task, record_agent_run, run_agent
 
 CHECKPOINT = "scoping"
 AGENT_ID = "scoping-agent"
 """The ``by`` on the scoping agent's transitions, chat messages and tool calls."""
-AGENT_RUN = "agent.run"
 TEXT_UPLOADS = (".txt", ".md")
 MAX_UPLOAD_CHARS = 20_000
 """Most characters of text uploads put into the agent's first message, in total."""
@@ -136,20 +135,8 @@ def run_scoping(
         seed=seed,
         by=AGENT_ID,
     )
-    spent_before = tracker.spent_usd
-    usage_known = True
-    try:
-        result = runtime.run(task, tools)
-    except Exception as exc:  # a runtime bug must still leave a recorded failure
-        usage_known = False  # turns and tokens before the exception are lost; cost is not
-        result = AgentResult(
-            model=task.model or "unknown",
-            runtime=getattr(runtime, "name", "unknown"),
-            stop_reason="error",
-            error=f"runtime raised {type(exc).__name__}: {exc}",
-            cost_usd=max(0.0, tracker.spent_usd - spent_before),  # calls made before it raised
-        )
-    _record_run(flow, result, usage_known=usage_known)
+    result, usage_known = run_agent(runtime, task, tools, tracker)
+    record_agent_run(flow.store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
     if not result.ok:
         return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
     try:
@@ -213,29 +200,6 @@ def _summary(protocol: Protocol, version: int) -> str:
         f"protocol v{version}: {len(protocol.questions)} questions, "
         f"{len(protocol.inclusion)} inclusion and {len(protocol.exclusion)} exclusion criteria"
         f"{recommended}"
-    )
-
-
-def _record_run(flow: ProjectFlow, result: AgentResult, *, usage_known: bool = True) -> None:
-    flow.store.append(
-        "events",
-        Event(
-            kind=AGENT_RUN,
-            stage=CHECKPOINT,
-            by=AGENT_ID,
-            data={
-                "runtime": result.runtime,
-                "model": result.model,
-                "stop_reason": result.stop_reason,
-                "turns": result.turns,
-                "tool_calls": len(result.trace),
-                "tokens_in": result.usage.tokens_in,
-                "tokens_out": result.usage.tokens_out,
-                "cost_usd": result.cost_usd,
-                "error": result.error,
-                "usage_known": usage_known,
-            },
-        ),
     )
 
 

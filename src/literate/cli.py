@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from literate import __version__
+from literate.core.brief import BriefMissingError
 from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
@@ -30,9 +31,10 @@ from literate.core.protocol import ProtocolError, parse_question_list
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import DocumentKind, ProjectStore, StoreError
-from literate.runtime.base import RuntimeConfigError
+from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
+from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.scoping import run_scoping
 
 EXIT_OK = 0
@@ -41,7 +43,6 @@ EXIT_USER_ERROR = 2
 EXIT_NOT_YET = 3
 
 NOT_YET: dict[str, str] = {
-    "chat": "H1-3 (project chat)",
     "export": "H4-4 (exports)",
     "eval": "H4-5 (make eval)",
 }
@@ -269,15 +270,7 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
             f"({machine.status})"
         )
     lists = _question_lists(flow.store, [Path(p) for p in args.questions])  # before any write
-    try:
-        name = args.runtime or runtime_name_from_env()
-        tracker = CostTracker(flow.store)
-    except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
-        raise CliError(str(exc)) from exc
-    try:
-        runtime = make_runtime(name, tracker)
-    except (ValueError, RuntimeConfigError) as exc:  # unknown name, no API key; bugs propagate
-        raise CliError(f"cannot start the {name} runtime: {exc}") from exc
+    tracker, runtime = _runtime(args, flow.store)
     existing = set(flow.store.list_files())  # an identical list already there is reused
     names = [n if n in existing else flow.store.add_file(n, data).name for n, data in lists]
     outcome = run_scoping(
@@ -320,6 +313,55 @@ def _question_lists(store: ProjectStore, paths: list[Path]) -> list[tuple[str, b
             raise CliError(f"files/{name} already holds a different file; rename your list")
         lists.append((name, data))
     return lists
+
+
+def _runtime(args: argparse.Namespace, store: ProjectStore) -> tuple[CostTracker, AgentRuntime]:
+    """The cost tracker and the runtime named by ``--runtime`` or ``$LITERATE_RUNTIME``."""
+    try:
+        name = args.runtime or runtime_name_from_env()
+        tracker = CostTracker(store)
+    except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
+        raise CliError(str(exc)) from exc
+    try:
+        return tracker, make_runtime(name, tracker)
+    except (ValueError, RuntimeConfigError) as exc:  # unknown name, no API key; bugs propagate
+        raise CliError(f"cannot start the {name} runtime: {exc}") from exc
+
+
+def cmd_chat(args: argparse.Namespace, out: Output) -> int:
+    """Send a message to the project chat, or print the recent chat with no message."""
+    flow = ProjectFlow(_open(args))
+    if args.message is None:
+        messages = flow.store.read("chat")[-HISTORY:]
+        out.fact(
+            "messages",
+            [m.model_dump(mode="json") for m in messages],
+            "\n".join(f"[{m.role}] {m.text}" for m in messages) or "no chat messages yet",
+        )
+        return EXIT_OK
+    if not args.message.strip():
+        raise CliError("the message must not be blank")
+    tracker, runtime = _runtime(args, flow.store)
+    try:
+        reply = chat_turn(flow, runtime, tracker, args.message, model=args.model)
+    except ValueError as exc:
+        raise CliError(str(exc)) from exc
+    out.fact("ok", reply.ok)
+    out.fact("cost_usd", reply.cost_usd, f"cost_usd: {reply.cost_usd:.4f}")
+    if not reply.ok:
+        out.fact("reason", reply.reason)
+        out.flush()
+        sys.stderr.write(f"literate: the chat agent failed: {reply.reason}\n")
+        return EXIT_FAILED
+    out.fact("reply", reply.reply, str(reply.reply))
+    if reply.action is not None:
+        out.fact(
+            "proposed",
+            reply.action.model_dump(),
+            f"proposed: {reply.action.command}\n"
+            "(run it yourself to do it; the chat never acts alone)",
+        )
+    return EXIT_OK
 
 
 def cmd_edit(args: argparse.Namespace, out: Output) -> int:
@@ -424,6 +466,20 @@ def build_parser() -> argparse.ArgumentParser:
     run_.add_argument("--model", default=None, help="model name for this run")
     run_.set_defaults(func=cmd_run)
 
+    chat = sub.add_parser("chat", help="talk to the project; the chat may propose a stage action")
+    chat.add_argument("slug")
+    chat.add_argument(
+        "message",
+        nargs="?",
+        default=None,
+        help="your message (none: show the chat); put -- before a message that starts with -",
+    )
+    chat.add_argument(
+        "--runtime", default=None, help=f"agent runtime (default: ${RUNTIME_ENV} or openai)"
+    )
+    chat.add_argument("--model", default=None, help="model name for this turn")
+    chat.set_defaults(func=cmd_chat)
+
     edit = sub.add_parser("edit", help="replace the scoping draft with your edited protocol")
     edit.add_argument("slug")
     edit.add_argument("checkpoint", help="scoping")
@@ -461,6 +517,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         UnknownBundleError,
         TransitionError,
         ProtocolError,
+        BriefMissingError,
     ) as exc:
         sys.stderr.write(f"literate: {exc}\n")
         return EXIT_USER_ERROR

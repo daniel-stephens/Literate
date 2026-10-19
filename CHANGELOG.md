@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-3 (#31): the project chat (`literate.stages.chat.chat_turn`, `literate chat <slug> [message]`): answers from the brief and the read tools, proposes `run` or `send_back` actions as commands for the person (`chat.action_proposed`), never acts; `stages.base.run_agent` and `record_agent_run` shared by the scoping and chat agents.
 - H1-2c (#29): `literate run <slug> scoping` (`--questions`, `--request`, `--runtime`, `--model`; exit 1 when the checkpoint fails) and `literate edit <slug> scoping FILE` (`ProjectFlow.edit_protocol`, `protocol.edited` event); `run` for later checkpoints exits 3 naming its item.
 - H1-2b (#27): the scoping agent (`literate.stages.scoping.run_scoping`): drafts the protocol from the brief, text uploads and the user's question lists, writes `protocol/questions.vNNN.yaml`, posts clarifying questions to the chat, records an `agent.run` event and submits; any failure fails the checkpoint with the reason. Approving `scoping` adopts the latest protocol (`protocol_version`, `protocol.adopted` event, brief `Review question` section).
 - H1-2a (#23): the protocol document (`literate.core.protocol`: `Question`, `Criterion`, `Recommendation`, `Protocol`, YAML round-trip, `SCOPING_OUTPUT_SCHEMA` and `protocol_from_output`, `parse_question_list` for YAML or plain-text lists, `merge_questions` with duplicates flagged).

@@ -12,8 +12,9 @@ from typing import Any
 
 from literate.core.brief import BriefMissingError
 from literate.core.machine import StageMachine
+from literate.core.models import Event
 from literate.core.store import ProjectStore
-from literate.runtime.base import AgentTask, Message
+from literate.runtime.base import AgentResult, AgentRuntime, AgentTask, Message, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.tools import default_registry
 from literate.tools.registry import StageTools, ToolContext, ToolRegistry
@@ -82,3 +83,58 @@ def build_task(
         seed=seed,
     )
     return task, tools
+
+
+AGENT_RUN = "agent.run"
+"""The event every agent run leaves, whatever its outcome."""
+
+
+def run_agent(
+    runtime: AgentRuntime, task: AgentTask, tools: ToolExecutor, tracker: CostTracker
+) -> tuple[AgentResult, bool]:
+    """Run ``task``; an exception from the runtime becomes an ``error`` result, never a crash.
+
+    Returns:
+        The result and whether its turns and tokens are known: after an exception they are lost,
+        while its cost is what the tracker recorded during the run.
+    """
+    spent_before = tracker.spent_usd
+    try:
+        return runtime.run(task, tools), True
+    except Exception as exc:  # a runtime bug must still leave a recorded failure
+        return (
+            AgentResult(
+                model=task.model or "unknown",
+                runtime=getattr(runtime, "name", "unknown"),
+                stop_reason="error",
+                error=f"runtime raised {type(exc).__name__}: {exc}",
+                cost_usd=max(0.0, tracker.spent_usd - spent_before),
+            ),
+            False,
+        )
+
+
+def record_agent_run(
+    store: ProjectStore, stage: str, by: str, result: AgentResult, *, usage_known: bool = True
+) -> None:
+    """Append the ``agent.run`` event: runtime, model, stop reason, turns, tokens, cost, error."""
+    store.append(
+        "events",
+        Event(
+            kind=AGENT_RUN,
+            stage=stage,
+            by=by,
+            data={
+                "runtime": result.runtime,
+                "model": result.model,
+                "stop_reason": result.stop_reason,
+                "turns": result.turns,
+                "tool_calls": len(result.trace),
+                "tokens_in": result.usage.tokens_in,
+                "tokens_out": result.usage.tokens_out,
+                "cost_usd": result.cost_usd,
+                "error": result.error,
+                "usage_known": usage_known,
+            },
+        ),
+    )

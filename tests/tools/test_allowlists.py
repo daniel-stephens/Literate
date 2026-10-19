@@ -3,7 +3,12 @@
 import pytest
 
 from literate.core.stages import CHECKPOINTS
-from literate.tools.allowlists import ALLOWLISTS, allowed_tools, ordered_allowed_tools
+from literate.tools.allowlists import (
+    ALLOWLISTS,
+    READ_TOOLS,
+    allowed_tools,
+    ordered_allowed_tools,
+)
 from literate.tools.registry import RESERVED_NAMES
 
 
@@ -46,3 +51,8 @@ def test_unknown_checkpoint() -> None:
         allowed_tools("gather")  # the stage, not a checkpoint
     with pytest.raises(ValueError):
         ordered_allowed_tools("nonsense")
+
+
+def test_chat_context_reads_only() -> None:
+    assert allowed_tools("chat") == READ_TOOLS
+    assert "chat" not in ALLOWLISTS  # a context, not a checkpoint
