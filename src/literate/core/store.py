@@ -1,0 +1,629 @@
+"""``ProjectStore``: the only class that writes to a project folder (SPEC §3.1).
+
+Guarantees:
+
+* every file write is atomic (temp file in the same directory, then ``os.replace``, then an fsync
+  of the directory) so a reader sees the old file or the new one, never a partial one;
+* versioned documents (brief, protocol, report) get a new ``vNNN`` file, created exclusively, so an
+  existing version is never overwritten;
+* the ``.jsonl`` logs are append-only: there is no method that truncates or rewrites one, and every
+  record is re-validated against the log's model before it is written;
+* every name that becomes a path component is validated by :mod:`literate.core.paths`;
+* a project folder appears under its final name only once it is complete.
+
+Nothing else in ``src/`` writes under a project folder; ``tests/core/test_store.py`` enforces that.
+"""
+
+from __future__ import annotations
+
+import errno
+import json
+import os
+import re
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Literal, TypeVar, overload
+
+import yaml
+from pydantic import ValidationError
+
+from literate.core.models import (
+    Answer,
+    ChatMessage,
+    CostRecord,
+    Decision,
+    Event,
+    PageText,
+    PaperRecord,
+    ProjectMeta,
+    SearchRun,
+    StoreModel,
+)
+from literate.core.paths import SLUG_PATTERN, validate_filename, validate_id, validate_slug
+
+_M = TypeVar("_M", bound=StoreModel)
+
+META_FILE = "project.yaml"
+TEMP_PREFIX = ".tmp-"
+SUBDIRS = ("brief", "protocol", "files", "papers", "text", "searches", "notes", "reports")
+
+LogName = Literal["decisions", "answers", "chat", "events", "costs"]
+LOGS: dict[str, type[StoreModel]] = {
+    "decisions": Decision,
+    "answers": Answer,
+    "chat": ChatMessage,
+    "events": Event,
+    "costs": CostRecord,
+}
+
+DocumentKind = Literal["brief", "protocol", "report"]
+# kind -> (folder, file name pattern with the version number)
+VERSIONED: dict[str, tuple[str, str]] = {
+    "brief": ("brief", "brief.v{n:03d}.md"),
+    "protocol": ("protocol", "questions.v{n:03d}.yaml"),
+    "report": ("reports", "report.v{n:03d}.md"),
+}
+
+
+def _version_regex(pattern: str) -> re.Pattern[str]:
+    """Regex that fullmatches a version file name for ``pattern`` and captures the number."""
+    prefix, suffix = pattern.split("{n:03d}")
+    return re.compile(re.escape(prefix) + r"(\d{3,})" + re.escape(suffix))
+
+
+_VERSION_RES = {kind: _version_regex(pattern) for kind, (_, pattern) in VERSIONED.items()}
+
+REPORT_ARTIFACTS = frozenset({"prisma.json", "references.bib", "papers.csv"})
+
+# errno values meaning "this file system cannot hard-link"; any other OSError from os.link is real
+_NO_HARDLINK_ERRNOS = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV})
+
+
+class StoreError(Exception):
+    """Base class for project store errors."""
+
+
+class ProjectNotFoundError(StoreError):
+    """No project folder (or no ``project.yaml``) at the given root and slug."""
+
+
+class ProjectExistsError(StoreError):
+    """A project folder with this slug already exists."""
+
+
+class UnknownRecordError(StoreError):
+    """A paper, page text, search run, note, file or document version that does not exist."""
+
+
+class CorruptProjectError(StoreError):
+    """A project file exists but cannot be parsed or validated."""
+
+
+def _fsync_dir(folder: Path) -> None:
+    """Flush a directory entry change (a rename or a new file) to disk.
+
+    Skipped on Windows, where a directory cannot be opened for fsync; the write itself is still
+    atomic there, only its durability across a power loss is weaker.
+    """
+    if os.name == "nt":  # pragma: no cover - platform specific
+        return
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _write_temp(target: Path, data: bytes) -> str:
+    """Write ``data`` to a fsynced temp file next to ``target`` and return the temp path.
+
+    If writing fails the temp file is removed before the error propagates.
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=TEMP_PREFIX, suffix="~")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    return tmp_name
+
+
+def _atomic_write(target: Path, data: bytes) -> None:
+    """Replace ``target`` with ``data`` so that readers see either the old file or the new one."""
+    tmp_name: str | None = None
+    try:
+        tmp_name = _write_temp(target, data)
+        os.replace(tmp_name, target)
+        _fsync_dir(target.parent)
+    except BaseException:
+        if tmp_name is not None:
+            Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _atomic_create(target: Path, data: bytes) -> None:
+    """Create ``target`` with ``data``; fail if it already exists (never overwrite).
+
+    The fsynced temp file is hard-linked into place, which is atomic and exclusive. On a file system
+    without hard links (exFAT, some network mounts) the fallback is an exclusive ``O_EXCL`` create
+    followed by the write, which is still never an overwrite but can briefly expose a partial file.
+    """
+    tmp_name: str | None = None
+    try:
+        tmp_name = _write_temp(target, data)
+        try:
+            os.link(tmp_name, target)  # fails with FileExistsError instead of replacing
+        except FileExistsError as exc:
+            raise StoreError(f"refusing to overwrite existing {target}") from exc
+        except OSError as exc:
+            if exc.errno not in _NO_HARDLINK_ERRNOS:
+                raise
+            _exclusive_write(target, data)  # hard links unsupported here
+        _fsync_dir(target.parent)
+    finally:
+        if tmp_name is not None:
+            Path(tmp_name).unlink(missing_ok=True)
+
+
+def _exclusive_write(target: Path, data: bytes) -> None:
+    """Create ``target`` with ``O_EXCL`` and write ``data``; raise ``StoreError`` if it exists."""
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError as exc:
+        raise StoreError(f"refusing to overwrite existing {target}") from exc
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _append_line(target: Path, line: str) -> None:
+    """Append one line (no newline inside) to ``target`` and flush it to disk."""
+    if "\n" in line:
+        raise ValueError("a log record must serialise to a single line")
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _dump_json(value: Any) -> bytes:
+    """Serialise a JSON value (already in ``model_dump(mode="json")`` form) with sorted keys."""
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
+def _validated(record: StoreModel) -> dict[str, Any]:
+    """Re-validate ``record`` from its field values and return its JSON form.
+
+    ``model_copy(update=...)`` and ``model_construct`` bypass validation, so every write checks the
+    values again rather than trusting the instance.
+    """
+    model = type(record)
+    return model.model_validate(record.model_dump(mode="json")).model_dump(mode="json")
+
+
+def _load_json(target: Path, what: str) -> Any:
+    """Parse a JSON file, raising ``CorruptProjectError`` if it cannot be read as JSON."""
+    try:
+        return json.loads(target.read_bytes())
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise CorruptProjectError(f"{what} ({target.name}) is not valid JSON: {exc}") from exc
+
+
+class ProjectStore:
+    """All reads and writes for one project folder ``<root>/<slug>/``.
+
+    Create with :meth:`create` or :meth:`open`; the constructor is for internal use.
+    """
+
+    def __init__(self, path: Path, meta: ProjectMeta) -> None:
+        self._path = path
+        self._meta = meta
+
+    # ---- lifecycle -------------------------------------------------------------------------------
+
+    @classmethod
+    def create(
+        cls,
+        root: Path,
+        slug: str,
+        name: str,
+        review_type: str,
+        settings_bundle: str | None = None,
+    ) -> ProjectStore:
+        """Create the folder layout and ``project.yaml`` for a new project.
+
+        Args:
+            root: Folder that holds all projects (see :func:`literate.core.paths.projects_root`).
+            slug: Project folder name; validated before anything is created.
+            name: Human-readable project name.
+            review_type: ``scoping``, ``systematic`` or ``rapid`` (validated by H0-7's bundles).
+            settings_bundle: Name of the settings bundle; defaults to ``review_type``.
+
+        Raises:
+            InvalidNameError: The slug is not allowed; nothing is created.
+            ProjectExistsError: The folder already exists.
+        """
+        validate_slug(slug)
+        root = Path(root)
+        path = root / slug
+        if path.exists():
+            raise ProjectExistsError(f"project {slug!r} already exists at {path}")
+        meta = ProjectMeta(
+            slug=slug,
+            name=name,
+            review_type=review_type,
+            settings_bundle=settings_bundle or review_type,
+        )
+        # Build the layout under a temporary name and rename it into place last, so a crash or an
+        # error part-way never leaves a half-made folder under the real slug.
+        root.mkdir(parents=True, exist_ok=True)
+        building = root / f"{TEMP_PREFIX}{slug}-{uuid.uuid4().hex}"
+        try:
+            building.mkdir()
+            for sub in SUBDIRS:
+                (building / sub).mkdir()
+            for log in LOGS:
+                (building / f"{log}.jsonl").touch()
+            store = cls(building, meta)
+            store._write_meta(meta)
+            os.rename(building, path)
+        except BaseException:
+            shutil.rmtree(building, ignore_errors=True)
+            raise
+        store._path = path
+        _fsync_dir(root)  # after the rename: the project exists even if this raises
+        return store
+
+    @classmethod
+    def open(cls, root: Path, slug: str) -> ProjectStore:
+        """Open an existing project.
+
+        Raises:
+            InvalidNameError: The slug is not allowed.
+            ProjectNotFoundError: There is no ``project.yaml`` for this slug under ``root``.
+            CorruptProjectError: ``project.yaml`` cannot be parsed, fails validation, or names a
+                different slug than its folder.
+        """
+        validate_slug(slug)
+        path = Path(root) / slug
+        meta_file = path / META_FILE
+        if not meta_file.is_file():
+            raise ProjectNotFoundError(f"no project {slug!r} under {root}")
+        try:
+            with open(meta_file, encoding="utf-8") as handle:
+                raw = yaml.safe_load(handle)
+            meta = ProjectMeta.model_validate(raw)
+        except (yaml.YAMLError, ValidationError) as exc:
+            raise CorruptProjectError(f"{meta_file} is not a valid project file: {exc}") from exc
+        if meta.slug != slug:
+            raise CorruptProjectError(
+                f"{meta_file} names slug {meta.slug!r} but the folder is {slug!r}"
+            )
+        return cls(path, meta)
+
+    @staticmethod
+    def list_projects(root: Path) -> list[str]:
+        """Slugs of all projects under ``root`` (valid slugs with a ``project.yaml``), sorted."""
+        root = Path(root)
+        if not root.is_dir():
+            return []
+        return sorted(
+            p.name
+            for p in root.iterdir()
+            if SLUG_PATTERN.fullmatch(p.name) and (p / META_FILE).is_file()
+        )
+
+    @property
+    def path(self) -> Path:
+        """The project folder."""
+        return self._path
+
+    @property
+    def slug(self) -> str:
+        """The project slug (folder name)."""
+        return self._meta.slug
+
+    # ---- project.yaml ----------------------------------------------------------------------------
+
+    @property
+    def meta(self) -> ProjectMeta:
+        """A copy of the current ``project.yaml`` contents."""
+        return self._meta.model_copy(deep=True)
+
+    def update_meta(self, **changes: object) -> ProjectMeta:
+        """Apply ``changes`` to ``project.yaml`` atomically and return the new metadata.
+
+        Raises:
+            ValueError: An attempt to change ``slug`` or ``created``, which are fixed for life.
+            pydantic.ValidationError: An unknown field or an invalid value; nothing is written.
+        """
+        fixed = {"slug", "created"} & changes.keys()
+        if fixed:
+            raise ValueError(
+                f"cannot change {sorted(fixed)}: they are fixed when the project is created"
+            )
+        meta = ProjectMeta.model_validate({**self._meta.model_dump(), **changes})
+        self._write_meta(meta)
+        return self.meta
+
+    def _write_meta(self, meta: ProjectMeta) -> None:
+        text = yaml.safe_dump(meta.model_dump(mode="json"), sort_keys=False)
+        _atomic_write(self._path / META_FILE, text.encode("utf-8"))
+        self._meta = meta
+
+    # ---- versioned documents ---------------------------------------------------------------------
+
+    def _version_dir(self, kind: str) -> tuple[Path, str]:
+        if kind not in VERSIONED:
+            raise ValueError(f"unknown document kind {kind!r}; expected one of {sorted(VERSIONED)}")
+        folder, pattern = VERSIONED[kind]
+        return self._path / folder, pattern
+
+    def list_versions(self, kind: DocumentKind) -> list[int]:
+        """Version numbers present for ``kind`` (``brief``, ``protocol``, ``report``), ascending."""
+        folder, _ = self._version_dir(kind)
+        regex = _VERSION_RES[kind]
+        versions = []
+        for file in folder.iterdir():
+            match = regex.fullmatch(file.name)
+            if match:
+                versions.append(int(match.group(1)))
+        return sorted(versions)
+
+    def write_version(self, kind: DocumentKind, text: str) -> int:
+        """Write ``text`` as the next version of ``kind`` and return its number (starting at 1).
+
+        A version file is never overwritten: the next number is one above the highest present,
+        and the file is created exclusively, so a duplicate number is an error, not a replacement.
+        """
+        folder, pattern = self._version_dir(kind)
+        number = (self.list_versions(kind) or [0])[-1] + 1
+        target = folder / pattern.format(n=number)
+        _atomic_create(target, text.encode("utf-8"))
+        return number
+
+    def read_version(self, kind: DocumentKind, number: int) -> str:
+        """Text of one version of ``kind``.
+
+        Raises:
+            UnknownRecordError: That version does not exist.
+        """
+        folder, pattern = self._version_dir(kind)
+        target = folder / pattern.format(n=number)
+        if not target.is_file():
+            raise UnknownRecordError(f"no {kind} version {number}")
+        return target.read_text(encoding="utf-8")
+
+    def read_latest(self, kind: DocumentKind) -> tuple[int, str] | None:
+        """The highest version number of ``kind`` and its text, or ``None`` if there is none."""
+        versions = self.list_versions(kind)
+        if not versions:
+            return None
+        return versions[-1], self.read_version(kind, versions[-1])
+
+    # ---- append-only logs ------------------------------------------------------------------------
+
+    def _log_file(self, log: str) -> tuple[Path, type[StoreModel]]:
+        if log not in LOGS:
+            raise ValueError(f"unknown log {log!r}; expected one of {sorted(LOGS)}")
+        target = self._path / f"{log}.jsonl"
+        if not target.is_file():
+            raise CorruptProjectError(f"{target.name} is missing from the project folder")
+        return target, LOGS[log]
+
+    def append(self, log: LogName, record: StoreModel) -> None:
+        """Append one record to a log. The record must be an instance of the log's model.
+
+        The record is re-validated from its field values before writing, so a record built with
+        ``model_construct`` or mutated into an invalid state is rejected and the log stays readable.
+
+        Raises:
+            ValueError: Unknown log name.
+            TypeError: The record is not the right model for this log.
+            pydantic.ValidationError: The record's current values are not valid for the model.
+            CorruptProjectError: The log file has been removed from the project folder.
+        """
+        target, model = self._log_file(log)
+        if not isinstance(record, model):
+            raise TypeError(f"log {log!r} takes {model.__name__}, not {type(record).__name__}")
+        _append_line(target, json.dumps(_validated(record), sort_keys=True))
+
+    @overload
+    def read(self, log: Literal["decisions"]) -> list[Decision]: ...
+    @overload
+    def read(self, log: Literal["answers"]) -> list[Answer]: ...
+    @overload
+    def read(self, log: Literal["chat"]) -> list[ChatMessage]: ...
+    @overload
+    def read(self, log: Literal["events"]) -> list[Event]: ...
+    @overload
+    def read(self, log: Literal["costs"]) -> list[CostRecord]: ...
+
+    def read(self, log: LogName) -> list[Any]:
+        """All records of a log, in the order they were appended.
+
+        Raises:
+            CorruptProjectError: The log file is missing, or a line cannot be parsed or validated
+                (the message names the line).
+        """
+        target, model = self._log_file(log)
+        records: list[StoreModel] = []
+        with open(target, encoding="utf-8") as handle:
+            for number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    records.append(model.model_validate(json.loads(line)))
+                except (json.JSONDecodeError, ValidationError) as exc:
+                    raise CorruptProjectError(f"{target.name} line {number}: {exc}") from exc
+        return records
+
+    # ---- papers and page text --------------------------------------------------------------------
+
+    def _paper_file(self, paper_id: str) -> Path:
+        return self._path / "papers" / f"{validate_id(paper_id, 'paper id')}.json"
+
+    def write_paper(self, record: PaperRecord) -> None:
+        """Create or replace ``papers/<id>.json``."""
+        _atomic_write(self._paper_file(record.id), _dump_json(_validated(record)))
+
+    def read_paper(self, paper_id: str) -> PaperRecord:
+        """Read one paper record.
+
+        Raises:
+            UnknownRecordError: No such paper.
+            CorruptProjectError: The file is not valid JSON or not a valid record.
+        """
+        target = self._paper_file(paper_id)
+        if not target.is_file():
+            raise UnknownRecordError(f"no paper {paper_id!r}")
+        return self._validate_file(PaperRecord, _load_json(target, "paper"), target)
+
+    @staticmethod
+    def _validate_file(model: type[_M], raw: Any, target: Path) -> _M:
+        try:
+            return model.model_validate(raw)
+        except ValidationError as exc:
+            raise CorruptProjectError(
+                f"{target.name} is not a valid {model.__name__}: {exc}"
+            ) from exc
+
+    def has_paper(self, paper_id: str) -> bool:
+        """Whether ``papers/<id>.json`` exists."""
+        return self._paper_file(paper_id).is_file()
+
+    def list_papers(self) -> list[str]:
+        """Ids of all papers in the library, sorted."""
+        return sorted(p.stem for p in (self._path / "papers").glob("*.json"))
+
+    def _pages_file(self, paper_id: str) -> Path:
+        return self._path / "text" / f"{validate_id(paper_id, 'paper id')}.pages.json"
+
+    def write_pages(self, paper_id: str, pages: list[PageText]) -> str:
+        """Write ``text/<id>.pages.json`` and return its path relative to the project folder."""
+        target = self._pages_file(paper_id)
+        _atomic_write(target, _dump_json([_validated(p) for p in pages]))
+        return str(target.relative_to(self._path))
+
+    def read_pages(self, paper_id: str) -> list[PageText]:
+        """Read the page map of a paper.
+
+        Raises:
+            UnknownRecordError: The paper has no extracted text.
+            CorruptProjectError: The file is not valid JSON or not a list of pages.
+        """
+        target = self._pages_file(paper_id)
+        if not target.is_file():
+            raise UnknownRecordError(f"no page text for paper {paper_id!r}")
+        raw = _load_json(target, "page text")
+        if not isinstance(raw, list):
+            raise CorruptProjectError(f"{target.name} is not a list of pages")
+        return [self._validate_file(PageText, item, target) for item in raw]
+
+    # ---- search runs -----------------------------------------------------------------------------
+
+    def _search_file(self, run_id: str) -> Path:
+        return self._path / "searches" / f"{validate_id(run_id, 'run id')}.json"
+
+    def write_search_run(self, run: SearchRun) -> None:
+        """Create or replace ``searches/<run_id>.json``."""
+        _atomic_write(self._search_file(run.run_id), _dump_json(_validated(run)))
+
+    def read_search_run(self, run_id: str) -> SearchRun:
+        """Read one search run.
+
+        Raises:
+            UnknownRecordError: No such run.
+            CorruptProjectError: The file is not valid JSON or not a valid run.
+        """
+        target = self._search_file(run_id)
+        if not target.is_file():
+            raise UnknownRecordError(f"no search run {run_id!r}")
+        return self._validate_file(SearchRun, _load_json(target, "search run"), target)
+
+    def list_search_runs(self) -> list[str]:
+        """Ids of all search runs, sorted."""
+        return sorted(p.stem for p in (self._path / "searches").glob("*.json"))
+
+    # ---- notes -----------------------------------------------------------------------------------
+
+    def _note_file(self, paper_id: str) -> Path:
+        return self._path / "notes" / f"{validate_id(paper_id, 'paper id')}.md"
+
+    def write_note(self, paper_id: str, text: str) -> None:
+        """Create or replace the manual review note ``notes/<paper_id>.md``."""
+        _atomic_write(self._note_file(paper_id), text.encode("utf-8"))
+
+    def read_note(self, paper_id: str) -> str | None:
+        """The manual note for a paper, or ``None`` if there is none."""
+        target = self._note_file(paper_id)
+        return target.read_text(encoding="utf-8") if target.is_file() else None
+
+    # ---- uploads ---------------------------------------------------------------------------------
+
+    def add_file(self, name: str, data: bytes) -> Path:
+        """Store an upload as ``files/<name>`` (replacing any existing one) and return its path."""
+        target = self._path / "files" / validate_filename(name)
+        _atomic_write(target, data)
+        return target
+
+    def file_path(self, name: str) -> Path:
+        """Path of an upload.
+
+        Raises:
+            UnknownRecordError: No such file.
+        """
+        target = self._path / "files" / validate_filename(name)
+        if not target.is_file():
+            raise UnknownRecordError(f"no file {name!r}")
+        return target
+
+    def read_file(self, name: str) -> bytes:
+        """Contents of an upload."""
+        return self.file_path(name).read_bytes()
+
+    def list_files(self) -> list[str]:
+        """Names of all uploads, sorted. Leftover temp files (``.tmp-…``) are never listed."""
+        return sorted(
+            p.name
+            for p in (self._path / "files").iterdir()
+            if p.is_file() and not p.name.startswith(TEMP_PREFIX)
+        )
+
+    # ---- report artefacts ------------------------------------------------------------------------
+
+    def _artifact_file(self, name: str) -> Path:
+        if name not in REPORT_ARTIFACTS:
+            raise ValueError(
+                f"unknown report artefact {name!r}; expected one of {sorted(REPORT_ARTIFACTS)}"
+            )
+        return self._path / "reports" / name
+
+    def write_report_artifact(self, name: str, content: str | bytes) -> Path:
+        """Atomically replace ``reports/<name>`` (one of ``prisma.json``, ``references.bib``,
+        ``papers.csv``).
+
+        These are regenerated outputs, so they are replaced rather than versioned; the report text
+        itself is versioned through :meth:`write_version`.
+        """
+        target = self._artifact_file(name)
+        data = content.encode("utf-8") if isinstance(content, str) else content
+        _atomic_write(target, data)
+        return target
+
+    def read_report_artifact(self, name: str) -> str:
+        """Text of a report artefact.
+
+        Raises:
+            UnknownRecordError: Not generated yet.
+        """
+        target = self._artifact_file(name)
+        if not target.is_file():
+            raise UnknownRecordError(f"report artefact {name!r} has not been generated")
+        return target.read_text(encoding="utf-8")

@@ -7,6 +7,14 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
+| 2026-10-18 21:45 | #1 H0-1 repo scaffold | #2 | 2 | Round 1 found the review gate itself could not run `make check` in a fresh worktree; `review.sh` now runs `make setup` there first. Session 1 ended mid round 2; session 2 resumed, re-ran the review (APPROVE) and merged. | 0.00 (no live LLM calls) |
+
+## Lead notes
+
+- 2026-10-18: PR #4 (H0-2) is about 1,200 changed lines against the ~600 guideline in AGENTS §2. The
+  store is one class whose guarantees only make sense together, and about half the diff is tests and
+  docs; splitting it would have produced a PR that could not be reviewed against SPEC §3.1 as a whole.
+  Later issues are sized to the guideline (the stage machine and the runtime are separate items).
 
 ## Preflight
 

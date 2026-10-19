@@ -8,6 +8,7 @@ This repository is built autonomously by coding agents. Start with:
 - `KICKOFF.md`: how to start a run
 - `AGENTS.md`: how the agents work (issues, PRs, independent review, merge)
 - `docs/SPEC.md`: what is being built, and the backlog
+- `docs/architecture.md`: how the built parts work (project store, …)
 - `docs/DECISIONS.md`: decisions so far
 - `docs/PROGRESS.md`: what has been done
 
