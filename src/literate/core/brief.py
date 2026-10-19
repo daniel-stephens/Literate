@@ -51,9 +51,10 @@ def initial_brief(meta: ProjectMeta, settings: ReviewSettings) -> str:
         f"calibration: {settings.calibration_size} papers; "
         f"required fields: {', '.join(settings.required_fields)})"
     )
+    name = _one_line(meta.name)  # a newline in the name must not start a "## " line
     project = "\n".join(
         [
-            f"- Name: {meta.name}",
+            f"- Name: {name}",
             f"- Slug: {meta.slug}",
             f"- Review type: {meta.review_type}",
             f"- Settings bundle: {bundle}",
@@ -61,7 +62,7 @@ def initial_brief(meta: ProjectMeta, settings: ReviewSettings) -> str:
         ]
     )
     return (
-        f"# Brief: {meta.name}\n\n"
+        f"# Brief: {name}\n\n"
         f"## {HEADINGS[0]}\n{project}\n\n"
         f"## {HEADINGS[1]}\n{EMPTY_QUESTION}\n\n"
         f"## {HEADINGS[2]}\n{EMPTY_DECISIONS}\n\n"
@@ -113,6 +114,11 @@ def append_stage_section(text: str, update: BriefUpdate) -> str:
 
 
 _HEADING_LINE = re.compile(r"^## ", re.MULTILINE)
+
+
+def _one_line(text: str) -> str:
+    """``text`` with every run of whitespace, newlines included, collapsed to one space."""
+    return " ".join(text.split())
 
 
 def _stamp(when: datetime) -> str:

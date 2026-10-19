@@ -1,0 +1,380 @@
+"""The review protocol: question set, inclusion/exclusion criteria and review-type recommendation.
+
+The scoping stage drafts it (SPEC §3.8) and the store keeps every version as
+``protocol/questions.vNNN.yaml`` (§3.1). This module defines the typed document, its YAML form, the
+JSON schema the scoping agent's output must satisfy, and importing a user's question list, which
+is merged with the agent's draft rather than replacing it (see DECISIONS). Ids (``Q1``, ``I1``,
+``E1``) are assigned here, never by the agent, so they are unique and stable within a version.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+import unicodedata
+from collections.abc import Iterable, Sequence
+from typing import Annotated, Any, Literal, get_args
+
+import jsonschema
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
+
+from literate.core.review_types import REVIEW_TYPES, ReviewType
+
+AnswerType = Literal["text", "yes_no", "number", "category"]
+ANSWER_TYPES: tuple[str, ...] = get_args(AnswerType)
+
+MAX_TEXT = 1000
+"""Longest review question, question, criterion, reason or clarifying question, in characters."""
+MAX_QUESTIONS = 50
+"""Most questions the agent may draft, and most a user's list may hold."""
+MAX_CRITERIA = 20
+MAX_CATEGORIES = 20
+MAX_CATEGORY = 200
+"""Longest category label, in characters."""
+MAX_CLARIFYING = 10
+DUPLICATE_RATIO = 0.85
+"""Similarity of normalised texts at or above which two questions count as duplicates."""
+
+_ERROR_CHARS = 300
+_NOT_BLANK = r"\S"
+
+Text = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT, pattern=_NOT_BLANK)]
+"""Free text in a protocol: at most :data:`MAX_TEXT` characters, not blank."""
+Category = Annotated[
+    str, StringConstraints(min_length=1, max_length=MAX_CATEGORY, pattern=_NOT_BLANK)
+]
+
+
+class ProtocolError(ValueError):
+    """A protocol file, agent output or question list that cannot be read as a protocol."""
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Question(_Frozen):
+    """One question the review answers for every included paper."""
+
+    id: str = Field(pattern=r"^Q[1-9]\d*$")
+    text: Text
+    answer_type: AnswerType = "text"
+    categories: tuple[Category, ...] = Field(default=(), max_length=MAX_CATEGORIES)
+    source: Literal["agent", "user"] = "agent"
+    duplicate_of: str | None = Field(default=None, pattern=r"^Q[1-9]\d*$")
+    """The user question this agent question repeats, when the merge found one."""
+
+    @model_validator(mode="after")
+    def _categories_match_type(self) -> Question:
+        if self.answer_type == "category":
+            if len(set(self.categories)) < 2 or len(set(self.categories)) != len(self.categories):
+                raise ValueError("a category question needs at least two distinct categories")
+        elif self.categories:
+            raise ValueError(f"a {self.answer_type} question takes no categories")
+        return self
+
+
+class Criterion(_Frozen):
+    """One inclusion (``I…``) or exclusion (``E…``) criterion."""
+
+    id: str = Field(pattern=r"^[IE][1-9]\d*$")
+    text: Text
+
+
+class Recommendation(_Frozen):
+    """The agent's recommended review type and why."""
+
+    review_type: ReviewType
+    reason: Text
+
+
+class Protocol(_Frozen):
+    """A whole protocol version: what ``questions.vNNN.yaml`` holds."""
+
+    review_question: Text
+    questions: tuple[Question, ...] = Field(min_length=1, max_length=2 * MAX_QUESTIONS)
+    inclusion: tuple[Criterion, ...] = Field(default=(), max_length=MAX_CRITERIA)
+    exclusion: tuple[Criterion, ...] = Field(default=(), max_length=MAX_CRITERIA)
+    recommendation: Recommendation | None = None
+    clarifying_questions: tuple[Text, ...] = Field(default=(), max_length=MAX_CLARIFYING)
+
+    @model_validator(mode="after")
+    def _ids_consistent(self) -> Protocol:
+        question_ids = [q.id for q in self.questions]
+        if len(set(question_ids)) != len(question_ids):
+            raise ValueError("question ids must be unique")
+        for q in self.questions:
+            if q.duplicate_of is not None and (
+                q.duplicate_of == q.id or q.duplicate_of not in question_ids
+            ):
+                raise ValueError(
+                    f"{q.id} is marked a duplicate of unknown question {q.duplicate_of}"
+                )
+        for name, prefix, items in (
+            ("inclusion", "I", self.inclusion),
+            ("exclusion", "E", self.exclusion),
+        ):
+            ids = [c.id for c in items]
+            if len(set(ids)) != len(ids) or any(not i.startswith(prefix) for i in ids):
+                raise ValueError(f"{name} criteria need unique ids starting with {prefix}")
+        return self
+
+
+# ---- file form -----------------------------------------------------------------------------------
+
+
+def protocol_to_yaml(protocol: Protocol) -> str:
+    """``protocol`` as YAML, keys in model order; :func:`protocol_from_yaml` reverses it."""
+    return yaml.safe_dump(
+        protocol.model_dump(mode="json"), sort_keys=False, allow_unicode=True, width=100
+    )
+
+
+def protocol_from_yaml(text: str) -> Protocol:
+    """Parse a protocol file.
+
+    Raises:
+        ProtocolError: not YAML, or the content breaks the model (the reason is included).
+    """
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ProtocolError(f"protocol is not valid YAML: {_short(exc)}") from exc
+    return _validate(data, "protocol")
+
+
+def _validate(data: Any, what: str) -> Protocol:
+    try:
+        return Protocol.model_validate(data)
+    except ValidationError as exc:
+        raise ProtocolError(f"invalid {what}: {_short(exc)}") from exc
+
+
+def _short(exc: Exception) -> str:
+    text = " ".join(str(exc).split())
+    return text if len(text) <= _ERROR_CHARS else text[: _ERROR_CHARS - 1] + "…"
+
+
+# ---- the scoping agent's output ------------------------------------------------------------------
+
+_TEXT: dict[str, Any] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": MAX_TEXT,
+    "pattern": _NOT_BLANK,
+}
+
+# A question is one of two shapes, so a schema-valid output is always a valid Question: a category
+# question with at least two distinct categories, or another type with no categories at all.
+_QUESTION_SHAPES: list[dict[str, Any]] = [
+    {
+        "type": "object",
+        "properties": {
+            "text": _TEXT,
+            "answer_type": {"type": "string", "enum": ["category"]},
+            "categories": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": MAX_CATEGORIES,
+                "uniqueItems": True,
+                "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": MAX_CATEGORY,
+                    "pattern": _NOT_BLANK,
+                },
+            },
+        },
+        "required": ["text", "answer_type", "categories"],
+        "additionalProperties": False,
+    },
+    {
+        "type": "object",
+        "properties": {
+            "text": _TEXT,
+            "answer_type": {"type": "string", "enum": [t for t in ANSWER_TYPES if t != "category"]},
+        },
+        "required": ["text", "answer_type"],
+        "additionalProperties": False,
+    },
+]
+
+SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "review_question": _TEXT,
+        "questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": MAX_QUESTIONS,
+            "items": {"anyOf": _QUESTION_SHAPES},
+        },
+        "inclusion": {"type": "array", "maxItems": MAX_CRITERIA, "items": _TEXT},
+        "exclusion": {"type": "array", "maxItems": MAX_CRITERIA, "items": _TEXT},
+        "recommendation": {
+            "type": "object",
+            "properties": {
+                "review_type": {"type": "string", "enum": list(REVIEW_TYPES)},
+                "reason": _TEXT,
+            },
+            "required": ["review_type", "reason"],
+            "additionalProperties": False,
+        },
+        "clarifying_questions": {"type": "array", "maxItems": MAX_CLARIFYING, "items": _TEXT},
+    },
+    "required": ["review_question", "questions", "inclusion", "exclusion", "recommendation"],
+    "additionalProperties": False,
+}
+"""What the scoping agent submits: texts only; :func:`protocol_from_output` assigns the ids."""
+
+
+def protocol_from_output(output: Any) -> Protocol:
+    """Turn the scoping agent's output into a :class:`Protocol`, numbering questions and criteria.
+
+    Raises:
+        ProtocolError: the output does not satisfy :data:`SCOPING_OUTPUT_SCHEMA` or the model
+            (for example a category question with fewer than two categories).
+    """
+    try:
+        jsonschema.validate(output, SCOPING_OUTPUT_SCHEMA)
+    except jsonschema.ValidationError as exc:
+        raise ProtocolError(f"invalid scoping output: {_short(exc)}") from exc
+    questions = [
+        {
+            "id": f"Q{n}",
+            "text": q["text"],
+            "answer_type": q["answer_type"],
+            "categories": q.get("categories", []),
+        }
+        for n, q in enumerate(output["questions"], start=1)
+    ]
+    return _validate(
+        {
+            "review_question": output["review_question"],
+            "questions": questions,
+            "inclusion": _criteria("I", output["inclusion"]),
+            "exclusion": _criteria("E", output["exclusion"]),
+            "recommendation": output["recommendation"],
+            "clarifying_questions": output.get("clarifying_questions", []),
+        },
+        "scoping output",
+    )
+
+
+def _criteria(prefix: str, texts: Iterable[str]) -> list[dict[str, str]]:
+    return [{"id": f"{prefix}{n}", "text": t} for n, t in enumerate(texts, start=1)]
+
+
+# ---- a user's question list ----------------------------------------------------------------------
+
+_HEADING = re.compile(r"^#+(\s|$)")
+"""A Markdown heading (``# Title``); ``#tags used?`` is a question, not a heading."""
+_BULLET = re.compile(r"^(?:[-*•+]|\(?\d+[.)]|Q\d+[.:)])\s+", re.IGNORECASE)
+
+
+def parse_question_list(data: bytes | str, filename: str) -> tuple[Question, ...]:
+    """Read a user's question list as ``source: user`` questions numbered ``Q1…``.
+
+    ``.yaml``/``.yml`` files hold a list of strings, a list of ``{text, answer_type, categories}``
+    or a mapping with that list under ``questions``. Anything else is plain text: one question per
+    line, with bullets and numbering (``-``, ``1.``, ``Q3:``) stripped and blank lines and ``#``
+    headings skipped.
+
+    Raises:
+        ProtocolError: undecodable, malformed, empty, more than :data:`MAX_QUESTIONS`, or an entry
+            that breaks the :class:`Question` model.
+    """
+    if isinstance(data, bytes):
+        try:
+            data = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ProtocolError(f"{filename}: not UTF-8 text") from exc
+    if filename.lower().endswith((".yaml", ".yml")):
+        entries = _yaml_entries(data, filename)
+    else:
+        entries = [{"text": t} for t in _text_lines(data)]
+    if not entries:
+        raise ProtocolError(f"{filename}: no questions found")
+    if len(entries) > MAX_QUESTIONS:
+        raise ProtocolError(f"{filename}: {len(entries)} questions; at most {MAX_QUESTIONS}")
+    try:
+        return tuple(
+            Question.model_validate({**entry, "id": f"Q{n}", "source": "user"})
+            for n, entry in enumerate(entries, start=1)
+        )
+    except ValidationError as exc:
+        raise ProtocolError(f"{filename}: {_short(exc)}") from exc
+
+
+def _text_lines(text: str) -> list[str]:
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or _HEADING.match(line):
+            continue
+        line = _BULLET.sub("", line).strip()
+        if line:
+            lines.append(line)
+    return lines
+
+
+def _yaml_entries(text: str, filename: str) -> list[dict[str, Any]]:
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ProtocolError(f"{filename}: not valid YAML: {_short(exc)}") from exc
+    if isinstance(data, dict) and set(data) == {"questions"}:
+        data = data["questions"]
+    if data is None:
+        return []
+    if not isinstance(data, list):
+        raise ProtocolError(f"{filename}: expected a list of questions")
+    entries: list[dict[str, Any]] = []
+    for item in data:
+        if isinstance(item, str):
+            entries.append({"text": item.strip()})
+        elif isinstance(item, dict) and set(item) <= {"text", "answer_type", "categories"}:
+            entries.append(dict(item))
+        else:
+            raise ProtocolError(
+                f"{filename}: each question is a string or a mapping with text, answer_type, "
+                "categories"
+            )
+    return entries
+
+
+def normalise_question(text: str) -> str:
+    """Text for duplicate detection: NFKC, case-folded, punctuation dropped, spaces collapsed."""
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join(re.sub(r"[^\w\s]", " ", folded).split())
+
+
+def is_duplicate(a: str, b: str) -> bool:
+    """Whether two question texts say the same thing (see :data:`DUPLICATE_RATIO`)."""
+    na, nb = normalise_question(a), normalise_question(b)
+    return na == nb or difflib.SequenceMatcher(None, na, nb).ratio() >= DUPLICATE_RATIO
+
+
+def merge_questions(user: Sequence[Question], agent: Sequence[Question]) -> tuple[Question, ...]:
+    """The user's questions first (``source: user``), then the agent's, renumbered ``Q1…``.
+
+    Nothing is dropped: an agent question that duplicates a user question is kept with
+    ``duplicate_of`` set to that user question's new id, so the person sees both and decides.
+    """
+    merged = [q.model_copy(update={"source": "user", "duplicate_of": None}) for q in user]
+    new_ids = [f"Q{n}" for n in range(1, len(merged) + 1)]
+    out = [q.model_copy(update={"id": new_ids[i]}) for i, q in enumerate(merged)]
+    for q in agent:
+        twin = next((out[i].id for i, u in enumerate(merged) if is_duplicate(q.text, u.text)), None)
+        out.append(
+            q.model_copy(update={"id": f"Q{len(out) + 1}", "source": "agent", "duplicate_of": twin})
+        )
+    return tuple(Question.model_validate(q.model_dump()) for q in out)

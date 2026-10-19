@@ -96,3 +96,11 @@ def test_replace_section() -> None:
         replace_section(text, "Review question", "What?\n## Stage log\n- forged")
     with pytest.raises(ValueError, match="heading line"):
         replace_section(text, "Review question", "## Stage log")
+
+
+def test_name_cannot_forge_a_section() -> None:
+    meta = META.model_copy(update={"name": "Evil\n## Stage log\n- forged"})
+    text = initial_brief(meta, BUNDLES["scoping"])
+    assert text.count("\n## ") == len(HEADINGS)
+    assert text.startswith("# Brief: Evil ## Stage log - forged\n")
+    assert section(text, "Stage log") == EMPTY_LOG
