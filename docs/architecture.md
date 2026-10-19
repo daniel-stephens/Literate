@@ -129,3 +129,32 @@ becomes an error result), a final output (schema-checked), or an error. Every tu
 the tracker, so stage tests cover the happy path, tool errors, invalid output, API errors, turn limits
 and budget exhaustion without a network. A script can also be a callable from the messages so far to the
 next turn.
+
+## The `openai` runtime (`literate.runtime.openai_adapter`, H0-5)
+
+`OpenAIRuntime(tracker, client=None, model=None, max_retries=3, backoff_seconds=1.0, sleep=time.sleep)`
+is the default backend (`LITERATE_RUNTIME=openai`; `literate.runtime.select.make_runtime` builds a
+runtime by name). It talks to the Chat Completions API with function tools, the same API the prototype's
+`agents/services/llm_service.py` used, and runs the loop described above for the fake runtime:
+
+- Each `ToolSpec` becomes a function tool. When the task has an output schema, a synthetic
+  `submit_output` tool whose parameters are that schema is added; the model ends the run by calling it,
+  and the arguments are validated with `jsonschema` (`completed` or `invalid_output`). Without a schema
+  the assistant's text is the output. A text answer where a schema was required gets one nudge to call
+  `submit_output`, then counts as `invalid_output`; a valid JSON text answer is accepted as is.
+- Tool calls are parsed (`ToolCall`), executed through the `ToolExecutor` (an exception or unparsable
+  arguments become an error `ToolResult`), appended to the trace, and sent back as `tool` messages.
+- Before every call the budget is checked (tracker, then the task's own cap) from an estimate of the
+  whole conversation so far. After every call the response's real `prompt_tokens` and
+  `completion_tokens` are recorded through the tracker with the model name the API reported, the stage,
+  the prompt hash and the protocol version.
+- Retries: `RateLimitError`, `APIConnectionError`, `APITimeoutError` and any 5xx `APIStatusError` are
+  retried up to `max_retries` times with exponential backoff (`backoff_seconds * 2**attempt`); 4xx errors
+  are not. The SDK's own retries are disabled so this is the only retry policy. Exhausting the retries
+  or hitting a 4xx returns `stop_reason="error"` with the exception's name and message.
+- `finish_reason="length"` is an error (the output was cut off), never a partial success.
+
+The model is the task's hint, else `LITERATE_OPENAI_MODEL`, else `gpt-4o-mini`; `seed` and
+`max_completion_tokens` are passed through. Tests never call the API: an in-memory client returns
+responses built from recorded JSON under `tests/runtime/fixtures/openai/` or raises SDK exceptions, and
+a test patches `socket.connect` to prove no network is touched.

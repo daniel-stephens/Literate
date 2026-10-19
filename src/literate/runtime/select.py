@@ -1,0 +1,46 @@
+"""Pick a runtime by name: ``--runtime`` on the CLI or ``LITERATE_RUNTIME``, default ``openai``."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from literate.runtime.base import AgentRuntime
+from literate.runtime.cost import CostTracker
+
+RUNTIME_ENV = "LITERATE_RUNTIME"
+DEFAULT_RUNTIME = "openai"
+RUNTIME_NAMES = ("openai", "fake")
+"""Adapters that exist today; ``anthropic``, ``claude_agent_sdk`` and ``codex`` arrive with H5."""
+
+
+def runtime_name_from_env() -> str:
+    """The runtime named by ``LITERATE_RUNTIME`` (default ``openai``).
+
+    Raises:
+        ValueError: The name is not one of :data:`RUNTIME_NAMES`.
+    """
+    name = os.environ.get(RUNTIME_ENV, "").strip() or DEFAULT_RUNTIME
+    if name not in RUNTIME_NAMES:
+        raise ValueError(f"{RUNTIME_ENV}={name!r} is not one of {RUNTIME_NAMES}")
+    return name
+
+
+def make_runtime(name: str, tracker: CostTracker, **options: Any) -> AgentRuntime:
+    """Build the runtime called ``name``; ``options`` go to its constructor.
+
+    ``fake`` needs ``script=``; ``openai`` accepts ``client=``, ``api_key=``, ``model=`` and the
+    retry settings. Vendor modules are imported lazily so selecting ``fake`` never imports a SDK.
+
+    Raises:
+        ValueError: Unknown runtime name.
+    """
+    if name == "openai":
+        from literate.runtime.openai_adapter import OpenAIRuntime
+
+        return OpenAIRuntime(tracker, **options)
+    if name == "fake":
+        from literate.runtime.fake import FakeRuntime
+
+        return FakeRuntime(options.pop("script", []), tracker, **options)
+    raise ValueError(f"unknown runtime {name!r}; expected one of {RUNTIME_NAMES}")
