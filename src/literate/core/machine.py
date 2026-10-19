@@ -175,6 +175,8 @@ class StageMachine:
     def _check_human(by: str, action: str, *, allow_auto: bool) -> None:
         if not isinstance(by, str) or (by in RESERVED_APPROVERS and by != AUTO_APPROVER):
             raise ApprovalError(f"{action} needs a human id, got {by!r}")
+        if by != by.strip():  # " agent " must not slip past the reserved names
+            raise ApprovalError(f"{action} needs an id without surrounding spaces, got {by!r}")
         if by == AUTO_APPROVER:
             if not allow_auto:
                 raise ApprovalError(f"{action} cannot be done by 'auto'")
