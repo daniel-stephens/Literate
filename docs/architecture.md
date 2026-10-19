@@ -428,8 +428,10 @@ edit go through the flow and the machine, so the human-only rule is the machine'
 writes a checkpoint. Errors are `{"detail": <message>}`: 404 unknown project, 409 refused transition
 or existing project, 422 invalid input, 500 a store that cannot be read or written. Routes run on a
 thread pool, so every write route holds its project's lock (built inside it, the flow replays the
-log it then writes): two approvals sent at once are decided in turn and the second gets 409. Reads
-take no lock.
+log it then writes): two approvals sent at once are decided in turn and the second gets 409. The
+status route takes the lock as well (building the machine can repair `project.yaml`); other reads
+take none. `ProjectStore.update_meta` re-reads `project.yaml` and merges under a per-project process
+lock, so a store object opened earlier never writes stale fields back.
 
 `GET /projects/{slug}/events` is server-sent events read from `events.jsonl` itself (the source of
 truth, so events recorded by the CLI or an agent appear too): every line as a message with `id` = its

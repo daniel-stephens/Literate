@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import _event_stream, create_app
+from literate.api.app import _event_stream, create_app, status_view
 from literate.cli import main
 from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
@@ -287,3 +287,31 @@ def test_half_written_multibyte_character_waits(
     chunk = asyncio.run(collect())
     assert chunk.startswith("id: 2\n")  # the blank first line keeps its number
     assert "caf\u00e9" in chunk
+
+
+def test_a_stale_read_cannot_undo_an_approval(client: TestClient, tmp_path: Path) -> None:
+    """A store opened before an approval repairs the stage without writing old fields back."""
+    _new(client)
+    client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+    store = ProjectStore.open(tmp_path, "demo")
+    store.write_version("protocol", PROTOCOL)
+    flow = ProjectFlow(store)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.submit("scoping", by="scoping-agent")
+    stale = ProjectStore.open(tmp_path, "demo")  # a read that opened the project now ...
+    assert stale.meta.protocol_version == 0
+    approved = client.post("/projects/demo/checkpoints/scoping/approve", json={"by": HUMAN})
+    assert approved.status_code == 200  # ... while the approval ran
+    view = status_view(stale)  # its machine sees the log ahead of its copy and repairs the stage
+    assert view["checkpoint"] == "gather.upload"
+    fresh = ProjectStore.open(tmp_path, "demo")
+    assert fresh.meta.protocol_version == 1 and fresh.meta.current_stage == "gather.upload"
+
+
+def test_bad_last_event_id_replays_everything(client: TestClient) -> None:
+    _new(client)
+    for header in ("\u00b2".encode(), b"abc", b"-3"):  # "\u00b2".isdigit() is True
+        response = client.get(
+            "/projects/demo/events?follow=false", headers={"Last-Event-ID": header}
+        )
+        assert response.status_code == 200 and _parse_sse(response.text)[0]["id"] == 1, header

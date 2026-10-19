@@ -12,8 +12,11 @@ a disk error).
 
 FastAPI runs these routes on a thread pool, so every route that writes holds its project's lock:
 two approvals sent at once are decided one after the other, and the second is refused by the
-machine. Reads take no lock; the one write a read can make (the machine repairing ``project.yaml``
-from ``events.jsonl``) writes the state the log already says. One local user (SPEC §4): no
+machine. The status route takes the lock too, because building the machine can repair
+``project.yaml`` from ``events.jsonl``; reads that build no machine (drafts, chat,
+events) take none.
+Independently, ``ProjectStore.update_meta`` re-reads ``project.yaml`` before merging, so a store
+opened earlier can never write stale fields back. One local user (SPEC §4): no
 authentication; ``literate serve`` binds to 127.0.0.1. Later stages add routes here (H5-1).
 """
 
@@ -35,7 +38,7 @@ from literate import __version__
 from literate.core.brief import BriefMissingError
 from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
-from literate.core.paths import InvalidNameError, projects_root
+from literate.core.paths import InvalidNameError, projects_root, validate_slug
 from literate.core.protocol import ProtocolError
 from literate.core.review_types import UnknownBundleError
 from literate.core.stages import CHECKPOINTS, is_checkpoint
@@ -130,6 +133,7 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     @app.post("/projects", status_code=201)
     def create_project(body: NewProject) -> dict[str, Any]:
         """Create a project and submit its settings for the person's approval (like ``new``)."""
+        validate_slug(body.slug)  # no lock is created for a name that cannot be a project
         with writing(body.slug):
             created = ProjectFlow.create(
                 root,
@@ -149,7 +153,8 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
     @app.get("/projects/{slug}")
     def status(slug: str) -> dict[str, Any]:
         """Where the project is and what it has done and spent (like ``status --json``)."""
-        return status_view(ProjectStore.open(root, slug))
+        with writing(slug):  # building the machine may repair project.yaml: serialise it
+            return status_view(ProjectStore.open(root, slug))
 
     @app.get("/projects/{slug}/checkpoints/{checkpoint}")
     def show(slug: str, checkpoint: str) -> dict[str, Any]:
@@ -211,8 +216,11 @@ def create_app(projects_dir: Path | None = None) -> FastAPI:
         """Every event as server-sent events, then new ones as they are recorded."""
         store = ProjectStore.open(root, slug)  # 404 before the stream starts
         start = after
-        if start is None and last_event_id is not None and last_event_id.isdigit():
-            start = int(last_event_id)
+        if start is None and last_event_id is not None:
+            try:
+                start = max(0, int(last_event_id))
+            except ValueError:
+                start = None  # an id this server never sent: replay from the start
         return StreamingResponse(
             _event_stream(store.path / "events.jsonl", start or 0, follow),
             media_type="text/event-stream",
