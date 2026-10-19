@@ -27,9 +27,10 @@ export default function ChatPanel({ slug }: { slug: string }) {
     };
   }, [slug, revision]);
 
-  // the chat agent's runs (and anything else recording an agent run) change the chat
+  // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
+  // "open" covers anything recorded before the stream started
   useProjectEvents(slug, (kind) => {
-    if (kind === "agent.run") setRevision((n) => n + 1);
+    if (kind === "agent.run" || kind === "open") setRevision((n) => n + 1);
   });
 
   async function send(event: React.FormEvent) {

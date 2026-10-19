@@ -13,6 +13,9 @@ export function useProjectEvents(slug: string, onEvent: (kind: string) => void):
   useEffect(() => {
     // Only events recorded from now on: the components load the current state themselves.
     const source = new EventSource(`${api.eventsUrl(slug)}?new_only=true`);
+    // Something may have been recorded between the components' first load and the stream's
+    // start: re-read once the stream is open, then on every watched event.
+    source.onopen = () => handler.current("open");
     source.onmessage = (event) => handler.current(event.type);
     const listener = (event: Event) => handler.current(event.type);
     for (const kind of WATCHED) source.addEventListener(kind, listener);

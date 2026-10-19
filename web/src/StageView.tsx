@@ -6,6 +6,7 @@ import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 
 const POLL_MS = 1000;
+const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
 const RUNNABLE = new Set(["scoping"]); // checkpoints whose agent the API can run today
 
 interface Props {
@@ -23,26 +24,31 @@ export default function StageView({ slug, person }: Props) {
   const [revision, setRevision] = useState(0); // bump to reload after an action
   const [request, setRequest] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null); // kept across reloads
 
   // anything recorded by the agent, the CLI or another tab reloads the view
   useProjectEvents(slug, () => setRevision((n) => n + 1));
 
   useEffect(() => {
     if (jobId === null) return;
+    let failures = 0;
     const timer = setInterval(() => {
       api
         .job(slug, jobId)
         .then((job) => {
+          failures = 0;
           if (job.state === "running") return;
           setJobId(null);
           const result = job.result;
-          if (job.state === "failed") setError(job.error ?? "the run failed");
-          else if (result && !result.ok) setError(`The scoping agent failed: ${result.reason}`);
+          if (job.state === "failed") setRunError(job.error ?? "the run failed");
+          else if (result && !result.ok) setRunError(`The scoping agent failed: ${result.reason}`);
           setRevision((n) => n + 1);
         })
         .catch((err: Error) => {
+          failures += 1; // a network blip must not lose track of a run that is still going
+          if (failures < POLL_FAILURES) return;
           setJobId(null);
-          setError(err.message);
+          setRunError(`Lost track of the run: ${err.message}`);
         });
     }, POLL_MS);
     return () => clearInterval(timer);
@@ -57,6 +63,7 @@ export default function StageView({ slug, person }: Props) {
         if (!current) return;
         setStatus(loaded);
         setDraft(shown);
+        setError(null); // a load that works clears a load that failed; a run's failure stays
         if (loaded.checkpoint !== "scoping" || loaded.status !== "awaiting_review") {
           setEditing(null); // nothing left to edit: the draft is no longer under review
         }
@@ -105,9 +112,9 @@ export default function StageView({ slug, person }: Props) {
         · protocol v{status.protocol_version} · {status.papers} papers · $
         {status.spent_usd.toFixed(4)}
       </p>
-      {error && (
+      {(error ?? runError) && (
         <p className="error" role="alert">
-          {error}
+          {error ?? runError}
         </p>
       )}
       {awaiting && person.trim() === "" && (
@@ -139,7 +146,10 @@ export default function StageView({ slug, person }: Props) {
           <button
             onClick={() =>
               void act(
-                async () => setJobId((await api.runScoping(slug, request)).job_id),
+                async () => {
+                  setRunError(null);
+                  setJobId((await api.runScoping(slug, request)).job_id);
+                },
                 () => setRequest(""),
               )
             }

@@ -7,6 +7,7 @@ export class FakeEventSource {
   readonly url: string;
   closed = false;
   onmessage: ((event: MessageEvent) => void) | null = null;
+  onopen: ((event: Event) => void) | null = null;
   private listeners = new Map<string, ((event: Event) => void)[]>();
 
   constructor(url: string) {
@@ -20,6 +21,12 @@ export class FakeEventSource {
 
   close() {
     this.closed = true;
+  }
+
+  static open() {
+    for (const source of FakeEventSource.instances.filter((s) => !s.closed)) {
+      source.onopen?.(new Event("open"));
+    }
   }
 
   static emit(kind: string) {

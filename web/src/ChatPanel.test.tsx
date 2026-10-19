@@ -100,4 +100,13 @@ describe("ChatPanel", () => {
     unmount();
     expect(FakeEventSource.instances.every((s) => s.closed)).toBe(true);
   });
+
+  it("re-reads when the stream opens, for anything recorded before it started", async () => {
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" />);
+    await screen.findByRole("button", { name: "Send" });
+    history = [message("agent", "Recorded while the page was loading.")];
+    act(() => FakeEventSource.open());
+    expect(await screen.findByText("Recorded while the page was loading.")).toBeInTheDocument();
+  });
 });

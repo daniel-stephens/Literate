@@ -294,5 +294,50 @@ describe("StageView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send back" }));
     await waitFor(() => expect(screen.queryByLabelText("Protocol YAML")).not.toBeInTheDocument());
   });
-});
 
+  it("keeps tracking a run through a failed poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const current = { status: status({ status: "not_started" }) };
+    let polls = 0;
+    mockApi((method, path, body) => {
+      if (method === "POST" && path.endsWith("/scoping/run")) return [202, { job_id: "job-0001" }];
+      if (path.endsWith("/jobs/job-0001")) {
+        polls += 1;
+        if (polls === 1) return [502, { detail: "proxy blip" }];
+        if (polls === 2) return [200, { job_id: "job-0001", state: "running" }];
+        current.status = status();
+        return [200, { job_id: "job-0001", state: "done", result: { ok: true, stop_reason: "completed", protocol_version: 1, reason: null, cost_usd: 0 } }];
+      }
+      return scopingAwaitingReview(current)(method, path, body);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Run scoping agent" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(screen.getByTestId("running")).toBeInTheDocument(); // still tracking after the blip
+    expect(screen.queryByRole("button", { name: "Run scoping agent" })).not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("clears a load error when a later load works, but keeps a run's failure", async () => {
+    let fail = true;
+    const current = { status: status({ status: "not_started" }) };
+    const base = scopingAwaitingReview(current);
+    mockApi((method, path, body) => {
+      if (fail && path === "/projects/demo") return [500, { detail: "disk error" }];
+      return base(method, path, body);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText("disk error")).toBeInTheDocument();
+    fail = false;
+    act(() => FakeEventSource.emit("stage.submit"));
+    expect(await screen.findByTestId("position")).toBeInTheDocument();
+    expect(screen.queryByText("disk error")).not.toBeInTheDocument();
+  });
+});
