@@ -495,3 +495,22 @@ def test_no_notice_for_a_single_turn(tracker: CostTracker) -> None:
     rt, client = runtime(tracker, [fixture("submit_output")])
     assert rt.run(_task(max_turns=1), Tools()).ok
     assert LAST_TURN not in json.dumps(client.requests)
+
+
+def test_the_last_turn_estimate_includes_the_notice(
+    tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import literate.runtime.openai_adapter as adapter
+
+    estimated: list[list[Any]] = []
+    real = adapter.task_text
+
+    def spy(task: AgentTask, messages: list[Any]) -> str:
+        estimated.append(list(messages))
+        return real(task, messages)
+
+    monkeypatch.setattr(adapter, "task_text", spy)
+    rt, _ = runtime(tracker, [tool_response(("c", "read_brief", "{}")), fixture("submit_output")])
+    assert rt.run(_task(max_turns=2), Tools()).ok
+    assert estimated[-1][-1].content == LAST_TURN
+    assert all(m.content != LAST_TURN for m in estimated[0])

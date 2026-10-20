@@ -985,7 +985,8 @@ same-length windows that start at the quote's matching blocks; no new dependency
 `answer_paper(flow, runtime, tracker, paper_id)` is one review-agent run while `review` is drafting,
 for a paper that `included_papers` lists and that has page text; otherwise it is refused with
 nothing written. The first message holds the review question, every protocol question with its
-answer type (and categories), and the paper's pages with `[page N]` markers inside `<paper>` tags,
+answer type (and categories, with `; Other if none fits` when an "other" category is listed), and
+the paper's pages with `[page N]` markers inside `<paper>` tags,
 cut at 60,000 characters (`read_paper_pages` and `search_paper_text` reach the rest). The agent
 submits `REVIEW_OUTPUT_SCHEMA`: one entry per question, either found (answer, verbatim quote, page)
 or `found: false`. `answers_from_output` refuses a missing, unknown or repeated question, a found
