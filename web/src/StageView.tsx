@@ -4,70 +4,44 @@
 import { useEffect, useState } from "react";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
-
-const POLL_MS = 1000;
-const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
-const RUNNABLE = new Set(["scoping"]); // checkpoints whose agent the API can run today
+import ProjectConfig from "./ProjectConfig";
+import ProtocolDocument from "./ProtocolDocument";
+import {
+  GATHER_STEPS,
+  STAGES,
+  aboutStage,
+  commandsFor,
+  nextStep,
+  stageIndex,
+  stageLabel,
+  stageOf,
+  stageTitle,
+  type NextStep,
+} from "./stages";
 
 interface Props {
   slug: string;
   person: string;
+  /** The stage the person is looking at (null follows the current one); kept here if not given. */
+  view?: string | null;
+  onView?: (stage: string) => void;
 }
 
-export default function StageView({ slug, person }: Props) {
+export default function StageView({ slug, person, view: shownView, onView }: Props) {
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0); // bump to reload after an action
-  const [request, setRequest] = useState("");
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [runError, setRunError] = useState<string | null>(null); // kept across reloads
+  const [ownView, setOwnView] = useState<string | null>(null);
+  const view = onView ? (shownView ?? null) : ownView;
+  const setView = onView ?? setOwnView;
 
   // anything recorded by the agent, the CLI or another tab reloads the view
   useProjectEvents(slug, () => setRevision((n) => n + 1));
-
-  useEffect(() => {
-    if (jobId === null) return;
-    let failures = 0;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    // one poll at a time: the next is scheduled only when the previous answer is in
-    const poll = () => {
-      api
-        .job(slug, jobId)
-        .then((job) => {
-          failures = 0;
-          if (stopped) return;
-          if (job.state === "running") {
-            timer = setTimeout(poll, POLL_MS);
-            return;
-          }
-          setJobId(null);
-          const result = job.result;
-          if (job.state === "failed") setRunError(job.error ?? "the run failed");
-          else if (result && !result.ok) setRunError(`The scoping agent failed: ${result.reason}`);
-          setRevision((n) => n + 1);
-        })
-        .catch((err: Error) => {
-          if (stopped) return;
-          failures += 1; // a network blip must not lose track of a run that is still going
-          if (failures < POLL_FAILURES) {
-            timer = setTimeout(poll, POLL_MS);
-            return;
-          }
-          setJobId(null);
-          setRunError(`Lost track of the run: ${err.message}`);
-        });
-    };
-    timer = setTimeout(poll, POLL_MS);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [slug, jobId]);
 
   useEffect(() => {
     let current = true; // ignore answers that arrive after the project changed
@@ -91,11 +65,35 @@ export default function StageView({ slug, person }: Props) {
     };
   }, [slug, revision]);
 
-  async function act(action: () => Promise<unknown>, after?: () => void) {
+  // a finished stage that has a document (the settings, the approved protocol) can be read again
+  const pastStage =
+    status !== null && view !== null && PAST_DOCS.has(view) && view !== stageOf(status.checkpoint) ? view : null;
+  const [past, setPast] = useState<{ stage: string; draft: Draft } | null>(null);
+  useEffect(() => {
+    if (pastStage === null) return;
+    let current = true;
+    api
+      .draft(slug, pastStage)
+      .then((loaded) => {
+        if (current) setPast({ stage: pastStage, draft: loaded });
+      })
+      .catch(() => {}); // the note above still says what the stage was; nothing to read is fine
+    return () => {
+      current = false;
+    };
+  }, [slug, pastStage, revision]);
+
+  useEffect(() => {
+    if (notice === null) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  async function act<T>(action: () => Promise<T>, after?: (result: T) => void) {
     setBusy(true);
     try {
-      await action();
-      after?.();
+      const result = await action();
+      after?.(result);
       setError(null);
       setRevision((n) => n + 1);
     } catch (err) {
@@ -106,170 +104,441 @@ export default function StageView({ slug, person }: Props) {
   }
 
   if (status === null) {
-    return <main>{error ? <p className="error">{error}</p> : <p>Loading…</p>}</main>;
+    return (
+      <div className="stage">
+        <StageRail checkpoint="" viewing="" onSelect={() => {}} />
+        <div className="stage-column">
+          <div className="stage-scroll stage-loading">
+            {error ? (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            ) : (
+              <div className="skeleton" aria-label="Loading">
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
   }
   const awaiting = status.status === "awaiting_review";
-  const canRun =
-    RUNNABLE.has(status.checkpoint) &&
-    !["awaiting_review", "approved"].includes(status.status) &&
-    jobId === null &&
-    !busy;
-  const canDecide = awaiting && person.trim() !== "" && !busy;
+  const named = person.trim() !== "";
+  const canDecide = awaiting && named && !busy;
   const checkpoint = status.checkpoint;
+  const currentStage = stageOf(checkpoint);
+  const viewing = view ?? currentStage;
+  const showingCurrent = viewing === currentStage;
+  const step = nextStep(status);
 
   return (
-    <main>
-      <h1>{status.name}</h1>
-      <p>
-        <span className="status" data-testid="position">
-          {checkpoint} · {status.status.replaceAll("_", " ")}
-        </span>{" "}
-        · protocol v{status.protocol_version} · {status.papers} papers · $
-        {status.spent_usd.toFixed(4)}
-      </p>
-      {(error ?? runError) && (
-        <p className="error" role="alert">
-          {error ?? runError}
-        </p>
-      )}
-      {awaiting && person.trim() === "" && (
-        <p className="error">Enter your name above to approve or send back.</p>
-      )}
+    <div className="stage">
+      <StageRail checkpoint={checkpoint} viewing={viewing} onSelect={setView} />
+      <div className="stage-column">
+        <header className="stage-head">
+          <div>
+            <p className="eyebrow">{status.name}</p>
+            <h1>{stageTitle(viewing)}</h1>
+          </div>
+          <p className="meta">
+            <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position">
+              {checkpoint} · {status.status.replaceAll("_", " ")}
+            </span>
+            <span>protocol v{status.protocol_version}</span>
+            <span>
+              {status.papers} {status.papers === 1 ? "paper" : "papers"}
+            </span>
+            <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
+          </p>
+        </header>
+        <div className="stage-scroll">
+          {notice && (
+            <p className="notice" role="status">
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
 
-      {status.send_back_notes.length > 0 && (
-        <section>
-          <h2>Notes sent back</h2>
-          <ul>
-            {status.send_back_notes.map((n, i) => (
-              <li key={i}>{n}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+          {showingCurrent ? (
+            <NextStepNote step={viewing === "gather" ? { ...step, commands: undefined } : step} />
+          ) : (
+            <AboutNote {...aboutStage(viewing, checkpoint)} />
+          )}
 
-      <DraftPanel draft={draft} />
+          {showingCurrent && status.send_back_notes.length > 0 && (
+            <section className="notes">
+              <h2>Your notes to the agent</h2>
+              <ul>
+                {status.send_back_notes.map((n, i) => (
+                  <li key={i}>{n}</li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-      {jobId !== null && <p data-testid="running">The {checkpoint} agent is drafting…</p>}
-      {canRun && (
-        <div className="actions">
-          <input
-            aria-label="Request for the agent"
-            placeholder="Anything the agent should know (optional)"
-            value={request}
-            onChange={(e) => setRequest(e.target.value)}
-          />
-          <button
-            onClick={() =>
-              void act(
-                async () => {
-                  setRunError(null);
-                  setJobId((await api.runScoping(slug, request)).job_id);
-                },
-                () => setRequest(""),
-              )
-            }
-          >
-            Run {checkpoint} agent
-          </button>
-        </div>
-      )}
+          {viewing === "gather" ? (
+            <GatherSteps current={checkpoint} slug={slug} />
+          ) : showingCurrent ? (
+            currentStage === "scoping" && status.status === "drafting" ? (
+              <div className="skeleton tall" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
+              </div>
+            ) : (
+              <DraftPanel draft={draft} />
+            )
+          ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
+            <DraftPanel draft={past.draft} />
+          ) : null}
 
-      {awaiting && (
-        <div className="actions">
-          <button
-            disabled={!canDecide}
-            onClick={() => void act(() => api.approve(slug, checkpoint, person.trim()))}
-          >
-            Approve {checkpoint}
-          </button>
-          <input
-            aria-label="Note for the agent"
-            placeholder="What should change?"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
-          <button
-            disabled={!canDecide || note.trim() === ""}
-            onClick={() =>
-              void act(
-                () => api.sendBack(slug, checkpoint, person.trim(), note),
-                () => setNote(""),
-              )
-            }
-          >
-            Send back
-          </button>
-          {checkpoint === "scoping" && editing === null && (
-            <button disabled={!canDecide} onClick={() => setEditing(draft?.text ?? "")}>
-              Edit protocol
-            </button>
+          {viewing === "project" && <ProjectConfig slug={slug} spent={status.spent_usd} />}
+
+          {showingCurrent && editing !== null && (
+            <section className="editor">
+              <h2>Edit the protocol</h2>
+              <p>Saving stores a new version. The previous one stays in the project.</p>
+              <textarea
+                aria-label="Protocol YAML"
+                value={editing}
+                spellCheck={false}
+                onChange={(e) => setEditing(e.target.value)}
+              />
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={!canDecide}
+                  onClick={() =>
+                    void act(
+                      () => api.editProtocol(slug, person.trim(), editing),
+                      (saved) => {
+                        setEditing(null);
+                        setNotice(`Saved as protocol v${saved.protocol_version}.`);
+                      },
+                    )
+                  }
+                >
+                  Save as new version
+                </button>
+                <button type="button" className="secondary" onClick={() => setEditing(null)}>
+                  Cancel
+                </button>
+              </div>
+            </section>
+          )}
+
+          {showingCurrent && awaiting && (
+            <div className="dock" role="group" aria-label="Your decision">
+              {!named && (
+                <p className="error dock-wide">
+                  Enter your name above to approve or send back.{" "}
+                  <button type="button" className="link" onClick={() => document.getElementById("person")?.focus()}>
+                    Add your name
+                  </button>
+                </p>
+              )}
+              <div className="decide">
+                <button
+                  type="button"
+                  className="approve"
+                  disabled={!canDecide}
+                  onClick={() =>
+                    void act(
+                      () => api.approve(slug, checkpoint, person.trim()),
+                      (done) => {
+                        setView(stageOf(done.checkpoint));
+                        setNotice(
+                          done.done || done.checkpoint === "done"
+                            ? "Approved. The review is complete."
+                            : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
+                        );
+                      },
+                    )
+                  }
+                >
+                  Approve {APPROVE_WHAT[checkpoint] ?? checkpoint}
+                </button>
+                {checkpoint === "scoping" && editing === null && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={!canDecide}
+                    onClick={() => setEditing(draft?.text ?? "")}
+                  >
+                    Edit protocol
+                  </button>
+                )}
+              </div>
+              <div className="return">
+                <label className="send-back">
+                  Note for the agent
+                  <input
+                    aria-label="Note for the agent"
+                    placeholder="Not quite right? Say what should change"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!canDecide || note.trim() === ""}
+                  onClick={() =>
+                    void act(
+                      () => api.sendBack(slug, checkpoint, person.trim(), note),
+                      () => {
+                        setNote("");
+                        setNotice("Sent back. The agent has your note.");
+                      },
+                    )
+                  }
+                >
+                  Send back
+                </button>
+              </div>
+            </div>
           )}
         </div>
-      )}
-
-      {editing !== null && (
-        <section>
-          <h2>Edit the protocol</h2>
-          <textarea
-            aria-label="Protocol YAML"
-            value={editing}
-            onChange={(e) => setEditing(e.target.value)}
-          />
-          <div className="actions">
-            <button
-              disabled={!canDecide}
-              onClick={() =>
-                void act(
-                  () => api.editProtocol(slug, person.trim(), editing),
-                  () => setEditing(null),
-                )
-              }
-            >
-              Save as new version
-            </button>
-            <button onClick={() => setEditing(null)}>Cancel</button>
-          </div>
-        </section>
-      )}
-    </main>
+      </div>
+    </div>
   );
+}
+
+const APPROVE_WHAT: Record<string, string> = { project: "settings", scoping: "scoping" };
+
+const PAST_DOCS = new Set(["project", "scoping"]);
+
+function NextStepNote({ step }: { step: NextStep }) {
+  return (
+    <section className={`next ${step.tone}`} aria-label="Next step">
+      <span className="next-mark" aria-hidden="true">
+        {step.tone === "agent" ? <span className="spinner" /> : step.tone === "problem" ? "!" : "→"}
+      </span>
+      <div>
+        <h2>{step.title}</h2>
+        <p>{step.body}</p>
+        {step.commands && step.commands.length > 0 && <Commands commands={step.commands} />}
+      </div>
+    </section>
+  );
+}
+
+function AboutNote({ title, body }: { title: string; body: string }) {
+  return (
+    <section className="next info quiet-note" aria-label="About this stage">
+      <span className="next-mark" aria-hidden="true">
+        i
+      </span>
+      <div>
+        <h2>{title}</h2>
+        <p>{body}</p>
+      </div>
+    </section>
+  );
+}
+
+function Commands({ commands }: { commands: string[] }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  return (
+    <ul className="commands">
+      {commands.map((command) => (
+        <li key={command}>
+          <code>{command}</code>
+          <button
+            type="button"
+            className="secondary small"
+            onClick={() => {
+              void navigator.clipboard?.writeText(command).then(() => setCopied(command));
+            }}
+          >
+            {copied === command ? "Copied" : "Copy"}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const CONNECTORS = ["arXiv", "PubMed", "IEEE", "ACM", "Scopus", "OpenAlex", "Semantic Scholar", "Crossref"];
+
+const GATHER = [
+  {
+    id: "gather.upload",
+    title: "Upload",
+    text: "Add PDFs yourself. No database is called.",
+  },
+  {
+    id: "gather.search",
+    title: "Search",
+    text: "The approved protocol becomes queries. These connectors run them. You approve the queries, then the papers.",
+  },
+  {
+    id: "gather.snowball",
+    title: "Snowball",
+    text: "References and citing papers of what you included.",
+  },
+] as const;
+
+function StageRail({
+  checkpoint,
+  viewing,
+  onSelect,
+}: {
+  checkpoint: string;
+  viewing: string;
+  onSelect: (stage: string) => void;
+}) {
+  const currentIndex = checkpoint === "" ? -1 : stageIndex(checkpoint);
+  return (
+    <nav className="rail" aria-label="Review stages">
+      <ol>
+        {STAGES.map((stage, index) => {
+          const state = index < currentIndex ? "done" : index === currentIndex ? "current" : "ahead";
+          const sub =
+            state === "done" ? "Done" : state === "current" ? (GATHER_STEPS[checkpoint] ?? "Now") : "";
+          return (
+            <li key={stage.id} className={`${state}${viewing === stage.id ? " viewing" : ""}`}>
+              <button
+                type="button"
+                aria-label={stage.label}
+                aria-current={state === "current" ? "step" : undefined}
+                aria-pressed={viewing === stage.id}
+                onClick={() => onSelect(stage.id)}
+              >
+                <span className="rail-mark" aria-hidden="true">
+                  {state === "done" ? "✓" : index + 1}
+                </span>
+                <span className="rail-text">
+                  <span>{stage.label}</span>
+                  {sub && <span className="rail-sub">{sub}</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function GatherSteps({ current, slug }: { current: string; slug: string }) {
+  return (
+    <ol className="gather">
+      {GATHER.map((step, index) => (
+        <li key={step.id} className={current === step.id ? "current" : undefined}>
+          <span className="gather-n" aria-hidden="true">
+            {index + 1}
+          </span>
+          <div>
+            <h2>{step.title}</h2>
+            <p>{step.text}</p>
+            {step.id === "gather.search" && (
+              <ul className="connectors" aria-label="Databases">
+                {CONNECTORS.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            )}
+            {current === step.id && <Commands commands={commandsFor(slug, step.id)} />}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const SETTING_LABEL: Record<string, string> = {
+  reviewers: "Reviewers",
+  agent_may_exclude_alone: "Agent may exclude alone",
+  human_checks: "What you check",
+  quality_scoring: "Quality scoring",
+  required_fields: "Required fields",
+  reporting_checklist: "Reporting checklist",
+  calibration_size: "Calibration",
+};
+
+function settingValue(key: string, value: unknown): string {
+  if (Array.isArray(value)) return value.join(", ");
+  if (key === "reviewers") return value === 2 ? "Two people, independently" : "One person";
+  if (key === "agent_may_exclude_alone") return value ? "Yes" : "No. A person confirms every exclusion.";
+  if (key === "quality_scoring") return value ? "On" : "Off";
+  if (key === "calibration_size") return `The agent is checked against your labels on ${String(value)} papers first`;
+  if (key === "human_checks") {
+    const text = String(value);
+    if (text === "all") return "Every paper";
+    if (text === "unsure_and_includes") return "Papers the agent is unsure about, and every include";
+    const spot = /^spot_check:([\d.]+)$/.exec(text);
+    if (spot) return `A ${Math.round(Number(spot[1]) * 100)}% spot check`;
+  }
+  return String(value).replaceAll("_", " ");
 }
 
 function DraftPanel({ draft }: { draft: Draft | null }) {
   if (draft === null) return null;
   if (draft.settings) {
     return (
-      <section>
-        <h2>Project settings</h2>
+      <section className="settings">
+        <h2>The rules this review follows</h2>
         <dl>
-          {Object.entries(draft.settings).map(([key, value]) => (
-            <div key={key}>
-              <dt>{key}</dt>
-              <dd>{Array.isArray(value) ? value.join(", ") : String(value)}</dd>
+          {draft.review_type && (
+            <div>
+              <dt>Review type</dt>
+              <dd className="capital">{draft.review_type}</dd>
             </div>
-          ))}
+          )}
+          {Object.entries(draft.settings)
+            .filter(([key]) => key !== "name")
+            .map(([key, value]) => (
+              <div key={key}>
+                <dt>{SETTING_LABEL[key] ?? key.replaceAll("_", " ")}</dt>
+                <dd>{settingValue(key, value)}</dd>
+              </div>
+            ))}
         </dl>
       </section>
     );
   }
-  const facts = Object.fromEntries(
-    Object.entries(draft).filter(([key]) => !BASE_KEYS.has(key)),
-  );
+  if (draft.version != null && draft.text != null) {
+    const title = DOCUMENT_LABELS[draft.document ?? "brief"] ?? "Draft";
+    return <ProtocolDocument title={title} version={draft.version} text={draft.text} note={draft.note} />;
+  }
+  const facts = Object.fromEntries(Object.entries(draft).filter(([key]) => !BASE_KEYS.has(key)));
+  if (Object.keys(facts).length > 0) {
+    return (
+      <section className="facts">
+        {draft.note && <p className="doc-note">{draft.note}</p>}
+        <dl>
+          {Object.entries(facts)
+            .filter(([, value]) => value === null || typeof value !== "object")
+            .map(([key, value]) => (
+              <div key={key}>
+                <dt className="capital">{key.replaceAll("_", " ")}</dt>
+                <dd>{value === null ? "—" : String(value)}</dd>
+              </div>
+            ))}
+        </dl>
+        <details className="source">
+          <summary>All details</summary>
+          <pre data-testid="facts">{JSON.stringify(facts, null, 2)}</pre>
+        </details>
+      </section>
+    );
+  }
   return (
-    <section>
+    <section className="empty-draft">
       {draft.note && <p>{draft.note}</p>}
-      {draft.version != null && draft.text != null ? (
-        <>
-          <h2>
-            {DOCUMENT_LABELS[draft.document ?? "brief"] ?? "Draft"} v{draft.version}
-          </h2>
-          <pre data-testid="draft">{draft.text}</pre>
-        </>
-      ) : Object.keys(facts).length > 0 ? (
-        <pre data-testid="facts">{JSON.stringify(facts, null, 2)}</pre>
-      ) : (
-        <p>Nothing drafted yet.</p>
-      )}
+      <p>
+        Nothing drafted yet.{" "}
+        {draft.checkpoint === "scoping" ? "The protocol shows up here for you to approve." : ""}
+      </p>
     </section>
   );
 }

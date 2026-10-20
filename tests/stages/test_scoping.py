@@ -123,6 +123,7 @@ def test_question_lists_are_merged(flow: ProjectFlow, tracker: CostTracker) -> N
     assert "Who funded the work?" in first and "Be brief." in first
     assert first.count("Who funded the work?") == 1  # not shown again as a text upload
     assert "Upload: mine.txt" not in first
+    assert [(m.role, m.text) for m in flow.store.read("chat")[:1]] == [("user", "Be brief.")]
     latest = flow.store.read_latest("protocol")
     assert latest is not None
     questions = protocol_from_yaml(latest[1]).questions
@@ -132,6 +133,15 @@ def test_question_lists_are_merged(flow: ProjectFlow, tracker: CostTracker) -> N
         ("Q3", "agent", "Q1"),
         ("Q4", "agent", None),
     ]
+
+
+@pytest.mark.parametrize("request_text", ["", "   "])
+def test_a_blank_request_writes_no_chat_message(
+    flow: ProjectFlow, tracker: CostTracker, request_text: str
+) -> None:
+    outcome, _ = _run(flow, tracker, FakeTurn.final(_output()), request=request_text)
+    assert outcome.ok
+    assert [m for m in flow.store.read("chat") if m.role == "user"] == []
 
 
 def test_bad_question_list_raises_before_anything(flow: ProjectFlow, tracker: CostTracker) -> None:

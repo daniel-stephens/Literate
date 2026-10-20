@@ -1,0 +1,181 @@
+// Words for where a review is: the stage bar, the project cards and the next-step note all read
+// from here, so the same state is described the same way everywhere.
+import type { ProjectStatus, Status } from "./api";
+
+export const STAGES = [
+  { id: "project", label: "Project", title: "Project settings" },
+  { id: "scoping", label: "Scoping", title: "Scoping" },
+  { id: "gather", label: "Gather", title: "Gather papers" },
+  { id: "filter", label: "Filter", title: "Filter papers" },
+  { id: "review", label: "Review", title: "Review papers" },
+  { id: "synthesis", label: "Synthesis", title: "Synthesis" },
+] as const;
+
+export const GATHER_STEPS: Record<string, string> = {
+  "gather.upload": "Upload",
+  "gather.search": "Search",
+  "gather.snowball": "Snowball",
+};
+
+/** The stage a checkpoint belongs to: "gather.search" is in "gather". */
+export function stageOf(checkpoint: string): string {
+  return checkpoint.split(".")[0];
+}
+
+export function stageLabel(stage: string): string {
+  return STAGES.find((s) => s.id === stage)?.label ?? stage;
+}
+
+export function stageTitle(stage: string): string {
+  if (stage === "done") return "Review complete";
+  return STAGES.find((s) => s.id === stage)?.title ?? stage;
+}
+
+/** Position in the stage bar; "done" is past the last stage. */
+export function stageIndex(checkpoint: string): number {
+  if (checkpoint === "done") return STAGES.length;
+  return STAGES.findIndex((s) => s.id === stageOf(checkpoint));
+}
+
+export const STATUS_WORDS: Record<Status, string> = {
+  not_started: "Not started",
+  drafting: "Agent drafting",
+  awaiting_review: "Waiting for you",
+  approved: "Approved",
+  sent_back: "Sent back",
+  failed: "Failed",
+};
+
+/** What a person most needs to know about a review, in one line, for the projects page. */
+export function summary(status: ProjectStatus): string {
+  if (status.done || status.checkpoint === "done") return "Review complete";
+  const stage = stageOf(status.checkpoint);
+  const where = GATHER_STEPS[status.checkpoint] ? `Gather · ${GATHER_STEPS[status.checkpoint]}` : stageLabel(stage);
+  if (stage === "project" && status.status === "awaiting_review") return "Waiting for you to approve the settings";
+  if (stage === "scoping") {
+    if (status.status === "awaiting_review") return "Waiting for you to approve the protocol";
+    if (status.status === "drafting") return "The agent is drafting the protocol";
+    if (status.status === "not_started") return "Next: describe the review in the chat";
+    if (status.status === "sent_back") return "Sent back: the agent will draft again";
+  }
+  if (status.status === "awaiting_review") return `${where}: waiting for you`;
+  return `${where}: ${STATUS_WORDS[status.status].toLowerCase()}`;
+}
+
+export interface NextStep {
+  title: string;
+  body: string;
+  tone: "you" | "agent" | "info" | "problem";
+  commands?: string[];
+}
+
+/** The terminal commands that move a checkpoint the web app cannot run yet. */
+export function commandsFor(slug: string, checkpoint: string): string[] {
+  switch (checkpoint) {
+    case "gather.upload":
+      return [`literate upload ${slug} paper-1.pdf paper-2.pdf`];
+    case "gather.search":
+      return [`literate run ${slug} gather.search`, `literate approve-queries ${slug}`];
+    case "gather.snowball":
+      return [`literate run ${slug} gather.snowball`];
+    case "filter":
+      return [`literate run ${slug} filter`, `literate show ${slug} filter`];
+    case "review":
+      return [`literate run ${slug} review`, `literate show ${slug} review`];
+    case "synthesis":
+      return [`literate run ${slug} synthesis`, `literate show ${slug} synthesis`];
+    case "done":
+      return [`literate export ${slug}`];
+    default:
+      return [];
+  }
+}
+
+/** What the person should do now, for the stage the project is at. */
+export function nextStep(status: ProjectStatus): NextStep {
+  const { checkpoint, slug } = status;
+  const stage = stageOf(checkpoint);
+  if (status.done || checkpoint === "done") {
+    return {
+      title: "The review is complete",
+      body: "Export the PRISMA counts, the references and the paper table from the terminal.",
+      tone: "info",
+      commands: commandsFor(slug, "done"),
+    };
+  }
+  if (stage === "project") {
+    return status.status === "awaiting_review"
+      ? {
+          title: "Check the settings, then approve",
+          body: "They come from the review type. Approving starts scoping, where you and the agent write the protocol together.",
+          tone: "you",
+        }
+      : { title: "Project settings", body: "These are the rules this review follows.", tone: "info" };
+  }
+  if (stage === "scoping") {
+    switch (status.status) {
+      case "awaiting_review":
+        return {
+          title: "Read the protocol, then decide",
+          body: "Approve it to move on to gathering papers. You can also edit it yourself, or send it back with a note saying what to change.",
+          tone: "you",
+        };
+      case "drafting":
+        return {
+          title: "The agent is drafting the protocol",
+          body: "This usually takes under a minute. It shows up here as soon as it's ready.",
+          tone: "agent",
+        };
+      case "sent_back":
+        return {
+          title: "Sent back to the agent",
+          body: "Add anything else in the chat and send it. The agent drafts again with your note.",
+          tone: "info",
+        };
+      case "failed":
+        return {
+          title: "The last draft failed",
+          body: "Send a message in the chat to try again. The reason is in the chat and below.",
+          tone: "problem",
+        };
+      default:
+        return {
+          title: "Describe your review in the chat",
+          body: "Say what it should cover: the question, the kinds of papers, and limits such as years or language. The agent drafts a protocol here for you to approve.",
+          tone: "you",
+        };
+    }
+  }
+  if (status.status === "awaiting_review") {
+    return {
+      title: "Waiting for your decision",
+      body: "Check the draft below, then approve it or send it back with a note.",
+      tone: "you",
+    };
+  }
+  return {
+    title: "Continue in the terminal",
+    body: "The web app doesn't run this step yet. These commands do, and this page updates as they record their work.",
+    tone: "info",
+    commands: commandsFor(slug, checkpoint),
+  };
+}
+
+const LATER: Record<string, string> = {
+  project: "The review's rules: who reviews, what a person must check, and the reporting checklist.",
+  scoping: "You and the agent write the protocol: the review question, the questions to answer from each paper, and what to include or exclude.",
+  gather: "Papers come in three ways: your own PDFs, database searches built from the protocol, and the references of papers you include.",
+  filter: "Each paper is included or excluded against the criteria you approved, with the criterion and the reason. The agent is checked against your own labels first.",
+  review: "Each included paper is answered question by question, with a quote and a page number that are checked against the paper.",
+  synthesis: "The report: themes, gaps and contradictions for each question, with citations, PRISMA counts and exports.",
+};
+
+const DONE_TITLE: Record<string, string> = { project: "Settings approved", scoping: "Protocol approved" };
+
+/** A stage the person is looking at that is not the current one. */
+export function aboutStage(stage: string, checkpoint: string): { title: string; body: string } {
+  const here = stageIndex(checkpoint);
+  const there = STAGES.findIndex((s) => s.id === stage);
+  if (there < here) return { title: DONE_TITLE[stage] ?? `${stageLabel(stage)} is done`, body: LATER[stage] ?? "" };
+  return { title: `${stageLabel(stage)} comes later`, body: LATER[stage] ?? "" };
+}

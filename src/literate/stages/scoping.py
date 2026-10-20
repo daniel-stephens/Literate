@@ -106,7 +106,8 @@ def run_scoping(
     Args:
         question_files: uploads in ``files/`` holding the user's own questions; merged into the
             draft, user questions first.
-        request: extra instructions from the person, added to the first message.
+        request: extra instructions from the person, added to the first message and, when not
+            blank, recorded in the chat log as the person's message that started the draft.
 
     Raises:
         TransitionError: the project is not at ``scoping`` or the checkpoint cannot be drafted
@@ -121,6 +122,9 @@ def run_scoping(
     user_questions = load_question_lists(flow, question_files)
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
+    if request.strip():  # the chat message that started this draft, shown with the reply
+        store = flow.store
+        store.append("chat", ChatMessage(role="user", text=request.strip(), stage=CHECKPOINT))
     task, tools = build_task(
         flow.store,
         CHECKPOINT,

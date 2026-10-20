@@ -1,9 +1,10 @@
-// The app shell: the person's id, the project picker, and the stage view of the chosen project.
+// The app shell: the person's id, the reviews, and the stage view of the chosen one.
 // No router or state library (AGENTS §4): the chosen project is the URL hash.
-import { useEffect, useState } from "react";
-import { api } from "./api";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
 import StageView from "./StageView";
+import { STAGES, stageIndex, summary } from "./stages";
 
 export const PERSON_KEY = "literate.person";
 
@@ -22,8 +23,11 @@ function showProject(slug: string) {
 export default function App() {
   const [person, setPerson] = useState(() => localStorage.getItem(PERSON_KEY) ?? "");
   const [slug, setSlug] = useState(currentSlug);
-  const [projects, setProjects] = useState<string[]>([]);
+  const [projects, setProjects] = useState<string[] | null>(null);
+  const [statuses, setStatuses] = useState<Record<string, ProjectStatus | null>>({});
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<{ slug: string; stage: string } | null>(null);
+  const viewing = view?.slug === slug ? view.stage : null; // a new project starts at its current stage
 
   useEffect(() => {
     const onHash = () => setSlug(currentSlug());
@@ -32,10 +36,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let current = true;
     api
       .listProjects()
-      .then((data) => setProjects(data.projects))
-      .catch((err: Error) => setError(err.message));
+      .then(async (data) => {
+        if (!current) return;
+        setProjects(data.projects);
+        setError(null);
+        const loaded = await Promise.all(
+          data.projects.map(async (project) => {
+            try {
+              const found = await api.status(project);
+              return [project, typeof found?.name === "string" ? found : null] as const;
+            } catch {
+              return [project, null] as const; // the card still opens; it just says less
+            }
+          }),
+        );
+        if (current) setStatuses(Object.fromEntries(loaded));
+      })
+      .catch((err: Error) => {
+        if (current) setError(err.message);
+      });
+    return () => {
+      current = false;
+    };
   }, [slug]);
 
   function rememberPerson(value: string) {
@@ -43,102 +68,292 @@ export default function App() {
     localStorage.setItem(PERSON_KEY, value);
   }
 
+  function open(next: string) {
+    showProject(next);
+    setSlug(next);
+  }
+
+  const title = slug ? (statuses[slug]?.name ?? slug) : null;
+
   return (
-    <>
+    <div className="app">
       <header>
-        <strong>LITERATE</strong>
-        <label>
-          Project{" "}
-          <select
-            value={slug}
-            onChange={(e) => {
-              showProject(e.target.value);
-              setSlug(e.target.value);
-            }}
-          >
-            <option value="">—</option>
-            {projects.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          You{" "}
+        <nav className="crumbs" aria-label="Where you are">
+          <button type="button" className="brand" onClick={() => open("")}>
+            <span className="logo" aria-hidden="true">
+              L
+            </span>
+            Literate
+          </button>
+          {slug && (
+            <>
+              <span className="sep" aria-hidden="true">
+                /
+              </span>
+              <button type="button" className="crumb" onClick={() => open("")}>
+                All reviews
+              </button>
+              <span className="sep" aria-hidden="true">
+                /
+              </span>
+              <span className="crumb here" aria-current="page">
+                {title}
+              </span>
+            </>
+          )}
+        </nav>
+        <label className={person.trim() === "" ? "person missing" : "person"}>
+          <span className="avatar" aria-hidden="true">
+            {person.trim() ? person.trim()[0].toUpperCase() : "?"}
+          </span>
           <input
+            id="person"
             aria-label="Your name"
-            placeholder="your id, e.g. dana"
+            placeholder="Your name, e.g. dana"
             value={person}
             onChange={(e) => rememberPerson(e.target.value)}
           />
         </label>
       </header>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error banner" role="alert">
+          {error}
+        </p>
+      )}
       {slug ? (
-        <div className="layout">
-          <StageView key={slug} slug={slug} person={person} />
-          <ChatPanel key={`chat-${slug}`} slug={slug} />
+        <div className="workspace">
+          <StageView
+            key={slug}
+            slug={slug}
+            person={person}
+            view={viewing}
+            onView={(stage) => setView({ slug, stage })}
+          />
+          <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} />
         </div>
       ) : (
-        <NewProject
-          onCreated={(created) => {
-            showProject(created);
-            setSlug(created);
-          }}
-        />
+        <Home projects={projects} statuses={statuses} person={person} onOpen={open} onCreated={open} />
       )}
-    </>
+    </div>
   );
 }
 
-function NewProject({ onCreated }: { onCreated: (slug: string) => void }) {
+/** A folder id from a title: "LLM evaluation" becomes "llm-evaluation". */
+function projectIdFromTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/g, "");
+}
+
+function Home({
+  projects,
+  statuses,
+  person,
+  onOpen,
+  onCreated,
+}: {
+  projects: string[] | null;
+  statuses: Record<string, ProjectStatus | null>;
+  person: string;
+  onOpen: (slug: string) => void;
+  onCreated: (slug: string) => void;
+}) {
+  const waiting = (projects ?? []).filter((p) => statuses[p]?.status === "awaiting_review").length;
+  return (
+    <main className="home">
+      <section className="reviews">
+        <header className="home-head">
+          <h1>{person.trim() ? `Welcome back, ${person.trim()}` : "Your reviews"}</h1>
+          <p className="lead">
+            {projects === null
+              ? "Loading your reviews…"
+              : projects.length === 0
+                ? "Start your first review. Literate drafts each step and waits for you to approve it."
+                : waiting > 0
+                  ? `${waiting} ${waiting === 1 ? "review is" : "reviews are"} waiting for you.`
+                  : "Nothing is waiting for you right now."}
+          </p>
+        </header>
+        <h2>All reviews</h2>
+        {projects !== null && projects.length === 0 ? (
+          <div className="how">
+            <p className="quiet">No previous projects.</p>
+            <ol>
+              <li>
+                <strong>Describe it.</strong> Tell the agent in the chat what the review should cover.
+              </li>
+              <li>
+                <strong>Approve the protocol.</strong> The agent drafts the questions and criteria; you approve,
+                edit or send it back.
+              </li>
+              <li>
+                <strong>Gather, filter, review, write.</strong> Every step is drafted by an agent and waits for
+                you.
+              </li>
+            </ol>
+          </div>
+        ) : (
+          <ul className="project-list">
+            {(projects ?? []).map((project) => (
+              <ProjectCard key={project} slug={project} status={statuses[project] ?? null} onOpen={onOpen} />
+            ))}
+          </ul>
+        )}
+      </section>
+      <NewReview onCreated={onCreated} />
+    </main>
+  );
+}
+
+function ProjectCard({
+  slug,
+  status,
+  onOpen,
+}: {
+  slug: string;
+  status: ProjectStatus | null;
+  onOpen: (slug: string) => void;
+}) {
+  const title = status?.name && status.name !== slug ? status.name : slug;
+  const here = status ? stageIndex(status.checkpoint) : -1;
+  const waiting = status?.status === "awaiting_review";
+  return (
+    <li>
+      <button
+        type="button"
+        className={`project-card${waiting ? " waiting" : ""}`}
+        aria-label={title}
+        aria-describedby={`about-${slug}`}
+        onClick={() => onOpen(slug)}
+      >
+        <span className="card-top">
+          <span className="card-title">{title}</span>
+          {waiting && <span className="pill you">Waiting for you</span>}
+        </span>
+        {title !== slug && <span className="project-id">{slug}</span>}
+        <span id={`about-${slug}`} className="card-about">
+          {status ? summary(status) : "Open to see where it is"}
+        </span>
+        {status && (
+          <span className="mini-rail" aria-hidden="true">
+            {STAGES.map((stage, index) => (
+              <span
+                key={stage.id}
+                className={index < here ? "done" : index === here ? "current" : undefined}
+                title={stage.label}
+              />
+            ))}
+          </span>
+        )}
+        {status && (
+          <span className="card-meta">
+            <span>
+              {status.review_type.charAt(0).toUpperCase() + status.review_type.slice(1)} review
+            </span>
+            <span>
+              {status.papers} {status.papers === 1 ? "paper" : "papers"}
+            </span>
+            <span>${status.spent_usd.toFixed(2)} spent</span>
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function NewReview({ onCreated }: { onCreated: (slug: string) => void }) {
   const [slug, setSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
   const [name, setName] = useState("");
   const [type, setType] = useState("scoping");
   const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
-  async function create(event: React.FormEvent) {
+  async function create(event: FormEvent) {
     event.preventDefault();
+    setCreating(true);
     try {
       await api.createProject(slug, name, type);
       onCreated(slug);
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setCreating(false);
     }
   }
 
   return (
-    <main>
-      <h1>New review</h1>
-      <form onSubmit={(e) => void create(e)}>
-        <p>
-          <label>
-            Folder name <input value={slug} onChange={(e) => setSlug(e.target.value)} />
+    <form className="sheet" onSubmit={(e) => void create(e)}>
+      <h2>New review</h2>
+      <p className="lede">
+        Scoping comes first. The agent drafts the questions and the criteria, and you approve them before any
+        search.
+      </p>
+      <label>
+        Review title
+        <input
+          aria-label="Review title"
+          value={name}
+          placeholder="LLM evaluation"
+          onChange={(e) => {
+            const title = e.target.value;
+            setName(title);
+            if (!slugEdited) setSlug(projectIdFromTitle(title));
+          }}
+        />
+        <span className="hint">The name shown at the top of the review. Spaces and capitals are fine.</span>
+      </label>
+      <label>
+        Project id
+        <input
+          aria-label="Project id"
+          value={slug}
+          placeholder="llm-evaluation"
+          onChange={(e) => {
+            setSlugEdited(true);
+            setSlug(e.target.value);
+          }}
+        />
+        <span className="hint">
+          The folder and the address for this review. Lowercase letters, numbers, and hyphens. Filled in from
+          the title until you edit it.
+        </span>
+      </label>
+      <fieldset className="types">
+        <legend>Review type</legend>
+        {REVIEW_TYPES.map((option) => (
+          <label key={option.id} className={`type${type === option.id ? " chosen" : ""}`}>
+            <input
+              type="radio"
+              name="review-type"
+              value={option.id}
+              checked={type === option.id}
+              onChange={() => setType(option.id)}
+            />
+            <span>
+              <strong>{option.label}</strong>
+              <span className="hint">{option.text}</span>
+            </span>
           </label>
+        ))}
+      </fieldset>
+      <button type="submit" disabled={creating}>
+        {creating ? "Creating…" : "Create"}
+      </button>
+      {error && (
+        <p className="error" role="alert">
+          {error}
         </p>
-        <p>
-          <label>
-            Name <input value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-        </p>
-        <p>
-          <label>
-            Review type{" "}
-            <select value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="scoping">scoping</option>
-              <option value="systematic">systematic</option>
-              <option value="rapid">rapid</option>
-            </select>
-          </label>
-        </p>
-        <button type="submit">Create</button>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-      </form>
-    </main>
+      )}
+    </form>
   );
 }
+
+const REVIEW_TYPES = [
+  { id: "scoping", label: "Scoping", text: "Map what has been studied. Fully supported." },
+  { id: "systematic", label: "Systematic", text: "Answer a focused question with two reviewers. Settings only for now." },
+  { id: "rapid", label: "Rapid", text: "A faster, lighter systematic review. Settings only for now." },
+] as const;

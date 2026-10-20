@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { PERSON_KEY } from "./App";
-import { ApiError, api } from "./api";
+import { ApiError, OFFLINE, api } from "./api";
 
 beforeEach(() => {
   localStorage.clear();
@@ -45,14 +45,64 @@ describe("App", () => {
       return [404, { detail: "not in this test" }];
     });
     render(<App />);
-    await userEvent.type(screen.getByLabelText("Folder name"), "Bad");
-    await userEvent.type(screen.getByLabelText("Name"), "Demo");
+    await userEvent.type(screen.getByLabelText("Project id"), "Bad");
+    await userEvent.type(screen.getByLabelText("Review title"), "Demo");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("invalid project slug");
-    await userEvent.clear(screen.getByLabelText("Folder name"));
-    await userEvent.type(screen.getByLabelText("Folder name"), "demo");
+    await userEvent.clear(screen.getByLabelText("Project id"));
+    await userEvent.type(screen.getByLabelText("Project id"), "demo");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(window.location.hash).toBe("#demo"));
+  });
+
+  it("fills the project id from the review title until it is edited", async () => {
+    stubFetch(() => [200, { projects: [] }]);
+    render(<App />);
+    await userEvent.type(screen.getByLabelText("Review title"), "LLM evaluation");
+    expect(screen.getByLabelText("Project id")).toHaveValue("llm-evaluation");
+    await userEvent.type(screen.getByLabelText("Project id"), "-2");
+    await userEvent.type(screen.getByLabelText("Review title"), "!");
+    expect(screen.getByLabelText("Project id")).toHaveValue("llm-evaluation-2");
+  });
+});
+
+describe("Projects", () => {
+  it("opens a previous project and can start another", async () => {
+    stubFetch((_method, path) => {
+      if (path === "/projects") return [200, { projects: ["ui-preview", "demo"] }];
+      if (path.endsWith("/chat")) return [200, { messages: [] }];
+      if (path === "/projects/demo") {
+        return [
+          200,
+          {
+            slug: "demo",
+            name: "Demo",
+            review_type: "scoping",
+            settings_bundle: "scoping",
+            protocol_version: 0,
+            checkpoint: "project",
+            status: "awaiting_review",
+            done: false,
+            papers: 0,
+            decisions: 0,
+            answers: 0,
+            spent_usd: 0,
+            send_back_notes: [],
+          },
+        ];
+      }
+      return [200, { slug: "demo", checkpoint: "project", settings: { title: "Demo" } }];
+    });
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "ui-preview" })).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for you to approve the settings")).toBeInTheDocument();
+    expect(screen.getByText("1 review is waiting for you.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Demo" }));
+    await waitFor(() => expect(window.location.hash).toBe("#demo"));
+    expect(await screen.findByText("Check the settings, then approve")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
+    expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ui-preview" })).toBeInTheDocument();
   });
 });
 
@@ -69,6 +119,11 @@ describe("api", () => {
   it("turns FastAPI validation errors into one message", async () => {
     stubFetch(() => [422, { detail: [{ msg: "Field required" }, { msg: "String too short" }] }]);
     await expect(api.status("demo")).rejects.toEqual(new ApiError(422, "Field required; String too short"));
+  });
+
+  it("says the server is not running instead of 'Failed to fetch'", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    await expect(api.status("demo")).rejects.toEqual(new ApiError(0, OFFLINE));
   });
 
   it("encodes path parts and never sends an approver it was not given", async () => {

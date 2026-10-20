@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from literate import __version__
+from literate.api.config import server_config
 from literate.core.answers import AnswerError
 from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
@@ -352,6 +353,11 @@ def create_app(
                 by=API_ACTOR,
             )
             return status_view(created.store)
+
+    @app.get("/config")
+    def config() -> dict[str, Any]:
+        """What this server can run with: runtimes, models, budget, connectors (no secrets)."""
+        return server_config()
 
     @app.get("/projects")
     def list_projects() -> dict[str, Any]:
