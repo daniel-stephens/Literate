@@ -985,9 +985,11 @@ break joins the word. It is `fuzzy` when `partial_ratio` is at least 0.9 on the 
 next to it, or on the cited page joined to a neighbour (a slip in a quote across a break); an exact
 match one page off counts here. It is also `fuzzy` (ratio 1.0, on the cited page) when the quote
 is on the cited page and its neighbours as verbatim pieces of `MIN_PIECE` (20) or more characters,
-in order, with at most `MAX_GAPS` (3) gaps: a figure caption or footnote that extraction placed
-inside the quoted paragraph (`_gapped`, H6-15); never `exact`, since the page does not hold the
-quote as one passage. It is `wrong_page` for the same two or more pages away, or when the
+in order, at least one on the cited page, with at most `MAX_GAPS` (3) gaps, each at most `MAX_GAP`
+(400) characters and starting like a float (`Figure`, `Fig.`, `Table`, a footnote marker): a
+caption or footnote that extraction placed inside the quoted paragraph (`_gapped`, H6-15). The gap
+rules keep a gap from silently dropping words such as a negation. It is never `exact`, since the
+page does not hold the quote as one passage. It is `wrong_page` for the same two or more pages away, or when the
 cited page is outside the paper but the quote is in it. Otherwise it is `not_found`, which also
 covers a blank quote and a paper with no text. `QuoteResult` carries the page where the quote was
 found and the best ratio. `partial_ratio` is the best `difflib` ratio of the quote against

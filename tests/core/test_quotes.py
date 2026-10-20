@@ -311,6 +311,8 @@ def test_a_quote_around_a_caption_is_fuzzy_on_the_cited_page() -> None:
         "Several large benchmarks contain a lot of narrative content in this way. For",
         # assembled from many short scraps
         "Several large benchmarks the twelve primary approximately 1 in 7 hard split",
+        # a long verbatim piece, then a made-up short tail
+        "Several large benchmarks contain a lot of narrative content in 90% of cases",
     ],
 )
 def test_out_of_order_short_or_scattered_pieces_are_not_found(quote: str) -> None:
@@ -326,10 +328,44 @@ def test_too_many_gaps_are_not_matched() -> None:
         for _ in range(MAX_GAPS + 3)
     ]
     filler = ["".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(60)) for _ in words]
+    captions = [f"Figure {n}: {f}" for n, f in enumerate(filler)]  # each gap starts like a float
     page = [
-        PageText(page=1, text=" ".join(w + " " + f for w, f in zip(words, filler, strict=True)))
+        PageText(page=1, text=" ".join(w + " " + c for w, c in zip(words, captions, strict=True)))
     ]
     within = "".join(words[: MAX_GAPS + 1])
     assert check_quote(within, page, 1).check == "fuzzy"
     beyond = "".join(words[: MAX_GAPS + 2])
     assert check_quote(beyond, page, 1).check == "not_found"
+
+
+NEGATED = [
+    PageText(
+        page=1,
+        text=(
+            "In our tests the proposed retrieval method does not, contrary to what earlier "
+            "small-scale studies had suggested, outperform the dense baseline on any benchmark."
+        ),
+    ),
+]
+
+
+def test_a_gap_cannot_drop_words_that_are_not_a_float() -> None:
+    quote = "the proposed retrieval method does outperform the dense baseline on any benchmark."
+    assert check_quote(quote, NEGATED, 1).check == "not_found"
+
+
+def test_a_long_gap_is_not_matched() -> None:
+    head, tail = QUOTED.split(" For example")
+    caption = "Figure 1: " + "a very long caption " * 40
+    pages = [PageText(page=1, text=f"{head} For {caption} example{tail}")]
+    assert check_quote(QUOTED, pages, 1).check == "not_found"
+
+
+def test_the_pieces_must_touch_the_cited_page() -> None:
+    pages = [
+        PageText(page=1, text="Nothing to quote here at all."),
+        PageText(page=2, text=CAPTIONED[0].text),
+        PageText(page=3, text="Nothing to quote here either."),
+    ]
+    assert check_quote(QUOTED, pages, 2).check == "fuzzy"  # on the cited page
+    assert check_quote(QUOTED, pages, 3).check == "not_found"  # only on a neighbour
