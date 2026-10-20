@@ -863,11 +863,29 @@ independent screening. `show <slug> filter` prints `final: a include, b exclude,
 `check_quote(quote, pages, page)` checks a cited quote against the paper's page map (SPEC §3.8).
 Both sides go through `normalise`: Unicode NFKC (ligatures), soft hyphens removed, words hyphenated
 across a line break joined, curly quotes and dashes made plain, whitespace collapsed, case kept.
-The result is `exact` when the quote is on the cited page, or starts there and runs into the next.
-It is `fuzzy` when `partial_ratio` is at least 0.9 on the cited page or a page next to it; an exact
-match one page off counts here. It is `wrong_page` for the same two or more pages away, or when the
+The result is `exact` when the quote is on the cited page, or runs across a page break into or out
+of it. A soft hyphen or hyphen at a line break joins the word.
+It is `fuzzy` when `partial_ratio` is at least 0.9 on the cited page or a page next to it, or on
+the cited page joined to a neighbour (a slip in a quote across a break); an exact match one page off
+counts here. It is `wrong_page` for the same two or more pages away, or when the
 cited page is outside the paper but the quote is in it. Otherwise it is `not_found`, which also
 covers a blank quote and a paper with no text. `QuoteResult` carries the page where the quote was
 found and the best ratio. `partial_ratio` is the best `difflib` ratio of the quote against
 same-length windows that start at the quote's matching blocks; no new dependency, deterministic.
+
+## Answering one paper (`literate.stages.review`, `literate.core.answers`, H4-1b)
+
+`answer_paper(flow, runtime, tracker, paper_id)` is one review-agent run while `review` is drafting,
+for a paper that `included_papers` lists and that has page text; otherwise it is refused with
+nothing written. The first message holds the review question, every protocol question with its
+answer type (and categories), and the paper's pages with `[page N]` markers inside `<paper>` tags,
+cut at 60,000 characters (`read_paper_pages` and `search_paper_text` reach the rest). The agent
+submits `REVIEW_OUTPUT_SCHEMA`: one entry per question, either found (answer, verbatim quote, page)
+or `found: false`. `answers_from_output` refuses a missing, unknown or repeated question, a found
+answer without quote or page, and an answer that breaks its type (`yes_no`: yes or no; `number`:
+finite; `category`: one of the categories, stored as the protocol writes it; `text`: not blank).
+Each found answer gets `check_quote`'s result. One `Answer` per question is appended by
+`review-agent` (not reported: `found: false`, answer `not reported`, no quote, page or check). A
+failure appends no answer, records `review.failed`, and leaves the checkpoint drafting. `Answer` now
+enforces rule 2: a found answer needs a quote and a page, a not-reported one has neither.
 

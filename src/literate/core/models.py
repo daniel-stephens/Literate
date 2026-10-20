@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def utcnow() -> datetime:
@@ -144,20 +144,33 @@ QuoteCheck = Literal["exact", "fuzzy", "wrong_page", "not_found"]
 class Answer(StoreModel):
     """An answer to one question for one paper in ``answers.jsonl``.
 
-    Always carries its quote and page number (SPEC §2 rule 2).
+    A found answer always carries its quote and page number (SPEC §2 rule 2). A question the paper
+    does not report is an answer with ``found: false`` and no quote or page, so the papers-by-
+    questions grid is complete.
     """
 
     paper_id: str
     question_id: str
     answer: str
-    quote: str = Field(min_length=1)
-    page: int = Field(ge=1)
+    found: bool = True
+    quote: str | None = Field(default=None, min_length=1)
+    page: int | None = Field(default=None, ge=1)
     quote_check: QuoteCheck | None = None
-    """Result of the automatic quote check; ``None`` until it has run."""
+    """Result of the automatic quote check; ``None`` until it has run, and for not reported."""
     by: str
     verified_by: str | None = None
     protocol_version: int = Field(default=0, ge=0)
     time: datetime = Field(default_factory=utcnow)
+
+    @model_validator(mode="after")
+    def _quote_when_found(self) -> Answer:
+        if self.found and (self.quote is None or self.page is None):
+            raise ValueError("a found answer needs a quote and a page (rule 2)")
+        if not self.found and (self.quote is not None or self.page is not None):
+            raise ValueError("a not reported answer has no quote or page")
+        if not self.found and self.quote_check is not None:
+            raise ValueError("a not reported answer has no quote check")
+        return self
 
 
 class ChatMessage(StoreModel):
