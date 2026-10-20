@@ -85,7 +85,7 @@ def test_gather_search_plan_then_the_approved_queries(
 
     flow = ProjectFlow.create(tmp_path, "search", "Search", "scoping")
     _to_gather_search(flow, SEEDS)
-    monkeypatch.setattr("literate.stages.search.connector_for", lambda name: Provider()(name))
+    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
     runtimes.script = _always(FakeTurn.final(_output()))
     job = _run(client, "search", "gather.search")
     assert job["state"] == "done" and job["result"]["ok"] and job["result"]["plan_version"] == 1
@@ -112,7 +112,7 @@ def test_gather_snowball(
 
     flow = ProjectFlow.create(tmp_path, "snow", "Snow", "scoping")
     _to_snowball(flow)
-    monkeypatch.setattr("literate.stages.snowball.connector_for", provider)
+    monkeypatch.setattr("literate.core.review_config.connector_for", provider)
     runtimes.script = _always(FakeTurn.final(_selection(GO)))
     job = _run(client, "snow", "gather.snowball")
     assert job["state"] == "done" and job["result"]["selected"] == 1
@@ -230,3 +230,42 @@ def test_a_draft_awaiting_review_or_approved_is_not_redrafted(
     after = client.post("/projects/done/checkpoints/filter/run", json={})
     assert after.status_code == 409 and "the project is at review" in after.json()["detail"]
     assert len(ProjectFlow.open(tmp_path, "done").store.read("events")) == events
+
+
+def test_a_database_turned_off_for_the_review_is_skipped(
+    client: TestClient, runtimes: Runtimes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_search import SEEDS, Provider, _output, _to_gather_search
+
+    flow = ProjectFlow.create(tmp_path, "search", "Search", "scoping")
+    _to_gather_search(flow, SEEDS)
+    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
+    runtimes.script = _always(FakeTurn.final(_output()))
+    _run(client, "search", "gather.search")
+    client.post("/projects/search/checkpoints/gather.search/approve-queries", json={"by": HUMAN})
+    turned = client.put("/projects/search/config", json={"by": HUMAN, "databases": ["openalex"]})
+    assert turned.status_code == 200
+    job = _run(client, "search", "gather.search")
+    runs = {r["database"]: r for r in job["result"]["runs"]}
+    assert runs["openalex"]["status"] == "ok"
+    assert runs["arxiv"]["status"] == "skipped"
+    assert runs["arxiv"]["reason"] == "turned off for this review"
+    stored = [flow.store.read_search_run(r) for r in flow.store.list_search_runs()]
+    assert any(r.database == "arxiv" and r.status == "skipped" for r in stored)
+
+
+def test_snowball_lookups_skip_a_turned_off_database(
+    client: TestClient, runtimes: Runtimes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_snowball import _to_snowball, provider
+
+    flow = ProjectFlow.create(tmp_path, "snow", "Snow", "scoping")
+    _to_snowball(flow)
+    monkeypatch.setattr("literate.core.review_config.connector_for", provider)
+    client.put("/projects/snow/config", json={"by": HUMAN, "databases": ["arxiv"]})
+    job = _run(client, "snow", "gather.snowball")
+    assert job["state"] == "done" and job["result"]["stop_reason"] == "no_lookups"
+    stored = [flow.store.read_search_run(r) for r in flow.store.list_search_runs()]
+    lookups = [r for r in stored if r.database in ("openalex", "semantic_scholar")]
+    assert lookups and all(r.status == "skipped" for r in lookups)
+    assert {r.reason for r in lookups} == {"turned off for this review"}

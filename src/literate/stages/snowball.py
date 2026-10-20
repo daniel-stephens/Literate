@@ -17,11 +17,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.connectors.base import connector_for
 from literate.core.dedupe import dedupe
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import PaperRecord, SearchRun
+from literate.core.review_config import review_connectors
 from literate.core.snowball import (
     MAX_ABSTRACT,
     MAX_PROBLEMS,
@@ -124,9 +124,9 @@ def run_snowball(
     protocol_version = store.meta.protocol_version
     if protocol_version < 1:
         raise TransitionError("the project has no adopted protocol; approve scoping first")
+    connectors = provider or review_connectors(store)  # a bad config.yaml fails before drafting
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
-    connectors = provider or (lambda name: connector_for(name))
     try:
         library = [store.read_paper(paper_id) for paper_id in store.list_papers()]
         runs = lookup_all(store, connectors, library, limit, protocol_version)

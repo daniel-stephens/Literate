@@ -3,7 +3,7 @@
 // protocol, which the stage view then shows for approval. Elsewhere it is a widget in the corner
 // that answers and may propose a command; it never runs it.
 import { useEffect, useRef, useState } from "react";
-import { RUNTIME_LABEL, useAgentChoice } from "./agentChoice";
+import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { api, type ChatMessage, type ProposedAction, type Status } from "./api";
 import { useProjectEvents } from "./events";
 
@@ -23,7 +23,7 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0); // messages already read while the widget was open
   const list = useRef<HTMLOListElement>(null);
-  const agent = useAgentChoice(slug);
+  const agent = useReviewConfig(slug).config;
   const loadedOnce = useRef(false);
   const showingNow = useRef(false);
 
@@ -131,9 +131,9 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
           { role: "user", text: message, stage: "scoping", time: "" },
         ]);
         setText("");
-        setJobId((await api.runScoping(slug, message, agent)).job_id);
+        setJobId((await api.runScoping(slug, message)).job_id);
       } else {
-        const reply = await api.chat(slug, message, agent);
+        const reply = await api.chat(slug, message);
         setText("");
         setProposed(reply.proposed);
         setError(reply.ok ? null : `The chat agent could not answer: ${reply.reason}`);
@@ -274,8 +274,8 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
         />
         <div className="send-row">
           <span className="hint">
-            {agent.runtime || agent.model
-              ? `Agent: ${[RUNTIME_LABEL[agent.runtime] ?? agent.runtime, agent.model].filter(Boolean).join(" · ")}`
+            {agent?.runtime || agent?.model
+              ? `Agent: ${[agent.runtime ? (RUNTIME_LABEL[agent.runtime] ?? agent.runtime) : null, agent.model].filter(Boolean).join(" · ")}`
               : "Enter to send, Shift+Enter for a new line"}
           </span>
           <button type="submit" disabled={sending || jobId !== null || text.trim() === ""}>

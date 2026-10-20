@@ -87,12 +87,20 @@ export interface Job {
   error?: string | null;
 }
 
+export interface PricedModel {
+  id: string;
+  input_usd: number;
+  output_usd: number;
+}
+
 export interface RuntimeInfo {
   name: string;
   default_model: string | null;
   model_env: string | null;
   ready: boolean;
   reason: string | null;
+  /** Models the cost tracker has prices for (USD per 1M tokens). */
+  models?: PricedModel[];
 }
 
 export interface ServerConfig {
@@ -101,22 +109,27 @@ export interface ServerConfig {
   runtime_env: string;
   budget_usd: number | null;
   budget_env: string;
+  /** What a model without a price is charged (USD per 1M tokens): the most expensive tier. */
+  fallback_price?: { input_usd: number; output_usd: number };
   auto_approve: boolean;
   connectors: { name: string; ready: boolean; reason: string | null }[];
   problems: string[];
 }
 
-/** Which agent runs a draft or a chat turn; empty fields leave the server's default. */
-export interface AgentChoice {
-  runtime: string;
-  model: string;
+/** A review's own agent and databases; null is the server's default (every ready database). */
+export interface ReviewConfig {
+  runtime: string | null;
+  model: string | null;
+  databases: string[] | null;
 }
 
-function agentFields(choice?: AgentChoice): { runtime?: string; model?: string } {
-  const fields: { runtime?: string; model?: string } = {};
-  if (choice?.runtime.trim()) fields.runtime = choice.runtime.trim();
-  if (choice?.model.trim()) fields.model = choice.model.trim();
-  return fields;
+/** One database's answer to a one-record live search. */
+export interface ConnectorCheck {
+  name: string;
+  status: "ok" | "failed" | "skipped";
+  reason: string | null;
+  total: number | null;
+  ms: number;
 }
 
 export class ApiError extends Error {
@@ -180,17 +193,17 @@ export const api = {
       { by, note },
     ),
   config: () => call<ServerConfig>("GET", "/config"),
-  runScoping: (slug: string, request: string, agent?: AgentChoice) =>
-    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, {
-      request,
-      ...agentFields(agent),
-    }),
+  reviewConfig: (slug: string) => call<ReviewConfig>("GET", `/projects/${enc(slug)}/config`),
+  saveReviewConfig: (slug: string, by: string, config: ReviewConfig) =>
+    call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),
+  checkConnectors: () => call<{ connectors: ConnectorCheck[] }>("POST", "/config/connectors/check"),
+  runScoping: (slug: string, request: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),
   job: (slug: string, jobId: string) =>
     call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
   chatHistory: (slug: string) =>
     call<{ messages: ChatMessage[] }>("GET", `/projects/${enc(slug)}/chat`),
-  chat: (slug: string, text: string, agent?: AgentChoice) =>
-    call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, { text, ...agentFields(agent) }),
+  chat: (slug: string, text: string) => call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, { text }),
   eventsUrl: (slug: string) => `/api/projects/${enc(slug)}/events`,
   editProtocol: (slug: string, by: string, text: string) =>
     call<{ protocol_version: number; status: Status }>(

@@ -14,6 +14,12 @@ let posted: unknown[] = [];
 let checkpoint = "gather";
 let stageStatus = "not_started";
 
+let reviewConfig: { runtime: string | null; model: string | null; databases: string[] | null } = {
+  runtime: null,
+  model: null,
+  databases: null,
+};
+
 function stub(reply: (text: string) => [number, unknown]) {
   posted = [];
   vi.stubGlobal(
@@ -24,6 +30,9 @@ function stub(reply: (text: string) => [number, unknown]) {
           JSON.stringify({ checkpoint, status: stageStatus, slug: "demo", name: "Demo", review_type: "scoping", settings_bundle: "scoping", protocol_version: 0, done: false, papers: 0, decisions: 0, answers: 0, spent_usd: 0, send_back_notes: [] }),
           { status: 200 },
         );
+      }
+      if (url === "/api/projects/demo/config") {
+        return new Response(JSON.stringify(reviewConfig), { status: 200 });
       }
       if ((init?.method ?? "GET") === "POST" && url.endsWith("/chat")) {
         const body = JSON.parse(String(init?.body));
@@ -220,15 +229,15 @@ describe("ChatPanel", () => {
     expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
   });
 
-  it("sends with the agent chosen in the project's configuration", async () => {
-    localStorage.setItem("literate.agent.demo", JSON.stringify({ runtime: "codex", model: "gpt-5" }));
+  it("names the agent chosen in the review's configuration; the server applies it", async () => {
+    reviewConfig = { runtime: "codex", model: "gpt-5", databases: null };
     stub(() => [200, { ok: true, reply: "ok", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }]);
     render(<ChatPanel slug="demo" />);
     await openChat();
-    expect(screen.getByText("Agent: Codex CLI · gpt-5")).toBeInTheDocument();
+    expect(await screen.findByText("Agent: Codex CLI · gpt-5")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Message"), "hi{Enter}");
-    await waitFor(() => expect(posted).toEqual([{ text: "hi", runtime: "codex", model: "gpt-5" }]));
-    localStorage.clear();
+    await waitFor(() => expect(posted).toEqual([{ text: "hi" }]));
+    reviewConfig = { runtime: null, model: null, databases: null };
   });
 
   it("sends on Enter and keeps Shift+Enter for a new line", async () => {

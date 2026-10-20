@@ -51,7 +51,12 @@ def test_reports_readiness_without_secret_values(monkeypatch: pytest.MonkeyPatch
         "model_env": "LITERATE_ANTHROPIC_MODEL",
         "ready": False,
         "reason": "ANTHROPIC_API_KEY is not set",
+        "models": runtimes["anthropic"]["models"],
     }
+    priced = {m["id"] for m in runtimes["anthropic"]["models"]}  # type: ignore[attr-defined]
+    assert "claude-opus-5-5" in priced and "gpt-4o-mini" not in priced
+    openai_models = runtimes["openai"]["models"]
+    assert "gpt-4o-mini" in {m["id"] for m in openai_models}  # type: ignore[attr-defined]
     assert runtimes["codex"]["reason"] == "the codex CLI is not on PATH"
     assert runtimes["claude_agent_sdk"]["ready"] is False
     connectors = _by_name(config["connectors"])
@@ -93,6 +98,7 @@ def test_route(tmp_path: Path) -> None:
     body = response.json()
     assert {r["name"] for r in body["runtimes"]} >= {"openai", "anthropic", "codex"}
     assert body["budget_env"] == "LITERATE_BUDGET_USD"
+    assert body["fallback_price"] == {"input_usd": 20.0, "output_usd": 120.0}
 
 
 def test_a_broken_connector_factory_is_a_problem_not_a_500(

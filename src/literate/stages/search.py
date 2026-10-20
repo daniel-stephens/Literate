@@ -17,7 +17,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.connectors.base import FACTORIES, ConnectorUnavailableError, connector_for
+from literate.connectors.base import FACTORIES, ConnectorUnavailableError
 from literate.core.flow import ProjectFlow, full_runs, preview_merge, queries_approval
 from literate.core.machine import TransitionError
 from literate.core.models import PaperRecord, SearchRun
@@ -32,6 +32,7 @@ from literate.core.queryplan import (
     plan_from_yaml,
     plan_to_yaml,
 )
+from literate.core.review_config import review_connectors
 from literate.core.store import ProjectStore
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
@@ -115,7 +116,9 @@ def run_query_agent(
     """Run the query agent once, check its plan and submit it, or fail the checkpoint.
 
     Args:
-        provider: Builds connectors by database name; the environment's by default.
+        provider: Builds connectors by database name; by default the environment's, less the
+            databases the review turned off
+            (:func:`~literate.core.review_config.review_connectors`).
         request: Extra instructions from the person, added to the first message.
 
     Raises:
@@ -131,7 +134,7 @@ def run_query_agent(
     protocol_version = store.meta.protocol_version
     if protocol_version < 1:
         raise TransitionError("the project has no adopted protocol; approve scoping first")
-    connectors = provider or (lambda name: connector_for(name))
+    connectors = provider or review_connectors(store)
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
     seeds = [store.read_paper(paper_id) for paper_id in store.list_papers()]
@@ -332,7 +335,7 @@ def run_searches(
         flow.start_drafting(CHECKPOINT, by=approver)
     try:
         plan = plan_from_yaml(latest[1])
-        connectors = provider or (lambda name: connector_for(name))
+        connectors = provider or review_connectors(store)
         # keyed by database: a plan has at most one query per database (QueryPlan enforces it)
         done = {run.database for run in full_runs(store, version) if run.status != "failed"}
         for planned in plan.queries:
