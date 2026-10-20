@@ -135,8 +135,8 @@ def _write_temp(target: Path, data: bytes) -> str:
     """
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=TEMP_PREFIX, suffix="~")
     try:
-        os.fchmod(fd, FILE_MODE)
-        with os.fdopen(fd, "wb") as handle:
+        with os.fdopen(fd, "wb") as handle:  # closes fd on any failure below
+            os.fchmod(handle.fileno(), FILE_MODE)
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
@@ -193,8 +193,8 @@ def _exclusive_write(target: Path, data: bytes) -> None:
     except FileExistsError as exc:
         raise StoreError(f"refusing to overwrite existing {target}") from exc
     try:
-        os.fchmod(fd, FILE_MODE)  # the umask applies to os.open's mode
-        with os.fdopen(fd, "wb") as handle:
+        with os.fdopen(fd, "wb") as handle:  # closes fd on any failure below
+            os.fchmod(handle.fileno(), FILE_MODE)  # the umask applies to os.open's mode
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
@@ -325,7 +325,8 @@ class ProjectStore:
             for sub in SUBDIRS:
                 (building / sub).mkdir()
             for log in LOGS:
-                (building / f"{log}.jsonl").touch()
+                (building / f"{log}.jsonl").touch(mode=FILE_MODE)
+                (building / f"{log}.jsonl").chmod(FILE_MODE)  # touch's mode is subject to the umask
             store = cls(building, meta)
             store._write_meta(meta)
             os.rename(building, path)

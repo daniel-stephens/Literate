@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import re
+import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -289,8 +290,6 @@ def test_a_failed_fallback_write_leaves_no_partial_version(
 def test_both_write_paths_give_the_same_mode(
     store: ProjectStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import stat
-
     store.write_version("brief", "linked")
 
     def no_links(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
@@ -302,7 +301,12 @@ def test_both_write_paths_give_the_same_mode(
     store.write_note("p1", "replaced in place")
     modes = {
         stat.S_IMODE(f.stat().st_mode)
-        for f in [*(store.path / "brief").iterdir(), *(store.path / "notes").iterdir()]
+        for f in [
+            *(store.path / "brief").iterdir(),
+            *(store.path / "notes").iterdir(),
+            *(store.path / f"{log}.jsonl" for log in LOGS),
+            store.path / "project.yaml",
+        ]
     }
     assert modes == {FILE_MODE}
 

@@ -70,7 +70,7 @@ Guarantees:
   created exclusively (hard link from the temp file; on file systems without hard links such as exFAT
   or some network mounts, an `O_EXCL` create that removes its partial file if the write fails), so a
   duplicate version number is an error, never an overwrite. Every file the store writes gets mode
-  `FILE_MODE` (0600, owner-only) whichever path wrote it, and a text read that is not valid UTF-8 (a version, a
+  `FILE_MODE` (0600, owner-only) whichever path wrote it, the logs included, and a text read that is not valid UTF-8 (a version, a
   note, a report artefact) is a `CorruptProjectError`.
 - **Logs are append-only.** `append(log, record)` adds one JSON line to `decisions`, `answers`, `chat`,
   `events` or `costs`, after checking the record is the log's model (`Decision`, `Answer`,
