@@ -162,6 +162,32 @@ describe("LlmConnection", () => {
     expect(within(dialog).queryByText(/cannot call tools/)).not.toBeInTheDocument();
   });
 
+  it("drops a test still running when the address changes", async () => {
+    const pending: ((value: LlmCheck) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
+        if (url === "/api/config") return json(SERVER);
+        if (url === "/api/projects/demo/config") return json({ ...DEFAULT_CONFIG, runtime: "local", model: "a" });
+        if (JSON.parse(String(init?.body)).base_url === null) return json(answer({ runtime: "local", model: "a" }));
+        return new Promise<Response>((resolve) => pending.push((value) => resolve(json(value))));
+      }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    const address = within(dialog).getByRole("textbox", { name: /Server address/ });
+    await userEvent.type(address, "http://old:1/v1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await userEvent.type(address, "2"); // the address changes while the old test runs
+    pending[0](answer({ runtime: "local", model: "a", models: ["a"] }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeEnabled());
+    expect(within(dialog).queryByText(/Connected in/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Test the connection before saving.")).toBeInTheDocument();
+  });
+
   it("warns when the provider does not list the chosen model", async () => {
     stub({ ...DEFAULT_CONFIG, runtime: "local", model: "gpt-oss" }, () =>
       answer({ runtime: "local", model: "gpt-oss", model_listed: false, models: ["llama3.1"] }),
