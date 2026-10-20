@@ -83,8 +83,86 @@ export interface ScopingOutcome {
 export interface Job {
   job_id: string;
   state: "running" | "done" | "failed";
-  result?: ScopingOutcome | null;
+  /** The run's outcome: every stage reports ok and, when it stopped early, a reason. */
+  result?: (ScopingOutcome & Record<string, unknown>) | null;
   error?: string | null;
+}
+
+// ---- gather ---------------------------------------------------------------------------------
+
+export interface LibraryPaper {
+  id: string;
+  title: string;
+  year: number | null;
+  pages: number | null;
+}
+
+export interface UploadResult {
+  items: { file: string; ok: boolean; paper_id: string | null; title: string | null; duplicate: boolean; error: string | null }[];
+  library_size: number;
+  submitted: boolean;
+  checkpoint: string;
+  status: Status;
+}
+
+export interface PilotCheck {
+  run_id: string;
+  status: "ok" | "skipped" | "failed";
+  reason: string | null;
+  total: number | null;
+  returned: number;
+  found_seeds: string[];
+  missed_seeds: string[];
+}
+
+/** A query plan (``query_plan.vNNN.yaml``): concept blocks and one query per database. */
+export interface QueryPlan {
+  protocol_version: number;
+  concepts: { name: string; terms: string[] }[];
+  queries: { database: string; query: string; rationale: string | null; check: PilotCheck | null }[];
+  notes: string | null;
+  seeds: string[];
+  recall: number | null;
+  missed_seeds: string[];
+}
+
+export interface SearchRunRow {
+  run_id: string;
+  database: string;
+  status: string;
+  hits: number;
+  total: number | null;
+  reason: string | null;
+}
+
+export interface Identification {
+  records_from_databases: number;
+  records_from_uploads: number;
+  duplicates_removed: number;
+  records_after_duplicates_removed: number;
+  records_from_citation_searching: number;
+}
+
+export interface SnowballCandidate {
+  id: string;
+  title: string;
+  year: number | null;
+  doi: string | null;
+  venue: string | null;
+  found_by: { seed: string; direction: "references" | "citations"; database: string; run_id: string }[];
+  shown: boolean;
+  abstract: string | null;
+}
+
+/** A snowball draft (``snowball.vNNN.yaml``): the lookups, the candidates, the agent's picks. */
+export interface SnowballDraft {
+  protocol_version: number;
+  lookups: string[];
+  lookup_counts: { ok: number; failed: number; skipped: number };
+  lookup_problems: string[];
+  candidates: SnowballCandidate[];
+  selected: { id: string; reason: string }[];
+  notes: string | null;
 }
 
 export interface PricedModel {
@@ -144,13 +222,17 @@ export class ApiError extends Error {
 export const OFFLINE =
   "Can't reach the Literate server. Start it with `literate serve`, then this page reconnects.";
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, file?: Blob): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: file
+        ? { "Content-Type": "application/pdf" }
+        : body === undefined
+          ? undefined
+          : { "Content-Type": "application/json" },
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch {
     throw new ApiError(0, OFFLINE); // the browser's "Failed to fetch" says nothing useful
@@ -199,6 +281,22 @@ export const api = {
   checkConnectors: () => call<{ connectors: ConnectorCheck[] }>("POST", "/config/connectors/check"),
   runScoping: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),
+  /** Run a later checkpoint's agent, or the approved queries at gather.search, as a job. */
+  run: (slug: string, checkpoint: string, request = "") =>
+    call<{ job_id: string }>(
+      "POST",
+      `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/run`,
+      request.trim() ? { request: request.trim() } : {},
+    ),
+  approveQueries: (slug: string, by: string) =>
+    call<{ approved_plan: number; checkpoint: string; status: Status }>(
+      "POST",
+      `/projects/${enc(slug)}/checkpoints/gather.search/approve-queries`,
+      { by },
+    ),
+  /** Upload one PDF; the server ingests it before answering. */
+  upload: (slug: string, file: File, by: string) =>
+    call<UploadResult>("PUT", `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}`, undefined, file),
   job: (slug: string, jobId: string) =>
     call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
   chatHistory: (slug: string) =>

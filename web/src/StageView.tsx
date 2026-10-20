@@ -4,13 +4,13 @@
 import { useEffect, useState } from "react";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
+import GatherPage from "./GatherPage";
 import ProjectConfig from "./ProjectConfig";
 import ProtocolDocument from "./ProtocolDocument";
 import {
   GATHER_STEPS,
   STAGES,
   aboutStage,
-  commandsFor,
   nextStep,
   stageIndex,
   stageLabel,
@@ -133,6 +133,9 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const viewing = view ?? currentStage;
   const showingCurrent = viewing === currentStage;
   const step = nextStep(status);
+  // gather.search is reviewed twice: first its queries (approve-queries), then their results
+  const queriesPending =
+    checkpoint === "gather.search" && awaiting && draft?.checkpoint === checkpoint && !draft.queries_approved_by;
 
   return (
     <div className="stage">
@@ -167,7 +170,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           )}
 
           {showingCurrent ? (
-            <NextStepNote step={viewing === "gather" ? { ...step, commands: undefined } : step} />
+            <NextStepNote step={step} />
           ) : (
             <AboutNote {...aboutStage(viewing, checkpoint)} />
           )}
@@ -184,7 +187,14 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           )}
 
           {viewing === "gather" ? (
-            <GatherSteps current={checkpoint} slug={slug} />
+            <GatherPage
+              slug={slug}
+              person={person}
+              status={status}
+              draft={showingCurrent ? draft : null}
+              onChanged={() => setRevision((n) => n + 1)}
+              onConfigure={() => setView("project")}
+            />
           ) : showingCurrent ? (
             currentStage === "scoping" && status.status === "drafting" ? (
               <div className="skeleton tall" aria-hidden="true">
@@ -246,26 +256,42 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                 </p>
               )}
               <div className="decide">
-                <button
-                  type="button"
-                  className="approve"
-                  disabled={!canDecide}
-                  onClick={() =>
-                    void act(
-                      () => api.approve(slug, checkpoint, person.trim()),
-                      (done) => {
-                        setView(stageOf(done.checkpoint));
-                        setNotice(
-                          done.done || done.checkpoint === "done"
-                            ? "Approved. The review is complete."
-                            : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
-                        );
-                      },
-                    )
-                  }
-                >
-                  Approve {APPROVE_WHAT[checkpoint] ?? checkpoint}
-                </button>
+                {queriesPending ? (
+                  <button
+                    type="button"
+                    className="approve"
+                    disabled={!canDecide}
+                    onClick={() =>
+                      void act(
+                        () => api.approveQueries(slug, person.trim()),
+                        (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`),
+                      )
+                    }
+                  >
+                    Approve queries
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="approve"
+                    disabled={!canDecide}
+                    onClick={() =>
+                      void act(
+                        () => api.approve(slug, checkpoint, person.trim()),
+                        (done) => {
+                          setView(stageOf(done.checkpoint));
+                          setNotice(
+                            done.done || done.checkpoint === "done"
+                              ? "Approved. The review is complete."
+                              : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
+                          );
+                        },
+                      )
+                    }
+                  >
+                    Approve {APPROVE_WHAT[checkpoint] ?? checkpoint}
+                  </button>
+                )}
                 {checkpoint === "scoping" && editing === null && (
                   <button
                     type="button"
@@ -312,7 +338,13 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   );
 }
 
-const APPROVE_WHAT: Record<string, string> = { project: "settings", scoping: "scoping" };
+const APPROVE_WHAT: Record<string, string> = {
+  project: "settings",
+  scoping: "scoping",
+  "gather.upload": "the library",
+  "gather.search": "the search results",
+  "gather.snowball": "the selection",
+};
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 
@@ -367,26 +399,6 @@ function Commands({ commands }: { commands: string[] }) {
   );
 }
 
-const CONNECTORS = ["arXiv", "PubMed", "IEEE", "ACM", "Scopus", "OpenAlex", "Semantic Scholar", "Crossref"];
-
-const GATHER = [
-  {
-    id: "gather.upload",
-    title: "Upload",
-    text: "Add PDFs yourself. No database is called.",
-  },
-  {
-    id: "gather.search",
-    title: "Search",
-    text: "The approved protocol becomes queries. These connectors run them. You approve the queries, then the papers.",
-  },
-  {
-    id: "gather.snowball",
-    title: "Snowball",
-    text: "References and citing papers of what you included.",
-  },
-] as const;
-
 function StageRail({
   checkpoint,
   viewing,
@@ -426,32 +438,6 @@ function StageRail({
         })}
       </ol>
     </nav>
-  );
-}
-
-function GatherSteps({ current, slug }: { current: string; slug: string }) {
-  return (
-    <ol className="gather">
-      {GATHER.map((step, index) => (
-        <li key={step.id} className={current === step.id ? "current" : undefined}>
-          <span className="gather-n" aria-hidden="true">
-            {index + 1}
-          </span>
-          <div>
-            <h2>{step.title}</h2>
-            <p>{step.text}</p>
-            {step.id === "gather.search" && (
-              <ul className="connectors" aria-label="Databases">
-                {CONNECTORS.map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-            )}
-            {current === step.id && <Commands commands={commandsFor(slug, step.id)} />}
-          </div>
-        </li>
-      ))}
-    </ol>
   );
 }
 

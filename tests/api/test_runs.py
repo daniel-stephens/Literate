@@ -89,6 +89,9 @@ def test_gather_search_plan_then_the_approved_queries(
     runtimes.script = _always(FakeTurn.final(_output()))
     job = _run(client, "search", "gather.search")
     assert job["state"] == "done" and job["result"]["ok"] and job["result"]["plan_version"] == 1
+    plan = client.get("/projects/search/checkpoints/gather.search").json()["plan"]
+    assert [q["database"] for q in plan["queries"]] == ["openalex", "arxiv"]
+    assert plan["concepts"] and plan["queries"][0]["query"]
     approved = client.post(
         "/projects/search/checkpoints/gather.search/approve-queries", json={"by": HUMAN}
     )
@@ -116,6 +119,10 @@ def test_gather_snowball(
     runtimes.script = _always(FakeTurn.final(_selection(GO)))
     job = _run(client, "snow", "gather.snowball")
     assert job["state"] == "done" and job["result"]["selected"] == 1
+    draft = client.get("/projects/snow/checkpoints/gather.snowball").json()["draft"]
+    assert len(draft["selected"]) == 1 and draft["candidates"]
+    chosen = draft["selected"][0]["id"]
+    assert chosen in {c["id"] for c in draft["candidates"]}
 
 
 def test_filter_with_max_papers(client: TestClient, runtimes: Runtimes, tmp_path: Path) -> None:

@@ -47,6 +47,9 @@ def _key_reason(variable: str) -> str | None:
     return None if (os.environ.get(variable) or "").strip() else f"{variable} is not set"
 
 
+CHECK_TIMEOUT = 20.0
+"""Seconds the whole connection check may take; slower databases are reported as failed."""
+
 CHECK_QUERY = "systematic review"
 """What the connection check searches for: common enough that every database has hits."""
 
@@ -175,8 +178,27 @@ def check_connector(
 
 
 def check_all(
-    env: Mapping[str, str] | None = None, transport: httpx2.BaseTransport | None = None
+    env: Mapping[str, str] | None = None,
+    transport: httpx2.BaseTransport | None = None,
+    timeout: float = CHECK_TIMEOUT,
 ) -> list[dict[str, Any]]:
-    """:func:`check_connector` for every database, in parallel, in search order."""
-    with ThreadPoolExecutor(max_workers=len(FACTORIES)) as pool:
-        return list(pool.map(lambda name: check_connector(name, env, transport), FACTORIES))
+    """:func:`check_connector` for every database, in parallel, in search order.
+
+    The whole check answers within ``timeout`` seconds: a database still retrying then (a rate
+    limit with a long ``Retry-After``) is reported as failed, and its thread finishes on its own.
+    """
+    pool = ThreadPoolExecutor(max_workers=len(FACTORIES))
+    futures = {name: pool.submit(check_connector, name, env, transport) for name in FACTORIES}
+    deadline = time.monotonic() + timeout
+    results: list[dict[str, Any]] = []
+    for name, future in futures.items():
+        try:
+            results.append(future.result(timeout=max(0.0, deadline - time.monotonic())))
+        except TimeoutError:
+            reason = f"no answer within {timeout:g} s"
+            ms = round(timeout * 1000)
+            results.append(
+                {"name": name, "status": "failed", "reason": reason, "total": None, "ms": ms}
+            )
+    pool.shutdown(wait=False, cancel_futures=True)
+    return results
