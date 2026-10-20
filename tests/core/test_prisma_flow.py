@@ -127,3 +127,45 @@ def test_a_failed_export_is_recorded_and_the_sign_off_stands(
     assert flow.machine.is_done
     (failed,) = [e for e in flow.store.read("events") if e.kind == EXPORT_FAILED]
     assert "no space left" in failed.data["error"]
+
+
+# ---- PR #102 round 1 -----------------------------------------------------------------------------
+
+
+def test_with_answers_needs_every_question(tmp_path: Path) -> None:
+    from tests.stages.test_review import _to_review
+
+    flow = ProjectFlow.create(tmp_path, "answers", "Answers", "scoping")
+    _to_review(flow, start=False, blank=False)
+    flow.answer(
+        [(p, q, False, "", None, None) for p in ("p-long",) for q in ("Q1", "Q2", "Q3")], by=HUMAN
+    )
+    flow.answer([("p-two", "Q1", False, "", None, None)], by=HUMAN)  # one of three
+    assert prisma(flow.store).inclusion.with_answers == 1
+
+
+def test_papers_awaiting_screening_are_drawn(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
+    _to_filter(flow, start=False, papers=PAPERS)
+    flow.decide([("p-0", "include", "I1", "fits")], by=HUMAN)
+    counts = prisma(flow.store)
+    assert counts.screening.awaiting == 5
+    assert 'wait["Awaiting screening (n = 5)"]' in render_prisma(counts)
+
+
+def test_export_reports_a_write_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from literate.cli import main
+    from literate.core.store import ProjectStore
+
+    flow = ProjectFlow.create(tmp_path, "full", "Full", "scoping")
+
+    def full_disk(self: Any, name: str, content: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(ProjectStore, "write_report_artifact", full_disk)
+    code = main(["--projects-dir", str(tmp_path), "export", flow.store.slug])
+    assert (
+        code == 2 and "cannot write the reports: No space left on device" in capsys.readouterr().err
+    )

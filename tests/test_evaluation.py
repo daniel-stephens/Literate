@@ -1,0 +1,229 @@
+"""The evaluation harness with the fake runtime (issue H4-5a)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from literate.core.machine import AUTO_APPROVE_ENV
+from literate.evaluation import STAND_IN, EvalError, load_labels, paper_id_for, run_eval
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.ingest.pdfgen import make_pdf
+from tests.test_cli import SCOPING_OUTPUT
+
+SENTENCES = {
+    "alpha.pdf": "Alpha evaluates GPT-4 on long detective stories.",
+    "beta.pdf": "Beta measures multi-step reasoning over long wiki pages.",
+    "gamma.pdf": "Gamma studies weather forecasting with radar images.",
+}
+
+
+@pytest.fixture
+def pdfs(tmp_path: Path) -> list[Path]:
+    folder = tmp_path / "papers"
+    folder.mkdir()
+    paths = []
+    for name, sentence in SENTENCES.items():
+        path = folder / name
+        path.write_bytes(make_pdf([[name.split(".")[0].title() + " paper", sentence]]))
+        paths.append(path)
+    return paths
+
+
+@pytest.fixture
+def labels(tmp_path: Path) -> Path:
+    path = tmp_path / "filter.yaml"
+    path.write_text(
+        "provisional: true\nlabels:\n"
+        "  - {file: alpha.pdf, decision: include, criterion: I1, reason: LLM evaluation}\n"
+        "  - {file: beta.pdf, decision: include, criterion: I1, reason: LLM evaluation}\n"
+        "  - {file: gamma.pdf, decision: exclude, criterion: I1, reason: not about LLMs}\n"
+    )
+    return path
+
+
+def _script(made_up: str | None = None) -> Any:
+    """Answer each agent by the shape of its first message."""
+
+    def script(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        if "<papers>" in first:  # synthesis
+            ids = re.findall(r"^- (p-[0-9a-f]{12}) \(", first, flags=re.M)
+            return FakeTurn.final(
+                {
+                    "overview": "Two benchmarks.",
+                    "questions": [
+                        {
+                            "question_id": "Q1",
+                            "summary": "Long inputs.",
+                            "themes": [
+                                {"name": "Length", "description": "Long.", "papers": ids[:1]}
+                            ],
+                        },
+                        {"question_id": "Q2", "summary": "Unknown."},
+                    ],
+                }
+            )
+        if "Questions:\n" in first:  # review
+            paper = first.split("Paper id: ", 1)[1].split("\n", 1)[0]
+            quote = next(s for s in SENTENCES.values() if s in first)
+            if made_up and paper == made_up:
+                quote = "A sentence that is not in this paper at all, anywhere."
+            return FakeTurn.final(
+                {
+                    "answers": [
+                        {
+                            "question_id": "Q1",
+                            "found": True,
+                            "answer": "a benchmark",
+                            "quote": quote,
+                            "page": 1,
+                        },
+                        {"question_id": "Q2", "found": False, "answer": ""},
+                    ]
+                }
+            )
+        if "Criteria:\n" in first:  # filter: the agent includes everything
+            return FakeTurn.final(
+                {
+                    "checks": [
+                        {"id": "I1", "verdict": "met", "reason": "An LLM."},
+                        {"id": "E1", "verdict": "not_met", "reason": "English."},
+                    ],
+                    "reason": "Fits.",
+                    "confidence": 0.8,
+                }
+            )
+        return FakeTurn.final(SCOPING_OUTPUT)
+
+    return script
+
+
+def _runtime(made_up: str | None = None) -> Any:
+    return lambda tracker: FakeRuntime(_script(made_up), tracker)
+
+
+@pytest.fixture(autouse=True)
+def _auto(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+
+
+def test_a_full_run_reaches_done_and_measures(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    root = tmp_path / "projects"
+    result = run_eval(root, pdfs, labels, _runtime())
+    assert result.reached == "done" and result.stopped is None
+    assert result.papers == 3 and result.labels == 3 and result.labels_provisional
+    assert result.quote_check_rate == 1.0
+    assert result.quote_checks == {"exact": 2, "fuzzy": 0, "wrong_page": 0, "not_found": 0}
+    assert result.filter_compared == 3 and result.filter_agreement == pytest.approx(2 / 3)
+    assert result.filter_kappa == pytest.approx(0.0)  # the agent includes all: chance level
+    assert result.answers_filled == pytest.approx(0.5)  # Q1 found, Q2 not reported, 2 papers
+    assert set(result.wall_seconds) == {
+        "scoping",
+        "gather.upload",
+        "gather.search",
+        "gather.snowball",
+        "filter",
+        "review",
+        "synthesis",
+    }
+    assert set(result.cost_by_stage) >= {"scoping", "filter", "review", "synthesis"}
+    assert result.total_cost_usd == pytest.approx(sum(result.cost_by_stage.values()))
+    assert result.stand_in == STAND_IN
+    project = root / "eval-benchmarks"
+    events = [json.loads(line) for line in (project / "events.jsonl").read_text().splitlines()]
+    assert [e["stage"] for e in events if e["kind"] == "eval.skipped"] == [
+        "gather.search",
+        "gather.snowball",
+    ]
+    approvals = [e for e in events if e["kind"] == "stage.approve"]
+    assert approvals and all(e["by"] == "auto" for e in approvals)
+    decisions = [
+        json.loads(line) for line in (project / "decisions.jsonl").read_text().splitlines()
+    ]
+    assert {d["by"] for d in decisions} == {STAND_IN, "filter-agent"}
+    assert (project / "reports" / "prisma.json").is_file()
+
+
+def test_a_not_found_quote_stops_the_run_at_review(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    made_up = paper_id_for(pdfs[0])
+    result = run_eval(tmp_path / "projects", pdfs, labels, _runtime(made_up))
+    assert result.reached == "review" and result.stopped is not None
+    assert "cannot be auto-approved" in result.stopped
+    assert result.quote_checks["not_found"] == 1 and result.quote_check_rate == 0.5
+    assert "synthesis" not in result.cost_by_stage
+
+
+def test_refusals(
+    tmp_path: Path, pdfs: list[Path], labels: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    (root / "taken").mkdir(parents=True)
+    with pytest.raises(EvalError, match="exists"):
+        run_eval(root, pdfs, labels, _runtime(), slug="taken")
+    with pytest.raises(EvalError, match="no PDFs"):
+        run_eval(root, [], labels, _runtime())
+    monkeypatch.delenv(AUTO_APPROVE_ENV)
+    with pytest.raises(EvalError, match="LITERATE_AUTO_APPROVE=1"):
+        run_eval(root, pdfs, labels, _runtime())
+    assert sorted(p.name for p in root.iterdir()) == ["taken"]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("labels: []\n", "non-empty 'labels' list"),
+        ("labels: [{file: nope.pdf, decision: include, reason: r}]\n", "unknown file"),
+        ("labels: [{decision: include, reason: r}]\n", "needs a paper or a file"),
+        ("labels: [{paper: p-1, decision: include}]\n", "needs text for decision and reason"),
+    ],
+)
+def test_bad_labels(tmp_path: Path, text: str, message: str) -> None:
+    path = tmp_path / "labels.yaml"
+    path.write_text(text)
+    with pytest.raises(EvalError, match=message):
+        load_labels(path, {"alpha.pdf": "p-000000000001"})
+
+
+def test_literate_eval_writes_the_result(
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from literate.cli import main
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        return FakeRuntime(_script(), tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    out = tmp_path / "result.json"
+    code = main(
+        [
+            "--projects-dir",
+            str(tmp_path / "projects"),
+            "eval",
+            "--papers",
+            str(pdfs[0].parent),
+            "--labels",
+            str(labels),
+            "--runtime",
+            "fake",
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0, capsys.readouterr().err
+    data = json.loads(out.read_text())
+    assert data["reached"] == "done" and data["quote_check_rate"] == 1.0
+    assert "quote_check_rate: 1.0" in capsys.readouterr().out
