@@ -761,3 +761,12 @@ def test_create_search_run_never_replaces(store: ProjectStore) -> None:
     with pytest.raises(RecordExistsError, match="pilot-1"):
         store.create_search_run(run.model_copy(update={"query": "other"}))
     assert store.read_search_run("pilot-1").query == "x"
+
+
+def test_add_file_refuses_a_name_that_differs_only_in_case(store: ProjectStore) -> None:
+    store.add_file("Paper.pdf", b"first")
+    with pytest.raises(RecordExistsError, match="files/Paper.pdf differs from 'paper.PDF'"):
+        store.add_file("paper.PDF", b"second")
+    assert store.list_files() == ["Paper.pdf"] and store.read_file("Paper.pdf") == b"first"
+    store.add_file("Paper.pdf", b"replaced")  # the exact name still replaces
+    assert store.read_file("Paper.pdf") == b"replaced"

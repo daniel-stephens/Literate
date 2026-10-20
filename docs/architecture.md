@@ -70,7 +70,9 @@ Guarantees:
   created exclusively (hard link from the temp file; on file systems without hard links such as exFAT
   or some network mounts, an `O_EXCL` create that removes its partial file if the write fails), so a
   duplicate version number is an error, never an overwrite. Every file the store writes gets mode
-  `FILE_MODE` (0600, owner-only) whichever path wrote it, the logs included, and a text read that is not valid UTF-8 (a version, a
+  `FILE_MODE` (0600, owner-only) whichever path wrote it, the logs included
+  (in projects created from TD-1 on; earlier projects keep their logs' old mode, and a missing log is
+  refused, never recreated), and a text read that is not valid UTF-8 (a version, a
   note, a report artefact) is a `CorruptProjectError`.
 - **Logs are append-only.** `append(log, record)` adds one JSON line to `decisions`, `answers`, `chat`,
   `events` or `costs`, after checking the record is the log's model (`Decision`, `Answer`,
@@ -81,7 +83,10 @@ Guarantees:
 - **Names are validated.** Slugs match `[a-z0-9][a-z0-9-]{0,63}`, paper and run ids
   `[A-Za-z0-9][A-Za-z0-9_-]{0,127}`, upload names a single safe path component (Unicode letters and
   digits, `.`, `_`, space, `-`; NFC-normalised; no leading dot, no trailing space or dot). Anything
-  else raises `InvalidNameError` before any path is built.
+  else raises `InvalidNameError` before any path is built. `add_file` refuses (`RecordExistsError`) a
+  name that differs from an existing upload's only in case, since on a case-insensitive file system
+  (the macOS default) they are one file; `literate run --questions` and upload compare names
+  case-folded too.
 - **Every write re-validates.** `write_paper`, `write_pages`, `write_search_run` and `append` validate
   the record's current values before writing (`model_copy(update=…)` and `model_construct` bypass
   pydantic's checks). Every read wraps a parse or validation failure, or a missing log file, in

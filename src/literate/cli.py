@@ -480,7 +480,10 @@ def _question_lists(store: ProjectStore, paths: list[Path]) -> list[tuple[str, b
 
     Each list is stored as ``files/<its name>``. Two lists with the same name, or a list whose name
     is already taken in ``files/`` by different content, are refused: one would replace the other.
+    Names are compared case-folded, since on a case-insensitive file system ``Q.txt`` and ``q.txt``
+    are one file; a list may reuse an existing upload only under its exact name.
     """
+    existing = {f.casefold(): f for f in store.list_files()}
     lists: list[tuple[str, bytes]] = []
     for path in paths:
         name = validate_filename(path.name)
@@ -489,9 +492,12 @@ def _question_lists(store: ProjectStore, paths: list[Path]) -> list[tuple[str, b
         except OSError as exc:
             raise CliError(f"cannot read {path}: {exc.strerror or exc}") from exc
         parse_question_list(data, name)
-        if any(name == seen for seen, _ in lists):
-            raise CliError(f"two question lists are named {name!r}; rename one")
-        if name in store.list_files() and store.read_file(name) != data:
+        if any(name.casefold() == seen.casefold() for seen, _ in lists):
+            raise CliError(f"two question lists are named {name!r} (ignoring case); rename one")
+        stored = existing.get(name.casefold())
+        if stored is not None and stored != name:
+            raise CliError(f"files/{stored} differs from {name!r} only in case; rename your list")
+        if stored is not None and store.read_file(name) != data:
             raise CliError(f"files/{name} already holds a different file; rename your list")
         lists.append((name, data))
     return lists
