@@ -5,17 +5,22 @@
 error. The runner's lock is held while a job runs and while any ``job.*`` event is written, so a
 job's own store writes never interleave with a ``job.queued`` written from the caller's thread;
 writes made outside the runner while jobs run are the caller's to avoid (the CLI waits). That is
-all a single local user needs (SPEC §4). The CLI submits and waits; the API (H5-1) will submit and
-return.
+all a single local user needs (SPEC §4). The CLI submits and waits; the API submits and returns.
+
+Job ids (``job-0001``, …) continue from the highest ``job.queued`` id in the project's
+``events.jsonl``, read at each submit under a lock shared by every runner on that project in the
+process, so a new runner (a CLI command, an API restart, an upload beside the API's runner) never
+reuses an id. Each job's events carry the stage it was submitted for, or the runner's default.
 """
 
 from __future__ import annotations
 
 import contextlib
-import itertools
 import queue
+import re
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -28,6 +33,26 @@ JOB_STARTED = "job.started"
 JOB_DONE = "job.done"
 JOB_FAILED = "job.failed"
 JOB_ACTOR = "literate-jobs"
+_JOB_ID = re.compile(r"^job-(\d+)$")
+_SUBMIT_LOCKS: dict[Path, threading.Lock] = {}
+_SUBMIT_LOCKS_GUARD = threading.Lock()
+
+
+def _submit_lock(store: ProjectStore) -> threading.Lock:
+    """The lock every runner on one project holds while it picks an id and writes job.queued."""
+    key = store.path.resolve()
+    with _SUBMIT_LOCKS_GUARD:
+        return _SUBMIT_LOCKS.setdefault(key, threading.Lock())
+
+
+def next_job_number(store: ProjectStore) -> int:
+    """One more than the highest ``job-NNNN`` id queued in the project so far (1 for none)."""
+    numbers = [
+        int(match.group(1))
+        for event in store.read("events")
+        if event.kind == JOB_QUEUED and (match := _JOB_ID.match(str(event.data.get("job_id", ""))))
+    ]
+    return max(numbers, default=0) + 1
 
 
 class JobOutcome(BaseModel):
@@ -54,15 +79,17 @@ class JobRunner:
         """
         Args:
             store: Where the job events go.
-            stage: The ``stage`` on those events (the checkpoint the jobs serve).
+            stage: The default ``stage`` on those events (the checkpoint the jobs serve); a job
+                submitted with its own ``stage`` uses that instead.
         """
         self._store = store
         self._stage = stage
+        self._stages: dict[str, str | None] = {}
         self._queue: queue.Queue[_Item | None] = queue.Queue()
         self._lock = threading.RLock()
         self._outcomes: dict[str, JobOutcome] = {}
         self._order: list[str] = []
-        self._counter = itertools.count(1)
+        self._next = 1
         self._thread: threading.Thread | None = None
         self._closed = False
 
@@ -72,8 +99,11 @@ class JobRunner:
         fn: Callable[[], Any],
         *,
         on_finish: Callable[[JobOutcome], None] | None = None,
+        stage: str | None = None,
     ) -> str:
         """Queue ``fn`` to run after the jobs before it; returns the job id.
+
+        ``stage`` goes on this job's events (the runner's default when ``None``).
 
         ``on_finish`` is called on the worker thread with the job's outcome once it is stored and
         its ``job.done``/``job.failed`` event is written (an exception it raises is ignored).
@@ -83,8 +113,14 @@ class JobRunner:
         """
         if self._closed:
             raise RuntimeError("the job runner is closed")
-        job_id = f"job-{next(self._counter):04d}"
-        self._record(JOB_QUEUED, job_id, name)
+        # the runner's lock orders this with its own job events; the project's submit lock keeps
+        # two runners on one project from reading the same next id
+        with self._lock, _submit_lock(self._store):
+            number = max(self._next, next_job_number(self._store))
+            self._next = number + 1
+            job_id = f"job-{number:04d}"
+            self._stages[job_id] = stage if stage is not None else self._stage
+            self._record(JOB_QUEUED, job_id, name)
         self._order.append(job_id)
         if self._thread is None:
             self._thread = threading.Thread(target=self._work, name="literate-jobs", daemon=True)
@@ -169,7 +205,7 @@ class JobRunner:
                 "events",
                 Event(
                     kind=kind,
-                    stage=self._stage,
+                    stage=self._stages.get(job_id, self._stage),
                     by=JOB_ACTOR,
                     data={"job_id": job_id, "name": name, **extra},
                 ),

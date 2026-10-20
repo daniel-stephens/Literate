@@ -129,3 +129,59 @@ def test_on_finish_runs_after_the_outcome_is_recorded(store: ProjectStore) -> No
     assert [o.ok for o in outcomes] == [True, True]  # a failing callback stops nothing
     ((ok, kinds),) = seen
     assert ok and kinds[-1] == JOB_DONE
+
+
+def test_ids_continue_across_runners(store: ProjectStore) -> None:
+    with JobRunner(store) as first:
+        first.submit("a", lambda: None)
+        first.submit("b", lambda: None)
+    with JobRunner(store) as second:  # a restart, or the next CLI command
+        assert second.submit("c", lambda: None) == "job-0003"
+    queued = [e.data["job_id"] for e in store.read("events") if e.kind == JOB_QUEUED]
+    assert queued == ["job-0001", "job-0002", "job-0003"]
+
+
+def test_two_live_runners_on_one_project_never_share_an_id(store: ProjectStore) -> None:
+    api = JobRunner(store)
+    try:
+        assert api.submit("api job", lambda: None) == "job-0001"
+        api.wait()
+        with JobRunner(store) as upload:  # upload runs its own runner beside the API's
+            assert upload.submit("upload", lambda: None) == "job-0002"
+        assert api.submit("api again", lambda: None) == "job-0003"
+        api.wait()
+    finally:
+        api.close()
+
+
+def test_each_job_records_its_own_stage(store: ProjectStore) -> None:
+    with JobRunner(store, stage="scoping") as runner:
+        runner.submit("default", lambda: None)
+        runner.submit("filter run", lambda: None, stage="filter")
+    stages = {
+        (e.data["name"], e.kind): e.stage for e in store.read("events") if e.kind.startswith("job.")
+    }
+    assert {stages[("default", k)] for k in (JOB_QUEUED, "job.started", "job.done")} == {"scoping"}
+    assert {stages[("filter run", k)] for k in (JOB_QUEUED, "job.started", "job.done")} == {
+        "filter"
+    }
+
+
+def test_runners_submitting_at_once_get_distinct_ids(store: ProjectStore) -> None:
+    runners = [JobRunner(store) for _ in range(4)]
+    ids: list[str] = []
+    start = threading.Barrier(len(runners))
+
+    def submit(runner: JobRunner) -> None:
+        start.wait()
+        for n in range(5):
+            ids.append(runner.submit(f"job {n}", lambda: None))
+
+    threads = [threading.Thread(target=submit, args=(r,)) for r in runners]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    for runner in runners:
+        runner.close()
+    assert len(ids) == len(set(ids)) == 20
