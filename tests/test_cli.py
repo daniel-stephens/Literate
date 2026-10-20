@@ -189,6 +189,7 @@ def test_status_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
         "answers": 0,
         "spent_usd": 0.0,
         "send_back_notes": [],
+        "failed_merges": [],
     }
 
 
@@ -1464,3 +1465,32 @@ def test_export_writes_reports(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert "screened: 0; excluded: 0; unsure: 0" in out and "included: 0" in out
     code, out, _ = run(tmp_path, "--json", "export", "demo", capsys=capsys)
     assert json.loads(out)["prisma"]["screening"]["screened"] == 0
+
+
+def test_merge_retries_a_failed_merge_and_status_shows_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages import test_search as search
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    search._to_gather_search(flow, search.SEEDS)
+    search._planned(flow, CostTracker(flow.store, budget_usd=5.0))
+    flow.approve_queries(by="dana")
+    search.run_searches(flow, search.Provider())
+
+    def full_disk(record: PaperRecord) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(ProjectStore, "write_paper", lambda self, record: full_disk(record))
+    flow.approve("gather.search", by="dana")
+    code, out, _ = run(tmp_path, "merge", "demo", "--by", "dana", capsys=capsys)
+    assert code == EXIT_FAILED and "plan version 1: failed again" in out
+    code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
+    assert "failed_merges: plan_version 1 (retry with `literate merge`)" in out
+    monkeypatch.undo()
+    code, out, err = run(tmp_path, "merge", "demo", "--by", "dana", capsys=capsys)
+    assert code == EXIT_OK and "plan version 1: merged" in out, err
+    code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
+    assert "failed_merges: none" in out
+    code, out, _ = run(tmp_path, "merge", "demo", "--by", "dana", capsys=capsys)
+    assert code == EXIT_OK and "no failed merges to retry" in out

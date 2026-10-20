@@ -1,11 +1,12 @@
 """Duplicate detection and merging for paper records (SPEC §3.6, backlog H2-5).
 
 Two records are the same paper when their DOIs match (case and ``https://doi.org/`` ignored). With
-two different DOIs they are not. Otherwise their normalised titles must be at least
-:data:`TITLE_RATIO` similar and their years must agree (or one must be missing). A duplicate is
-merged into the record already kept. The kept record's id, file and text never change; its missing
-fields are filled from the duplicate and the external ids are combined. Processing is in input
-order, so the outcome is deterministic.
+two different DOIs they are not, unless one is an arXiv DOI (``10.48550/arXiv.…``): a preprint and
+its published version carry different ones (:func:`is_arxiv_doi`). Otherwise their normalised titles
+must be at least :data:`TITLE_RATIO` similar and their years must agree (or one must be missing). A
+duplicate is merged into the record already kept. The kept record's id, file and text never change;
+its missing fields are filled from the duplicate and the external ids are combined. Processing is in
+input order, so the outcome is deterministic.
 """
 
 from __future__ import annotations
@@ -32,11 +33,25 @@ def normalise_doi(doi: str | None) -> str | None:
     return stripped.casefold() if stripped else None
 
 
+ARXIV_DOI_PREFIX = "10.48550/arxiv."
+"""arXiv's DataCite DOIs. A preprint's DOI and its published version's differ, so two different
+DOIs of which one is an arXiv DOI do not settle the question; the title and year decide."""
+
+
+def is_arxiv_doi(doi: str | None) -> bool:
+    """Whether ``doi`` (in any form :func:`normalise_doi` accepts) is an arXiv DOI."""
+    normalised = normalise_doi(doi)
+    return bool(normalised and normalised.startswith(ARXIV_DOI_PREFIX))
+
+
 def same_paper(a: PaperRecord, b: PaperRecord) -> bool:
     """Whether ``a`` and ``b`` describe the same paper (see the module docstring)."""
     doi_a, doi_b = normalise_doi(a.doi), normalise_doi(b.doi)
     if doi_a and doi_b:
-        return doi_a == doi_b
+        if doi_a == doi_b:
+            return True
+        if not (is_arxiv_doi(doi_a) or is_arxiv_doi(doi_b)):
+            return False
     if a.year is not None and b.year is not None and a.year != b.year:
         return False
     return titles_match(a.title, b.title)

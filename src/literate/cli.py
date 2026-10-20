@@ -192,6 +192,14 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("spent_usd", spent, f"spent_usd: {spent:.4f}")
     notes = machine.send_back_notes(machine.current_checkpoint)
     out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
+    pending = [f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()]
+    out.fact(
+        "failed_merges",
+        pending,
+        f"failed_merges: {', '.join(pending)} (retry with `literate merge`)"
+        if pending
+        else "failed_merges: none",
+    )
     return EXIT_OK
 
 
@@ -755,6 +763,28 @@ def cmd_export(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_merge(args: argparse.Namespace, out: Output) -> int:
+    """Retry library merges that failed after an approval (``papers.failed``)."""
+    flow = ProjectFlow(_open(args))
+    outcomes = flow.retry_merges(by=_human(args))
+    rows = [{"key": key, "version": version, "merged": ok} for key, version, ok in outcomes]
+    out.fact(
+        "merges",
+        rows,
+        "\n".join(
+            f"{key.replace('_', ' ')} {version}: "
+            + ("merged" if ok else "failed again (see events.jsonl)")
+            for key, version, ok in outcomes
+        )
+        or "no failed merges to retry",
+    )
+    if all(ok for _, _, ok in outcomes):
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    sys.stderr.write("literate: a merge failed again; the error is in events.jsonl\n")
+    return EXIT_FAILED
+
+
 def cmd_eval(args: argparse.Namespace, out: Output) -> int:
     """Run the evaluation on the benchmark PDFs and write the metrics as JSON (SPEC §6)."""
     folder = Path(args.papers)
@@ -1036,6 +1066,11 @@ def build_parser() -> argparse.ArgumentParser:
     export = sub.add_parser("export", help="write PRISMA counts and diagram, BibTeX and CSV")
     export.add_argument("slug")
     export.set_defaults(func=cmd_export)
+
+    merge = sub.add_parser("merge", help="retry adding papers whose merge failed after approval")
+    merge.add_argument("slug")
+    merge.add_argument("--by", default=None, help="your id (default: $USER)")
+    merge.set_defaults(func=cmd_merge)
 
     for name, item in NOT_YET.items():
         later = sub.add_parser(name, help=f"(not yet: arrives with {item})")

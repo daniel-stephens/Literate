@@ -725,23 +725,30 @@ voids the queries approval at once; the next run drafts a new plan, which needs 
 ## Deduplication and PRISMA identification (`literate.core.dedupe`, `literate.core.prisma`, H2-5)
 
 `same_paper(a, b)`: matching DOIs (case and `https://doi.org/` ignored) mean the same paper and two
-different DOIs mean different papers. Otherwise the normalised titles (`queryplan.normalise_title`)
-must be at least `TITLE_RATIO` = 0.9 similar (`difflib` ratio) and the years must agree, or one must
-be missing. `merge_records(kept, duplicate)` fills the kept record's empty `doi`, `abstract`, `venue`,
-`year`, `pdf_url`, `url` and empty `authors` from the duplicate and combines `external_ids` (the
-kept record's own ids win). It never changes `id`, `title`, `file`, `text_path`, `page_count`,
-`source` or `found_via`. `dedupe(library, incoming)` processes the incoming records in order against
-the library and the records already added, and returns `added`, `enriched` (library papers that
-gained something) and `merged` (`(incoming id, kept id)` pairs). The inputs are not modified, and
-merging the same batch twice adds nothing.
+different DOIs mean different papers, unless one of them is an arXiv DOI (`is_arxiv_doi`,
+`10.48550/arXiv.…`), since a preprint and its published version carry different DOIs. Otherwise the
+normalised titles (`queryplan.normalise_title`) must be at least `TITLE_RATIO` = 0.9 similar
+(`difflib` ratio) and the years must agree, or one must be missing. `merge_records(kept, duplicate)`
+fills the kept record's empty `doi`, `abstract`, `venue`, `year`, `pdf_url`, `url` and empty
+`authors` from the duplicate and combines `external_ids` (the kept record's own ids win). It never
+changes `id`, `title`, `file`, `text_path`, `page_count`, `source` or `found_via`. `dedupe(library,
+incoming)` processes the incoming records in order against the library and the records already
+added, and returns `added`, `enriched` (library papers that gained something) and `merged`
+(`(incoming id, kept id)` pairs). The inputs are not modified, and merging the same batch twice adds
+nothing.
 
 `ProjectFlow.approve("gather.search")` merges once the machine has approved: `preview_merge` runs
 `dedupe` over the library and the approved plan's full-run records, the added and enriched papers
 are written, and a `papers.merged` event records `plan_version`, `identified`, `duplicates`,
 `added`, `enriched` and up to 1,000 `merges` pairs. Like the brief update, a failure here is a
-`papers.failed` event and the approval stands. Records from pilot runs, or from results that were
-sent back, never reach `papers/`. The results summary previews the counts ("4 new after removing 2
-duplicates").
+`papers.failed` event (with the ids of new papers already `written`) and the approval stands.
+`ProjectFlow.pending_merges()` lists merges that failed and have not succeeded since, `literate
+status` shows them, and `retry_merges(by)` (`literate merge <slug> --by ID`, `POST
+/projects/{slug}/merges`) re-runs each, for a person only. A retry leaves the failed attempt's
+`written` papers out of the library it compares against, so they count as added, not duplicates, and
+the counts match a clean merge; one already enriched since keeps what it gained. Records from pilot
+runs, or from results that were sent back, never reach `papers/`. The results summary previews the
+counts ("4 new after removing 2 duplicates").
 
 `identification(store)` derives the PRISMA identification box from the log alone. Per merged plan
 it lists the newest full run of each query in plan order (`DatabaseCount`: database, run id, status,
@@ -1121,6 +1128,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
 | `POST /projects/{slug}/export` | `export` |
+| `POST /projects/{slug}/merges` | `merge` |
 
 A bad row, an id that is not a person's, or a bad upload is 422 (`DecisionError`, `AnswerError`,
 `UploadError`; upload turns the approval rule's refusal into an `UploadError`). An upload whose

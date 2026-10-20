@@ -39,12 +39,19 @@ from literate.core.decisions import (
     confirmation,
     human_decision,
     included_papers,
+    is_person,
     latest_agent_decisions,
     latest_human_decisions,
     require_person,
 )
-from literate.core.dedupe import DedupeResult, dedupe
-from literate.core.machine import AUTO_APPROVER, StageMachine, TransitionError, require_human
+from literate.core.dedupe import DedupeResult, dedupe, merge_records
+from literate.core.machine import (
+    AUTO_APPROVER,
+    ApprovalError,
+    StageMachine,
+    TransitionError,
+    require_human,
+)
 from literate.core.models import Answer, Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
@@ -230,8 +237,8 @@ class ProjectFlow:
         Approving ``gather.search`` also merges the approved results into the library
         (:meth:`_merge_results`), and approving ``gather.snowball`` adds the latest snowball
         draft's selection (:meth:`_merge_selection`): a ``papers.merged`` event, or
-        ``papers.failed`` if the merge breaks; the approval stands either way (recovering a failed
-        merge: #69).
+        ``papers.failed`` if the merge breaks; the approval stands either way, and
+        :meth:`retry_merges` re-runs a failed merge.
 
         Approving ``filter`` is refused while a paper has no decision, while the agent screened
         and the calibration is incomplete, or while a decision the bundle says a person must check
@@ -646,6 +653,57 @@ class ProjectFlow:
             "events", Event(kind=EXPORT_DONE, stage=SYNTHESIS, by=by, data={"files": files})
         )
 
+    def pending_merges(self) -> list[tuple[str, int]]:
+        """Merges that failed and have not succeeded since: ``(key, version)`` pairs, in order.
+
+        ``key`` is ``plan_version`` (approved search results) or ``snowball_version`` (a snowball
+        selection). Until one is retried, the library misses those papers.
+        """
+        failed: dict[tuple[str, int], None] = {}
+        for event in self._store.read("events"):
+            if event.kind not in (PAPERS_FAILED, PAPERS_MERGED):
+                continue
+            for key in ("plan_version", "snowball_version"):
+                if key in event.data:
+                    marker = (key, int(event.data[key]))
+                    if event.kind == PAPERS_FAILED:
+                        failed[marker] = None
+                    else:
+                        failed.pop(marker, None)
+        return list(failed)
+
+    def retry_merges(self, by: str) -> list[tuple[str, int, bool]]:
+        """Re-run every :meth:`pending_merges` merge; ``(key, version, merged)`` for each.
+
+        Each retry records ``papers.merged`` or another ``papers.failed``, as the first attempt
+        did. New papers a failed attempt already wrote (its event's ``written``) are left out of
+        the library the retry compares against, so they count as added, not as duplicates, and
+        PRISMA's counts (the first ``papers.merged`` of each version) are those of a clean merge.
+
+        Raises:
+            ApprovalError: ``by`` is not a person's id (nothing is retried).
+        """
+        require_human(by, "a merge retry")
+        if not is_person(by):
+            raise ApprovalError(f"a merge retry needs a person's id, got {by!r}")
+        outcomes = []
+        for key, version in self.pending_merges():
+            if key == "plan_version":
+                self._merge_results(version, by)
+            else:
+                self._merge_selection(version, by)
+            outcomes.append((key, version, (key, version) not in self.pending_merges()))
+        return outcomes
+
+    def _written_by_failed_attempts(self, key: str, version: int) -> set[str]:
+        """Ids of new papers written by earlier failed attempts at this merge."""
+        return {
+            str(paper_id)
+            for event in self._store.read("events")
+            if event.kind == PAPERS_FAILED and event.data.get(key) == version
+            for paper_id in event.data.get("written", [])
+        }
+
     def _merge_results(self, plan_version: int, by: str) -> None:
         """Add the approved search results (:func:`plan_runs`) to the library."""
         self._merge(
@@ -677,14 +735,27 @@ class ProjectFlow:
         """Merge ``incoming()`` into the library: duplicates merged, one ``papers.merged`` event.
 
         Runs after the approval, which stands whatever happens here; a failure is recorded as
-        ``papers.failed``. Re-running it adds nothing, because every record is then a duplicate.
+        ``papers.failed`` with the ids of the new papers already ``written``. A retry
+        (:meth:`retry_merges`) leaves those out of the library it compares against, so they are
+        added again (the same ids, rewritten) rather than counted as duplicates.
         """
+        written: list[str] = []
         try:
             records = incoming()
-            library = [self._store.read_paper(i) for i in self._store.list_papers()]
+            earlier = self._written_by_failed_attempts(key, version)
+            library = [
+                self._store.read_paper(i) for i in self._store.list_papers() if i not in earlier
+            ]
             result = dedupe(library, records)
-            for record in (*result.enriched, *result.added):
+            for record in result.enriched:
                 self._store.write_paper(record)
+            stored = set(self._store.list_papers())
+            for record in result.added:
+                if record.id in earlier and record.id in stored:
+                    # written by a failed attempt and perhaps enriched since: keep what it has
+                    record = merge_records(self._store.read_paper(record.id), record)
+                self._store.write_paper(record)
+                written.append(record.id)
         except Exception as exc:  # recorded, never silent; the approval already stands
             _log.exception("merging %s v%s into the library failed", key, version)
             self._store.append(
@@ -693,7 +764,11 @@ class ProjectFlow:
                     kind=PAPERS_FAILED,
                     stage=stage,
                     by=by,
-                    data={key: version, "error": f"{type(exc).__name__}: {exc}"},
+                    data={
+                        key: version,
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "written": written,
+                    },
                 ),
             )
             return
