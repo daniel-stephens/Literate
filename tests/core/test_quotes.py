@@ -275,7 +275,8 @@ def test_a_sign_touching_a_word_is_kept() -> None:
     # extraction dropped the space before the minus: the sign must still count
     assert check_quote("Accuracy fell to 0.5 points", HYPHENS, 4).check != "exact"
     assert check_quote("Accuracy fell to -0.5 points", HYPHENS, 4).check == "exact"
-    assert check_quote("see ranges 35 and (Δ0.05) here", HYPHENS, 4).check != "exact"
+    assert check_quote("see ranges 35 and (Δ-0.05) here", HYPHENS, 4).check != "exact"
+    assert check_quote("see ranges 3-5 and (Δ0.05) here", HYPHENS, 4).check != "exact"
     assert check_quote("see ranges 3-5 and (Δ-0.05) here", HYPHENS, 4).check == "exact"
 
 
