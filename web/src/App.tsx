@@ -164,19 +164,19 @@ function Home({
   const waiting = (projects ?? []).filter((p) => statuses[p]?.status === "awaiting_review").length;
   return (
     <main className="home">
+      <header className="home-head">
+        <h1>{person.trim() ? `Welcome back, ${person.trim()}` : "Your reviews"}</h1>
+        <p className="lead">
+          {projects === null
+            ? "Loading your reviews…"
+            : projects.length === 0
+              ? "Start your first review. Literate drafts each step and waits for you to approve it."
+              : waiting > 0
+                ? `${waiting} ${waiting === 1 ? "review is" : "reviews are"} waiting for you.`
+                : "Nothing is waiting for you right now."}
+        </p>
+      </header>
       <section className="reviews">
-        <header className="home-head">
-          <h1>{person.trim() ? `Welcome back, ${person.trim()}` : "Your reviews"}</h1>
-          <p className="lead">
-            {projects === null
-              ? "Loading your reviews…"
-              : projects.length === 0
-                ? "Start your first review. Literate drafts each step and waits for you to approve it."
-                : waiting > 0
-                  ? `${waiting} ${waiting === 1 ? "review is" : "reviews are"} waiting for you.`
-                  : "Nothing is waiting for you right now."}
-          </p>
-        </header>
         <h2>All reviews</h2>
         {projects !== null && projects.length === 0 ? (
           <div className="how">

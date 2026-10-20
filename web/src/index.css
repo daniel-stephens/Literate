@@ -187,10 +187,13 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
   gap: 2rem;
   align-items: start;
 }
-.home-head { margin-bottom: 1.5rem; }
+/* the heading spans both columns, so the review list and the New review panel start level */
+.home-head { grid-column: 1 / -1; margin-bottom: -0.5rem; }
+/* the panel starts level with the first review card: below the list's label (1rem + 0.6rem) */
+.home > .sheet { margin-top: 1.6rem; }
 .home-head h1 { font-size: 1.85rem; margin-bottom: 0.3rem; }
 .lead { margin: 0; color: var(--ink-soft); font-size: 1.0625rem; }
-.reviews > h2 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); margin-bottom: 0.6rem; }
+.reviews > h2 { margin: 0 0 0.6rem; line-height: 1rem; font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
 
 .project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
 .project-card {
@@ -717,6 +720,7 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 @media (max-width: 960px) {
   .home { grid-template-columns: 1fr; }
   .sheet { position: static; }
+  .home > .sheet { margin-top: 0; }
 }
 
 @media (max-width: 880px) {
