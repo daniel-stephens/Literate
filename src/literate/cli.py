@@ -37,7 +37,7 @@ from literate.core.decisions import (
     MANUAL,
     DecisionError,
 )
-from literate.core.flow import ProjectFlow, queries_approval
+from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
@@ -55,7 +55,7 @@ from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.filter import run_filter
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
-from literate.stages.search import run_query_agent, run_searches
+from literate.stages.search import queries_ready, run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 
@@ -377,15 +377,8 @@ def cmd_approve_queries(args: argparse.Namespace, out: Output) -> int:
 def _run_search(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
     """``run gather.search``: the approved queries if their turn has come, else the query agent."""
     store = flow.store
-    approval = queries_approval(store)
-    latest = store.list_versions("query_plan")
     out.fact("checkpoint", "gather.search")
-    if (
-        flow.machine.status in ("drafting", "failed")
-        and approval is not None
-        and latest
-        and approval[0] == latest[-1]
-    ):
+    if queries_ready(flow):
         if args.request or args.runtime or args.model:
             raise CliError(
                 "the approved queries run without a model; --request, --runtime and --model "

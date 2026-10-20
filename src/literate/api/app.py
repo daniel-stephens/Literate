@@ -55,7 +55,12 @@ from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
 from literate.stages.chat import MAX_MESSAGE, chat_turn
+from literate.stages.filter import run_filter
+from literate.stages.review import run_review
 from literate.stages.scoping import load_question_lists, run_scoping
+from literate.stages.search import queries_ready, run_query_agent, run_searches
+from literate.stages.snowball import run_snowball
+from literate.stages.synthesis import run_synthesis
 
 RuntimeFactory = Callable[[str, CostTracker], AgentRuntime]
 """Builds a runtime by name: :func:`~literate.runtime.select.make_runtime`, or a test's fake."""
@@ -100,6 +105,20 @@ class RunScoping(BaseModel):
     question_files: list[str] = Field(default_factory=list, max_length=20)
     runtime: str | None = None
     model: str | None = None
+
+
+class RunAgent(BaseModel):
+    """Body of a run at a later checkpoint: like ``literate run <slug> <checkpoint>``."""
+
+    request: str = Field(default="", max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+    max_papers: int | None = Field(default=None, ge=1)
+    """For ``filter`` and ``review`` only: the most papers one run tries."""
+
+
+RUNNABLE = ("gather.search", "gather.snowball", "filter", "review", "synthesis")
+"""Checkpoints the generic run route runs; ``scoping`` has its own route (question files)."""
 
 
 class ChatIn(BaseModel):
@@ -369,6 +388,84 @@ def create_app(
                 projects.release(slug)
                 raise
         return {"job_id": job_id}
+
+    def start_job(slug: str, project: ProjectFlow, name: str, job: Any) -> dict[str, Any]:
+        """Mark the project busy and run ``job`` on its runner; released once ``job.done``."""
+        projects.claim(slug)
+        try:
+            job_id = projects.runner(project.store).submit(
+                name, job, on_finish=lambda _: projects.release(slug)
+            )
+        except BaseException:
+            projects.release(slug)
+            raise
+        return {"job_id": job_id}
+
+    @app.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
+    def approve_queries(slug: str, body: HumanAction) -> dict[str, Any]:
+        """Approve the latest query plan so its queries run (the first gather.search review)."""
+        with writing(slug):
+            project = flow(slug)
+            version = project.approve_queries(by=body.by)
+        return {
+            "approved_plan": version,
+            "checkpoint": project.machine.current_checkpoint,
+            "status": project.machine.status,
+        }
+
+    @app.post("/projects/{slug}/checkpoints/{checkpoint}/run", status_code=202)
+    def run_agent_job(slug: str, checkpoint: str, body: RunAgent) -> dict[str, Any]:
+        """Run a later checkpoint's agent (or the approved queries) as a background job.
+
+        Checks run under the write lock before anything is written, as for scoping.
+        """
+        checkpoint = _checkpoint(checkpoint)
+        if checkpoint == "scoping":  # defensive: the scoping route is registered first
+            raise InputError("run scoping with POST /projects/{slug}/checkpoints/scoping/run")
+        if checkpoint not in RUNNABLE:
+            raise InputError(f"{checkpoint} has no agent to run; a person completes it")
+        if body.max_papers is not None and checkpoint not in ("filter", "review"):
+            raise InputError("max_papers is for filter and review only")
+        with writing(slug):
+            project = flow(slug)
+            machine = project.machine
+            if machine.current_checkpoint != checkpoint or machine.status in (
+                "awaiting_review",
+                "approved",
+            ):
+                raise TransitionError(
+                    f"cannot run {checkpoint}: the project is at {machine.current_checkpoint} "
+                    f"({machine.status})"
+                )
+            if checkpoint == "gather.search" and queries_ready(project):
+                if body.request or body.runtime or body.model:
+                    raise InputError(
+                        "the approved queries run without a model; request, runtime and model "
+                        "are for drafting a plan"
+                    )
+                return start_job(
+                    slug, project, "run gather.search", lambda: run_searches(project).model_dump()
+                )
+            tracker, runtime = runtime_for(project.store, body.runtime)
+
+            def job() -> dict[str, Any]:
+                kw: dict[str, Any] = {"request": body.request, "model": body.model}
+                if checkpoint == "gather.search":
+                    return run_query_agent(project, runtime, tracker, **kw).model_dump()
+                if checkpoint == "gather.snowball":
+                    return run_snowball(project, runtime, tracker, **kw).model_dump()
+                if checkpoint == "filter":
+                    outcome = run_filter(
+                        project, runtime, tracker, max_papers=body.max_papers, **kw
+                    )
+                    return outcome.model_dump()
+                if checkpoint == "review":
+                    return run_review(
+                        project, runtime, tracker, max_papers=body.max_papers, **kw
+                    ).model_dump()
+                return run_synthesis(project, runtime, tracker, **kw).model_dump()
+
+            return start_job(slug, project, f"run {checkpoint}", job)
 
     @app.get("/projects/{slug}/jobs/{job_id}")
     def job_status(slug: str, job_id: str) -> dict[str, Any]:
