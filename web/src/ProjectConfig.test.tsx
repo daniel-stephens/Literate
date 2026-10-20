@@ -25,6 +25,7 @@ const CONFIG: ServerConfig = {
   runtime_env: "LITERATE_RUNTIME",
   budget_usd: 25,
   budget_env: "LITERATE_BUDGET_USD",
+  fallback_price: { input_usd: 20, output_usd: 120 },
   auto_approve: false,
   connectors: [
     { name: "arxiv", ready: true, reason: null },
@@ -35,7 +36,11 @@ const CONFIG: ServerConfig = {
 };
 
 /** A server with a review config that PUT replaces; returns the bodies sent. */
-function stub(server: ServerConfig, review: ReviewConfig = { runtime: null, model: null, databases: null }) {
+function stub(
+  server: ServerConfig,
+  review: ReviewConfig = { runtime: null, model: null, databases: null },
+  options: { configStatus?: number; hold?: Promise<void> } = {},
+) {
   let saved = review;
   const puts: unknown[] = [];
   vi.stubGlobal(
@@ -46,10 +51,13 @@ function stub(server: ServerConfig, review: ReviewConfig = { runtime: null, mode
       if (url === "/api/projects/demo/config" && init?.method === "PUT") {
         const { by, ...rest } = JSON.parse(String(init.body)) as ReviewConfig & { by: string };
         puts.push({ by, ...rest });
+        await options.hold;
         saved = rest;
         return json(saved);
       }
-      if (url === "/api/projects/demo/config") return json(saved);
+      if (url === "/api/projects/demo/config") {
+        return options.configStatus ? json({ detail: "config.yaml cannot be read: bad" }, options.configStatus) : json(saved);
+      }
       if (url === "/api/config/connectors/check") {
         return json({
           connectors: [
@@ -101,7 +109,39 @@ describe("ProjectConfig", () => {
     expect(await screen.findByLabelText("Model")).toHaveValue("gpt-9");
     const options = [...container.querySelectorAll("#priced-models option")].map((o) => o.getAttribute("value"));
     expect(options).toEqual(["gpt-4o-mini", "gpt-4.1"]);
-    expect(screen.getByText(/no price in the cost tracker/)).toBeInTheDocument();
+    expect(screen.getByText(/charged at the most expensive rate \(\$20 in \/ \$120 out per 1M tokens\)/)).toBeInTheDocument();
+  });
+
+  it("knows a dated snapshot of a priced model", async () => {
+    stub(CONFIG, { runtime: "openai", model: "gpt-4o-mini-2024-07-18", databases: null });
+    render(<ProjectConfig slug="demo" spent={0} person="dana" />);
+    expect(await screen.findByLabelText("Model")).toHaveValue("gpt-4o-mini-2024-07-18");
+    expect(screen.queryByText(/no price in the cost tracker/)).not.toBeInTheDocument();
+  });
+
+  it("says when the review's config cannot be read instead of showing the defaults", async () => {
+    stub(CONFIG, undefined, { configStatus: 422 });
+    render(<ProjectConfig slug="demo" spent={0} person="dana" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("config.yaml cannot be read");
+    expect(screen.queryByText("Server default: OpenAI API")).not.toBeInTheDocument();
+  });
+
+  it("treats an older server without per-review config as the defaults", async () => {
+    stub(CONFIG, undefined, { configStatus: 404 });
+    render(<ProjectConfig slug="demo" spent={0} person="dana" />);
+    expect(await screen.findByRole("radio", { name: /Server default/ })).toBeChecked();
+  });
+
+  it("saves one change at a time", async () => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const puts = stub(CONFIG, undefined, { hold });
+    render(<ProjectConfig slug="demo" spent={0} person="dana" />);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Use OpenAlex" }));
+    expect(screen.getByRole("checkbox", { name: "Use arXiv" })).toBeDisabled(); // while saving
+    release();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Use arXiv" })).toBeEnabled());
+    expect(puts).toHaveLength(1);
   });
 
   it("turns databases off and on for this review", async () => {

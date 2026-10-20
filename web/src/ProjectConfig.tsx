@@ -19,7 +19,8 @@ interface Props {
 export default function ProjectConfig({ slug, spent, person }: Props) {
   const [server, setServer] = useState<ServerConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const saved = useReviewConfig(slug);
+  const { config: saved, error: configError } = useReviewConfig(slug);
+  const [saving, setSaving] = useState(false);
   const [model, setModel] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, ConnectorCheck> | null>(null);
@@ -56,9 +57,11 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
     return () => clearTimeout(timer);
   }, [status]);
 
+  // one save at a time: the next one builds on what the server has, not on a value in flight
   async function save(change: Partial<ReviewConfig>) {
-    if (!named) return;
+    if (!named || saving) return;
     const next = { ...(saved ?? DEFAULTS), ...change };
+    setSaving(true);
     try {
       await api.saveReviewConfig(slug, person.trim(), next);
       setError(null);
@@ -66,6 +69,8 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
       announceConfig(slug);
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -82,6 +87,16 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
     }
   }
 
+  if (configError) {
+    return (
+      <section className="config">
+        <h2>Configuration</h2>
+        <p className="error" role="alert">
+          This review's configuration cannot be read: {configError}
+        </p>
+      </section>
+    );
+  }
   if (error && server === null) {
     return (
       <section className="config">
@@ -145,7 +160,7 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
         </div>
       )}
 
-      <fieldset className="config-group" disabled={!named}>
+      <fieldset className="config-group" disabled={!named || saving}>
         <legend>Agent</legend>
         <p className="hint">
           The model every agent in this review uses: scoping, chat, queries, snowball, filter, review and
@@ -209,14 +224,18 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
           <span className="hint">
             Leave empty for {modelPlaceholder}
             {chosen?.model_env ? ` (the server's ${chosen.model_env})` : ""}.
-            {model.trim() !== "" && priced.length > 0 && !priced.some((m) => m.id === model.trim())
-              ? " This model has no price in the cost tracker, so its spend is not counted against the budget."
+            {model.trim() !== "" && priced.length > 0 && !isPriced(model.trim(), priced)
+              ? ` This model has no price in the cost tracker, so it is charged at the most expensive rate${
+                  server.fallback_price
+                    ? ` ($${server.fallback_price.input_usd} in / $${server.fallback_price.output_usd} out per 1M tokens)`
+                    : ""
+                } and uses the budget up faster.`
               : ""}
           </span>
         </label>
       </fieldset>
 
-      <fieldset className="config-group" disabled={!named}>
+      <fieldset className="config-group" disabled={!named || saving}>
         <legend>
           Databases{" "}
           <span className="count">
@@ -305,6 +324,12 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
       </fieldset>
     </section>
   );
+}
+
+/** Whether the cost tracker prices ``model``: an exact id, or one with a snapshot date added. */
+function isPriced(model: string, priced: { id: string }[]): boolean {
+  const base = model.replace(/-\d{4}-\d{2}-\d{2}$/, "").replace(/-\d{8}$/, "");
+  return priced.some((m) => m.id === model || m.id === base);
 }
 
 function CheckResult({ result }: { result: ConnectorCheck }) {

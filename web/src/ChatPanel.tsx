@@ -23,7 +23,7 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0); // messages already read while the widget was open
   const list = useRef<HTMLOListElement>(null);
-  const agent = useReviewConfig(slug);
+  const agent = useReviewConfig(slug).config;
   const loadedOnce = useRef(false);
   const showingNow = useRef(false);
 

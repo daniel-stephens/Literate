@@ -124,9 +124,9 @@ def run_snowball(
     protocol_version = store.meta.protocol_version
     if protocol_version < 1:
         raise TransitionError("the project has no adopted protocol; approve scoping first")
+    connectors = provider or review_connectors(store)  # a bad config.yaml fails before drafting
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
-    connectors = provider or review_connectors(store)
     try:
         library = [store.read_paper(paper_id) for paper_id in store.list_papers()]
         runs = lookup_all(store, connectors, library, limit, protocol_version)

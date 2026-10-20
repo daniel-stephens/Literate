@@ -29,7 +29,7 @@ from literate.runtime import (
     codex_adapter,
     openai_adapter,
 )
-from literate.runtime.cost import BUDGET_ENV, DEFAULT_PRICES, budget_from_env
+from literate.runtime.cost import BUDGET_ENV, DEFAULT_PRICES, FALLBACK_PRICE, budget_from_env
 from literate.runtime.select import RUNTIME_ENV, RUNTIME_NAMES, runtime_name_from_env
 
 Which = Callable[[str], str | None]
@@ -129,6 +129,7 @@ def server_config(
         "runtime_env": RUNTIME_ENV,
         "budget_usd": budget,
         "budget_env": BUDGET_ENV,
+        "fallback_price": {"input_usd": FALLBACK_PRICE[0], "output_usd": FALLBACK_PRICE[1]},
         "auto_approve": auto_approve_enabled(),
         "connectors": [
             {"name": name, "ready": name in ready, "reason": skipped.get(name)}
@@ -157,6 +158,9 @@ def check_connector(
         connector = factory(os.environ if env is None else env, transport)
     except ConnectorUnavailableError as exc:
         return {"name": name, "status": "skipped", "reason": str(exc), "total": None, "ms": 0}
+    except Exception as exc:  # a broken factory: this database failed, the others still report
+        reason = f"unexpected {type(exc).__name__}: {exc}"
+        return {"name": name, "status": "failed", "reason": reason, "total": None, "ms": 0}
     try:
         with connector:
             page = connector.search_page(CHECK_QUERY, limit=1)

@@ -156,6 +156,22 @@ def test_check_reports_each_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
     assert built["pubmed"].closed  # closed even when the search raised
 
 
+def test_check_reports_a_broken_factory(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(env: object, transport: object) -> object:
+        raise RuntimeError("factory bug")
+
+    monkeypatch.setattr("literate.api.config.FACTORIES", {"arxiv": broken})
+    assert check_all() == [
+        {
+            "name": "arxiv",
+            "status": "failed",
+            "reason": "unexpected RuntimeError: factory bug",
+            "total": None,
+            "ms": 0,
+        }
+    ]
+
+
 def test_check_with_a_failing_transport() -> None:
     """A real connector over a transport that always fails: failed, never raised."""
     transport = httpx2.MockTransport(lambda request: httpx2.Response(500))

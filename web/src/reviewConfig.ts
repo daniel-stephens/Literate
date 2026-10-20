@@ -1,7 +1,7 @@
 // The review's agent (runtime and model) and databases. They are saved on the server in the
 // project's config.yaml, so this page, the CLI and the gather stages all use the same choice.
 import { useEffect, useState } from "react";
-import { api, type ReviewConfig } from "./api";
+import { api, type ApiError, type ReviewConfig } from "./api";
 
 const EVENT = "literate:review-config";
 
@@ -23,9 +23,19 @@ function isConfig(value: unknown): value is ReviewConfig {
   );
 }
 
-/** The review's config, reloaded when a save announces a change; the defaults if it can't load. */
-export function useReviewConfig(slug: string): ReviewConfig | null {
-  const [config, setConfig] = useState<ReviewConfig | null>(null);
+export interface LoadedConfig {
+  /** null while loading, or when it could not be read (``error`` says why). */
+  config: ReviewConfig | null;
+  error: string | null;
+}
+
+/**
+ * The review's config, reloaded when a save announces a change. An older server without
+ * per-review config (404/405) means the defaults; any other failure, such as a config.yaml the
+ * server cannot read, is reported rather than shown as the defaults.
+ */
+export function useReviewConfig(slug: string): LoadedConfig {
+  const [loaded, setLoaded] = useState<LoadedConfig>({ config: null, error: null });
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -40,18 +50,25 @@ export function useReviewConfig(slug: string): ReviewConfig | null {
     let current = true;
     api
       .reviewConfig(slug)
-      .then((loaded) => {
-        if (current) setConfig(isConfig(loaded) ? loaded : DEFAULTS);
+      .then((config) => {
+        if (!current) return;
+        setLoaded(
+          isConfig(config)
+            ? { config, error: null }
+            : { config: null, error: "The server sent a configuration this page cannot read." },
+        );
       })
-      .catch(() => {
-        if (current) setConfig(DEFAULTS); // an older server has no per-review config
+      .catch((err: ApiError) => {
+        if (!current) return;
+        if (err.status === 404 || err.status === 405) setLoaded({ config: DEFAULTS, error: null });
+        else setLoaded({ config: null, error: err.message });
       });
     return () => {
       current = false;
     };
   }, [slug, revision]);
 
-  return config;
+  return loaded;
 }
 
 export const RUNTIME_LABEL: Record<string, string> = {

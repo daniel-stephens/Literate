@@ -109,6 +109,8 @@ export interface ServerConfig {
   runtime_env: string;
   budget_usd: number | null;
   budget_env: string;
+  /** What a model without a price is charged (USD per 1M tokens): the most expensive tier. */
+  fallback_price?: { input_usd: number; output_usd: number };
   auto_approve: boolean;
   connectors: { name: string; ready: boolean; reason: string | null }[];
   problems: string[];

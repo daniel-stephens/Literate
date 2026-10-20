@@ -98,6 +98,7 @@ def test_route(tmp_path: Path) -> None:
     body = response.json()
     assert {r["name"] for r in body["runtimes"]} >= {"openai", "anthropic", "codex"}
     assert body["budget_env"] == "LITERATE_BUDGET_USD"
+    assert body["fallback_price"] == {"input_usd": 20.0, "output_usd": 120.0}
 
 
 def test_a_broken_connector_factory_is_a_problem_not_a_500(
