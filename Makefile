@@ -59,11 +59,12 @@ web-check:
 ## It sources .env as shell, so .env must hold plain KEY=value lines (no spaces around =).
 EVAL_PAPERS ?= ../LiteratureAgent/media/documents
 EVAL_LABELS ?= eval/labels/filter.yaml
+EVAL_PROTOCOL ?= eval/protocol.yaml
 EVAL_SLUG ?= eval-benchmarks-$(shell date -u +%Y%m%d-%H%M)
 eval:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
-		--labels "$(EVAL_LABELS)" --slug "$(EVAL_SLUG)"
+		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)"
 
 ## web: the API (literate serve, 127.0.0.1:8000) and the web UI dev server together; Ctrl-C stops both
 web:

@@ -1135,8 +1135,15 @@ and `EvalResult` still reports what ran: `quote_check_rate` ((exact + fuzzy) / f
 answers), `filter_agreement` and `filter_kappa` (agent vs labels on the labelled papers),
 `answers_filled` (found / included × questions), `cost_by_stage` from `costs.jsonl`, wall seconds
 per stage, and totals. `literate eval --papers DIR --labels FILE` writes it to
-`eval/results/<UTC date>-<slug>.json` (`write_result`, the one writer outside the store). `make eval` runs it on
-`EVAL_PAPERS` (the prototype's `media/documents`) with `eval/labels/filter.yaml`.
+`eval/results/<UTC date>-<slug>.json` (`write_result`, the one writer outside the store). With
+`protocol=` (`--protocol FILE`, a protocol YAML with an optional `provisional: true`, checked by
+`load_protocol` before anything is written, and refused unless its review question is the eval's),
+the eval replaces scoping's draft with that protocol
+through the person's edit path (`edit_protocol` by the stand-in) before approving, so screening and
+review are measured against the same questions and criteria every run; `EvalResult.protocol` says
+`fixed:<file>` or `drafted`, and `drafted_criteria` keeps what scoping drafted (H6-9). `make eval`
+runs it on `EVAL_PAPERS` (the prototype's `media/documents`) with `eval/labels/filter.yaml` and
+`EVAL_PROTOCOL` (`eval/protocol.yaml`, provisional, written for the eval question).
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 

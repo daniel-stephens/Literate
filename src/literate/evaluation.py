@@ -37,6 +37,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import auto_approve_enabled
 from literate.core.models import Event
 from literate.core.paths import InvalidNameError, validate_slug
+from literate.core.protocol import ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.review_types import DECISION_VALUES
 from literate.ingest.ingest import paper_id_for as ingest_paper_id
 from literate.ingest.upload import upload_files
@@ -89,6 +90,36 @@ class EvalResult(BaseModel):
     wall_seconds: dict[str, float] = {}
     total_wall_seconds: float = 0.0
     stand_in: str = STAND_IN
+    protocol: str = "drafted"
+    """``drafted`` (the run screened against its own scoping draft) or ``fixed:<file>`` with
+    `` (provisional)`` when the eval adopted a protocol file (H6-9)."""
+    drafted_criteria: list[str] = []
+    """The inclusion and exclusion criteria the run's scoping drafted, as ``I1: text`` lines."""
+
+
+def load_protocol(path: Path) -> tuple[str, bool]:
+    """A protocol file for the eval as canonical protocol YAML, and its ``provisional`` flag.
+
+    The file is a protocol (``questions.vNNN.yaml`` form) with an optional top-level
+    ``provisional: true``, checked here before the eval creates anything.
+
+    Raises:
+        EvalError: the file cannot be read or is not a valid protocol.
+    """
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise EvalError(f"cannot read the protocol {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise EvalError(f"{path} must be a protocol mapping")
+    provisional = data.pop("provisional", False)
+    if not isinstance(provisional, bool):
+        raise EvalError(f"{path}: provisional must be true or false")
+    try:
+        protocol = protocol_from_yaml(yaml.safe_dump(data, sort_keys=False))
+    except ProtocolError as exc:
+        raise EvalError(f"{path} is not a valid protocol: {exc}") from exc
+    return protocol_to_yaml(protocol), provisional
 
 
 def load_labels(path: Path, papers: dict[str, str]) -> tuple[list[tuple[str, str, str, str]], bool]:
@@ -162,13 +193,15 @@ def run_eval(
     model: str | None = None,
     budget_usd: float | None = None,
     preflight: Callable[[], None] | None = None,
+    protocol: Path | None = None,
 ) -> EvalResult:
     """Run the pipeline on ``pdfs`` and measure it (see the module doc).
 
     Raises:
         EvalError: ``LITERATE_AUTO_APPROVE`` is not ``1``, the project ``slug`` exists, there are
-            no PDFs, or the labels are invalid. Nothing is written. ``preflight`` runs next, also
-            before anything is written, and its exceptions propagate.
+            no PDFs, or the labels or the ``protocol`` file are invalid. Nothing is written.
+            ``preflight`` runs next, also before anything is written, and its exceptions
+            propagate.
     """
     if not auto_approve_enabled():
         raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
@@ -182,6 +215,17 @@ def run_eval(
         raise EvalError("no PDFs to evaluate")
     by_file = {pdf.name: paper_id_for(pdf) for pdf in pdfs}
     rows, provisional = load_labels(labels, by_file)
+    fixed = load_protocol(protocol) if protocol is not None else None
+    adopted = "drafted"
+    if protocol is not None and fixed is not None:  # both or neither; the check narrows types
+        file_question = protocol_from_yaml(fixed[0]).review_question
+        if " ".join(file_question.split()) != " ".join(question.split()):
+            raise EvalError(
+                f"{protocol} asks {file_question!r}, but the eval measures {question!r}; "
+                "they must be the same question"
+            )
+        adopted = f"fixed:{protocol}" + (" (provisional)" if fixed[1] else "")
+    drafted: list[str] = []
     if preflight is not None:
         preflight()  # e.g. the runtime can be built: fail before a project exists
     flow = ProjectFlow.create(root, slug, "Eval: benchmark papers", "scoping")
@@ -211,7 +255,15 @@ def run_eval(
         flow.approve("project", by=AUTO)
         request = f"The review question is fixed for this evaluation: {question}"
         outcome = run_scoping(flow, runtime, tracker, request=request, model=model)
-        return None if outcome.ok else f"scoping failed: {outcome.reason}"
+        if not outcome.ok:
+            return f"scoping failed: {outcome.reason}"
+        if outcome.protocol_version is None:  # a completed scoping run always writes one
+            return "scoping wrote no protocol version"
+        draft = protocol_from_yaml(store.read_version("protocol", outcome.protocol_version))
+        drafted.extend(f"{c.id}: {c.text}" for c in (*draft.inclusion, *draft.exclusion))
+        if fixed is not None:  # screen and review against the fixed protocol (H6-9)
+            flow.edit_protocol(fixed[0], by=STAND_IN)
+        return None
 
     def upload() -> str | None:
         upload_files(flow, list(pdfs), by=STAND_IN)
@@ -285,7 +337,7 @@ def run_eval(
         stopped=stopped,
         walls=walls,
         total=round(time.perf_counter() - started, 3),
-    )
+    ).model_copy(update={"protocol": adopted, "drafted_criteria": drafted})
 
 
 def _agent_only(flow: ProjectFlow) -> list[str]:
