@@ -10,7 +10,9 @@ hyphen between a word character and a letter removed (``8B-Instruct``); it looks
 
 - ``exact``: on the cited page, or running across a page break into or out of it;
 - ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
-  (an exact match one page off counts here);
+  (an exact match one page off counts here), or the quote's text on the cited page and its
+  neighbours as verbatim pieces in order around a caption or footnote, each gap short and
+  starting like one (:func:`_gapped`);
 - ``wrong_page``: the same on any other page;
 - ``not_found``: none of these (also a quote with no letter or digit, such as a bare ellipsis,
   or a paper with no text).
@@ -56,6 +58,18 @@ _ELLIPSIS = re.compile(r"(?:\s*\.){3,}\s*")
 """An inner ellipsis: three or more dots, spaced or not (after the framing ones are dropped)."""
 MIN_FRAGMENT = 20
 """The least length, in characters without spaces, of a fragment of an elided quote that counts."""
+MIN_PIECE = 20
+"""The least length, in characters without spaces (as compared), of every verbatim piece in a
+gapped match (H6-15)."""
+MAX_GAPS = 3
+"""The most gaps a quote may have in a gapped match (H6-15)."""
+MAX_GAP = 400
+"""The longest gap, in characters without spaces: about a caption or a footnote."""
+_FLOAT = re.compile(r"(?:Figure|Fig\.|Table|Tab\.)\d|\d+(?=[A-Z]|https?:)|[*†‡§]")
+"""How a gap (squashed) must start: a caption word and its number (``Figure 1:``), a footnote
+number followed by a capital or a link (``1 Code is at``, ``2 https://``), or a footnote symbol.
+Case-sensitive, so running prose ("tables below are …") and a number-led phrase ("3 of the 12")
+are not floats."""
 _RANK = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3}
 """Checks from weakest to strongest; an elided quote gets its weakest fragment's."""
 _WORD = re.compile(r"\w")
@@ -155,10 +169,50 @@ def _check_needle(needle: str, texts: dict[int, str], page: int) -> QuoteResult:
             best_near = (page, across)
     if best_near[1] >= FUZZY_RATIO:
         return QuoteResult(check="fuzzy", page=best_near[0], ratio=best_near[1])
+    if cited is not None:  # a caption or footnote inside the quoted paragraph (H6-15)
+        before = texts.get(page - 1, "")
+        around = before + cited + texts.get(page + 1, "")
+        if _gapped(needle, around, (len(before), len(before) + len(cited))):
+            return QuoteResult(check="fuzzy", page=page, ratio=1.0)
     far = _best(needle, [(n, t) for n, t in sorted(texts.items()) if n not in near])
     if far[1] >= FUZZY_RATIO:
         return QuoteResult(check="wrong_page", page=far[0], ratio=far[1])
     return QuoteResult(check="not_found", ratio=max(best_near[1], far[1]))
+
+
+def _gapped(needle: str, text: str, cited: tuple[int, int]) -> bool:
+    """Whether ``needle`` is in ``text`` as verbatim pieces, in order, around floats.
+
+    Each piece is the longest prefix of what is left found after the last piece, and every
+    piece has :data:`MIN_PIECE` characters or more. There are at most :data:`MAX_GAPS` gaps, each
+    at most :data:`MAX_GAP` characters long and starting like a float (:data:`_FLOAT`: a figure or
+    table caption, or a footnote marker), so a gap cannot hide words such as a negation. At least
+    one piece lies in ``cited``, the cited page's span of ``text``.
+    """
+    start = 0
+    gaps = 0
+    on_cited = False
+    first = True
+    rest = needle
+    while rest:
+        low, high = 0, len(rest)
+        while low < high:  # the longest prefix of ``rest`` found at or after ``start``
+            middle = (low + high + 1) // 2
+            if text.find(rest[:middle], start) >= 0:
+                low = middle
+            else:
+                high = middle - 1
+        if low < MIN_PIECE:  # the last piece too: a short tail could be found anywhere
+            return False
+        at = text.find(rest[:low], start)
+        if not first and at != start:
+            gap = text[start:at]
+            gaps += 1
+            if gaps > MAX_GAPS or len(gap) > MAX_GAP or not _FLOAT.match(gap):
+                return False
+        on_cited = on_cited or (at < cited[1] and at + low > cited[0])
+        start, rest, first = at + low, rest[low:], False
+    return on_cited
 
 
 def _squash(text: str) -> str:

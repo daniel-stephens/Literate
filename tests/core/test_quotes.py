@@ -275,5 +275,128 @@ def test_a_sign_touching_a_word_is_kept() -> None:
     # extraction dropped the space before the minus: the sign must still count
     assert check_quote("Accuracy fell to 0.5 points", HYPHENS, 4).check != "exact"
     assert check_quote("Accuracy fell to -0.5 points", HYPHENS, 4).check == "exact"
-    assert check_quote("see ranges 35 and (Δ0.05) here", HYPHENS, 4).check != "exact"
+    assert check_quote("see ranges 35 and (Δ-0.05) here", HYPHENS, 4).check != "exact"
+    assert check_quote("see ranges 3-5 and (Δ0.05) here", HYPHENS, 4).check != "exact"
     assert check_quote("see ranges 3-5 and (Δ-0.05) here", HYPHENS, 4).check == "exact"
+
+
+CAPTIONED = [
+    PageText(
+        page=1,
+        text=(
+            "Several large benchmarks contain a lot of narrative content in this way. For\n"
+            "Figure 1: The twelve primary narrative features of the taxonomy.\n"
+            "example, we estimate approximately 1 in 7 BIG-bench questions contains a story.\n"
+            "Accuracy was 71% on the hard split."
+        ),
+    ),
+    PageText(page=2, text="Unrelated text on the next page."),
+]
+QUOTED = (
+    "Several large benchmarks contain a lot of narrative content in this way. For example, we "
+    "estimate approximately 1 in 7 BIG-bench questions contains a story."
+)
+
+
+def test_a_quote_around_a_caption_is_fuzzy_on_the_cited_page() -> None:
+    result = check_quote(QUOTED, CAPTIONED, 1)
+    assert (result.check, result.page) == ("fuzzy", 1)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        # the pieces out of order
+        "example, we estimate approximately 1 in 7 BIG-bench questions contains a story. "
+        "Several large benchmarks contain a lot of narrative content in this way. For",
+        # assembled from many short scraps
+        "Several large benchmarks the twelve primary approximately 1 in 7 hard split",
+        # a long verbatim piece, then a made-up short tail
+        "Several large benchmarks contain a lot of narrative content in 90% of cases",
+    ],
+)
+def test_out_of_order_short_or_scattered_pieces_are_not_found(quote: str) -> None:
+    assert check_quote(quote, CAPTIONED, 1).check == "not_found"
+
+
+def test_too_many_gaps_are_not_matched() -> None:
+    from literate.core.quotes import MAX_GAPS, MIN_PIECE
+
+    rng = random.Random(9)
+    words = [
+        "".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(MIN_PIECE + 5))
+        for _ in range(MAX_GAPS + 3)
+    ]
+    filler = ["".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(60)) for _ in words]
+    captions = [f"Figure {n}: {f}" for n, f in enumerate(filler)]  # each gap starts like a float
+    page = [
+        PageText(page=1, text=" ".join(w + " " + c for w, c in zip(words, captions, strict=True)))
+    ]
+    within = "".join(words[: MAX_GAPS + 1])
+    assert check_quote(within, page, 1).check == "fuzzy"
+    beyond = "".join(words[: MAX_GAPS + 2])
+    assert check_quote(beyond, page, 1).check == "not_found"
+
+
+NEGATED = [
+    PageText(
+        page=1,
+        text=(
+            "In our tests the proposed retrieval method does not, contrary to what earlier "
+            "small-scale studies had suggested, outperform the dense baseline on any benchmark."
+        ),
+    ),
+]
+
+
+def test_a_gap_cannot_drop_words_that_are_not_a_float() -> None:
+    quote = "the proposed retrieval method does outperform the dense baseline on any benchmark."
+    assert check_quote(quote, NEGATED, 1).check == "not_found"
+
+
+def test_a_long_gap_is_not_matched() -> None:
+    head, tail = QUOTED.split(" For example")
+    caption = "Figure 1: " + "a very long caption " * 40
+    pages = [PageText(page=1, text=f"{head} For {caption} example{tail}")]
+    assert check_quote(QUOTED, pages, 1).check == "not_found"
+
+
+def test_the_pieces_must_touch_the_cited_page() -> None:
+    pages = [
+        PageText(page=1, text="Nothing to quote here at all."),
+        PageText(page=2, text=CAPTIONED[0].text),
+        PageText(page=3, text="Nothing to quote here either."),
+    ]
+    assert check_quote(QUOTED, pages, 2).check == "fuzzy"  # on the cited page
+    assert check_quote(QUOTED, pages, 3).check == "not_found"  # only on a neighbour
+
+
+QUALIFIED = [
+    PageText(
+        page=1,
+        text=(
+            "Our method improves accuracy on 3 of the 12 benchmarks we evaluated in every setting. "
+            "We release the code for every experiment. For\n1 Code is available at our site.\n"
+            "example, the scores are listed. In every experiment reported here we found that "
+            "tables below are not complete for each benchmark we evaluated."
+        ),
+    )
+]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Our method improves accuracy on benchmarks we evaluated in every setting.",
+        # the only gap is lowercase prose ("tables below are not"), not a caption
+        "In every experiment reported here we found that complete for each benchmark we evaluated.",
+    ],
+)
+def test_a_number_led_or_lowercase_gap_is_not_a_float(quote: str) -> None:
+    assert check_quote(quote, QUALIFIED, 1).check == "not_found"
+
+
+def test_a_footnote_gap_is_bridged() -> None:
+    quote = "We release the code for every experiment. For example, the scores are listed."
+    result = check_quote(quote, QUALIFIED, 1)
+    assert (result.check, result.page) == ("fuzzy", 1)
