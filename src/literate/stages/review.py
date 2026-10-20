@@ -54,7 +54,8 @@ approve anything.
 Answer every question listed below, each exactly once, by its id. For each:
 - found: true when the paper answers it. Give the answer and a short verbatim quote from the paper
   that supports it, copied exactly as it appears, and the page number shown in the [page N] marker
-  before it. Do not paraphrase the quote.
+  before it. Do not paraphrase the quote; quote one continuous passage rather than joining
+  passages with an ellipsis.
 - found: false when the paper does not report it; leave out quote and page.
 Answer types: yes_no is "yes" or "no"; number is a number; category is one of the listed
 categories, written exactly as listed (when none fits, use the listed "Other" category if there is

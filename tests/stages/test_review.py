@@ -172,6 +172,7 @@ def test_the_prompt_says_what_to_do_when_no_category_fits_and_what_a_page_is() -
         "A page is the number N of the [page N] marker before the quote, so it is 1 or more"
         in system
     )
+    assert "quote one continuous passage rather than joining passages with an ellipsis" in system
 
 
 def test_only_a_listed_other_gets_the_hint() -> None:

@@ -968,13 +968,17 @@ independent screening. `show <slug> filter` prints `final: a include, b exclude,
 Both sides go through `normalise`: Unicode NFKC (ligatures), soft hyphens removed, words hyphenated
 across a line break joined, curly quotes and dashes made plain, whitespace collapsed, case kept.
 `check_quote` then drops an ellipsis framing the quote (`...` or `…` at either end, as models mark a
-cut; one inside the quote is kept, so an elided quote is not `exact`) and compares the two sides with
-every space removed, because PDF extraction drops spaces (`Ofthe39plausible`) and models add them
-(H6-2). The result is `exact` when the quote is on the cited page, or runs across a page break into or out
-of it. A soft hyphen or hyphen at a line break joins the word.
-It is `fuzzy` when `partial_ratio` is at least 0.9 on the cited page or a page next to it, or on
-the cited page joined to a neighbour (a slip in a quote across a break); an exact match one page off
-counts here. It is `wrong_page` for the same two or more pages away, or when the
+cut) and compares the two sides with every space removed, because PDF extraction drops spaces
+(`Ofthe39plausible`) and models add them (H6-2). An elided quote (an inner ellipsis, three or more
+dots) that is not verbatim as a whole is checked fragment by fragment: fragments of `MIN_FRAGMENT`
+(20 characters without spaces) or more are checked as quotes and the weakest result counts, shorter
+fragments must appear verbatim on or next to the cited page, and otherwise, or with no long
+fragment, the quote is `not_found`; order is not checked (H6-11, replacing H6-2's strict inner
+ellipsis). The result is `exact` when the quote is
+on the cited page, or runs across a page break into or out of it. A soft hyphen or hyphen at a line
+break joins the word. It is `fuzzy` when `partial_ratio` is at least 0.9 on the cited page or a page
+next to it, or on the cited page joined to a neighbour (a slip in a quote across a break); an exact
+match one page off counts here. It is `wrong_page` for the same two or more pages away, or when the
 cited page is outside the paper but the quote is in it. Otherwise it is `not_found`, which also
 covers a blank quote and a paper with no text. `QuoteResult` carries the page where the quote was
 found and the best ratio. `partial_ratio` is the best `difflib` ratio of the quote against

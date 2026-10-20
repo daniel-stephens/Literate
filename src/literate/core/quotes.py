@@ -3,9 +3,10 @@
 :func:`normalise` makes extracted PDF text and a model's quote comparable: Unicode NFKC (the
 U+FB01 ``fi`` ligature becomes ``fi``), soft hyphens removed, words hyphenated across a line
 break joined, curly quotes and dashes unified, whitespace collapsed; case is kept.
-:func:`check_quote` then drops an ellipsis framing the quote (``...`` or ``…`` at either end; one
-inside is kept) and compares the two with every space removed, since PDF extraction drops spaces
-(``Ofthe39plausible``) and models add them; it looks for the quote:
+:func:`check_quote` then drops an ellipsis framing the quote (``...`` or ``…`` at either end),
+checks an elided quote (an inner ellipsis) fragment by fragment, and compares with every space
+removed, since PDF extraction drops spaces (``Ofthe39plausible``) and models add them; it looks
+for the quote:
 
 - ``exact``: on the cited page, or running across a page break into or out of it;
 - ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
@@ -48,6 +49,12 @@ _FRAMING_ELLIPSIS = re.compile(r"^\s*(?:\.\s*){3,}|(?:\s*\.){3,}\s*$")
 """Three or more dots, spaced or not, at the start or end of a normalised quote (NFKC makes ``…``
 three dots). A sentence's own full stop just before a trailing ellipsis (``reasoning....``) goes
 too; that is harmless, as a shorter quote is still a substring of the page."""
+_ELLIPSIS = re.compile(r"(?:\s*\.){3,}\s*")
+"""An inner ellipsis: three or more dots, spaced or not (after the framing ones are dropped)."""
+MIN_FRAGMENT = 20
+"""The least length, in characters without spaces, of a fragment of an elided quote that counts."""
+_RANK = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3}
+"""Checks from weakest to strongest; an elided quote gets its weakest fragment's."""
 _WORD = re.compile(r"\w")
 """A letter, digit or underscore: a quote without one (a bare ellipsis, a comma) is never found."""
 
@@ -102,9 +109,34 @@ def partial_ratio(needle: str, haystack: str) -> float:
 
 
 def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult:
-    """Check ``quote`` against the paper's ``pages``, cited at ``page`` (see the module doc)."""
-    needle = _squash(_FRAMING_ELLIPSIS.sub("", normalise(quote)))
+    """Check ``quote`` against the paper's ``pages``, cited at ``page`` (see the module doc).
+
+    A quote that is verbatim as a whole is ``exact`` even if it holds dots (``x1, ..., xn``).
+    Otherwise an elided quote (fragments joined by an inner ellipsis) is checked fragment by
+    fragment (H6-11): each fragment of :data:`MIN_FRAGMENT` or more characters is checked as a
+    quote, and the result is the weakest one's; a shorter fragment must appear verbatim on the
+    cited page or a page next to it, or the quote is ``not_found`` (it may hold the claim, such as
+    ``99% accuracy``); so is a quote with no long fragment. Fragments need not appear in order.
+    """
     texts = {p.page: _squash(normalise(p.text)) for p in pages}
+    trimmed = _FRAMING_ELLIPSIS.sub("", normalise(quote))
+    whole = _check_needle(_squash(trimmed), texts, page)
+    pieces = _ELLIPSIS.split(trimmed)
+    if len(pieces) == 1 or whole.check == "exact":  # "x1, ..., xn" may be verbatim
+        return whole
+    fragments = [f for f in (_squash(p) for p in pieces) if _WORD.search(f)]
+    long = [f for f in fragments if len(f) >= MIN_FRAGMENT]
+    if not long:
+        return QuoteResult(check="not_found")
+    near = "".join(texts.get(n, "") for n in (page - 1, page, page + 1))
+    if any(len(f) < MIN_FRAGMENT and f not in near for f in fragments):
+        return QuoteResult(check="not_found")  # a short fragment ("99% accuracy") is not there
+    results = [_check_needle(f, texts, page) for f in long]
+    return min(results, key=lambda r: (_RANK[r.check], r.ratio))
+
+
+def _check_needle(needle: str, texts: dict[int, str], page: int) -> QuoteResult:
+    """The check of one squashed quote (or fragment) against squashed page ``texts``."""
     if not _WORD.search(needle) or not any(texts.values()):  # blank, or punctuation only
         return QuoteResult(check="not_found")
     cited = texts.get(page)
