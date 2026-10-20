@@ -1,0 +1,262 @@
+"""The synthesis document and the report it renders (SPEC §3.8 synthesis, rule 2).
+
+The synthesis agent submits :data:`SYNTHESIS_OUTPUT_SCHEMA`: an overview and, per protocol
+question, a summary, themes (each citing the papers it rests on), gaps, and contradictions (each
+citing at least two papers). :func:`synthesis_from_output` checks every question and every cited
+paper against the protocol and the included papers. :func:`render_report` turns a
+:class:`Synthesis` into ``reports/report.vNNN.md``: the review question, a methods line with
+counts from the log, the findings with ``[key]`` citations (the keys of ``references.bib``), an
+evidence appendix with each cited paper's answers, quotes and pages, and the references.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Any
+
+import jsonschema
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from literate.core.answers import final_answers
+from literate.core.decisions import final_decisions, included_papers
+from literate.core.models import PaperRecord
+from literate.core.prisma import identification
+from literate.core.protocol import Protocol
+from literate.core.store import ProjectStore
+from literate.export.citations import citation_keys
+
+MAX_TEXT = 4000
+MAX_ITEMS = 30
+_ERROR_CHARS = 300
+
+Text = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT, pattern=r"\S")]
+
+
+class SynthesisError(ValueError):
+    """Agent output that is not a valid synthesis for the protocol and the included papers."""
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Theme(_Frozen):
+    """A pattern across papers, with the papers it rests on."""
+
+    name: Text
+    description: Text
+    papers: tuple[str, ...] = Field(min_length=1)
+
+
+class Contradiction(_Frozen):
+    """Papers that disagree, and on what."""
+
+    description: Text
+    papers: tuple[str, ...] = Field(min_length=2)
+
+
+class QuestionSynthesis(_Frozen):
+    """The findings for one protocol question."""
+
+    question_id: str = Field(pattern=r"^Q[1-9]\d*$")
+    summary: Text
+    themes: tuple[Theme, ...] = Field(default=(), max_length=MAX_ITEMS)
+    gaps: tuple[Text, ...] = Field(default=(), max_length=MAX_ITEMS)
+    contradictions: tuple[Contradiction, ...] = Field(default=(), max_length=MAX_ITEMS)
+
+    def cited(self) -> list[str]:
+        """Every paper id this question's findings cite, in order, once each."""
+        ids = [p for t in self.themes for p in t.papers]
+        ids += [p for c in self.contradictions for p in c.papers]
+        return list(dict.fromkeys(ids))
+
+
+class Synthesis(_Frozen):
+    """A whole synthesis: an overview and one entry per protocol question."""
+
+    overview: Text
+    questions: tuple[QuestionSynthesis, ...] = Field(min_length=1)
+
+    def cited(self) -> list[str]:
+        """Every paper id cited anywhere, in order of first citation."""
+        return list(dict.fromkeys(p for q in self.questions for p in q.cited()))
+
+
+_PAPERS = {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 128}}
+_TEXT = {"type": "string", "minLength": 1, "maxLength": MAX_TEXT, "pattern": r"\S"}
+SYNTHESIS_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "overview": _TEXT,
+        "questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "question_id": {"type": "string", "pattern": r"^Q[1-9]\d*$"},
+                    "summary": _TEXT,
+                    "themes": {
+                        "type": "array",
+                        "maxItems": MAX_ITEMS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": _TEXT,
+                                "description": _TEXT,
+                                "papers": {**_PAPERS, "minItems": 1},
+                            },
+                            "required": ["name", "description", "papers"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "gaps": {"type": "array", "maxItems": MAX_ITEMS, "items": _TEXT},
+                    "contradictions": {
+                        "type": "array",
+                        "maxItems": MAX_ITEMS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "description": _TEXT,
+                                "papers": {**_PAPERS, "minItems": 2},
+                            },
+                            "required": ["description", "papers"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["question_id", "summary"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["overview", "questions"],
+    "additionalProperties": False,
+}
+"""What the synthesis agent submits."""
+
+
+def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -> Synthesis:
+    """The agent's output as a :class:`Synthesis`, questions in protocol order.
+
+    Raises:
+        SynthesisError: the output breaks the schema; a question is missing, unknown or repeated;
+            or a cited paper is not one of ``included``.
+    """
+    try:
+        jsonschema.validate(output, SYNTHESIS_OUTPUT_SCHEMA)
+        synthesis = Synthesis.model_validate(output)
+    except (jsonschema.ValidationError, ValidationError) as exc:
+        raise SynthesisError(f"invalid synthesis output: {_short(exc)}") from exc
+    wanted = [q.id for q in protocol.questions]
+    given = [q.question_id for q in synthesis.questions]
+    problems = []
+    repeated = sorted({i for i in given if given.count(i) > 1})
+    if repeated:
+        problems.append(f"synthesised more than once: {', '.join(repeated)}")
+    unknown = [i for i in given if i not in wanted]
+    if unknown:
+        problems.append(f"not in the protocol: {', '.join(unknown)}")
+    missing = [i for i in wanted if i not in given]
+    if missing:
+        problems.append(f"not synthesised: {', '.join(missing)}")
+    strangers = [p for p in synthesis.cited() if p not in included]
+    if strangers:
+        problems.append(f"cites papers that are not included: {', '.join(strangers[:5])}")
+    if problems:
+        raise SynthesisError("invalid synthesis: " + "; ".join(problems))
+    order = {qid: n for n, qid in enumerate(wanted)}
+    return synthesis.model_copy(
+        update={"questions": tuple(sorted(synthesis.questions, key=lambda q: order[q.question_id]))}
+    )
+
+
+def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol) -> str:
+    """The report as Markdown (see the module doc); the same inputs give the same text."""
+    papers = {pid: store.read_paper(pid) for pid in store.list_papers()}
+    keys = citation_keys([papers[pid] for pid in store.list_papers()])
+    questions = {q.id: q for q in protocol.questions}
+    answers = final_answers(store)
+    counts = identification(store)
+    screened = len(final_decisions(store))
+    included = len(included_papers(store))
+
+    def cite(ids: tuple[str, ...]) -> str:
+        return "[" + "; ".join(keys[p] for p in ids) + "]"
+
+    lines = [
+        f"# {_plain(store.meta.name)}: literature review report",
+        "",
+        f"**Review question.** {_plain(protocol.review_question)}",
+        "",
+        "## Methods",
+        "",
+        (
+            f"Records identified: {counts.records_from_databases} from databases, "
+            f"{counts.records_from_uploads} uploaded, {counts.records_from_citation_searching} "
+            f"from citation searching; {counts.duplicates_removed} duplicates removed. "
+            f"Papers screened: {screened}. Papers included: {included}."
+        ),
+        "",
+        "## Overview",
+        "",
+        _plain(synthesis.overview),
+    ]
+    for item in synthesis.questions:
+        question = questions[item.question_id]
+        lines += ["", f"## {item.question_id}. {_plain(question.text)}", "", _plain(item.summary)]
+        if item.themes:
+            lines += ["", "### Themes", ""]
+            lines += [
+                f"- **{_plain(t.name)}**: {_plain(t.description)} {cite(t.papers)}"
+                for t in item.themes
+            ]
+        if item.gaps:
+            lines += ["", "### Gaps", ""]
+            lines += [f"- {_plain(g)}" for g in item.gaps]
+        if item.contradictions:
+            lines += ["", "### Contradictions", ""]
+            lines += [f"- {_plain(c.description)} {cite(c.papers)}" for c in item.contradictions]
+    cited = sorted(synthesis.cited(), key=lambda p: keys[p])
+    lines += ["", "## Evidence", ""]
+    for pid in cited:
+        lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
+        for qid, final in answers.get(pid, {}).items():
+            answer = final.answer
+            if answer.found:
+                lines.append(
+                    f"- {qid}: {_plain(answer.answer)} (p. {answer.page}: "
+                    f'"{_plain(answer.quote or "")}"; quote check: {answer.quote_check}; '
+                    f"{final.source})"
+                )
+            else:
+                lines.append(f"- {qid}: not reported ({final.source})")
+        lines.append("")
+    lines += ["## References", ""]
+    lines += [f"- [{keys[pid]}] {_reference(papers[pid])}" for pid in cited]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _reference(paper: PaperRecord) -> str:
+    authors = "; ".join(_plain(a) for a in paper.authors) or "Anonymous"
+    parts = [f"{authors} ({paper.year or 'n.d.'}). {_plain(paper.title)}."]
+    if paper.venue:
+        parts.append(f"{_plain(paper.venue)}.")
+    if paper.doi:
+        parts.append(f"doi:{_plain(paper.doi)}")
+    return " ".join(parts)
+
+
+_BLOCK_START = re.compile(r"^[#>\-*+=|`]|^\d+[.)]\s")
+
+
+def _plain(text: str) -> str:
+    """``text`` on one line, so paper-supplied text cannot open a heading or a block."""
+    line = " ".join(text.split())
+    return "\\" + line if _BLOCK_START.match(line) else line
+
+
+def _short(exc: Exception) -> str:
+    text = " ".join(str(exc).split())
+    return text if len(text) <= _ERROR_CHARS else text[: _ERROR_CHARS - 1] + "…"

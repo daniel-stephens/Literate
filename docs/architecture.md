@@ -948,4 +948,18 @@ the agent's `not_found`. `ProjectFlow.submit_manual_review(by)` (`literate submi
 submits a review people answered entirely; with no agent answer, approval needs no calibration.
 `show <slug> review` prints the calibration line and the checks due. `adopted_questions(store)` is
 the adopted protocol's question ids, shared by the final record and `show`.
+## Synthesis document and report (`literate.core.synthesis`, H4-3a)
+
+The synthesis agent (H4-3b) submits `SYNTHESIS_OUTPUT_SCHEMA`: an overview and, per protocol
+question, a summary, themes (name, description, the papers they rest on), gaps, and contradictions
+(at least two papers). `synthesis_from_output(output, protocol, included)` refuses a missing,
+unknown or repeated question, any cited paper that is not included, and blank text; questions come
+back in protocol order. `render_report(synthesis, store, protocol)` writes Markdown: the title and
+review question; a methods line with the identification counts (`identification`), the papers
+screened (`final_decisions`) and included (`included_papers`); one section per question with
+`[key]` citations; an evidence appendix giving each cited paper's final answers with quote, page,
+quote check and source, so every claim traces to a quote (rule 2); and the references of the cited
+papers. Keys come from `export.citations.citation_keys` over the library in store order, the same
+keys `export_library` writes to `references.bib`. Paper and agent text is put on one line and a
+leading Markdown marker is escaped, so it cannot open a heading. The output is deterministic.
 
