@@ -176,11 +176,20 @@ def test_every_question_keeps_a_share_of_the_cap(
     from literate.stages import synthesis
 
     monkeypatch.setattr(synthesis, "MAX_INPUT_CHARS", 400)
-    message = synthesis.synthesis_message(
-        flow.store,
-        flow.store and __import__("tests.stages.test_review", fromlist=["PROTOCOL"]).PROTOCOL,
-    )
+    message = synthesis.synthesis_message(flow.store, PROTOCOL)
     body = message.split("<papers>\n", 1)[1].split("\n</papers>", 1)[0]
     assert all(f"Q{n} [" in body for n in (1, 2, 3))  # the last question is not pushed out
     assert "more papers cut to fit]" in body
     assert "Notes on papers" in body
+
+
+def test_a_failed_submit_names_the_report_left_behind(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disk says no " + "x" * 400)  # long enough to be shortened
+
+    monkeypatch.setattr(flow, "submit", broken)
+    outcome, _ = _run(flow, FakeTurn.final(_output()))
+    assert not outcome.ok and outcome.reason is not None
+    assert outcome.reason.startswith("error: report v1 was written but not submitted;")

@@ -229,8 +229,8 @@ def _write_and_submit(
         flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     except Exception as exc:  # the run may be paid for; its failure must be recorded
         _log.exception("writing or submitting the report failed")
-        note = f" (report v{written} was written but not submitted)" if written else ""
-        reason = shorten(f"error: writing the report failed: {type(exc).__name__}: {exc}{note}")
+        note = f"report v{written} was written but not submitted; " if written else ""
+        reason = shorten(f"error: {note}writing the report failed: {type(exc).__name__}: {exc}")
         return _fail(flow, "error", reason, result)
     version = written
     return SynthesisOutcome(

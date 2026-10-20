@@ -66,6 +66,10 @@ PROTOCOL_CHECKPOINT = "scoping"
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
 NOTE_WRITTEN = "note.written"
+SYNTHESIS = "synthesis"
+"""Approving this checkpoint (the sign-off) writes every export (``literate.export.report``)."""
+EXPORT_DONE = "export.done"
+EXPORT_FAILED = "export.failed"
 AnswerRow = tuple[str, str, bool, str, str | None, int | None]
 """A person's answer to record: paper, question, found, answer, quote, page."""
 PAPERS_MERGED = "papers.merged"
@@ -239,6 +243,10 @@ class ProjectFlow:
         or every agent answer under ``human_checks: all``); ``auto`` is also refused while a final
         answer's quote is ``not_found``. A completed calibration is noted after the approval.
 
+        Approving ``synthesis`` (the sign-off) also writes every export
+        (:func:`~literate.export.report.export_all`): an ``export.done`` event with the files, or
+        ``export.failed``; the approval stands either way.
+
         Approving ``scoping`` also adopts the latest protocol version: ``project.yaml`` gets its
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
         ``Review question`` section shows it.
@@ -263,6 +271,8 @@ class ProjectFlow:
             self._merge_results(results, by)
         if selection is not None:
             self._merge_selection(selection, by)
+        if checkpoint == SYNTHESIS:
+            self._export(by)
         if adopted is not None:
             number, _ = adopted
             try:
@@ -612,6 +622,29 @@ class ProjectFlow:
             data={QUERIES_APPROVED: version},
         )
         return version
+
+    def _export(self, by: str) -> None:
+        """Write every export after the sign-off; a failure is recorded, never undoes it."""
+        # deferred: the exports read the PRISMA counts, whose module imports this one
+        from literate.export.report import export_all
+
+        try:
+            files, _ = export_all(self._store)
+        except Exception as exc:  # recorded, never silent; the approval already stands
+            _log.exception("exporting the reports failed")
+            self._store.append(
+                "events",
+                Event(
+                    kind=EXPORT_FAILED,
+                    stage=SYNTHESIS,
+                    by=by,
+                    data={"error": f"{type(exc).__name__}: {exc}"},
+                ),
+            )
+            return
+        self._store.append(
+            "events", Event(kind=EXPORT_DONE, stage=SYNTHESIS, by=by, data={"files": files})
+        )
 
     def _merge_results(self, plan_version: int, by: str) -> None:
         """Add the approved search results (:func:`plan_runs`) to the library."""

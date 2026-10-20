@@ -6,10 +6,10 @@ selected runtime; ``run gather.search`` runs the query agent, or the approved qu
 ``approve-queries``; ``run gather.snowball`` looks up citations and runs the snowball agent;
 ``run filter`` screens the library with the filter agent; ``run review`` answers the included
 papers; ``run synthesis`` drafts the report. The CLI never writes a file itself and never imports
-a vendor SDK (runtimes are built by :func:`~literate.runtime.select.make_runtime`). ``chat``,
-``export`` and ``eval`` are registered so the help is complete, and exit with
-:data:`EXIT_NOT_YET` until their backlog items land. Output is plain text, one fact per line, or
-one JSON object with ``--json``.
+a vendor SDK (runtimes are built by :func:`~literate.runtime.select.make_runtime`). ``export``
+writes the PRISMA counts and diagram, BibTeX and CSV through the store. ``eval`` is registered so
+the help is complete, and exits with :data:`EXIT_NOT_YET` until its backlog item lands. Output is
+plain text, one fact per line, or one JSON object with ``--json``.
 
 Exit codes: 0 success; 1 the agent ran and its checkpoint failed; 2 a usage or user error (unknown
 project, forbidden transition, bad name or file); 3 a command that is not implemented yet.
@@ -53,6 +53,7 @@ from literate.core.protocol import ProtocolError, parse_question_list, protocol_
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import ProjectStore, StoreError
+from literate.export.report import export_all
 from literate.ingest.upload import UploadError, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
@@ -71,7 +72,6 @@ EXIT_USER_ERROR = 2
 EXIT_NOT_YET = 3
 
 NOT_YET: dict[str, str] = {
-    "export": "H4-4 (exports)",
     "eval": "H4-5 (make eval)",
 }
 """Commands in SPEC §3.9 that later backlog items deliver, and which item."""
@@ -1007,6 +1007,29 @@ def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
     return rows
 
 
+def cmd_export(args: argparse.Namespace, out: Output) -> int:
+    """Write the PRISMA counts and diagram, BibTeX and CSV under ``reports/``."""
+    store = _open(args)
+    files, counts = export_all(store)
+    out.fact(
+        "files",
+        [f"reports/{name}" for name in files],
+        "files: " + ", ".join(f"reports/{n}" for n in files),
+    )
+    ident, screen, inc = counts.identification, counts.screening, counts.inclusion
+    out.fact(
+        "prisma",
+        counts.model_dump(mode="json"),
+        f"identified: {ident.records_from_databases} from databases, "
+        f"{ident.records_from_uploads} uploaded, {ident.records_from_citation_searching} from "
+        f"citation searching; {ident.duplicates_removed} duplicates removed\n"
+        f"screened: {screen.screened}; excluded: {screen.excluded}; unsure: {screen.unsure}\n"
+        f"included: {inc.included} ({inc.not_retrieved} not retrieved, {inc.with_answers} with "
+        f"answers)",
+    )
+    return EXIT_OK
+
+
 def cmd_upload(args: argparse.Namespace, out: Output) -> int:
     """Copy PDFs into the project and ingest them; drafts and submits ``gather.upload`` there."""
     flow = ProjectFlow(_open(args))
@@ -1220,6 +1243,10 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("file", help="the edited protocol (YAML, as printed by `show`)")
     edit.add_argument("--by", default=None, help="your id (default: $USER)")
     edit.set_defaults(func=cmd_edit)
+
+    export = sub.add_parser("export", help="write PRISMA counts and diagram, BibTeX and CSV")
+    export.add_argument("slug")
+    export.set_defaults(func=cmd_export)
 
     for name, item in NOT_YET.items():
         later = sub.add_parser(name, help=f"(not yet: arrives with {item})")

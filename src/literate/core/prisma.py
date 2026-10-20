@@ -3,15 +3,18 @@
 Nothing here is typed in by a person or a model. Every number comes from
 ``searches/<run_id>.json`` (the ``full`` runs of each plan whose results were approved and merged)
 and from ``events.jsonl`` (``ingest.done`` for uploads, ``papers.merged`` for duplicates). Screening
-and inclusion counts are added by the filter stage (H3); ``prisma.json`` and the diagram are H4-4.
+and inclusion counts (:func:`prisma`) come from the final decision record (H3) and the final
+answers (H4); :func:`render_prisma` draws them as a Mermaid flowchart (H4-4).
 """
 
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.answers import adopted_questions, final_answers
+from literate.core.decisions import final_decisions, included_papers, latest_agent_decisions
 from literate.core.flow import PAPERS_MERGED, plan_runs
-from literate.core.store import ProjectStore
+from literate.core.store import ProjectStore, UnknownRecordError
 
 INGEST_DONE = "ingest.done"
 """The upload event (``literate.ingest.ingest.INGEST_DONE``; core does not import ingest)."""
@@ -103,3 +106,142 @@ def identification(store: ProjectStore) -> Identification:
         records_after_duplicates_removed=len(uploads) + added,
         records_from_citation_searching=snowball_added,
     )
+
+
+class Screening(BaseModel):
+    """The screening box: what the final decision record says about every decided paper."""
+
+    model_config = ConfigDict(frozen=True)
+
+    screened: int = 0
+    """Papers with a final screening decision."""
+    excluded: int = 0
+    excluded_by_criterion: dict[str, int] = {}
+    """Excluded papers by deciding criterion id; a decision naming several counts under each."""
+    unsure: int = 0
+    """Papers whose final decision is ``unsure``."""
+    agent_screened_person_checked: int = 0
+    """Papers the agent screened and a person then confirmed or overturned."""
+    agent_screened_unchecked: int = 0
+    """Papers whose final decision is the agent's (the bundle let it stand)."""
+    people_only: int = 0
+    """Papers a person decided with no agent decision (labels, manual screening)."""
+
+
+class Inclusion(BaseModel):
+    """The included box."""
+
+    model_config = ConfigDict(frozen=True)
+
+    included: int = 0
+    not_retrieved: int = 0
+    """Included papers without page text (no PDF): reports not retrieved."""
+    with_answers: int = 0
+    """Included papers with a final answer to every question of the adopted protocol."""
+
+
+class Prisma(BaseModel):
+    """The whole flow: identification, screening, inclusion; every number from the log."""
+
+    model_config = ConfigDict(frozen=True)
+
+    protocol_version: int
+    identification: Identification
+    screening: Screening
+    inclusion: Inclusion
+
+
+def prisma(store: ProjectStore) -> Prisma:
+    """The PRISMA counts of ``store``, computed from the log and the decision record."""
+    final = final_decisions(store)
+    agent = latest_agent_decisions(store)
+    by_criterion: dict[str, int] = {}
+    excluded = unsure = checked = unchecked = people = 0
+    for paper, item in final.items():
+        decision = item.decision
+        if decision.decision == "exclude":
+            excluded += 1
+            for criterion in decision.criterion.split(","):
+                by_criterion[criterion] = by_criterion.get(criterion, 0) + 1
+        elif decision.decision == "unsure":
+            unsure += 1
+        if item.source == "agent":
+            unchecked += 1
+        elif paper in agent:
+            checked += 1
+        else:
+            people += 1
+    included = included_papers(store)
+    questions = set(adopted_questions(store))
+    answers = final_answers(store)
+    no_text = 0
+    for paper in included:
+        try:
+            pages = store.read_pages(paper)
+        except UnknownRecordError:
+            pages = []
+        if not any(p.text.strip() for p in pages):
+            no_text += 1
+    return Prisma(
+        protocol_version=store.meta.protocol_version,
+        identification=identification(store),
+        screening=Screening(
+            screened=len(final),
+            excluded=excluded,
+            excluded_by_criterion=dict(sorted(by_criterion.items())),
+            unsure=unsure,
+            agent_screened_person_checked=checked,
+            agent_screened_unchecked=unchecked,
+            people_only=people,
+        ),
+        inclusion=Inclusion(
+            included=len(included),
+            not_retrieved=no_text,
+            with_answers=sum(
+                1 for p in included if questions and questions <= answers.get(p, {}).keys()
+            ),
+        ),
+    )
+
+
+def render_prisma(counts: Prisma) -> str:
+    """A PRISMA flow diagram as a Mermaid flowchart in Markdown; deterministic."""
+    ident = counts.identification
+    screen = counts.screening
+    inc = counts.inclusion
+    reasons = "<br/>".join(f"{c}: {n}" for c, n in screen.excluded_by_criterion.items())
+    lines = [
+        "# PRISMA flow",
+        "",
+        f"Protocol v{counts.protocol_version}. Every number is computed from the project log.",
+        "",
+        "```mermaid",
+        "flowchart TD",
+        f'    db["Records from databases (n = {ident.records_from_databases})"]',
+        f'    up["Records uploaded (n = {ident.records_from_uploads})"]',
+        f'    cs["Records from citation searching (n = {ident.records_from_citation_searching})"]',
+        f'    dup["Duplicates removed (n = {ident.duplicates_removed})"]',
+        f'    scr["Records screened (n = {screen.screened})"]',
+        f'    exc["Records excluded (n = {screen.excluded})'
+        + (f"<br/>{reasons}" if reasons else "")
+        + '"]',
+        f'    uns["Unsure (n = {screen.unsure})"]',
+        f'    nr["Reports not retrieved (n = {inc.not_retrieved})"]',
+        f'    inc["Studies included (n = {inc.included})<br/>with answers: {inc.with_answers}"]',
+        "    db --> dup",
+        "    up --> dup",
+        "    dup --> scr",
+        "    cs --> scr",
+        "    scr --> exc",
+        "    scr --> uns",
+        "    scr --> inc",
+        "    inc --> nr",
+        "```",
+        "",
+        (
+            f"Screening: {screen.agent_screened_person_checked} screened by the agent and checked "
+            f"by a person, {screen.agent_screened_unchecked} by the agent alone, "
+            f"{screen.people_only} by people only."
+        ),
+    ]
+    return "\n".join(lines) + "\n"
