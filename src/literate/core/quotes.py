@@ -11,7 +11,8 @@ inside is kept) and compares the two with every space removed, since PDF extract
 - ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
   (an exact match one page off counts here);
 - ``wrong_page``: the same on any other page;
-- ``not_found``: none of these (also a blank quote or a paper with no text).
+- ``not_found``: none of these (also a quote with no letter or digit, such as a bare ellipsis,
+  or a paper with no text).
 
 ``not_found`` answers can never be auto-approved (enforced where answers are approved).
 """
@@ -43,8 +44,10 @@ _TRANSLATE: dict[int, str | None] = {
 _LINE_HYPHEN = re.compile(r"(\w)[-\u00ad\u2010][ \t]*\r?\n[ \t]*(\w)")
 """A word broken across a line by a hyphen, a soft hyphen or U+2010; joined before translation."""
 _SPACE = re.compile(r"\s+")
-_FRAMING_ELLIPSIS = re.compile(r"^(?:\.{3}\s*)+|(?:\s*\.{3})+$")
-"""``...`` at the start or end of a normalised quote (NFKC makes ``…`` three dots)."""
+_FRAMING_ELLIPSIS = re.compile(r"^\s*(?:\.\s*){3,}|(?:\s*\.){3,}\s*$")
+"""Three or more dots, spaced or not, at the start or end of a normalised quote (NFKC makes ``…``
+three dots)."""
+_WORD = re.compile(r"\w")
 
 
 class QuoteResult(BaseModel):
@@ -100,7 +103,7 @@ def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult
     """Check ``quote`` against the paper's ``pages``, cited at ``page`` (see the module doc)."""
     needle = _squash(_FRAMING_ELLIPSIS.sub("", normalise(quote)))
     texts = {p.page: _squash(normalise(p.text)) for p in pages}
-    if not needle or not any(texts.values()):
+    if not _WORD.search(needle) or not any(texts.values()):  # blank, or punctuation only
         return QuoteResult(check="not_found")
     cited = texts.get(page)
     if cited is not None and _overlaps_cited(needle, texts, page):

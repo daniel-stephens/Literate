@@ -140,17 +140,45 @@ ELLIPSIS = chr(0x2026)
     ],
 )
 def test_a_framing_ellipsis_is_not_part_of_the_quote(quote: str) -> None:
-    assert (check_quote(quote, PAGES, 1).check, check_quote(quote, PAGES, 1).page) == ("exact", 1)
+    result = check_quote(quote, PAGES, 1)
+    assert (result.check, result.page) == ("exact", 1)
 
 
 def test_an_inner_ellipsis_is_kept() -> None:
+    # the dots stay in the quote, so it is close to the page but not on it verbatim
     result = check_quote("We study how ... large language models reason", PAGES, 1)
-    assert result.check != "exact"
+    assert (result.check, result.page) == ("fuzzy", 1)
 
 
-@pytest.mark.parametrize("quote", ["...", ELLIPSIS, f" {ELLIPSIS} ... ", ". . ."])
-def test_a_quote_that_is_only_an_ellipsis_is_not_found(quote: str) -> None:
-    assert check_quote(quote, PAGES, 1).check == "not_found"
+DOTTED = [
+    PageText(page=1, text="Contents\nIntroduction . . . . . . . . 3\nMethods ... 7\nWait... what?"),
+    PageText(page=2, text="It ends here. Then, a comma."),
+]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "...",
+        ELLIPSIS,
+        f" {ELLIPSIS} ... ",
+        ". . .",
+        "....",
+        f"{ELLIPSIS}.",
+        f"{ELLIPSIS},",
+        ". , .",
+    ],
+)
+@pytest.mark.parametrize("page", [1, 2])
+def test_a_quote_without_words_is_not_found(quote: str, page: int) -> None:
+    # the pages hold ".", ",", "..." and dot leaders, so only the word check stops a match
+    result = check_quote(quote, DOTTED, page)
+    assert (result.check, result.page) == ("not_found", None)
+
+
+def test_spaced_dots_frame_a_quote_too() -> None:
+    result = check_quote(". . . It ends here. . . .", DOTTED, 2)
+    assert (result.check, result.page) == ("exact", 2)
 
 
 SQUEEZED = [
