@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H6-15 (#166): a quote interrupted by a caption or footnote inside the quoted paragraph matches as `fuzzy` when its text is verbatim pieces of 20+ characters in order with at most three gaps (`_gapped`).
 - H6-14 (#164): the quote check ignores intra-word hyphens (a real hyphen at a line break no longer breaks a faithful quote); signs are kept. PR #163 nit: PROGRESS names the H6-16 re-run.
 - H6-13 (#162): live eval runs with both models after H6-11 and H6-12; gpt-4o-mini meets the quote-check target (0.91) and filter agreement is 0.89 (mini) and 1.00 (gpt-4.1); compared in `docs/PROGRESS.md`.
 - H6-12 (#159): the filter agent sees exclusion criteria as "met = exclude the paper for this reason", and its prompt explains negatively worded exclusions.

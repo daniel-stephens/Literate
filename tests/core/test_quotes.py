@@ -277,3 +277,58 @@ def test_a_sign_touching_a_word_is_kept() -> None:
     assert check_quote("Accuracy fell to -0.5 points", HYPHENS, 4).check == "exact"
     assert check_quote("see ranges 35 and (Δ0.05) here", HYPHENS, 4).check != "exact"
     assert check_quote("see ranges 3-5 and (Δ-0.05) here", HYPHENS, 4).check == "exact"
+
+
+CAPTIONED = [
+    PageText(
+        page=1,
+        text=(
+            "Several large benchmarks contain a lot of narrative content in this way. For\n"
+            "Figure 1: The twelve primary narrative features of the taxonomy.\n"
+            "example, we estimate approximately 1 in 7 BIG-bench questions contains a story.\n"
+            "Accuracy was 71% on the hard split."
+        ),
+    ),
+    PageText(page=2, text="Unrelated text on the next page."),
+]
+QUOTED = (
+    "Several large benchmarks contain a lot of narrative content in this way. For example, we "
+    "estimate approximately 1 in 7 BIG-bench questions contains a story."
+)
+
+
+def test_a_quote_around_a_caption_is_fuzzy_on_the_cited_page() -> None:
+    result = check_quote(QUOTED, CAPTIONED, 1)
+    assert (result.check, result.page) == ("fuzzy", 1)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        # the pieces out of order
+        "example, we estimate approximately 1 in 7 BIG-bench questions contains a story. "
+        "Several large benchmarks contain a lot of narrative content in this way. For",
+        # assembled from many short scraps
+        "Several large benchmarks the twelve primary approximately 1 in 7 hard split",
+    ],
+)
+def test_out_of_order_short_or_scattered_pieces_are_not_found(quote: str) -> None:
+    assert check_quote(quote, CAPTIONED, 1).check == "not_found"
+
+
+def test_too_many_gaps_are_not_matched() -> None:
+    from literate.core.quotes import MAX_GAPS, MIN_PIECE
+
+    rng = random.Random(9)
+    words = [
+        "".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(MIN_PIECE + 5))
+        for _ in range(MAX_GAPS + 3)
+    ]
+    filler = ["".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(60)) for _ in words]
+    page = [
+        PageText(page=1, text=" ".join(w + " " + f for w, f in zip(words, filler, strict=True)))
+    ]
+    within = "".join(words[: MAX_GAPS + 1])
+    assert check_quote(within, page, 1).check == "fuzzy"
+    beyond = "".join(words[: MAX_GAPS + 2])
+    assert check_quote(beyond, page, 1).check == "not_found"

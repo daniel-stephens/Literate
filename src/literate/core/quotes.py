@@ -10,7 +10,8 @@ hyphen between a word character and a letter removed (``8B-Instruct``); it looks
 
 - ``exact``: on the cited page, or running across a page break into or out of it;
 - ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
-  (an exact match one page off counts here);
+  (an exact match one page off counts here), or the quote's text on the cited page and its
+  neighbours as verbatim pieces in order around a caption or footnote (:func:`_gapped`);
 - ``wrong_page``: the same on any other page;
 - ``not_found``: none of these (also a quote with no letter or digit, such as a bare ellipsis,
   or a paper with no text).
@@ -56,6 +57,10 @@ _ELLIPSIS = re.compile(r"(?:\s*\.){3,}\s*")
 """An inner ellipsis: three or more dots, spaced or not (after the framing ones are dropped)."""
 MIN_FRAGMENT = 20
 """The least length, in characters without spaces, of a fragment of an elided quote that counts."""
+MIN_PIECE = 20
+"""The least length of every verbatim piece in a gapped match (H6-15)."""
+MAX_GAPS = 3
+"""The most gaps a quote may have in a gapped match (H6-15)."""
 _RANK = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3}
 """Checks from weakest to strongest; an elided quote gets its weakest fragment's."""
 _WORD = re.compile(r"\w")
@@ -155,10 +160,40 @@ def _check_needle(needle: str, texts: dict[int, str], page: int) -> QuoteResult:
             best_near = (page, across)
     if best_near[1] >= FUZZY_RATIO:
         return QuoteResult(check="fuzzy", page=best_near[0], ratio=best_near[1])
+    if cited is not None:  # a caption or footnote inside the quoted paragraph (H6-15)
+        around = texts.get(page - 1, "") + cited + texts.get(page + 1, "")
+        if _gapped(needle, around):
+            return QuoteResult(check="fuzzy", page=page, ratio=1.0)
     far = _best(needle, [(n, t) for n, t in sorted(texts.items()) if n not in near])
     if far[1] >= FUZZY_RATIO:
         return QuoteResult(check="wrong_page", page=far[0], ratio=far[1])
     return QuoteResult(check="not_found", ratio=max(best_near[1], far[1]))
+
+
+def _gapped(needle: str, text: str) -> bool:
+    """Whether ``needle`` is in ``text`` as verbatim pieces, in order, with at most
+    :data:`MAX_GAPS` gaps: each piece is the longest prefix of what is left found after the last
+    piece, and every piece, the last included, has :data:`MIN_PIECE` characters or more."""
+    start = 0
+    gaps = 0
+    rest = needle
+    while rest:
+        low, high = 0, len(rest)
+        while low < high:  # the longest prefix of ``rest`` found at or after ``start``
+            middle = (low + high + 1) // 2
+            if text.find(rest[:middle], start) >= 0:
+                low = middle
+            else:
+                high = middle - 1
+        if low < MIN_PIECE:  # the last piece too: a short tail could be found anywhere
+            return False
+        at = text.find(rest[:low], start)
+        if rest is not needle and at != start:
+            gaps += 1
+            if gaps > MAX_GAPS:
+                return False
+        start, rest = at + low, rest[low:]
+    return True
 
 
 def _squash(text: str) -> str:
