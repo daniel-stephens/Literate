@@ -72,9 +72,17 @@ def test_the_client_points_at_the_address(
     monkeypatch.setenv(API_KEY_ENV, "secret-local")
     LocalRuntime(tracker)
     assert built["base_url"] == DEFAULT_BASE_URL and built["api_key"] == "secret-local"
+    LocalRuntime(tracker, base_url="http://elsewhere:8000/v1")  # never the server's key elsewhere
+    assert built["api_key"] == "local"
 
 
 def test_base_url_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert base_url_from_env() == DEFAULT_BASE_URL
     monkeypatch.setenv(BASE_URL_ENV, " http://lm-studio:1234/v1 ")
     assert base_url_from_env() == "http://lm-studio:1234/v1"
+
+
+def test_a_cloud_model_with_the_same_name_is_still_priced(tracker: CostTracker) -> None:
+    tracker.charge_nothing_for("local")
+    assert tracker.check("gpt-4o-mini", 1000, 1000, runtime="local") == 0.0
+    assert tracker.check("gpt-4o-mini", 1000, 1000, runtime="openai") > 0.0

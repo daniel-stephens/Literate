@@ -27,8 +27,9 @@ function isPriced(model: string, priced: { id: string }[]): boolean {
   return priced.some((m) => m.id === model || m.id === base);
 }
 
-function stateOf(result: LlmCheck | null, checking: boolean): { tone: string; word: string } {
-  if (checking || result === null) return { tone: "checking", word: "Checking…" };
+function stateOf(result: LlmCheck | null, checking: boolean, error: string | null = null): { tone: string; word: string } {
+  if (checking) return { tone: "checking", word: "Checking…" };
+  if (result === null) return error ? { tone: "off", word: "Check failed" } : { tone: "checking", word: "Checking…" };
   if (!result.active) return { tone: "off", word: "Not connected" };
   if (result.model_listed === false) return { tone: "warn", word: "Connected, model not found" };
   if (result.tools === false) return { tone: "warn", word: "Connected, model cannot call tools" };
@@ -55,15 +56,15 @@ function useServerConfig(): ServerConfig | null {
 /** The small status for the stage header; clicking it opens the Project page. */
 export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void }) {
   const { config } = useReviewConfig(slug);
-  const { result, checking } = useLlmStatus(config);
-  const { tone, word } = stateOf(result, checking);
+  const { result, checking, error } = useLlmStatus(config);
+  const { tone, word } = stateOf(result, checking, error);
   const model = result?.model ?? config?.model ?? null;
   return (
     <button
       type="button"
       className={`llm-pill ${tone}`}
-      title={result?.reason ?? word}
       onClick={onOpen}
+      title={result?.reason ?? error ?? word}
       aria-label={`LLM connection: ${word}${model ? `, ${model}` : ""}`}
     >
       <span className="dot" aria-hidden="true" />
@@ -85,7 +86,7 @@ export default function LlmConnection({ slug, person }: { slug: string; person: 
       </p>
     );
   }
-  const { tone, word } = stateOf(result, checking);
+  const { tone, word } = stateOf(result, checking, error);
   return (
     <section className={`llm-bar ${tone}`} aria-label="LLM connection">
       <span className="dot" aria-hidden="true" />
@@ -134,6 +135,7 @@ function LlmModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLSelectElement>(null);
+  const latest = useRef(0); // only the newest test's answer is shown
   const named = person.trim() !== "";
 
   useEffect(() => {
@@ -155,20 +157,23 @@ function LlmModal({
 
   /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
   async function test(chosen: string = model) {
+    const ticket = ++latest.current;
     setTesting(true);
     setError(null);
     const address = local ? baseUrl.trim() || null : null;
     try {
       let result = await checkNow(runtime || null, chosen.trim() || null, address);
+      if (ticket !== latest.current) return; // a newer test (another model) is under way
       if (result.active && !chosen && result.models.length > 0 && local) {
         setModel(result.models[0]);
         result = await checkNow(runtime || null, result.models[0], address); // can it call tools?
+        if (ticket !== latest.current) return;
       }
       setCheck(result);
     } catch (err) {
-      setError((err as Error).message);
+      if (ticket === latest.current) setError((err as Error).message);
     } finally {
-      setTesting(false);
+      if (ticket === latest.current) setTesting(false);
     }
   }
 

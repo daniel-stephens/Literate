@@ -454,6 +454,27 @@ def test_run_follows_the_review_config(
     assert code != EXIT_OK and "config.yaml cannot be read" in err
 
 
+def test_run_on_a_local_llm_passes_its_model_and_address(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _at_scoping(tmp_path, capsys)
+    built: list[tuple[str, dict[str, Any]]] = []
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        built.append((name, options))
+        return FakeRuntime([FakeTurn.final(SCOPING_OUTPUT)], tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    save_config(
+        store,
+        {"runtime": "local", "model": "qwen2.5:7b", "base_url": "http://box:11434/v1"},
+        by="dana",
+    )
+    code, _, err = run(tmp_path, "run", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert built == [("local", {"model": "qwen2.5:7b", "base_url": "http://box:11434/v1"})]
+
+
 def test_run_scoping_with_questions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

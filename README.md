@@ -125,7 +125,8 @@ asks the provider for its models. A local LLM is any server with an OpenAI-compa
 `http://localhost:11434/v1`, LM Studio `http://localhost:1234/v1`, vLLM, llama.cpp); its calls cost
 nothing. The model must be able to call tools (for example llama3.1, qwen2.5, mistral-nemo); for
 Ollama the test says so. Server defaults: `LITERATE_LOCAL_BASE_URL`, `LITERATE_LOCAL_MODEL`, and
-`LITERATE_LOCAL_API_KEY` if the server wants one.
+`LITERATE_LOCAL_API_KEY` if the server wants one (sent only to the default address, never to
+an address typed in on the page).
 
 The Gather page runs all three gather steps: upload your PDFs, have the agent draft and pilot-test a
 query per database, approve the queries, run them and approve the results, then look up references

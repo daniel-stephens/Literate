@@ -64,12 +64,7 @@ class ReviewConfig(BaseModel):
     @field_validator("base_url")
     @classmethod
     def _http_url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        parts = urlsplit(value)
-        if parts.scheme not in ("http", "https") or not parts.netloc:
-            raise ValueError(f"the address {value!r} is not an http(s) URL")
-        return value.rstrip("/")
+        return http_url(value)
 
     @field_validator("databases")
     @classmethod
@@ -82,6 +77,20 @@ class ReviewConfig(BaseModel):
                 f"unknown database {', '.join(unknown)}; expected some of {', '.join(FACTORIES)}"
             )
         return tuple(name for name in FACTORIES if name in value)  # one each, in search order
+
+
+def http_url(value: str | None) -> str | None:
+    """``value`` without a trailing slash if it is an http(s) URL; ``None`` stays ``None``.
+
+    Raises:
+        ValueError: any other scheme, or no host.
+    """
+    if value is None:
+        return None
+    parts = urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ValueError(f"the address {value!r} is not an http(s) URL")
+    return value.rstrip("/")
 
 
 def load_config(store: ProjectStore) -> ReviewConfig:

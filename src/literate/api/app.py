@@ -33,7 +33,7 @@ from typing import Any
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
@@ -48,6 +48,7 @@ from literate.core.paths import InvalidNameError, projects_root, validate_id, va
 from literate.core.protocol import ProtocolError
 from literate.core.review_config import (
     ReviewConfigError,
+    http_url,
     load_config,
     resolve_agent,
     runtime_options,
@@ -206,6 +207,13 @@ class LlmCheckIn(BaseModel):
     runtime: str | None = None
     model: str | None = Field(default=None, max_length=100)
     base_url: str | None = Field(default=None, max_length=300)
+
+    @field_validator("base_url", mode="before")
+    @classmethod
+    def _http_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return http_url(value.strip() or None)
+        return value
 
 
 class ChatIn(BaseModel):
