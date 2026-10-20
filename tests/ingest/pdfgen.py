@@ -27,10 +27,36 @@ def make_pdf(pages: list[list[str]]) -> bytes:
     return _pdf([_stream(lines) for lines in pages])
 
 
-def make_placed_pdf(pages: list[list[Placed]], width: int = 612, left: int = 0) -> bytes:
+Turned = tuple[float, float, str, bool]
+"""A line turned 90 degrees at ``(x, y)``: counter-clockwise when the flag is set (reading upwards,
+as arXiv's side stamp does), else clockwise (reading downwards). ``|`` kerns words apart."""
+
+
+def make_placed_pdf(
+    pages: list[list[Placed]],
+    width: int = 612,
+    left: int = 0,
+    turned: list[list[Turned]] | None = None,
+) -> bytes:
     """A PDF whose lines are placed at given positions (for columns), ``width`` points wide, its
-    MediaBox starting at x = ``left`` (positions are in the same coordinates)."""
-    return _pdf([_placed_stream(lines) for lines in pages], width, left)
+    MediaBox starting at x = ``left`` (positions are in the same coordinates); ``turned`` adds
+    rotated lines to each page."""
+    extra = turned or [[] for _ in pages]
+    streams = [
+        b" ".join(part for part in (_placed_stream(lines), _turned_stream(rot)) if part)
+        for lines, rot in zip(pages, extra, strict=True)
+    ]
+    return _pdf(streams, width, left)
+
+
+def _turned_stream(lines: list[Turned]) -> bytes:
+    ops = []
+    for x, y, text, counter_clockwise in lines:
+        matrix = "0 1 -1 0" if counter_clockwise else "0 -1 1 0"
+        words = " ".join(f"({_escape(w)})" for w in text.split("|"))
+        kerned = words.replace(") (", f") -{KERN_GAP} (")
+        ops.append(f"BT /F1 10 Tf {matrix} {x} {y} Tm [{kerned}] TJ ET")
+    return " ".join(ops).encode("latin-1")
 
 
 def _stream(lines: list[str]) -> bytes:

@@ -9,7 +9,9 @@ with no text keep their number, and a page that fails is reported instead of sil
 A page's text is built from its words (:func:`page_text`): words are split at a gap of
 :data:`X_TOLERANCE` points, since PDFs often separate words by kerning rather than a space, and a
 two-column page (:func:`find_gutter`) is read column by column, with full-width lines (a title, a
-wide caption) kept in place between the column blocks.
+wide caption) kept in place between the column blocks. Rotated text, such as arXiv's side stamp
+(``arXiv:2502.07747v1 [cs.CL] 11 Feb 2025``), is kept out of the body and read in its own order
+(:func:`rotated_lines`): margin text first on the page, other rotated text after the body.
 """
 
 from __future__ import annotations
@@ -80,8 +82,12 @@ def extract_pages(data: bytes) -> Extraction:
                 raise PdfReadError("the PDF has no pages")
             for number, page in enumerate(pdf.pages, start=1):
                 try:
-                    words = page.extract_words(x_tolerance=X_TOLERANCE)
-                    text = page_text(words, page.width, origin=float(page.bbox[0]))
+                    upright = page.filter(_is_upright)
+                    words = upright.extract_words(x_tolerance=X_TOLERANCE)
+                    body = page_text(words, page.width, origin=float(page.bbox[0]))
+                    rotated = [c for c in page.chars if not _is_upright(c)]
+                    margin, inner = rotated_lines(rotated, _extent(words))
+                    text = "\n".join(part for part in [*margin, body, *inner] if part)
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
@@ -135,11 +141,10 @@ def find_gutter(
 ) -> float | None:
     """The x of the gap between two columns, or ``None`` for a single-column page.
 
-    The candidate is the whole-point x between 40% and 60% of the page width (from ``origin``) whose
-    strip of
-    ``2 * GUTTER_HALF_WIDTH`` points the fewest words overlap. It is a gutter when at most
-    :data:`MAX_GUTTER_LINES` of the lines cross it (a single column crosses it on most lines, a
-    second column almost never) and each side holds :data:`MIN_COLUMN_SHARE` of the words.
+    The candidate is the whole-point x between 40% and 60% of the page width (from ``origin``)
+    whose strip of ``2 * GUTTER_HALF_WIDTH`` points the fewest words overlap. It is a gutter when at
+    most :data:`MAX_GUTTER_LINES` of the lines cross it (a single column crosses it on most lines,
+    a second column almost never) and each side holds :data:`MIN_COLUMN_SHARE` of the words.
     """
     if len(words) < MIN_WORDS_FOR_COLUMNS or line_count == 0:
         return None
@@ -151,6 +156,74 @@ def find_gutter(
     if hits <= MAX_GUTTER_LINES * line_count and left >= share and right >= share:
         return x
     return None
+
+
+def rotated_lines(
+    chars: Sequence[Word], body: tuple[float, float] | None = None
+) -> tuple[list[str], list[str]]:
+    """The text of rotated characters: ``(margin lines, other lines)``, one line per vertical run.
+
+    A run is the characters within :data:`LINE_TOLERANCE` points of one x. Text turned
+    counter-clockwise (its matrix's second entry is positive, as in arXiv's stamp) reads from the
+    bottom up, and its lines run left to right; text turned clockwise reads from the top down, and
+    its lines run right to left. Within a run, a gap of more than :data:`X_TOLERANCE` points along
+    the reading direction starts a new word, as for upright text; whitespace is collapsed. A run
+    lies in the margin when it is wholly left or right of ``body``, the x-extent of the page's
+    upright words (every run does when there is none): margin lines go before the body, the
+    others (a turned figure label, a sideways table) after it.
+    """
+    runs: list[list[Word]] = []
+    for char in sorted(chars, key=lambda c: c["x0"]):
+        if runs and abs(runs[-1][0]["x0"] - char["x0"]) < LINE_TOLERANCE:
+            runs[-1].append(char)
+        else:
+            runs.append([char])
+    placed: list[tuple[bool, bool, float, str]] = []  # margin?, upward?, x, text
+    for run in runs:
+        upward = sum(1 for c in run if _turned_counter_clockwise(c)) * 2 >= len(run)
+        line = _run_text(run, upward)
+        if not line:
+            continue
+        left = min(float(c["x0"]) for c in run)
+        right = max(float(c["x1"]) for c in run)
+        margin = body is None or right <= body[0] or left >= body[1]
+        placed.append((margin, upward, left, line))
+    ordered = sorted(placed, key=lambda r: (not r[1], r[2] if r[1] else -r[2]))
+    margin_lines = [text for is_margin, _, _, text in ordered if is_margin]
+    other_lines = [text for is_margin, _, _, text in ordered if not is_margin]
+    return margin_lines, other_lines
+
+
+def _run_text(run: Sequence[Word], upward: bool) -> str:
+    """One run's characters in reading order, a space at each gap wider than X_TOLERANCE."""
+    ordered = sorted(run, key=lambda c: -c["top"] if upward else c["top"])
+    parts: list[str] = []
+    previous: Word | None = None
+    for char in ordered:
+        if previous is not None:
+            gap = previous["top"] - char["bottom"] if upward else char["top"] - previous["bottom"]
+            if gap > X_TOLERANCE:
+                parts.append(" ")
+        parts.append(str(char["text"]))
+        previous = char
+    return " ".join("".join(parts).split())
+
+
+def _extent(words: Sequence[Word]) -> tuple[float, float] | None:
+    """The x-extent of ``words``, or ``None`` when there are none."""
+    if not words:
+        return None
+    return min(float(w["x0"]) for w in words), max(float(w["x1"]) for w in words)
+
+
+def _is_upright(obj: Word) -> bool:
+    """Whether a page object is not a rotated character (everything but chars counts as upright)."""
+    return obj.get("object_type") != "char" or bool(obj.get("upright", True))
+
+
+def _turned_counter_clockwise(char: Word) -> bool:
+    matrix = char.get("matrix") or (1, 0, 0, 1, 0, 0)
+    return float(matrix[1]) > 0
 
 
 def _crosses(word: Word, x: float) -> bool:

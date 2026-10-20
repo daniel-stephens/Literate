@@ -220,6 +220,32 @@ def test_a_single_column_page_with_short_lines_and_gaps_is_not_split() -> None:
     assert text.split("\n") == expected
 
 
+def test_rotated_text_inside_the_body_comes_after_it() -> None:
+    title = "A|Benchmark|Title|For|Long|Documents"
+    body = [(72, 720, title), *_column(72, 690, "B", rows=4)]
+    label = (200, 520, "Accuracy|of|the|model", True)  # a turned figure axis label
+    page = extract_pages(make_placed_pdf([body], turned=[[label]])).pages[0]
+    lines = page.text.split("\n")
+    assert lines[0] == "A Benchmark Title For Long Documents"
+    assert lines[-1] == "Accuracy of the model"
+    assert extract_metadata([page]).title == "A Benchmark Title For Long Documents"
+
+
+def test_rotated_words_set_apart_by_kerning_and_clockwise_line_order() -> None:
+    turned = [
+        (575, 700, "second|clockwise|line", False),
+        (590, 700, "first|clockwise|line", False),
+        (30, 300, "a|counter|clockwise|stamp", True),
+    ]
+    page = extract_pages(make_placed_pdf([[(72, 700, "Body|text")]], turned=[turned])).pages[0]
+    assert page.text.split("\n") == [
+        "a counter clockwise stamp",
+        "first clockwise line",
+        "second clockwise line",
+        "Body text",
+    ]
+
+
 def test_a_page_with_few_words_is_one_column() -> None:
     page = [*_column(72, 700, "L", rows=3), *_column(320, 700, "R", rows=3)]  # 36 words
     text = extract_pages(make_placed_pdf([page])).pages[0].text
@@ -304,8 +330,56 @@ def test_abstract_is_capped() -> None:
 
 
 def test_future_years_are_ignored() -> None:
-    meta = extract_metadata(_pages("A Paper With A Title\nSee 2999 and 2019."))
+    meta = extract_metadata(_pages("A Paper With A Title\n© 2999 Nobody. Copyright 2019 Someone."))
     assert meta.year == 2019
+
+
+@pytest.mark.parametrize(
+    ("line", "year"),
+    [
+        ("© 2026 The authors.", 2026),
+        ("©2026", 2026),
+        ("Copyright 2025 by the authors", 2025),
+        ("Published as a conference paper at ICLR 2025", 2025),
+        ("38th Conference on Neural Information Processing Systems (NeurIPS 2024).", 2024),
+        ("Proceedings of the 62nd Annual Meeting, pages 1-9, 2024", 2024),
+        ("Accepted to EMNLP 2023 Findings", 2023),
+        ("IEEE IV 2026", 2026),
+    ],
+)
+def test_the_year_comes_from_a_publication_marker(line: str, year: int) -> None:
+    text = f"A Paper About Long Documents\n{line}\nWe build on prior work (Chang et al., 2019)."
+    assert extract_metadata(_pages(text)).year == year
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Large models have struggled to keep pace (Chang et al., 2024), notably on reasoning.",
+        "The transformer architecture by Vaswani (2017) marked a shift; GPT-2 (Radford, 2019).",
+        "This review examines recent work (2018-2025) across many domains.",
+        "Friday, November 17, 2000. The Year End 2000 performance review is due.",
+        "We use a corpus published in Nature (Smith, 2019) and others.",
+        "This view has been accepted by the community since 2018.",
+        "Prior benchmarks (Liu et al., ACL 2023; Kim, EMNLP 2021) test short inputs.",
+    ],
+)
+def test_a_year_in_running_text_is_not_the_papers(body: str) -> None:
+    meta = extract_metadata(_pages(f"A Paper About Long Documents\nAbstract\n{body}"))
+    assert meta.year is None
+
+
+def test_an_arxiv_stamp_read_from_rotated_text_gives_the_id_and_year() -> None:
+    stamp = "arXiv:2502.07747v1  [cs.CL]  11 Feb 2025"
+    body = [(72, 700, "WHODUNIT:|Evaluation|benchmark|for|culprit|detection")]
+    data = make_placed_pdf([body], turned=[[(30, 250, stamp, True), (590, 700, "draft", False)]])
+    page = extract_pages(data).pages[0]
+    lines = page.text.split("\n")
+    assert lines[:2] == ["arXiv:2502.07747v1 [cs.CL] 11 Feb 2025", "draft"]
+    assert lines[2:] == ["WHODUNIT: Evaluation benchmark for culprit detection"]
+    meta = extract_metadata([page])
+    assert (meta.arxiv_id, meta.year) == ("2502.07747", 2025)
+    assert meta.title == "WHODUNIT: Evaluation benchmark for culprit detection"
 
 
 # ---- ingest_file ---------------------------------------------------------------------------------
