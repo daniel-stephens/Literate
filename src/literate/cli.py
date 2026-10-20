@@ -3,8 +3,9 @@
 ``new``, ``status``, ``approve``, ``send-back``, ``show`` and ``edit`` work on a project folder
 through :class:`~literate.core.flow.ProjectFlow`; ``run scoping`` runs the scoping agent on the
 selected runtime; ``run gather.search`` runs the query agent, or the approved queries after
-``approve-queries``. The CLI never writes a file itself and never imports a vendor SDK (runtimes are
-built by :func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
+``approve-queries``; ``run gather.snowball`` looks up citations and runs the snowball agent. The CLI
+never writes a file itself and never imports a vendor SDK (runtimes are built by
+:func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
 ``export`` and ``eval`` are registered so the help is complete, and exit with :data:`EXIT_NOT_YET`
 until their backlog items land. Output is plain text, one fact per line, or one JSON object with
 ``--json``.
@@ -40,6 +41,7 @@ from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from
 from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.scoping import run_scoping
 from literate.stages.search import run_query_agent, run_searches
+from literate.stages.snowball import run_snowball
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -54,7 +56,6 @@ NOT_YET: dict[str, str] = {
 
 RUN_LATER: dict[str, str] = {
     "gather.upload": "no agent: add papers with `literate upload`",
-    "gather.snowball": "H2-6 (snowballing)",
     "filter": "H3-1 (filter agent)",
     "review": "H4-1 (Q&A review agent)",
     "synthesis": "H4-3 (synthesis agent)",
@@ -242,6 +243,8 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
         return EXIT_OK
     if checkpoint == "gather.search":
         return _show_search(store, out)
+    if checkpoint == "gather.snowball":
+        return _show_snowball(store, out)
     if checkpoint == "project":
         settings = store.settings.model_dump()
         out.fact("name", store.meta.name)
@@ -321,6 +324,52 @@ def _show_search(store: ProjectStore, out: Output) -> int:
     return EXIT_OK
 
 
+def _show_snowball(store: ProjectStore, out: Output) -> int:
+    """The latest snowball draft, and what citation searching has added to the library."""
+    latest = store.read_latest("snowball")
+    if latest is None:
+        out.fact(
+            "version",
+            None,
+            "nothing to show: no snowball draft yet (literate run … gather.snowball)",
+        )
+        return EXIT_OK
+    version, text = latest
+    out.fact("document", "snowball")
+    out.fact("version", version)
+    out.text(text)
+    counts = identification(store)
+    if counts.records_from_citation_searching:
+        out.fact(
+            "records_from_citation_searching",
+            counts.records_from_citation_searching,
+            f"added by citation searching: {counts.records_from_citation_searching}",
+        )
+    return EXIT_OK
+
+
+def _run_snowball(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
+    """``run gather.snowball``: the citation lookups, then the snowball agent's selection."""
+    store = flow.store
+    tracker, runtime = _runtime(args, store)
+    outcome = run_snowball(flow, runtime, tracker, request=args.request or "", model=args.model)
+    out.fact("checkpoint", "gather.snowball")
+    out.fact("status", flow.machine.status)
+    out.fact("ok", outcome.ok)
+    out.fact("stop_reason", outcome.stop_reason)
+    out.fact("draft_version", outcome.draft_version)
+    out.fact("candidates", outcome.candidates)
+    out.fact("selected", outcome.selected)
+    out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
+    if outcome.ok:
+        out.fact("next", f"literate show {store.slug} gather.snowball, then approve or send-back")
+        return EXIT_OK
+    out.fact("reason", outcome.reason)
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    sys.stderr.write(f"literate: gather.snowball failed: {outcome.reason}\n")
+    return EXIT_FAILED
+
+
 def cmd_approve_queries(args: argparse.Namespace, out: Output) -> int:
     """Approve the latest query plan so its queries can run (the first gather.search review)."""
     flow = ProjectFlow(_open(args))
@@ -382,9 +431,9 @@ def _run_search(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
 
 
 def cmd_run(args: argparse.Namespace, out: Output) -> int:
-    """Run the agent of a checkpoint (``scoping``, ``gather.search``) and report what it drafted."""
+    """Run the agent of a checkpoint (``scoping``, ``gather.search``, ``gather.snowball``)."""
     checkpoint = _checkpoint(args.checkpoint)
-    if checkpoint not in ("scoping", "gather.search"):
+    if checkpoint not in ("scoping", "gather.search", "gather.snowball"):
         later = RUN_LATER.get(checkpoint, "no agent: a person completes this checkpoint")
         sys.stderr.write(f"literate: `run {checkpoint}` is not implemented yet; {later}.\n")
         return EXIT_NOT_YET
@@ -398,10 +447,12 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
             f"cannot run {checkpoint}: the project is at {machine.current_checkpoint} "
             f"({machine.status})"
         )
+    if checkpoint != "scoping" and args.questions:
+        raise CliError("--questions is for scoping only")
     if checkpoint == "gather.search":
-        if args.questions:
-            raise CliError("--questions is for scoping only")
         return _run_search(args, out, flow)
+    if checkpoint == "gather.snowball":
+        return _run_snowball(args, out, flow)
     lists = _question_lists(flow.store, [Path(p) for p in args.questions])  # before any write
     tracker, runtime = _runtime(args, flow.store)
     existing = set(flow.store.list_files())  # an identical list already there is reused
@@ -620,7 +671,9 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("checkpoint")
     show.set_defaults(func=cmd_show)
 
-    run_ = sub.add_parser("run", help="run a checkpoint's agent (scoping, gather.search)")
+    run_ = sub.add_parser(
+        "run", help="run a checkpoint's agent (scoping, gather.search, gather.snowball)"
+    )
     run_.add_argument("slug")
     run_.add_argument("checkpoint", help="the checkpoint to draft, e.g. scoping")
     run_.add_argument(

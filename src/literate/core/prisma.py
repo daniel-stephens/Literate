@@ -43,6 +43,9 @@ class Identification(BaseModel):
     records_from_uploads: int = 0
     duplicates_removed: int = 0
     records_after_duplicates_removed: int = 0
+    """Database and upload records left after duplicates were removed."""
+    records_from_citation_searching: int = 0
+    """Other methods: papers snowballing added to the library (selected and new)."""
 
 
 def identification(store: ProjectStore) -> Identification:
@@ -51,13 +54,27 @@ def identification(store: ProjectStore) -> Identification:
     uploads = {
         str(e.data["paper_id"]) for e in events if e.kind == INGEST_DONE and "paper_id" in e.data
     }
-    # the first merge of each plan counts: a later one (a retry) finds only duplicates of it
+    # the first merge of each version counts: a later one (a retry) finds only duplicates of it
     merges = []
-    seen: set[int] = set()
+    snowball_added = 0
+    seen: set[tuple[str, int]] = set()
     for event in events:
-        if event.kind == PAPERS_MERGED and int(event.data["plan_version"]) not in seen:
-            seen.add(int(event.data["plan_version"]))
+        if event.kind != PAPERS_MERGED:
+            continue
+        if "plan_version" in event.data:
+            key = "plan_version"
+        elif "snowball_version" in event.data:
+            key = "snowball_version"
+        else:
+            raise ValueError(f"a {PAPERS_MERGED} event names neither a plan nor a snowball version")
+        marker = (key, int(event.data[key]))
+        if marker in seen:
+            continue
+        seen.add(marker)
+        if key == "plan_version":
             merges.append(event)
+        else:
+            snowball_added += int(event.data.get("added", 0))
     databases: list[DatabaseCount] = []
     duplicates = 0
     added = 0
@@ -84,4 +101,5 @@ def identification(store: ProjectStore) -> Identification:
         records_from_uploads=len(uploads),
         duplicates_removed=duplicates,
         records_after_duplicates_removed=len(uploads) + added,
+        records_from_citation_searching=snowball_added,
     )

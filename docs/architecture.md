@@ -688,7 +688,10 @@ duplicates").
 it lists the newest full run of each query in plan order (`DatabaseCount`: database, run id, status,
 records retrieved, the database's total, reason). Uploads are the distinct papers of `ingest.done`
 events. Duplicates and records after deduplication come from `papers.merged`. `show <slug>
-gather.search` prints the counts once results are merged.
+gather.search` prints the counts once results are merged. Snowball merges (`papers.merged` with
+`snowball_version`, the first per version) are the "other methods" side:
+`records_from_citation_searching` is what they added, kept apart from the database and upload
+counts.
 
 ## Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a)
 
@@ -739,3 +742,15 @@ refuses an id that is not a shown candidate, or one selected twice, so the run f
 (`searches/snowball.vNNN.yaml`) and submitted with a summary such as `snowball v1: 12 lookups, 12
 new candidates, 2 selected`. A failure in the lookups, the agent or the write fails the checkpoint
 with the reason and writes no draft.
+
+Approving `gather.snowball` (H2-6c) is refused when the latest snowball draft is missing or cannot
+be read. Otherwise `ProjectFlow` adds that draft's selection to the library after the machine
+approves: `snowball_selection` reads the records back from the draft's lookups, merged as the draft
+merged them, tagged `found_via: snowball`. They are deduplicated again against the library as it is
+then, so a paper an upload added meanwhile is merged rather than added twice. The result is one
+`papers.merged` event (`snowball_version`, counts) or `papers.failed`; the approval stands either
+way. Unselected candidates never enter the library. The selection is approved as a whole: to change
+it, the person sends it back with a note. `run <slug> gather.snowball [--request] [--runtime]
+[--model]` runs the step and prints the candidates, the selection and the cost (exit 1 when the
+checkpoint fails); `show <slug> gather.snowball` prints the latest draft and, once merged, how many
+papers citation searching added.
