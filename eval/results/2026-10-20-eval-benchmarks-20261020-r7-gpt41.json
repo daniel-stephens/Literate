@@ -1,0 +1,44 @@
+{
+  "slug": "eval-benchmarks-20261020-r7-gpt41",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "review",
+  "stopped": "review: TransitionError: review cannot be auto-approved: answers in 3 papers cite quotes that were not found (p-060c8184f32c, p-5363a88fba69, p-926ed3151865); a person must check them",
+  "quote_check_rate": 0.8043478260869565,
+  "quote_checks": {
+    "exact": 25,
+    "fuzzy": 12,
+    "wrong_page": 5,
+    "not_found": 4
+  },
+  "filter_agreement": 1.0,
+  "filter_kappa": 1.0,
+  "filter_compared": 9,
+  "answers_filled": 0.9583333333333334,
+  "cost_by_stage": {
+    "scoping": 0.006098,
+    "filter": 0.556802,
+    "review": 1.678914
+  },
+  "total_cost_usd": 2.241814,
+  "wall_seconds": {
+    "scoping": 6.16,
+    "gather.upload": 11.983,
+    "gather.search": 0.004,
+    "gather.snowball": 0.003,
+    "filter": 61.458,
+    "review": 110.711
+  },
+  "total_wall_seconds": 190.319,
+  "stand_in": "eval-provisional",
+  "protocol": "fixed:eval/protocol.yaml (provisional)",
+  "drafted_criteria": [
+    "I1: Studies propose, analyze, or use benchmarks or evaluation frameworks for large language models focused on multi-step reasoning or investigation over long documents or narratives.",
+    "I2: Paper includes experimental results or a comprehensive description of the evaluation framework relevant to long-context, multi-step, or narrative reasoning.",
+    "E1: Papers that only evaluate single-step reasoning or short context tasks.",
+    "E2: Papers unrelated to large language models (LLMs).",
+    "E3: Discussion/commentary without experimental benchmarks or substantive framework descriptions."
+  ]
+}

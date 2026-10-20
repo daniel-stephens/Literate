@@ -1,0 +1,43 @@
+{
+  "slug": "eval-benchmarks-20261020-r6-mini",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "review",
+  "stopped": "review: TransitionError: review cannot be auto-approved: answers in 1 paper cite quotes that were not found (p-4b6f903cb1d7); a person must check them",
+  "quote_check_rate": 0.9148936170212766,
+  "quote_checks": {
+    "exact": 19,
+    "fuzzy": 24,
+    "wrong_page": 3,
+    "not_found": 1
+  },
+  "filter_agreement": 0.8888888888888888,
+  "filter_kappa": 0.608695652173913,
+  "filter_compared": 9,
+  "answers_filled": 0.9791666666666666,
+  "cost_by_stage": {
+    "scoping": 0.000344,
+    "filter": 0.015283,
+    "review": 0.10172
+  },
+  "total_cost_usd": 0.117347,
+  "wall_seconds": {
+    "scoping": 4.634,
+    "gather.upload": 12.013,
+    "gather.search": 0.003,
+    "gather.snowball": 0.003,
+    "filter": 76.104,
+    "review": 154.171
+  },
+  "total_wall_seconds": 246.927,
+  "stand_in": "eval-provisional",
+  "protocol": "fixed:eval/protocol.yaml (provisional)",
+  "drafted_criteria": [
+    "I1: Studies focusing on evaluations of large language models.",
+    "I2: Papers that assess multi-step reasoning capabilities over lengthy texts.",
+    "E1: Papers not related to language models or multi-step reasoning.",
+    "E2: Studies that do not evaluate large language models over long documents."
+  ]
+}

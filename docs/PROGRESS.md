@@ -120,6 +120,34 @@ Older rows: `docs/progress-archive.md`.
 
 ## Lead notes
 
+- 2026-10-20 21:10Z: **Live eval after H6-11 and H6-12 (#162).** Both models, fixed protocol, `main`
+  at `af8e32b` (`eval/results/2026-10-20-eval-benchmarks-20261020-r6-mini.json`, `-r7-gpt41.json`):
+
+  | Metric (SPEC §6) | Run 4, mini (#155) | Run 6, mini | Run 5, gpt-4.1 (#155) | Run 7, gpt-4.1 |
+  |---|---|---|---|---|
+  | Reached | review (`not_found` gate, 3 papers) | review (`not_found` gate, **1 paper**) | review (`not_found` gate, 8 papers) | review (`not_found` gate, 3 papers) |
+  | Quote-check rate (≥ 0.9) | 0.83 | **0.91** (19/24/3/1) | 0.62 | 0.80 (25/12/5/4) |
+  | Filter agreement / kappa | 0.44 / 0.12 | **0.89 / 0.61** | 1.00 / 1.00 | **1.00 / 1.00** |
+  | Answers filled | 0.98 | 0.98 | 0.98 | 0.96 |
+  | Cost (scoping / filter / review) | $0.0004 / $0.017 / $0.085 | $0.0003 / $0.015 / $0.102 | $0.005 / $0.518 / $1.093 | $0.006 / $0.557 / $1.679 |
+  | Total cost, wall time | $0.102, 183 s | $0.117, 247 s | $1.616, 161 s | $2.242, 190 s |
+
+  Total live spend: **$4.54** of $25. gpt-4o-mini now meets the quote-check target, and its
+  exclusion inversions are gone (its one disagreement: NarraBench judged as not evaluating LLMs,
+  which a person may well share for a survey framework; the label is provisional). Both runs stop
+  only at the designed gate: `auto` may not approve an answer whose quote was not found. All 48
+  answer slots of each run hold an answer; gpt-4.1's filled rate is 0.96 because two of its answers
+  are `found: false` (run-to-run variance). What is left:
+  - gpt-4o-mini's one `not_found` is model behaviour the check is meant to catch: it cited page 10
+    for a passage on page 5 and silently dropped two parenthetical citations from it. Both models
+    also sometimes cite a page two or more away from the passage (`wrong_page`).
+  - gpt-4.1's four `not_found` quotes are all faithful, and fail on the harness's side (found by
+    re-reading each against its page): two run across a figure caption that extraction puts in the
+    middle of the paragraph ("…For Figure 1: The twelve primary narrative features…"); one keeps
+    a real hyphen at a line break ("8B-Instruct", which normalisation joins to "8BInstruct"); one
+    is an elision whose fragment has a subscript extracted apart ("F1" read as "F … 1") and cites
+    the next page. Backlog H6-14 (hyphens) and H6-15 (a quote interrupted by a caption).
+
 - 2026-10-20 19:40Z: **Live eval after H6-7 to H6-9 (#155).** Both models, fixed protocol
   (`eval/protocol.yaml`), `main` at `24009bc` (`eval/results/2026-10-20-eval-benchmarks-20261020-r4-mini.json`,
   `-r5-gpt41.json`):

@@ -276,3 +276,9 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
   `met` means "exclude the paper for this reason", and the checklist refuses a verdict whose reason
   contradicts it only if that can be detected cheaply; otherwise prompt wording only.
 - H6-13 Re-run `make eval` with both models after H6-11 and H6-12.
+- H6-14 Quote check and hyphens: a hyphen at a line break may be a real one ("8B-\nInstruct"), so a
+  quote matches the page whether that hyphen is kept or dropped.
+- H6-15 Quote check and floats: a quote whose text runs across a figure caption or footnote that
+  extraction placed inside the paragraph matches when its pieces are verbatim, in order, on the
+  cited page (a gapped exact match with a minimum piece length).
+- H6-16 Re-run `make eval` with both models after H6-14 and H6-15.
