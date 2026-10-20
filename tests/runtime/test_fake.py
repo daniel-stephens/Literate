@@ -330,8 +330,10 @@ def test_the_script_sees_the_last_turn_notice(tracker: CostTracker) -> None:
 
     result = FakeRuntime(script, tracker).run(_task(max_turns=3), Tools())
     assert result.ok and seen[2] == LAST_TURN and LAST_TURN not in seen[:2]
-    free = FakeRuntime([FakeTurn.final("text")], tracker)
-    assert free.run(_task(output_schema=None, max_turns=1), Tools()).ok
+    seen.clear()
+    free = FakeRuntime(script, tracker)
+    assert free.run(_task(output_schema=None, max_turns=3), Tools()).ok
+    assert LAST_TURN not in seen  # no schema: no notice, even on the last of several turns
 
 
 def test_when_a_notice_is_due() -> None:
