@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-1b (#110): API run routes for `gather.search`, `gather.snowball`, `filter`, `review` and `synthesis` as background jobs, and `approve-queries`; `literate.stages.search.queries_ready`, shared by the CLI and the API.
 - H5-1a (#108): `literate.core.views` (`View`, `checkpoint_view`) holds what every checkpoint shows; `literate show` prints it and `GET /projects/{slug}/checkpoints/{checkpoint}` returns it, so the API now shows every checkpoint as the CLI does. PR #107 follow-ups: redaction tested on every path, the `ssk-` case explained, a Makefile note on `.env`.
 - H4-5b (#105): provisional filter labels for the nine benchmark papers (`eval/labels/filter.yaml`); `make eval` reads `.env`; `runtime.base.redact_secrets` removes API keys (even masked echoes) from runtime errors; the first live run's result (stopped at scoping: the OpenAI key was rejected). PR #104 follow-ups: a test with more papers than the review sample, the `--out` help, the slug validated first.
 - H4-5a (#103): the evaluation harness (`literate.evaluation.run_eval`, `EvalResult`, `load_labels`, `write_result`), `literate eval`, `make eval`; the stand-in `eval-provisional` records labels and checks. PR #102 follow-ups: `with_answers` tested with a positive count, `literate export` reports a write failure, an 'awaiting screening' node, the artefact docstring.

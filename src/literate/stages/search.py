@@ -381,3 +381,20 @@ def _results_summary(version: int, runs: Sequence[SearchRun], *, new: int, dupli
         f"results of plan v{version}: {records} records ({', '.join(parts)}); "
         f"{new} new after removing {duplicates} duplicates"
     )
+
+
+def queries_ready(flow: ProjectFlow) -> bool:
+    """Whether ``run gather.search`` now runs the approved queries rather than the query agent.
+
+    True while ``gather.search`` is drafting (or failed) and its latest plan is the approved one,
+    the state :meth:`~literate.core.flow.ProjectFlow.approve_queries` leaves.
+    """
+    approval = queries_approval(flow.store)
+    latest = flow.store.list_versions("query_plan")
+    return (
+        flow.machine.current_checkpoint == CHECKPOINT
+        and flow.machine.status in ("drafting", "failed")
+        and approval is not None
+        and bool(latest)
+        and approval[0] == latest[-1]
+    )

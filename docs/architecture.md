@@ -1034,3 +1034,16 @@ and checks due, and the report at `synthesis`. The CLI's `Output.extend` prints 
 JSON; `GET /projects/{slug}/checkpoints/{checkpoint}` returns `view.facts`, so the API and
 `show --json` are the same object. `core.views` imports neither the CLI nor the API.
 
+## API run routes (H5-1b)
+
+`POST /projects/{slug}/checkpoints/{checkpoint}/run` (body: `request`, `runtime`, `model`, and
+`max_papers` for `filter` and `review`) runs `gather.search`, `gather.snowball`, `filter`, `review`
+or `synthesis` as a background job, under the same write lock and busy flag as the scoping job (H1-4b;
+the shared `start_job`). It answers 202 with a job id, and the job's result is the run's outcome.
+At `gather.search`, `literate.stages.search.queries_ready(flow)` (shared with the CLI) decides
+between the approved queries, which take no runtime and refuse agent fields, and the query agent.
+`POST /projects/{slug}/checkpoints/gather.search/approve-queries` (`by`) approves the latest plan.
+Refusals, with nothing written: 409 for the wrong checkpoint or status or a job in progress; 422
+for `scoping` (its own route answers), checkpoints without an agent, a bad runtime, or a misplaced
+`max_papers`.
+
