@@ -75,7 +75,7 @@ def test_upload_a_pdf(client: TestClient, tmp_path: Path) -> None:
     [
         ("paper.pdf", b"", HUMAN, 422, "empty"),
         ("paper.pdf", b"hello", HUMAN, 422, "not a PDF"),
-        ("paper.pdf", None, "agent", 409, "human id"),
+        ("paper.pdf", None, "agent", 422, "human id"),
     ],
 )
 def test_upload_refusals_write_nothing(
@@ -234,11 +234,65 @@ def test_writes_wait_for_a_running_job(
         ("post", "/projects/filt/confirmations", {"by": HUMAN}),
         ("post", "/projects/filt/export", None),
         ("put", "/projects/filt/notes/p-abs", {"by": HUMAN, "text": "x"}),
+        ("post", "/projects/filt/checkpoints/filter/submit", {"by": HUMAN}),
+        (
+            "post",
+            "/projects/filt/answers",
+            {"by": HUMAN, "rows": [{"paper": "p-abs", "question": "Q1", "found": False}]},
+        ),
+        (
+            "post",
+            "/projects/filt/answers/verify",
+            {"by": HUMAN, "paper": "p-abs", "question": "Q1"},
+        ),
     ):
         response = getattr(client, method)(path, json=body)
         assert response.status_code == 409, path
+    uploaded = client.put(f"/projects/filt/files/late.pdf?by={HUMAN}", content=make_pdf([["x"]]))
+    assert uploaded.status_code == 409
     release.set()
     for _ in range(500):
         if client.get(f"/projects/filt/jobs/{job_id}").json()["state"] != "running":
             break
         time.sleep(0.01)
+    assert client.get(f"/projects/filt/jobs/{job_id}").json()["state"] == "done"
+
+
+def test_more_refusals(client: TestClient, tmp_path: Path) -> None:
+    from literate.stages.review import run_review
+    from tests.stages.test_review import _output, _to_review
+
+    flow = ProjectFlow.create(tmp_path, "rev", "Review", "scoping")
+    _to_review(flow, start=False, blank=False)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    run_review(flow, FakeRuntime(lambda m: FakeTurn.final(_output()), tracker), tracker)
+    before = len(flow.store.read("answers"))
+    for path, body in (
+        (
+            "/projects/rev/answers",
+            {"by": HUMAN, "rows": [{"paper": "p-long", "question": "Q9", "found": False}]},
+        ),
+        (
+            "/projects/rev/answers",
+            {"by": "review-agent", "rows": [{"paper": "p-long", "question": "Q1", "found": False}]},
+        ),
+        ("/projects/rev/answers/verify", {"by": HUMAN, "paper": "p-long", "question": "Q9"}),
+    ):
+        response = client.post(path, json=body)
+        assert response.status_code == 422, (path, response.text)
+    assert len(flow.store.read("answers")) == before
+
+
+def test_upload_name_clash_and_size(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.api import app as api
+
+    flow = _at_upload(tmp_path)
+    flow.store.add_file("paper.pdf", make_pdf([["the first"]]))
+    clash = client.put(f"/projects/up/files/paper.pdf?by={HUMAN}", content=make_pdf([["another"]]))
+    assert clash.status_code == 422 and "already holds a different file" in clash.json()["detail"]
+    monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", 100)
+    big = client.put(f"/projects/up/files/big.pdf?by={HUMAN}", content=b"%PDF" + b"x" * 200)
+    assert big.status_code == 422 and "larger than" in big.json()["detail"]
+    assert flow.store.list_files() == ["paper.pdf"]

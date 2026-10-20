@@ -41,7 +41,7 @@ from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.jobs import JobRunner
-from literate.core.machine import StageMachine, TransitionError
+from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_slug
 from literate.core.protocol import ProtocolError
 from literate.core.review_types import UnknownBundleError
@@ -528,12 +528,25 @@ def create_app(
 
     @app.put("/projects/{slug}/files/{name}")
     async def upload(slug: str, name: str, by: str, request: Request) -> dict[str, Any]:
-        """Upload one PDF (the raw request body) and ingest it, like ``literate upload``."""
-        data = await request.body()
+        """Upload one PDF (the raw request body) and ingest it, like ``literate upload``.
+
+        A declared ``Content-Length`` over the cap is refused before anything is read, and the
+        body is read in chunks that stop once the cap is passed.
+        """
+        too_big = f"the upload is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
+            raise InputError(too_big)
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_UPLOAD_BYTES:
+                raise InputError(too_big)
+            chunks.append(chunk)
+        data = b"".join(chunks)
         if not data:
             raise InputError("the upload is empty")
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise InputError(f"the upload is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
         if not data.startswith(b"%PDF"):
             raise InputError(f"{name} is not a PDF")
         return await run_in_threadpool(_upload, slug, name, data, by)
@@ -541,7 +554,10 @@ def create_app(
     def _upload(slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
         with writing(slug):
             project = flow(slug)
-            report = upload_data(project, [(name, data)], by=by)
+            try:
+                report = upload_data(project, [(name, data)], by=by)
+            except ApprovalError as exc:  # a non-person id is a bad input here, as on every
+                raise UploadError(str(exc)) from exc  # other person's route (422)
         return {
             **report.model_dump(mode="json"),
             "checkpoint": project.machine.current_checkpoint,

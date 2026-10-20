@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-6 (#114): README quick start through all six stages, `docs/extending.md` (adding a stage, a tool, a runtime, a review type), a section map at the top of the architecture notes, `tests/test_docs.py` (every cited code name exists, every relative link resolves). PR #113 follow-ups: upload refuses a non-person id with 422 and an over-size body before reading it in full, and more refusal and busy tests.
 - H5-1c (#112): API routes for the person's operations: upload (raw PDF body), decisions, confirmations, manual submit, answers, verify, notes, export; `upload_data` and `check_uploads` shared with the CLI's upload.
 - H5-1b (#110): API run routes for `gather.search`, `gather.snowball`, `filter`, `review` and `synthesis` as background jobs, and `approve-queries`; `literate.stages.search.queries_ready`, shared by the CLI and the API.
 - H5-1a (#108): `literate.core.views` (`View`, `checkpoint_view`) holds what every checkpoint shows; `literate show` prints it and `GET /projects/{slug}/checkpoints/{checkpoint}` returns it, so the API now shows every checkpoint as the CLI does. PR #107 follow-ups: redaction tested on every path, the `ssk-` case explained, a Makefile note on `.env`.

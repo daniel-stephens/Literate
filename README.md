@@ -16,14 +16,39 @@ This repository is built autonomously by coding agents. Start with:
 
 ```
 make setup    # creates .venv with Python 3.11+ and installs the package with dev dependencies
-make check    # ruff format --check, ruff check, mypy src/, pytest — the gate for every PR
+make check    # ruff format --check, ruff check, mypy src/, pytest, and the web UI's lint, build, tests
 make test     # unit tests only (never call a real LLM or the network)
-make eval     # live, budget-capped evaluation (backlog H4-5); never part of `make check`
-make web      # web UI dev server (backlog H5-2)
+make web      # the API (literate serve) and the web UI together
+make eval     # the live, budget-capped evaluation (SPEC §6); never part of `make check`
 ```
 
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5).
+`docs/extending.md` explains how to add a stage, a tool, a runtime or a review type.
+
+## A review from start to finish
+
+Each checkpoint is drafted (by an agent or a person), then approved by a person; only an approval
+advances. Every command takes `--by` (default `$USER`) where a person acts.
+
+1. **project**: `literate new my-review --name "…" --type scoping`, then `approve my-review project`.
+2. **scoping**: `run my-review scoping` (optionally `--questions FILE`), `show`, `edit` or `send-back`,
+   then `approve`: the protocol is adopted.
+3. **gather.upload**: `upload my-review papers/*.pdf`, then `approve`.
+4. **gather.search**: `run` drafts a query plan with pilot counts; `approve-queries`; `run` again runs
+   the queries in full; `approve` merges the results into the library.
+5. **gather.snowball**: `run` looks up references and citations and the agent selects; `approve` adds
+   the selection.
+6. **filter**: label the calibration sample (`decide`, one paper or `--file labels.yaml`); `run`
+   screens the library; `confirm` or `decide` the decisions the bundle says a person must check (or
+   `submit filter` after deciding every paper yourself); `approve`.
+7. **review**: `run` answers the calibration sample first; check it with `answer … --verify` or
+   `--answer … --quote … --page N`; `run` again for the rest; check failed quotes; `approve`.
+8. **synthesis**: `run` drafts the report; `show`; `approve` signs off and writes the exports.
+9. `literate export my-review` writes `reports/prisma.json`, `prisma.md`, `references.bib` and
+   `papers.csv` at any time.
+
+`literate serve` exposes the same operations over HTTP (`docs/architecture.md`, API sections).
 
 ## Using the command line
 

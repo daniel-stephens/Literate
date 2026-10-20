@@ -1,5 +1,52 @@
 # Architecture notes
 
+Sections, in the order the code was built (the pipeline runs project, scoping, gather, filter,
+review, synthesis):
+
+- Project store (`literate.core.store`, H0-2)
+- Stage machine (`literate.core.machine`, H0-3)
+- Runtime contract, fake runtime and cost tracker (`literate.runtime`, H0-4)
+- The `openai` runtime (`literate.runtime.openai_adapter`, H0-5)
+- The `anthropic` runtime (`literate.runtime.anthropic_adapter`, H5-4)
+- Tool registry and allowlists (`literate.tools`, H0-6a)
+- The read tools (`literate.tools.read_tools`, `literate.tools.textsearch`, H0-6b)
+- Settings bundles (`literate.core.review_types`, H0-7)
+- Command line (`literate.cli`, H0-8)
+- Brief, project flow and task builder (`literate.core.brief`, `literate.core.flow`, `literate.stages.base`, H1-1)
+- Protocol document (`literate.core.protocol`, H1-2a)
+- Scoping agent (`literate.stages.scoping`, H1-2b)
+- Project chat (`literate.stages.chat`, H1-3)
+- Ingestion (`literate.ingest`, H2-1a)
+- Uploads and background jobs (`literate.core.jobs`, `literate.ingest.upload`, H2-1b)
+- HTTP API (`literate.api.app`, H1-4a)
+- Web UI (`web/`, H1-5a)
+- Connectors (`literate.connectors`, H2-2)
+- Pilot searches (`literate.tools.search_tools`, H2-4a)
+- Query agent and query plan (`literate.stages.search`, `literate.core.queryplan`, H2-4b)
+- Citation export (`literate.export.citations`, H4-4 part 1)
+- Approving queries, full runs, results (`ProjectFlow.approve_queries`, `run_searches`, H2-4c)
+- Deduplication and PRISMA identification (`literate.core.dedupe`, `literate.core.prisma`, H2-5)
+- Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a)
+- Snowball step (`literate.stages.snowball`, `literate.core.snowball`, H2-6b)
+- Screening one paper (`literate.stages.filter`, `literate.core.screening`, H3-1a)
+- Screening the library (`run_filter`, H3-1b)
+- People's decisions (`literate.core.decisions`, H3-2a)
+- Calibration (`literate.core.calibration`, H3-2b)
+- Calibration first, human checks at approval (H3-2c)
+- The decision record, bulk confirm and the manual path (H3-3)
+- Quote check (`literate.core.quotes`, H4-1a)
+- Answering one paper (`literate.stages.review`, `literate.core.answers`, H4-1b)
+- The review run (`run_review`, H4-1c)
+- People's answers and notes (H4-2a)
+- Review calibration, the approval gate and the manual path (H4-2b)
+- Synthesis document and report (`literate.core.synthesis`, H4-3a)
+- The synthesis run (`literate.stages.synthesis`, H4-3b)
+- PRISMA counts, the diagram and the exports (`literate.core.prisma`, `literate.export.report`, H4-4b)
+- The evaluation harness (`literate.evaluation`, `literate eval`, `make eval`, H4-5a)
+- Checkpoint views (`literate.core.views`, H5-1a)
+- API run routes (H5-1b)
+- API routes for the person (H5-1c)
+
 Companion to `docs/SPEC.md` §3. Each section describes one part as built, with the interfaces later
 backlog items rely on. Sections are added as the parts land.
 
@@ -1063,8 +1110,8 @@ lock (refused with 409 while a run job holds the project):
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
 | `POST /projects/{slug}/export` | `export` |
 
-A bad row, a person's id the decision rules refuse, or a bad upload is 422 (`DecisionError`,
-`AnswerError`, `UploadError`); upload's id check is the approval rule's (409), as for `upload` in the
-CLI. Upload uses `literate.ingest.upload.upload_data` (bytes), which `upload_files` (paths) now
+A bad row, an id that is not a person's, or a bad upload is 422 (`DecisionError`, `AnswerError`,
+`UploadError`; upload turns the approval rule's refusal into an `UploadError`). An upload whose
+`Content-Length` or body passes 50 MB is refused before it is read in full. Upload uses `literate.ingest.upload.upload_data` (bytes), which `upload_files` (paths) now
 shares through `check_uploads`.
 
