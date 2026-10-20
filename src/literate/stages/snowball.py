@@ -307,7 +307,9 @@ def _write_and_submit(
     try:
         version = flow.store.write_version("snowball", draft_to_yaml(draft))
         lookups = f"{len(draft.lookups)} lookups ({_counts(draft.lookup_counts)})"
-        if draft.lookup_counts.ok == 0:
+        if not draft.lookups:
+            lookups = "the library is empty, so nothing was looked up"
+        elif draft.lookup_counts.ok == 0:
             lookups += ", none succeeded, so nothing was looked up"
         summary = (
             f"snowball v{version}: {lookups}, {len(draft.candidates)} new candidates, "

@@ -462,3 +462,19 @@ def test_the_merged_record_enters_the_library(flow: ProjectFlow, tracker: CostTr
     paper = flow.store.read_paper("openalex-W1")
     assert paper.abstract == "Only the second copy has this." and paper.found_via == "snowball"
     assert not flow.store.has_paper("semantic_scholar-S1")
+
+
+def test_an_empty_library_says_so(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "empty", "Empty", "scoping")
+    _to_gather_search(flow, [])
+    machine = flow.machine
+    machine.start_drafting("gather.search", by=HUMAN)
+    machine.submit("gather.search", by=HUMAN)
+    machine.approve("gather.search", by=HUMAN)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    outcome, _ = _run(flow, tracker)
+    assert outcome.ok and outcome.stop_reason == "no_lookups"
+    summary = _events(flow, "stage.submit")[-1].data["summary"]
+    assert summary == (
+        "snowball v1: the library is empty, so nothing was looked up, 0 new candidates, 0 selected"
+    )
