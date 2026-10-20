@@ -12,7 +12,7 @@ from literate.core.brief import EMPTY_QUESTION, section
 from literate.core.flow import PROTOCOL_ADOPTED, PROTOCOL_FAILED, ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.protocol import ProtocolError, protocol_from_yaml
-from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
+from literate.runtime.base import AgentResult, AgentTask, Message, ToolCall, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN, NOTES_HEADING
@@ -379,3 +379,80 @@ def test_adoption_stands_when_only_its_event_fails(
     assert latest is not None
     body = section(latest[1], "Review question")
     assert body is not None and "(protocol v1)" in body  # the brief agrees with project.yaml
+
+
+# ---- placeholders (H6-5) -------------------------------------------------------------------------
+
+
+def _criteria_problem(inclusion: list[str]) -> str | None:
+    from literate.core.protocol import SCOPING_OUTPUT_SCHEMA, scoping_output_rules
+    from literate.runtime.base import check_submission
+
+    output = _output(inclusion=inclusion)
+    return check_submission(output, SCOPING_OUTPUT_SCHEMA, scoping_output_rules())
+
+
+@pytest.mark.parametrize(
+    "criterion",
+    [
+        "Papers published after a specific year (to be defined).",
+        "Studies after a year to be determined",
+        "Published after a date to be decided",
+        "Region to be confirmed",
+        "Sample size to be specified",
+        "Published after TBD",
+        "Language TBC",
+        "Written in a specific language",
+        "Published after YYYY",
+        "Published after [year]",
+        "Written in <language>",
+    ],
+)
+def test_a_placeholder_criterion_is_refused(criterion: str) -> None:
+    problem = _criteria_problem(["Evaluates an LLM", criterion])
+    assert problem is not None
+    assert "inclusion/1" in problem and "must not match" in problem
+    assert criterion[:20] in problem
+
+
+@pytest.mark.parametrize(
+    "criterion",
+    [
+        "Published in 2020 or later",
+        "Specific to large language models",
+        "Studies in English",
+        "Defined benchmarks for long documents",
+        "Reports results on at least 3 datasets",
+        "Uses a domain-specific language",
+        "Task-specific time series forecasting",
+        "Participants aged < 18 or samples > 100",
+    ],
+)
+def test_ordinary_criteria_pass(criterion: str) -> None:
+    assert _criteria_problem([criterion]) is None
+
+
+def test_a_placeholder_gets_a_correction_and_the_fix_is_written(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    seen: list[str] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
+        if not rejected:
+            return FakeTurn.final(
+                _output(inclusion=["Published after a specific year (to be defined)"])
+            )
+        seen.append(str(rejected[0].error))
+        return FakeTurn.final(_output(inclusion=["Published in 2020 or later"]))
+
+    runtime = FakeRuntime(script, tracker)
+    outcome = run_scoping(flow, runtime, tracker)
+    assert outcome.ok
+    (feedback,) = seen  # the model saw the rejection before its second submission
+    assert "inclusion/0" in feedback and "must not match" in feedback
+    protocol = protocol_from_yaml(flow.store.read_version("protocol", outcome.protocol_version))
+    assert [c.text for c in protocol.inclusion] == ["Published in 2020 or later"]
+    (task,) = runtime.tasks
+    assert task.output_rules is not None
+    assert "leave it out and ask for the value in clarifying_questions" in task.system

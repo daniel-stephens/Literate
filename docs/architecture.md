@@ -432,8 +432,12 @@ text, or similarity ≥ 0.85).
 before any transition or model call), starts drafting (or resumes a checkpoint left `drafting`),
 builds the task with `build_task` (brief, send-back notes, the `scoping` tools) and a first message
 holding the person's request, their questions, the text uploads (up to 20,000 characters) and the
-names of other uploads, and runs it with `SCOPING_OUTPUT_SCHEMA` as the output schema. Every run
-appends an `agent.run` event. A completed run's output becomes a `Protocol` (the user's questions
+names of other uploads, and runs it with `SCOPING_OUTPUT_SCHEMA` as the output schema and
+`scoping_output_rules()` as its rules: no inclusion or exclusion criterion may hold a `PLACEHOLDER`
+(`to be defined`, `TBD`, `a specific year`, `YYYY`, `[year]`, `<language>` …), so a drafted blank
+gets a correction turn, and the prompt says to leave such a criterion out and ask for the value in
+`clarifying_questions` (H6-5). A person's own edits are not checked. Every run appends an
+`agent.run` event. A completed run's output becomes a `Protocol` (the user's questions
 merged in first), is written as the next protocol version, its clarifying questions are appended to
 `chat.jsonl` as `agent` messages, and the checkpoint is submitted with a summary. A runtime error,
 max turns, budget, schema-invalid output, an output the protocol model refuses, or an exception
@@ -502,7 +506,8 @@ joined with a wrapped second line; none if the abstract comes first), the
 abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index terms`, de-hyphenated,
 at most 3,000 characters), a DOI, an arXiv id and a year. The year is the paper's own: from the
 arXiv id, else from a publication marker on page 1 (`©`/`Copyright` and a year, a venue in
-`VENUES` and a year such as `ICLR 2025` but not after `et al.` or a comma, or a line starting
+`VENUES` and a year such as `ICLR 2025` but not inside a citation (after `et al.`, or after a
+comma or semicolon inside parentheses, even ones opened on the line before), or a line starting
 `Proceedings of`/`Published at`/`Accepted to` … a year), else unknown; a bare year in running text is never used, since on a first page it is
 usually a citation (H6-4). It returns `None` for anything it does not find.
 
