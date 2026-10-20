@@ -334,10 +334,32 @@ def test_the_script_sees_the_last_turn_notice(tracker: CostTracker) -> None:
     assert free.run(_task(output_schema=None, max_turns=1), Tools()).ok
 
 
-def test_the_notice_counts_towards_the_estimate() -> None:
+def test_when_a_notice_is_due() -> None:
     from literate.runtime.base import last_turn_notice
 
     task = _task(max_turns=3)
     assert last_turn_notice(task, 3) is not None and last_turn_notice(task, 2) is None
     assert last_turn_notice(_task(max_turns=3, output_schema=None), 3) is None
     assert last_turn_notice(_task(max_turns=1), 1) is None
+
+
+def test_the_notice_counts_towards_the_estimate(
+    tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import literate.runtime.fake as fake_module
+
+    estimated: list[list[Message]] = []
+    real = fake_module.task_text
+
+    def spy(task: AgentTask, messages: list[Message]) -> str:
+        estimated.append(list(messages))
+        return real(task, messages)
+
+    monkeypatch.setattr(fake_module, "task_text", spy)
+    script = [
+        FakeTurn.calls(ToolCall(id="c1", name="read_brief")),
+        FakeTurn.final({"questions": ["Why?"]}),
+    ]
+    assert FakeRuntime(script, tracker).run(_task(max_turns=2), Tools()).ok
+    assert estimated[-1][-1].content == LAST_TURN  # the last turn's estimate includes it
+    assert all(m.content != LAST_TURN for m in estimated[0])
