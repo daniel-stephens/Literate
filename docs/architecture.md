@@ -212,7 +212,11 @@ runtime by name). It talks to the Chat Completions API with function tools, the 
   budget stop stays `budget`. The `anthropic` and `fake` runtimes do the same (the fake only when
   its script has a later turn). Without a schema the assistant's text is the output. A text answer
   where a schema was required gets one nudge to call `submit_output`, then counts as
-  `invalid_output`; a valid JSON text answer is accepted as is. A task's `output_rules` (a second
+  `invalid_output`; a valid JSON text answer is accepted as is. Before the last allowed turn (when there
+  is more than one and a schema) the request carries one more user message, `LAST_TURN` ("This is
+  your last turn: call submit_output now…"); `anthropic` adds it to the tool-results turn so roles
+  keep alternating (H6-7). The `claude_agent_sdk` and `codex` runtimes keep their own turn loops and
+  get no such notice. A task's `output_rules` (a second
   JSON schema, H6-1b) are checked after the schema by every runtime (`submission_problem`) but never
   sent to the API, so they may use `if`/`then`; a breach gets the same correction turn. A breach
   message names the value (at most 80 characters of it) or, for a length rule, the count.
