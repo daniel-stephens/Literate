@@ -15,6 +15,7 @@ from literate.connectors.base import (
     HttpClient,
     PaperNotFoundError,
     SearchPage,
+    arxiv_id,
     check_query,
     json_body,
     parse_each,
@@ -85,15 +86,18 @@ class SemanticScholarConnector:
         papers = parse_each(self.name, [json_body(self.name, response)], parse_paper)
         return papers[0] if papers else None
 
-    def resolve(self, paper: PaperRecord) -> str | None:
-        """The paper's S2 id, else ``DOI:<DOI>``, else ``ARXIV:<id>``; ``None`` without any."""
+    def resolve(self, paper: PaperRecord) -> list[str]:
+        """The paper's S2 id, ``DOI:<DOI>`` and ``ARXIV:<id>``, those it has, in that order."""
+        keys = []
         if paper.external_ids.get("s2"):
-            return paper.external_ids["s2"]
+            keys.append(paper.external_ids["s2"])
         doi = strip_doi(paper.doi)
         if doi:
-            return f"DOI:{doi}"
-        arxiv = paper.external_ids.get("arxiv")
-        return f"ARXIV:{arxiv}" if arxiv else None
+            keys.append(f"DOI:{doi}")
+        arxiv = arxiv_id(paper)
+        if arxiv:
+            keys.append(f"ARXIV:{arxiv}")
+        return keys
 
     def references(self, source_id: str, limit: int = 20) -> SearchPage:
         """The papers ``source_id`` cites; S2 gives no total for this list."""
