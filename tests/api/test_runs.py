@@ -129,6 +129,10 @@ def test_filter_with_max_papers(client: TestClient, runtimes: Runtimes, tmp_path
     assert job["result"]["stop_reason"] == "unscreened" and job["result"]["screened"] == 1
     job = _run(client, "filt", "filter")
     assert job["result"]["ok"] and job["result"]["counts"]["include"] == 2
+    jobs = [e for e in flow.store.read("events") if e.kind.startswith("job.")]
+    assert jobs and {e.stage for e in jobs} == {"filter"}  # the run's own stage, not scoping
+    ids = [e.data["job_id"] for e in jobs if e.kind == "job.queued"]
+    assert len(ids) == len(set(ids)) == 2
 
 
 def test_review_and_synthesis(client: TestClient, runtimes: Runtimes, tmp_path: Path) -> None:

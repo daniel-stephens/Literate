@@ -209,7 +209,7 @@ class _Projects:
     def runner(self, store: ProjectStore) -> JobRunner:
         with self._lock:
             if store.slug not in self._runners:
-                self._runners[store.slug] = JobRunner(store, stage="scoping")
+                self._runners[store.slug] = JobRunner(store)  # each job names its stage
             return self._runners[store.slug]
 
     def find(self, slug: str) -> JobRunner | None:
@@ -409,8 +409,10 @@ def create_app(
             "status": project.machine.status,
         }
 
-    def start_job(slug: str, project: ProjectFlow, name: str, job: Any) -> dict[str, Any]:
-        """Mark the project busy and run ``job`` on its runner.
+    def start_job(
+        slug: str, project: ProjectFlow, name: str, job: Any, *, stage: str
+    ) -> dict[str, Any]:
+        """Mark the project busy and run ``job`` on its runner, its events under ``stage``.
 
         Released only once the outcome is stored and ``job.done`` is written, so no write can land
         between the run and the job's own record of it.
@@ -418,7 +420,7 @@ def create_app(
         projects.claim(slug)
         try:
             job_id = projects.runner(project.store).submit(
-                name, job, on_finish=lambda _: projects.release(slug)
+                name, job, on_finish=lambda _: projects.release(slug), stage=stage
             )
         except BaseException:
             projects.release(slug)
@@ -457,7 +459,7 @@ def create_app(
                 )
                 return outcome.model_dump()
 
-            return start_job(slug, project, "run scoping", job)
+            return start_job(slug, project, "run scoping", job, stage="scoping")
 
     @app.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
     def approve_queries(slug: str, body: HumanAction) -> dict[str, Any]:
@@ -503,7 +505,11 @@ def create_app(
                         "are for drafting a plan"
                     )
                 return start_job(
-                    slug, project, "run gather.search", lambda: run_searches(project).model_dump()
+                    slug,
+                    project,
+                    "run gather.search",
+                    lambda: run_searches(project).model_dump(),
+                    stage=checkpoint,
                 )
             tracker, runtime = runtime_for(project.store, body.runtime)
 
@@ -524,7 +530,7 @@ def create_app(
                     ).model_dump()
                 return run_synthesis(project, runtime, tracker, **kw).model_dump()
 
-            return start_job(slug, project, f"run {checkpoint}", job)
+            return start_job(slug, project, f"run {checkpoint}", job, stage=checkpoint)
 
     @app.put("/projects/{slug}/files/{name}")
     async def upload(slug: str, name: str, by: str, request: Request) -> dict[str, Any]:
