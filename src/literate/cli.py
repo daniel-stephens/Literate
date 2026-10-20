@@ -28,6 +28,7 @@ import yaml
 
 from literate import __version__
 from literate.core.brief import BriefMissingError
+from literate.core.calibration import calibration_report
 from literate.core.decisions import (
     MANUAL,
     DecisionError,
@@ -432,6 +433,19 @@ def _show_filter(store: ProjectStore, out: Output) -> int:
         )
         or "no decisions by a person yet",
     )
+    report = calibration_report(store)
+    agreement = "-" if report.agreement is None else f"{report.agreement:.2f}"
+    kappa = "-" if report.kappa is None else f"{report.kappa:.2f}"
+    out.fact(
+        "calibration",
+        report.model_dump(mode="json"),
+        f"calibration: {len(report.labelled)} of {len(report.sample)} labelled, "
+        f"{report.n} compared, agreement {agreement}, kappa {kappa}"
+        + "".join(
+            f"\n  disagree {d.paper_id}: agent {d.agent}, person {d.human}"
+            for d in report.disagreements
+        ),
+    )
     return EXIT_OK
 
 
@@ -722,14 +736,17 @@ def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
         unknown = set(row) - {"paper", "decision", "criterion", "reason"}
         if unknown:
             raise CliError(f"{path}: label {number} has unknown keys: {', '.join(sorted(unknown))}")
-        rows.append(
-            (
-                str(row["paper"]),
-                str(row["decision"]),
-                str(row.get("criterion", MANUAL)),
-                str(row["reason"]),
+        paper, decision, reason = row["paper"], row["decision"], row["reason"]
+        criterion = row.get("criterion") or MANUAL  # missing or null: a reason outside the criteria
+        if (
+            not isinstance(paper, str | int)
+            or isinstance(paper, bool)
+            or not all(isinstance(v, str) for v in (decision, reason, criterion))
+        ):
+            raise CliError(
+                f"{path}: label {number} needs text for paper, decision, criterion and reason"
             )
-        )
+        rows.append((str(paper), decision, criterion, reason))
     return rows
 
 

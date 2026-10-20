@@ -973,10 +973,14 @@ def test_filter_run_failure_exits_1(
     assert code == EXIT_USER_ERROR and "scoping only" in err
 
 
-# ---- decide and calibration (H3-2a) --------------------------------------------------------------
+# ---- decide (H3-2a) and calibration (H3-2b) ------------------------------------------------------
 
 
-def test_decide_one_paper_and_show_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_decide_one_paper_and_show_calibration(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_filter import _output
+
     _at_filter(tmp_path)
     code, out, err = run(
         tmp_path,
@@ -994,8 +998,15 @@ def test_decide_one_paper_and_show_it(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "recorded: 1" in out and "p-abs  include  I1" in out
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
     assert "person   p-abs  include  I1  by dana: fits" in out
+    assert "calibration: 1 of 2 labelled, 0 compared, agreement -, kappa -" in out
+    _queue(monkeypatch, FakeTurn.final(_output(e1="met")), FakeTurn.final(_output()))
+    assert run(tmp_path, "run", "demo", "filter", "--runtime", "fake", capsys=capsys)[0] == 0
+    code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
+    assert "calibration: 1 of 2 labelled, 1 compared, agreement 0.00, kappa 0.00" in out
+    assert "disagree p-abs: agent exclude, person include" in out
     code, out, _ = run(tmp_path, "--json", "show", "demo", "filter", capsys=capsys)
-    assert json.loads(out)["human_decisions"][0]["by"] == "dana"
+    data = json.loads(out)
+    assert data["calibration"]["n"] == 1 and data["human_decisions"][0]["by"] == "dana"
 
 
 def test_decide_from_a_labels_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -1023,6 +1034,9 @@ def test_decide_from_a_labels_file(tmp_path: Path, capsys: pytest.CaptureFixture
         ),
         ("labels: [{paper: p-abs, decision: include, reason: r, why: x}]\n", "unknown keys: why"),
         ("labels: [\n", "not valid YAML"),
+        ("labels: [{paper: p-abs, decision: include, reason: }]\n", "needs text for paper"),
+        ("labels: [{paper: null, decision: include, reason: r}]\n", "needs text for paper"),
+        ("labels: [{paper: p-abs, decision: [include], reason: r}]\n", "needs text for paper"),
         (
             "labels:\n  - {paper: p-abs, decision: include, reason: r}\n"
             "  - {paper: p-nope, decision: include, reason: r}\n",
@@ -1072,3 +1086,13 @@ def test_max_papers_is_for_filter_only(tmp_path: Path, capsys: pytest.CaptureFix
     _at_scoping(tmp_path, capsys)
     code, _, err = run(tmp_path, "run", "demo", "scoping", "--max-papers", "2", capsys=capsys)
     assert code == EXIT_USER_ERROR and "for filter only" in err
+
+
+def test_a_null_criterion_in_a_labels_file_is_manual(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = _at_filter(tmp_path)
+    labels = tmp_path / "filter.yaml"
+    labels.write_text("labels: [{paper: p-abs, decision: include, criterion: null, reason: r}]\n")
+    assert run(tmp_path, "decide", "demo", "--file", str(labels), capsys=capsys)[0] == EXIT_OK
+    assert store.read("decisions")[0].criterion == "manual"

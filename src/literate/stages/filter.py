@@ -250,9 +250,9 @@ def run_filter(
     A failed screening is retried once. Papers still without a decision fail the checkpoint
     (``unscreened``, the count and the first ids), and the next run screens only them. When the
     budget runs out the run stops and fails the checkpoint (``budget``); decisions made so far are
-    kept. ``max_papers`` caps how many papers this call screens; papers left over fail the
-    checkpoint as ``unscreened`` and the next call resumes. Once every paper has a current decision
-    the checkpoint is submitted with the counts.
+    kept. ``max_papers`` caps how many papers this call tries (a retry is the same paper); papers
+    left over fail the checkpoint as ``unscreened`` and the next call resumes. Once every paper has
+    a current decision the checkpoint is submitted with the counts.
 
     Raises:
         TransitionError: the project is not at ``filter``, ``filter`` awaits review or is
@@ -281,13 +281,15 @@ def run_filter(
         )
         return FilterOutcome(ok=True, stop_reason="empty_library", counts=_counts({}))
     screened = 0
+    attempted = 0
     cost = 0.0
     done = set(latest_agent_decisions(store))
     for paper_id in papers:
         if paper_id in done:
             continue
-        if max_papers is not None and screened >= max_papers:
+        if max_papers is not None and attempted >= max_papers:
             break
+        attempted += 1
         for _attempt in range(2):  # one retry
             if tracker.remaining() <= 0:
                 return _stop(flow, "budget", "budget: no budget left for screening", screened, cost)

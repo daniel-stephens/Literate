@@ -791,8 +791,9 @@ The decisions in `decisions.jsonl` are the draft: no separate document is writte
 approving `filter` is a plain machine approval. `literate run <slug> filter [--request] [--runtime]
 [--model]` prints the counts and the cost (exit 1 when the checkpoint fails). `literate show <slug>
 filter` lists each paper's current decision, unsure first, then include, then exclude, with
-criterion, confidence, reason and (in `--json`) the checklist, and names the unscreened papers.`run_filter(max_papers=)` caps how many papers one call screens; the rest fail the checkpoint as
-`unscreened` and the next call resumes (`literate run … filter --max-papers N`).
+criterion, confidence, reason and (in `--json`) the checklist, and names the unscreened papers.
+`run_filter(max_papers=)` caps how many papers one call tries, failed ones included; the rest fail
+the checkpoint as `unscreened` and the next call resumes (`literate run … filter --max-papers N`).
 
 ## People's decisions (`literate.core.decisions`, H3-2a)
 
@@ -805,6 +806,17 @@ protocol ids joined by commas or `manual`, and the reason not blank. The id must
 a reserved id, an `…-agent` id or `literate-cli`. One bad row writes nothing.
 `latest_human_decisions` gives each paper's newest decision by a person for the adopted protocol; a
 send-back does not void them. `latest_agent_decisions` (moved here from the filter stage) is
-unchanged. `show <slug> filter` lists people's decisions too. `literate decide <slug> <paper> <decision> --criterion --reason [--by]` records one
-decision; `literate decide <slug> --file labels.yaml` records every row of
-`labels: [{paper, decision, criterion, reason}]` (`provisional` allowed), all checked first.
+unchanged. `show <slug> filter` lists people's decisions too. `literate decide <slug> <paper>
+<decision> --criterion --reason [--by]` records one decision; `literate decide <slug> --file
+labels.yaml` records every row of `labels: [{paper, decision, criterion, reason}]` (`provisional`
+allowed; a missing or null criterion is `manual`; every value must be text), all checked first.
+
+## Calibration (`literate.core.calibration`, H3-2b)
+
+`calibration_sample(store)` is the first `calibration_size` library papers after a shuffle seeded
+with `<slug>:protocol-v<N>`, so the same project draws the same sample everywhere and a new protocol
+draws a new one. `calibration_report(store)` pairs each sample paper's current agent decision with
+its latest human decision. It reports the papers labelled and screened, `n` compared, `agreement`
+(the share agreeing), Cohen's `kappa` (`(po − pe) / (1 − pe)`, `None` when `pe` is 1 or nothing is
+compared) and the disagreements. A send-back voids only the agent's side. `show <slug> filter`
+prints the calibration line and each disagreement.
