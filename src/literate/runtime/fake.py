@@ -31,6 +31,7 @@ from literate.runtime.base import (
     TraceEntry,
     Usage,
     estimate_tokens,
+    last_turn_notice,
     prompt_hash,
     rejection,
     submission_problem,
@@ -130,6 +131,9 @@ class FakeRuntime:
             )
 
         for turn_number in range(1, task.max_turns + 1):
+            notice = last_turn_notice(task, turn_number)
+            if notice is not None:
+                messages.append(notice)
             turn = self._next_turn(turn_number - 1, messages)
             if turn is None:
                 if rejected is not None:  # the script stopped before correcting it

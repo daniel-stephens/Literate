@@ -9,6 +9,7 @@ import pytest
 
 from literate.core.store import ProjectStore
 from literate.runtime.base import (
+    LAST_TURN,
     MAX_CORRECTIONS,
     SUBMIT_TOOL,
     AgentRuntime,
@@ -316,3 +317,27 @@ def test_output_rules_get_a_correction_turn(tracker: CostTracker) -> None:
     result = FakeRuntime(script, tracker).run(_task(output_rules=rules), Tools())
     assert result.ok and result.output == {"questions": ["Why?"]} and result.turns == 2
     assert "does not match '[?]$'" in str(result.trace[0].result.error)
+
+
+def test_the_script_sees_the_last_turn_notice(tracker: CostTracker) -> None:
+    seen: list[str] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        seen.append(messages[-1].content)
+        if len(seen) < 3:
+            return FakeTurn.calls(ToolCall(id=f"c{len(seen)}", name="read_brief"))
+        return FakeTurn.final({"questions": ["Why?"]})
+
+    result = FakeRuntime(script, tracker).run(_task(max_turns=3), Tools())
+    assert result.ok and seen[2] == LAST_TURN and LAST_TURN not in seen[:2]
+    free = FakeRuntime([FakeTurn.final("text")], tracker)
+    assert free.run(_task(output_schema=None, max_turns=1), Tools()).ok
+
+
+def test_the_notice_counts_towards_the_estimate() -> None:
+    from literate.runtime.base import last_turn_notice
+
+    task = _task(max_turns=3)
+    assert last_turn_notice(task, 3) is not None and last_turn_notice(task, 2) is None
+    assert last_turn_notice(_task(max_turns=3, output_schema=None), 3) is None
+    assert last_turn_notice(_task(max_turns=1), 1) is None

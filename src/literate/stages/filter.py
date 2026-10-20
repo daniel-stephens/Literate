@@ -107,7 +107,7 @@ def screen_paper(
     *,
     request: str = "",
     model: str | None = None,
-    max_turns: int = 4,
+    max_turns: int = 8,
     seed: int | None = None,
 ) -> ScreeningOutcome:
     """Have the agent judge ``paper_id`` against the adopted protocol and record the decision.

@@ -34,6 +34,7 @@ from literate.runtime.base import (
     TraceEntry,
     Usage,
     estimate_tokens,
+    last_turn_notice,
     prompt_hash,
     redact_secrets,
     rejection,
@@ -156,6 +157,10 @@ class AnthropicRuntime:
             )
 
         for turn in range(1, task.max_turns + 1):
+            notice = last_turn_notice(task, turn)
+            if notice is not None:
+                messages.append(notice)
+                _append_user_text(wire, notice.content)
             tokens_in_estimate = estimate_tokens(task_text(task, messages))
             try:
                 estimate = self._tracker.check(model, tokens_in_estimate, task.max_output_tokens)
@@ -450,6 +455,18 @@ def _parse_tool_uses(content: list[Any]) -> tuple[list[ToolCall], list[tuple[str
             continue
         calls.append(ToolCall(id=call_id, name=name, arguments=raw))
     return calls, errors
+
+
+def _append_user_text(wire: list[dict[str, Any]], text: str) -> None:
+    """Add ``text`` as user content: into the last message when it is the user's (after tool
+    results, so roles keep alternating), else as a new user message."""
+    if wire and wire[-1]["role"] == "user":
+        content = wire[-1]["content"]
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        wire[-1] = {"role": "user", "content": [*content, {"type": "text", "text": text}]}
+    else:
+        wire.append({"role": "user", "content": text})
 
 
 def _tool_result_block(result: ToolResult) -> dict[str, Any]:

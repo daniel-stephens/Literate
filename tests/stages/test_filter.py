@@ -442,3 +442,9 @@ def test_max_papers_counts_papers_tried_not_screened(fresh: ProjectFlow) -> None
     )
     assert not outcome.ok and outcome.screened == 0 and len(runtime.tasks) == 2  # one paper, twice
     assert outcome.missing == ("p-abs", "p-text")
+
+
+def test_screening_allows_eight_turns(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _outcome, runtime = _screen(flow, tracker, FakeTurn.final(_output()))
+    (task,) = runtime.tasks
+    assert task.max_turns == 8
