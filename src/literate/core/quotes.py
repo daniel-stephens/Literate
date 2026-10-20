@@ -65,8 +65,11 @@ MAX_GAPS = 3
 """The most gaps a quote may have in a gapped match (H6-15)."""
 MAX_GAP = 400
 """The longest gap, in characters without spaces: about a caption or a footnote."""
-_FLOAT = re.compile(r"(?:Figure|Fig\.|Table|Tab\.|\d|\*|†|‡|§)", re.IGNORECASE)
-"""How a gap must start: a caption (``Figure 1:``) or a footnote marker."""
+_FLOAT = re.compile(r"(?:Figure|Fig\.|Table|Tab\.)\d|\d+(?=[A-Z]|https?:)|[*†‡§]")
+"""How a gap (squashed) must start: a caption word and its number (``Figure 1:``), a footnote
+number followed by a capital or a link (``1 Code is at``, ``2 https://``), or a footnote symbol.
+Case-sensitive, so running prose ("tables below are …") and a number-led phrase ("3 of the 12")
+are not floats."""
 _RANK = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3}
 """Checks from weakest to strongest; an elided quote gets its weakest fragment's."""
 _WORD = re.compile(r"\w")

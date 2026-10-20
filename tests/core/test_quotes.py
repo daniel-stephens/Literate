@@ -369,3 +369,34 @@ def test_the_pieces_must_touch_the_cited_page() -> None:
     ]
     assert check_quote(QUOTED, pages, 2).check == "fuzzy"  # on the cited page
     assert check_quote(QUOTED, pages, 3).check == "not_found"  # only on a neighbour
+
+
+QUALIFIED = [
+    PageText(
+        page=1,
+        text=(
+            "Our method improves accuracy on 3 of the 12 benchmarks we evaluated in every setting. "
+            "We release the code for every experiment. For\n1 Code is available at our site.\n"
+            "example, the scores are listed. In every experiment reported here we found that "
+            "tables below are not complete for each benchmark we evaluated."
+        ),
+    )
+]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Our method improves accuracy on benchmarks we evaluated in every setting.",
+        # the only gap is lowercase prose ("tables below are not"), not a caption
+        "In every experiment reported here we found that complete for each benchmark we evaluated.",
+    ],
+)
+def test_a_number_led_or_lowercase_gap_is_not_a_float(quote: str) -> None:
+    assert check_quote(quote, QUALIFIED, 1).check == "not_found"
+
+
+def test_a_footnote_gap_is_bridged() -> None:
+    quote = "We release the code for every experiment. For example, the scores are listed."
+    result = check_quote(quote, QUALIFIED, 1)
+    assert (result.check, result.page) == ("fuzzy", 1)
