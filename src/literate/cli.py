@@ -7,8 +7,8 @@ selected runtime; ``run gather.search`` runs the query agent, or the approved qu
 ``run filter`` screens the library with the filter agent; ``run review`` answers the included
 papers; ``run synthesis`` drafts the report. The CLI never writes a file itself and never imports
 a vendor SDK (runtimes are built by :func:`~literate.runtime.select.make_runtime`). ``export``
-writes the PRISMA counts and diagram, BibTeX and CSV through the store. ``eval`` is registered so
-the help is complete, and exits with :data:`EXIT_NOT_YET` until its backlog item lands. Output is
+writes the PRISMA counts and diagram, BibTeX and CSV through the store; ``eval`` runs the
+evaluation on the benchmark papers (SPEC §6). Output is
 plain text, one fact per line, or one JSON object with ``--json``.
 
 Exit codes: 0 success; 1 the agent ran and its checkpoint failed; 2 a usage or user error (unknown
@@ -22,8 +22,9 @@ import json
 import os
 import sys
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 import yaml
 
@@ -53,6 +54,7 @@ from literate.core.protocol import ProtocolError, parse_question_list, protocol_
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import ProjectStore, StoreError
+from literate.evaluation import EvalError, run_eval, write_result
 from literate.export.report import export_all
 from literate.ingest.upload import UploadError, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
@@ -71,9 +73,7 @@ EXIT_FAILED = 1
 EXIT_USER_ERROR = 2
 EXIT_NOT_YET = 3
 
-NOT_YET: dict[str, str] = {
-    "eval": "H4-5 (make eval)",
-}
+NOT_YET: dict[str, str] = {}
 """Commands in SPEC §3.9 that later backlog items deliver, and which item."""
 
 RUN_LATER: dict[str, str] = {
@@ -1010,7 +1010,10 @@ def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
 def cmd_export(args: argparse.Namespace, out: Output) -> int:
     """Write the PRISMA counts and diagram, BibTeX and CSV under ``reports/``."""
     store = _open(args)
-    files, counts = export_all(store)
+    try:
+        files, counts = export_all(store)
+    except OSError as exc:
+        raise CliError(f"cannot write the reports: {exc.strerror or exc}") from exc
     out.fact(
         "files",
         [f"reports/{name}" for name in files],
@@ -1028,6 +1031,59 @@ def cmd_export(args: argparse.Namespace, out: Output) -> int:
         f"answers)",
     )
     return EXIT_OK
+
+
+def cmd_eval(args: argparse.Namespace, out: Output) -> int:
+    """Run the evaluation on the benchmark PDFs and write the metrics as JSON (SPEC §6)."""
+    folder = Path(args.papers)
+    pdfs = sorted(folder.glob("*.pdf")) if folder.is_dir() else []
+    if not pdfs:
+        raise CliError(f"no PDFs in {folder}")
+    name = args.runtime or runtime_name_from_env()
+
+    def runtime_for(tracker: CostTracker) -> AgentRuntime:
+        try:
+            return make_runtime(name, tracker)
+        except (ValueError, RuntimeConfigError) as exc:
+            raise CliError(f"cannot start the {name} runtime: {exc}") from exc
+
+    def preflight() -> None:  # the adapters only keep the tracker when built
+        runtime_for(cast(CostTracker, None))
+
+    try:
+        result = run_eval(
+            _root(args),
+            pdfs,
+            Path(args.labels),
+            runtime_for,
+            slug=args.slug,
+            model=args.model,
+            preflight=preflight,
+        )
+    except EvalError as exc:
+        raise CliError(str(exc)) from exc
+    if args.out is None:
+        stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+        target = Path(f"eval/results/{stamp}-{args.slug}.json")
+    else:
+        target = Path(args.out)
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    for key in (
+        "reached",
+        "stopped",
+        "quote_check_rate",
+        "filter_agreement",
+        "filter_kappa",
+        "answers_filled",
+        "total_cost_usd",
+        "total_wall_seconds",
+    ):
+        out.fact(key, getattr(result, key))
+    return EXIT_OK if result.stopped is None else EXIT_FAILED
 
 
 def cmd_upload(args: argparse.Namespace, out: Output) -> int:
@@ -1243,6 +1299,17 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("file", help="the edited protocol (YAML, as printed by `show`)")
     edit.add_argument("--by", default=None, help="your id (default: $USER)")
     edit.set_defaults(func=cmd_edit)
+
+    evaluation = sub.add_parser("eval", help="run the evaluation on the benchmark papers")
+    evaluation.add_argument("--papers", required=True, help="folder of benchmark PDFs")
+    evaluation.add_argument("--labels", required=True, help="provisional filter labels (YAML)")
+    evaluation.add_argument("--slug", default="eval-benchmarks", help="new project slug")
+    evaluation.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
+    evaluation.add_argument("--model", default=None, help="model name")
+    evaluation.add_argument(
+        "--out", default=None, help="result file (default eval/results/<date>.json)"
+    )
+    evaluation.set_defaults(func=cmd_eval)
 
     export = sub.add_parser("export", help="write PRISMA counts and diagram, BibTeX and CSV")
     export.add_argument("slug")

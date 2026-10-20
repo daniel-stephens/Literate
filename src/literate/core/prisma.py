@@ -126,6 +126,8 @@ class Screening(BaseModel):
     """Papers whose final decision is the agent's (the bundle let it stand)."""
     people_only: int = 0
     """Papers a person decided with no agent decision (labels, manual screening)."""
+    awaiting: int = 0
+    """Library papers without a final decision yet (an export before the filter finished)."""
 
 
 class Inclusion(BaseModel):
@@ -193,6 +195,7 @@ def prisma(store: ProjectStore) -> Prisma:
             agent_screened_person_checked=checked,
             agent_screened_unchecked=unchecked,
             people_only=people,
+            awaiting=len(store.list_papers()) - len(final),
         ),
         inclusion=Inclusion(
             included=len(included),
@@ -236,6 +239,11 @@ def render_prisma(counts: Prisma) -> str:
         "    scr --> uns",
         "    scr --> inc",
         "    inc --> nr",
+        *(
+            [f'    wait["Awaiting screening (n = {screen.awaiting})"]', "    dup --> wait"]
+            if screen.awaiting
+            else []
+        ),
         "```",
         "",
         (

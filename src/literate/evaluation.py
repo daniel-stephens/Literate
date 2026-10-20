@@ -1,0 +1,359 @@
+"""The evaluation run on the benchmark papers (SPEC §6, backlog H4-5).
+
+:func:`run_eval` builds a scoping project from PDFs and drives the whole pipeline with
+``LITERATE_AUTO_APPROVE=1``: scoping on the fixed eval question, the upload, search and snowball
+skipped (upload is the source), the filter calibrated against provisional labels, the review, and
+the synthesis when its approval is allowed. Every approval is by ``auto``. Labels, checks and
+verifications are recorded by :data:`STAND_IN`, which stands in for the person and is never
+mistaken for one in the results. A failed stage or a refused approval stops the run there, and
+the metrics of what ran are still computed.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict
+
+from literate.core.answers import (
+    adopted_questions,
+    answer_checks_due,
+    current_answers,
+    latest_agent_answers,
+    latest_human_answers,
+    review_calibration_sample,
+)
+from literate.core.calibration import agreement, cohen_kappa
+from literate.core.decisions import (
+    included_papers,
+    latest_agent_decisions,
+    latest_human_decisions,
+)
+from literate.core.flow import ProjectFlow
+from literate.core.machine import auto_approve_enabled
+from literate.core.models import Event
+from literate.core.review_types import DECISION_VALUES
+from literate.ingest.ingest import paper_id_for as ingest_paper_id
+from literate.ingest.upload import upload_files
+from literate.runtime.base import AgentRuntime
+from literate.runtime.cost import CostTracker
+from literate.stages.filter import run_filter
+from literate.stages.review import run_review
+from literate.stages.scoping import run_scoping
+from literate.stages.synthesis import run_synthesis
+
+STAND_IN = "eval-provisional"
+"""Records the provisional labels and checks in place of a person (SPEC §6)."""
+AUTO = "auto"
+EVAL_SKIPPED = "eval.skipped"
+QUESTION = (
+    "How are large language models evaluated on multi-step reasoning and investigation over "
+    "long documents or narratives?"
+)
+"""The eval's review question (SPEC §6, DECISIONS)."""
+
+RuntimeFactory = Callable[[CostTracker], AgentRuntime]
+
+
+class EvalError(ValueError):
+    """The eval cannot start: auto-approval off, the project exists, or bad inputs."""
+
+
+class EvalResult(BaseModel):
+    """What one eval run did and measured; written as ``eval/results/<date>.json``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    slug: str
+    question: str
+    papers: int
+    labels: int
+    labels_provisional: bool
+    reached: str
+    """The last checkpoint the run got to."""
+    stopped: str | None = None
+    """Why the run stopped early, if it did."""
+    quote_check_rate: float | None = None
+    quote_checks: dict[str, int] = {}
+    filter_agreement: float | None = None
+    filter_kappa: float | None = None
+    filter_compared: int = 0
+    answers_filled: float | None = None
+    cost_by_stage: dict[str, float] = {}
+    total_cost_usd: float = 0.0
+    wall_seconds: dict[str, float] = {}
+    total_wall_seconds: float = 0.0
+    stand_in: str = STAND_IN
+
+
+def load_labels(path: Path, papers: dict[str, str]) -> tuple[list[tuple[str, str, str, str]], bool]:
+    """The rows ``(paper_id, decision, criterion, reason)`` of a labels file, and its flag.
+
+    Each label names its paper by ``paper`` (library id) or ``file`` (a PDF name in ``papers``,
+    which maps file names to ids). ``criterion`` must be ``manual`` or left out: the protocol's
+    criterion ids are only known after the eval's own scoping run. Every label is checked here,
+    before the eval creates anything.
+
+    Raises:
+        EvalError: the file cannot be read, or a label is malformed or names an unknown paper.
+    """
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise EvalError(f"cannot read the labels {path}: {exc}") from exc
+    labels = data.get("labels") if isinstance(data, dict) else None
+    if not isinstance(labels, list) or not labels:
+        raise EvalError(f"{path} must have a non-empty 'labels' list")
+    rows = []
+    for number, row in enumerate(labels, start=1):
+        if not isinstance(row, dict):
+            raise EvalError(f"{path}: label {number} is not a mapping")
+        if "file" in row:
+            if str(row["file"]) not in papers:
+                raise EvalError(f"{path}: label {number} names an unknown file {row['file']!r}")
+            paper = papers[str(row["file"])]
+        elif "paper" in row:
+            paper = str(row["paper"])
+        else:
+            raise EvalError(f"{path}: label {number} needs a paper or a file")
+        if not all(isinstance(row.get(k), str) for k in ("decision", "reason")):
+            raise EvalError(f"{path}: label {number} needs text for decision and reason")
+        if row["decision"] not in DECISION_VALUES:
+            raise EvalError(
+                f"{path}: label {number} decision must be one of {', '.join(DECISION_VALUES)}"
+            )
+        if paper not in papers.values():
+            raise EvalError(f"{path}: label {number} names a paper that is not among the PDFs")
+        if row.get("criterion") not in (None, "manual"):
+            raise EvalError(
+                f"{path}: label {number}: criterion must be 'manual' or left out; the protocol's "
+                f"criterion ids are only known after the eval's scoping run"
+            )
+        criterion = row.get("criterion")
+        rows.append(
+            (
+                paper,
+                row["decision"],
+                "manual" if criterion is None else str(criterion),
+                row["reason"],
+            )
+        )
+    return rows, bool(data.get("provisional", False))
+
+
+def paper_id_for(pdf: Path) -> str:
+    """The id ingestion gives ``pdf`` (:func:`literate.ingest.ingest.paper_id_for`)."""
+    return ingest_paper_id(pdf.read_bytes())
+
+
+def run_eval(
+    root: Path,
+    pdfs: list[Path],
+    labels: Path,
+    runtime_for: RuntimeFactory,
+    *,
+    slug: str = "eval-benchmarks",
+    question: str = QUESTION,
+    model: str | None = None,
+    budget_usd: float | None = None,
+    preflight: Callable[[], None] | None = None,
+) -> EvalResult:
+    """Run the pipeline on ``pdfs`` and measure it (see the module doc).
+
+    Raises:
+        EvalError: ``LITERATE_AUTO_APPROVE`` is not ``1``, the project ``slug`` exists, there are
+            no PDFs, or the labels are invalid. Nothing is written. ``preflight`` runs next, also
+            before anything is written, and its exceptions propagate.
+    """
+    if not auto_approve_enabled():
+        raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
+    if (root / slug).exists():
+        raise EvalError(f"project {slug!r} exists; the eval never overwrites, choose another slug")
+    if not pdfs:
+        raise EvalError("no PDFs to evaluate")
+    by_file = {pdf.name: paper_id_for(pdf) for pdf in pdfs}
+    rows, provisional = load_labels(labels, by_file)
+    if preflight is not None:
+        preflight()  # e.g. the runtime can be built: fail before a project exists
+    flow = ProjectFlow.create(root, slug, "Eval: benchmark papers", "scoping")
+    store = flow.store
+    tracker = (
+        CostTracker(store) if budget_usd is None else CostTracker(store, budget_usd=budget_usd)
+    )
+    runtime = runtime_for(tracker)
+    walls: dict[str, float] = {}
+    started = time.perf_counter()
+    stopped: str | None = None
+
+    def timed(stage: str, step: Callable[[], str | None]) -> str | None:
+        begin = time.perf_counter()
+        try:
+            return step()
+        except Exception as exc:  # recorded as the reason the run stopped
+            return f"{type(exc).__name__}: {exc}"
+        finally:
+            walls[stage] = round(walls.get(stage, 0.0) + time.perf_counter() - begin, 3)
+
+    def approve(checkpoint: str) -> str | None:
+        flow.approve(checkpoint, by=AUTO)
+        return None
+
+    def scoping() -> str | None:
+        flow.approve("project", by=AUTO)
+        request = f"The review question is fixed for this evaluation: {question}"
+        outcome = run_scoping(flow, runtime, tracker, request=request, model=model)
+        return None if outcome.ok else f"scoping failed: {outcome.reason}"
+
+    def upload() -> str | None:
+        upload_files(flow, list(pdfs), by=STAND_IN)
+        return None
+
+    def skip(checkpoint: str) -> str | None:
+        machine = flow.machine
+        machine.start_drafting(checkpoint, by=STAND_IN)
+        machine.submit(checkpoint, summary="skipped in the eval: upload is the source", by=STAND_IN)
+        machine.approve(checkpoint, by=AUTO)  # the machine alone: no plan or draft to merge
+        store.append(
+            "events",
+            Event(kind=EVAL_SKIPPED, stage=checkpoint, by=STAND_IN, data={"reason": "SPEC §6"}),
+        )
+        return None
+
+    def filtering() -> str | None:
+        flow.decide(rows, by=STAND_IN)
+        outcome = run_filter(flow, runtime, tracker, model=model)
+        if not outcome.ok:
+            return f"filter: {outcome.stop_reason}: {outcome.reason}"
+        due = _agent_only(flow)
+        if due:
+            flow.confirm(due, by=STAND_IN)
+        return None
+
+    def reviewing() -> str | None:
+        for _ in range(2):  # the calibration pause, then the rest
+            outcome = run_review(flow, runtime, tracker, model=model)
+            if outcome.stop_reason != "needs_verification":
+                break
+            _verify_papers(flow, set(outcome.missing))
+        if not outcome.ok:
+            return f"review: {outcome.stop_reason}: {outcome.reason}"
+        _verify_papers(flow, set(review_calibration_sample(store)))  # an all-sample library
+        for paper, question in answer_checks_due(store):  # failed quotes
+            flow.verify(paper, question, by=STAND_IN)
+        return None
+
+    def synthesising() -> str | None:
+        outcome = run_synthesis(flow, runtime, tracker, model=model)
+        return None if outcome.ok else f"synthesis failed: {outcome.reason}"
+
+    steps: list[tuple[str, Callable[[], str | None]]] = [
+        ("scoping", scoping),
+        ("scoping", lambda: approve("scoping")),
+        ("gather.upload", upload),
+        ("gather.upload", lambda: approve("gather.upload")),
+        ("gather.search", lambda: skip("gather.search")),
+        ("gather.snowball", lambda: skip("gather.snowball")),
+        ("filter", filtering),
+        ("filter", lambda: approve("filter")),
+        ("review", reviewing),
+        ("review", lambda: approve("review")),
+        ("synthesis", synthesising),
+        ("synthesis", lambda: approve("synthesis")),
+    ]
+    for stage, step in steps:
+        problem = timed(stage, step)
+        if problem is not None:
+            stopped = f"{stage}: {problem}"
+            break
+    machine = flow.machine
+    return _measure(
+        flow,
+        rows,
+        provisional,
+        question,
+        len(pdfs),
+        reached=machine.current_checkpoint,
+        stopped=stopped,
+        walls=walls,
+        total=round(time.perf_counter() - started, 3),
+    )
+
+
+def _agent_only(flow: ProjectFlow) -> list[str]:
+    human = latest_human_decisions(flow.store)
+    return [p for p in latest_agent_decisions(flow.store) if p not in human]
+
+
+def _verify_papers(flow: ProjectFlow, papers: set[str]) -> None:
+    """The stand-in verifies the current agent answers of ``papers`` that no one has answered."""
+    human = latest_human_answers(flow.store)
+    for answer in current_answers(flow.store):
+        if answer.paper_id in papers and answer.question_id not in human.get(answer.paper_id, {}):
+            flow.verify(answer.paper_id, answer.question_id, by=STAND_IN)
+
+
+def _measure(
+    flow: ProjectFlow,
+    rows: list[tuple[str, str, str, str]],
+    provisional: bool,
+    question: str,
+    papers: int,
+    *,
+    reached: str,
+    stopped: str | None,
+    walls: dict[str, float],
+    total: float,
+) -> EvalResult:
+    store = flow.store
+    agent = latest_agent_answers(store)
+    included = set(included_papers(store))
+    answers = [a for p, by_q in agent.items() if p in included for a in by_q.values()]
+    found = [a for a in answers if a.found]
+    checks = {
+        k: sum(a.quote_check == k for a in found)
+        for k in ("exact", "fuzzy", "wrong_page", "not_found")
+    }
+    rate = (checks["exact"] + checks["fuzzy"]) / len(found) if found else None
+    decisions = latest_agent_decisions(store)
+    labels = {paper: decision for paper, decision, _, _ in rows}
+    pairs = [(decisions[p].decision, labels[p]) for p in labels if p in decisions]
+    questions = adopted_questions(store) if store.meta.protocol_version >= 1 else []
+    slots = len(included) * len(questions)
+    costs: dict[str, float] = {}
+    for record in store.read("costs"):
+        key = record.stage or "unknown"
+        costs[key] = round(costs.get(key, 0.0) + record.usd, 6)
+    result: dict[str, Any] = {
+        "slug": store.slug,
+        "question": question,
+        "papers": papers,
+        "labels": len(rows),
+        "labels_provisional": provisional,
+        "reached": reached,
+        "stopped": stopped,
+        "quote_check_rate": rate,
+        "quote_checks": checks,
+        "filter_agreement": agreement(pairs),
+        "filter_kappa": cohen_kappa(pairs),
+        "filter_compared": len(pairs),
+        "answers_filled": (len(found) / slots) if slots else None,
+        "cost_by_stage": costs,
+        "total_cost_usd": round(sum(costs.values()), 6),
+        "wall_seconds": walls,
+        "total_wall_seconds": total,
+    }
+    return EvalResult.model_validate(result)
+
+
+def write_result(result: EvalResult, target: Path) -> None:
+    """Write ``result`` as JSON to ``target`` (``eval/results/<date>.json``), outside any project.
+
+    The one file the harness writes itself: it belongs to the repository, not to a project folder,
+    so it does not go through :class:`~literate.core.store.ProjectStore`.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(result.model_dump_json(indent=2) + "\n", encoding="utf-8")

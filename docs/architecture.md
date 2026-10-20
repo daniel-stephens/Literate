@@ -1001,3 +1001,26 @@ page text ("reports not retrieved"), and those with a final answer to every ques
 Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
 `export.failed` (the error); the sign-off stands either way.
 
+## The evaluation harness (`literate.evaluation`, `literate eval`, `make eval`, H4-5a)
+
+`run_eval(root, pdfs, labels, runtime_for, slug=, model=)` runs SPEC §6 end to end. It refuses
+without `LITERATE_AUTO_APPROVE=1`, refuses an existing slug (it never overwrites), and approves
+every checkpoint as `auto`. Scoping gets the fixed eval question as the person's request. The PDFs
+are uploaded, and `gather.search` and `gather.snowball` are skipped through the machine with an
+`eval.skipped` event each (upload is the source). The labels (`labels: [{file|paper, decision,
+criterion, reason}]`, `provisional: true`) are recorded by `eval-provisional`, which stands in for
+the person. The filter run then calibrates against them, and agent decisions without a label are
+confirmed by the stand-in. The review's calibration sample and failed quotes are verified by the
+stand-in (the sample papers, then only the answers `answer_checks_due` lists), which is acceptance
+without a second look, and the results name the stand-in. Labels are checked before anything is
+written (decision values, papers among the PDFs, `criterion: manual`), and a `preflight` (the CLI
+builds the runtime) runs before the project is created. `auto`
+stays refused while a final answer's quote is `not_found`, so such a run stops at `review`. When the
+review is approved, the synthesis runs and the sign-off exports. Any failure or refusal stops the run,
+and `EvalResult` still reports what ran: `quote_check_rate` ((exact + fuzzy) / found agent
+answers), `filter_agreement` and `filter_kappa` (agent vs labels on the labelled papers),
+`answers_filled` (found / included × questions), `cost_by_stage` from `costs.jsonl`, wall seconds
+per stage, and totals. `literate eval --papers DIR --labels FILE` writes it to
+`eval/results/<UTC date>-<slug>.json` (`write_result`, the one writer outside the store). `make eval` runs it on
+`EVAL_PAPERS` (the prototype's `media/documents`) with `eval/labels/filter.yaml`.
+

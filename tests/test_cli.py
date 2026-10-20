@@ -341,7 +341,7 @@ def test_not_yet_commands(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         code, out, err = run(tmp_path, name, "demo", "scoping", "--whatever", capsys=capsys)
         assert code == EXIT_NOT_YET and out == "", name
         assert "not implemented yet" in err and item.split(" ")[0] in err, name
-    assert set(NOT_YET) == {"eval"}
+    assert set(NOT_YET) == set()
 
 
 def test_help_and_version(capsys: pytest.CaptureFixture[str]) -> None:

@@ -56,10 +56,12 @@ web-check:
 	cd web && npm run lint && npm run build && npm test
 
 ## eval: live, budget-capped evaluation on the benchmark papers (SPEC §6). Not part of `check`.
+EVAL_PAPERS ?= ../LiteratureAgent/media/documents
+EVAL_LABELS ?= eval/labels/filter.yaml
+EVAL_SLUG ?= eval-benchmarks-$(shell date -u +%Y%m%d-%H%M)
 eval:
-	@echo "make eval: the evaluation run is implemented in backlog item H4-5."
-	@echo "It will use OPENAI_API_KEY and stop at LITERATE_BUDGET_USD (default 25)."
-	@exit 1
+	LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
+		--labels "$(EVAL_LABELS)" --slug "$(EVAL_SLUG)"
 
 ## web: the API (literate serve, 127.0.0.1:8000) and the web UI dev server together; Ctrl-C stops both
 web:
