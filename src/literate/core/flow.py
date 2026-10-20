@@ -20,7 +20,14 @@ from literate.core.brief import (
     replace_section,
     review_question_body,
 )
-from literate.core.decisions import FILTER, DecisionError, human_decision
+from literate.core.calibration import calibration_report, checks_due
+from literate.core.decisions import (
+    FILTER,
+    DecisionError,
+    human_decision,
+    latest_agent_decisions,
+    latest_human_decisions,
+)
 from literate.core.dedupe import DedupeResult, dedupe
 from literate.core.machine import StageMachine, TransitionError, require_human
 from literate.core.models import Decision, Event, PaperRecord, SearchRun
@@ -204,6 +211,10 @@ class ProjectFlow:
         ``papers.failed`` if the merge breaks; the approval stands either way (recovering a failed
         merge: #69).
 
+        Approving ``filter`` is refused while a paper has no decision, the calibration is
+        incomplete, or a decision the bundle says a person must check has not been checked
+        (:func:`~literate.core.calibration.checks_due`).
+
         Approving ``scoping`` also adopts the latest protocol version: ``project.yaml`` gets its
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
         ``Review question`` section shows it.
@@ -215,6 +226,7 @@ class ProjectFlow:
         adopted = self._protocol_to_adopt(checkpoint)
         results = self._check_search_results(checkpoint)
         selection = self._snowball_to_merge(checkpoint)
+        self._check_filter(checkpoint)
         self._machine.approve(checkpoint, by=by)
         if results is not None:
             self._merge_results(results, by)
@@ -458,6 +470,38 @@ class ProjectFlow:
             ),
         )
 
+    def _check_filter(self, checkpoint: str) -> None:
+        """Refuse approving ``filter`` until every paper is decided, calibrated and checked."""
+        machine = self._machine
+        if (
+            checkpoint != FILTER
+            or machine.current_checkpoint != checkpoint
+            or machine.status != "awaiting_review"
+        ):
+            return  # not this checkpoint, or the machine will refuse with its own reason
+        store = self._store
+        papers = store.list_papers()
+        decided = latest_agent_decisions(store).keys() | latest_human_decisions(store).keys()
+        undecided = [p for p in papers if p not in decided]
+        if undecided:
+            raise TransitionError(
+                f"filter cannot be approved: {len(undecided)} papers have no decision "
+                f"({_first(undecided)}); run filter again"
+            )
+        report = calibration_report(store)
+        if papers and not report.complete:
+            raise TransitionError(
+                f"filter cannot be approved: the calibration is incomplete "
+                f"({len(report.labelled)} of {len(report.sample)} labelled by a person, "
+                f"{len(report.screened)} screened by the agent)"
+            )
+        due = checks_due(store)
+        if due:
+            raise TransitionError(
+                f"filter cannot be approved: {len(due)} decisions need a person's check "
+                f"({_first(due)}); record them with literate decide"
+            )
+
     def _snowball_to_merge(self, checkpoint: str) -> int | None:
         """The snowball draft version whose selection approving ``checkpoint`` will add."""
         machine = self._machine
@@ -516,3 +560,7 @@ class ProjectFlow:
             return number, protocol_from_yaml(text)
         except ProtocolError as exc:
             raise TransitionError(f"protocol v{number} cannot be approved: {exc}") from exc
+
+
+def _first(ids: list[str], limit: int = 5) -> str:
+    return ", ".join(ids[:limit]) + (", …" if len(ids) > limit else "")
