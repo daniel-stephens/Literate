@@ -1,7 +1,8 @@
 """Page-numbered text from a PDF (SPEC §3.7), with pdfplumber.
 
 Ported from the prototype's ``documents/services/ingestion_service.py``
-(``_extract_text_from_pdf``): the same pdfplumber calls and error classes, but the text is kept per
+(``_extract_text_from_pdf``): the same error classes, but the text is built from pdfplumber's words
+(below) rather than ``extract_text``, and it is kept per
 page (``[PageText(page=1, text=…), …]``) so every quote can cite its page (SPEC §2 rule 2), pages
 with no text keep their number, and a page that fails is reported instead of silently skipped.
 
@@ -79,7 +80,8 @@ def extract_pages(data: bytes) -> Extraction:
                 raise PdfReadError("the PDF has no pages")
             for number, page in enumerate(pdf.pages, start=1):
                 try:
-                    text = page_text(page.extract_words(x_tolerance=X_TOLERANCE), page.width)
+                    words = page.extract_words(x_tolerance=X_TOLERANCE)
+                    text = page_text(words, page.width, origin=float(page.bbox[0]))
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
@@ -97,15 +99,18 @@ def extract_pages(data: bytes) -> Extraction:
     return Extraction(pages=pages, warnings=warnings)
 
 
-def page_text(words: Sequence[Word], width: float) -> str:
+def page_text(words: Sequence[Word], width: float, origin: float = 0.0) -> str:
     """The text of one page from its words: lines top to bottom, columns one after the other.
+
+    ``origin`` is the page's left edge in the words' coordinates (pdfplumber offsets words by the
+    MediaBox's ``x0``, so a page whose box does not start at 0 has its words shifted by it).
 
     On a two-column page (:func:`find_gutter`), each run of lines that do not cross the gutter is
     emitted as its left column, then its right column; a line that crosses it is emitted where it
     stands. Words are joined by a space and lines by a newline.
     """
     lines = _lines(words)
-    gutter = find_gutter(words, width, len(lines))
+    gutter = find_gutter(words, width, len(lines), origin)
     if gutter is None:
         return "\n".join(_joined(line) for line in lines)
     out: list[str] = []
@@ -125,17 +130,20 @@ def page_text(words: Sequence[Word], width: float) -> str:
     return "\n".join(out + left + right)
 
 
-def find_gutter(words: Sequence[Word], width: float, line_count: int) -> float | None:
+def find_gutter(
+    words: Sequence[Word], width: float, line_count: int, origin: float = 0.0
+) -> float | None:
     """The x of the gap between two columns, or ``None`` for a single-column page.
 
-    The candidate is the whole-point x between 40% and 60% of the page width whose strip of
+    The candidate is the whole-point x between 40% and 60% of the page width (from ``origin``) whose
+    strip of
     ``2 * GUTTER_HALF_WIDTH`` points the fewest words overlap. It is a gutter when at most
     :data:`MAX_GUTTER_LINES` of the lines cross it (a single column crosses it on most lines, a
     second column almost never) and each side holds :data:`MIN_COLUMN_SHARE` of the words.
     """
     if len(words) < MIN_WORDS_FOR_COLUMNS or line_count == 0:
         return None
-    candidates = range(int(width * 0.4), int(width * 0.6) + 1)
+    candidates = range(int(origin + width * 0.4), int(origin + width * 0.6) + 1)
     hits, x = min((sum(1 for w in words if _crosses(w, c)), float(c)) for c in candidates)
     left = sum(1 for w in words if w["x1"] <= x - GUTTER_HALF_WIDTH)
     right = sum(1 for w in words if w["x0"] >= x + GUTTER_HALF_WIDTH)

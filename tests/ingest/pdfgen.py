@@ -27,9 +27,10 @@ def make_pdf(pages: list[list[str]]) -> bytes:
     return _pdf([_stream(lines) for lines in pages])
 
 
-def make_placed_pdf(pages: list[list[Placed]], width: int = 612) -> bytes:
-    """A PDF whose lines are placed at given positions (for columns), ``width`` points wide."""
-    return _pdf([_placed_stream(lines) for lines in pages], width)
+def make_placed_pdf(pages: list[list[Placed]], width: int = 612, left: int = 0) -> bytes:
+    """A PDF whose lines are placed at given positions (for columns), ``width`` points wide, its
+    MediaBox starting at x = ``left`` (positions are in the same coordinates)."""
+    return _pdf([_placed_stream(lines) for lines in pages], width, left)
 
 
 def _stream(lines: list[str]) -> bytes:
@@ -46,7 +47,7 @@ def _placed_stream(lines: list[Placed]) -> bytes:
     return " ".join(ops).encode("latin-1")
 
 
-def _pdf(streams: list[bytes], width: int = 612) -> bytes:
+def _pdf(streams: list[bytes], width: int = 612, left: int = 0) -> bytes:
     count = len(streams)
     font_id = 3 + 2 * count
     objects: list[bytes] = [
@@ -61,7 +62,7 @@ def _pdf(streams: list[bytes], width: int = 612) -> bytes:
         page_id, content_id = 3 + 2 * i, 4 + 2 * i
         objects.append(
             (
-                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 792] "
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [{left} 0 {left + width} 792] "
                 f"/Contents {content_id} 0 R /Resources << /Font << /F1 {font_id} 0 R >> >> >>"
             ).encode()
         )

@@ -179,6 +179,47 @@ def test_a_single_column_page_is_not_split() -> None:
     assert text.split("\n") == lines
 
 
+def test_a_page_whose_box_does_not_start_at_zero_finds_its_gutter() -> None:
+    shift = 300
+    title: Placed = (150 + shift, 750, "A Benchmark Title That Runs Across The Whole Page Width")
+    page = [title, *_column(72 + shift, 700, "L"), *_column(320 + shift, 700, "R")]
+    text = extract_pages(make_placed_pdf([page], left=shift)).pages[0].text
+    assert text.split("\n") == [title[2], *_lines_of("L"), *_lines_of("R")]
+
+
+def test_a_single_column_page_with_short_lines_and_gaps_is_not_split() -> None:
+    # 10 short lines (headings, paragraph ends) stop before 40% of the width and 4 table-like rows
+    # leave a wide gap mid-page, so only 16 of 30 lines (0.53) cross the emptiest middle strip:
+    # above the 0.4 limit, so the page stays one column. A limit above 0.53 would split it and
+    # move the rows' right halves after the left column.
+    rng = random.Random(5)
+    vocabulary = ["a", "of", "the", "model", "reasoning", "long", "documents", "evaluated", "x"]
+
+    def words_to(chars: int) -> str:
+        words: list[str] = []
+        while sum(len(w) + 1 for w in words) < chars:
+            words.append(rng.choice(vocabulary))
+        return " ".join(words)
+
+    placed: list[Placed] = []
+    expected = []
+    for i in range(30):
+        y = 740 - 16 * i
+        if i % 3 == 0:
+            line = words_to(25)  # about 140 pt
+            placed.append((72, y, line))
+        elif i in (2, 8, 14, 20):
+            left, right = words_to(30), words_to(30)  # a row with a gap in the middle
+            placed += [(72, y, left), (340, y, right)]
+            line = f"{left} {right}"
+        else:
+            line = words_to(80)  # about 450 pt
+            placed.append((72, y, line))
+        expected.append(line)
+    text = extract_pages(make_placed_pdf([placed])).pages[0].text
+    assert text.split("\n") == expected
+
+
 def test_a_page_with_few_words_is_one_column() -> None:
     page = [*_column(72, 700, "L", rows=3), *_column(320, 700, "R", rows=3)]  # 36 words
     text = extract_pages(make_placed_pdf([page])).pages[0].text
