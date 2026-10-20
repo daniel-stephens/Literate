@@ -59,11 +59,18 @@ Raises :class:`subprocess.TimeoutExpired` on timeout (its ``output`` is the stdo
 :class:`FileNotFoundError` when the binary is missing, as :func:`subprocess.run` does."""
 
 
+DRAIN_S = 5.0
+"""How long the output is read after the group is killed on a timeout: a process that left the
+group but holds the pipes must not hang the run."""
+
+
 def run_process(argv: Sequence[str], stdin: str, timeout: float) -> tuple[int, str, str]:
     """The default :data:`Runner`: ``stdin`` piped, output captured, its own process group.
 
-    On a timeout the whole group is killed, so the MCP server Codex started cannot outlive it and
-    keep writing to the project; :class:`subprocess.TimeoutExpired` then carries the stdout so far.
+    The group is killed on every way out (a normal exit, a timeout, an interrupt), so the MCP
+    server Codex started cannot outlive it and keep writing to the project. On a timeout
+    :class:`subprocess.TimeoutExpired` carries the stdout so far, read for at most
+    :data:`DRAIN_S` after the kill.
     """
     process = subprocess.Popen(
         list(argv),
@@ -74,15 +81,30 @@ def run_process(argv: Sequence[str], stdin: str, timeout: float) -> tuple[int, s
         start_new_session=True,
     )
     try:
-        stdout, stderr = process.communicate(stdin, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
+        try:
+            stdout, stderr = process.communicate(stdin, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            _kill_group(process)
+            try:
+                stdout, _ = process.communicate(timeout=DRAIN_S)
+            except subprocess.TimeoutExpired as drained:  # a process outside the group holds a pipe
+                stdout = _decoded(drained.output)
+                for pipe in (process.stdout, process.stderr):
+                    if pipe is not None:
+                        pipe.close()
+                process.wait()
+            raise subprocess.TimeoutExpired(process.args, timeout, output=stdout) from exc
+        return process.returncode, stdout, stderr
+    finally:
         _kill_group(process)
-        stdout, _ = process.communicate()
-        raise subprocess.TimeoutExpired(process.args, timeout, output=stdout) from exc
-    return process.returncode, stdout, stderr
+        if process.poll() is None:  # an interrupt: reap Codex, no zombie
+            process.wait()
 
 
 def _kill_group(process: subprocess.Popen[str]) -> None:
+    # After a normal exit the leader is reaped; its pgid could in principle be reused once the
+    # group is empty, but a new session leader's pid would have to collide in that instant, and
+    # an empty group is the common case (ProcessLookupError).
     with contextlib.suppress(ProcessLookupError):  # the group is already gone
         os.killpg(process.pid, signal.SIGKILL)
 
@@ -313,8 +335,25 @@ def _usage(events: list[dict[str, Any]]) -> Usage:
     return Usage(tokens_in=tokens_in, tokens_out=tokens_out, calls=calls)
 
 
+STEP_ITEMS = ("mcp_tool_call", "command_execution", "web_search", "file_change")
+"""Codex items that are an agent step: a tool call of some kind."""
+
+
 def _turns(events: list[dict[str, Any]]) -> int:
-    return sum(1 for e in events if e.get("type") == "turn.completed")
+    """The agent's steps: its tool calls, or its turns when there are more of those.
+
+    ``turn.completed`` comes once per prompt in ``codex exec``, not once per model step, so the
+    tool-call items are the closer match to the in-process runtimes' turns (unverified against an
+    installed CLI; see DECISIONS)."""
+    turns = sum(1 for e in events if e.get("type") == "turn.completed")
+    steps = sum(
+        1
+        for e in events
+        if e.get("type") == "item.completed"
+        and isinstance(e.get("item"), dict)
+        and e["item"].get("type") in STEP_ITEMS
+    )
+    return max(turns, steps)
 
 
 def _trace(events: list[dict[str, Any]]) -> list[TraceEntry]:

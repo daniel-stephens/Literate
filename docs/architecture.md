@@ -1160,10 +1160,14 @@ checks against the schema again. Usage is summed from the `turn.completed` event
 price table; the `literate` server's `mcp_tool_call` items are the trace. Codex has no spending cap,
 so the budget is per run: no process starts with nothing left, and a run is killed at `timeout_s`
 (default 600 s), its whole process group with it (Codex runs in its own session, so the MCP server
-cannot outlive it and keep writing), and charged for the turns its partial events report.
-`task.max_turns` is not passed to Codex; a run with no output that reached it is `max_turns`.
-The runner is `runner(argv, stdin, timeout) -> (returncode, stdout, stderr)`. A non-zero exit, a timeout, or a missing binary is `error` (stderr redacted); a
-missing or invalid output file is `invalid_output`. The flags live in `codex_argv`; they follow Codex's
+cannot outlive it and keep writing), and charged for the turns its partial events report. The
+group is killed on a normal exit too, and the output is read for at most `DRAIN_S` after a kill.
+`task.max_turns` is not passed to Codex; a run with no output that reached it is `max_turns`. A
+"turn" is the larger of the `turn.completed` count (once per prompt in `codex exec`) and the agent's
+tool-call items, the closer match to the other runtimes' turns; this is unverified against an
+installed CLI. The runner is `runner(argv, stdin, timeout) -> (returncode, stdout, stderr)`. A
+non-zero exit, a timeout, or a missing binary is `error` (stderr redacted); a missing or invalid
+output file is `invalid_output`. The flags live in `codex_argv`; they follow Codex's
 documented `exec` interface and have not been run against an installed CLI. The process runner is
 injectable, so the tests start no process. `LITERATE_RUNTIME=codex` selects it.
 
