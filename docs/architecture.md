@@ -863,7 +863,9 @@ papers citation searching added.
 `screen_paper(flow, runtime, tracker, paper_id)` is one filter-agent run while `filter` is drafting.
 It is refused, with nothing written, without an adopted protocol, when the protocol has no inclusion
 or exclusion criteria, or for an unknown paper. The agent's first message holds the review question,
-every criterion (`I…` "include if met", `E…` "exclude if met") and the paper's title, year
+every criterion (`I…` "include if met", `E…` "exclusion; met = exclude the paper for this reason",
+with the prompt spelling out that a negatively worded exclusion is `not_met` when it does not apply,
+H6-12) and the paper's title, year
 (`Year: unknown` when there is none), venue and abstract; the prompt says that a criterion that
 depends on something the record does not give is `unclear`, not `not_met` (H6-4). With no abstract it holds the first 4,000 characters of the page text instead. The
 agent has the filter allowlist's read tools and submits `SCREENING_OUTPUT_SCHEMA`: a verdict per

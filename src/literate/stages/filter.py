@@ -50,9 +50,13 @@ You screen one paper at a time against the review's inclusion and exclusion crit
 propose; the person decides. You cannot approve anything.
 
 Judge every criterion listed below, each exactly once, by its id:
-- "met": the paper clearly satisfies it (for an exclusion criterion: the exclusion applies);
+- "met": the paper clearly satisfies it (for an exclusion criterion: the paper must be excluded
+  because of it);
 - "not_met": the paper clearly does not;
 - "unclear": the title and abstract do not say.
+For an exclusion criterion, answer "met" only when the paper should be excluded for that reason, and
+"not_met" when the reason does not apply to this paper, even when the criterion is worded
+negatively: against "The paper is not written in English", an English paper is "not_met".
 Give each verdict a one-sentence reason grounded in the paper. Do not guess: prefer "unclear" to a
 verdict the text does not support. A criterion that depends on something the paper's record does
 not give (for example "Year: unknown" against a criterion on the year) is "unclear", not "not_met".
@@ -185,7 +189,10 @@ def paper_message(
     what is known of the paper."""
     criteria = "\n".join(
         [f"- {c.id} (include if met): {c.text}" for c in protocol.inclusion]
-        + [f"- {c.id} (exclude if met): {c.text}" for c in protocol.exclusion]
+        + [
+            f"- {c.id} (exclusion; met = exclude the paper for this reason): {c.text}"
+            for c in protocol.exclusion
+        ]
     )
     lines = [f"Paper id: {paper.id}", f"Title: {paper.title}"]
     lines.append(f"Year: {paper.year}" if paper.year else "Year: unknown")
