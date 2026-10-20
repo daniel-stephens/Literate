@@ -163,12 +163,19 @@ SUBMIT_TOOL = "submit_output"
 
 MAX_CORRECTIONS = 2
 """How many times a run may resubmit after a submission fails the output schema; the next failure
-ends the run as ``invalid_output``. Every runtime applies the same bound."""
+ends the run as ``invalid_output``. Every runtime applies the same bound, and a run that ends (at
+``max_turns`` or otherwise, but not on the budget) with its last submission rejected and never
+corrected is ``invalid_output`` with that reason too."""
 
 
 def rejection(problem: str) -> str:
     """The ``submit_output`` tool result that tells the model why its submission was rejected."""
-    return f"rejected: {problem}. Fix this and call {SUBMIT_TOOL} again."
+    return f"rejected: {problem.rstrip('.')}. Fix this and call {SUBMIT_TOOL} again."
+
+
+def uncorrected(problem: str, max_turns: int) -> str:
+    """The ``invalid_output`` error of a run whose last rejected submission was never corrected."""
+    return f"{problem} (not corrected within {max_turns} turns)"
 
 
 def no_more_corrections(count: int) -> str:

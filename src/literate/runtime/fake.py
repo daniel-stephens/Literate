@@ -34,6 +34,7 @@ from literate.runtime.base import (
     prompt_hash,
     rejection,
     task_text,
+    uncorrected,
     validate_output,
 )
 from literate.runtime.cost import BudgetExceededError, CostTracker
@@ -75,7 +76,8 @@ class FakeTurn(RuntimeModel):
         return cls(error=error, **kw)
 
 
-Script = Sequence[FakeTurn] | Callable[[list[Message]], FakeTurn]
+Script = Sequence[FakeTurn] | Callable[[list[Message]], FakeTurn | None]
+"""A list of turns, or a callable giving the next turn (``None`` when the script has no more)."""
 
 
 class FakeRuntime:
@@ -110,6 +112,7 @@ class FakeRuntime:
         cost = 0.0
         digest = prompt_hash(task)
         corrections = 0
+        rejected: tuple[Any, str] | None = None  # the last rejected output and why
 
         def finish(
             stop: StopReason, output: Any = None, error: str | None = None, turns: int = 0
@@ -129,6 +132,13 @@ class FakeRuntime:
         for turn_number in range(1, task.max_turns + 1):
             turn = self._next_turn(turn_number - 1, messages)
             if turn is None:
+                if rejected is not None:  # the script stopped before correcting it
+                    return finish(
+                        "invalid_output",
+                        output=rejected[0],
+                        error=rejected[1],
+                        turns=turn_number - 1,
+                    )
                 return finish(
                     "error", error="the fake script ran out of turns", turns=turn_number - 1
                 )
@@ -186,6 +196,7 @@ class FakeRuntime:
                         id=f"fake-submit-{turn_number}", name=SUBMIT_TOOL, arguments=arguments
                     )
                     result = ToolResult(call_id=call.id, name=SUBMIT_TOOL, error=rejection(problem))
+                    rejected = (turn.output, problem)
                     messages.append(Message(role="assistant", tool_calls=[call]))
                     messages.append(Message(role="tool", tool_result=result))
                     trace.append(TraceEntry(turn=turn_number, call=call, result=result))
@@ -193,6 +204,13 @@ class FakeRuntime:
                 return finish("completed", output=turn.output, turns=turn_number)
             return finish(
                 "error", error="the fake turn had no tool calls, output or error", turns=turn_number
+            )
+        if rejected is not None:  # the last submission was never corrected
+            return finish(
+                "invalid_output",
+                output=rejected[0],
+                error=uncorrected(rejected[1], task.max_turns),
+                turns=task.max_turns,
             )
         return finish(
             "max_turns", error=f"no final output after {task.max_turns} turns", turns=task.max_turns

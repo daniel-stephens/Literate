@@ -38,6 +38,7 @@ from literate.runtime.base import (
     redact_secrets,
     rejection,
     task_text,
+    uncorrected,
     validate_output,
 )
 from literate.runtime.cost import BudgetExceededError, CostTracker
@@ -135,6 +136,7 @@ class OpenAIRuntime:
         model_seen = model
         nudged = False
         corrections = 0
+        rejected: tuple[Any, str] | None = None  # the last rejected output and why
 
         def finish(
             stop: StopReason, output: Any = None, error: str | None = None, turns: int = 0
@@ -250,6 +252,7 @@ class OpenAIRuntime:
                             error=problems[-1],
                             turns=turn,
                         )
+                    rejected = (submits[-1].arguments, str(problems[-1]))
                     for call, problem in zip(submits, problems, strict=True):
                         result = ToolResult(
                             call_id=call.id, name=SUBMIT_TOOL, error=rejection(str(problem))
@@ -284,6 +287,13 @@ class OpenAIRuntime:
             nudged = True
             messages.append(Message(role="user", content=NUDGE))
             wire.append({"role": "user", "content": NUDGE})
+        if rejected is not None:  # the last submission was never corrected
+            return finish(
+                "invalid_output",
+                output=rejected[0],
+                error=uncorrected(rejected[1], task.max_turns),
+                turns=task.max_turns,
+            )
         return finish(
             "max_turns", error=f"no final output after {task.max_turns} turns", turns=task.max_turns
         )

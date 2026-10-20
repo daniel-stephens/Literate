@@ -124,6 +124,10 @@ class ClaudeAgentSdkRuntime:
         if state["output"] is not None:
             return self._result(model, "completed", output=state["output"], **common)
         if "max_turns" in subtype:
+            if state["problem"] is not None:  # the last submission was never corrected
+                return self._result(
+                    model, "invalid_output", error=f"{state['problem']} ({subtype})", **common
+                )
             return self._result(model, "max_turns", error=subtype, **common)
         if "budget" in subtype:
             return self._result(model, "budget", error=subtype, **common)

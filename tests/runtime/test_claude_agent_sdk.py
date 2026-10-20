@@ -181,6 +181,23 @@ def test_submissions_after_the_last_correction_are_refused(tracker: CostTracker)
     assert "does not match the schema at answer" in (result.error or "")
 
 
+def test_max_turns_after_a_rejection_reports_the_rejection(tracker: CostTracker) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        await tools["submit_output"].handler({"answer": 3})
+        return _final(subtype="error_max_turns")
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
+    assert result.stop_reason == "invalid_output"
+    assert "at answer" in (result.error or "") and "error_max_turns" in (result.error or "")
+
+    async def broke(tools: dict[str, Any]) -> dict[str, Any]:
+        await tools["submit_output"].handler({"answer": 3})
+        return _final(subtype="error_max_budget_usd")
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(broke)).run(_task(), Executor())
+    assert result.stop_reason == "budget"  # a budget stop stays a budget stop
+
+
 @pytest.mark.parametrize(
     ("subtype", "stop"),
     [

@@ -334,9 +334,13 @@ def test_invalid_submit_output_after_max_corrections(tracker: CostTracker) -> No
 
 def test_correction_turns_stop_at_max_turns(tracker: CostTracker) -> None:
     script = [tool_response((f"c{i}", SUBMIT_TOOL, {"questions": []})) for i in range(2)]
-    rt, _ = runtime(tracker, script)
+    rt, client = runtime(tracker, script)
     result = rt.run(_task().model_copy(update={"max_turns": 1}), Tools())
-    assert result.stop_reason == "max_turns" and result.turns == 1
+    assert result.turns == 1 and len(client.requests) == 1  # no call past max_turns
+    # the last submission was rejected and never corrected: its reason is the error
+    assert result.stop_reason == "invalid_output" and result.output == {"questions": []}
+    assert result.error is not None and "questions" in result.error
+    assert "not corrected within 1 turns" in result.error
 
 
 def test_rejected_submission_keeps_tool_result_order(tracker: CostTracker) -> None:
