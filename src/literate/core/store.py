@@ -49,9 +49,10 @@ _M = TypeVar("_M", bound=StoreModel)
 
 META_FILE = "project.yaml"
 TEMP_PREFIX = ".tmp-"
-FILE_MODE = 0o644
-"""The mode of every file the store writes, whichever write path made it (``mkstemp`` alone gives
-``0o600``, the ``O_EXCL`` fallback the umask's default)."""
+FILE_MODE = 0o600
+"""The mode of every file the store writes, whichever write path made it: owner-only, as
+``mkstemp`` gives, since a project holds papers and the person's notes (the ``O_EXCL`` fallback
+would otherwise follow the umask)."""
 SUBDIRS = ("brief", "protocol", "files", "papers", "text", "searches", "notes", "reports")
 
 LogName = Literal["decisions", "answers", "chat", "events", "costs"]
