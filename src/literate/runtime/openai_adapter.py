@@ -34,6 +34,7 @@ from literate.runtime.base import (
     TraceEntry,
     Usage,
     estimate_tokens,
+    last_turn_notice,
     prompt_hash,
     redact_secrets,
     rejection,
@@ -154,6 +155,10 @@ class OpenAIRuntime:
             )
 
         for turn in range(1, task.max_turns + 1):
+            notice = last_turn_notice(task, turn)
+            if notice is not None:
+                messages.append(notice)
+                wire.append({"role": "user", "content": notice.content})
             tokens_in_estimate = estimate_tokens(task_text(task, messages))
             try:
                 estimate = self._tracker.check(model, tokens_in_estimate, task.max_output_tokens)

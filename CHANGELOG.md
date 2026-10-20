@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H6-7 (#149): the `openai`, `anthropic` and `fake` runtimes tell the model when its next turn is its last (`LAST_TURN`); the filter allows 8 turns. PR #148 follow-ups: the run-3 turn evidence spelled out, the price source cited, H6-9 names no file yet.
 - H6-6 (#146): two live eval re-runs after the H6 fixes (gpt-4o-mini and gpt-4.1), compared with the first run in `docs/PROGRESS.md`; backlog H6-7 to H6-10 for what they found.
 - H6-5 (#145): the scoping agent may not draft a criterion with a placeholder (`PLACEHOLDER`, checked as `scoping_output_rules()` with a correction turn) and is told to ask for the value instead; a `not`+`pattern` breach message names the pattern. PR #144 nit: a venue marker is skipped as a citation only after `et al.` or inside a parenthesised list, so `Vancouver, Canada, NeurIPS 2024` dates a paper.
 - H6-4 (#143): rotated text (arXiv's side stamp) is read in order and put first on the page instead of backwards in the body; the year comes from the arXiv id or a publication marker, never from a citation, else it is unknown; the filter shows `Year: unknown` and marks a criterion on missing facts `unclear`. PR #141 nit: the `find_gutter` docstring re-flowed.

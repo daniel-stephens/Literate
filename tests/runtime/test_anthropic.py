@@ -28,6 +28,7 @@ from literate.runtime.anthropic_adapter import (
     RuntimeConfigError,
 )
 from literate.runtime.base import (
+    LAST_TURN,
     MAX_CORRECTIONS,
     AgentRuntime,
     AgentTask,
@@ -533,3 +534,24 @@ def test_output_rules_are_checked_but_never_sent(tracker: CostTracker) -> None:
     rejected = [t for t in result.trace if t.call.name == SUBMIT_TOOL]
     assert len(rejected) == 1 and "does not match '[?]$'" in str(rejected[0].result.error)
     assert result.ok and result.turns == 2
+
+
+def test_the_last_turn_is_announced(tracker: CostTracker) -> None:
+    script = [
+        tool_response(("c", "read_brief", {})),
+        tool_response(("c", "read_brief", {})),
+        fixture("submit_output"),
+    ]
+    rt, client = runtime(tracker, script)
+    result = rt.run(_task(max_turns=3), Tools())
+    assert result.ok and result.turns == 3
+    last = client.requests[2]["messages"][-1]
+    assert last["role"] == "user" and last["content"][-1] == {"type": "text", "text": LAST_TURN}
+    assert last["content"][0]["type"] == "tool_result"  # one user turn: roles still alternate
+    assert all(LAST_TURN not in json.dumps(r) for r in client.requests[:2])
+
+
+def test_no_notice_for_a_single_turn(tracker: CostTracker) -> None:
+    rt, client = runtime(tracker, [fixture("submit_output")])
+    assert rt.run(_task(max_turns=1), Tools()).ok
+    assert LAST_TURN not in json.dumps(client.requests)

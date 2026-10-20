@@ -263,7 +263,8 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
   category fits and that a page is the `[page N]` number (1 or more); a category rejection message
   points to `Other` when the list has it.
 - H6-9 The eval measures screening against a fixed protocol: after scoping runs, the eval adopts the
-  criteria in `eval/protocol.yaml` (written for the review question, `provisional: true`) through the
+  criteria in a fixed protocol file under `eval/` (written for the review question, `provisional:
+  true`) through the
   person's edit path, and reports scoping's own draft separately, so filter agreement no longer
   depends on which criteria a run happened to draft.
 - H6-10 Re-run `make eval` with gpt-4o-mini and gpt-4.1 after H6-7 to H6-9.

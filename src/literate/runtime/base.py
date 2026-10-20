@@ -172,6 +172,21 @@ ends the run as ``invalid_output``. Every runtime applies the same bound, and a 
 reason too (a budget stop or an API error keeps its own stop reason)."""
 
 
+LAST_TURN = f"This is your last turn: call {SUBMIT_TOOL} now with your best answer."
+"""The user message a runtime adds before a task's last allowed turn (H6-7)."""
+
+
+def last_turn_notice(task: AgentTask, turn: int) -> Message | None:
+    """The :data:`LAST_TURN` message to send before ``turn``, or ``None``.
+
+    Only for a task with an output schema, on its last turn, when it has more than one: a model
+    that is still reading then knows it must submit.
+    """
+    if task.output_schema is None or task.max_turns < 2 or turn != task.max_turns:
+        return None
+    return Message(role="user", content=LAST_TURN)
+
+
 def rejection(problem: str) -> str:
     """The ``submit_output`` tool result that tells the model why its submission was rejected."""
     return f"rejected: {problem.rstrip('.')}. Fix this and call {SUBMIT_TOOL} again."
