@@ -120,6 +120,32 @@ Older rows: `docs/progress-archive.md`.
 
 ## Lead notes
 
+- 2026-10-20 19:40Z: **Live eval after H6-7 to H6-9 (#155).** Both models, fixed protocol
+  (`eval/protocol.yaml`), `main` at `24009bc` (`eval/results/2026-10-20-eval-benchmarks-20261020-r4-mini.json`,
+  `-r5-gpt41.json`):
+
+  | Metric (SPEC §6) | Run 2, mini (#146) | Run 4, mini | Run 3, gpt-4.1 (#146) | Run 5, gpt-4.1 |
+  |---|---|---|---|---|
+  | Reached | review (gate) | review (`not_found` gate) | filter (gate) | review (`not_found` gate) |
+  | Quote-check rate (≥ 0.9) | 0.84 | 0.83 (18/21/4/4) | n/a | 0.62 (17/12/0/18) |
+  | Filter agreement / kappa | 0.33 / 0.10 | 0.44 / 0.12 | 0.86 / 0.00 | **1.00 / 1.00** |
+  | Answers filled | 0.50 | **0.98** | 0 | **0.98** |
+  | Cost (scoping / filter / review) | $0.001 / $0.020 / $0.107 | $0.0004 / $0.017 / $0.085 | $0.005 / $0.235 / – | $0.005 / $0.518 / $1.093 |
+  | Total cost, wall time | $0.129, 247 s | $0.102, 183 s | $0.240, 70 s | $1.616, 161 s |
+
+  Total live spend: **$2.18** of $25. Both runs now answer every included paper and stop only at the
+  designed gate: `auto` may not approve a quote that was not found (a person must check it). What is
+  left, from the runs' records (backlog H6-11 to H6-13):
+  - Quotes: most `not_found` quotes splice fragments with an inner ellipsis ("We surface 78 potential
+    benchmarks...Filtering for open data reduces this count to 39"); H6-2 keeps an inner ellipsis
+    strict on purpose. Checked fragment by fragment, 16 of gpt-4.1's 30 such quotes (all attempts,
+    superseded ones included) and all 8 of gpt-4o-mini's are on or next to the cited page (H6-11). A
+    few quote tables, whose extracted text differs from the rendered table.
+  - Filter, gpt-4o-mini: on the fixed protocol it marks E2 "The paper is not written in English" as
+    `met` for six English papers while its own reasons say the exclusion does not apply: the
+    `met`-means-exclude convention with a negatively worded criterion trips the small model.
+    gpt-4.1 made no such error (H6-12).
+
 - 2026-10-20 17:20Z: **Live eval re-runs after H6-1 to H6-5 (#146).** Two runs on `main` at `eee3a81`
   (`eval/results/2026-10-20-eval-benchmarks-20261020-r2.json`, `-r3-gpt41.json`):
 

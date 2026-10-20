@@ -1,0 +1,45 @@
+{
+  "slug": "eval-benchmarks-20261020-r5-gpt41",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "review",
+  "stopped": "review: TransitionError: review cannot be auto-approved: answers in 8 papers cite quotes that were not found (p-060c8184f32c, p-0ffe0659f975, p-4b6f903cb1d7, p-5363a88fba69, p-65ad774cbe46, …); a person must check them",
+  "quote_check_rate": 0.6170212765957447,
+  "quote_checks": {
+    "exact": 17,
+    "fuzzy": 12,
+    "wrong_page": 0,
+    "not_found": 18
+  },
+  "filter_agreement": 1.0,
+  "filter_kappa": 1.0,
+  "filter_compared": 9,
+  "answers_filled": 0.9791666666666666,
+  "cost_by_stage": {
+    "scoping": 0.00525,
+    "filter": 0.517814,
+    "review": 1.093084
+  },
+  "total_cost_usd": 1.616148,
+  "wall_seconds": {
+    "scoping": 3.019,
+    "gather.upload": 12.17,
+    "gather.search": 0.003,
+    "gather.snowball": 0.003,
+    "filter": 64.31,
+    "review": 81.747
+  },
+  "total_wall_seconds": 161.252,
+  "stand_in": "eval-provisional",
+  "protocol": "fixed:eval/protocol.yaml (provisional)",
+  "drafted_criteria": [
+    "I1: The paper describes an evaluation of one or more large language models (LLMs).",
+    "I2: The evaluation involves multi-step reasoning or investigation tasks.",
+    "I3: The evaluation is performed over long documents or narratives (not just single sentences or short paragraphs).",
+    "E1: Papers that do not involve large language models (LLMs) or do not evaluate them.",
+    "E2: Evaluations that only consider short context tasks (e.g., single sentence, isolated QA).",
+    "E3: Papers that describe model development, training, or methodological proposals without presenting an evaluation on multi-step reasoning over long texts."
+  ]
+}

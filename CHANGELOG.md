@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H6-10 (#155): live eval runs with gpt-4o-mini and gpt-4.1 on the fixed protocol, compared in `docs/PROGRESS.md`; backlog H6-11 to H6-13.
 - H6-9 (#153): `literate eval --protocol` and `EVAL_PROTOCOL` adopt a fixed protocol after scoping (`load_protocol`, `edit_protocol` by the stand-in); `eval/protocol.yaml` (provisional, `Other` in every category list); `EvalResult.protocol` and `drafted_criteria`.
 - H6-8 (#151): the review prompt says to use a listed `Other` (else `found: false`) when no category fits and what a page number is; category questions with an "other" category carry the hint. PR #150 follow-ups: the openai and anthropic adapters are tested to estimate the last turn with its notice; the no-schema case runs several turns.
 - H6-7 (#149): the `openai`, `anthropic` and `fake` runtimes tell the model when its next turn is its last (`LAST_TURN`); the filter allows 8 turns. PR #148 follow-ups: the run-3 turn evidence spelled out, the price source cited, H6-9 names no file yet.
