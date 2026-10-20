@@ -7,14 +7,19 @@ and agent id, so the allowlist and the ``tool.call`` audit events are the same a
 in-process runtimes, and its ``submit_output`` writes the checked output to a file this adapter
 names and reads back. Codex's own shell runs in a read-only sandbox with approvals off.
 
-Codex has no spending cap of its own, so the budget is enforced per run: a run is refused with no
-budget left, bounded by a timeout, and charged by the price table from the usage in its JSON
-events. The process runner is injectable, so tests start no process and call no model.
+Codex has no spending cap or turn limit of its own, so the budget is enforced per run: a run is
+refused with no budget left, bounded by a timeout, and charged by the price table from the usage in
+its JSON events (a timed-out run from the events it printed before it was killed).
+``task.max_turns`` is not passed to Codex; a run that reached it without an output stops with
+``max_turns``. The process runner is injectable, so tests start no process and call no model.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -50,21 +55,36 @@ SUBMIT_HINT = (
 Runner = Callable[[Sequence[str], str, float], tuple[int, str, str]]
 """Runs ``argv`` with ``stdin`` text and a timeout in seconds: ``(returncode, stdout, stderr)``.
 
-Raises :class:`subprocess.TimeoutExpired` on timeout and :class:`FileNotFoundError` when the
-binary is missing, as :func:`subprocess.run` does."""
+Raises :class:`subprocess.TimeoutExpired` on timeout (its ``output`` is the stdout so far) and
+:class:`FileNotFoundError` when the binary is missing, as :func:`subprocess.run` does."""
 
 
 def run_process(argv: Sequence[str], stdin: str, timeout: float) -> tuple[int, str, str]:
-    """The default :data:`Runner`: :func:`subprocess.run` with ``stdin`` piped, output captured."""
-    done = subprocess.run(
+    """The default :data:`Runner`: ``stdin`` piped, output captured, its own process group.
+
+    On a timeout the whole group is killed, so the MCP server Codex started cannot outlive it and
+    keep writing to the project; :class:`subprocess.TimeoutExpired` then carries the stdout so far.
+    """
+    process = subprocess.Popen(
         list(argv),
-        input=stdin,
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=timeout,
-        check=False,
+        start_new_session=True,
     )
-    return done.returncode, done.stdout, done.stderr
+    try:
+        stdout, stderr = process.communicate(stdin, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        _kill_group(process)
+        stdout, _ = process.communicate()
+        raise subprocess.TimeoutExpired(process.args, timeout, output=stdout) from exc
+    return process.returncode, stdout, stderr
+
+
+def _kill_group(process: subprocess.Popen[str]) -> None:
+    with contextlib.suppress(ProcessLookupError):  # the group is already gone
+        os.killpg(process.pid, signal.SIGKILL)
 
 
 def codex_argv(binary: str, model: str, server_argv: Sequence[str]) -> list[str]:
@@ -161,9 +181,18 @@ class CodexRuntime:
             argv = codex_argv(self._binary, model, server_argv)
             try:
                 code, stdout, stderr = self._runner(argv, _prompt(task), self._timeout)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as exc:
+                events = _events(_decoded(exc.output))
+                usage = _usage(events)
                 return self._result(
-                    model, "error", error=f"codex did not finish within {self._timeout:g}s"
+                    model,
+                    "error",
+                    error=f"codex did not finish within {self._timeout:g}s; charged for the "
+                    f"{usage.calls} turn(s) it reported before it was stopped",
+                    trace=_trace(events),
+                    usage=usage,
+                    cost=self._charge(task, model, usage),
+                    turns=_turns(events),
                 )
             except FileNotFoundError:
                 return self._result(
@@ -186,6 +215,10 @@ class CodexRuntime:
                     **common,
                 )
             if not output_file.exists():
+                if turns >= task.max_turns:
+                    return self._result(
+                        model, "max_turns", error=f"{turns} turns without output", **common
+                    )
                 return self._result(
                     model, "invalid_output", error=f"no {SUBMIT_TOOL} call", **common
                 )
@@ -242,6 +275,12 @@ def _prompt(task: AgentTask) -> str:
     parts = [task.system + SUBMIT_HINT]
     parts.extend(m.content for m in task.messages if m.content)
     return "\n\n".join(parts)
+
+
+def _decoded(output: str | bytes | None) -> str:
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return output or ""
 
 
 def _events(stdout: str) -> list[dict[str, Any]]:

@@ -297,3 +297,71 @@ def test_make_runtime_builds_it(tracker: CostTracker) -> None:
     assert "codex" in RUNTIME_NAMES
     runtime = make_runtime("codex", tracker, model="gpt-5")
     assert isinstance(runtime, CodexRuntime) and runtime.model == "gpt-5"
+
+
+def test_a_timeout_is_charged_from_the_partial_events(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    def act(argv: list[str]) -> tuple[int, str, str]:
+        partial = _item("list_papers", {}) + "\n" + _turn(300, 40) + "\n"
+        raise subprocess.TimeoutExpired(argv, 5, output=partial.encode())  # bytes, as it can be
+
+    result = CodexRuntime(tracker, runner=Runner(act), timeout_s=5).run(_task(), _tools(flow))
+    assert result.stop_reason == "error" and "charged for the 1 turn(s)" in (result.error or "")
+    assert (result.usage.tokens_in, result.usage.tokens_out) == (300, 40)
+    assert [e.call.name for e in result.trace] == ["list_papers"] and result.turns == 1
+    (cost,) = flow.store.read("costs")
+    assert cost.runtime == "codex" and cost.tokens_in == 300
+    assert result.cost_usd == pytest.approx(cost.usd) and cost.usd > 0
+
+
+def test_a_timeout_without_events_records_a_zero_entry(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    def act(argv: list[str]) -> tuple[int, str, str]:
+        raise subprocess.TimeoutExpired(argv, 5)
+
+    result = CodexRuntime(tracker, runner=Runner(act), timeout_s=5).run(_task(), _tools(flow))
+    assert result.stop_reason == "error" and "0 turn(s)" in (result.error or "")
+    (cost,) = flow.store.read("costs")
+    assert cost.usd == 0.0
+
+
+def test_turns_at_the_cap_without_output_are_max_turns(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    runner = Runner(lambda argv: (0, _turn() + "\n" + _turn() + "\n", ""))
+    result = CodexRuntime(tracker, runner=runner).run(_task(max_turns=2), _tools(flow))
+    assert result.stop_reason == "max_turns" and result.turns == 2
+    result = CodexRuntime(tracker, runner=runner).run(_task(max_turns=3), _tools(flow))
+    assert result.stop_reason == "invalid_output"
+
+
+CHILD = (
+    "import subprocess, sys, time\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+    "print('started', flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_a_timeout_kills_the_process_group(tmp_path: Path) -> None:
+    import os
+    import time
+
+    pid_file = tmp_path / "child.pid"
+    with pytest.raises(subprocess.TimeoutExpired) as raised:
+        run_process([sys.executable, "-c", CHILD, str(pid_file)], "", 2.0)
+    assert "started" in str(raised.value.output)
+    child = int(pid_file.read_text())
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(child, 9)
+        pytest.fail("the grandchild outlived the timeout")
