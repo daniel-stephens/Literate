@@ -408,3 +408,17 @@ def test_no_network() -> None:
     """The module-wide guard is active: a real connection attempt fails loudly."""
     with pytest.raises(AssertionError, match="network access attempted"):
         socket.create_connection(("127.0.0.1", 9), timeout=0.01)
+
+
+def test_a_key_echoed_in_an_error_is_redacted(tracker: CostTracker) -> None:
+    request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+    error = openai.AuthenticationError(
+        "Error code: 401 - Incorrect API key provided: sk-proj-abcd1234*********************xyz9.",
+        response=httpx2.Response(401, request=request),
+        body=None,
+    )
+    rt, _ = runtime(tracker, [error])
+    result = rt.run(_task(), Tools())
+    assert result.stop_reason == "error"
+    assert "sk-***" in str(result.error) and "abcd1234" not in str(result.error)
+    assert "xyz9" not in str(result.error)

@@ -15,7 +15,14 @@ from literate.core.brief import BriefMissingError
 from literate.core.machine import StageMachine
 from literate.core.models import Event
 from literate.core.store import ProjectStore
-from literate.runtime.base import AgentResult, AgentRuntime, AgentTask, Message, ToolExecutor
+from literate.runtime.base import (
+    AgentResult,
+    AgentRuntime,
+    AgentTask,
+    Message,
+    ToolExecutor,
+    redact_secrets,
+)
 from literate.runtime.cost import CostTracker
 from literate.tools import default_registry
 from literate.tools.registry import StageTools, ToolContext, ToolRegistry
@@ -108,7 +115,7 @@ def run_agent(
                 model=task.model or "unknown",
                 runtime=getattr(runtime, "name", "unknown"),
                 stop_reason="error",
-                error=f"runtime raised {type(exc).__name__}: {exc}",
+                error=redact_secrets(f"runtime raised {type(exc).__name__}: {exc}"),
                 cost_usd=max(0.0, tracker.spent_usd - spent_before),
             ),
             False,

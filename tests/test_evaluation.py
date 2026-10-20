@@ -324,3 +324,30 @@ def test_a_stopped_run_writes_its_json_and_exits_1(
     assert code == 1
     (written,) = (tmp_path / "eval" / "results").glob("*-run-1.json")
     assert json.loads(written.read_text())["reached"] == "review"
+
+
+def test_answers_outside_the_sample_are_not_verified(tmp_path: Path, labels: Path) -> None:
+    folder = tmp_path / "many"
+    folder.mkdir()
+    pdfs, rows = [], []
+    for n in range(7):  # more included papers than the review sample of 5
+        path = folder / f"p{n}.pdf"
+        path.write_bytes(make_pdf([[f"Paper {n}", SENTENCES["alpha.pdf"] + f" Number {n}."]]))
+        pdfs.append(path)
+        rows.append(f"  - {{file: p{n}.pdf, decision: include, reason: fits}}\n")
+    many = tmp_path / "many.yaml"
+    many.write_text("labels:\n" + "".join(rows))
+    root = tmp_path / "projects"
+    result = run_eval(root, pdfs, many, _runtime())
+    assert result.reached == "done"
+    answers = [
+        json.loads(line)
+        for line in (root / "eval-benchmarks" / "answers.jsonl").read_text().splitlines()
+    ]
+    verified = {a["paper_id"] for a in answers if a["by"] == STAND_IN}
+    assert len(verified) == 5  # the sample only: the rest have exact quotes and stand
+
+
+def test_a_bad_slug_is_refused_first(tmp_path: Path, pdfs: list[Path], labels: Path) -> None:
+    with pytest.raises(EvalError, match="slug"):
+        run_eval(tmp_path / "projects", pdfs, labels, _runtime(), slug="../outside")

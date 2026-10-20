@@ -1,0 +1,32 @@
+# Provisional filter labels for the benchmark papers (SPEC §6), written by the Lead from each paper's
+# first page against the eval question: "How are large language models evaluated on multi-step
+# reasoning and investigation over long documents or narratives?" Replace with a person's labels.
+provisional: true
+labels:
+  - file: Detective_QA.pdf
+    decision: include
+    reason: DetectiveQA evaluates long-context narrative reasoning of LLMs on detective novels.
+  - file: EnronQA.pdf
+    decision: include
+    reason: EnronQA benchmarks LLM question answering (RAG) over a large private email collection.
+  - file: IEEE_IV_2026.pdf
+    decision: exclude
+    reason: An LLM-guided systematic review of autonomous-vehicle research; it does not evaluate LLMs.
+  - file: MD_Bench.pdf
+    decision: include
+    reason: MDBench is a multi-document reasoning benchmark for LLMs.
+  - file: Narrabench.pdf
+    decision: include
+    reason: NarraBench surveys and frames benchmarks of narrative understanding by LLMs.
+  - file: NeurIPS-2024-whodunitbench-evaluating-large-multimodal-agents-via-murder-myste_H7QzbnY.pdf
+    decision: include
+    reason: WhodunitBench evaluates multimodal LLM agents on multi-step murder-mystery reasoning.
+  - file: Org_Forge.pdf
+    decision: include
+    reason: OrgForge-IT benchmarks LLM-based investigation of insider threats over organisational records.
+  - file: WhoDunIt_.pdf
+    decision: include
+    reason: WHODUNIT evaluates LLM deductive reasoning to identify culprits in mystery stories.
+  - file: phantom_wiki.pdf
+    decision: include
+    reason: PhantomWiki evaluates LLM multi-step reasoning and retrieval over generated document corpora.

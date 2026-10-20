@@ -1307,7 +1307,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
     evaluation.add_argument("--model", default=None, help="model name")
     evaluation.add_argument(
-        "--out", default=None, help="result file (default eval/results/<date>.json)"
+        "--out", default=None, help="result file (default eval/results/<date>-<slug>.json)"
     )
     evaluation.set_defaults(func=cmd_eval)
 
