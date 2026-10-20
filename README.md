@@ -61,6 +61,9 @@ literate answer my-review p-1a2b3c Q2 --verify --by alex        # or --answer â€
 literate note my-review p-1a2b3c --text "check table 3" --by alex
 literate submit my-review review --by alex                       # or: people answered every paper
 literate approve my-review review --by alex                      # needs the calibration and failed quotes checked
+literate run my-review synthesis                                 # themes, gaps, contradictions: the report
+literate show my-review synthesis                                # the latest report
+literate approve my-review synthesis --by alex                   # sign off: the review is done
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex

@@ -320,19 +320,15 @@ def test_show(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store.write_version("protocol", "questions:\n  - q1\n  - q2")
     code, out, _ = run(tmp_path, "show", "demo", "scoping", capsys=capsys)
     assert "document: protocol" in out and "version: 2" in out and "- q2" in out
-    # other checkpoints show the brief with a note
+    # synthesis shows the latest report
     code, out, _ = run(tmp_path, "show", "demo", "synthesis", capsys=capsys)
-    assert code == EXIT_OK and "no draft format yet" in out and "# Brief: Demo" in out
-    store.write_version("brief", "# Brief\nabout LLM evaluation")
+    assert code == EXIT_OK and "nothing to show: no report yet" in out
+    store.write_version("report", "# Report\nfindings")
     code, out, _ = run(tmp_path, "--json", "show", "demo", "synthesis", capsys=capsys)
     data = json.loads(out)
-    assert data["document"] == "brief" and data["version"] == 2 and "about LLM" in data["text"]
-    assert "note" in data
-    # a project with its brief folder emptied says so
-    for file in (store.path / "brief").iterdir():
-        file.unlink()
-    code, out, _ = run(tmp_path, "show", "demo", "synthesis", capsys=capsys)
-    assert code == EXIT_OK and "nothing to show: the project has no brief yet" in out
+    assert data["document"] == "report" and data["version"] == 1 and "findings" in data["text"]
+    code, _, err = run(tmp_path, "show", "demo", "done", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "unknown checkpoint" in err
     code, _, err = run(tmp_path, "show", "demo", "nope", capsys=capsys)
     assert code == EXIT_USER_ERROR and "unknown checkpoint" in err
 
@@ -1408,3 +1404,45 @@ def test_submit_review_by_hand(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert "review (manual): 1 paper answered by people" in out
     code, _, err = run(tmp_path, "submit", "gates", "synthesis", capsys=capsys)
     assert code == EXIT_USER_ERROR and "only filter and review" in err
+
+
+# ---- synthesis (H4-3b) ---------------------------------------------------------------------------
+
+
+def test_synthesis_run_show_and_sign_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.core.test_synthesis import _output
+    from tests.stages.test_synthesis import to_synthesis
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    to_synthesis(flow)
+    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    assert "calibration: not needed (no agent answers)" in out
+    code, out, _ = run(tmp_path, "show", "demo", "synthesis", capsys=capsys)
+    assert "nothing to show: no report yet" in out
+    _fake(monkeypatch, FakeTurn.final(_output()))
+    code, out, err = run(
+        tmp_path, "--json", "run", "demo", "synthesis", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    data = json.loads(out)
+    assert data["status"] == "awaiting_review" and data["report_version"] == 1
+    assert (data["themes"], data["cited"]) == (1, 2)
+    code, out, _ = run(tmp_path, "show", "demo", "synthesis", capsys=capsys)
+    assert "document: report" in out and "# Demo: literature review report" in out
+    code, out, err = run(tmp_path, "approve", "demo", "synthesis", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert ProjectFlow.open(tmp_path, "demo").machine.is_done
+
+
+def test_synthesis_run_failure_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_synthesis import to_synthesis
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    to_synthesis(flow)
+    _fake(monkeypatch, FakeTurn.final({"overview": "x", "questions": []}))
+    code, out, err = run(tmp_path, "run", "demo", "synthesis", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_FAILED and "invalid_output" in err and "status: failed" in out

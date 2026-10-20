@@ -19,9 +19,9 @@ from literate.core.answers import (
     current_answers,
     final_answers,
     human_answer,
-    latest_agent_answers,
     latest_human_answers,
     record_review_calibration,
+    review_calibration_report,
     verification,
 )
 from literate.core.brief import (
@@ -233,6 +233,12 @@ class ProjectFlow:
         and the calibration is incomplete, or while a decision the bundle says a person must check
         has not been checked (:func:`~literate.core.calibration.checks_due`).
 
+        Approving ``review`` is refused while an included paper lacks a final answer to some
+        question, while some final answer is the agent's and the review calibration is incomplete,
+        or while :func:`~literate.core.answers.answer_checks_due` is not empty (failed quote checks,
+        or every agent answer under ``human_checks: all``); ``auto`` is also refused while a final
+        answer's quote is ``not_found``. A completed calibration is noted after the approval.
+
         Approving ``scoping`` also adopts the latest protocol version: ``project.yaml`` gets its
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
         ``Review question`` section shows it.
@@ -248,6 +254,11 @@ class ProjectFlow:
         self._check_review(checkpoint, by)
         self._check_review_answers(checkpoint)
         self._machine.approve(checkpoint, by=by)
+        if checkpoint == REVIEW:  # note a calibration completed since the last run, once
+            protocol = protocol_from_yaml(
+                self._store.read_version("protocol", self._store.meta.protocol_version)
+            )
+            record_review_calibration(self._store, protocol)
         if results is not None:
             self._merge_results(results, by)
         if selection is not None:
@@ -710,8 +721,9 @@ class ProjectFlow:
                 f"review cannot be approved: {_count(open_, 'paper')} without an answer to every "
                 f"question ({_first(open_)}); run review again or answer them"
             )
-        if latest_agent_answers(store):
-            report = record_review_calibration(store, protocol)  # noted once, if now complete
+        agent_final = any(item.source == "agent" for row in final.values() for item in row.values())
+        if agent_final:  # every final answer a person's: there is nothing to calibrate
+            report = review_calibration_report(store, protocol)
             if not report.complete:
                 waiting = [*report.unanswered, *report.unchecked]
                 raise TransitionError(
