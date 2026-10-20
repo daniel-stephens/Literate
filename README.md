@@ -59,6 +59,8 @@ literate run my-review review                                    # answers with 
 literate show my-review review                                   # failed quote checks first
 literate answer my-review p-1a2b3c Q2 --verify --by alex        # or --answer … --quote … --page N
 literate note my-review p-1a2b3c --text "check table 3" --by alex
+literate submit my-review review --by alex                       # or: people answered every paper
+literate approve my-review review --by alex                      # needs the calibration and failed quotes checked
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex

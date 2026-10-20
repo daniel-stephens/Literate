@@ -925,3 +925,27 @@ by, length). CLI: `literate answer <slug> <paper> <Q> (--verify | --answer … -
 lists the final answers with `person` or `agent`, failed quote checks first, and the papers with
 notes.
 
+## Review calibration, the approval gate and the manual path (H4-2b)
+
+The review begins with a calibration (rule 5). `review_calibration_sample(store)` is the first
+`max(1, calibration_size // 4)` included papers ordered by `sha256(<slug>:review-v<N>:<paper>)`
+(5 for scoping). `run_review` answers the sample first; while a sample paper has a question without
+a person's answer, it answers no other paper and returns `needs_verification` with those papers
+(the checkpoint stays drafting; `literate run … review` exits 0 and says what to check). Once a
+person has answered every question of the sample (verifying or correcting),
+`record_review_calibration` appends `review_calibration.done` (sample, answers compared, agreement)
+once per protocol version and send-back, and the rest are answered. A library that is all sample
+is answered in one run, and its calibration is noted when `review` is approved. Agreement is the
+share of sample answers where the person's final answer has the same `found` and the same text
+(case and spacing ignored) as the agent's (`same_answer`).
+
+Approving `review` is refused, with nothing written, while an included paper lacks a final answer
+to some question, while the agent answered and the calibration is incomplete, or while
+`answer_checks_due` is not empty: the final answers that are the agent's and have a failed quote
+check (`not_found`, `wrong_page`), or every agent answer when the bundle's `human_checks` is `all`.
+The `auto` check looks at final answers only, so a person's correction with a found quote clears
+the agent's `not_found`. `ProjectFlow.submit_manual_review(by)` (`literate submit <slug> review`)
+submits a review people answered entirely; with no agent answer, approval needs no calibration.
+`show <slug> review` prints the calibration line and the checks due. `adopted_questions(store)` is
+the adopted protocol's question ids, shared by the final record and `show`.
+

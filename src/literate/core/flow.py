@@ -9,15 +9,19 @@ flow adds what else must happen around them: the brief gets a new version after 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sized
 from pathlib import Path
 
 from literate.core.answers import (
     REVIEW,
     AnswerError,
+    answer_checks_due,
     current_answers,
     final_answers,
     human_answer,
+    latest_agent_answers,
+    latest_human_answers,
+    record_review_calibration,
     verification,
 )
 from literate.core.brief import (
@@ -34,6 +38,7 @@ from literate.core.decisions import (
     DecisionError,
     confirmation,
     human_decision,
+    included_papers,
     latest_agent_decisions,
     latest_human_decisions,
     require_person,
@@ -241,6 +246,7 @@ class ProjectFlow:
         selection = self._snowball_to_merge(checkpoint)
         self._check_filter(checkpoint)
         self._check_review(checkpoint, by)
+        self._check_review_answers(checkpoint)
         self._machine.approve(checkpoint, by=by)
         if results is not None:
             self._merge_results(results, by)
@@ -665,10 +671,10 @@ class ProjectFlow:
         )
 
     def _check_review(self, checkpoint: str, by: str) -> None:
-        """Refuse an ``auto`` approval of ``review`` while a quote is ``not_found``.
+        """Refuse an ``auto`` approval of ``review`` while a final answer's quote is ``not_found``.
 
-        Any final answer (a person's or the agent's) and any current agent answer of an included
-        paper counts: a person's own quote is held to the same rule.
+        A person's own quote is held to the same rule; a person's correction with a quote that is
+        found clears the agent's ``not_found``, because the final answer is then the person's.
         """
         if checkpoint != REVIEW or by != AUTO_APPROVER:
             return
@@ -677,19 +683,79 @@ class ProjectFlow:
             for by_question in final_answers(self._store).values()
             for item in by_question.values()
         ]
-        not_found = sorted(
-            {
-                a.paper_id
-                for a in (*final, *current_answers(self._store))
-                if a.quote_check == "not_found"
-            }
-        )
+        not_found = sorted({a.paper_id for a in final if a.quote_check == "not_found"})
         if not_found:
             papers = "1 paper" if len(not_found) == 1 else f"{len(not_found)} papers"
             raise TransitionError(
                 f"review cannot be auto-approved: answers in {papers} cite quotes "
                 f"that were not found ({_first(not_found)}); a person must check them"
             )
+
+    def _check_review_answers(self, checkpoint: str) -> None:
+        """Refuse approving ``review`` until all is answered, calibrated and the checks are done."""
+        machine = self._machine
+        if (
+            checkpoint != REVIEW
+            or machine.current_checkpoint != checkpoint
+            or machine.status != "awaiting_review"
+        ):
+            return
+        store = self._store
+        protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
+        questions = {q.id for q in protocol.questions}
+        final = final_answers(store)
+        open_ = [p for p in included_papers(store) if not questions <= final.get(p, {}).keys()]
+        if open_:
+            raise TransitionError(
+                f"review cannot be approved: {_count(open_, 'paper')} without an answer to every "
+                f"question ({_first(open_)}); run review again or answer them"
+            )
+        if latest_agent_answers(store):
+            report = record_review_calibration(store, protocol)  # noted once, if now complete
+            if not report.complete:
+                waiting = [*report.unanswered, *report.unchecked]
+                raise TransitionError(
+                    f"review cannot be approved: the calibration is incomplete "
+                    f"({_first(waiting)} need every answer checked by a person)"
+                )
+        due = answer_checks_due(store)
+        if due:
+            pairs = [f"{p} {q}" for p, q in due]
+            raise TransitionError(
+                f"review cannot be approved: {_count(due, 'answer')} need a person's check "
+                f"({_first(pairs)}); verify or correct them with literate answer"
+            )
+
+    def submit_manual_review(self, by: str) -> str:
+        """Submit ``review`` answered by people alone; returns the summary.
+
+        Raises:
+            DecisionError: ``by`` is not a person's id.
+            AnswerError: an included paper has a question without a person's answer.
+            TransitionError: the project is not at ``review``, or ``review`` awaits review or is
+                approved. Nothing is written in any case.
+        """
+        require_person(by)
+        self._review_protocol("a manual review")
+        machine = self._machine
+        if machine.status in ("awaiting_review", "approved"):
+            raise TransitionError(f"cannot submit review: it is {machine.status}")
+        store = self._store
+        protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
+        questions = {q.id for q in protocol.questions}
+        human = latest_human_answers(store)
+        papers = included_papers(store)
+        open_ = [p for p in papers if not questions <= human.get(p, {}).keys()]
+        if open_:
+            raise AnswerError(
+                f"{_count(open_, 'paper')} of {len(papers)} lack a person's answer to every "
+                f"question ({_first(open_)}); answer them with literate answer"
+            )
+        summary = f"review (manual): {_count(papers, 'paper')} answered by people"
+        if machine.status != "drafting":
+            self.start_drafting(REVIEW, by=by)
+        self.submit(REVIEW, summary=summary, by=by)
+        return summary
 
     def _check_filter(self, checkpoint: str) -> None:
         """Refuse approving ``filter`` until every paper is decided, calibrated and checked."""
@@ -789,3 +855,7 @@ class ProjectFlow:
 
 def _first(ids: list[str], limit: int = 5) -> str:
     return ", ".join(ids[:limit]) + (", …" if len(ids) > limit else "")
+
+
+def _count(items: Sized, noun: str) -> str:
+    return f"1 {noun}" if len(items) == 1 else f"{len(items)} {noun}s"

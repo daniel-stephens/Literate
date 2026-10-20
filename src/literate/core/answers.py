@@ -8,6 +8,7 @@ answer against its question's ``answer_type``; the quote check itself runs in th
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -16,7 +17,7 @@ import jsonschema
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.decisions import included_papers, is_person, require_person
-from literate.core.models import Answer, PageText, utcnow
+from literate.core.models import Answer, Event, PageText, utcnow
 from literate.core.protocol import MAX_QUESTIONS, Protocol, Question, protocol_from_yaml
 from literate.core.quotes import check_quote
 from literate.core.store import ProjectStore, UnknownRecordError
@@ -216,8 +217,7 @@ def final_answers(store: ProjectStore) -> dict[str, dict[str, FinalAnswer]]:
 
     Questions with neither a person's nor an agent's answer are left out.
     """
-    version = store.meta.protocol_version
-    questions = [q.id for q in _protocol(store, version).questions] if version >= 1 else []
+    questions = adopted_questions(store)
     agent = latest_agent_answers(store)
     human = latest_human_answers(store)
     final: dict[str, dict[str, FinalAnswer]] = {}
@@ -231,6 +231,12 @@ def final_answers(store: ProjectStore) -> dict[str, dict[str, FinalAnswer]]:
         if row:
             final[paper] = row
     return final
+
+
+def adopted_questions(store: ProjectStore) -> list[str]:
+    """The question ids of the adopted protocol, in order; none before scoping is approved."""
+    version = store.meta.protocol_version
+    return [q.id for q in _protocol(store, version).questions] if version >= 1 else []
 
 
 def human_answer(
@@ -314,3 +320,122 @@ def _pages(store: ProjectStore, paper_id: str) -> list[PageText]:
         return store.read_pages(paper_id)
     except UnknownRecordError:
         return []
+
+
+REVIEW_CALIBRATION_DONE = "review_calibration.done"
+"""The event a complete review calibration leaves: protocol version, sample, compared, agreement."""
+FAILED_CHECKS = ("not_found", "wrong_page")
+"""Quote-check results a person must always look at before ``review`` is approved."""
+
+
+def review_calibration_sample(store: ProjectStore) -> list[str]:
+    """The first ``max(1, calibration_size // 4)`` included papers in a seeded per-paper order."""
+    seed = f"{store.slug}:review-v{store.meta.protocol_version}"
+    size = max(1, store.settings.calibration_size // 4)
+    papers = sorted(
+        included_papers(store),
+        key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest(),
+    )
+    return papers[:size]
+
+
+class ReviewCalibration(BaseModel):
+    """Agreement between the agent's answers and the people's on the review sample."""
+
+    model_config = ConfigDict(frozen=True)
+
+    sample: tuple[str, ...]
+    unchecked: tuple[str, ...]
+    """Sample papers with a question the agent answered and no person has."""
+    unanswered: tuple[str, ...]
+    """Sample papers the agent has not answered yet."""
+    compared: int
+    agreement: float | None
+
+    @property
+    def complete(self) -> bool:
+        """Every sample paper answered by the agent and checked by a person."""
+        return bool(self.sample) and not self.unchecked and not self.unanswered
+
+
+def same_answer(agent: Answer, person: Answer) -> bool:
+    """Whether a person's answer agrees with the agent's: same ``found``, same text (any case)."""
+
+    def key(a: Answer) -> str:
+        return " ".join(a.answer.split()).casefold()
+
+    return agent.found == person.found and key(agent) == key(person)
+
+
+def review_calibration_report(store: ProjectStore, protocol: Protocol) -> ReviewCalibration:
+    """Pair the agent's current answers on the sample with the people's latest answers."""
+    sample = review_calibration_sample(store)
+    agent = latest_agent_answers(store)
+    human = latest_human_answers(store)
+    questions = [q.id for q in protocol.questions]
+    unanswered = [p for p in sample if not set(questions) <= agent.get(p, {}).keys()]
+    unchecked = [
+        p for p in sample if p not in unanswered and not set(questions) <= human.get(p, {}).keys()
+    ]
+    pairs = [
+        same_answer(agent[p][q], human[p][q])
+        for p in sample
+        if p not in unanswered and p not in unchecked
+        for q in questions
+    ]
+    return ReviewCalibration(
+        sample=tuple(sample),
+        unchecked=tuple(unchecked),
+        unanswered=tuple(unanswered),
+        compared=len(pairs),
+        agreement=(sum(pairs) / len(pairs)) if pairs else None,
+    )
+
+
+def record_review_calibration(store: ProjectStore, protocol: Protocol) -> ReviewCalibration:
+    """Append ``review_calibration.done`` once per protocol version and send-back, if complete."""
+    report = review_calibration_report(store, protocol)
+    if not report.complete:
+        return report
+    version = store.meta.protocol_version
+    sent_back = [
+        e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == REVIEW
+    ]
+    since = sent_back[-1] if sent_back else None
+    for event in store.read("events"):
+        if (
+            event.kind == REVIEW_CALIBRATION_DONE
+            and event.data.get("protocol_version") == version
+            and (since is None or event.time > since)
+        ):
+            return report
+    store.append(
+        "events",
+        Event(
+            kind=REVIEW_CALIBRATION_DONE,
+            stage=REVIEW,
+            by=REVIEW_AGENT,
+            data={
+                "protocol_version": version,
+                "sample": list(report.sample),
+                "compared": report.compared,
+                "agreement": report.agreement,
+            },
+        ),
+    )
+    return report
+
+
+def answer_checks_due(store: ProjectStore) -> list[tuple[str, str]]:
+    """``(paper, question)`` whose final answer is the agent's and needs a person's check.
+
+    Always a failed quote check (:data:`FAILED_CHECKS`); every agent answer when the bundle's
+    ``human_checks`` is ``all``.
+    """
+    every = store.settings.checks.mode == "all"
+    return [
+        (paper, qid)
+        for paper, by_question in final_answers(store).items()
+        for qid, item in by_question.items()
+        if item.source == "agent" and (every or item.answer.quote_check in FAILED_CHECKS)
+    ]

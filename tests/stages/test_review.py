@@ -111,6 +111,16 @@ def _output(**changes: Any) -> dict[str, Any]:
     return {"answers": list(answers.values())}
 
 
+def verify_all(flow: ProjectFlow, by: str = HUMAN) -> None:
+    """A person verifies every current agent answer that has no person's answer yet."""
+    from literate.core.answers import current_answers, latest_human_answers
+
+    human = latest_human_answers(flow.store)
+    for answer in current_answers(flow.store):
+        if answer.question_id not in human.get(answer.paper_id, {}):
+            flow.verify(answer.paper_id, answer.question_id, by=by)
+
+
 def _answer(
     flow: ProjectFlow, tracker: CostTracker, *turns: FakeTurn, paper: str = "p-long", **kw: Any
 ) -> Any:
@@ -365,12 +375,13 @@ def test_auto_cannot_approve_a_quote_not_found(
 
     made_up = {**_output()["answers"][0], "quote": "Nothing like this is in the paper at all"}
     assert _review(fresh, FakeTurn.final(_output(Q1=made_up)), FakeTurn.final(_output()))[0].ok
+    verify_all(fresh)  # the person's copy keeps the not_found check
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
     events = len(fresh.store.read("events"))
     with pytest.raises(TransitionError, match=r"cannot be auto-approved: answers in 1 paper cite"):
         fresh.approve("review", by="auto")
     assert len(fresh.store.read("events")) == events
-    fresh.approve("review", by=HUMAN)  # a person may approve (verification is H4-2)
+    fresh.approve("review", by=HUMAN)  # a person who checked everything may approve
     assert fresh.machine.current_checkpoint == "synthesis"
 
 
@@ -380,6 +391,7 @@ def test_auto_approves_when_every_quote_was_found(
     from literate.core.machine import AUTO_APPROVE_ENV
 
     assert _review(fresh, FakeTurn.final(_output()), FakeTurn.final(_output()))[0].ok
+    verify_all(fresh)
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
     fresh.approve("review", by="auto")
     assert fresh.machine.current_checkpoint == "synthesis"

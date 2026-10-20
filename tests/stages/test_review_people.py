@@ -15,7 +15,7 @@ from literate.core.models import Decision
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.review import run_review
-from tests.stages.test_review import HUMAN, _output, _to_review
+from tests.stages.test_review import HUMAN, _output, _to_review, verify_all
 
 
 @pytest.fixture
@@ -154,6 +154,7 @@ def test_an_excluded_papers_stale_quote_does_not_block_auto(
             protocol_version=1,
         ),
     )
+    verify_all(flow)
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
     flow.approve("review", by="auto")
     assert flow.machine.current_checkpoint == "synthesis"
@@ -172,6 +173,7 @@ def test_a_persons_not_found_quote_blocks_auto(
     with pytest.raises(TransitionError, match="cannot be auto-approved: answers in 1 paper"):
         flow.approve("review", by="auto")
     flow.answer([_row()], by=HUMAN)  # corrected: the final answer's quote is exact again
+    verify_all(flow)
     flow.approve("review", by="auto")
     assert flow.machine.current_checkpoint == "synthesis"
 
