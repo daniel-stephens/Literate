@@ -8,6 +8,7 @@ never drift apart (SPEC §3.9).
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from literate.core.answers import (
@@ -26,6 +27,8 @@ from literate.core.decisions import (
 from literate.core.flow import full_runs, queries_approval
 from literate.core.prisma import identification
 from literate.core.protocol import protocol_from_yaml
+from literate.core.queryplan import QueryPlanError, plan_from_yaml
+from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import ProjectStore
 
 
@@ -40,6 +43,10 @@ class View:
         """Record ``key: value``; ``line`` is the text form (default ``key: <value>``)."""
         self.facts[key] = value
         self.lines.append(f"{key}: {plain(value)}" if line is None else line)
+
+    def data(self, key: str, value: Any) -> None:
+        """Record ``key: value`` for JSON only (structured data the text block already shows)."""
+        self.facts[key] = value
 
     def text(self, block: str) -> None:
         """A free-text block (a draft); in JSON it is the ``text`` field."""
@@ -136,6 +143,9 @@ def _show_search(store: ProjectStore, out: View) -> None:
         f"queries approved by: {approver}" if approver else "queries: not approved",
     )
     out.text(text)
+    # an unreadable plan has no structured form; the text shows it and approving it says why
+    with contextlib.suppress(QueryPlanError):
+        out.data("plan", plan_from_yaml(text).model_dump(mode="json"))
     if approver:
         runs = full_runs(store, version)
         out.fact(
@@ -183,6 +193,8 @@ def _show_snowball(store: ProjectStore, out: View) -> None:
     out.fact("document", "snowball")
     out.fact("version", version)
     out.text(text)
+    with contextlib.suppress(SnowballError):  # unreadable: the text above still shows it
+        out.data("draft", draft_from_yaml(text).model_dump(mode="json"))
     counts = identification(store)
     if counts.records_from_citation_searching:
         out.fact(

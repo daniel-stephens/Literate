@@ -118,3 +118,7 @@ the runtime and model every agent in the review uses, and the databases searches
 lookups may call. "Test connections" runs a one-record live search on every database and shows
 which answer. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
 keys stay in the server's `.env`.
+
+The Gather page runs all three gather steps: upload your PDFs, have the agent draft and pilot-test a
+query per database, approve the queries, run them and approve the results, then look up references
+and citing papers and approve the agent's selection.

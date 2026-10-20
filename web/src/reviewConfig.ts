@@ -7,9 +7,14 @@ const EVENT = "literate:review-config";
 
 export const DEFAULTS: ReviewConfig = { runtime: null, model: null, databases: null };
 
-/** Tell every view of this review that its config changed (after a save). */
-export function announceConfig(slug: string) {
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: slug }));
+/** Tell every view of this review that its config is now ``saved`` (the server's answer to a save). */
+export function announceConfig(slug: string, saved: ReviewConfig) {
+  window.dispatchEvent(new CustomEvent<Announcement>(EVENT, { detail: { slug, saved } }));
+}
+
+interface Announcement {
+  slug: string;
+  saved: ReviewConfig;
 }
 
 function isConfig(value: unknown): value is ReviewConfig {
@@ -36,14 +41,15 @@ export interface LoadedConfig {
  */
 export function useReviewConfig(slug: string): LoadedConfig {
   const [loaded, setLoaded] = useState<LoadedConfig>({ config: null, error: null });
-  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    const reload = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === slug) setRevision((n) => n + 1);
+    // the saved config is the state at once, so a next change builds on it, not on a reload
+    const adopt = (event: Event) => {
+      const { detail } = event as CustomEvent<Announcement>;
+      if (detail.slug === slug) setLoaded({ config: detail.saved, error: null });
     };
-    window.addEventListener(EVENT, reload);
-    return () => window.removeEventListener(EVENT, reload);
+    window.addEventListener(EVENT, adopt);
+    return () => window.removeEventListener(EVENT, adopt);
   }, [slug]);
 
   useEffect(() => {
@@ -66,7 +72,7 @@ export function useReviewConfig(slug: string): LoadedConfig {
     return () => {
       current = false;
     };
-  }, [slug, revision]);
+  }, [slug]);
 
   return loaded;
 }

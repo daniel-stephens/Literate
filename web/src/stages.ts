@@ -146,6 +146,7 @@ export function nextStep(status: ProjectStatus): NextStep {
         };
     }
   }
+  if (stage === "gather") return gatherStep(status);
   if (status.status === "awaiting_review") {
     return {
       title: "Waiting for your decision",
@@ -178,4 +179,49 @@ export function aboutStage(stage: string, checkpoint: string): { title: string; 
   const there = STAGES.findIndex((s) => s.id === stage);
   if (there < here) return { title: DONE_TITLE[stage] ?? `${stageLabel(stage)} is done`, body: LATER[stage] ?? "" };
   return { title: `${stageLabel(stage)} comes later`, body: LATER[stage] ?? "" };
+}
+
+/** What to do at a gather step; the Gather page has the controls for each. */
+function gatherStep(status: ProjectStatus): NextStep {
+  const { checkpoint } = status;
+  const awaiting = status.status === "awaiting_review";
+  const drafting = status.status === "drafting";
+  if (checkpoint === "gather.upload") {
+    return awaiting
+      ? {
+          title: "Check the library, then approve",
+          body: "Approve it to move on to the database searches. Send it back to add more papers.",
+          tone: "you",
+        }
+      : {
+          title: "Add your PDFs",
+          body: "Upload the papers you already have below. They are the seed papers the searches are checked against.",
+          tone: "you",
+        };
+  }
+  if (checkpoint === "gather.search") {
+    if (awaiting) {
+      return {
+        title: "Check the searches, then decide",
+        body: "First you approve the queries, then the results they bring back. Send back with a note to change them.",
+        tone: "you",
+      };
+    }
+    return {
+      title: "Search the databases",
+      body: "The agent writes a query for each database from the protocol and pilot-tests it. Start it below.",
+      tone: drafting ? "agent" : status.status === "failed" ? "problem" : "you",
+    };
+  }
+  return awaiting
+    ? {
+        title: "Check the selection, then decide",
+        body: "Approving adds the proposed papers to the library and moves on to filtering.",
+        tone: "you",
+      }
+    : {
+        title: "Follow the citations",
+        body: "Literate looks up the references and citing papers of the library, and the agent proposes the relevant ones.",
+        tone: drafting ? "agent" : status.status === "failed" ? "problem" : "you",
+      };
 }

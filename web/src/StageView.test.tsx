@@ -141,7 +141,7 @@ describe("StageView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Approve scoping" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Approved. Gather is next.");
     expect(screen.getByRole("heading", { level: 1, name: "Gather papers" })).toBeInTheDocument();
-    expect(screen.getByText("literate upload demo paper-1.pdf paper-2.pdf")).toBeInTheDocument();
+    expect(screen.getByLabelText("PDF files")).toBeEnabled(); // gather starts on this page
   });
 
   it("approves with the person's id", async () => {
@@ -242,8 +242,7 @@ describe("StageView", () => {
     expect(screen.getByRole("heading", { name: "Upload" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Snowball" })).toBeInTheDocument();
-    expect(screen.getByText("arXiv")).toBeInTheDocument();
-    expect(screen.getByText("Crossref")).toBeInTheDocument();
+    expect(screen.getByText(/Your own PDFs/)).toBeInTheDocument(); // ahead: what each step does
     expect(screen.queryByText("Protocol v1")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
     expect(screen.getByText("Protocol v1")).toBeInTheDocument();

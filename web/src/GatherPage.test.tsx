@@ -1,0 +1,340 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import StageView from "./StageView";
+import type { ProjectStatus, QueryPlan, SnowballDraft } from "./api";
+
+function status(checkpoint: string, state: ProjectStatus["status"]): ProjectStatus {
+  return {
+    slug: "demo",
+    name: "Demo review",
+    review_type: "scoping",
+    settings_bundle: "scoping",
+    protocol_version: 1,
+    checkpoint,
+    status: state,
+    done: false,
+    papers: 1,
+    decisions: 0,
+    answers: 0,
+    spent_usd: 0,
+    send_back_notes: [],
+  };
+}
+
+const PLAN: QueryPlan = {
+  protocol_version: 1,
+  concepts: [{ name: "LLM", terms: ["large language model", "LLM"] }],
+  queries: [
+    {
+      database: "openalex",
+      query: '"large language model" AND evaluation',
+      rationale: "Broad coverage",
+      check: { run_id: "s-1", status: "ok", reason: null, total: 5321, returned: 25, found_seeds: ["p-1"], missed_seeds: [] },
+    },
+    {
+      database: "arxiv",
+      query: 'all:"large language model"',
+      rationale: null,
+      check: { run_id: "s-2", status: "skipped", reason: "turned off for this review", total: null, returned: 0, found_seeds: [], missed_seeds: [] },
+    },
+  ],
+  notes: null,
+  seeds: ["p-1"],
+  recall: 1,
+  missed_seeds: [],
+};
+
+const SNOWBALL: SnowballDraft = {
+  protocol_version: 1,
+  lookups: ["r-1", "r-2"],
+  lookup_counts: { ok: 1, failed: 1, skipped: 0 },
+  lookup_problems: ["semantic_scholar: HTTP 429"],
+  candidates: [
+    { id: "c-1", title: "Picked paper", year: 2024, doi: null, venue: "ACL", found_by: [{ seed: "p-1", direction: "references", database: "openalex", run_id: "r-1" }], shown: true, abstract: null },
+    { id: "c-2", title: "Left out paper", year: 2019, doi: null, venue: null, found_by: [{ seed: "p-1", direction: "citations", database: "openalex", run_id: "r-1" }], shown: true, abstract: null },
+  ],
+  selected: [{ id: "c-1", reason: "Evaluates LLMs on long documents" }],
+  notes: null,
+};
+
+const SERVER = {
+  runtimes: [],
+  default_runtime: "openai",
+  runtime_env: "LITERATE_RUNTIME",
+  budget_usd: 25,
+  budget_env: "LITERATE_BUDGET_USD",
+  auto_approve: false,
+  connectors: [
+    { name: "arxiv", ready: true, reason: null },
+    { name: "openalex", ready: true, reason: null },
+    { name: "ieee", ready: false, reason: "IEEE_API_KEY is not set" },
+  ],
+  problems: [],
+};
+
+type Call = { method: string; path: string; body: unknown };
+
+/** A server at ``project``; ``routes`` answers the rest by "METHOD path". */
+function server(project: { status: ProjectStatus; draft: unknown }, routes: Record<string, unknown> = {}) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      const body = init?.body instanceof Blob ? init.body : init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, path, body });
+      const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
+      if (method === "GET" && path === "/projects/demo") return json(project.status);
+      if (method === "GET" && path.startsWith("/projects/demo/checkpoints/")) return json(project.draft);
+      if (path === "/config") return json(SERVER);
+      if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: ["openalex"] });
+      const key = `${method} ${path.split("?")[0]}`;
+      if (key in routes) return json(routes[key], 200);
+      return json({ detail: `unexpected ${key}` }, 404);
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function openGather(person = "dana") {
+  render(<StageView slug="demo" person={person} />);
+  await screen.findByTestId("position");
+}
+
+describe("Gather page", () => {
+  it("names the databases this review uses and links to the settings", async () => {
+    server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    await openGather();
+    expect(await screen.findByText("OpenAlex")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change on the Project page" }));
+    expect(await screen.findByText(/Loading what this server can run|Configuration/)).toBeInTheDocument();
+  });
+
+  it("uploads PDFs one at a time and shows the library", async () => {
+    const project = {
+      status: status("gather.upload", "not_started"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [] as unknown[] },
+    };
+    const calls = server(project, {
+      "PUT /projects/demo/files/a.pdf": {
+        items: [{ file: "a.pdf", ok: true, paper_id: "p-1", title: "First paper", duplicate: false, error: null }],
+        library_size: 1,
+        submitted: true,
+        checkpoint: "gather.upload",
+        status: "awaiting_review",
+      },
+    });
+    await openGather();
+    expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
+    project.draft.papers = [{ id: "p-1", title: "First paper", year: 2023, pages: 12 }];
+    const files = [new File(["%PDF-1"], "a.pdf", { type: "application/pdf" }), new File(["%PDF-1"], "b.pdf", { type: "application/pdf" })];
+    await userEvent.upload(screen.getByLabelText("PDF files"), files);
+    const results = await screen.findByRole("list", { name: "Upload results" });
+    await waitFor(() => expect(within(results).getAllByRole("listitem")).toHaveLength(2));
+    expect(within(results).getByText(/a\.pdf · First paper/)).toBeInTheDocument();
+    expect(within(results).getByText(/b\.pdf · unexpected PUT/)).toBeInTheDocument();
+    const puts = calls.filter((c) => c.method === "PUT");
+    expect(puts.map((c) => c.path)).toEqual(["/projects/demo/files/a.pdf?by=dana", "/projects/demo/files/b.pdf?by=dana"]);
+    expect(puts[0].body).toBeInstanceOf(Blob);
+    expect(await screen.findByText("Library: 1 paper")).toBeInTheDocument();
+  });
+
+  it("asks for a name before uploading", async () => {
+    server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    await openGather(" ");
+    expect(await screen.findByText("Enter your name above to upload")).toBeInTheDocument();
+    expect(screen.getByLabelText("PDF files")).toBeDisabled();
+  });
+
+  it("starts the query agent with the person's instructions and waits for the job", async () => {
+    const project = { status: status("gather.search", "not_started"), draft: { slug: "demo", checkpoint: "gather.search", version: null } };
+    const calls = server(project, {
+      "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-1" },
+      "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "done", result: { ok: true, stop_reason: "completed" } },
+    });
+    await openGather();
+    await userEvent.type(await screen.findByLabelText("Instructions for the query agent"), "focus on 2020 onwards");
+    await userEvent.click(screen.getByRole("button", { name: "Draft the queries" }));
+    expect(await screen.findByText(/drafting and pilot-testing/)).toBeInTheDocument();
+    const run = calls.find((c) => c.path.endsWith("/gather.search/run"));
+    expect(run?.body).toEqual({ request: "focus on 2020 onwards" });
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/demo/jobs/job-1")).toBe(true), { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByText(/drafting and pilot-testing/)).not.toBeInTheDocument());
+  });
+
+  it("shows the query plan and approves the queries from the dock", async () => {
+    const calls = server(
+      {
+        status: status("gather.search", "awaiting_review"),
+        draft: { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan: PLAN },
+      },
+      { "POST /projects/demo/checkpoints/gather.search/approve-queries": { approved_plan: 1, checkpoint: "gather.search", status: "drafting" } },
+    );
+    await openGather();
+    expect(await screen.findByText('"large language model" AND evaluation')).toBeInTheDocument();
+    expect(screen.getByText("5,321 hits · 1 of 1 seeds found")).toBeInTheDocument();
+    expect(screen.getByText("Pilot skipped: turned off for this review")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve the search results/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Approve queries" }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/approve-queries"))).toBe(true));
+    expect(calls.find((c) => c.path.endsWith("/approve-queries"))?.body).toEqual({ by: "dana" });
+    expect(await screen.findByText(/Queries of plan v1 approved/)).toBeInTheDocument();
+  });
+
+  it("runs the approved queries", async () => {
+    const calls = server(
+      {
+        status: status("gather.search", "drafting"),
+        draft: { slug: "demo", checkpoint: "gather.search", version: 1, queries_approved_by: "dana", plan: PLAN, runs: [] },
+      },
+      { "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-2" } },
+    );
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Run the searches" }));
+    expect(calls.find((c) => c.path.endsWith("/gather.search/run"))?.body).toEqual({});
+    expect(await screen.findByText("Running the approved queries…")).toBeInTheDocument();
+  });
+
+  it("shows the search results for approval", async () => {
+    const calls = server(
+      {
+        status: status("gather.search", "awaiting_review"),
+        draft: {
+          slug: "demo",
+          checkpoint: "gather.search",
+          version: 1,
+          queries_approved_by: "dana",
+          plan: PLAN,
+          runs: [
+            { run_id: "s-3", database: "openalex", status: "ok", hits: 25, total: 5321, reason: null },
+            { run_id: "s-4", database: "arxiv", status: "skipped", hits: 0, total: null, reason: "turned off for this review" },
+          ],
+          identification: { records_from_databases: 25, records_from_uploads: 1, duplicates_removed: 2, records_after_duplicates_removed: 24, records_from_citation_searching: 0 },
+        },
+      },
+      { "POST /projects/demo/checkpoints/gather.search/approve": { approved: "gather.search", checkpoint: "gather.snowball", status: "not_started", done: false, brief_version: null } },
+    );
+    await openGather();
+    const table = await screen.findByRole("table", { name: "Search results" });
+    expect(within(table).getByText("skipped: turned off for this review")).toBeInTheDocument();
+    expect(within(table).getByText("5,321")).toBeInTheDocument();
+    expect(screen.getByTestId("identification")).toHaveTextContent("2 duplicates removed; 24 left");
+    await userEvent.click(screen.getByRole("button", { name: "Approve the search results" }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/gather.search/approve"))).toBe(true));
+  });
+
+  it("shows the snowball selection with the agent's reasons", async () => {
+    server({
+      status: status("gather.snowball", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.snowball", document: "snowball", version: 1, text: "…", draft: SNOWBALL },
+    });
+    await openGather();
+    expect(await screen.findByText("Picked paper")).toBeInTheDocument();
+    expect(screen.getByText("Evaluates LLMs on long documents")).toBeInTheDocument();
+    expect(screen.getByText(/2024 · ACL · cited by p-1 \(OpenAlex\)/)).toBeInTheDocument();
+    expect(screen.getByText("1 other candidate")).toBeInTheDocument();
+    expect(screen.getByText("semantic_scholar: HTTP 429")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve the selection" })).toBeEnabled();
+  });
+
+  it("starts the snowball lookups", async () => {
+    const calls = server(
+      { status: status("gather.snowball", "not_started"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } },
+      { "POST /projects/demo/checkpoints/gather.snowball/run": { job_id: "job-3" } },
+    );
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Look up citations" }));
+    expect(calls.find((c) => c.path.endsWith("/gather.snowball/run"))?.body).toEqual({});
+    expect(await screen.findByText(/Looking up references and citations/)).toBeInTheDocument();
+  });
+
+  it("offers to resume a run that left the step drafting, instead of a spinner", async () => {
+    const calls = server(
+      { status: status("gather.search", "drafting"), draft: { slug: "demo", checkpoint: "gather.search", version: null } },
+      { "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-4" } },
+    );
+    await openGather();
+    expect(await screen.findByText(/Drafting the queries has not finished/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Resume drafting the queries" }));
+    expect(calls.find((c) => c.path.endsWith("/gather.search/run"))?.body).toEqual({});
+  });
+
+  it("offers to resume searches that stopped part way", async () => {
+    server({
+      status: status("gather.search", "drafting"),
+      draft: {
+        slug: "demo",
+        checkpoint: "gather.search",
+        version: 1,
+        queries_approved_by: "dana",
+        plan: PLAN,
+        runs: [{ run_id: "s-3", database: "openalex", status: "ok", hits: 25, total: 5321, reason: null }],
+      },
+    });
+    await openGather();
+    expect(await screen.findByRole("button", { name: "Resume the searches" })).toBeEnabled();
+  });
+
+  it("offers to resume a snowball run that left the step drafting", async () => {
+    server({ status: status("gather.snowball", "drafting"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } });
+    await openGather();
+    expect(await screen.findByRole("button", { name: "Resume the citation lookup" })).toBeEnabled();
+    expect(screen.queryByText(/Looking up references/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ job_id: "job-5", state: "failed", error: "RuntimeError: boom" }, "RuntimeError: boom"],
+    [
+      { job_id: "job-5", state: "done", result: { ok: false, stop_reason: "budget", reason: "the budget of $25.00 would be passed" } },
+      "The run stopped: the budget of $25.00 would be passed",
+    ],
+  ])("says why a run failed and reloads the step", async (job, message) => {
+    const calls = server(
+      { status: status("gather.snowball", "not_started"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } },
+      { "POST /projects/demo/checkpoints/gather.snowball/run": { job_id: "job-5" }, "GET /projects/demo/jobs/job-5": job },
+    );
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Look up citations" }));
+    const loads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo").length;
+    const before = loads();
+    expect(await screen.findByText(message, {}, { timeout: 3000 })).toBeInTheDocument();
+    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+  });
+
+  it("gives up on a job it cannot reach after five tries", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      server(
+        { status: status("gather.snowball", "not_started"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } },
+        { "POST /projects/demo/checkpoints/gather.snowball/run": { job_id: "job-6" } }, // the job route answers 404
+      );
+      await openGather();
+      await userEvent.click(await screen.findByRole("button", { name: "Look up citations" }));
+      for (let i = 0; i < 6; i += 1) await vi.advanceTimersByTimeAsync(1000);
+      expect(await screen.findByText(/Lost track of the run: unexpected GET/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the text of a draft the server could not read", async () => {
+    server({
+      status: status("gather.snowball", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.snowball", document: "snowball", version: 2, text: "candidates: [broken" },
+    });
+    await openGather();
+    expect(await screen.findByTestId("raw-draft")).toHaveTextContent("candidates: [broken");
+    expect(screen.queryByRole("button", { name: "Look up citations" })).not.toBeInTheDocument();
+  });
+
+  it("marks every step done once the review is past gather", async () => {
+    server({ status: status("filter", "not_started"), draft: { slug: "demo", checkpoint: "filter" } });
+    await openGather();
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    expect(await screen.findAllByText("Done", { selector: ".pill" })).toHaveLength(3);
+  });
+});

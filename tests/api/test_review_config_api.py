@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -170,6 +172,32 @@ def test_check_reports_a_broken_factory(monkeypatch: pytest.MonkeyPatch) -> None
             "ms": 0,
         }
     ]
+
+
+def test_check_answers_within_its_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+
+    class Slow(Stub):
+        def search_page(self, query: str, limit: int = 10) -> SearchPage:
+            release.wait(5)  # a database stuck in retries
+            return SearchPage(records=[], total=1)
+
+    monkeypatch.setattr(
+        "literate.api.config.FACTORIES",
+        {"arxiv": lambda env, transport: Stub(7), "pubmed": lambda env, transport: Slow(0)},
+    )
+    started = time.monotonic()
+    results = {r["name"]: r for r in check_all(timeout=0.2)}
+    release.set()
+    assert time.monotonic() - started < 2
+    assert results["arxiv"]["status"] == "ok"
+    assert results["pubmed"] == {
+        "name": "pubmed",
+        "status": "failed",
+        "reason": "no answer within 0.2 s",
+        "total": None,
+        "ms": 200,
+    }
 
 
 def test_check_with_a_failing_transport() -> None:

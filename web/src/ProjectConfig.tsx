@@ -63,10 +63,10 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
     const next = { ...(saved ?? DEFAULTS), ...change };
     setSaving(true);
     try {
-      await api.saveReviewConfig(slug, person.trim(), next);
+      const stored = await api.saveReviewConfig(slug, person.trim(), next);
       setError(null);
       setStatus("Saved");
-      announceConfig(slug);
+      announceConfig(slug, stored);
     } catch (err) {
       setError((err as Error).message);
     } finally {
