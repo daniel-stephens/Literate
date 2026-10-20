@@ -24,7 +24,7 @@ import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 import yaml
 
@@ -1047,6 +1047,9 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
         except (ValueError, RuntimeConfigError) as exc:
             raise CliError(f"cannot start the {name} runtime: {exc}") from exc
 
+    def preflight() -> None:  # the adapters only keep the tracker when built
+        runtime_for(cast(CostTracker, None))
+
     try:
         result = run_eval(
             _root(args),
@@ -1055,10 +1058,15 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
             runtime_for,
             slug=args.slug,
             model=args.model,
+            preflight=preflight,
         )
     except EvalError as exc:
         raise CliError(str(exc)) from exc
-    target = Path(args.out or f"eval/results/{datetime.now(UTC).strftime('%Y-%m-%d')}.json")
+    if args.out is None:
+        stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+        target = Path(f"eval/results/{stamp}-{args.slug}.json")
+    else:
+        target = Path(args.out)
     try:
         write_result(result, target)
     except OSError as exc:

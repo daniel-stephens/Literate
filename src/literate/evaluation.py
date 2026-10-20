@@ -11,7 +11,6 @@ the metrics of what ran are still computed.
 
 from __future__ import annotations
 
-import hashlib
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -22,9 +21,11 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.answers import (
     adopted_questions,
+    answer_checks_due,
     current_answers,
     latest_agent_answers,
     latest_human_answers,
+    review_calibration_sample,
 )
 from literate.core.calibration import agreement, cohen_kappa
 from literate.core.decisions import (
@@ -35,6 +36,8 @@ from literate.core.decisions import (
 from literate.core.flow import ProjectFlow
 from literate.core.machine import auto_approve_enabled
 from literate.core.models import Event
+from literate.core.review_types import DECISION_VALUES
+from literate.ingest.ingest import paper_id_for as ingest_paper_id
 from literate.ingest.upload import upload_files
 from literate.runtime.base import AgentRuntime
 from literate.runtime.cost import CostTracker
@@ -91,7 +94,9 @@ def load_labels(path: Path, papers: dict[str, str]) -> tuple[list[tuple[str, str
     """The rows ``(paper_id, decision, criterion, reason)`` of a labels file, and its flag.
 
     Each label names its paper by ``paper`` (library id) or ``file`` (a PDF name in ``papers``,
-    which maps file names to ids). ``criterion`` defaults to ``manual``.
+    which maps file names to ids). ``criterion`` must be ``manual`` or left out: the protocol's
+    criterion ids are only known after the eval's own scoping run. Every label is checked here,
+    before the eval creates anything.
 
     Raises:
         EvalError: the file cannot be read, or a label is malformed or names an unknown paper.
@@ -117,6 +122,17 @@ def load_labels(path: Path, papers: dict[str, str]) -> tuple[list[tuple[str, str
             raise EvalError(f"{path}: label {number} needs a paper or a file")
         if not all(isinstance(row.get(k), str) for k in ("decision", "reason")):
             raise EvalError(f"{path}: label {number} needs text for decision and reason")
+        if row["decision"] not in DECISION_VALUES:
+            raise EvalError(
+                f"{path}: label {number} decision must be one of {', '.join(DECISION_VALUES)}"
+            )
+        if paper not in papers.values():
+            raise EvalError(f"{path}: label {number} names a paper that is not among the PDFs")
+        if row.get("criterion") not in (None, "manual"):
+            raise EvalError(
+                f"{path}: label {number}: criterion must be 'manual' or left out; the protocol's "
+                f"criterion ids are only known after the eval's scoping run"
+            )
         criterion = row.get("criterion")
         rows.append(
             (
@@ -130,8 +146,8 @@ def load_labels(path: Path, papers: dict[str, str]) -> tuple[list[tuple[str, str
 
 
 def paper_id_for(pdf: Path) -> str:
-    """The id ingestion gives a PDF: ``p-`` and the first 12 hex digits of its SHA-256."""
-    return "p-" + hashlib.sha256(pdf.read_bytes()).hexdigest()[:12]
+    """The id ingestion gives ``pdf`` (:func:`literate.ingest.ingest.paper_id_for`)."""
+    return ingest_paper_id(pdf.read_bytes())
 
 
 def run_eval(
@@ -144,12 +160,14 @@ def run_eval(
     question: str = QUESTION,
     model: str | None = None,
     budget_usd: float | None = None,
+    preflight: Callable[[], None] | None = None,
 ) -> EvalResult:
     """Run the pipeline on ``pdfs`` and measure it (see the module doc).
 
     Raises:
         EvalError: ``LITERATE_AUTO_APPROVE`` is not ``1``, the project ``slug`` exists, there are
-            no PDFs, or the labels are invalid. Nothing is written.
+            no PDFs, or the labels are invalid. Nothing is written. ``preflight`` runs next, also
+            before anything is written, and its exceptions propagate.
     """
     if not auto_approve_enabled():
         raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
@@ -159,6 +177,8 @@ def run_eval(
         raise EvalError("no PDFs to evaluate")
     by_file = {pdf.name: paper_id_for(pdf) for pdf in pdfs}
     rows, provisional = load_labels(labels, by_file)
+    if preflight is not None:
+        preflight()  # e.g. the runtime can be built: fail before a project exists
     flow = ProjectFlow.create(root, slug, "Eval: benchmark papers", "scoping")
     store = flow.store
     tracker = (
@@ -218,10 +238,12 @@ def run_eval(
             outcome = run_review(flow, runtime, tracker, model=model)
             if outcome.stop_reason != "needs_verification":
                 break
-            _verify_all(flow)
+            _verify_papers(flow, set(outcome.missing))
         if not outcome.ok:
             return f"review: {outcome.stop_reason}: {outcome.reason}"
-        _verify_all(flow)
+        _verify_papers(flow, set(review_calibration_sample(store)))  # an all-sample library
+        for paper, question in answer_checks_due(store):  # failed quotes
+            flow.verify(paper, question, by=STAND_IN)
         return None
 
     def synthesising() -> str | None:
@@ -266,10 +288,11 @@ def _agent_only(flow: ProjectFlow) -> list[str]:
     return [p for p in latest_agent_decisions(flow.store) if p not in human]
 
 
-def _verify_all(flow: ProjectFlow) -> None:
+def _verify_papers(flow: ProjectFlow, papers: set[str]) -> None:
+    """The stand-in verifies the current agent answers of ``papers`` that no one has answered."""
     human = latest_human_answers(flow.store)
     for answer in current_answers(flow.store):
-        if answer.question_id not in human.get(answer.paper_id, {}):
+        if answer.paper_id in papers and answer.question_id not in human.get(answer.paper_id, {}):
             flow.verify(answer.paper_id, answer.question_id, by=STAND_IN)
 
 

@@ -40,9 +40,9 @@ def labels(tmp_path: Path) -> Path:
     path = tmp_path / "filter.yaml"
     path.write_text(
         "provisional: true\nlabels:\n"
-        "  - {file: alpha.pdf, decision: include, criterion: I1, reason: LLM evaluation}\n"
-        "  - {file: beta.pdf, decision: include, criterion: I1, reason: LLM evaluation}\n"
-        "  - {file: gamma.pdf, decision: exclude, criterion: I1, reason: not about LLMs}\n"
+        "  - {file: alpha.pdf, decision: include, reason: LLM evaluation}\n"
+        "  - {file: beta.pdf, decision: include, reason: LLM evaluation}\n"
+        "  - {file: gamma.pdf, decision: exclude, reason: not about LLMs}\n"
     )
     return path
 
@@ -185,6 +185,12 @@ def test_refusals(
         ("labels: [{file: nope.pdf, decision: include, reason: r}]\n", "unknown file"),
         ("labels: [{decision: include, reason: r}]\n", "needs a paper or a file"),
         ("labels: [{paper: p-1, decision: include}]\n", "needs text for decision and reason"),
+        ("labels: [{file: alpha.pdf, decision: maybe, reason: r}]\n", "decision must be one of"),
+        ("labels: [{paper: p-999999999999, decision: include, reason: r}]\n", "not among the PDFs"),
+        (
+            "labels: [{file: alpha.pdf, decision: include, criterion: I1, reason: r}]\n",
+            "must be 'manual'",
+        ),
     ],
 )
 def test_bad_labels(tmp_path: Path, text: str, message: str) -> None:
@@ -227,3 +233,94 @@ def test_literate_eval_writes_the_result(
     data = json.loads(out.read_text())
     assert data["reached"] == "done" and data["quote_check_rate"] == 1.0
     assert "quote_check_rate: 1.0" in capsys.readouterr().out
+
+
+# ---- PR #104 round 1 -----------------------------------------------------------------------------
+
+
+def test_invalid_scoping_output_stops_the_run(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    def runtime_for(tracker: CostTracker) -> FakeRuntime:
+        return FakeRuntime(lambda messages: FakeTurn.final({"questions": []}), tracker)
+
+    result = run_eval(tmp_path / "projects", pdfs, labels, runtime_for)
+    assert result.reached == "scoping" and result.stopped is not None
+    assert result.stopped.startswith("scoping: scoping failed: invalid_output")
+    assert result.quote_check_rate is None and result.filter_compared == 0
+    assert set(result.wall_seconds) == {"scoping"}
+
+
+def test_a_budget_stop_midway_still_measures(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    def runtime_for(tracker: CostTracker) -> FakeRuntime:
+        return FakeRuntime(_script(), tracker, model="gpt-4o")  # priced, unlike fake-1
+
+    result = run_eval(tmp_path / "projects", pdfs, labels, runtime_for, budget_usd=0.05)
+    assert result.reached == "review" and result.stopped is not None
+    assert result.stopped.startswith("review: review: budget")
+    assert set(result.cost_by_stage) == {"scoping", "filter"}  # what ran was measured
+    assert result.filter_compared == 3 and result.total_cost_usd <= 0.05
+
+
+def test_only_the_sample_and_failed_quotes_are_verified(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    root = tmp_path / "projects"
+    result = run_eval(root, pdfs, labels, _runtime())
+    assert result.reached == "done"
+    answers = [
+        json.loads(line)
+        for line in (root / "eval-benchmarks" / "answers.jsonl").read_text().splitlines()
+    ]
+    by_stand_in = {(a["paper_id"], a["question_id"]) for a in answers if a["by"] == STAND_IN}
+    # two included papers, both in the review sample (5 > 2): every answer is a sample answer
+    assert len(by_stand_in) == 4
+
+
+def test_a_failing_preflight_writes_nothing(tmp_path: Path, pdfs: list[Path], labels: Path) -> None:
+    root = tmp_path / "projects"
+
+    def preflight() -> None:
+        raise RuntimeError("OPENAI_API_KEY is not set")
+
+    with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
+        run_eval(root, pdfs, labels, _runtime(), preflight=preflight)
+    assert not root.exists() or list(root.iterdir()) == []
+
+
+def test_a_stopped_run_writes_its_json_and_exits_1(
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from literate.cli import main
+
+    made_up = paper_id_for(pdfs[0])
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        return FakeRuntime(_script(made_up), tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    monkeypatch.chdir(tmp_path)
+    code = main(
+        [
+            "--projects-dir",
+            str(tmp_path / "projects"),
+            "eval",
+            "--papers",
+            str(pdfs[0].parent),
+            "--labels",
+            str(labels),
+            "--runtime",
+            "fake",
+            "--slug",
+            "run-1",
+        ]
+    )
+    assert code == 1
+    (written,) = (tmp_path / "eval" / "results").glob("*-run-1.json")
+    assert json.loads(written.read_text())["reached"] == "review"
