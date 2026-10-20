@@ -105,11 +105,13 @@ def _kill_group(process: subprocess.Popen[str]) -> None:
     # After a normal exit the leader is reaped; its pgid could in principle be reused once the
     # group is empty, but a new session leader's pid would have to collide in that instant, and
     # an empty group is the common case (ProcessLookupError). macOS answers EPERM when only
-    # zombies are left in the group (or, if the pgid was reused, for another user's process):
-    # either way there is nothing of ours left to kill.
+    # zombies are left in the group (or, if the pgid was reused, for another user's process), so
+    # EPERM is suppressed; if the leader is somehow still running, it is then killed directly.
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
-    if process.poll() is None:  # the group kill did not reach the leader: kill it directly
+    # after a successful killpg the SIGKILL may not have landed yet, so this can be a second
+    # SIGKILL to the leader: harmless (send_signal skips a reaped process; errors are suppressed)
+    if process.poll() is None:
         with contextlib.suppress(ProcessLookupError):
             process.kill()
 
