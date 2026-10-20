@@ -1,0 +1,244 @@
+"""The person's operations through the API (issue H5-1c)."""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from literate.api.app import create_app
+from literate.core.decisions import FILTER_AGENT
+from literate.core.flow import ProjectFlow
+from literate.core.models import Decision
+from literate.core.protocol import protocol_to_yaml
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.ingest.pdfgen import make_pdf
+
+HUMAN = "dana"
+
+
+class Runtimes:
+    def __init__(self) -> None:
+        self.script: Any = lambda messages: None
+
+    def __call__(self, name: str, tracker: CostTracker) -> Any:
+        return FakeRuntime(self.script, tracker)
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+
+
+@pytest.fixture
+def runtimes() -> Runtimes:
+    return Runtimes()
+
+
+@pytest.fixture
+def client(tmp_path: Path, runtimes: Runtimes) -> TestClient:
+    return TestClient(create_app(tmp_path, runtime_factory=runtimes), raise_server_exceptions=False)
+
+
+def _at_upload(tmp_path: Path) -> ProjectFlow:
+    from tests.stages.test_search import _protocol
+
+    flow = ProjectFlow.create(tmp_path, "up", "Upload", "scoping")
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    return flow
+
+
+def test_upload_a_pdf(client: TestClient, tmp_path: Path) -> None:
+    _at_upload(tmp_path)
+    pdf = make_pdf([["A paper about LLM evaluation", "Long documents."]])
+    response = client.put(f"/projects/up/files/paper.pdf?by={HUMAN}", content=pdf)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    (item,) = body["items"]
+    assert item["ok"] and item["paper_id"].startswith("p-") and item["file"] == "paper.pdf"
+    assert body["checkpoint"] == "gather.upload" and body["status"] == "awaiting_review"
+    view = client.get("/projects/up/checkpoints/gather.upload").json()
+    assert [p["id"] for p in view["papers"]] == [item["paper_id"]]
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "by", "status", "message"),
+    [
+        ("paper.pdf", b"", HUMAN, 422, "empty"),
+        ("paper.pdf", b"hello", HUMAN, 422, "not a PDF"),
+        ("paper.pdf", None, "agent", 409, "human id"),
+    ],
+)
+def test_upload_refusals_write_nothing(
+    client: TestClient,
+    tmp_path: Path,
+    name: str,
+    content: bytes | None,
+    by: str,
+    status: int,
+    message: str,
+) -> None:
+    flow = _at_upload(tmp_path)
+    data = content if content is not None else make_pdf([["x"]])
+    response = client.put(f"/projects/up/files/{name}?by={by}", content=data)
+    assert response.status_code == status and message in response.json()["detail"]
+    assert flow.store.list_files() == [] and flow.store.list_papers() == []
+
+
+def _at_filter(tmp_path: Path) -> ProjectFlow:
+    from tests.stages.test_filter import _to_filter
+
+    flow = ProjectFlow.create(tmp_path, "filt", "Filter", "scoping")
+    _to_filter(flow, start=False)
+    return flow
+
+
+def test_decide_confirm_and_submit(client: TestClient, tmp_path: Path) -> None:
+    flow = _at_filter(tmp_path)
+    flow.store.append(
+        "decisions",
+        Decision(
+            paper_id="p-text",
+            stage="filter",
+            decision="exclude",
+            criterion="E1",
+            reason="agent",
+            confidence=0.8,
+            by=FILTER_AGENT,
+            protocol_version=1,
+        ),
+    )
+    decided = client.post(
+        "/projects/filt/decisions",
+        json={
+            "by": HUMAN,
+            "rows": [
+                {"paper": "p-abs", "decision": "include", "criterion": "I1", "reason": "fits"}
+            ],
+        },
+    )
+    assert decided.status_code == 200, decided.text
+    assert decided.json()["recorded"][0]["by"] == HUMAN
+    confirmed = client.post("/projects/filt/confirmations", json={"by": HUMAN, "papers": None})
+    assert confirmed.status_code == 200
+    assert [d["paper_id"] for d in confirmed.json()["confirmed"]] == ["p-text"]
+    submitted = client.post("/projects/filt/checkpoints/filter/submit", json={"by": HUMAN})
+    assert submitted.status_code == 200 and submitted.json()["status"] == "awaiting_review"
+    assert submitted.json()["summary"].startswith("filter (manual): 2 papers")
+
+
+def test_person_refusals(client: TestClient, tmp_path: Path) -> None:
+    flow = _at_filter(tmp_path)
+    before = len(flow.store.read("decisions"))
+    cases = [
+        (
+            "/projects/filt/decisions",
+            {"by": HUMAN, "rows": [{"paper": "p-nope", "decision": "include", "reason": "r"}]},
+            422,
+        ),
+        (
+            "/projects/filt/decisions",
+            {
+                "by": FILTER_AGENT,
+                "rows": [{"paper": "p-abs", "decision": "include", "reason": "r"}],
+            },
+            422,
+        ),
+        ("/projects/filt/confirmations", {"by": HUMAN, "papers": ["p-abs"]}, 422),
+        ("/projects/filt/checkpoints/review/submit", {"by": HUMAN}, 409),
+        ("/projects/filt/checkpoints/synthesis/submit", {"by": HUMAN}, 422),
+        (
+            "/projects/filt/answers",
+            {"by": HUMAN, "rows": [{"paper": "p-abs", "question": "Q1", "found": False}]},
+            409,
+        ),
+    ]
+    for path, body, status in cases:
+        response = client.post(path, json=body)
+        assert response.status_code == status, (path, response.text)
+    assert len(flow.store.read("decisions")) == before
+
+
+def test_answers_verify_note_and_export(
+    client: TestClient, runtimes: Runtimes, tmp_path: Path
+) -> None:
+    from literate.stages.review import run_review
+    from tests.stages.test_review import _output, _to_review
+
+    flow = ProjectFlow.create(tmp_path, "rev", "Review", "scoping")
+    _to_review(flow, start=False, blank=False)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    run_review(flow, FakeRuntime(lambda m: FakeTurn.final(_output()), tracker), tracker)
+    answered = client.post(
+        "/projects/rev/answers",
+        json={
+            "by": HUMAN,
+            "rows": [
+                {
+                    "paper": "p-long",
+                    "question": "Q1",
+                    "answer": "LongBench",
+                    "quote": "We introduce LongBench",
+                    "page": 1,
+                }
+            ],
+        },
+    )
+    assert answered.status_code == 200 and answered.json()["recorded"][0]["quote_check"] == "exact"
+    verified = client.post(
+        "/projects/rev/answers/verify", json={"by": HUMAN, "paper": "p-two", "question": "Q2"}
+    )
+    assert verified.status_code == 200 and verified.json()["recorded"]["verified_by"] == HUMAN
+    noted = client.put("/projects/rev/notes/p-two", json={"by": HUMAN, "text": "Check table 3"})
+    assert noted.status_code == 200 and flow.store.read_note("p-two") == "Check table 3\n"
+    bad = client.put("/projects/rev/notes/p-nope", json={"by": HUMAN, "text": "x"})
+    assert bad.status_code == 422
+    exported = client.post("/projects/rev/export")
+    assert exported.status_code == 200
+    assert exported.json()["files"][0] == "reports/prisma.json"
+    assert exported.json()["prisma"]["inclusion"]["included"] == 2
+
+
+def test_writes_wait_for_a_running_job(
+    client: TestClient, runtimes: Runtimes, tmp_path: Path
+) -> None:
+    from tests.stages.test_filter import _output, label_sample
+
+    flow = _at_filter(tmp_path)
+    label_sample(flow)
+    started, release = threading.Event(), threading.Event()
+
+    def blocking(messages: list[Any]) -> FakeTurn:
+        started.set()
+        assert release.wait(5)
+        return FakeTurn.final(_output())
+
+    runtimes.script = blocking
+    job_id = client.post("/projects/filt/checkpoints/filter/run", json={}).json()["job_id"]
+    assert started.wait(5)
+    for method, path, body in (
+        (
+            "post",
+            "/projects/filt/decisions",
+            {"by": HUMAN, "rows": [{"paper": "p-abs", "decision": "include", "reason": "r"}]},
+        ),
+        ("post", "/projects/filt/confirmations", {"by": HUMAN}),
+        ("post", "/projects/filt/export", None),
+        ("put", "/projects/filt/notes/p-abs", {"by": HUMAN, "text": "x"}),
+    ):
+        response = getattr(client, method)(path, json=body)
+        assert response.status_code == 409, path
+    release.set()
+    for _ in range(500):
+        if client.get(f"/projects/filt/jobs/{job_id}").json()["state"] != "running":
+            break
+        time.sleep(0.01)

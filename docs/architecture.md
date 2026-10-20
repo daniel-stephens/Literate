@@ -1047,3 +1047,24 @@ Refusals, with nothing written: 409 for the wrong checkpoint or status or a job 
 for `scoping` (its own route answers), checkpoints without an agent, a bad runtime, or a misplaced
 `max_papers`.
 
+## API routes for the person (H5-1c)
+
+Every CLI operation now has an API route, each calling the same flow method under the project's write
+lock (refused with 409 while a run job holds the project):
+
+| Route | CLI |
+|---|---|
+| `PUT /projects/{slug}/files/{name}?by=` (the PDF is the raw body, at most 50 MB) | `upload` |
+| `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |
+| `POST /projects/{slug}/confirmations` `{by, papers?, only?}` | `confirm` |
+| `POST /projects/{slug}/checkpoints/{filter or review}/submit` `{by}` | `submit` |
+| `POST /projects/{slug}/answers` `{by, rows: [{paper, question, found, answer, quote, page}]}` | `answer` |
+| `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
+| `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
+| `POST /projects/{slug}/export` | `export` |
+
+A bad row, a person's id the decision rules refuse, or a bad upload is 422 (`DecisionError`,
+`AnswerError`, `UploadError`); upload's id check is the approval rule's (409), as for `upload` in the
+CLI. Upload uses `literate.ingest.upload.upload_data` (bytes), which `upload_files` (paths) now
+shares through `check_uploads`.
+
