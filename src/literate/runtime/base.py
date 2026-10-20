@@ -82,6 +82,10 @@ class AgentTask(RuntimeModel):
     tools: list[ToolSpec] = Field(default_factory=list)
     output_schema: dict[str, Any] | None = None
     """JSON schema the final output must satisfy; ``None`` accepts any output."""
+    output_rules: dict[str, Any] | None = None
+    """A second JSON schema the output must also satisfy, checked by the runtime after
+    ``output_schema`` and never sent to the model, so it may use keywords (``if``/``then``) that a
+    provider's tool schema may refuse. A submission that breaks it gets a correction turn."""
     model: str | None = None
     """Model hint; the runtime's default applies when ``None``. Names are config, not code."""
     max_turns: int = Field(default=10, ge=1)
@@ -163,9 +167,9 @@ SUBMIT_TOOL = "submit_output"
 
 MAX_CORRECTIONS = 2
 """How many times a run may resubmit after a submission fails the output schema; the next failure
-ends the run as ``invalid_output``. Every runtime applies the same bound, and a run that ends (at
-``max_turns`` or otherwise, but not on the budget) with its last submission rejected and never
-corrected is ``invalid_output`` with that reason too."""
+ends the run as ``invalid_output``. Every runtime applies the same bound, and a run that reaches
+``max_turns`` with its last submission rejected and never corrected is ``invalid_output`` with that
+reason too (a budget stop or an API error keeps its own stop reason)."""
 
 
 def rejection(problem: str) -> str:
@@ -183,6 +187,33 @@ def no_more_corrections(count: int) -> str:
     return f"no more corrections: {count} submissions were rejected; the run ends"
 
 
+def submission_problem(output: Any, task: AgentTask) -> str | None:
+    """Why ``output`` breaks ``task``'s output schema, then its rules; ``None`` when it is valid."""
+    return validate_output(output, task.output_schema) or validate_output(output, task.output_rules)
+
+
+_ECHO_CHARS = 80
+"""How much of an offending value a validation message repeats."""
+
+
+def _schema_message(exc: jsonschema.ValidationError) -> str:
+    """``exc``'s message, without repeating a long value: a length breach is told by its count,
+    and a ``pattern`` or ``enum`` breach quotes at most :data:`_ECHO_CHARS` of the value."""
+    rule, bound, value = exc.validator, exc.validator_value, exc.instance
+    if rule in ("minItems", "maxItems", "minLength", "maxLength") and hasattr(value, "__len__"):
+        unit = "items" if str(rule).endswith("Items") else "characters"
+        limit = "at least" if str(rule).startswith("min") else "at most"
+        return f"has {len(value)} {unit}, needs {limit} {bound}"
+    shown = repr(value)
+    if len(shown) > _ECHO_CHARS:
+        shown = shown[: _ECHO_CHARS - 1] + "…"
+    if rule == "pattern":
+        return f"{shown} does not match {bound!r}"
+    if rule == "enum":
+        return f"{shown} is not one of {bound!r}"
+    return str(exc.message)
+
+
 def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
     """Check ``output`` against a JSON ``schema``: ``None`` if valid, else the error message."""
     if schema is None:
@@ -191,7 +222,7 @@ def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
         jsonschema.validate(output, schema)
     except jsonschema.ValidationError as exc:
         path = "/".join(str(p) for p in exc.absolute_path) or "<root>"
-        return f"output does not match the schema at {path}: {exc.message}"
+        return f"output does not match the schema at {path}: {_schema_message(exc)}"
     except jsonschema.SchemaError as exc:
         return f"the output schema itself is invalid: {exc.message}"
     return None

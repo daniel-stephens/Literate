@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -189,12 +190,12 @@ def test_a_tool_error_goes_back_to_the_agent(flow: ProjectFlow, tracker: CostTra
         (
             [FakeTurn.final({"answers": _output()["answers"][:2]})],
             "invalid_output",
-            "not answered: Q3",
+            "has 2 items, needs at least 3",  # the runtime's rules, after its corrections
         ),
         (
             [FakeTurn.final(_output(Q2={**_output()["answers"][1], "answer": "maybe"}))],
             "invalid_output",
-            "yes or no",
+            "'maybe' does not match",
         ),
         ([FakeTurn.failure("HTTP 500 from the API")], "error", "HTTP 500"),
         (
@@ -221,6 +222,23 @@ def test_failures_record_no_answers(
     assert failed.by == AGENT_ID and failed.stage == "review"
     assert failed.data["paper_id"] == "p-long" and failed.data["stop_reason"] == stop_reason
     assert flow.machine.status == "drafting"
+
+
+def test_a_category_outside_the_list_is_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    wrong = {**_output()["answers"][0], "question_id": "Q3", "answer": "multi-hop QA"}
+    first = FakeTurn.final(_output(Q3=wrong))
+    fixed = FakeTurn.final(_output(Q3={**wrong, "answer": "QA"}))
+    outcome, runtime = _answer(flow, tracker, first, fixed)
+    assert outcome.ok and _events(flow, REVIEW_FAILED) == []
+    answers = {a.question_id: a.answer for a in flow.store.read("answers")}
+    assert answers["Q3"] == "QA"
+    (task,) = runtime.tasks
+    assert task.output_rules is not None and task.output_schema is not None
+    assert "if" not in json.dumps(task.output_schema)  # only the rules use if/then
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 2
 
 
 def test_refusals_write_nothing(flow: ProjectFlow, tracker: CostTracker, tmp_path: Path) -> None:

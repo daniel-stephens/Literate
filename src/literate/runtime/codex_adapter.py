@@ -38,7 +38,7 @@ from literate.runtime.base import (
     Usage,
     prompt_hash,
     redact_secrets,
-    validate_output,
+    submission_problem,
 )
 from literate.runtime.cost import CostTracker
 from literate.runtime.mcp_server import rejected_path
@@ -192,6 +192,11 @@ class CodexRuntime:
             schema_file = Path(scratch) / "schema.json"
             output_file = Path(scratch) / "output.json"
             schema_file.write_text(json.dumps(schema), encoding="utf-8")
+            rules = []
+            if task.output_rules is not None:
+                rules_file = Path(scratch) / "rules.json"
+                rules_file.write_text(json.dumps(task.output_rules), encoding="utf-8")
+                rules = ["--rules", str(rules_file)]
             context = tools.context
             server_argv = [
                 sys.executable,
@@ -207,6 +212,7 @@ class CodexRuntime:
                 str(schema_file),
                 "--output",
                 str(output_file),
+                *rules,
             ]
             argv = codex_argv(self._binary, model, server_argv)
             try:
@@ -262,7 +268,7 @@ class CodexRuntime:
                 return self._result(
                     model, "invalid_output", error=f"the output file is unreadable: {exc}", **common
                 )
-        problem = validate_output(output, schema)
+        problem = submission_problem(output, task)
         if problem is not None:
             return self._result(model, "invalid_output", output=output, error=problem, **common)
         return self._result(model, "completed", output=output, **common)

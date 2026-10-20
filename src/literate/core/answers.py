@@ -65,6 +65,78 @@ REVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
 """What the review agent submits for one paper: one entry per question."""
 
 
+YES_NO_PATTERN = r"^\s*(?i:yes|no)\s*$"
+NUMBER_PATTERN = r"^\s*[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?\s*$"
+""":data:`_NUMBER` with optional spaces around it, as :func:`typed_answer` accepts."""
+_NOT_BLANK = r"\S"
+
+
+def review_output_rules(protocol: Protocol) -> dict[str, Any]:
+    """The review stage's own rules for one paper's output, as a JSON schema (``output_rules``).
+
+    The runtime checks them after :data:`REVIEW_OUTPUT_SCHEMA`, so a breach gets a correction turn
+    instead of failing the paper (H6-1b): exactly one entry per protocol question, ids from the
+    protocol, and for a found answer a non-blank answer, quote and page, with the answer of a
+    ``category`` question one of its categories, of a ``yes_no`` question yes or no, and of a
+    ``number`` question a plain number. A ``found: false`` entry's answer text is not checked.
+    :func:`answers_from_output` stays the final check.
+    """
+    found = {"properties": {"found": {"const": True}}, "required": ["found"]}
+    rules: list[dict[str, Any]] = [
+        {
+            "if": found,
+            "then": {
+                "required": ["quote", "page"],
+                "properties": {
+                    "answer": {"pattern": _NOT_BLANK},
+                    "quote": {"pattern": _NOT_BLANK},
+                },
+            },
+        }
+    ]
+    for question in protocol.questions:
+        answer = _answer_rule(question)
+        if answer is None:
+            continue
+        rules.append(
+            {
+                "if": {
+                    "properties": {
+                        "question_id": {"const": question.id},
+                        "found": {"const": True},
+                    },
+                    "required": ["question_id", "found"],
+                },
+                "then": {"properties": {"answer": answer}},
+            }
+        )
+    count = len(protocol.questions)
+    return {
+        "type": "object",
+        "properties": {
+            "answers": {
+                "type": "array",
+                "minItems": count,
+                "maxItems": count,
+                "items": {
+                    "properties": {"question_id": {"enum": [q.id for q in protocol.questions]}},
+                    "allOf": rules,
+                },
+            },
+        },
+    }
+
+
+def _answer_rule(question: Question) -> dict[str, Any] | None:
+    if question.answer_type == "category":
+        return {"enum": list(question.categories)}
+    if question.answer_type == "yes_no":
+        return {"pattern": YES_NO_PATTERN}
+    if question.answer_type == "number":
+        return {"pattern": NUMBER_PATTERN}
+    return None
+
+
 @dataclass(frozen=True)
 class DraftAnswer:
     """One checked answer before its quote check: ``quote`` and ``page`` are set when found."""

@@ -5,7 +5,8 @@ checkpoint's allowed, registered tools plus ``submit_output`` (its parameters ar
 schema) and runs every call through the executor, so the allowlist, the argument checks and the
 ``tool.call`` audit events are the same as for the in-process runtimes. A refused or failing call is
 an MCP error result, never a crash. The first valid ``submit_output`` goes to ``on_submit``; later
-ones are refused. A submission that fails the schema is answered with the reason and goes to
+ones are refused. A submission that fails the schema (or the optional ``output_rules``, which are
+checked but not listed to the client) is answered with the reason and goes to
 ``on_reject``; after ``MAX_CORRECTIONS + 1`` of them, further submissions are refused.
 
 Run as ``python -m literate.runtime.mcp_server --project DIR --checkpoint C --by ID --schema FILE
@@ -50,6 +51,7 @@ def stage_server(
     output_schema: dict[str, Any] | None,
     on_submit: Callable[[dict[str, Any]], None],
     on_reject: Callable[[str], None] | None = None,
+    output_rules: dict[str, Any] | None = None,
 ) -> Server:
     """An MCP server offering ``tools`` and ``submit_output`` (see the module doc)."""
     server: Server = Server("literate")
@@ -75,7 +77,7 @@ def stage_server(
                 return _error("the output was already submitted; the first submission stands")
             if len(rejected) > MAX_CORRECTIONS:
                 return _error(no_more_corrections(len(rejected)))
-            problem = validate_output(arguments, schema)
+            problem = validate_output(arguments, schema) or validate_output(arguments, output_rules)
             if problem is not None:
                 rejected.append(problem)
                 if on_reject is not None:
@@ -110,6 +112,7 @@ def server_from_args(argv: Sequence[str] | None = None) -> Server:
     parser.add_argument("--by", required=True, help="the agent id the tool calls are recorded by")
     parser.add_argument("--schema", required=True, help="a JSON file with the output schema")
     parser.add_argument("--output", required=True, help="where the submitted output is written")
+    parser.add_argument("--rules", help="a JSON file with output rules checked after the schema")
     args = parser.parse_args(argv)
     project = Path(args.project)
     store = ProjectStore.open(project.parent, project.name)
@@ -131,7 +134,8 @@ def server_from_args(argv: Sequence[str] | None = None) -> Server:
     def reject(problem: str) -> None:
         rejected_path(target).write_text(problem, encoding="utf-8")
 
-    return stage_server(tools, schema, write, reject)
+    rules = json.loads(Path(args.rules).read_text(encoding="utf-8")) if args.rules else None
+    return stage_server(tools, schema, write, reject, rules)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

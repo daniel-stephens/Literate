@@ -308,3 +308,11 @@ def test_a_rejection_does_not_double_a_full_stop() -> None:
     from literate.runtime.base import rejection
 
     assert rejection("bad value.") == f"rejected: bad value. Fix this and call {SUBMIT_TOOL} again."
+
+
+def test_output_rules_get_a_correction_turn(tracker: CostTracker) -> None:
+    rules = {"properties": {"questions": {"items": {"pattern": "[?]$"}}}}
+    script = [FakeTurn.final({"questions": ["Why"]}), FakeTurn.final({"questions": ["Why?"]})]
+    result = FakeRuntime(script, tracker).run(_task(output_rules=rules), Tools())
+    assert result.ok and result.output == {"questions": ["Why?"]} and result.turns == 2
+    assert "does not match '[?]$'" in str(result.trace[0].result.error)

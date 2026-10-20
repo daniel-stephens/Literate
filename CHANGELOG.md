@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H6-1b (#140): `AgentTask.output_rules`, checked by every runtime after the schema and never sent to the API (`submission_problem`; codex passes `--rules` to the MCP server); `review_output_rules(protocol)` puts the review stage's answer rules there, so a category outside the list gets a correction turn; schema messages name a length breach by its count and quote at most 80 characters of a value. PR #136 nits: the `MAX_CORRECTIONS` docstring, a re-wrapped architecture bullet.
 - H6-3 (#139): ingestion keeps words set apart by kerning apart (`x_tolerance` 1.5) and reads two-column pages column by column, full-width lines kept in place (`ingest.pdf.page_text`, `find_gutter`); the test PDF writer places lines and kerns words.
 - H6-2 (#137): the quote check drops an ellipsis framing the quote and ignores spaces, so a faithful quote is `exact` when extraction dropped spaces or the model marked a cut; on the first live eval's answers this moves the quote-check rate from 0.33 to 0.56.
 - H6-1a (#135): correction turns: a `submit_output` that fails the output schema is answered with the reason and may be resubmitted up to `MAX_CORRECTIONS` (2) times in the `openai`, `anthropic` and `fake` runtimes; the `claude_agent_sdk` adapter and the MCP server refuse submissions after the same bound, and `codex` reports the last reason. PR #134 follow-ups: the eval's stop reason no longer repeats its labels; SPEC says H6 comes before the rest of H5.

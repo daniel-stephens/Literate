@@ -202,16 +202,20 @@ runtime by name). It talks to the Chat Completions API with function tools, the 
 `agents/services/llm_service.py` used, and runs the loop described above for the fake runtime:
 
 - Each `ToolSpec` becomes a function tool. When the task has an output schema, a synthetic
-  `submit_output` tool whose parameters are that schema is added; the model ends the run by calling it,
-  and the arguments are validated with `jsonschema`. A valid submission is `completed`; an invalid one
-  is answered with a `submit_output` tool result `rejected: <reason>. Fix this and call submit_output
-  again.`, recorded in the trace, and the model may resubmit up to `runtime.base.MAX_CORRECTIONS` (2)
-  times; the next failure is `invalid_output` with the last reason and output. A run that reaches
-  `max_turns` with its last submission rejected and never corrected is also `invalid_output`, with
-  that reason and `(not corrected within N turns)`; a budget stop stays `budget`. The `anthropic` and
-  `fake` runtimes do the same (the fake only when its script has a later turn). Without a schema
-  the assistant's text is the output. A text answer where a schema was required gets one nudge to call
-  `submit_output`, then counts as `invalid_output`; a valid JSON text answer is accepted as is.
+  `submit_output` tool whose parameters are that schema is added; the model ends the run by calling
+  it, and the arguments are validated with `jsonschema`. A valid submission is `completed`; an
+  invalid one is answered with a `submit_output` tool result `rejected: <reason>. Fix this and call
+  submit_output again.`, recorded in the trace, and the model may resubmit up to
+  `runtime.base.MAX_CORRECTIONS` (2) times; the next failure is `invalid_output` with the last
+  reason and output. A run that reaches `max_turns` with its last submission rejected and never
+  corrected is also `invalid_output`, with that reason and `(not corrected within N turns)`; a
+  budget stop stays `budget`. The `anthropic` and `fake` runtimes do the same (the fake only when
+  its script has a later turn). Without a schema the assistant's text is the output. A text answer
+  where a schema was required gets one nudge to call `submit_output`, then counts as
+  `invalid_output`; a valid JSON text answer is accepted as is. A task's `output_rules` (a second
+  JSON schema, H6-1b) are checked after the schema by every runtime (`submission_problem`) but never
+  sent to the API, so they may use `if`/`then`; a breach gets the same correction turn. A breach
+  message names the value (at most 80 characters of it) or, for a length rule, the count.
 - Tool calls are parsed (`ToolCall`), executed through the `ToolExecutor` (an exception or unparsable
   arguments become an error `ToolResult`), appended to the trace, and sent back as `tool` messages.
 - Before every call the budget is checked (tracker, then the task's own cap) from an estimate of the
@@ -968,7 +972,12 @@ submits `REVIEW_OUTPUT_SCHEMA`: one entry per question, either found (answer, ve
 or `found: false`. `answers_from_output` refuses a missing, unknown or repeated question, a found
 answer without quote or page, and an answer that breaks its type (`yes_no`: yes or no; `number`:
 finite; `category`: one of the categories, stored as the protocol writes it; `text`: not blank).
-Each found answer gets `check_quote`'s result. One `Answer` per question is appended by
+Most of those rules also reach the runtime as the task's `output_rules`
+(`review_output_rules(protocol)`, H6-1b): one entry per question with the protocol's ids, and for
+a found answer a non-blank answer, quote and page, a category from the list (exact case), yes or
+no, or a plain number. A breach therefore gets a correction turn with the reason, instead of failing
+the paper after the run; `answers_from_output` stays the final check (a repeated id passes the rules
+and is refused there). Each found answer gets `check_quote`'s result. One `Answer` per question is appended by
 `review-agent` (not reported: `found: false`, answer `not reported`, no quote, page or check). A
 failure appends no answer, records `review.failed`, and leaves the checkpoint drafting. `Answer` now
 enforces rule 2: a found answer needs a quote and a page, a not-reported one has neither.
@@ -1209,7 +1218,8 @@ non-zero exit, a timeout, or a missing binary is `error` (stderr redacted); a mi
 output file is `invalid_output`. The MCP server answers a submission that fails the schema with the
 rejection, refuses submissions after `MAX_CORRECTIONS + 1` rejections, and writes the latest reason
 beside the output file (`mcp_server.rejected_path`), which the adapter reports as `invalid_output`
-when no output came, ahead of `max_turns`, as the other runtimes do. The flags live in `codex_argv`; they follow Codex's
+when no output came, ahead of `max_turns`, as the other runtimes do. A task's `output_rules` go to
+the server as `--rules` (checked on submit, not listed) and are checked again on the output file. The flags live in `codex_argv`; they follow Codex's
 documented `exec` interface and have not been run against an installed CLI. The process runner is
 injectable, so the tests start no process. `LITERATE_RUNTIME=codex` selects it.
 

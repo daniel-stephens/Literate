@@ -24,6 +24,7 @@ from literate.core.answers import (
     current_answers,
     record_review_calibration,
     review_calibration_sample,
+    review_output_rules,
 )
 from literate.core.decisions import included_papers
 from literate.core.flow import ProjectFlow
@@ -147,6 +148,7 @@ def answer_paper(
         tracker,
         messages=[Message(role="user", content=paper_message(protocol, paper, pages, request))],
         output_schema=REVIEW_OUTPUT_SCHEMA,
+        output_rules=review_output_rules(protocol),
         model=model,
         max_turns=max_turns,
         max_output_tokens=8192,

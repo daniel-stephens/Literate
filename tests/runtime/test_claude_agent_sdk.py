@@ -198,6 +198,20 @@ def test_max_turns_after_a_rejection_reports_the_rejection(tracker: CostTracker)
     assert result.stop_reason == "budget"  # a budget stop stays a budget stop
 
 
+def test_output_rules_are_checked_on_submit(tracker: CostTracker) -> None:
+    rules = {"properties": {"answer": {"pattern": "^Long"}}}
+
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        bad = await tools["submit_output"].handler({"answer": "Short"})
+        assert bad["is_error"] and "does not match '^Long'" in bad["content"][0]["text"]
+        await tools["submit_output"].handler({"answer": "LongBench"})
+        return _final()
+
+    sdk = FakeSdk(agent)
+    result = ClaudeAgentSdkRuntime(tracker, sdk=sdk).run(_task(output_rules=rules), Executor())
+    assert result.ok and result.output == {"answer": "LongBench"}
+
+
 @pytest.mark.parametrize(
     ("subtype", "stop"),
     [

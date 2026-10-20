@@ -37,9 +37,9 @@ from literate.runtime.base import (
     prompt_hash,
     redact_secrets,
     rejection,
+    submission_problem,
     task_text,
     uncorrected,
-    validate_output,
 )
 from literate.runtime.cost import BudgetExceededError, CostTracker
 
@@ -240,7 +240,7 @@ class OpenAIRuntime:
                     if echoed:  # the API only accepts a tool message for a call it was shown
                         wire.append(_tool_wire(result))
                 if submits:
-                    problems = [validate_output(c.arguments, task.output_schema) for c in submits]
+                    problems = [submission_problem(c.arguments, task) for c in submits]
                     for call, problem in zip(submits, problems, strict=True):
                         if problem is None:  # the first valid submission stands
                             return finish("completed", output=call.arguments, turns=turn)
@@ -275,7 +275,7 @@ class OpenAIRuntime:
                     )
                 return finish("completed", output=text, turns=turn)
             parsed = _json_or_none(text)
-            if parsed is not None and validate_output(parsed, task.output_schema) is None:
+            if parsed is not None and submission_problem(parsed, task) is None:
                 return finish("completed", output=parsed, turns=turn)
             if nudged:
                 return finish(
