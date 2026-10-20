@@ -24,8 +24,13 @@ Older rows: `docs/progress-archive.md`.
 | 2026-10-19 23:40Z | #66 H2-5 deduplication, PRISMA identification | #68 | 1 | Approved in round 1 with three minors and three nits. A repeated merge would double-count in `identification`, an upload duplicate was untested, and a label and an invariant needed fixing; these were folded into H2-6a. A failed merge cannot be recovered yet, and arXiv vs published DOIs stay separate: deferred to #69. Lesson: counts derived from events must say which event counts when the same thing is recorded twice. | 0.00 (no live LLM calls) |
 | 2026-10-20 00:20Z | #67 H2-6a citation lookups, fetch tools | #70 | 1 | Approved in round 1 with two minors and two nits, folded into H2-6b: the 50 cap was enforced only by the tool schema, an unknown DOI stopped the arXiv fallback, arXiv version suffixes, a description. Recording fixtures: OpenAlex has no reference lists for most arXiv preprints, and S2 did not resolve a Nature DOI, so the two sources use different seed papers. | 0.00 (no live LLM calls) |
 | 2026-10-20 00:29Z | #71 H2-6b snowball candidates and agent selection | #72 | 2 | Round 1 hit a usage limit and was re-run. Round 1 major: when every lookup failed, the run still submitted a successful "0 new candidates" draft. Drafts now count lookups by status; an all-failed run fails the checkpoint, while an all-skipped run (no resolvable ids) is submitted as `no_lookups` so the checkpoint is not a dead end. Minors fixed: `limit` checked first, abstracts from the merged record. Round 2 approved with a wording nit, folded into H2-6c. Lesson: an empty result must say whether anything was actually looked up. | 0.00 (no live LLM calls) |
+| 2026-10-20 00:38Z | #73 H2-6c snowball approval merge, citation-searching counts, CLI | #74 | 2 | Round 1 approved with a minor: re-deduplicating the selection without the library could fold a selected id into another record and drop it silently. Now resolved through the merge map, and an id found in no lookup fails loudly (`papers.failed`). Plus a nit (explicit PRISMA merge key). Round 2 approved with no findings. H2 (gather) is complete. Lesson: when code re-derives a result an earlier step computed, every input must still map to an output or fail loudly. | 0.00 (no live LLM calls) |
 
 ## Lead notes
+
+- 2026-10-20: PR for H3-1a (#75) is about 700 changed lines, about half of them tests; the
+  checklist rule and the one-paper agent are reviewed together because the agent's output has no
+  meaning without the rule. H3-1b (#76) holds the library run and the CLI.
 
 - 2026-10-19: PR #63 (H2-4b) was about 1,230 changed lines. The plan model, the agent and the code
   that checks the plan were kept together because the model has no writer without the other two.
