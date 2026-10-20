@@ -123,3 +123,61 @@ def test_a_long_paper_is_checked_quickly() -> None:
     assert result.check == "not_found"
     found = check_quote(pages[14].text[100:300], pages, 3)
     assert (found.check, found.page) == ("wrong_page", 15)
+
+
+ELLIPSIS = chr(0x2026)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "...We study how large language models reason",
+        "... We study how large language models reason",
+        "We study how large language models reason...",
+        f"{ELLIPSIS}We study how large language models reason over long inputs{ELLIPSIS}",
+        f"{ELLIPSIS} We study how large language models reason {ELLIPSIS}",
+        "......We study how large language models reason ...",
+    ],
+)
+def test_a_framing_ellipsis_is_not_part_of_the_quote(quote: str) -> None:
+    assert (check_quote(quote, PAGES, 1).check, check_quote(quote, PAGES, 1).page) == ("exact", 1)
+
+
+def test_an_inner_ellipsis_is_kept() -> None:
+    result = check_quote("We study how ... large language models reason", PAGES, 1)
+    assert result.check != "exact"
+
+
+@pytest.mark.parametrize("quote", ["...", ELLIPSIS, f" {ELLIPSIS} ... ", ". . ."])
+def test_a_quote_that_is_only_an_ellipsis_is_not_found(quote: str) -> None:
+    assert check_quote(quote, PAGES, 1).check == "not_found"
+
+
+SQUEEZED = [
+    PageText(page=1, text="Abstract. A benchmark for narratives."),
+    PageText(
+        page=2, text="Ofthe39plausibleandavailablebenchmarks, few test\nlong-range reasoning."
+    ),
+    PageText(page=3, text="Methods are described below."),
+    PageText(page=4, text="Appendix."),
+    PageText(page=5, text="Results follow."),
+]
+
+
+@pytest.mark.parametrize(
+    ("quote", "page", "check", "found"),
+    [
+        # spaces the extraction dropped
+        ("Of the 39 plausible and available benchmarks, few test long-range", 2, "exact", 2),
+        # spaces the model added
+        ("A bench mark for narratives.", 1, "exact", 1),
+        # one page off is still fuzzy, two or more is wrong_page
+        ("Of the 39 plausible and available benchmarks", 3, "fuzzy", 2),
+        ("Of the 39 plausible and available benchmarks", 5, "wrong_page", 2),
+        # across a page break with no space between the pages
+        ("long-range reasoning. Methods are described", 2, "exact", 2),
+    ],
+)
+def test_spaces_do_not_matter(quote: str, page: int, check: str, found: int) -> None:
+    result = check_quote(quote, SQUEEZED, page)
+    assert (result.check, result.page) == (check, found)

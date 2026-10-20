@@ -935,7 +935,10 @@ independent screening. `show <slug> filter` prints `final: a include, b exclude,
 `check_quote(quote, pages, page)` checks a cited quote against the paper's page map (SPEC §3.8).
 Both sides go through `normalise`: Unicode NFKC (ligatures), soft hyphens removed, words hyphenated
 across a line break joined, curly quotes and dashes made plain, whitespace collapsed, case kept.
-The result is `exact` when the quote is on the cited page, or runs across a page break into or out
+`check_quote` then drops an ellipsis framing the quote (`...` or `…` at either end, as models mark a
+cut; one inside the quote is kept, so an elided quote is not `exact`) and compares the two sides with
+every space removed, because PDF extraction drops spaces (`Ofthe39plausible`) and models add them
+(H6-2). The result is `exact` when the quote is on the cited page, or runs across a page break into or out
 of it. A soft hyphen or hyphen at a line break joins the word.
 It is `fuzzy` when `partial_ratio` is at least 0.9 on the cited page or a page next to it, or on
 the cited page joined to a neighbour (a slip in a quote across a break); an exact match one page off

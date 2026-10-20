@@ -3,7 +3,9 @@
 :func:`normalise` makes extracted PDF text and a model's quote comparable: Unicode NFKC (the
 U+FB01 ``fi`` ligature becomes ``fi``), soft hyphens removed, words hyphenated across a line
 break joined, curly quotes and dashes unified, whitespace collapsed; case is kept.
-:func:`check_quote` then looks for the quote:
+:func:`check_quote` then drops an ellipsis framing the quote (``...`` or ``…`` at either end; one
+inside is kept) and compares the two with every space removed, since PDF extraction drops spaces
+(``Ofthe39plausible``) and models add them; it looks for the quote:
 
 - ``exact``: on the cited page, or running across a page break into or out of it;
 - ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
@@ -41,6 +43,8 @@ _TRANSLATE: dict[int, str | None] = {
 _LINE_HYPHEN = re.compile(r"(\w)[-\u00ad\u2010][ \t]*\r?\n[ \t]*(\w)")
 """A word broken across a line by a hyphen, a soft hyphen or U+2010; joined before translation."""
 _SPACE = re.compile(r"\s+")
+_FRAMING_ELLIPSIS = re.compile(r"^(?:\.{3}\s*)+|(?:\s*\.{3})+$")
+"""``...`` at the start or end of a normalised quote (NFKC makes ``…`` three dots)."""
 
 
 class QuoteResult(BaseModel):
@@ -94,8 +98,8 @@ def partial_ratio(needle: str, haystack: str) -> float:
 
 def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult:
     """Check ``quote`` against the paper's ``pages``, cited at ``page`` (see the module doc)."""
-    needle = normalise(quote)
-    texts = {p.page: normalise(p.text) for p in pages}
+    needle = _squash(_FRAMING_ELLIPSIS.sub("", normalise(quote)))
+    texts = {p.page: _squash(normalise(p.text)) for p in pages}
     if not needle or not any(texts.values()):
         return QuoteResult(check="not_found")
     cited = texts.get(page)
@@ -104,8 +108,8 @@ def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult
     near = (page, page - 1, page + 1)  # the cited page wins a tie
     best_near = _best(needle, [(n, texts[n]) for n in near if n in texts])
     if best_near[1] < FUZZY_RATIO and cited is not None:  # a slip in a quote across a break
-        joined = [f"{texts[page - 1]} {cited}"] if page - 1 in texts else []
-        joined += [f"{cited} {texts[page + 1]}"] if page + 1 in texts else []
+        joined = [texts[page - 1] + cited] if page - 1 in texts else []
+        joined += [cited + texts[page + 1]] if page + 1 in texts else []
         across = max((partial_ratio(needle, text) for text in joined), default=0.0)
         if across > best_near[1]:
             best_near = (page, across)
@@ -117,12 +121,17 @@ def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult
     return QuoteResult(check="not_found", ratio=max(best_near[1], far[1]))
 
 
+def _squash(text: str) -> str:
+    """``text`` without any whitespace (the comparison form of :func:`check_quote`)."""
+    return _SPACE.sub("", text)
+
+
 def _overlaps_cited(needle: str, texts: dict[int, str], page: int) -> bool:
     """Whether ``needle`` occurs verbatim in the cited page joined to its neighbours, overlapping
     the cited page (so a quote that starts or ends on it across a page break counts)."""
     before = texts.get(page - 1, "")
-    joined = f"{before} {texts[page]} {texts.get(page + 1, '')}"
-    first = len(before) + 1
+    joined = before + texts[page] + texts.get(page + 1, "")
+    first = len(before)
     last = first + len(texts[page])
     start = joined.find(needle)
     while start != -1:
