@@ -102,7 +102,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-10-20 04:50Z | #124 TD-6 codex runner drain bound, group kill on every exit, turn measure | #125 | 2 | Round 1 approved with one minor (the drain test did not prove the drain path ran or check the partial output) and two nits, all fixed in the PR. Round 2: a nit on the PR text. Lesson: a test of a timing bound must also assert the slow path was taken, or a fast machine passes it for the wrong reason. | 0.00 |
 | 2026-10-20 05:02Z | #5 TD-1 ProjectStore hardening (PR #4 R3-1 to R3-4) | #126 | 2 | Before review I changed the shared file mode from 0644 to 0600, since project files hold the person's notes. Round 1 (approved) found a descriptor leak if `fchmod` fails and logs left at 0644; both fixed in the PR. Round 2: a doc nit, fixed in #34's PR. Lesson: a claim like "every file" in docs invites the reviewer to find the exception; list what it covers. | 0.00 |
 | 2026-10-20 05:10Z | #34 TD-2 names that differ only in case | #127 | 1 | Approved in round 1 with three nits, all declined with reasons (question lists are refused, not remapped; `casefold` is stricter than APFS, which is the safe side; `add_file` has no concurrent callers). Before review I caught that the new refusal would also stop the exact name replacing itself beside a case variant. Lesson: when adding a refusal, test that the allowed path next to it still works. | 0.00 |
 | 2026-10-20 05:26Z | #47 TD-3 job ids unique across restarts and runners; a stage per job | #128 | 3 | Round 1 (approved): ids could still collide between two runners submitting at once, so I added a per-project submit lock and a test that fails without it. Round 2 (approved) showed a flaky failure in merged TD-6 code: macOS EPERM from `killpg` on a group of zombies, fixed here. Round 3 approved with two nits, deferred to #129. Lesson: gate the push on `make check` in a chained command; a `;` let a red run reach the reviewer. | 0.00 |
@@ -117,6 +116,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-10-20 17:45Z | #146 H6-6 live re-runs after the H6 fixes | #148 | 1 | gpt-4o-mini: quote-check 0.33 → 0.84 and answers 0.225 → 0.50, still stopped at the review gate (a page 0, a category without `Other`). gpt-4.1: filter agreement 0.86 but stopped at the filter on its 4-turn limit. Filter agreement swings with whichever criteria scoping drafts. Approved in round 1 with a minor (the turn-limit evidence read as contradicting the result) and two nits, folded into H6-7. Lesson: a second model is a cheap way to tell harness limits from model limits. | 0.46 |
 | 2026-10-20 18:20Z | #149 H6-7 last-turn notice; filter 8 turns | #150 | 1 | The openai, anthropic and fake runtimes tell the model when its next turn is its last; the filter allows 8 turns (gpt-4.1 ran out of 4 while reading pages). Before review I found that a test named for the estimate did not test it, and replaced it with a spy. Approved in round 1 with a minor (no such spy for the vendor adapters) and two nits, folded into H6-8; the reviewer also got a diff older than the pushed head. Lesson: start a review only once GitHub reports the pushed head. | 0.46 |
 | 2026-10-20 18:50Z | #151 H6-8 review guidance for Other and pages | #152 | 2 | The review prompt says to use a listed `Other` (else `found: false`) and what a page is; category questions with an "other" category carry the hint. Round 1 approved with a minor: my keep-both conflict resolution had kept two versions of a DECISIONS row that #150 had reworded, again; removed. Round 2 clean. Lesson: after a keep-both resolution, read the whole diff of each resolved file, not only the conflict markers. | 0.46 |
+| 2026-10-20 19:55Z | #155 H6-10 live runs on the fixed protocol, both models | #156 | 1 | Both models now answer every included paper (0.98 filled) and stop only at the designed `not_found` gate; gpt-4.1 screens perfectly (1.00/1.00); gpt-4o-mini inverts negatively worded exclusion verdicts (0.44). Most `not_found` quotes were elisions of verbatim fragments (H6-11). Approved in round 1 with two wording nits, folded into H6-11. Lesson: report a number from code the repo has, not from a scratch script. | 2.18 |
 
 ## Lead notes
 
@@ -133,14 +133,16 @@ Older rows: `docs/progress-archive.md`.
   | Cost (scoping / filter / review) | $0.001 / $0.020 / $0.107 | $0.0004 / $0.017 / $0.085 | $0.005 / $0.235 / – | $0.005 / $0.518 / $1.093 |
   | Total cost, wall time | $0.129, 247 s | $0.102, 183 s | $0.240, 70 s | $1.616, 161 s |
 
-  Total live spend: **$2.18** of $25. Both runs now answer every included paper and stop only at the
+  Total live spend: **$2.18** of $25. Both runs now answer every included paper (47 of 48 answers
+  found; the 48th is a `found: false`, not a gap) and stop only at the
   designed gate: `auto` may not approve a quote that was not found (a person must check it). What is
   left, from the runs' records (backlog H6-11 to H6-13):
   - Quotes: most `not_found` quotes splice fragments with an inner ellipsis ("We surface 78 potential
     benchmarks...Filtering for open data reduces this count to 39"); H6-2 keeps an inner ellipsis
-    strict on purpose. Checked fragment by fragment, 16 of gpt-4.1's 30 such quotes (all attempts,
-    superseded ones included) and all 8 of gpt-4o-mini's are on or next to the cited page (H6-11). A
-    few quote tables, whose extracted text differs from the rendered table.
+    strict on purpose (H6-11). Re-checked with H6-11's `check_quote` on each run's current answers,
+    the quote-check rate becomes 0.91 for gpt-4o-mini (no `not_found` left) and 0.79 for gpt-4.1
+    (7 `not_found`). A few quotes are from tables, whose extracted text differs from the rendered
+    table.
   - Filter, gpt-4o-mini: on the fixed protocol it marks E2 "The paper is not written in English" as
     `met` for six English papers while its own reasons say the exclusion does not apply: the
     `met`-means-exclude convention with a negatively worded criterion trips the small model.
