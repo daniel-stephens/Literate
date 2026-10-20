@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- TD-8 (#161): the filter prompt's `not_met` bullet says what it means for an exclusion criterion; the filter test imports `SYSTEM_PROMPT` with the module's other names (PR #160 R1-1, R1-2).
 - H6-15 (#166): a quote interrupted by a caption or footnote inside the quoted paragraph matches as `fuzzy` when its text is verbatim pieces of 20+ characters in order with at most three gaps (`_gapped`). PR #165 nit: the range and sign cases are tested one at a time.
 - H6-14 (#164): the quote check ignores intra-word hyphens (a real hyphen at a line break no longer breaks a faithful quote); signs are kept. PR #163 nit: PROGRESS names the H6-16 re-run.
 - H6-13 (#162): live eval runs with both models after H6-11 and H6-12; gpt-4o-mini meets the quote-check target (0.91) and filter agreement is 0.89 (mini) and 1.00 (gpt-4.1); compared in `docs/PROGRESS.md`.
