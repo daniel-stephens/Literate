@@ -927,6 +927,30 @@ def _queue(monkeypatch: pytest.MonkeyPatch, *turns: FakeTurn) -> None:
     monkeypatch.setattr("literate.cli.make_runtime", factory)
 
 
+def _per_paper(monkeypatch: pytest.MonkeyPatch, turns: dict[str, list[FakeTurn]]) -> None:
+    """Make the CLI's fake runtime answer each paper with its own turns, in order."""
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        def script(messages: list[Any]) -> FakeTurn | None:
+            first = messages[0].content
+            paper = next(p for p in turns if f"Paper id: {p}\n" in first)
+            return turns[paper].pop(0) if turns[paper] else None
+
+        return FakeRuntime(script, tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+
+
+def _label_all(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    labels = tmp_path / "labels.yaml"
+    labels.write_text(
+        "labels:\n"
+        "  - {paper: p-abs, decision: exclude, criterion: E1, reason: not English}\n"
+        "  - {paper: p-text, decision: unsure, criterion: I1, reason: cannot tell}\n"
+    )
+    assert run(tmp_path, "decide", "demo", "--file", str(labels), capsys=capsys)[0] == EXIT_OK
+
+
 def test_filter_run_and_show(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -935,7 +959,14 @@ def test_filter_run_and_show(
     _at_filter(tmp_path)
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
     assert code == EXIT_OK and "no decisions yet" in out and "unscreened: p-abs, p-text" in out
-    _queue(monkeypatch, FakeTurn.final(_output(e1="met")), FakeTurn.final(_output(i1="unclear")))
+    _label_all(tmp_path, capsys)
+    _per_paper(
+        monkeypatch,
+        {
+            "p-abs": [FakeTurn.final(_output(e1="met"))],
+            "p-text": [FakeTurn.final(_output(i1="unclear"))],
+        },
+    )
     code, out, err = run(
         tmp_path, "--json", "run", "demo", "filter", "--runtime", "fake", capsys=capsys
     )
@@ -948,10 +979,17 @@ def test_filter_run_and_show(
     assert lines[0].startswith("unsure   p-text  I1  0.90")  # unsure first
     assert lines[1].startswith("exclude  p-abs  E1  0.90")
     assert "unscreened" not in out
+    assert "calibration: 2 of 2 labelled, 2 compared, agreement 1.00, kappa 1.00" in out
+    assert "checks due: none" in out
     code, out, _ = run(tmp_path, "--json", "show", "demo", "filter", capsys=capsys)
-    shown = json.loads(out)["decisions"]
-    assert [d["paper_id"] for d in shown] == ["p-text", "p-abs"]
-    assert shown[1]["checks"][1] == {"id": "E1", "verdict": "met", "reason": "Written in English."}
+    shown = json.loads(out)
+    assert [d["paper_id"] for d in shown["decisions"]] == ["p-text", "p-abs"]
+    check = shown["decisions"][1]["checks"][1]
+    assert check == {"id": "E1", "verdict": "met", "reason": "Written in English."}
+    assert shown["checks_due"] == []
+    code, out, err = run(tmp_path, "approve", "demo", "filter", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "checkpoint: review" in out
 
 
 def test_filter_run_failure_exits_1(
@@ -960,11 +998,13 @@ def test_filter_run_failure_exits_1(
     from tests.stages.test_filter import _output
 
     _at_filter(tmp_path)
-    _queue(
+    _label_all(tmp_path, capsys)
+    _per_paper(
         monkeypatch,
-        FakeTurn.failure("HTTP 500"),
-        FakeTurn.failure("HTTP 500"),
-        FakeTurn.final(_output()),
+        {
+            "p-abs": [FakeTurn.failure("HTTP 500"), FakeTurn.failure("HTTP 500")],
+            "p-text": [FakeTurn.final(_output())],
+        },
     )
     code, out, err = run(tmp_path, "run", "demo", "filter", "--runtime", "fake", capsys=capsys)
     assert code == EXIT_FAILED and "unscreened: 1 of 2 papers" in err
@@ -973,7 +1013,7 @@ def test_filter_run_failure_exits_1(
     assert code == EXIT_USER_ERROR and "scoping only" in err
 
 
-# ---- decide (H3-2a) and calibration (H3-2b) ------------------------------------------------------
+# ---- decide (H3-2a), calibration (H3-2b), gates (H3-2c) ------------------------------------------
 
 
 def test_decide_one_paper_and_show_calibration(
@@ -999,14 +1039,23 @@ def test_decide_one_paper_and_show_calibration(
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
     assert "person   p-abs  include  I1  by dana: fits" in out
     assert "calibration: 1 of 2 labelled, 0 compared, agreement -, kappa -" in out
-    _queue(monkeypatch, FakeTurn.final(_output(e1="met")), FakeTurn.final(_output()))
+    # the agent waits for the whole sample to be labelled
+    _per_paper(
+        monkeypatch,
+        {"p-abs": [FakeTurn.final(_output(e1="met"))], "p-text": [FakeTurn.final(_output())]},
+    )
+    code, out, err = run(tmp_path, "run", "demo", "filter", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "stop_reason: needs_labels" in out and "p-text" in out and "status: drafting" in out
+    assert "literate decide demo" in out
+    run(tmp_path, "decide", "demo", "p-text", "include", "--reason", "fits", capsys=capsys)
     assert run(tmp_path, "run", "demo", "filter", "--runtime", "fake", capsys=capsys)[0] == 0
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
-    assert "calibration: 1 of 2 labelled, 1 compared, agreement 0.00, kappa 0.00" in out
+    assert "calibration: 2 of 2 labelled, 2 compared, agreement 0.50, kappa 0.00" in out
     assert "disagree p-abs: agent exclude, person include" in out
     code, out, _ = run(tmp_path, "--json", "show", "demo", "filter", capsys=capsys)
     data = json.loads(out)
-    assert data["calibration"]["n"] == 1 and data["human_decisions"][0]["by"] == "dana"
+    assert data["calibration"]["n"] == 2 and data["human_decisions"][0]["by"] == "dana"
 
 
 def test_decide_from_a_labels_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -1037,6 +1086,12 @@ def test_decide_from_a_labels_file(tmp_path: Path, capsys: pytest.CaptureFixture
         ("labels: [{paper: p-abs, decision: include, reason: }]\n", "needs text for paper"),
         ("labels: [{paper: null, decision: include, reason: r}]\n", "needs text for paper"),
         ("labels: [{paper: p-abs, decision: [include], reason: r}]\n", "needs text for paper"),
+        ("labels: [{paper: p-abs, decision: include, criterion: 0, reason: r}]\n", "needs text"),
+        (
+            "labels: [{paper: p-abs, decision: include, criterion: false, reason: r}]\n",
+            "needs text",
+        ),
+        ("labels: [{paper: p-abs, decision: include, criterion: '', reason: r}]\n", "criterion ''"),
         (
             "labels:\n  - {paper: p-abs, decision: include, reason: r}\n"
             "  - {paper: p-nope, decision: include, reason: r}\n",

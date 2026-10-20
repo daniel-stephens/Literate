@@ -1,4 +1,4 @@
-"""Calibration: the sample, agreement and Cohen's kappa against hand-computed values (H3-2a)."""
+"""Calibration: the sample, agreement and Cohen's kappa against hand-computed values (H3-2b)."""
 
 from __future__ import annotations
 
@@ -129,3 +129,12 @@ def test_a_send_back_voids_the_agent_side_only(tmp_path: Path) -> None:
     report = calibration_report(flow.store)
     assert report.labelled == (a, b) and report.screened == () and report.n == 0
     assert report.agreement is None and report.kappa is None
+
+
+def test_adding_a_paper_moves_at_most_one_place(tmp_path: Path) -> None:
+    flow = _flow(tmp_path, papers=30)
+    before = calibration_sample(flow.store)
+    flow.store.write_paper(PaperRecord(id="p-new", title="A late arrival"))
+    after = calibration_sample(flow.store)
+    assert len(set(before) - set(after)) <= 1
+    assert [p for p in after if p != "p-new"] == [p for p in before if p in after]

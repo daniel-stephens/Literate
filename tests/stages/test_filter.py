@@ -266,11 +266,21 @@ def test_the_paper_is_delimited_as_data(flow: ProjectFlow, tracker: CostTracker)
 # ---- the whole library (H3-1b) -------------------------------------------------------------------
 
 
+def label_sample(flow: ProjectFlow, decision: str = "include") -> list[str]:
+    """A person decides every calibration-sample paper (the whole library here); returns them."""
+    from literate.core.calibration import calibration_sample
+
+    sample = calibration_sample(flow.store)
+    flow.decide([(p, decision, "I1", "a person's label") for p in sample], by=HUMAN)
+    return sample
+
+
 @pytest.fixture
 def fresh(tmp_path: Path) -> ProjectFlow:
-    """At ``filter``, not started."""
+    """At ``filter``, not started, the calibration sample labelled."""
     flow = ProjectFlow.create(tmp_path, "lib", "Library", "scoping")
     _to_filter(flow, start=False)
+    label_sample(flow)
     return flow
 
 
@@ -338,7 +348,7 @@ def test_a_crashed_run_resumes_without_rescreening(fresh: ProjectFlow) -> None:
     screen_paper(fresh, FakeRuntime([FakeTurn.final(_output())], tracker), tracker, "p-abs")
     outcome, runtime = _filter(fresh, FakeTurn.final(_output()))  # the process died here
     assert outcome.ok and outcome.screened == 1 and len(runtime.tasks) == 1
-    assert len(fresh.store.read("decisions")) == 2
+    assert len(latest_agent_decisions(fresh.store)) == 2 and len(fresh.store.read("decisions")) == 4
 
 
 def test_no_budget_left_stops_before_any_call(fresh: ProjectFlow) -> None:

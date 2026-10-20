@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.decisions import FILTER_AGENT, latest_agent_decisions
+from literate.core.calibration import calibration_sample, record_calibration
+from literate.core.decisions import FILTER_AGENT, latest_agent_decisions, latest_human_decisions
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, DecisionValue, Event, PaperRecord
@@ -68,14 +69,14 @@ class FilterOutcome(BaseModel):
     ok: bool
     """``True`` when every paper has a current decision and the checkpoint was submitted."""
     stop_reason: str
-    """``completed``, ``empty_library``, ``unscreened`` (papers left without a decision) or
-    ``budget``."""
+    """``completed``, ``empty_library``, ``needs_labels`` (the calibration sample needs a person's
+    decisions first), ``unscreened`` (papers left without a decision) or ``budget``."""
     screened: int = 0
     """Papers screened in this run."""
     counts: dict[str, int] = {}
     """Current decisions by value (``include``, ``exclude``, ``unsure``) after the run."""
     missing: tuple[str, ...] = ()
-    """Papers left without a current decision."""
+    """Papers left without a current decision; for ``needs_labels``, the sample papers to label."""
     reason: str | None = None
     cost_usd: float = 0.0
 
@@ -245,7 +246,13 @@ def run_filter(
     seed: int | None = None,
     max_papers: int | None = None,
 ) -> FilterOutcome:
-    """Screen every library paper without a current decision, then submit ``filter``.
+    """Calibrate, screen every library paper without a current decision, then submit ``filter``.
+
+    Filtering begins with a calibration (rule 5): while a paper of the calibration sample
+    (:func:`~literate.core.calibration.calibration_sample`) has no person's decision, no agent call
+    is made and the outcome is ``needs_labels`` with those papers; the checkpoint stays drafting.
+    With the sample labelled, the sample is screened first and a complete calibration is recorded
+    (``calibration.done``) before the rest of the library.
 
     A failed screening is retried once. Papers still without a decision fail the checkpoint
     (``unscreened``, the count and the first ids), and the next run screens only them. When the
@@ -280,11 +287,30 @@ def run_filter(
             CHECKPOINT, summary="filter: the library is empty, nothing to screen", by=AGENT_ID
         )
         return FilterOutcome(ok=True, stop_reason="empty_library", counts=_counts({}))
+    sample = calibration_sample(store)
+    labelled = latest_human_decisions(store)
+    unlabelled = [p for p in sample if p not in labelled]
+    if unlabelled:
+        shown = ", ".join(unlabelled[:5]) + (", …" if len(unlabelled) > 5 else "")
+        return FilterOutcome(
+            ok=False,
+            stop_reason="needs_labels",
+            counts=_counts(latest_agent_decisions(store)),
+            missing=tuple(unlabelled),
+            reason=(
+                f"needs_labels: {len(unlabelled)} of {len(sample)} calibration papers need a "
+                f"person's decision before the agent screens ({shown})"
+            ),
+        )
     screened = 0
     attempted = 0
     cost = 0.0
     done = set(latest_agent_decisions(store))
-    for paper_id in papers:
+    in_sample = set(sample)
+    order = [*sample, *(p for p in papers if p not in in_sample)]
+    for index, paper_id in enumerate(order):
+        if index == len(sample):
+            record_calibration(store)  # the sample is screened: note the result before the rest
         if paper_id in done:
             continue
         if max_papers is not None and attempted >= max_papers:
@@ -302,6 +328,7 @@ def run_filter(
                 break
             if outcome.stop_reason == "budget":
                 return _stop(flow, "budget", outcome.reason or "budget", screened, cost)
+    record_calibration(store)  # a library that is all sample
     current = latest_agent_decisions(store)
     missing = [p for p in papers if p not in current]
     if missing:

@@ -787,8 +787,7 @@ failed screening is retried once. Papers still without a decision fail the check
 budget left the run stops and fails the checkpoint (`budget`), keeping the decisions made. When
 every paper has a current decision, `filter` is submitted with the summary `filter: N papers
 screened: a include, b exclude, c unsure`; an empty library is submitted without an agent call.
-The decisions in `decisions.jsonl` are the draft: no separate document is written. Until H3-2,
-approving `filter` is a plain machine approval. `literate run <slug> filter [--request] [--runtime]
+The decisions in `decisions.jsonl` are the draft: no separate document is written. `literate run <slug> filter [--request] [--runtime]
 [--model]` prints the counts and the cost (exit 1 when the checkpoint fails). `literate show <slug>
 filter` lists each paper's current decision, unsure first, then include, then exclude, with
 criterion, confidence, reason and (in `--json`) the checklist, and names the unscreened papers.
@@ -813,10 +812,28 @@ allowed; a missing or null criterion is `manual`; every value must be text), all
 
 ## Calibration (`literate.core.calibration`, H3-2b)
 
-`calibration_sample(store)` is the first `calibration_size` library papers after a shuffle seeded
-with `<slug>:protocol-v<N>`, so the same project draws the same sample everywhere and a new protocol
-draws a new one. `calibration_report(store)` pairs each sample paper's current agent decision with
+`calibration_sample(store)` is the first `calibration_size` library papers ordered by
+`sha256(<slug>:protocol-v<N>:<paper id>)`, so the same project draws the same sample everywhere, a
+new protocol draws a new one, and adding a paper changes at most one place. `calibration_report(store)` pairs each sample paper's current agent decision with
 its latest human decision. It reports the papers labelled and screened, `n` compared, `agreement`
 (the share agreeing), Cohen's `kappa` (`(po − pe) / (1 − pe)`, `None` when `pe` is 1 or nothing is
 compared) and the disagreements. A send-back voids only the agent's side. `show <slug> filter`
 prints the calibration line and each disagreement.
+
+## Calibration first, human checks at approval (H3-2c)
+
+`run_filter` begins with the calibration (rule 5). While a paper of the calibration sample has no
+person's decision, it makes no agent call and returns `needs_labels` with those papers; the
+checkpoint stays drafting, and `literate run … filter` exits 0 and lists the papers to label. With
+the sample labelled, the sample is screened first. `record_calibration` appends one
+`calibration.done` event (protocol version, sample, `n`, agreement, kappa, disagreements) per
+protocol version and send-back, before the rest of the library is screened.
+
+`checks_due(store)` lists the papers whose current agent decision the bundle says a person must
+check and that have no person's decision: every decision for `all`; includes and unsures for
+`unsure_and_includes`; a sample of `ceil(f × N)` agent-decided papers for `spot_check:f`, ordered by
+`sha256(<slug>:spot-check-v<N>:<paper id>)`; and agent excludes whenever `agent_may_exclude_alone` is
+false. Any person's decision on the paper counts as its check. Approving `filter` is refused, with
+nothing written, while a library paper has no decision at all (for example one uploaded after the
+screening), while the calibration is incomplete, or while `checks_due` is not empty. An empty
+library approves. `show <slug> filter` prints `checks due: N (ids)`.

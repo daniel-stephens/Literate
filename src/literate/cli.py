@@ -28,7 +28,7 @@ import yaml
 
 from literate import __version__
 from literate.core.brief import BriefMissingError
-from literate.core.calibration import calibration_report
+from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
     MANUAL,
     DecisionError,
@@ -446,6 +446,15 @@ def _show_filter(store: ProjectStore, out: Output) -> int:
             for d in report.disagreements
         ),
     )
+    due = checks_due(store)
+    out.fact(
+        "checks_due",
+        due,
+        "checks due: "
+        + (
+            f"{len(due)} ({', '.join(due[:10])}{', …' if len(due) > 10 else ''})" if due else "none"
+        ),
+    )
     return EXIT_OK
 
 
@@ -474,6 +483,14 @@ def _run_filter(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
     out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
     if outcome.ok:
         out.fact("next", f"literate show {store.slug} filter, then approve or send-back")
+        return EXIT_OK
+    if outcome.stop_reason == "needs_labels":  # waiting for the person, not a failure
+        out.fact("to_label", list(outcome.missing), f"to label: {', '.join(outcome.missing)}")
+        out.fact(
+            "next",
+            f"literate decide {store.slug} <paper> <include|exclude|unsure> --reason … "
+            f"(or --file labels.yaml), then run filter again",
+        )
         return EXIT_OK
     out.fact("missing", list(outcome.missing))
     out.fact("reason", outcome.reason)
@@ -737,7 +754,9 @@ def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
         if unknown:
             raise CliError(f"{path}: label {number} has unknown keys: {', '.join(sorted(unknown))}")
         paper, decision, reason = row["paper"], row["decision"], row["reason"]
-        criterion = row.get("criterion") or MANUAL  # missing or null: a reason outside the criteria
+        criterion = row.get("criterion")
+        if criterion is None:  # missing or null: a reason outside the criteria
+            criterion = MANUAL
         if (
             not isinstance(paper, str | int)
             or isinstance(paper, bool)

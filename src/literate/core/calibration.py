@@ -1,22 +1,31 @@
 """Calibration of the filter agent against people's decisions (SPEC §3.8 Calibration, rule 5).
 
 :func:`calibration_sample` draws the papers a person labels first: ``calibration_size`` library
-papers in an order shuffled with a seed from the project slug and protocol version, so the same
+papers in an order seeded per paper by the project slug and protocol version, so the same
 project gives the same sample everywhere. :func:`calibration_report` pairs each sample paper's
 current agent decision with its latest human decision and reports agreement (the share of papers on
-which they agree) and Cohen's kappa. Everything is computed from the log; nothing is stored here.
+which they agree) and Cohen's kappa. :func:`checks_due` lists the agent decisions the review type's
+bundle says a person must check and nobody has yet. Everything is computed from the log;
+:func:`record_calibration` only notes a complete result as a ``calibration.done`` event.
 """
 
 from __future__ import annotations
 
-import random
+import hashlib
+import math
 from collections import Counter
 from collections.abc import Sequence
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.decisions import latest_agent_decisions, latest_human_decisions
-from literate.core.models import DecisionValue
+from literate.core.decisions import (
+    FILTER,
+    FILTER_AGENT,
+    latest_agent_decisions,
+    latest_human_decisions,
+)
+from literate.core.models import DecisionValue, Event
 from literate.core.store import ProjectStore
 
 
@@ -56,11 +65,18 @@ class CalibrationReport(BaseModel):
 
 
 def calibration_sample(store: ProjectStore) -> list[str]:
-    """The first ``calibration_size`` library papers in a seeded shuffle (all, if fewer)."""
-    papers = sorted(store.list_papers())
+    """The first ``calibration_size`` library papers in a seeded order (all, if fewer).
+
+    Each paper's place is ``sha256(<slug>:protocol-v<N>:<paper id>)``, so it does not depend on
+    the other papers: adding a paper changes at most one place in the sample.
+    """
     seed = f"{store.slug}:protocol-v{store.meta.protocol_version}"
-    random.Random(seed).shuffle(papers)
+    papers = sorted(store.list_papers(), key=lambda p: _rank(seed, p))
     return papers[: store.settings.calibration_size]
+
+
+def _rank(seed: str, paper_id: str) -> str:
+    return hashlib.sha256(f"{seed}:{paper_id}".encode()).hexdigest()
 
 
 def agreement(pairs: Sequence[tuple[str, str]]) -> float | None:
@@ -109,3 +125,83 @@ def calibration_report(store: ProjectStore) -> CalibrationReport:
             if agent[p].decision != human[p].decision
         ),
     )
+
+
+CALIBRATION_DONE = "calibration.done"
+"""The event a complete calibration leaves: protocol version, sample, ``n``, agreement, kappa."""
+
+
+def _since_send_back(store: ProjectStore) -> datetime | None:
+    sent_back = [
+        e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == FILTER
+    ]
+    return sent_back[-1] if sent_back else None
+
+
+def record_calibration(store: ProjectStore) -> CalibrationReport | None:
+    """Append ``calibration.done`` if the calibration is complete and not yet recorded.
+
+    Recorded once per protocol version and send-back of ``filter``.
+
+    Returns:
+        The report if it is complete (recorded now or before), else ``None``.
+    """
+    report = calibration_report(store)
+    if not report.complete:
+        return None
+    version = store.meta.protocol_version
+    since = _since_send_back(store)
+    for event in store.read("events"):
+        if (
+            event.kind == CALIBRATION_DONE
+            and event.data.get("protocol_version") == version
+            and (since is None or event.time > since)
+        ):
+            return report
+    store.append(
+        "events",
+        Event(
+            kind=CALIBRATION_DONE,
+            stage=FILTER,
+            by=FILTER_AGENT,
+            data={
+                "protocol_version": version,
+                "sample": list(report.sample),
+                "n": report.n,
+                "agreement": report.agreement,
+                "kappa": report.kappa,
+                "disagreements": len(report.disagreements),
+            },
+        ),
+    )
+    return report
+
+
+def spot_check_sample(store: ProjectStore, papers: Sequence[str], fraction: float) -> list[str]:
+    """``ceil(fraction * len(papers))`` of ``papers`` in a shuffle seeded by slug and protocol."""
+    seed = f"{store.slug}:spot-check-v{store.meta.protocol_version}"
+    ordered = sorted(papers, key=lambda p: _rank(seed, p))
+    return ordered[: math.ceil(fraction * len(ordered))]
+
+
+def checks_due(store: ProjectStore) -> list[str]:
+    """Papers whose current agent decision needs a person's check and has none, library order.
+
+    The bundle decides (SPEC §3.3): ``all`` checks every decision; ``unsure_and_includes``
+    checks includes and unsures; ``spot_check:<f>`` checks a seeded sample of that fraction
+    (:func:`spot_check_sample`). An agent exclude is always checked when the bundle's
+    ``agent_may_exclude_alone`` is false. Any person's decision for the paper counts as a check.
+    """
+    settings = store.settings
+    checks = settings.checks
+    agent = latest_agent_decisions(store)
+    human = latest_human_decisions(store)
+    due = {
+        paper
+        for paper, decision in agent.items()
+        if checks.applies_to(decision.decision)
+        or (decision.decision == "exclude" and not settings.agent_may_exclude_alone)
+    }
+    if checks.mode == "spot_check" and checks.fraction is not None:
+        due.update(spot_check_sample(store, list(agent), checks.fraction))
+    return [p for p in store.list_papers() if p in due and p not in human]

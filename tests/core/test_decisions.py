@@ -14,6 +14,7 @@ from literate.core.decisions import (
 )
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
+from literate.core.models import Decision
 from tests.stages.test_filter import HUMAN, _to_filter
 
 
@@ -76,8 +77,6 @@ def test_decide_only_at_filter(tmp_path: Path, flow: ProjectFlow) -> None:
 
 
 def test_a_send_back_keeps_the_people_and_voids_the_agent(flow: ProjectFlow) -> None:
-    from literate.core.models import Decision
-
     flow.decide([("p-abs", "include", "I1", "fits")], by=HUMAN)
     flow.start_drafting("filter", by=FILTER_AGENT)
     flow.store.append(
