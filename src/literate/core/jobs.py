@@ -8,8 +8,9 @@ writes made outside the runner while jobs run are the caller's to avoid (the CLI
 all a single local user needs (SPEC §4). The CLI submits and waits; the API submits and returns.
 
 Job ids (``job-0001``, …) continue from the highest ``job.queued`` id in the project's
-``events.jsonl``, read at each submit, so a new runner (a CLI command, an API restart, an upload
-beside the API's runner) never reuses an id. Each job's
+``events.jsonl``, read at each submit under a lock shared by every runner on that project in the
+process, so a new runner (a CLI command, an API restart, an upload beside the API's runner) never
+reuses an id. Each job's
 events carry the stage it was submitted for, or the runner's default.
 """
 
@@ -20,6 +21,7 @@ import queue
 import re
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -33,6 +35,15 @@ JOB_DONE = "job.done"
 JOB_FAILED = "job.failed"
 JOB_ACTOR = "literate-jobs"
 _JOB_ID = re.compile(r"^job-(\d+)$")
+_SUBMIT_LOCKS: dict[Path, threading.Lock] = {}
+_SUBMIT_LOCKS_GUARD = threading.Lock()
+
+
+def _submit_lock(store: ProjectStore) -> threading.Lock:
+    """The lock every runner on one project holds while it picks an id and writes job.queued."""
+    key = store.path.resolve()
+    with _SUBMIT_LOCKS_GUARD:
+        return _SUBMIT_LOCKS.setdefault(key, threading.Lock())
 
 
 def next_job_number(store: ProjectStore) -> int:
@@ -103,7 +114,9 @@ class JobRunner:
         """
         if self._closed:
             raise RuntimeError("the job runner is closed")
-        with self._lock:  # ids and the job.queued write stay in order across threads
+        # the runner's lock orders this with its own job events; the project's submit lock keeps
+        # two runners on one project from reading the same next id
+        with self._lock, _submit_lock(self._store):
             number = max(self._next, next_job_number(self._store))
             self._next = number + 1
             job_id = f"job-{number:04d}"

@@ -165,3 +165,23 @@ def test_each_job_records_its_own_stage(store: ProjectStore) -> None:
     assert {stages[("filter run", k)] for k in (JOB_QUEUED, "job.started", "job.done")} == {
         "filter"
     }
+
+
+def test_runners_submitting_at_once_get_distinct_ids(store: ProjectStore) -> None:
+    runners = [JobRunner(store) for _ in range(4)]
+    ids: list[str] = []
+    start = threading.Barrier(len(runners))
+
+    def submit(runner: JobRunner) -> None:
+        start.wait()
+        for n in range(5):
+            ids.append(runner.submit(f"job {n}", lambda: None))
+
+    threads = [threading.Thread(target=submit, args=(r,)) for r in runners]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    for runner in runners:
+        runner.close()
+    assert len(ids) == len(set(ids)) == 20
