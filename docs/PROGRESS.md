@@ -120,6 +120,34 @@ Older rows: `docs/progress-archive.md`.
 
 ## Lead notes
 
+- 2026-10-20 17:20Z: **Live eval re-runs after H6-1 to H6-5 (#146).** Two runs on `main` at `eee3a81`
+  (`eval/results/2026-10-20-eval-benchmarks-20261020-r2.json`, `-r3-gpt41.json`):
+
+  | Metric (SPEC §6) | Run 1, gpt-4o-mini (#106) | Run 2, gpt-4o-mini | Run 3, gpt-4.1 |
+  |---|---|---|---|
+  | Reached | review (gate) | review (gate) | filter (gate) |
+  | Quote-check rate (target ≥ 0.9) | 0.33 (0/3/0/6) | **0.84** (10 exact, 17 fuzzy, 4 wrong page, 1 not found) | n/a |
+  | Filter agreement / kappa | 0.56 / 0.20 | 0.33 / 0.10 | **0.86** / 0.00 (7 compared) |
+  | Answers filled | 0.225 | **0.50** | 0 |
+  | Cost (scoping / filter / review) | $0.0004 / $0.019 / $0.069 | $0.0012 / $0.020 / $0.107 | $0.005 / $0.235 / – |
+  | Total cost, wall time | $0.088, 174 s | $0.129, 247 s | $0.240, 70 s |
+
+  Total live spend: **$0.46** of $25. Kappa is 0 in run 3 by construction: the only `exclude` label (IEEE IV)
+  was among the two unscreened papers, so all 7 compared labels are `include`. With 8 of 9 labels
+  `include`, kappa says little on this set.
+  Causes of what is still short, from each run's records (backlog H6-7 to H6-10):
+  - Run 3 stopped at the filter: gpt-4.1 reads pages before deciding, and 4 papers hit the filter's
+    `max_turns=4` without submitting (`screening.failed … max_turns`). The model never learns that
+    its turns are running out (H6-7).
+  - Run 2's review gate: one calibration paper (PhantomWiki) used its corrections citing `page: 0`
+    and then no page; MDBench answered `GPT-4o` to a category list of `GPT-3, GPT-4, BERT, T5,
+    Other` and did not switch to `Other` after the correction (H6-8).
+  - Run 2's filter agreement fell because its scoping drafted "published in peer-reviewed journals or
+    conferences", which every arXiv preprint fails, while the provisional labels judge relevance to the
+    review question. Each run drafts different criteria, so filter agreement measures scoping as much
+    as screening (H6-9). gpt-4o-mini also marked "non-English" as met for two English papers; gpt-4.1
+    made no such error.
+
 - 2026-10-20 12:26Z: **First live eval (#106).** The owner fixed the key; `make eval` ran on the 9
   benchmark papers with `gpt-4o-mini` (`eval/results/2026-10-20-eval-benchmarks-20261020.json`). It passed
   scoping, upload, search and snowball (skipped) and filter, and **stopped at the review gate**: the three

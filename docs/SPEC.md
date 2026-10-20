@@ -257,3 +257,13 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
   ("after a specific year (to be defined)") becomes a clarifying question instead, and the output check
   refuses a criterion that still holds a placeholder.
 - H6-6 Re-run `make eval` after H6-1 to H6-5 and compare with the first run.
+- H6-7 Turn limits: every runtime tells the model when it has one turn left (submit now), and the
+  filter's default `max_turns` rises from 4 to 8 (the gpt-4.1 run hit 4 while reading pages).
+- H6-8 Review answer guidance: the prompt says to use a listed `Other` (or `found: false`) when no
+  category fits and that a page is the `[page N]` number (1 or more); a category rejection message
+  points to `Other` when the list has it.
+- H6-9 The eval measures screening against a fixed protocol: after scoping runs, the eval adopts the
+  criteria in `eval/protocol.yaml` (written for the review question, `provisional: true`) through the
+  person's edit path, and reports scoping's own draft separately, so filter agreement no longer
+  depends on which criteria a run happened to draft.
+- H6-10 Re-run `make eval` with gpt-4o-mini and gpt-4.1 after H6-7 to H6-9.
