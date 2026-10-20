@@ -1,4 +1,4 @@
-"""A minimal PDF writer for tests: one Helvetica text block per page, no dependency.
+"""A minimal PDF writer for tests: Helvetica text as one block or placed lines, no dependency.
 
 Real papers are never read in unit tests (AGENTS §3); these PDFs are just valid enough for
 pdfplumber to extract the text back, page by page.
@@ -11,12 +11,43 @@ def _escape(line: str) -> str:
     return line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
+Placed = tuple[float, float, str]
+"""A line at ``(x, y)`` in points from the bottom-left corner. Words separated by ``|`` are set
+with a kerning gap of :data:`KERN_GAP` instead of a space, as many papers set them."""
+KERN_GAP = 250
+"""The ``TJ`` offset between ``|``-separated words: 2.75 pt at 11 pt, inside pdfplumber's default
+``x_tolerance`` of 3 (so the default reading runs the words together) and outside 1.5."""
+
+
 def make_pdf(pages: list[list[str]]) -> bytes:
     """A PDF with one page per entry; each entry is the page's lines, top to bottom.
 
     An empty list gives a page with no text.
     """
-    count = len(pages)
+    return _pdf([_stream(lines) for lines in pages])
+
+
+def make_placed_pdf(pages: list[list[Placed]], width: int = 612) -> bytes:
+    """A PDF whose lines are placed at given positions (for columns), ``width`` points wide."""
+    return _pdf([_placed_stream(lines) for lines in pages], width)
+
+
+def _stream(lines: list[str]) -> bytes:
+    ops = "".join(f"({_escape(line)}) Tj 0 -16 Td " for line in lines)
+    return f"BT /F1 11 Tf 72 740 Td {ops}ET".encode("latin-1") if lines else b""
+
+
+def _placed_stream(lines: list[Placed]) -> bytes:
+    ops = []
+    for x, y, text in lines:
+        words = " ".join(f"({_escape(w)})" for w in text.split("|"))
+        kerned = words.replace(") (", f") -{KERN_GAP} (")
+        ops.append(f"BT /F1 11 Tf {x} {y} Td [{kerned}] TJ ET")
+    return " ".join(ops).encode("latin-1")
+
+
+def _pdf(streams: list[bytes], width: int = 612) -> bytes:
+    count = len(streams)
     font_id = 3 + 2 * count
     objects: list[bytes] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -26,17 +57,15 @@ def make_pdf(pages: list[list[str]]) -> bytes:
             + f"] /Count {count} >>"
         ).encode(),
     ]
-    for i, lines in enumerate(pages):
+    for i, stream in enumerate(streams):
         page_id, content_id = 3 + 2 * i, 4 + 2 * i
         objects.append(
             (
-                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 792] "
                 f"/Contents {content_id} 0 R /Resources << /Font << /F1 {font_id} 0 R >> >> >>"
             ).encode()
         )
         assert page_id == len(objects)
-        ops = "".join(f"({_escape(line)}) Tj 0 -16 Td " for line in lines)
-        stream = f"BT /F1 11 Tf 72 740 Td {ops}ET".encode("latin-1") if lines else b""
         objects.append(
             b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
         )

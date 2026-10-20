@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import random
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +20,8 @@ from literate.ingest.ingest import (
     paper_id_for,
 )
 from literate.ingest.metadata import MAX_ABSTRACT, extract_metadata
-from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages
-from tests.ingest.pdfgen import make_pdf
+from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages, find_gutter
+from tests.ingest.pdfgen import Placed, make_pdf, make_placed_pdf
 
 PAPER = [
     [
@@ -107,17 +109,90 @@ def test_no_text() -> None:
 def test_a_failing_page_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     from pdfplumber.page import Page
 
-    real = Page.extract_text
+    real = Page.extract_words
 
-    def flaky(self: Page, *args: Any, **kwargs: Any) -> str:
+    def flaky(self: Page, *args: Any, **kwargs: Any) -> Any:
         if self.page_number == 2:
             raise ValueError("bad font")
-        return str(real(self, *args, **kwargs))
+        return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(Page, "extract_text", flaky)
+    monkeypatch.setattr(Page, "extract_words", flaky)
     extraction = extract_pages(make_pdf([["one"], ["two"], ["three"]]))
     assert [p.text for p in extraction.pages] == ["one", "", "three"]
     assert extraction.warnings == ["page 2: ValueError: bad font"]
+
+
+# ---- words and columns (H6-3) -------------------------------------------------------------------
+
+
+def _column(x: float, top: float, tag: str, rows: int = 10) -> list[Placed]:
+    """``rows`` lines of six words at ``x``, from ``top`` down, words tagged like ``L3w2``."""
+    return [(x, top - 14 * i, " ".join(f"{tag}{i}w{j}" for j in range(6))) for i in range(rows)]
+
+
+def _lines_of(tag: str, rows: int = 10) -> list[str]:
+    return [" ".join(f"{tag}{i}w{j}" for j in range(6)) for i in range(rows)]
+
+
+def test_words_set_apart_by_kerning_are_separate_words() -> None:
+    import pdfplumber
+
+    data = make_placed_pdf([[(72, 700, "Of|the|39|plausible|and|available|benchmarks")]])
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        assert pdf.pages[0].extract_text() == "Ofthe39plausibleandavailablebenchmarks"  # the bug
+    page = extract_pages(data).pages[0]
+    assert page.text == "Of the 39 plausible and available benchmarks"
+
+
+def test_a_two_column_page_is_read_column_by_column() -> None:
+    title: Placed = (150, 750, "A Benchmark Title That Runs Across The Whole Page Width")
+    page = [title, *_column(72, 700, "L"), *_column(320, 700, "R")]
+    text = extract_pages(make_placed_pdf([page])).pages[0].text
+    assert text.split("\n") == [title[2], *_lines_of("L"), *_lines_of("R")]
+
+
+def test_a_full_width_line_between_column_blocks_stays_between_them() -> None:
+    caption: Placed = (120, 540, "Figure 1: a caption set across both of the columns of the page")
+    page = [
+        *_column(72, 700, "A", rows=8),
+        *_column(320, 700, "B", rows=8),
+        caption,
+        *_column(72, 500, "C", rows=8),
+        *_column(320, 500, "D", rows=8),
+    ]
+    text = extract_pages(make_placed_pdf([page])).pages[0].text
+    expected = [*_lines_of("A", 8), *_lines_of("B", 8), caption[2], *_lines_of("C", 8)]
+    assert text.split("\n") == [*expected, *_lines_of("D", 8)]
+
+
+def test_a_single_column_page_is_not_split() -> None:
+    rng = random.Random(3)
+    vocabulary = ["a", "of", "the", "model", "reasoning", "long", "documents", "evaluated", "x"]
+    lines = []
+    for _ in range(30):
+        words: list[str] = []
+        while sum(len(w) + 1 for w in words) < 80:  # about 450 pt of Helvetica 11
+            words.append(rng.choice(vocabulary))
+        lines.append(" ".join(words))
+    placed: list[Placed] = [(72, 740 - 16 * i, line) for i, line in enumerate(lines)]
+    text = extract_pages(make_placed_pdf([placed])).pages[0].text
+    assert text.split("\n") == lines
+
+
+def test_a_page_with_few_words_is_one_column() -> None:
+    page = [*_column(72, 700, "L", rows=3), *_column(320, 700, "R", rows=3)]  # 36 words
+    text = extract_pages(make_placed_pdf([page])).pages[0].text
+    left, right = _lines_of("L", 3), _lines_of("R", 3)
+    assert text.split("\n") == [f"{a} {b}" for a, b in zip(left, right, strict=True)]
+
+
+def test_find_gutter_needs_words_on_both_sides() -> None:
+    def word(x0: float, top: float) -> dict[str, Any]:
+        return {"text": "w", "x0": x0, "x1": x0 + 20, "top": top}
+
+    lopsided = [word(72 + 25 * (i % 8), 14 * (i // 8)) for i in range(60)]  # all left of 306
+    assert find_gutter(lopsided, 612, 8) is None
+    assert find_gutter([], 612, 0) is None
 
 
 # ---- metadata ------------------------------------------------------------------------------------

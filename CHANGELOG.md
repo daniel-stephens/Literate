@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H6-3 (#139): ingestion keeps words set apart by kerning apart (`x_tolerance` 1.5) and reads two-column pages column by column, full-width lines kept in place (`ingest.pdf.page_text`, `find_gutter`); the test PDF writer places lines and kerns words.
 - H6-2 (#137): the quote check drops an ellipsis framing the quote and ignores spaces, so a faithful quote is `exact` when extraction dropped spaces or the model marked a cut; on the first live eval's answers this moves the quote-check rate from 0.33 to 0.56.
 - H6-1a (#135): correction turns: a `submit_output` that fails the output schema is answered with the reason and may be resubmitted up to `MAX_CORRECTIONS` (2) times in the `openai`, `anthropic` and `fake` runtimes; the `claude_agent_sdk` adapter and the MCP server refuse submissions after the same bound, and `codex` reports the last reason. PR #134 follow-ups: the eval's stop reason no longer repeats its labels; SPEC says H6 comes before the rest of H5.
 - H4-5c (#106): the first live eval result (`eval/results/2026-10-20-eval-benchmarks-20261020.json`), its metrics and causes in `docs/PROGRESS.md`, and backlog H6 (SPEC §7) for what it found.

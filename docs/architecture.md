@@ -474,8 +474,17 @@ writes the `agent.run` event.
 `documents/services/ingestion_service.py`) and returns an `Extraction`: one `PageText` per page,
 numbered from 1, pages without text included, plus a warning per page whose extraction raised (its
 text is empty). An empty file, a file without a `%PDF-` header, a corrupt or encrypted PDF raise
-`PdfReadError`; a PDF with no text anywhere raises `NoTextError`. Text is kept as extracted;
-normalising ligatures and hyphenation is the quote check's job (SPEC §3.8).
+`PdfReadError`; a PDF with no text anywhere raises `NoTextError`. A page's text is built from its
+words (`page_text`): words split at a 1.5 pt gap (`X_TOLERANCE`; pdfplumber's default of 3 pt ran
+words set apart by kerning together, as in `Ofthe39plausible`), grouped into lines by `top`, words
+joined by a space and lines by a newline. `find_gutter` looks for a nearly empty vertical strip
+between 40% and 60% of the page width: when at most 0.4 of the lines cross it and each side holds a
+quarter of the words, the page is two-column, and each run of lines that do not cross it is emitted
+left column first, then right, with lines that cross it (a title, a wide caption) kept where they
+stand. Pages with fewer than 40 words are read as one column. Measured on the benchmark papers,
+two-column pages score 0.23 or less and single-column pages 0.62 or more (H6-3). Otherwise the text
+is kept as extracted; normalising ligatures and hyphenation is the quote check's job (SPEC §3.8).
+Projects ingested before H6-3 keep their old page maps.
 
 `extract_metadata(pages)` reads the first two pages: the title (the first line of at least three
 words before the abstract heading that is not a venue, licence, arXiv, e-mail or author-list line,
