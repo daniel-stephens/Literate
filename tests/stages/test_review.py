@@ -367,7 +367,7 @@ def test_auto_cannot_approve_a_quote_not_found(
     assert _review(fresh, FakeTurn.final(_output(Q1=made_up)), FakeTurn.final(_output()))[0].ok
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
     events = len(fresh.store.read("events"))
-    with pytest.raises(TransitionError, match=r"cannot be auto-approved: answers in 1 papers"):
+    with pytest.raises(TransitionError, match=r"cannot be auto-approved: answers in 1 paper cite"):
         fresh.approve("review", by="auto")
     assert len(fresh.store.read("events")) == events
     fresh.approve("review", by=HUMAN)  # a person may approve (verification is H4-2)

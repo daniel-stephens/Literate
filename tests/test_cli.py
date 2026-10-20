@@ -1235,7 +1235,7 @@ def test_review_run_and_show_failed_quotes_first(
     assert data["quote_checks"] == {"exact": 1, "fuzzy": 2, "wrong_page": 0, "not_found": 1}
     code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
     lines = out.splitlines()[2:]
-    assert lines[0].startswith("not_found    p-long  Q1  LongBench  (p. 1:")
+    assert lines[0].startswith("not_found    agent  p-long  Q1  LongBench  (p. 1:")
     assert [line.split()[0] for line in lines] == [
         "not_found",
         "fuzzy",
@@ -1266,3 +1266,98 @@ def test_review_run_failure_exits_1(
     )
     assert code == EXIT_FAILED and "unanswered: 1 of 2 included papers" in err
     assert "status: failed" in out and "answered: 1" in out
+
+
+# ---- answer and note (H4-2a) ---------------------------------------------------------------------
+
+
+def test_answer_note_and_show_sources(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_review import _output, _to_review
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_review(flow, start=False, blank=False)
+    _per_paper(
+        monkeypatch,
+        {"p-long": [FakeTurn.final(_output())], "p-two": [FakeTurn.final(_output())]},
+    )
+    assert run(tmp_path, "run", "demo", "review", "--runtime", "fake", capsys=capsys)[0] == 0
+    code, out, err = run(tmp_path, "answer", "demo", "p-long", "Q2", "--verify", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "answer: yes" in out and "quote_check: fuzzy" in out and "by: dana" in out
+    code, out, err = run(
+        tmp_path,
+        "answer",
+        "demo",
+        "p-two",
+        "Q1",
+        "--answer",
+        "LongBench v2",
+        "--quote",
+        "We introduce LongBench",
+        "--page",
+        "1",
+        capsys=capsys,
+    )
+    assert code == EXIT_OK, err
+    assert "quote_check: exact" in out
+    code, out, err = run(tmp_path, "answer", "demo", "p-two", "Q3", "--not-reported", capsys=capsys)
+    assert code == EXIT_OK and "answer: not reported" in out
+    code, out, err = run(
+        tmp_path, "note", "demo", "p-two", "--text", "Check table 3", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    assert "fuzzy        person p-long  Q2  yes" in out
+    assert "exact        person p-two  Q1  LongBench v2" in out
+    assert "notes: p-two" in out
+    assert "unanswered" not in out
+    code, out, _ = run(tmp_path, "--json", "show", "demo", "review", capsys=capsys)
+    sources = {(a["paper_id"], a["question_id"]): a["source"] for a in json.loads(out)["answers"]}
+    assert sources[("p-long", "Q1")] == "agent" and sources[("p-two", "Q3")] == "person"
+
+
+def test_answer_and_note_usage(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.stages.test_review import _to_review
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_review(flow, start=False, blank=False)
+    code, _, err = run(tmp_path, "answer", "demo", "p-long", "Q1", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "exactly one of" in err
+    code, _, err = run(
+        tmp_path, "answer", "demo", "p-long", "Q1", "--verify", "--page", "2", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "go with --answer" in err
+    code, _, err = run(
+        tmp_path, "answer", "demo", "p-long", "Q1", "--not-reported", "--quote", "q", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "no --quote or --page" in err
+    code, _, err = run(tmp_path, "answer", "demo", "p-long", "Q1", "--verify", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "no current agent answer" in err
+    code, _, err = run(tmp_path, "answer", "demo", "p-long", "Q1", "--answer", "x", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "needs a quote and a page" in err
+    code, _, err = run(tmp_path, "note", "demo", "p-long", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "--text or --file" in err
+    note = tmp_path / "note.md"
+    note.write_text("From a file\n")
+    code, _, err = run(tmp_path, "note", "demo", "p-long", "--file", str(note), capsys=capsys)
+    assert code == EXIT_OK, err
+    assert flow.store.read_note("p-long") == "From a file\n"
+
+
+def test_show_review_counts_a_paper_answered_by_people(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.stages.test_review import _to_review
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_review(flow, start=False, blank=False)
+    rows = [
+        ("p-two", "Q1", True, "LongBench", "We introduce LongBench", 1),
+        ("p-two", "Q2", False, "", None, None),
+        ("p-two", "Q3", False, "", None, None),
+    ]
+    flow.answer(rows, by="dana")
+    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    assert "unanswered: p-long" in out and "p-two" not in out.split("unanswered:")[1]

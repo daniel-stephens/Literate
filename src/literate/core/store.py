@@ -614,6 +614,11 @@ class ProjectStore:
         """Create or replace the manual review note ``notes/<paper_id>.md``."""
         _atomic_write(self._note_file(paper_id), text.encode("utf-8"))
 
+    def list_notes(self) -> list[str]:
+        """Paper ids that have a manual note, sorted."""
+        folder = self._path / "notes"
+        return sorted(p.stem for p in folder.glob("*.md")) if folder.is_dir() else []
+
     def read_note(self, paper_id: str) -> str | None:
         """The manual note for a paper, or ``None`` if there is none."""
         target = self._note_file(paper_id)

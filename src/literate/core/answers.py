@@ -10,13 +10,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import jsonschema
+from pydantic import BaseModel, ConfigDict
 
-from literate.core.models import Answer
-from literate.core.protocol import MAX_QUESTIONS, Protocol, Question
-from literate.core.store import ProjectStore
+from literate.core.decisions import included_papers, is_person, require_person
+from literate.core.models import Answer, PageText, utcnow
+from literate.core.protocol import MAX_QUESTIONS, Protocol, Question, protocol_from_yaml
+from literate.core.quotes import check_quote
+from literate.core.store import ProjectStore, UnknownRecordError
 
 REVIEW = "review"
 REVIEW_AGENT = "review-agent"
@@ -129,7 +132,7 @@ def typed_answer(question: Question, answer: str) -> str:
         if not _NUMBER.fullmatch(text):
             raise AnswerError(
                 f"{question.id}: a number answer is digits with an optional sign, thousands "
-                f"commas and decimal point, not {text[:40]!r}"
+                f"commas and decimal point (e.g. 128,000 or 0.5), not {text[:40]!r}"
             )
         return text
     if question.answer_type == "category":
@@ -169,7 +172,145 @@ def latest_agent_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
     return current
 
 
+def current_answers(store: ProjectStore) -> list[Answer]:
+    """The current agent answers (:func:`latest_agent_answers`) of the included papers only."""
+    included = set(included_papers(store))
+    return [
+        a
+        for paper, answers in latest_agent_answers(store).items()
+        if paper in included
+        for a in answers.values()
+    ]
+
+
 def answered_papers(store: ProjectStore, protocol: Protocol) -> set[str]:
     """Papers whose current agent answers cover every question of ``protocol``."""
     wanted = {q.id for q in protocol.questions}
     return {p for p, answers in latest_agent_answers(store).items() if wanted <= answers.keys()}
+
+
+def latest_human_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
+    """Each paper's newest answers by a person, by paper id and question id.
+
+    For the adopted protocol version; a send-back of ``review`` does not void them.
+    """
+    version = store.meta.protocol_version
+    current: dict[str, dict[str, Answer]] = {}
+    for answer in store.read("answers"):
+        if answer.protocol_version == version and is_person(answer.by):
+            current.setdefault(answer.paper_id, {})[answer.question_id] = answer
+    return current
+
+
+class FinalAnswer(BaseModel):
+    """An answer as it stands: a person's if any, else the agent's current one."""
+
+    model_config = ConfigDict(frozen=True)
+
+    answer: Answer
+    source: Literal["person", "agent"]
+
+
+def final_answers(store: ProjectStore) -> dict[str, dict[str, FinalAnswer]]:
+    """Each included paper's final answer per question, in library and protocol order.
+
+    Questions with neither a person's nor an agent's answer are left out.
+    """
+    version = store.meta.protocol_version
+    questions = [q.id for q in _protocol(store, version).questions] if version >= 1 else []
+    agent = latest_agent_answers(store)
+    human = latest_human_answers(store)
+    final: dict[str, dict[str, FinalAnswer]] = {}
+    for paper in included_papers(store):
+        row: dict[str, FinalAnswer] = {}
+        for qid in questions:
+            if qid in human.get(paper, {}):
+                row[qid] = FinalAnswer(answer=human[paper][qid], source="person")
+            elif qid in agent.get(paper, {}):
+                row[qid] = FinalAnswer(answer=agent[paper][qid], source="agent")
+        if row:
+            final[paper] = row
+    return final
+
+
+def human_answer(
+    store: ProjectStore,
+    protocol: Protocol,
+    paper_id: str,
+    question_id: str,
+    *,
+    found: bool,
+    answer: str,
+    quote: str | None,
+    page: int | None,
+    by: str,
+) -> Answer:
+    """A person's own answer, checked like the agent's and quote-checked against the pages.
+
+    Raises:
+        DecisionError: ``by`` is not a person's id.
+        AnswerError: the paper is not included, the question is not in ``protocol``, the answer
+            breaks its type, or a found answer has no quote or page.
+    """
+    require_person(by)
+    if paper_id not in included_papers(store):
+        raise AnswerError(f"{paper_id} is not an included paper")
+    questions = {q.id: q for q in protocol.questions}
+    if question_id not in questions:
+        raise AnswerError(
+            f"{question_id} is not a question of protocol v{store.meta.protocol_version}"
+        )
+    if not found:
+        return Answer(
+            paper_id=paper_id,
+            question_id=question_id,
+            answer=NOT_REPORTED,
+            found=False,
+            by=by,
+            verified_by=by,
+            protocol_version=store.meta.protocol_version,
+        )
+    text = typed_answer(questions[question_id], answer)
+    cited = " ".join((quote or "").split())
+    if not cited or page is None or page < 1:
+        raise AnswerError(f"{question_id}: a found answer needs a quote and a page")
+    if len(cited) > MAX_QUOTE:
+        raise AnswerError(f"{question_id}: the quote is longer than {MAX_QUOTE} characters")
+    return Answer(
+        paper_id=paper_id,
+        question_id=question_id,
+        answer=text,
+        found=True,
+        quote=cited,
+        page=page,
+        quote_check=check_quote(cited, _pages(store, paper_id), page).check,
+        by=by,
+        verified_by=by,
+        protocol_version=store.meta.protocol_version,
+    )
+
+
+def verification(answer: Answer, by: str) -> Answer:
+    """A person's answer confirming the agent's ``answer`` as it is.
+
+    Raises:
+        DecisionError: ``by`` is not a person's id.
+        AnswerError: ``answer`` is not the agent's.
+    """
+    require_person(by)
+    if answer.by != REVIEW_AGENT:
+        raise AnswerError(
+            f"{answer.paper_id} {answer.question_id}: only the agent's answer is verified"
+        )
+    return answer.model_copy(update={"by": by, "verified_by": by, "time": utcnow()})
+
+
+def _protocol(store: ProjectStore, version: int) -> Protocol:
+    return protocol_from_yaml(store.read_version("protocol", version))
+
+
+def _pages(store: ProjectStore, paper_id: str) -> list[PageText]:
+    try:
+        return store.read_pages(paper_id)
+    except UnknownRecordError:
+        return []

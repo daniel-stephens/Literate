@@ -57,6 +57,8 @@ literate submit my-review filter --by alex                       # or: people sc
 literate approve my-review filter --by alex                      # needs the calibration and checks
 literate run my-review review                                    # answers with quotes and pages
 literate show my-review review                                   # failed quote checks first
+literate answer my-review p-1a2b3c Q2 --verify --by alex        # or --answer … --quote … --page N
+literate note my-review p-1a2b3c --text "check table 3" --by alex
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex
