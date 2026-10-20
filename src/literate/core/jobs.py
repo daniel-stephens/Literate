@@ -10,8 +10,7 @@ all a single local user needs (SPEC §4). The CLI submits and waits; the API sub
 Job ids (``job-0001``, …) continue from the highest ``job.queued`` id in the project's
 ``events.jsonl``, read at each submit under a lock shared by every runner on that project in the
 process, so a new runner (a CLI command, an API restart, an upload beside the API's runner) never
-reuses an id. Each job's
-events carry the stage it was submitted for, or the runner's default.
+reuses an id. Each job's events carry the stage it was submitted for, or the runner's default.
 """
 
 from __future__ import annotations
