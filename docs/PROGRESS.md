@@ -36,15 +36,16 @@ session followed what that evaluation found (backlog H6).
 
 **Left for a person.** No PR is `needs-human` and no issue is open.
 
-**Eval (SPEC §6).** 9 live runs, **$6.64** of the $25 cap. Each run stops at the designed gate,
-where `auto` may not approve a quote that was not found:
+**Eval (SPEC §6).** 9 live runs, **$6.64** of the $25 cap. Since H6-9, every run (runs 4 to 9)
+stops at the designed gate, where `auto` may not approve a quote that was not found; run 1 stopped
+on `invalid_output` calibration answers and run 3 (gpt-4.1) on the filter's turn limit:
 
-| Metric | First run (gpt-4o-mini) | Best gpt-4o-mini | Latest gpt-4.1 |
+| Metric | First run (gpt-4o-mini) | Best gpt-4o-mini | Latest gpt-4.1 (run 9) |
 |---|---|---|---|
 | Quote-check rate (target ≥ 0.9) | 0.33 | 0.91 (run 6; run 8: 0.81) | 0.87 |
 | Filter agreement / kappa | 0.56 / 0.20 | 0.89 / 0.61 | 1.00 / 1.00 |
 | Answers filled | 0.225 | 0.98 | 0.96 |
-| Cost per run | $0.09 | $0.10 to $0.14 | $1.96 to $2.24 |
+| Cost per run | $0.09 | $0.10 to $0.14 | $1.96 |
 
 Rates move by about 0.1 between runs of the same model (about 47 quotes and 9 papers per run). The
 labels and the protocol are provisional stand-ins written by the Lead.
