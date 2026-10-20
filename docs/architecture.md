@@ -1,7 +1,8 @@
 # Architecture notes
 
-Sections, in the order the code was built (the pipeline runs project, scoping, gather, filter,
-review, synthesis):
+Sections, in the order the code was built. By pipeline stage: the store, machine, runtimes and tools
+come first; then scoping, gather (ingestion, connectors, search, dedupe, snowball), filter, review,
+synthesis and exports; then the eval, views and API routes.
 
 - Project store (`literate.core.store`, H0-2)
 - Stage machine (`literate.core.machine`, H0-3)
@@ -1112,6 +1113,19 @@ lock (refused with 409 while a run job holds the project):
 
 A bad row, an id that is not a person's, or a bad upload is 422 (`DecisionError`, `AnswerError`,
 `UploadError`; upload turns the approval rule's refusal into an `UploadError`). An upload whose
-`Content-Length` or body passes 50 MB is refused before it is read in full. Upload uses `literate.ingest.upload.upload_data` (bytes), which `upload_files` (paths) now
-shares through `check_uploads`.
+`Content-Length` or body passes 50 MB is refused before it is read in full. Upload uses
+`literate.ingest.upload.upload_data` (bytes), which `upload_files` (paths) now shares through
+`check_uploads`.
+
+## MCP server for stage tools (`literate.runtime.mcp_server`, H5-5a)
+
+`stage_server(tools, output_schema, on_submit)` is an MCP server (the `mcp` SDK, pinned to 1.30.0
+because 2.x needs pydantic ≥ 2.12) over a `StageTools` executor. `list_tools` gives the checkpoint's
+allowed, registered tools, the same as an in-process runtime sees, plus `submit_output` with the stage's
+output schema as its parameters. `call_tool` runs each call through `StageTools.call`, so the
+allowlist, argument checks and `tool.call` events are unchanged; a refusal or failure is an MCP error
+result. A `submit_output` that matches the schema goes to `on_submit`; one that does not is an error the
+agent can correct. `python -m literate.runtime.mcp_server --project DIR --checkpoint C --by ID --schema
+FILE --output FILE` serves it over stdio for an agent CLI (H5-5c) and writes the submission to
+`--output`, the one file this module writes.
 

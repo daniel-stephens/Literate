@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-5a (#116): `literate.runtime.mcp_server`: an MCP server exposing a checkpoint's stage tools and `submit_output` through `StageTools`, with a stdio entry point; `mcp==1.30.0`. PR #115 follow-ups: the chunked upload cap tested without a Content-Length, a `bytearray` buffer, a by-stage pointer on the architecture map.
 - H5-6 (#114): README quick start through all six stages, `docs/extending.md` (adding a stage, a tool, a runtime, a review type), a section map at the top of the architecture notes, `tests/test_docs.py` (every cited code name exists, every relative link resolves). PR #113 follow-ups: upload refuses a non-person id with 422 and an over-size body before reading it in full, and more refusal and busy tests.
 - H5-1c (#112): API routes for the person's operations: upload (raw PDF body), decisions, confirmations, manual submit, answers, verify, notes, export; `upload_data` and `check_uploads` shared with the CLI's upload.
 - H5-1b (#110): API run routes for `gather.search`, `gather.snowball`, `filter`, `review` and `synthesis` as background jobs, and `approve-queries`; `literate.stages.search.queries_ready`, shared by the CLI and the API.

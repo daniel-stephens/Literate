@@ -17,6 +17,7 @@ dependencies = [
     "anthropic==1.15.0",
     "pdfplumber==0.11.10",
     "fastapi==0.149.0",
+    "mcp==1.30.0",  # 2.x needs pydantic>=2.12; pydantic is pinned to 2.11.7
     "uvicorn==0.54.0",
     "httpx2==2.14.0",
 ]
