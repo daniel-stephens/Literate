@@ -42,7 +42,9 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose }: 
       .then((loaded) => {
         if (!current) return;
         setPaper(loaded);
+        // the whole record decides: a PDF found opens it, none found leaves the PDF tab
         if (loaded.has_pdf && !given.has_pdf) setTab("pdf");
+        if (!loaded.has_pdf) setTab((current) => (current === "pdf" ? "details" : current));
       })
       .catch((err: Error) => {
         if (current) setError(err.message);
@@ -218,7 +220,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose }: 
 export function origin(paper: Paper): string | null {
   const via = paper.found_via ?? "";
   if (via === "upload" || paper.source === "upload") return "Uploaded";
-  if (via.startsWith("snowball:")) return `Snowball (${connectorLabel(paper.source ?? "")})`;
+  if (via === "snowball" || via.startsWith("snowball:")) return `Snowball (${connectorLabel(paper.source ?? "")})`;
   if (paper.source) return connectorLabel(paper.source);
   return null;
 }

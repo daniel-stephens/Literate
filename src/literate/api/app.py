@@ -739,7 +739,11 @@ def create_app(
         paper = paper_of(store, paper_id)
         if paper.text_path is None:
             raise RecordNotFoundError(f"{paper_id} has no extracted text")
-        return {"paper_id": paper_id, "pages": [p.model_dump() for p in store.read_pages(paper_id)]}
+        try:
+            pages = store.read_pages(paper_id)
+        except UnknownRecordError as exc:  # text_path set but the file is gone
+            raise RecordNotFoundError(str(exc)) from exc
+        return {"paper_id": paper_id, "pages": [p.model_dump() for p in pages]}
 
     @app.get("/projects/{slug}/searches/{run_id}")
     def get_search_run(slug: str, run_id: str) -> dict[str, Any]:

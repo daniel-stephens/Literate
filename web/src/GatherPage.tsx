@@ -125,7 +125,9 @@ function LibrarySection({ slug, papers: count, onOpen }: { slug: string; papers:
     api
       .papers(slug)
       .then((loaded) => {
-        if (current) setPapers(loaded.papers);
+        if (!current) return;
+        setPapers(loaded.papers);
+        setError(null);
       })
       .catch((err: Error) => {
         if (current) setError(err.message);
@@ -440,7 +442,7 @@ function Library({ papers, onOpen }: { papers: LibraryPaper[]; onOpen: OpenPaper
         {papers.map((paper) => (
           <tr key={paper.id}>
             <td>
-              <PaperLink paper={paper} onOpen={() => onOpen({ ...paper, has_pdf: true }, true)} />
+              <PaperLink paper={paper} onOpen={() => onOpen(paper, true)} />
             </td>
             <td>{paper.year ?? "—"}</td>
             <td>{paper.pages ?? "—"}</td>

@@ -364,21 +364,23 @@ describe("Gather page", () => {
 
   it("lists the whole library with where each paper came from", async () => {
     server(
-      { status: status("gather.snowball", "not_started"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } },
+      { status: { ...status("gather.snowball", "not_started"), papers: 3 }, draft: { slug: "demo", checkpoint: "gather.snowball", version: null } },
       {
         "GET /projects/demo/papers": {
           papers: [
             { id: "p-1", title: "Uploaded one", year: 2025, source: "upload", found_via: "upload", has_pdf: true },
-            { id: "openalex-W1", title: "Searched one", year: 2024, source: "openalex", found_via: "search:s-1", has_pdf: false },
+            { id: "openalex-W1", title: "Searched one", year: 2024, source: "openalex", found_via: "search", has_pdf: false },
+            { id: "openalex-W2", title: "Snowballed one", year: 2023, source: "openalex", found_via: "snowball", has_pdf: false },
           ],
         },
         "GET /projects/demo/papers/p-1": { id: "p-1", title: "Uploaded one", has_pdf: true, pages: 3 },
       },
     );
     await openGather();
-    await userEvent.click(await screen.findByText(/The library: 1 paper/));
+    await userEvent.click(await screen.findByText(/The library: 3 papers/));
     expect(await screen.findByRole("button", { name: "Searched one" })).toBeInTheDocument();
     expect(screen.getByText("Uploaded")).toBeInTheDocument();
+    expect(screen.getByText("Snowball (OpenAlex)")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Uploaded one" }));
     expect(await screen.findByTitle("PDF of Uploaded one")).toBeInTheDocument();
   });

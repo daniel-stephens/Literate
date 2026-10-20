@@ -75,6 +75,14 @@ describe("PaperViewer", () => {
     expect(await screen.findByText("The full abstract.")).toBeInTheDocument();
   });
 
+  it("leaves the PDF tab when the whole record has no PDF", async () => {
+    stub({ "/projects/demo/papers/openalex-W1": { ...RECORD, has_pdf: false } });
+    render(<PaperViewer slug="demo" paper={{ id: "openalex-W1", title: RECORD.title, has_pdf: true }} inLibrary onClose={() => {}} />);
+    expect(await screen.findByText("What the database said.")).toBeInTheDocument();
+    expect(screen.queryByTitle(/PDF of/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "PDF" })).not.toBeInTheDocument();
+  });
+
   it("closes on Escape and on the Close button", async () => {
     stub({});
     const onClose = vi.fn();

@@ -104,6 +104,13 @@ def test_not_found(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 404
 
 
+def test_missing_page_text_is_a_404(client: TestClient, tmp_path: Path) -> None:
+    paper_id = _upload_id(client)
+    for pages in (tmp_path / "demo" / "text").glob("*.pages.json"):
+        pages.unlink()
+    assert client.get(f"/projects/demo/papers/{paper_id}/pages").status_code == 404
+
+
 def test_bad_ids_are_refused(client: TestClient) -> None:
     assert client.get("/projects/demo/papers/..%2F..%2Fproject").status_code in (404, 422)
     assert client.get("/projects/demo/papers/a.b").status_code == 422
