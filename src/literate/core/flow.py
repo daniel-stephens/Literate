@@ -95,21 +95,29 @@ def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
 def snowball_selection(store: ProjectStore, version: int) -> list[PaperRecord]:
     """The selected candidates of snowball draft ``version`` as records, ``found_via: snowball``.
 
-    The records are read back from the draft's lookup runs and merged as the draft merged them
+    The records are read back from the draft's lookup runs and merged across their copies
     (:func:`~literate.core.dedupe.dedupe`, earlier lookups first), so a field only another source's
-    copy had is kept. They come in selection order.
+    copy had is kept. A selected id that this merge folds into another record stands for that
+    record (the library merge then finds the duplicate). They come in selection order.
 
     Raises:
-        SnowballError: the draft cannot be read.
+        SnowballError: the draft cannot be read, or a selected id is in none of its lookups.
     """
     draft = draft_from_yaml(store.read_version("snowball", version))
     records = [r for run_id in draft.lookups for r in store.read_search_run(run_id).records]
-    merged = {r.id: r for r in dedupe([], records).added}
-    return [
-        merged[s.id].model_copy(update={"found_via": "snowball"})
-        for s in draft.selected
-        if s.id in merged
-    ]
+    result = dedupe([], records)
+    merged = {r.id: r for r in result.added}
+    kept_as = dict(result.merged)
+    missing = [s.id for s in draft.selected if s.id not in merged and s.id not in kept_as]
+    if missing:
+        raise SnowballError(
+            f"snowball v{version} selects ids found in none of its lookups: "
+            f"{', '.join(missing[:5])}"
+        )
+    chosen = dict.fromkeys(
+        merged[s.id if s.id in merged else kept_as[s.id]].id for s in draft.selected
+    )
+    return [merged[i].model_copy(update={"found_via": "snowball"}) for i in chosen]
 
 
 def preview_merge(store: ProjectStore, plan_version: int) -> DedupeResult:

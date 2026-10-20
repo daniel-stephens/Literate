@@ -478,3 +478,57 @@ def test_an_empty_library_says_so(tmp_path: Path) -> None:
     assert summary == (
         "snowball v1: the library is empty, so nothing was looked up, 0 new candidates, 0 selected"
     )
+
+
+# ---- PR #74 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_selection_merged_away_without_the_library_still_counts(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # A shares p-doi's DOI under another title; B has A's title and no DOI. With the library, A
+    # merges into p-doi and B is a candidate; without it, B merges into A.
+    a = PaperRecord(id="openalex-WA", title="Another title for it", doi="10.48550/arxiv.2501.15089")
+    b = PaperRecord(id="semantic_scholar-B", title="Another title for it")
+
+    def two(name: str) -> Connector:
+        return _Echo([a] if name == "openalex" else [b])  # type: ignore[return-value]
+
+    outcome, _ = _run(flow, tracker, FakeTurn.final(_selection(b.id)), provider=two)
+    assert outcome.ok and [c.id for c in _latest(flow).candidates] == [b.id]
+    before = set(flow.store.list_papers())
+    flow.approve("gather.snowball", by=HUMAN)
+    merged = _events(flow, "papers.merged")[-1]
+    assert set(flow.store.list_papers()) == before  # B is p-doi: merged, not added or lost
+    assert merged.data["identified"] == 1 and merged.data["duplicates"] == 1
+    assert merged.data["added"] == 0 and merged.data["merges"] == [["openalex-WA", "p-doi"]]
+
+
+def test_a_selected_id_in_no_lookup_fails_the_merge_loudly(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.snowball import draft_to_yaml
+
+    assert _run(flow, tracker, FakeTurn.final(_selection(GO)))[0].ok
+    draft = _latest(flow)
+    flow.store.write_version("snowball", draft_to_yaml(draft.model_copy(update={"lookups": ()})))
+    with pytest.raises(TransitionError, match="add up"):  # counts must match the lookups
+        flow.approve("gather.snowball", by=HUMAN)
+    counts = LookupCounts()
+    flow.store.write_version(
+        "snowball",
+        draft_to_yaml(draft.model_copy(update={"lookups": (), "lookup_counts": counts})),
+    )
+    flow.approve("gather.snowball", by=HUMAN)
+    (failed,) = _events(flow, "papers.failed")
+    assert f"found in none of its lookups: {GO}" in failed.data["error"]
+    assert flow.machine.current_checkpoint == "filter"
+
+
+def test_a_merge_event_without_a_version_is_an_error(flow: ProjectFlow) -> None:
+    from literate.core.models import Event
+    from literate.core.prisma import identification
+
+    flow.store.append("events", Event(kind="papers.merged", stage="x", by=HUMAN, data={}))
+    with pytest.raises(ValueError, match="neither a plan nor a snowball version"):
+        identification(flow.store)

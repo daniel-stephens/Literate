@@ -61,7 +61,12 @@ def identification(store: ProjectStore) -> Identification:
     for event in events:
         if event.kind != PAPERS_MERGED:
             continue
-        key = "plan_version" if "plan_version" in event.data else "snowball_version"
+        if "plan_version" in event.data:
+            key = "plan_version"
+        elif "snowball_version" in event.data:
+            key = "snowball_version"
+        else:
+            raise ValueError(f"a {PAPERS_MERGED} event names neither a plan nor a snowball version")
         marker = (key, int(event.data[key]))
         if marker in seen:
             continue
