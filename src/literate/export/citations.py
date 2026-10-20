@@ -105,6 +105,15 @@ def citation_key(paper: PaperRecord) -> str:
     return stem[:room] + suffix
 
 
+def citation_keys(papers: Sequence[PaperRecord]) -> dict[str, str]:
+    """Each paper's BibTeX key by paper id, as :func:`papers_to_bibtex` writes them for ``papers``.
+
+    Keys depend on the order (a repeat gets a letter), so pass the papers in the order they are
+    exported: :func:`export_library` uses the store's sorted ids.
+    """
+    return {paper.id: key for paper, key in zip(papers, _unique_keys(papers), strict=True)}
+
+
 def _unique_keys(papers: Sequence[PaperRecord]) -> list[str]:
     """``citation_key`` for each paper, with ``a``, ``b``, … appended to a repeat.
 
