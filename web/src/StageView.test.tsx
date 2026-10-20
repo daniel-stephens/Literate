@@ -377,4 +377,29 @@ describe("StageView", () => {
     expect(await screen.findByTestId("position")).toBeInTheDocument();
     expect(screen.queryByText("disk error")).not.toBeInTheDocument();
   });
+
+  it("labels a later document and shows a view's facts when there is none", async () => {
+    mockApi((method, path) => {
+      if (path === "/projects/demo") return [200, status({ checkpoint: "synthesis" })];
+      if (path === "/projects/demo/checkpoints/synthesis") {
+        return [200, { slug: "demo", checkpoint: "synthesis", document: "report", version: 2, text: "# Report" }];
+      }
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText("Report v2")).toBeInTheDocument();
+  });
+
+  it("shows the facts of a view without a document", async () => {
+    mockApi((method, path) => {
+      if (path === "/projects/demo") return [200, status({ checkpoint: "filter" })];
+      if (path === "/projects/demo/checkpoints/filter") {
+        return [200, { slug: "demo", checkpoint: "filter", checks_due: ["p-1"], final: { include: 1 } }];
+      }
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByTestId("facts")).toHaveTextContent('"checks_due"');
+    expect(screen.queryByText("Nothing drafted yet.")).not.toBeInTheDocument();
+  });
 });

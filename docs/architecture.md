@@ -1024,3 +1024,13 @@ per stage, and totals. `literate eval --papers DIR --labels FILE` writes it to
 `eval/results/<UTC date>-<slug>.json` (`write_result`, the one writer outside the store). `make eval` runs it on
 `EVAL_PAPERS` (the prototype's `media/documents`) with `eval/labels/filter.yaml`.
 
+## Checkpoint views (`literate.core.views`, H5-1a)
+
+`checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)
+and their text lines (`lines`) that `literate show` printed for every checkpoint but `done`. These are
+the library at `gather.upload`, the plan and runs at `gather.search`, the snowball draft, the
+filter's decisions, calibration, final counts and checks due, the review's final answers, calibration
+and checks due, and the report at `synthesis`. The CLI's `Output.extend` prints a view as text or
+JSON; `GET /projects/{slug}/checkpoints/{checkpoint}` returns `view.facts`, so the API and
+`show --json` are the same object. `core.views` imports neither the CLI nor the API.
+

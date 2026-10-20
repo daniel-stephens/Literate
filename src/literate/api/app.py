@@ -44,13 +44,13 @@ from literate.core.protocol import ProtocolError
 from literate.core.review_types import UnknownBundleError
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import (
-    DocumentKind,
     ProjectExistsError,
     ProjectNotFoundError,
     ProjectStore,
     StoreError,
     UnknownRecordError,
 )
+from literate.core.views import checkpoint_view
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
@@ -469,24 +469,8 @@ def status_view(store: ProjectStore) -> dict[str, Any]:
 
 
 def draft_view(store: ProjectStore, checkpoint: str) -> dict[str, Any]:
-    """The facts of ``literate show --json`` for ``checkpoint``."""
-    view: dict[str, Any] = {"slug": store.slug, "checkpoint": checkpoint}
-    if checkpoint == "project":
-        view.update(
-            name=store.meta.name,
-            review_type=store.meta.review_type,
-            settings=store.settings.model_dump(),
-        )
-        return view
-    kind: DocumentKind = "protocol" if checkpoint == "scoping" else "brief"
-    if checkpoint != "scoping":
-        view["note"] = f"{checkpoint} has no draft format yet; showing the latest brief"
-    latest = store.read_latest(kind)
-    if latest is None:
-        view["version"] = None
-        return view
-    view.update(document=kind, version=latest[0], text=latest[1])
-    return view
+    """The facts of ``literate show --json`` for ``checkpoint`` (:func:`checkpoint_view`)."""
+    return checkpoint_view(store, checkpoint).facts
 
 
 def _checkpoint(name: str) -> str:

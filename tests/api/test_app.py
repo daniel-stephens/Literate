@@ -335,3 +335,90 @@ def test_new_only_starts_after_the_existing_events(client: TestClient, tmp_path:
         headers={"Last-Event-ID": str(lines)},  # a reconnect still gets what it missed
     )
     assert _parse_sse(resumed.text)[0]["id"] == lines + 1
+
+
+# ---- every checkpoint's view (H5-1a) -------------------------------------------------------------
+
+
+def test_every_checkpoint_view_matches_the_cli(
+    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from literate.core.flow import ProjectFlow
+    from literate.core.stages import CHECKPOINTS
+    from literate.runtime.cost import CostTracker
+    from literate.runtime.fake import FakeRuntime, FakeTurn
+    from literate.stages.synthesis import run_synthesis
+    from tests.core.test_synthesis import _output
+    from tests.stages.test_synthesis import to_synthesis
+
+    flow = ProjectFlow.create(tmp_path, "views", "Views", "scoping")
+    to_synthesis(flow)  # people screened and answered; the review is approved
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    assert run_synthesis(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker).ok
+    shown = [c for c in CHECKPOINTS if c != "done"]
+    assert len(shown) == 8
+    for checkpoint in shown:
+        api = client.get(f"/projects/views/checkpoints/{checkpoint}")
+        assert api.status_code == 200, checkpoint
+        assert api.json() == _cli_json(tmp_path, capsys, "show", "views", checkpoint), checkpoint
+    report = client.get("/projects/views/checkpoints/synthesis").json()
+    assert report["document"] == "report" and report["version"] == 1
+    review = client.get("/projects/views/checkpoints/review").json()
+    assert review["calibration"] is None and len(review["answers"]) == 6
+    assert client.get("/projects/views/checkpoints/done").status_code == 422
+
+
+def test_views_with_data_at_every_stage_match_the_cli(
+    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Search runs, a merged snowball, agent decisions and agent answers: not empty views."""
+    from literate.core.flow import ProjectFlow
+    from literate.core.stages import CHECKPOINTS
+    from literate.runtime.cost import CostTracker
+    from literate.runtime.fake import FakeRuntime, FakeTurn
+    from literate.stages.filter import run_filter
+    from literate.stages.review import run_review
+    from literate.stages.search import run_searches
+    from literate.stages.snowball import run_snowball
+    from tests.stages import test_filter, test_review
+    from tests.stages.test_search import HUMAN, SEEDS, Provider, _planned, _to_gather_search
+    from tests.stages.test_snowball import GO, _selection, provider
+
+    # A: plan, approved queries and full runs; a merged snowball; agent filter decisions
+    flow = ProjectFlow.create(tmp_path, "rich", "Rich", "scoping")
+    _to_gather_search(flow, SEEDS)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    flow.approve("gather.search", by=HUMAN)
+    runtime = FakeRuntime([FakeTurn.final(_selection(GO))], tracker)
+    assert run_snowball(flow, runtime, tracker, provider=provider, limit=3).ok
+    flow.approve("gather.snowball", by=HUMAN)
+    test_filter.label_sample(flow)
+    checklist = {
+        "checks": [{"id": "I1", "verdict": "met", "reason": "Evaluates an LLM."}],
+        "reason": "Fits.",
+        "confidence": 0.9,
+    }
+    screening = FakeRuntime(lambda messages: FakeTurn.final(checklist), tracker)
+    assert run_filter(flow, screening, tracker).ok
+    # B: agent answers at review
+    other = ProjectFlow.create(tmp_path, "answered", "Answered", "scoping")
+    test_review._to_review(other, start=False, blank=False)
+    answering = FakeRuntime(lambda messages: FakeTurn.final(test_review._output()), tracker)
+    assert run_review(other, answering, CostTracker(other.store, budget_usd=5.0)).ok
+
+    for slug in ("rich", "answered"):
+        for checkpoint in (c for c in CHECKPOINTS if c != "done"):
+            api = client.get(f"/projects/{slug}/checkpoints/{checkpoint}").json()
+            assert api == _cli_json(tmp_path, capsys, "show", slug, checkpoint), (slug, checkpoint)
+    search = client.get("/projects/rich/checkpoints/gather.search").json()
+    assert len(search["runs"]) == 2 and search["identification"]["records_from_databases"] == 6
+    snowball = client.get("/projects/rich/checkpoints/gather.snowball").json()
+    assert snowball["records_from_citation_searching"] == 1
+    screened = client.get("/projects/rich/checkpoints/filter").json()
+    assert screened["decisions"] and screened["decisions"][0]["checks"]
+    answers = client.get("/projects/answered/checkpoints/review").json()
+    assert {a["source"] for a in answers["answers"]} == {"agent"}
+    assert answers["calibration"]["sample"]
