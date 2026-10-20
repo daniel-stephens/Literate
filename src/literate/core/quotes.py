@@ -65,11 +65,11 @@ MAX_GAPS = 3
 """The most gaps a quote may have in a gapped match (H6-15)."""
 MAX_GAP = 400
 """The longest gap, in characters without spaces: about a caption or a footnote."""
-_FLOAT = re.compile(r"(?:Figure|Fig\.|Table|Tab\.)\d|\d+(?=[A-Z]|https?:)|[*†‡§]")
-"""How a gap (squashed) must start: a caption word and its number (``Figure 1:``), a footnote
-number followed by a capital or a link (``1 Code is at``, ``2 https://``), or a footnote symbol.
-Case-sensitive, so running prose ("tables below are …") and a number-led phrase ("3 of the 12")
-are not floats."""
+_FLOAT = re.compile(r"(?:Figure|Fig\.|Table|Tab\.)\d|[*†‡§]")
+"""How a gap (squashed) must start: a caption word and its number (``Figure 1:``) or a footnote
+symbol. Case-sensitive, so running prose ("tables below are …") is not a float. A footnote number
+is never one: in squashed text it cannot be told from a sentence or qualifier that starts with a
+number ("3 of the 12", "3 Models failed …"), which may carry the claim (TD-9)."""
 _RANK = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3}
 """Checks from weakest to strongest; an elided quote gets its weakest fragment's."""
 _WORD = re.compile(r"\w")
@@ -208,21 +208,11 @@ def _gapped(needle: str, text: str, cited: tuple[int, int]) -> bool:
         if not first and at != start:
             gap = text[start:at]
             gaps += 1
-            if gaps > MAX_GAPS or len(gap) > MAX_GAP or not _is_float(gap):
+            if gaps > MAX_GAPS or len(gap) > MAX_GAP or not _FLOAT.match(gap):
                 return False
         on_cited = on_cited or (at < cited[1] and at + low > cited[0])
         start, rest, first = at + low, rest[low:], False
     return on_cited
-
-
-def _is_float(gap: str) -> bool:
-    """Whether a (squashed) gap looks like a caption or footnote: it starts like one
-    (:data:`_FLOAT`), and one that starts with a footnote number also ends a sentence, as a
-    footnote line does ("1 Code is available at our site."), unlike a dropped qualifier that
-    starts with a number and a capital ("3 NLP benchmarks from the GLUE suite and two private")."""
-    if not _FLOAT.match(gap):
-        return False
-    return not gap[0].isdigit() or gap.endswith(".")
 
 
 def _squash(text: str) -> str:
