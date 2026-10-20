@@ -246,8 +246,13 @@ def check_llm(
             if not key:
                 return _llm_result(name, False, f"{openai_adapter.API_KEY_ENV} is not set", model)
         else:
-            url = (base_url or "").strip().rstrip("/") or local_adapter.base_url_from_env()
-            key = (os.environ.get(local_adapter.API_KEY_ENV) or "").strip()
+            default = local_adapter.base_url_from_env().rstrip("/")
+            url = (base_url or "").strip().rstrip("/") or default
+            # the server's local key goes only to the server's own default address, never to an
+            # address typed into a request
+            key = (
+                (os.environ.get(local_adapter.API_KEY_ENV) or "").strip() if url == default else ""
+            )
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         if name == "openai":
             model = (

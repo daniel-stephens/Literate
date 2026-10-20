@@ -103,6 +103,9 @@ def test_the_local_defaults_and_key_come_from_the_environment(
     assert str(seen[0].url) == "http://lm:1234/v1/models"
     assert seen[0].headers["authorization"] == "Bearer local-secret"
     assert "local-secret" not in json.dumps(result)
+    seen.clear()
+    check_llm("local", None, "http://elsewhere:9/v1", _transport(seen=seen))
+    assert "authorization" not in seen[0].headers  # the key never goes to another address
 
 
 @pytest.mark.parametrize(
@@ -190,6 +193,12 @@ def test_a_review_on_a_local_llm(tmp_path: Path) -> None:
     assert factory.calls == [("local", {"model": "llama3.1", "base_url": "http://box:11434/v1"})]
     bad = client.put("/projects/demo/config", json={"by": HUMAN, "base_url": "ftp://x"})
     assert bad.status_code == 422 and "not an http(s) URL" in bad.json()["detail"]
+
+
+def test_check_route_refuses_a_non_http_address(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path))
+    bad = client.post("/config/llm/check", json={"runtime": "local", "base_url": "file:///etc"})
+    assert bad.status_code == 422
 
 
 def test_check_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

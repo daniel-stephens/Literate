@@ -161,7 +161,9 @@ class OpenAIRuntime:
                 wire.append({"role": "user", "content": notice.content})
             tokens_in_estimate = estimate_tokens(task_text(task, messages))
             try:
-                estimate = self._tracker.check(model, tokens_in_estimate, task.max_output_tokens)
+                estimate = self._tracker.check(
+                    model, tokens_in_estimate, task.max_output_tokens, runtime=self.name
+                )
             except BudgetExceededError as exc:
                 return finish("budget", error=str(exc), turns=turn - 1)
             if cost + estimate > task.budget_remaining_usd:

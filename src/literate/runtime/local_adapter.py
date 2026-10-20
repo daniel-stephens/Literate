@@ -51,7 +51,8 @@ class LocalRuntime(OpenAIRuntime):
             base_url: The server's OpenAI-compatible address; else :func:`base_url_from_env`.
             model: The model to run; else ``$LITERATE_LOCAL_MODEL``. Required: local servers
                 have no default model.
-            api_key: Else ``$LITERATE_LOCAL_API_KEY``; a placeholder when neither is set.
+            api_key: Else ``$LITERATE_LOCAL_API_KEY`` when the address is the server's default
+                (never sent to another address); a placeholder otherwise.
             client: A stand-in client for tests.
             options: Retry settings, as for :class:`OpenAIRuntime`.
 
@@ -65,11 +66,13 @@ class LocalRuntime(OpenAIRuntime):
             )
         self.base_url = (base_url or "").strip() or base_url_from_env()
         if client is None:
-            key = api_key or os.environ.get(API_KEY_ENV) or "local"
+            # the server's own key goes only to the server's own default address
+            own = self.base_url.rstrip("/") == base_url_from_env().rstrip("/")
+            key = api_key or (os.environ.get(API_KEY_ENV) if own else None) or "local"
             client = openai.OpenAI(base_url=self.base_url, api_key=key, max_retries=0)
         super().__init__(tracker, client=client, model=chosen, **options)
 
     def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
         """Run the OpenAI loop; the model runs on the person's machine, so it costs nothing."""
-        self._tracker.charge_nothing_for(self.name, task.model or self.model)
+        self._tracker.charge_nothing_for(self.name)
         return super().run(task, tools)

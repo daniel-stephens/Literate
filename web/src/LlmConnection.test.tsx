@@ -116,6 +116,52 @@ describe("LlmConnection", () => {
     expect(await screen.findByText(/Local LLM · qwen2\.5:7b · http:\/\/localhost:1234\/v1/)).toBeInTheDocument();
   });
 
+  it("says the check failed when the server cannot be asked", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/config/llm/check") return new Response(JSON.stringify({ detail: "boom" }), { status: 500 });
+        if (url === "/api/projects/demo/config") return new Response(JSON.stringify(DEFAULT_CONFIG), { status: 200 });
+        return new Response(JSON.stringify(SERVER), { status: 200 });
+      }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    expect(await screen.findByText("LLM connection: Check failed")).toBeInTheDocument();
+  });
+
+  it("shows only the newest test when models are picked quickly", async () => {
+    const pending: ((value: LlmCheck) => void)[] = [];
+    let checks = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
+        if (url === "/api/config") return json(SERVER);
+        if (url === "/api/projects/demo/config") return json({ ...DEFAULT_CONFIG, runtime: "local", model: "a" });
+        checks += 1;
+        if (checks === 1) return json(answer({ runtime: "local", model: "a", models: ["a", "b"], tools: true })); // the bar
+        return new Promise<Response>((resolve) => pending.push((value) => resolve(json(value))));
+      }),
+    );
+    const done = (model: string, tools: boolean) => answer({ runtime: "local", model, models: ["a", "b"], tools });
+    render(<LlmConnection slug="demo" person="dana" />);
+    await screen.findByText("LLM connection: Active");
+    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    pending[0](done("a", true));
+    const model = await within(dialog).findByRole("combobox", { name: "Model" });
+    await within(dialog).findByText(/2 models listed/);
+    await userEvent.selectOptions(model, "b"); // tests b
+    await userEvent.selectOptions(model, "a"); // then a, before b answers
+    await waitFor(() => expect(pending).toHaveLength(3));
+    pending[2](done("a", true));
+    pending[1](done("b", false)); // the stale answer arrives last
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeEnabled());
+    expect(within(dialog).queryByText(/cannot call tools/)).not.toBeInTheDocument();
+  });
+
   it("warns when the provider does not list the chosen model", async () => {
     stub({ ...DEFAULT_CONFIG, runtime: "local", model: "gpt-oss" }, () =>
       answer({ runtime: "local", model: "gpt-oss", model_listed: false, models: ["llama3.1"] }),

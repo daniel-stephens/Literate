@@ -145,14 +145,13 @@ class CostTracker:
         resolved = self.resolve_model(model)
         return self._prices[resolved] if resolved is not None else FALLBACK_PRICE
 
-    def charge_nothing_for(self, runtime: str, model: str) -> None:
+    def charge_nothing_for(self, runtime: str) -> None:
         """Calls by ``runtime`` cost nothing from now on: it runs on the person's own machine.
 
-        ``model`` (the one asked for) is priced at zero for the budget check; the record of each
-        call is zero whatever model name the server reports back.
+        Keyed on the runtime, not the model name, so a cloud call with the same model id is still
+        priced; the record is zero whatever model name the server reports back.
         """
         self._free_runtimes.add(runtime)
-        self._prices[model] = (0.0, 0.0)
 
     def is_known_model(self, model: str) -> bool:
         """Whether ``model`` resolves to an entry in the price table."""
@@ -163,12 +162,16 @@ class CostTracker:
         price_in, price_out = self.price_of(model)
         return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
 
-    def check(self, model: str, tokens_in: int, max_tokens_out: int) -> float:
+    def check(
+        self, model: str, tokens_in: int, max_tokens_out: int, runtime: str | None = None
+    ) -> float:
         """Refuse a call whose estimated cost would cross the budget; return the estimate otherwise.
 
         Raises:
             BudgetExceededError: ``spent + estimate > budget``. Nothing is recorded.
         """
+        if runtime in self._free_runtimes:
+            return 0.0
         estimate = self.cost_of(model, tokens_in, max_tokens_out)
         if self._spent + estimate > self._budget:
             raise BudgetExceededError(estimate, self._spent, self._budget)
