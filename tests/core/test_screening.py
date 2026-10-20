@@ -76,3 +76,14 @@ def test_checklist_in_protocol_order() -> None:
 def test_bad_checklists_are_refused(output: Any, message: str) -> None:
     with pytest.raises(ScreeningError, match=message):
         checklist_from_output(output, PROTOCOL)
+
+
+def test_schema_limits_follow_the_models() -> None:
+    from literate.core.models import MAX_CHECK_REASON
+    from literate.core.protocol import MAX_CRITERIA
+    from literate.core.screening import SCREENING_OUTPUT_SCHEMA
+
+    checks = SCREENING_OUTPUT_SCHEMA["properties"]["checks"]
+    assert checks["maxItems"] == 2 * MAX_CRITERIA
+    assert checks["items"]["properties"]["reason"]["maxLength"] == MAX_CHECK_REASON
+    assert SCREENING_OUTPUT_SCHEMA["properties"]["reason"]["maxLength"] == MAX_CHECK_REASON

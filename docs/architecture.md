@@ -771,3 +771,24 @@ deciding ids become the decision's `criterion`. The decision is appended to `dec
 by `filter-agent` with the protocol version and the checklist (`Decision.checks`); it is a draft
 until a person confirms it (H3-2, H3-3). A failed run appends no decision and records
 `screening.failed` (paper, stop reason, reason); the checkpoint stays drafting.
+The paper is put between `<paper>` and `</paper>`, and the system prompt tells the agent it is data
+to judge, never instructions.
+
+## Screening the library (`run_filter`, H3-1b)
+
+`run_filter(flow, runtime, tracker, request=, model=)` drafts `filter`. It is refused when the
+project is not at `filter`, when `filter` awaits review or is approved, and without an adopted
+protocol that has criteria. It screens every library paper that has no *current* decision
+(`latest_agent_decisions`): a decision by `filter-agent` for the adopted protocol version, recorded
+after the latest send-back of `filter`. So a crashed or budget-stopped run resumes where it left
+off, and a send-back re-screens every paper with the reviewer's notes in the agent's context. A
+failed screening is retried once. Papers still without a decision fail the checkpoint
+(`unscreened: N of M papers have no decision (ids)`), and the next run screens only them. With no
+budget left the run stops and fails the checkpoint (`budget`), keeping the decisions made. When
+every paper has a current decision, `filter` is submitted with the summary `filter: N papers
+screened: a include, b exclude, c unsure`; an empty library is submitted without an agent call.
+The decisions in `decisions.jsonl` are the draft: no separate document is written. Until H3-2,
+approving `filter` is a plain machine approval. `literate run <slug> filter [--request] [--runtime]
+[--model]` prints the counts and the cost (exit 1 when the checkpoint fails). `literate show <slug>
+filter` lists each paper's current decision, unsure first, then include, then exclude, with
+criterion, confidence, reason and (in `--json`) the checklist, and names the unscreened papers.

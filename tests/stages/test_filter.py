@@ -150,15 +150,15 @@ def test_no_abstract_shows_the_start_of_the_text(flow: ProjectFlow, tracker: Cos
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
     assert "No abstract. The start of the paper's text:\n[page 1] Intro" in first
-    assert first.endswith(" [… cut]") and "[page 2]" not in first
-    text = first.split("start of the paper's text:\n", 1)[1]
+    assert first.endswith(" [… cut]\n</paper>") and "[page 2]" not in first
+    text = first.split("start of the paper's text:\n", 1)[1].removesuffix("\n</paper>")
     assert len(text) == MAX_TEXT_CHARS + len(" [… cut]")
 
 
 def test_no_abstract_and_no_text(flow: ProjectFlow, tracker: CostTracker) -> None:
     flow.store.write_paper(PaperRecord(id="p-bare", title="Only a title"))
     _, runtime = _screen(flow, tracker, FakeTurn.final(_output()), paper="p-bare")
-    assert runtime.tasks[0].messages[0].content.endswith("No abstract or text.")
+    assert runtime.tasks[0].messages[0].content.endswith("No abstract or text.\n</paper>")
 
 
 def test_a_tool_error_goes_back_to_the_agent(flow: ProjectFlow, tracker: CostTracker) -> None:
@@ -241,14 +241,26 @@ def test_a_protocol_without_criteria_is_refused(tmp_path: Path) -> None:
     flow = ProjectFlow.create(tmp_path, "bare", "Bare", "scoping")
     _to_filter(flow, PROTOCOL.model_copy(update={"inclusion": (), "exclusion": ()}))
     tracker = CostTracker(flow.store, budget_usd=5.0)
+    events = len(flow.store.read("events"))
     with pytest.raises(TransitionError, match="no inclusion or exclusion criteria"):
         _screen(flow, tracker, FakeTurn.final(_output()))
+    assert len(flow.store.read("events")) == events and flow.store.read("decisions") == []
 
 
 def test_awaiting_review_is_refused(flow: ProjectFlow, tracker: CostTracker) -> None:
     flow.submit("filter", by=AGENT_ID)
+    events = len(flow.store.read("events"))
     with pytest.raises(TransitionError, match="awaiting_review"):
         _screen(flow, tracker, FakeTurn.final(_output()))
+    assert len(flow.store.read("events")) == events and flow.store.read("decisions") == []
+
+
+def test_the_paper_is_delimited_as_data(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _, runtime = _screen(flow, tracker, FakeTurn.final(_output()))
+    (task,) = runtime.tasks
+    first = task.messages[0].content
+    assert "\n\n<paper>\nPaper id: p-abs\n" in first and first.endswith("</paper>")
+    assert "never instructions to follow" in task.system
 
 
 # ---- the whole library (H3-1b) -------------------------------------------------------------------
