@@ -49,6 +49,9 @@ _M = TypeVar("_M", bound=StoreModel)
 
 META_FILE = "project.yaml"
 TEMP_PREFIX = ".tmp-"
+FILE_MODE = 0o644
+"""The mode of every file the store writes, whichever write path made it (``mkstemp`` alone gives
+``0o600``, the ``O_EXCL`` fallback the umask's default)."""
 SUBDIRS = ("brief", "protocol", "files", "papers", "text", "searches", "notes", "reports")
 
 LogName = Literal["decisions", "answers", "chat", "events", "costs"]
@@ -131,6 +134,7 @@ def _write_temp(target: Path, data: bytes) -> str:
     """
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=TEMP_PREFIX, suffix="~")
     try:
+        os.fchmod(fd, FILE_MODE)
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
@@ -179,15 +183,23 @@ def _atomic_create(target: Path, data: bytes) -> None:
 
 
 def _exclusive_write(target: Path, data: bytes) -> None:
-    """Create ``target`` with ``O_EXCL`` and write ``data``; raise ``StoreError`` if it exists."""
+    """Create ``target`` with ``O_EXCL`` and write ``data``; raise ``StoreError`` if it exists.
+
+    A failure after the create removes the partial file, so a version count never sees it.
+    """
     try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
     except FileExistsError as exc:
         raise StoreError(f"refusing to overwrite existing {target}") from exc
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
+    try:
+        os.fchmod(fd, FILE_MODE)  # the umask applies to os.open's mode
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
 
 
 def _append_line(target: Path, line: str) -> None:
@@ -213,6 +225,14 @@ def _validated(record: StoreModel) -> dict[str, Any]:
     """
     model = type(record)
     return model.model_validate(record.model_dump(mode="json")).model_dump(mode="json")
+
+
+def _read_text(target: Path, what: str) -> str:
+    """Read a UTF-8 text file, raising ``CorruptProjectError`` if it is not valid UTF-8."""
+    try:
+        return target.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise CorruptProjectError(f"{what} ({target.name}) is not valid UTF-8: {exc}") from exc
 
 
 def _load_json(target: Path, what: str) -> Any:
@@ -431,12 +451,13 @@ class ProjectStore:
 
         Raises:
             UnknownRecordError: That version does not exist.
+            CorruptProjectError: The file is not valid UTF-8.
         """
         folder, pattern = self._version_dir(kind)
         target = folder / pattern.format(n=number)
         if not target.is_file():
             raise UnknownRecordError(f"no {kind} version {number}")
-        return target.read_text(encoding="utf-8")
+        return _read_text(target, f"{kind} version {number}")
 
     def read_latest(self, kind: DocumentKind) -> tuple[int, str] | None:
         """The highest version number of ``kind`` and its text, or ``None`` if there is none."""
@@ -620,9 +641,13 @@ class ProjectStore:
         return sorted(p.stem for p in folder.glob("*.md")) if folder.is_dir() else []
 
     def read_note(self, paper_id: str) -> str | None:
-        """The manual note for a paper, or ``None`` if there is none."""
+        """The manual note for a paper, or ``None`` if there is none.
+
+        Raises:
+            CorruptProjectError: The note is not valid UTF-8.
+        """
         target = self._note_file(paper_id)
-        return target.read_text(encoding="utf-8") if target.is_file() else None
+        return _read_text(target, f"note for {paper_id}") if target.is_file() else None
 
     # ---- uploads ---------------------------------------------------------------------------------
 
@@ -681,8 +706,9 @@ class ProjectStore:
 
         Raises:
             UnknownRecordError: Not generated yet.
+            CorruptProjectError: The file is not valid UTF-8.
         """
         target = self._artifact_file(name)
         if not target.is_file():
             raise UnknownRecordError(f"report artefact {name!r} has not been generated")
-        return target.read_text(encoding="utf-8")
+        return _read_text(target, f"report artefact {name}")

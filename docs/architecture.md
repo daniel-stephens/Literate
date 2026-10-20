@@ -68,8 +68,10 @@ Guarantees:
   `brief` (`brief/brief.vNNN.md`), `protocol` (`protocol/questions.vNNN.yaml`), `report`
   (`reports/report.vNNN.md`) or `query_plan` (`searches/plan.vNNN.yaml`, H2-4b). `read_latest`, `read_version` and `list_versions` read them. The file is
   created exclusively (hard link from the temp file; on file systems without hard links such as exFAT
-  or some network mounts, an `O_EXCL` create), so a duplicate version number is an error, never an
-  overwrite.
+  or some network mounts, an `O_EXCL` create that removes its partial file if the write fails), so a
+  duplicate version number is an error, never an overwrite. Every file the store writes gets mode
+  `FILE_MODE` (0644) whichever path wrote it, and a text read that is not valid UTF-8 (a version, a
+  note, a report artefact) is a `CorruptProjectError`.
 - **Logs are append-only.** `append(log, record)` adds one JSON line to `decisions`, `answers`, `chat`,
   `events` or `costs`, after checking the record is the log's model (`Decision`, `Answer`,
   `ChatMessage`, `Event`, `CostRecord` in `literate.core.models`) and re-validating its values, so a
