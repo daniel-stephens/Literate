@@ -140,8 +140,8 @@ Older rows: `docs/progress-archive.md`.
   - Quotes: most `not_found` quotes splice fragments with an inner ellipsis ("We surface 78 potential
     benchmarks...Filtering for open data reduces this count to 39"); H6-2 keeps an inner ellipsis
     strict on purpose (H6-11). Re-checked with H6-11's `check_quote` on each run's current answers,
-    the quote-check rate becomes 0.91 for gpt-4o-mini (no `not_found` left) and 0.79 for gpt-4.1
-    (7 `not_found`). A few quotes are from tables, whose extracted text differs from the rendered
+    the quote-check rate becomes 0.91 for gpt-4o-mini (no `not_found` left) and 0.77 for gpt-4.1
+    (8 `not_found`). A few quotes are from tables, whose extracted text differs from the rendered
     table.
   - Filter, gpt-4o-mini: on the fixed protocol it marks E2 "The paper is not written in English" as
     `met` for six English papers while its own reasons say the exclusion does not apply: the

@@ -970,9 +970,11 @@ across a line break joined, curly quotes and dashes made plain, whitespace colla
 `check_quote` then drops an ellipsis framing the quote (`...` or `…` at either end, as models mark a
 cut) and compares the two sides with every space removed, because PDF extraction drops spaces
 (`Ofthe39plausible`) and models add them (H6-2). An elided quote (an inner ellipsis, three or more
-dots) is checked fragment by fragment: fragments under `MIN_FRAGMENT` (20 characters without spaces)
-are ignored, the result is the weakest fragment's check, and a quote with no fragment left is
-`not_found` (H6-11, replacing H6-2's strict inner ellipsis). The result is `exact` when the quote is
+dots) that is not verbatim as a whole is checked fragment by fragment: fragments of `MIN_FRAGMENT`
+(20 characters without spaces) or more are checked as quotes and the weakest result counts, shorter
+fragments must appear verbatim on or next to the cited page, and otherwise, or with no long
+fragment, the quote is `not_found`; order is not checked (H6-11, replacing H6-2's strict inner
+ellipsis). The result is `exact` when the quote is
 on the cited page, or runs across a page break into or out of it. A soft hyphen or hyphen at a line
 break joins the word. It is `fuzzy` when `partial_ratio` is at least 0.9 on the cited page or a page
 next to it, or on the cited page joined to a neighbour (a slip in a quote across a break); an exact

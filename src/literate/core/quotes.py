@@ -111,19 +111,27 @@ def partial_ratio(needle: str, haystack: str) -> float:
 def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult:
     """Check ``quote`` against the paper's ``pages``, cited at ``page`` (see the module doc).
 
-    An elided quote (fragments joined by an inner ellipsis) is checked fragment by fragment:
-    fragments shorter than :data:`MIN_FRAGMENT` are ignored, and the result is the weakest
-    fragment's (H6-11); a quote with no fragment of that length is ``not_found``.
+    A quote that is verbatim as a whole is ``exact`` even if it holds dots (``x1, ..., xn``).
+    Otherwise an elided quote (fragments joined by an inner ellipsis) is checked fragment by
+    fragment (H6-11): each fragment of :data:`MIN_FRAGMENT` or more characters is checked as a
+    quote, and the result is the weakest one's; a shorter fragment must appear verbatim on the
+    cited page or a page next to it, or the quote is ``not_found`` (it may hold the claim, such as
+    ``99% accuracy``); so is a quote with no long fragment. Fragments need not appear in order.
     """
     texts = {p.page: _squash(normalise(p.text)) for p in pages}
-    pieces = _ELLIPSIS.split(_FRAMING_ELLIPSIS.sub("", normalise(quote)))
-    if len(pieces) == 1:
-        return _check_needle(_squash(pieces[0]), texts, page)
-    fragments = [_squash(p) for p in pieces]
-    fragments = [f for f in fragments if len(f) >= MIN_FRAGMENT and _WORD.search(f)]
-    if not fragments:
+    trimmed = _FRAMING_ELLIPSIS.sub("", normalise(quote))
+    whole = _check_needle(_squash(trimmed), texts, page)
+    pieces = _ELLIPSIS.split(trimmed)
+    if len(pieces) == 1 or whole.check == "exact":  # "x1, ..., xn" may be verbatim
+        return whole
+    fragments = [f for f in (_squash(p) for p in pieces) if _WORD.search(f)]
+    long = [f for f in fragments if len(f) >= MIN_FRAGMENT]
+    if not long:
         return QuoteResult(check="not_found")
-    results = [_check_needle(f, texts, page) for f in fragments]
+    near = "".join(texts.get(n, "") for n in (page - 1, page, page + 1))
+    if any(len(f) < MIN_FRAGMENT and f not in near for f in fragments):
+        return QuoteResult(check="not_found")  # a short fragment ("99% accuracy") is not there
+    results = [_check_needle(f, texts, page) for f in long]
     return min(results, key=lambda r: (_RANK[r.check], r.ratio))
 
 

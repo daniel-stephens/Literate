@@ -269,8 +269,9 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
   depends on which criteria a run happened to draft.
 - H6-10 Re-run `make eval` with gpt-4o-mini and gpt-4.1 after H6-7 to H6-9.
 - H6-11 Elided quotes: a quote with an inner ellipsis is checked fragment by fragment (each fragment
-  of useful length found in order on the cited page or next to it), and the review prompt asks for
-  one continuous passage where possible; the result names the weakest fragment's check.
+  of useful length checked as a quote, shorter ones verbatim on or next to the cited page; order is
+  not checked), and the review prompt asks for one continuous passage where possible; the result
+  names the weakest fragment's check.
 - H6-12 Exclusion verdicts: the filter's message and prompt say, per exclusion criterion, that
   `met` means "exclude the paper for this reason", and the checklist refuses a verdict whose reason
   contradicts it only if that can be detected cheaply; otherwise prompt wording only.

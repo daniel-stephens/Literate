@@ -150,7 +150,10 @@ def test_an_elided_quote_is_checked_fragment_by_fragment() -> None:
     assert (whole.check, whole.page) == ("exact", 1)
     # fragments one page either side of the cited page: the weakest is fuzzy
     near = "We study how large language models reason ... decline in accuracy as the context"
-    assert check_quote(near, PAGES, 2).check == "fuzzy"
+    result = check_quote(near, PAGES, 2)
+    fragments = ["We study how large language models reason", "decline in accuracy as the context"]
+    ratios = [check_quote(f, PAGES, 2).ratio for f in fragments]
+    assert result.check == "fuzzy" and result.page in (1, 3) and result.ratio == min(ratios)
     # a fragment two pages away: the weakest is wrong_page
     assert check_quote(near, PAGES, 1).check == "wrong_page"
     # a fragment found nowhere: not_found, whatever the others are
@@ -159,6 +162,19 @@ def test_an_elided_quote_is_checked_fragment_by_fragment() -> None:
     # spaced dots split too, and a short fragment is ignored
     spaced = "We study how . . . large language models reason over long inputs"
     assert check_quote(spaced, PAGES, 1).check == "exact"
+
+
+def test_a_short_fragment_must_be_on_the_page() -> None:
+    pages = [PageText(page=1, text="With the long prompt, then the model achieves 71% accuracy.")]
+    honest = check_quote("then the model achieves ... 71% accuracy", pages, 1)
+    assert honest.check == "exact"
+    made_up = check_quote("then the model achieves ... 99% accuracy", pages, 1)
+    assert made_up.check == "not_found"
+
+
+def test_a_verbatim_quote_with_dots_stays_exact() -> None:
+    pages = [PageText(page=1, text="The inputs are x1, ..., xn and the outputs y1, ..., ym.")]
+    assert check_quote("x1, ..., xn and the outputs y1, ..., ym", pages, 1).check == "exact"
 
 
 def test_an_elision_of_short_fragments_only_is_not_found() -> None:
