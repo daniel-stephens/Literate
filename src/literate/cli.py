@@ -32,6 +32,7 @@ from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
     MANUAL,
     DecisionError,
+    final_decisions,
     latest_agent_decisions,
     latest_human_decisions,
 )
@@ -446,6 +447,17 @@ def _show_filter(store: ProjectStore, out: Output) -> int:
             for d in report.disagreements
         ),
     )
+    final = final_decisions(store)
+    totals = {"include": 0, "exclude": 0, "unsure": 0}
+    for item in final.values():
+        totals[item.decision.decision] += 1
+    by_people = sum(item.source == "person" for item in final.values())
+    out.fact(
+        "final",
+        {**totals, "by_people": by_people},
+        f"final: {totals['include']} include, {totals['exclude']} exclude, "
+        f"{totals['unsure']} unsure ({by_people} by people)",
+    )
     due = checks_due(store)
     out.fact(
         "checks_due",
@@ -732,6 +744,41 @@ def cmd_decide(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_confirm(args: argparse.Namespace, out: Output) -> int:
+    """Confirm the agent's current decisions as yours: the named papers, or all with ``--all``."""
+    by = _human(args)
+    if bool(args.papers) == bool(args.all):
+        raise CliError("name the papers to confirm, or give --all")
+    flow = ProjectFlow(_open(args))
+    records, skipped = flow.confirm(args.papers or None, by=by, only=args.only)
+    out.fact("confirmed", len(records))
+    out.fact(
+        "decisions",
+        [{"paper_id": d.paper_id, "decision": d.decision} for d in records],
+        "\n".join(f"{d.paper_id}  {d.decision}  {d.criterion}" for d in records)
+        or "nothing to confirm",
+    )
+    if skipped:
+        out.fact("skipped", skipped, f"skipped (already decided by a person): {', '.join(skipped)}")
+    return EXIT_OK
+
+
+def cmd_submit(args: argparse.Namespace, out: Output) -> int:
+    """Submit ``filter`` screened by people alone (the manual path)."""
+    checkpoint = _checkpoint(args.checkpoint)
+    if checkpoint != "filter":
+        raise CliError(
+            f"only filter can be submitted by hand; {checkpoint} is submitted by its run"
+        )
+    flow = ProjectFlow(_open(args))
+    summary = flow.submit_manual_filter(by=_human(args))
+    out.fact("checkpoint", checkpoint)
+    out.fact("status", flow.machine.status)
+    out.fact("summary", summary)
+    out.fact("next", f"literate show {flow.store.slug} filter, then approve or send-back")
+    return EXIT_OK
+
+
 def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
     """The rows of a labels file: ``labels: [{paper, decision, criterion, reason}]``.
 
@@ -913,6 +960,22 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument("--file", default=None, help="a labels file (YAML) instead of one paper")
     decide.add_argument("--by", default=None, help="your id (default: $USER)")
     decide.set_defaults(func=cmd_decide)
+
+    confirm = sub.add_parser("confirm", help="confirm the filter agent's decisions as yours")
+    confirm.add_argument("slug")
+    confirm.add_argument("papers", nargs="*", metavar="PAPER", help="paper ids to confirm")
+    confirm.add_argument("--all", action="store_true", help="every paper the agent decided")
+    confirm.add_argument(
+        "--only", default=None, choices=("include", "exclude", "unsure"), help="only these"
+    )
+    confirm.add_argument("--by", default=None, help="your id (default: $USER)")
+    confirm.set_defaults(func=cmd_confirm)
+
+    submit = sub.add_parser("submit", help="submit filter screened by people alone")
+    submit.add_argument("slug")
+    submit.add_argument("checkpoint", help="filter")
+    submit.add_argument("--by", default=None, help="your id (default: $USER)")
+    submit.set_defaults(func=cmd_submit)
 
     upload = sub.add_parser("upload", help="add PDFs to the library (drives gather.upload)")
     upload.add_argument("slug")
