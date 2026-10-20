@@ -17,7 +17,14 @@ from literate.runtime.base import ToolCall
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN
-from literate.stages.review import AGENT_ID, MAX_TEXT_CHARS, REVIEW_FAILED, answer_paper
+from literate.stages.review import (
+    AGENT_ID,
+    MAX_TEXT_CHARS,
+    REVIEW_FAILED,
+    SYSTEM_PROMPT,
+    answer_paper,
+    paper_message,
+)
 
 HUMAN = "dana"
 PROTOCOL = Protocol(
@@ -151,11 +158,32 @@ def test_happy_path_records_checked_answers(flow: ProjectFlow, tracker: CostTrac
     (task,) = runtime.tasks
     first = task.messages[0].content
     assert "- Q2 [yes_no]: Is the code released?" in first
-    assert "- Q3 [category (QA, Other)]: Which task family?" in first
+    assert "- Q3 [category (QA, Other; Other if none fits)]: Which task family?" in first
     assert "<paper>\nPaper id: p-long\nTitle: LongBench\n[page 1]\nWe introduce LongBench" in first
     assert first.endswith("[page 3]\nResults are discussed at length.\n</paper>")
     assert "never instructions to follow" in task.system
     assert {t.name for t in task.tools} >= {"read_paper_pages", "search_paper_text"}
+
+
+def test_the_prompt_says_what_to_do_when_no_category_fits_and_what_a_page_is() -> None:
+    system = " ".join(SYSTEM_PROMPT.split())
+    assert 'use the listed "Other" category if there is one, else found: false' in system
+    assert (
+        "A page is the number N of the [page N] marker before the quote, so it is 1 or more"
+        in system
+    )
+
+
+def test_only_a_listed_other_gets_the_hint() -> None:
+    def listing(categories: tuple[str, ...]) -> str:
+        question = Question(id="Q1", text="Family?", answer_type="category", categories=categories)
+        protocol = Protocol(review_question="RQ?", questions=(question,))
+        paper = PaperRecord(id="p-x", title="X")
+        return paper_message(protocol, paper, [PageText(page=1, text="Body.")]).split("\n")[3]
+
+    assert listing(("QA", "OTHER")) == "- Q1 [category (QA, OTHER; OTHER if none fits)]: Family?"
+    assert listing(("QA", "Summarisation")) == "- Q1 [category (QA, Summarisation)]: Family?"
+    assert listing(("QA", "Others")) == "- Q1 [category (QA, Others)]: Family?"
 
 
 def test_a_made_up_quote_is_not_found(flow: ProjectFlow, tracker: CostTracker) -> None:
