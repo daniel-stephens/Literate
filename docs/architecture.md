@@ -948,6 +948,7 @@ the agent's `not_found`. `ProjectFlow.submit_manual_review(by)` (`literate submi
 submits a review people answered entirely; with no agent answer, approval needs no calibration.
 `show <slug> review` prints the calibration line and the checks due. `adopted_questions(store)` is
 the adopted protocol's question ids, shared by the final record and `show`.
+
 ## Synthesis document and report (`literate.core.synthesis`, H4-3a)
 
 The synthesis agent (H4-3b) submits `SYNTHESIS_OUTPUT_SCHEMA`: an overview and, per protocol

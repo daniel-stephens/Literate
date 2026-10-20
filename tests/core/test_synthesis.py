@@ -148,7 +148,8 @@ def test_the_report(flow: ProjectFlow) -> None:
     assert "**Review question.** How are LLMs evaluated on long documents?" in report
     assert (
         "Records identified: 0 from databases, 0 uploaded, 0 from citation searching; 0 duplicates "
-        "removed. Papers screened: 4. Papers included: 2." in report
+        "removed, 0 records after duplicates removed. Papers screened: 4. Papers included: 2."
+        in report
     )
     assert "## Q1. Which benchmark is used?" in report
     assert f"- **Shared benchmark**: LongBench dominates. [{long}; {two}]" in report
@@ -185,3 +186,59 @@ def test_paper_text_cannot_open_a_heading(flow: ProjectFlow) -> None:
     report = render_report(synthesis, flow.store, PROTOCOL)
     assert "\n# Injected" not in report and "\\# Injected heading" in report
     assert "\n## also" not in report and "\\## also not a heading second line" in report
+
+
+# ---- PR #98 round 1 ------------------------------------------------------------------------------
+
+
+def test_html_and_list_markers_stay_plain_text(flow: ProjectFlow) -> None:
+    flow.store.write_paper(
+        PaperRecord(
+            id="p-two",
+            title="<h2>Injected</h2> & more",
+            authors=["<b>Bold</b>"],
+            venue="<h1>v</h1>",
+            source="upload",
+        )
+    )
+    synthesis = synthesis_from_output(
+        _output(
+            Q2={"question_id": "Q2", "summary": "<h1>Injected</h1>"},
+            Q3={"question_id": "Q3", "summary": "1. not a list", "gaps": ["2) nor this"]},
+        ),
+        PROTOCOL,
+        INCLUDED,
+    )
+    report = render_report(synthesis, flow.store, PROTOCOL)
+    assert "<h1>" not in report and "<h2>" not in report and "<b>" not in report
+    assert "&lt;h1&gt;Injected&lt;/h1&gt;" in report
+    assert "&lt;h2&gt;Injected&lt;/h2&gt; &amp; more" in report
+    assert "\n1\\. not a list" in report and "- 2\\) nor this" in report
+
+
+def test_a_cited_paper_without_an_answer_lists_every_question(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "bare", "Bare", "scoping")
+    _to_review(flow, start=False, blank=False)
+    flow.answer([("p-two", "Q1", True, "LongBench", "We introduce LongBench", 1)], by=HUMAN)
+    synthesis = synthesis_from_output(_output(), PROTOCOL, INCLUDED)
+    report = render_report(synthesis, flow.store, PROTOCOL)
+    evidence = report.split("## Evidence", 1)[1].split("## References", 1)[0]
+    assert evidence.count("- Q1:") == 2 and evidence.count("- Q2: no answer") == 2
+    assert evidence.count("- Q3: no answer") == 2
+
+
+def test_colliding_keys_match_the_bibtex_export(flow: ProjectFlow) -> None:
+    from literate.export.citations import citation_key
+
+    twins = [
+        PaperRecord(id="p-a_b", title="Same title", authors=["Lee, A"], year=2024, source="upload"),
+        PaperRecord(id="p-ab", title="Same title", authors=["Lee, A"], year=2024, source="upload"),
+    ]
+    assert citation_key(twins[0]) == citation_key(twins[1])  # the suffix path is exercised
+    for paper in twins:
+        flow.store.write_paper(paper)
+    papers = [flow.store.read_paper(p) for p in flow.store.list_papers()]
+    bib_keys = re.findall(r"^@\w+\{([^,]+),", papers_to_bibtex(papers), flags=re.M)
+    keys = citation_keys(papers)
+    assert list(keys.values()) == bib_keys
+    assert keys["p-ab"] == keys["p-a_b"] + "a"  # the later one in store order gets the letter

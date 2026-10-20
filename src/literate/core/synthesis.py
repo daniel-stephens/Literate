@@ -195,7 +195,8 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
         (
             f"Records identified: {counts.records_from_databases} from databases, "
             f"{counts.records_from_uploads} uploaded, {counts.records_from_citation_searching} "
-            f"from citation searching; {counts.duplicates_removed} duplicates removed. "
+            f"from citation searching; {counts.duplicates_removed} duplicates removed, "
+            f"{counts.records_after_duplicates_removed} records after duplicates removed. "
             f"Papers screened: {screened}. Papers included: {included}."
         ),
         "",
@@ -222,7 +223,12 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
     lines += ["", "## Evidence", ""]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
-        for qid, final in answers.get(pid, {}).items():
+        for question in protocol.questions:
+            qid = question.id
+            final = answers.get(pid, {}).get(qid)
+            if final is None:
+                lines.append(f"- {qid}: no answer")
+                continue
             answer = final.answer
             if answer.found:
                 lines.append(
@@ -248,12 +254,20 @@ def _reference(paper: PaperRecord) -> str:
     return " ".join(parts)
 
 
-_BLOCK_START = re.compile(r"^[#>\-*+=|`]|^\d+[.)]\s")
+_BLOCK_START = re.compile(r"^[#>\-*+=|`~]")
+_NUMBERED = re.compile(r"^(\d+)([.)])(\s)")
 
 
 def _plain(text: str) -> str:
-    """``text`` on one line, so paper-supplied text cannot open a heading or a block."""
+    """``text`` on one line as plain text: no heading, block, list or HTML can start from it.
+
+    ``&``, ``<`` and ``>`` become entities (so no raw HTML renders), a leading block marker is
+    escaped with a backslash, and a leading ``1.`` becomes ``1\\.`` as CommonMark expects.
+    """
     line = " ".join(text.split())
+    line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    if _NUMBERED.match(line):
+        return _NUMBERED.sub(r"\1\\\2\3", line, count=1)
     return "\\" + line if _BLOCK_START.match(line) else line
 
 
