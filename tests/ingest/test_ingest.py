@@ -345,6 +345,8 @@ def test_future_years_are_ignored() -> None:
         ("Proceedings of the 62nd Annual Meeting, pages 1-9, 2024", 2024),
         ("Accepted to EMNLP 2023 Findings", 2023),
         ("IEEE IV 2026", 2026),
+        ("Vancouver, Canada, NeurIPS 2024", 2024),
+        ("Findings of ACL, EMNLP 2023", 2023),
     ],
 )
 def test_the_year_comes_from_a_publication_marker(line: str, year: int) -> None:

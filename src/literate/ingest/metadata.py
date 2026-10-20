@@ -59,11 +59,11 @@ _PUBLISHED = (
     ),
 )
 """Markers of a paper's own date on its first page, in order of trust; the phrase markers count only
-at the start of a line, and a venue marker not after ``et al.`` or a comma (:data:`_CITED`). A bare
+at the start of a line, and a venue marker not inside a citation (:func:`_cited`). A bare
 year in running text is never used: on a first page it is usually a citation (``Chang et al.,
 2024``)."""
-_CITED = re.compile(r"(?:et al\.?|,)\s*$")
-"""Text just before a venue marker that makes it part of a citation (``Liu et al., ACL 2023``)."""
+_ET_AL = re.compile(r"et al\.?,?\s*$")
+_LISTED = re.compile(r"[,;]\s*$")
 _ABSTRACT = re.compile(r"^\s*abstract\s*(?:[.:\u2014\u2013-]+\s*|$)", re.IGNORECASE)
 """The abstract heading: the word alone, or followed by ``.``, ``:`` or a dash; "Abstract Meaning
 Representation for Sembanking" is a title, not the heading."""
@@ -181,6 +181,16 @@ def _doi(text: str) -> str | None:
     return match.group(1).rstrip(".,;)]}") if match else None
 
 
+def _cited(before: str) -> bool:
+    """Whether a venue marker preceded on its line by ``before`` is part of a citation: right
+    after ``et al.``, or after a comma or semicolon inside an open parenthesis (``(Liu et al., ACL
+    2023; Kim, EMNLP 2021)``). A header such as ``Vancouver, Canada, NeurIPS 2024`` is not."""
+    if _ET_AL.search(before):
+        return True
+    inside = before.rfind("(") > before.rfind(")")
+    return inside and bool(_LISTED.search(before))
+
+
 def _year(first_page: str, arxiv_id: str | None) -> int | None:
     """The paper's own year: its arXiv id, else the first marker of :data:`_PUBLISHED` that
     matches; ``None`` when the page gives neither (or only a year after next year)."""
@@ -190,7 +200,8 @@ def _year(first_page: str, arxiv_id: str | None) -> int | None:
     for marker in _PUBLISHED:
         for match in marker.finditer(first_page):
             line_start = first_page.rfind("\n", 0, match.start()) + 1
-            if _CITED.search(first_page[line_start : match.start()]):
+            before = first_page[line_start : match.start()]
+            if marker is _PUBLISHED[1] and _cited(before):
                 continue  # a cited paper's venue, not this paper's
             year = int(match.group(match.lastindex or 1))
             if year <= latest:
