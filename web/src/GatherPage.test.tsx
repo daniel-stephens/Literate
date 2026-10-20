@@ -332,6 +332,59 @@ describe("Gather page", () => {
     expect(screen.queryByRole("button", { name: "Look up citations" })).not.toBeInTheDocument();
   });
 
+  it("lists the papers a search run returned and opens one in the viewer", async () => {
+    server(
+      {
+        status: status("gather.search", "awaiting_review"),
+        draft: {
+          slug: "demo",
+          checkpoint: "gather.search",
+          version: 1,
+          queries_approved_by: "dana",
+          plan: PLAN,
+          runs: [{ run_id: "s-3", database: "openalex", status: "ok", hits: 1, total: 5321, reason: null }],
+        },
+      },
+      {
+        "GET /projects/demo/searches/s-3": {
+          run_id: "s-3",
+          database: "openalex",
+          query: "q",
+          status: "ok",
+          records: [{ id: "openalex-W9", title: "A retrieved paper", year: 2023, abstract: "Retrieved abstract.", source: "openalex" }],
+        },
+      },
+    );
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Show papers" }));
+    await userEvent.click(await screen.findByRole("button", { name: "A retrieved paper" }));
+    expect(await screen.findByRole("dialog", { name: "A retrieved paper" })).toBeInTheDocument();
+    expect(screen.getByText("Retrieved abstract.")).toBeInTheDocument();
+  });
+
+  it("lists the whole library with where each paper came from", async () => {
+    server(
+      { status: { ...status("gather.snowball", "not_started"), papers: 3 }, draft: { slug: "demo", checkpoint: "gather.snowball", version: null } },
+      {
+        "GET /projects/demo/papers": {
+          papers: [
+            { id: "p-1", title: "Uploaded one", year: 2025, source: "upload", found_via: "upload", has_pdf: true },
+            { id: "openalex-W1", title: "Searched one", year: 2024, source: "openalex", found_via: "search", has_pdf: false },
+            { id: "openalex-W2", title: "Snowballed one", year: 2023, source: "openalex", found_via: "snowball", has_pdf: false },
+          ],
+        },
+        "GET /projects/demo/papers/p-1": { id: "p-1", title: "Uploaded one", has_pdf: true, pages: 3 },
+      },
+    );
+    await openGather();
+    await userEvent.click(await screen.findByText(/The library: 3 papers/));
+    expect(await screen.findByRole("button", { name: "Searched one" })).toBeInTheDocument();
+    expect(screen.getByText("Uploaded")).toBeInTheDocument();
+    expect(screen.getByText("Snowball (OpenAlex)")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Uploaded one" }));
+    expect(await screen.findByTitle("PDF of Uploaded one")).toBeInTheDocument();
+  });
+
   it("marks every step done once the review is past gather", async () => {
     server({ status: status("filter", "not_started"), draft: { slug: "demo", checkpoint: "filter" } });
     await openGather();

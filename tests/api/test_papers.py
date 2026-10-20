@@ -1,0 +1,123 @@
+"""Previewing papers: the library, one record, its PDF and page text, and a search run (H5-3a)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from literate.api.app import create_app
+from literate.core.flow import ProjectFlow
+from literate.core.models import PaperRecord, SearchRun
+from tests.ingest.pdfgen import make_pdf
+
+HUMAN = "dana"
+PDF = make_pdf([["A Study Of Long Documents", "Abstract", "Page one text."], ["Second page."]])
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> TestClient:
+    client = TestClient(create_app(tmp_path))
+    created = client.post(
+        "/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"}
+    )
+    assert created.status_code == 201
+    uploaded = client.put(
+        "/projects/demo/files/study.pdf",
+        params={"by": HUMAN},
+        content=PDF,
+        headers={"Content-Type": "application/pdf"},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    store = ProjectFlow.open(tmp_path, "demo").store
+    store.write_paper(
+        PaperRecord(
+            id="openalex-W1",
+            title="Found by a search",
+            authors=["Ada Lovelace"],
+            year=2024,
+            doi="10.1/x",
+            abstract="What it found.",
+            source="openalex",
+            found_via="search:s-1",
+            url="https://openalex.org/W1",
+            pdf_url="https://example.org/w1.pdf",
+        )
+    )
+    store.create_search_run(
+        SearchRun(
+            run_id="s-1",
+            database="openalex",
+            query="llm",
+            hits=1,
+            records=[PaperRecord(id="openalex-W1", title="Found by a search", source="openalex")],
+        )
+    )
+    return client
+
+
+def _upload_id(client: TestClient) -> str:
+    papers = client.get("/projects/demo/papers").json()["papers"]
+    return next(p["id"] for p in papers if p["has_pdf"])
+
+
+def test_list(client: TestClient) -> None:
+    papers = {p["title"]: p for p in client.get("/projects/demo/papers").json()["papers"]}
+    found = papers["Found by a search"]
+    assert found["has_pdf"] is False and found["source"] == "openalex"
+    assert found["pdf_url"] == "https://example.org/w1.pdf" and "abstract" not in found
+    upload = next(p for p in papers.values() if p["has_pdf"])
+    assert upload["has_text"] is True and upload["pages"] == 2 and upload["found_via"] == "upload"
+
+
+def test_one_paper(client: TestClient) -> None:
+    paper = client.get("/projects/demo/papers/openalex-W1").json()
+    assert paper["abstract"] == "What it found." and paper["authors"] == ["Ada Lovelace"]
+    assert paper["has_pdf"] is False
+
+
+def test_pdf_inline(client: TestClient) -> None:
+    response = client.get(f"/projects/demo/papers/{_upload_id(client)}/pdf")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"].startswith("inline")
+    assert response.content == PDF
+
+
+def test_pages(client: TestClient) -> None:
+    pages = client.get(f"/projects/demo/papers/{_upload_id(client)}/pages").json()["pages"]
+    assert [p["page"] for p in pages] == [1, 2] and "Second page." in pages[1]["text"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/projects/demo/papers/nope",
+        "/projects/demo/papers/openalex-W1/pdf",  # a database record has no uploaded file
+        "/projects/demo/papers/openalex-W1/pages",
+        "/projects/demo/searches/s-404",
+        "/projects/ghost/papers",
+    ],
+)
+def test_not_found(client: TestClient, path: str) -> None:
+    assert client.get(path).status_code == 404
+
+
+def test_missing_page_text_is_a_404(client: TestClient, tmp_path: Path) -> None:
+    paper_id = _upload_id(client)
+    for pages in (tmp_path / "demo" / "text").glob("*.pages.json"):
+        pages.unlink()
+    assert client.get(f"/projects/demo/papers/{paper_id}/pages").status_code == 404
+
+
+def test_bad_ids_are_refused(client: TestClient) -> None:
+    assert client.get("/projects/demo/papers/..%2F..%2Fproject").status_code in (404, 422)
+    assert client.get("/projects/demo/papers/a.b").status_code == 422
+    assert client.get("/projects/demo/searches/a.b").status_code == 422
+
+
+def test_search_run_records(client: TestClient) -> None:
+    run = client.get("/projects/demo/searches/s-1").json()
+    assert run["database"] == "openalex"
+    assert [r["title"] for r in run["records"]] == ["Found by a search"]

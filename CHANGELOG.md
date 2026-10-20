@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-3a (#185): paper viewer. `GET /projects/{slug}/papers`, `/papers/{id}`, `/papers/{id}/pdf` (inline), `/papers/{id}/pages`, `/searches/{run_id}`; a drawer shows an uploaded PDF (page jump), its text by page, and any paper's details, abstract and DOI/source/open-access links; titles open it from the library, each search run's papers and the snowball candidates; a Library section on the Gather page.
 - H5-2d (#183): gather page styling (tables, plan and candidate lists, step spacing); the databases line says which can run and points to Test connections; PROGRESS rows for #178, #180, #181.
 - H5-2c (#177): the Gather page runs upload (PDFs one at a time, with the library), search (draft queries, the plan with pilot hits and seeds found, approve queries, run them, results with PRISMA identification counts) and snowball (lookups, the agent's selection with reasons); the search and snowball views carry the parsed `plan` and `draft`; the connection check answers within 20 s; a saved config is adopted at once (PR #180 R2-1).
 - H5-2b (#176): per-review config (`config.yaml`: runtime, model, databases) edited on the Project page and read by the API, the CLI, search and snowball; `GET/PUT /projects/{slug}/config`; `POST /config/connectors/check` runs a one-record live search per database; priced models listed per runtime.
