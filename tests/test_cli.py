@@ -321,7 +321,7 @@ def test_show(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     code, out, _ = run(tmp_path, "show", "demo", "scoping", capsys=capsys)
     assert "document: protocol" in out and "version: 2" in out and "- q2" in out
     # other checkpoints show the brief with a note
-    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    code, out, _ = run(tmp_path, "show", "demo", "synthesis", capsys=capsys)
     assert code == EXIT_OK and "no draft format yet" in out and "# Brief: Demo" in out
     store.write_version("brief", "# Brief\nabout LLM evaluation")
     code, out, _ = run(tmp_path, "--json", "show", "demo", "synthesis", capsys=capsys)
@@ -331,7 +331,7 @@ def test_show(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # a project with its brief folder emptied says so
     for file in (store.path / "brief").iterdir():
         file.unlink()
-    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    code, out, _ = run(tmp_path, "show", "demo", "synthesis", capsys=capsys)
     assert code == EXIT_OK and "nothing to show: the project has no brief yet" in out
     code, _, err = run(tmp_path, "show", "demo", "nope", capsys=capsys)
     assert code == EXIT_USER_ERROR and "unknown checkpoint" in err
@@ -1140,7 +1140,7 @@ def test_decide_usage_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str])
 def test_max_papers_is_for_filter_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _at_scoping(tmp_path, capsys)
     code, _, err = run(tmp_path, "run", "demo", "scoping", "--max-papers", "2", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "for filter only" in err
+    assert code == EXIT_USER_ERROR and "for filter and review only" in err
 
 
 def test_a_null_criterion_in_a_labels_file_is_manual(
@@ -1207,3 +1207,62 @@ def test_confirm_and_submit_usage(tmp_path: Path, capsys: pytest.CaptureFixture[
     code, out, err = run(tmp_path, "submit", "demo", "filter", capsys=capsys)
     assert code == EXIT_OK, err
     assert "status: awaiting_review" in out and "filter (manual): 2 papers" in out
+
+
+# ---- review (H4-1c) ------------------------------------------------------------------------------
+
+
+def test_review_run_and_show_failed_quotes_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_review import _output, _to_review
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_review(flow, start=False, blank=False)
+    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    assert "no answers yet" in out and "unanswered: p-long, p-two" in out
+    made_up = {**_output()["answers"][0], "quote": "Nothing like this is in the paper at all"}
+    _per_paper(
+        monkeypatch,
+        {"p-long": [FakeTurn.final(_output(Q1=made_up))], "p-two": [FakeTurn.final(_output())]},
+    )
+    code, out, err = run(
+        tmp_path, "--json", "run", "demo", "review", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    data = json.loads(out)
+    assert data["status"] == "awaiting_review" and data["answered"] == 2
+    assert data["quote_checks"] == {"exact": 1, "fuzzy": 2, "wrong_page": 0, "not_found": 1}
+    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    lines = out.splitlines()[2:]
+    assert lines[0].startswith("not_found    p-long  Q1  LongBench  (p. 1:")
+    assert [line.split()[0] for line in lines] == [
+        "not_found",
+        "fuzzy",
+        "fuzzy",
+        "exact",
+        "not",
+        "not",
+    ]
+    assert "unanswered" not in out
+
+
+def test_review_run_failure_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_review import _output, _to_review
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_review(flow, start=False, blank=False)
+    _per_paper(
+        monkeypatch,
+        {
+            "p-long": [FakeTurn.failure("HTTP 500"), FakeTurn.failure("HTTP 500")],
+            "p-two": [FakeTurn.final(_output())],
+        },
+    )
+    code, out, err = run(
+        tmp_path, "run", "demo", "review", "--runtime", "fake", "--max-papers", "5", capsys=capsys
+    )
+    assert code == EXIT_FAILED and "unanswered: 1 of 2 included papers" in err
+    assert "status: failed" in out and "answered: 1" in out

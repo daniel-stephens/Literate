@@ -8,19 +8,26 @@ answer against its question's ``answer_type``; the quote check itself runs in th
 
 from __future__ import annotations
 
-import math
+import re
 from dataclasses import dataclass
 from typing import Any
 
 import jsonschema
 
+from literate.core.models import Answer
 from literate.core.protocol import MAX_QUESTIONS, Protocol, Question
+from literate.core.store import ProjectStore
 
+REVIEW = "review"
+REVIEW_AGENT = "review-agent"
+"""The ``by`` on the review agent's answers."""
 MAX_ANSWER = 2000
 MAX_QUOTE = 1000
 NOT_REPORTED = "not reported"
 """The answer text of a question the paper does not report."""
 _ERROR_CHARS = 300
+_NUMBER = re.compile(r"[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?")
+"""A plain number: ``128000``, ``128,000``, ``-0.5``; no ``1e5``, ``1_000``, ``inf`` or units."""
 
 
 class AnswerError(ValueError):
@@ -108,7 +115,8 @@ def typed_answer(question: Question, answer: str) -> str:
     """``answer`` checked against the question's type, in its stored form.
 
     Raises:
-        AnswerError: blank, or not a ``yes``/``no``, a number, or one of the categories.
+        AnswerError: blank, or not a ``yes``/``no``, a plain number (:data:`_NUMBER`), or one of
+            the categories.
     """
     text = " ".join(answer.split())
     if not text:
@@ -118,14 +126,11 @@ def typed_answer(question: Question, answer: str) -> str:
             raise AnswerError(f"{question.id}: a yes_no answer is yes or no, not {text[:40]!r}")
         return text.lower()
     if question.answer_type == "number":
-        try:
-            value = float(text.replace(",", ""))
-        except ValueError as exc:
+        if not _NUMBER.fullmatch(text):
             raise AnswerError(
-                f"{question.id}: a number answer must be a number, not {text[:40]!r}"
-            ) from exc
-        if not math.isfinite(value):
-            raise AnswerError(f"{question.id}: a number answer must be finite")
+                f"{question.id}: a number answer is digits with an optional sign, thousands "
+                f"commas and decimal point, not {text[:40]!r}"
+            )
         return text
     if question.answer_type == "category":
         for category in question.categories:
@@ -140,3 +145,31 @@ def typed_answer(question: Question, answer: str) -> str:
 def _short(exc: Exception) -> str:
     text = " ".join(str(exc).split())
     return text if len(text) <= _ERROR_CHARS else text[: _ERROR_CHARS - 1] + "…"
+
+
+def latest_agent_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
+    """Each paper's current agent answers, by paper id and question id.
+
+    Current means by :data:`REVIEW_AGENT`, for the adopted protocol version, and recorded after the
+    latest send-back of ``review`` (a send-back asks for new answers). The newest one wins.
+    """
+    version = store.meta.protocol_version
+    sent_back = [
+        e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == REVIEW
+    ]
+    since = sent_back[-1] if sent_back else None
+    current: dict[str, dict[str, Answer]] = {}
+    for answer in store.read("answers"):
+        if (
+            answer.by == REVIEW_AGENT
+            and answer.protocol_version == version
+            and (since is None or answer.time > since)
+        ):
+            current.setdefault(answer.paper_id, {})[answer.question_id] = answer
+    return current
+
+
+def answered_papers(store: ProjectStore, protocol: Protocol) -> set[str]:
+    """Papers whose current agent answers cover every question of ``protocol``."""
+    wanted = {q.id for q in protocol.questions}
+    return {p for p, answers in latest_agent_answers(store).items() if wanted <= answers.keys()}

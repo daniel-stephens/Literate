@@ -138,3 +138,8 @@ def record_agent_run(
             },
         ),
     )
+
+
+def data_text(text: str) -> str:
+    """``text`` safe to put between ``<paper>`` tags: a literal closing tag is neutralised."""
+    return text.replace("</paper>", "</ paper>").replace("<paper>", "< paper>")
