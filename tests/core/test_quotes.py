@@ -388,7 +388,7 @@ QUALIFIED = [
     "quote",
     [
         "Our method improves accuracy on benchmarks we evaluated in every setting.",
-        # the only gap is lowercase prose ("tables below are not"), not a caption
+        # the only gap is prose ("tables below are not"): it does not start like a float
         "In every experiment reported here we found that complete for each benchmark we evaluated.",
     ],
 )
@@ -396,7 +396,52 @@ def test_a_number_led_or_lowercase_gap_is_not_a_float(quote: str) -> None:
     assert check_quote(quote, QUALIFIED, 1).check == "not_found"
 
 
-def test_a_footnote_gap_is_bridged() -> None:
+def test_a_numbered_footnote_gap_is_not_bridged() -> None:
+    # a footnote number cannot be told from a number-led sentence once squashed: a person checks
     quote = "We release the code for every experiment. For example, the scores are listed."
-    result = check_quote(quote, QUALIFIED, 1)
-    assert (result.check, result.page) == ("fuzzy", 1)
+    assert check_quote(quote, QUALIFIED, 1).check == "not_found"
+
+
+def test_a_footnote_symbol_gap_is_bridged() -> None:
+    pages = [
+        PageText(
+            page=1,
+            text=(
+                "We release the code for every experiment. For\n* Code is at our site.\n"
+                "example, the scores are listed. See the appendix."
+            ),
+        )
+    ]
+    quote = "We release the code for every experiment. For example, the scores are listed."
+    assert check_quote(quote, pages, 1).check == "fuzzy"
+
+
+def test_a_number_and_capital_led_qualifier_is_not_a_footnote() -> None:
+    pages = [
+        PageText(
+            page=1,
+            text=(
+                "Our method improves accuracy on 3 NLP benchmarks from the GLUE suite and two "
+                "private sets we evaluated in every setting."
+            ),
+        )
+    ]
+    quote = "Our method improves accuracy on sets we evaluated in every setting."
+    assert check_quote(quote, pages, 1).check == "not_found"
+
+
+def test_a_dropped_number_led_sentence_is_not_bridged() -> None:
+    pages = [
+        PageText(
+            page=1,
+            text=(
+                "Our results improve on all the tasks we tried. 3 Models failed to converge on the "
+                "hardest split. Overall the method is robust across settings."
+            ),
+        )
+    ]
+    quote = (
+        "Our results improve on all the tasks we tried. Overall the method is robust across "
+        "settings."
+    )
+    assert check_quote(quote, pages, 1).check == "not_found"
