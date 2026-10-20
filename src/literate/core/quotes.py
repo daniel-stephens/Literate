@@ -5,8 +5,8 @@ U+FB01 ``fi`` ligature becomes ``fi``), soft hyphens removed, words hyphenated a
 break joined, curly quotes and dashes unified, whitespace collapsed; case is kept.
 :func:`check_quote` then drops an ellipsis framing the quote (``...`` or ``…`` at either end),
 checks an elided quote (an inner ellipsis) fragment by fragment, and compares with every space
-removed, since PDF extraction drops spaces (``Ofthe39plausible``) and models add them; it looks
-for the quote:
+removed, since PDF extraction drops spaces (``Ofthe39plausible``) and models add them, and with a
+hyphen between a word character and a letter removed (``8B-Instruct``); it looks for the quote:
 
 - ``exact``: on the cited page, or running across a page break into or out of it;
 - ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
@@ -45,8 +45,9 @@ _TRANSLATE: dict[int, str | None] = {
 _LINE_HYPHEN = re.compile(r"(\w)[-\u00ad\u2010][ \t]*\r?\n[ \t]*(\w)")
 """A word broken across a line by a hyphen, a soft hyphen or U+2010; joined before translation."""
 _SPACE = re.compile(r"\s+")
-_INNER_HYPHEN = re.compile(r"(?<=\w)-(?=\w)")
-"""A hyphen between two word characters (``8B-Instruct``, ``multi-step``)."""
+_INNER_HYPHEN = re.compile(r"(?<=\w)-(?=[^\W\d_])")
+"""A hyphen after a word character and before a letter (``8B-Instruct``, ``multi-step``); one
+before a digit stays, so a sign touching a word (``to-0.5``) and a range (``3-5``) are kept."""
 _FRAMING_ELLIPSIS = re.compile(r"^\s*(?:\.\s*){3,}|(?:\s*\.){3,}\s*$")
 """Three or more dots, spaced or not, at the start or end of a normalised quote (NFKC makes ``…``
 three dots). A sentence's own full stop just before a trailing ellipsis (``reasoning....``) goes
@@ -162,9 +163,10 @@ def _check_needle(needle: str, texts: dict[int, str], page: int) -> QuoteResult:
 
 def _squash(text: str) -> str:
     """``text`` without whitespace or intra-word hyphens: the comparison form of
-    :func:`check_quote`. A hyphen with a letter or digit on both sides goes (H6-14), since a real
-    hyphen at a line break ("8B-\\nInstruct") is joined away by :func:`normalise`; a sign or a
-    leading dash ("-0.5", "- item") stays."""
+    :func:`check_quote`. A hyphen between a word character and a letter goes (H6-14), since a
+    real hyphen at a line break ("8B-\\nInstruct") is joined away by :func:`normalise`; a hyphen
+    before a digit (a sign, even one touching a word as in "to-0.5", or a range) stays, as does a
+    leading dash."""
     return _SPACE.sub("", _INNER_HYPHEN.sub("", text))
 
 

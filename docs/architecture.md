@@ -971,9 +971,10 @@ Both sides go through `normalise`: Unicode NFKC (ligatures), soft hyphens remove
 across a line break joined, curly quotes and dashes made plain, whitespace collapsed, case kept.
 `check_quote` then drops an ellipsis framing the quote (`...` or `…` at either end, as models mark a
 cut) and compares the two sides with every space removed, because PDF extraction drops spaces
-(`Ofthe39plausible`) and models add them (H6-2), and with every hyphen between two word characters
-removed, because a real hyphen at a line break (`8B-` / `Instruct`) is joined away by `normalise`;
-a sign or a leading dash (`-0.5`) is kept (H6-14). An elided quote (an inner ellipsis, three or more
+(`Ofthe39plausible`) and models add them (H6-2), and with every hyphen between a word character and
+a letter removed, because a real hyphen at a line break (`8B-` / `Instruct`) is joined away by
+`normalise`; a hyphen before a digit (a sign, even one touching a word as in `to-0.5`, or a range)
+and a leading dash are kept (H6-14). An elided quote (an inner ellipsis, three or more
 dots) that is not verbatim as a whole is checked fragment by fragment: fragments of `MIN_FRAGMENT`
 (20 characters without spaces) or more are checked as quotes and the weakest result counts, shorter
 fragments must appear verbatim on or next to the cited page, and otherwise, or with no long
