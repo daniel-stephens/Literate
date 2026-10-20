@@ -110,12 +110,16 @@ Verdict = Literal["met", "not_met", "unclear"]
 """How one criterion applies to a paper; for an exclusion criterion ``met`` means it excludes."""
 
 
+MAX_CHECK_REASON = 500
+"""Most characters of a :class:`CriterionCheck` reason (and of the agent's overall reason)."""
+
+
 class CriterionCheck(StoreModel):
     """One line of a screening checklist: a protocol criterion, its verdict and why."""
 
     id: str = Field(pattern=r"^[IE][1-9]\d*$")
     verdict: Verdict
-    reason: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=1, max_length=MAX_CHECK_REASON)
 
 
 class Decision(StoreModel):

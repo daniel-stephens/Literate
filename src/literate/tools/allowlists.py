@@ -23,6 +23,8 @@ ALLOWLISTS: dict[str, frozenset[str]] = {
     "gather.snowball": frozenset(
         {"read_brief", "list_papers", "fetch_references", "fetch_citations", "write_draft"}
     ),
+    # record_decision and write_draft are not registered in v0: the filter agent's decision comes
+    # back through submit_output and code records it (DECISIONS 2026-10-20)
     "filter": READ_TOOLS | {"record_decision", "write_draft"},
     "review": READ_TOOLS | {"record_answer", "write_draft"},
     "synthesis": READ_TOOLS | {"write_draft"},

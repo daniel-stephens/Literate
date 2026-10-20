@@ -14,10 +14,10 @@ from typing import Any
 import jsonschema
 from pydantic import ValidationError
 
-from literate.core.models import CriterionCheck, DecisionValue
-from literate.core.protocol import Protocol
+from literate.core.models import MAX_CHECK_REASON, CriterionCheck, DecisionValue
+from literate.core.protocol import MAX_CRITERIA, Protocol
 
-MAX_REASON = 500
+MAX_REASON = MAX_CHECK_REASON
 _ERROR_CHARS = 300
 
 
@@ -31,7 +31,7 @@ SCREENING_OUTPUT_SCHEMA: dict[str, Any] = {
         "checks": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 40,
+            "maxItems": 2 * MAX_CRITERIA,  # inclusion and exclusion criteria
             "items": {
                 "type": "object",
                 "properties": {

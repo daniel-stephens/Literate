@@ -48,6 +48,8 @@ literate approve my-review gather.search --by alex               # approve the r
 literate run my-review gather.snowball                           # references and citations; the agent selects
 literate show my-review gather.snowball                          # candidates and the selection
 literate approve my-review gather.snowball --by alex             # the selection enters the library
+literate run my-review filter                                    # the filter agent screens every paper
+literate show my-review filter                                   # decisions, unsure first
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex

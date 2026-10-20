@@ -55,7 +55,7 @@ def test_create_list_status_show_match_the_cli(
     assert created["checkpoint"] == "project" and created["status"] == "awaiting_review"
     assert client.get("/projects").json() == {"projects": ["demo"]}
     assert client.get("/projects/demo").json() == _cli_json(tmp_path, capsys, "status", "demo")
-    for checkpoint in ("project", "scoping", "filter"):
+    for checkpoint in ("project", "scoping", "review"):
         api = client.get(f"/projects/demo/checkpoints/{checkpoint}").json()
         assert api == _cli_json(tmp_path, capsys, "show", "demo", checkpoint), checkpoint
     ProjectStore.open(tmp_path, "demo").write_version("protocol", PROTOCOL)
