@@ -811,6 +811,7 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
             slug=args.slug,
             model=args.model,
             preflight=preflight,
+            protocol=Path(args.protocol) if args.protocol else None,
         )
     except EvalError as exc:
         raise CliError(str(exc)) from exc
@@ -1055,6 +1056,11 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation = sub.add_parser("eval", help="run the evaluation on the benchmark papers")
     evaluation.add_argument("--papers", required=True, help="folder of benchmark PDFs")
     evaluation.add_argument("--labels", required=True, help="provisional filter labels (YAML)")
+    evaluation.add_argument(
+        "--protocol",
+        default=None,
+        help="a protocol (YAML) to screen and review against instead of the scoping draft",
+    )
     evaluation.add_argument("--slug", default="eval-benchmarks", help="new project slug")
     evaluation.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
     evaluation.add_argument("--model", default=None, help="model name")

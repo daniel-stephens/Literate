@@ -368,3 +368,93 @@ def test_a_stop_reason_is_labelled_once(
     from literate.evaluation import _labelled
 
     assert _labelled(stop_reason, reason) == expected
+
+
+# ---- a fixed protocol (H6-9) -------------------------------------------------------------------
+
+FIXED = """provisional: true
+review_question: How are LLMs evaluated on long inputs?
+questions:
+- id: Q1
+  text: Which benchmark is used?
+  answer_type: text
+- id: Q2
+  text: Which metric is reported?
+  answer_type: text
+inclusion:
+- id: I1
+  text: Evaluates a fixed-protocol language model.
+exclusion:
+- id: E1
+  text: Fixed-protocol exclusion for other topics.
+"""
+
+
+def test_a_fixed_protocol_replaces_the_draft_and_the_draft_is_reported(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    from literate.core.protocol import protocol_from_yaml
+
+    fixed = tmp_path / "protocol.yaml"
+    fixed.write_text(FIXED)
+    root = tmp_path / "projects"
+    result = run_eval(root, pdfs, labels, _runtime(), protocol=fixed)
+    assert result.reached == "done" and result.protocol == "fixed:protocol.yaml (provisional)"
+    project = root / "eval-benchmarks"
+    adopted = protocol_from_yaml((project / "protocol" / "questions.v002.yaml").read_text())
+    assert [c.text for c in adopted.inclusion] == ["Evaluates a fixed-protocol language model."]
+    draft = protocol_from_yaml((project / "protocol" / "questions.v001.yaml").read_text())
+    assert result.drafted_criteria == [
+        f"{c.id}: {c.text}" for c in (*draft.inclusion, *draft.exclusion)
+    ]
+    assert result.drafted_criteria and "fixed-protocol" not in " ".join(result.drafted_criteria)
+    events = [json.loads(line) for line in (project / "events.jsonl").read_text().splitlines()]
+    (edited,) = [e for e in events if e["kind"] == "protocol.edited"]
+    assert edited["by"] == STAND_IN and edited["data"]["version"] == 2
+
+
+def test_without_a_protocol_the_draft_is_used(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    result = run_eval(tmp_path / "projects", pdfs, labels, _runtime())
+    assert result.protocol == "drafted" and result.drafted_criteria
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("provisional: true\nreview_question: Only a question?\n", "not a valid protocol"),
+        ("- a list\n", "must be a protocol mapping"),
+        ("key: [unclosed\n", "cannot read the protocol"),
+    ],
+)
+def test_a_bad_protocol_file_is_refused_before_anything_is_written(
+    tmp_path: Path, pdfs: list[Path], labels: Path, text: str, message: str
+) -> None:
+    bad = tmp_path / "protocol.yaml"
+    bad.write_text(text)
+    root = tmp_path / "projects"
+    with pytest.raises(EvalError, match=message):
+        run_eval(root, pdfs, labels, _runtime(), protocol=bad)
+    assert not (root / "eval-benchmarks").exists()
+
+
+def test_the_shipped_eval_protocol_fits_the_labels() -> None:
+    import yaml
+
+    from literate.core.protocol import protocol_from_yaml
+    from literate.evaluation import load_protocol
+
+    root = Path(__file__).resolve().parents[1]
+    text, provisional = load_protocol(root / "eval" / "protocol.yaml")
+    protocol = protocol_from_yaml(text)
+    assert provisional
+    for question in protocol.questions:
+        if question.answer_type == "category":
+            assert any(c.casefold() == "other" for c in question.categories), question.id
+    labels = yaml.safe_load((root / "eval" / "labels" / "filter.yaml").read_text())["labels"]
+    excluded = [row for row in labels if row["decision"] == "exclude"]
+    assert [row["file"] for row in excluded] == ["IEEE_IV_2026.pdf"]
+    assert "does not evaluate LLMs" in excluded[0]["reason"]
+    (e1,) = [c for c in protocol.exclusion if c.id == "E1"]
+    assert "does not evaluate language models" in e1.text

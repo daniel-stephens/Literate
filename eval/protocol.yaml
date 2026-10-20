@@ -1,0 +1,38 @@
+# Provisional protocol for the eval (SPEC §6, H6-9), written by the Lead for the eval question so
+# that filter agreement and the review measure screening and answering, not which criteria a run's
+# scoping drafted. The criteria agree with eval/labels/filter.yaml: the one excluded paper (an
+# LLM-guided systematic review) meets E1. Replace with a person's protocol.
+provisional: true
+review_question: How are large language models evaluated on multi-step reasoning and investigation
+  over long documents or narratives?
+questions:
+- id: Q1
+  text: What benchmark or dataset does the paper introduce or use for the evaluation?
+  answer_type: text
+- id: Q2
+  text: What kind of documents or narratives does the evaluation use as input?
+  answer_type: category
+  categories: [fiction or stories, emails or messages, encyclopedic or web text, scientific or technical documents, Other]
+- id: Q3
+  text: What kind of reasoning does the evaluation target?
+  answer_type: category
+  categories: [deductive, inductive, abductive, multi-hop retrieval, Other]
+- id: Q4
+  text: Which language models are evaluated?
+  answer_type: text
+- id: Q5
+  text: What is the main evaluation metric?
+  answer_type: text
+- id: Q6
+  text: Does a task require combining information from more than one document or passage?
+  answer_type: yes_no
+inclusion:
+- id: I1
+  text: The paper evaluates large language models or agents built on them.
+- id: I2
+  text: The evaluation involves multi-step reasoning, investigation, or long documents or narratives.
+exclusion:
+- id: E1
+  text: The paper does not evaluate language models, for example it only uses one as a tool.
+- id: E2
+  text: The paper is not written in English.
