@@ -55,6 +55,8 @@ literate decide my-review --file eval/labels/filter.yaml --by alex   # many labe
 literate confirm my-review --all --only include --by alex        # accept the agent's includes
 literate submit my-review filter --by alex                       # or: people screened every paper
 literate approve my-review filter --by alex                      # needs the calibration and checks
+literate run my-review review                                    # answers with quotes and pages
+literate show my-review review                                   # failed quote checks first
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex

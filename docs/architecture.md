@@ -889,3 +889,21 @@ Each found answer gets `check_quote`'s result. One `Answer` per question is appe
 failure appends no answer, records `review.failed`, and leaves the checkpoint drafting. `Answer` now
 enforces rule 2: a found answer needs a quote and a page, a not-reported one has neither.
 
+## The review run (`run_review`, H4-1c)
+
+`run_review(flow, runtime, tracker, request=, model=, max_papers=)` drafts `review` over
+`included_papers`. A paper's *current* answers (`latest_agent_answers`) are the newest by
+`review-agent` per question for the adopted protocol, recorded after the latest send-back of
+`review`; a paper is answered when they cover every question. Each unanswered paper with page text
+gets `answer_paper`, retried once. Papers still unanswered, and included papers without page text,
+fail the checkpoint (`unanswered: N of M included papers have no answers (ids); no page text
+(upload the PDF): ids`), and the next run answers only them. A run with no budget left fails as
+`budget` and keeps what was answered; `max_papers` caps the papers tried. Once all are answered,
+`review` is submitted with `review: N papers answered: F found, R not reported; quote checks: …`.
+With no included papers it is submitted without an agent call. A send-back makes every paper due
+again, with the notes in the agent's context. Approving `review` as `auto` is refused while any
+current answer's quote is `not_found` (SPEC §3.8); a person's approval is not blocked here
+(verification comes with H4-2). `literate run <slug> review` prints the counts and the cost (exit 1
+on failure). `literate show <slug> review` lists the answers, failed quote checks first. Page text
+and paper fields inside `<paper>` tags go through `data_text`, which neutralises a literal tag.
+

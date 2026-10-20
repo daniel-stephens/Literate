@@ -33,7 +33,7 @@ from literate.core.screening import (
 from literate.core.store import ProjectStore, UnknownRecordError
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
-from literate.stages.base import build_task, record_agent_run, run_agent
+from literate.stages.base import build_task, data_text, record_agent_run, run_agent
 from literate.tools.registry import shorten
 
 CHECKPOINT = "filter"
@@ -201,7 +201,7 @@ def paper_message(
         )
     asks = f"The person asks:\n{request.strip()}\n\n" if request.strip() else ""
     question = f"Review question: {protocol.review_question}"
-    paper_text = "\n".join(lines)
+    paper_text = data_text("\n".join(lines))
     return f"{asks}{question}\n\nCriteria:\n{criteria}\n\n<paper>\n{paper_text}\n</paper>"
 
 

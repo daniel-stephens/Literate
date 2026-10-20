@@ -60,8 +60,12 @@ def test_answers_in_protocol_order_and_typed() -> None:
         ),
         (_output(Q1={**_found("Q1", "x"), "quote": "  "}), "needs a quote and a page"),
         (_output(Q2=_found("Q2", "maybe")), "yes_no answer is yes or no"),
-        (_output(Q3=_found("Q3", "many")), "must be a number"),
-        (_output(Q3=_found("Q3", "inf")), "must be finite"),
+        (_output(Q3=_found("Q3", "many")), "a number answer is digits"),
+        (_output(Q3=_found("Q3", "inf")), "a number answer is digits"),
+        (_output(Q3=_found("Q3", "1e5")), "a number answer is digits"),
+        (_output(Q3=_found("Q3", "1_000")), "a number answer is digits"),
+        (_output(Q3=_found("Q3", "12,34")), "a number answer is digits"),
+        (_output(Q3=_found("Q3", "128k")), "a number answer is digits"),
         (_output(Q4=_found("Q4", "Translation")), "not one of QA, Summarisation"),
         (_output(Q1=_found("Q1", "   ")), "must not be blank"),
         (_output(Q1={**_found("Q1", "x"), "page": 0}), "invalid review output"),
@@ -87,3 +91,8 @@ def test_an_answer_record_needs_its_quote_when_found() -> None:
     with pytest.raises(ValueError, match="has no quote check"):
         Answer(**base, found=False, quote_check="not_found")
     assert Answer(**base, found=False).quote is None
+
+
+@pytest.mark.parametrize("number", ["128000", "128,000", "-0.5", "+3", "1,234,567.89"])
+def test_plain_numbers_are_accepted(number: str) -> None:
+    assert typed_answer(PROTOCOL.questions[2], number) == number

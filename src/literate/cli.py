@@ -4,11 +4,12 @@
 through :class:`~literate.core.flow.ProjectFlow`; ``run scoping`` runs the scoping agent on the
 selected runtime; ``run gather.search`` runs the query agent, or the approved queries after
 ``approve-queries``; ``run gather.snowball`` looks up citations and runs the snowball agent;
-``run filter`` screens the library with the filter agent. The CLI never writes a file itself and
-never imports a vendor SDK (runtimes are built by :func:`~literate.runtime.select.make_runtime`).
-``run`` for later checkpoints, ``chat``, ``export`` and ``eval`` are registered so the help is
-complete, and exit with :data:`EXIT_NOT_YET` until their backlog items land. Output is plain text,
-one fact per line, or one JSON object with ``--json``.
+``run filter`` screens the library with the filter agent; ``run review`` answers the included
+papers. The CLI never writes a file itself and never imports a vendor SDK (runtimes are built by
+:func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
+``export`` and ``eval`` are registered so the help is complete, and exit with
+:data:`EXIT_NOT_YET` until their backlog items land. Output is plain text, one fact per line, or
+one JSON object with ``--json``.
 
 Exit codes: 0 success; 1 the agent ran and its checkpoint failed; 2 a usage or user error (unknown
 project, forbidden transition, bad name or file); 3 a command that is not implemented yet.
@@ -27,12 +28,14 @@ from typing import Any, TextIO
 import yaml
 
 from literate import __version__
+from literate.core.answers import latest_agent_answers
 from literate.core.brief import BriefMissingError
 from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
     MANUAL,
     DecisionError,
     final_decisions,
+    included_papers,
     latest_agent_decisions,
     latest_human_decisions,
 )
@@ -50,6 +53,7 @@ from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
 from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.filter import run_filter
+from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
 from literate.stages.search import run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
@@ -67,7 +71,6 @@ NOT_YET: dict[str, str] = {
 
 RUN_LATER: dict[str, str] = {
     "gather.upload": "no agent: add papers with `literate upload`",
-    "review": "H4-1 (Q&A review agent)",
     "synthesis": "H4-3 (synthesis agent)",
 }
 """Checkpoints whose agent a later backlog item delivers; ``run`` exits 3 naming it."""
@@ -257,6 +260,8 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
         return _show_snowball(store, out)
     if checkpoint == "filter":
         return _show_filter(store, out)
+    if checkpoint == "review":
+        return _show_review(store, out)
     if checkpoint == "project":
         settings = store.settings.model_dump()
         out.fact("name", store.meta.name)
@@ -470,6 +475,70 @@ def _show_filter(store: ProjectStore, out: Output) -> int:
     return EXIT_OK
 
 
+_CHECK_ORDER = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3, None: 4}
+
+
+def _show_review(store: ProjectStore, out: Output) -> int:
+    """The current answers, failed quote checks first (SPEC §3.8), then the rest."""
+    included = set(included_papers(store))
+    answers = [
+        a
+        for paper, by_question in latest_agent_answers(store).items()
+        if paper in included
+        for a in by_question.values()
+    ]
+    answers.sort(key=lambda a: (_CHECK_ORDER[a.quote_check], a.paper_id, a.question_id))
+    out.fact(
+        "answers",
+        [a.model_dump(mode="json", exclude={"time"}) for a in answers],
+        "\n".join(
+            f"{a.quote_check or 'not reported':<12} {a.paper_id}  {a.question_id}  {a.answer}"
+            + (f'  (p. {a.page}: "{a.quote}")' if a.found else "")
+            for a in answers
+        )
+        or "no answers yet (literate run … review)",
+    )
+    unanswered = [p for p in included_papers(store) if p not in latest_agent_answers(store)]
+    if unanswered:
+        out.fact("unanswered", unanswered, f"unanswered: {', '.join(unanswered)}")
+    return EXIT_OK
+
+
+def _run_review(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
+    """``run review``: answer every included paper without current answers, then submit."""
+    store = flow.store
+    tracker, runtime = _runtime(args, store)
+    outcome = run_review(
+        flow,
+        runtime,
+        tracker,
+        request=args.request or "",
+        model=args.model,
+        max_papers=args.max_papers,
+    )
+    out.fact("checkpoint", "review")
+    out.fact("status", flow.machine.status)
+    out.fact("ok", outcome.ok)
+    out.fact("stop_reason", outcome.stop_reason)
+    out.fact("answered", outcome.answered)
+    out.fact("found", outcome.found)
+    out.fact("not_reported", outcome.not_reported)
+    out.fact(
+        "quote_checks",
+        outcome.quote_checks,
+        "quote checks: " + ", ".join(f"{n} {k}" for k, n in outcome.quote_checks.items()),
+    )
+    out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
+    if outcome.ok:
+        out.fact("next", f"literate show {store.slug} review, then approve or send-back")
+        return EXIT_OK
+    out.fact("missing", list(outcome.missing))
+    out.fact("reason", outcome.reason)
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    sys.stderr.write(f"literate: review failed: {outcome.reason}\n")
+    return EXIT_FAILED
+
+
 def _run_filter(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
     """``run filter``: screen every paper without a current decision, then submit."""
     store = flow.store
@@ -575,7 +644,7 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
     """Run the agent of a checkpoint (``scoping``, ``gather.search``, ``gather.snowball``,
     ``filter``)."""
     checkpoint = _checkpoint(args.checkpoint)
-    if checkpoint not in ("scoping", "gather.search", "gather.snowball", "filter"):
+    if checkpoint not in ("scoping", "gather.search", "gather.snowball", "filter", "review"):
         later = RUN_LATER.get(checkpoint, "no agent: a person completes this checkpoint")
         sys.stderr.write(f"literate: `run {checkpoint}` is not implemented yet; {later}.\n")
         return EXIT_NOT_YET
@@ -591,8 +660,8 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
         )
     if checkpoint != "scoping" and args.questions:
         raise CliError("--questions is for scoping only")
-    if checkpoint != "filter" and args.max_papers is not None:
-        raise CliError("--max-papers is for filter only")
+    if checkpoint not in ("filter", "review") and args.max_papers is not None:
+        raise CliError("--max-papers is for filter and review only")
     if args.max_papers is not None and args.max_papers < 1:
         raise CliError("--max-papers must be at least 1")
     if checkpoint == "gather.search":
@@ -601,6 +670,8 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
         return _run_snowball(args, out, flow)
     if checkpoint == "filter":
         return _run_filter(args, out, flow)
+    if checkpoint == "review":
+        return _run_review(args, out, flow)
     lists = _question_lists(flow.store, [Path(p) for p in args.questions])  # before any write
     tracker, runtime = _runtime(args, flow.store)
     existing = set(flow.store.list_files())  # an identical list already there is reused
@@ -919,7 +990,8 @@ def build_parser() -> argparse.ArgumentParser:
     show.set_defaults(func=cmd_show)
 
     run_ = sub.add_parser(
-        "run", help="run a checkpoint's agent (scoping, gather.search, gather.snowball, filter)"
+        "run",
+        help="run a checkpoint's agent (scoping, gather.search, gather.snowball, filter, review)",
     )
     run_.add_argument("slug")
     run_.add_argument("checkpoint", help="the checkpoint to draft, e.g. scoping")
@@ -936,7 +1008,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_.add_argument("--model", default=None, help="model name for this run")
     run_.add_argument(
-        "--max-papers", type=int, default=None, help="filter: screen at most this many papers"
+        "--max-papers", type=int, default=None, help="filter, review: try at most this many papers"
     )
     run_.set_defaults(func=cmd_run)
 

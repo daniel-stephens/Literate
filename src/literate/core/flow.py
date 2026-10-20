@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
+from literate.core.answers import REVIEW, latest_agent_answers
 from literate.core.brief import (
     HEADINGS,
     BriefUpdate,
@@ -31,7 +32,7 @@ from literate.core.decisions import (
     require_person,
 )
 from literate.core.dedupe import DedupeResult, dedupe
-from literate.core.machine import StageMachine, TransitionError, require_human
+from literate.core.machine import AUTO_APPROVER, StageMachine, TransitionError, require_human
 from literate.core.models import Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
@@ -229,6 +230,7 @@ class ProjectFlow:
         results = self._check_search_results(checkpoint)
         selection = self._snowball_to_merge(checkpoint)
         self._check_filter(checkpoint)
+        self._check_review(checkpoint, by)
         self._machine.approve(checkpoint, by=by)
         if results is not None:
             self._merge_results(results, by)
@@ -550,6 +552,24 @@ class ProjectFlow:
                 },
             ),
         )
+
+    def _check_review(self, checkpoint: str, by: str) -> None:
+        """Refuse an ``auto`` approval of ``review`` while a current quote is ``not_found``."""
+        if checkpoint != REVIEW or by != AUTO_APPROVER:
+            return
+        not_found = sorted(
+            {
+                a.paper_id
+                for answers in latest_agent_answers(self._store).values()
+                for a in answers.values()
+                if a.quote_check == "not_found"
+            }
+        )
+        if not_found:
+            raise TransitionError(
+                f"review cannot be auto-approved: answers in {len(not_found)} papers cite quotes "
+                f"that were not found ({_first(not_found)}); a person must check them"
+            )
 
     def _check_filter(self, checkpoint: str) -> None:
         """Refuse approving ``filter`` until every paper is decided, calibrated and checked."""
