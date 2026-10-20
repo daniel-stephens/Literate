@@ -145,6 +145,17 @@ def test_the_decision_follows_the_checklist(
     assert flow.store.read("decisions")[-1].decision == decision
 
 
+def test_an_unknown_year_is_said_and_the_prompt_says_what_to_do(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _outcome, runtime = _screen(flow, tracker, FakeTurn.final(_output()), paper="p-text")
+    (task,) = runtime.tasks
+    assert "Year: unknown" in task.messages[0].content
+    rule = "A criterion that depends on something the paper's record does\nnot give"
+    assert rule in task.system and '"Year: unknown"' in task.system
+    assert 'is "unclear", not "not_met"' in task.system
+
+
 def test_no_abstract_shows_the_start_of_the_text(flow: ProjectFlow, tracker: CostTracker) -> None:
     outcome, runtime = _screen(flow, tracker, FakeTurn.final(_output()), paper="p-text")
     assert outcome.ok

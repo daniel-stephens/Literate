@@ -488,14 +488,21 @@ left column first, then right, with lines that cross it (a title, a wide caption
 stand. Pages with fewer than 40 words are read as one column. Measured on the benchmark papers,
 two-column pages score 0.23 or less and single-column pages 0.62 or more (H6-3). Otherwise the text
 is kept as extracted; normalising ligatures and hyphenation is the quote check's job (SPEC §3.8).
-Projects ingested before H6-3 keep their old page maps.
+Rotated characters (pdfplumber's `upright` false, such as arXiv's side stamp) are kept out of the
+body and read by `rotated_lines`, one line per vertical run, bottom-up when turned
+counter-clockwise and top-down when turned clockwise, and put first on the page (H6-4); read with
+the body, the stamp came out backwards (`1v74770.2052:viXra`). Projects ingested before H6-3 keep
+their old page maps.
 
 `extract_metadata(pages)` reads the first two pages: the title (the first line of at least three
 words before the abstract heading that is not a venue, licence, arXiv, e-mail or author-list line,
 joined with a wrapped second line; none if the abstract comes first), the
 abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index terms`, de-hyphenated,
-at most 3,000 characters), a DOI, an arXiv id and a year (from the arXiv id, else the first plausible
-year on page 1). It returns `None` for anything it does not find.
+at most 3,000 characters), a DOI, an arXiv id and a year. The year is the paper's own: from the
+arXiv id, else from a publication marker on page 1 (`©`/`Copyright` and a year, a venue in
+`VENUES` and a year such as `ICLR 2025`, or `Proceedings of`/`Published at`/`Accepted to` … a
+year), else unknown; a bare year in running text is never used, since on a first page it is
+usually a citation (H6-4). It returns `None` for anything it does not find.
 
 `ingest_file(store, name)` reads `files/<name>`, names the paper `p-<first 12 hex of SHA-256>`, and
 either records `ingest.duplicate` (the same bytes are already a paper) or writes
@@ -845,8 +852,9 @@ papers citation searching added.
 `screen_paper(flow, runtime, tracker, paper_id)` is one filter-agent run while `filter` is drafting.
 It is refused, with nothing written, without an adopted protocol, when the protocol has no inclusion
 or exclusion criteria, or for an unknown paper. The agent's first message holds the review question,
-every criterion (`I…` "include if met", `E…` "exclude if met") and the paper's title, year, venue
-and abstract. With no abstract it holds the first 4,000 characters of the page text instead. The
+every criterion (`I…` "include if met", `E…` "exclude if met") and the paper's title, year
+(`Year: unknown` when there is none), venue and abstract; the prompt says that a criterion that
+depends on something the record does not give is `unclear`, not `not_met` (H6-4). With no abstract it holds the first 4,000 characters of the page text instead. The
 agent has the filter allowlist's read tools and submits `SCREENING_OUTPUT_SCHEMA`: a verdict per
 criterion (`met`, `not_met`, `unclear`, each with a reason), an overall reason and a confidence.
 `checklist_from_output` refuses a missing, unknown or repeated criterion id. `decide` derives the

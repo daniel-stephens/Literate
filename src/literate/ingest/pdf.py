@@ -9,7 +9,9 @@ with no text keep their number, and a page that fails is reported instead of sil
 A page's text is built from its words (:func:`page_text`): words are split at a gap of
 :data:`X_TOLERANCE` points, since PDFs often separate words by kerning rather than a space, and a
 two-column page (:func:`find_gutter`) is read column by column, with full-width lines (a title, a
-wide caption) kept in place between the column blocks.
+wide caption) kept in place between the column blocks. Rotated text, such as arXiv's side stamp
+(``arXiv:2502.07747v1 [cs.CL] 11 Feb 2025``), is kept out of the body and read in its own order
+(:func:`rotated_lines`), first on the page.
 """
 
 from __future__ import annotations
@@ -80,8 +82,11 @@ def extract_pages(data: bytes) -> Extraction:
                 raise PdfReadError("the PDF has no pages")
             for number, page in enumerate(pdf.pages, start=1):
                 try:
-                    words = page.extract_words(x_tolerance=X_TOLERANCE)
-                    text = page_text(words, page.width, origin=float(page.bbox[0]))
+                    upright = page.filter(_is_upright)
+                    words = upright.extract_words(x_tolerance=X_TOLERANCE)
+                    body = page_text(words, page.width, origin=float(page.bbox[0]))
+                    margin = rotated_lines([c for c in page.chars if not _is_upright(c)])
+                    text = "\n".join([*margin, body]) if margin else body
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
@@ -135,11 +140,10 @@ def find_gutter(
 ) -> float | None:
     """The x of the gap between two columns, or ``None`` for a single-column page.
 
-    The candidate is the whole-point x between 40% and 60% of the page width (from ``origin``) whose
-    strip of
-    ``2 * GUTTER_HALF_WIDTH`` points the fewest words overlap. It is a gutter when at most
-    :data:`MAX_GUTTER_LINES` of the lines cross it (a single column crosses it on most lines, a
-    second column almost never) and each side holds :data:`MIN_COLUMN_SHARE` of the words.
+    The candidate is the whole-point x between 40% and 60% of the page width (from ``origin``)
+    whose strip of ``2 * GUTTER_HALF_WIDTH`` points the fewest words overlap. It is a gutter when at
+    most :data:`MAX_GUTTER_LINES` of the lines cross it (a single column crosses it on most lines,
+    a second column almost never) and each side holds :data:`MIN_COLUMN_SHARE` of the words.
     """
     if len(words) < MIN_WORDS_FOR_COLUMNS or line_count == 0:
         return None
@@ -151,6 +155,39 @@ def find_gutter(
     if hits <= MAX_GUTTER_LINES * line_count and left >= share and right >= share:
         return x
     return None
+
+
+def rotated_lines(chars: Sequence[Word]) -> list[str]:
+    """The text of rotated characters, one line per vertical run, left to right.
+
+    A run is the characters within :data:`LINE_TOLERANCE` points of one x. Text turned
+    counter-clockwise (its matrix's second entry is positive, as in arXiv's stamp) reads from the
+    bottom up; text turned clockwise reads from the top down. Whitespace is collapsed.
+    """
+    runs: list[list[Word]] = []
+    for char in sorted(chars, key=lambda c: c["x0"]):
+        if runs and abs(runs[-1][0]["x0"] - char["x0"]) < LINE_TOLERANCE:
+            runs[-1].append(char)
+        else:
+            runs.append([char])
+    lines = []
+    for run in runs:
+        upward = sum(1 for c in run if _turned_counter_clockwise(c)) * 2 >= len(run)
+        ordered = sorted(run, key=lambda c: -c["top"] if upward else c["top"])
+        line = " ".join("".join(str(c["text"]) for c in ordered).split())
+        if line:
+            lines.append(line)
+    return lines
+
+
+def _is_upright(obj: Word) -> bool:
+    """Whether a page object is not a rotated character (everything but chars counts as upright)."""
+    return obj.get("object_type") != "char" or bool(obj.get("upright", True))
+
+
+def _turned_counter_clockwise(char: Word) -> bool:
+    matrix = char.get("matrix") or (1, 0, 0, 1, 0, 0)
+    return float(matrix[1]) > 0
 
 
 def _crosses(word: Word, x: float) -> bool:

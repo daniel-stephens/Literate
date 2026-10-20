@@ -23,7 +23,43 @@ SEARCH_PAGES = 2
 
 _DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>]+)", re.IGNORECASE)
 _ARXIV = re.compile(r"arXiv:\s?(\d{4}\.\d{4,5})(v\d+)?", re.IGNORECASE)
-_YEAR = re.compile(r"\b(19[5-9]\d|20\d\d)\b")
+_Y = r"(19[5-9]\d|20\d\d)"
+VENUES = (
+    "ACL",
+    "EMNLP",
+    "NAACL",
+    "EACL",
+    "COLING",
+    "LREC",
+    "COLM",
+    "ICLR",
+    "ICML",
+    "NeurIPS",
+    "AAAI",
+    "IJCAI",
+    "KDD",
+    "SIGIR",
+    "WWW",
+    "CIKM",
+    "WSDM",
+    "CVPR",
+    "ICCV",
+    "ECCV",
+    "CHI",
+    "IEEE IV",
+)
+"""Venues whose name followed by a year (``ICLR 2025``) dates a paper; editable here."""
+_PUBLISHED = (
+    re.compile(rf"(?:©|\(c\)|copyright)\s*{_Y}\b", re.IGNORECASE),
+    re.compile(rf"\b(?:{'|'.join(re.escape(v) for v in VENUES)})\s*['\u2019]?\s*{_Y}\b"),
+    re.compile(
+        rf"\b(?:proceedings of|published (?:as|in|at)|accepted (?:at|to|by))\b"
+        rf"[^\n]{{0,80}}?\b{_Y}\b",
+        re.IGNORECASE,
+    ),
+)
+"""Markers of a paper's own date on its first page, in order of trust. A bare year in running text
+is never used: on a first page it is usually a citation (``Chang et al., 2024``)."""
 _ABSTRACT = re.compile(r"^\s*abstract\s*(?:[.:\u2014\u2013-]+\s*|$)", re.IGNORECASE)
 """The abstract heading: the word alone, or followed by ``.``, ``:`` or a dash; "Abstract Meaning
 Representation for Sembanking" is a title, not the heading."""
@@ -33,6 +69,7 @@ _SECTION = re.compile(
 )
 _NOT_TITLE = re.compile(
     r"(arxiv:|preprint|under review|copyright|licen[cs]e|@|https?://|^\d+$|^page \d+|"
+    r"^(published|accepted) (as|in|at|to|by)\b|"
     r"^(proceedings|journal|conference|vol\.|volume)\b|\b(vol\.|volume)\s*\d)",
     re.IGNORECASE,
 )
@@ -141,11 +178,14 @@ def _doi(text: str) -> str | None:
 
 
 def _year(first_page: str, arxiv_id: str | None) -> int | None:
+    """The paper's own year: its arXiv id, else the first marker of :data:`_PUBLISHED` that
+    matches; ``None`` when the page gives neither (or only a year after next year)."""
     if arxiv_id:  # yymm.nnnnn: the submission month is reliable
         return 2000 + int(arxiv_id[:2])
     latest = datetime.now(UTC).year + 1
-    for match in _YEAR.finditer(first_page):
-        year = int(match.group(1))
-        if year <= latest:
-            return year
+    for marker in _PUBLISHED:
+        for match in marker.finditer(first_page):
+            year = int(match.group(match.lastindex or 1))
+            if year <= latest:
+                return year
     return None

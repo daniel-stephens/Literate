@@ -304,8 +304,53 @@ def test_abstract_is_capped() -> None:
 
 
 def test_future_years_are_ignored() -> None:
-    meta = extract_metadata(_pages("A Paper With A Title\nSee 2999 and 2019."))
+    meta = extract_metadata(_pages("A Paper With A Title\n© 2999 Nobody. Copyright 2019 Someone."))
     assert meta.year == 2019
+
+
+@pytest.mark.parametrize(
+    ("line", "year"),
+    [
+        ("© 2026 The authors.", 2026),
+        ("©2026", 2026),
+        ("Copyright 2025 by the authors", 2025),
+        ("Published as a conference paper at ICLR 2025", 2025),
+        ("38th Conference on Neural Information Processing Systems (NeurIPS 2024).", 2024),
+        ("Proceedings of the 62nd Annual Meeting, pages 1-9, 2024", 2024),
+        ("Accepted to EMNLP 2023 Findings", 2023),
+        ("IEEE IV 2026", 2026),
+    ],
+)
+def test_the_year_comes_from_a_publication_marker(line: str, year: int) -> None:
+    text = f"A Paper About Long Documents\n{line}\nWe build on prior work (Chang et al., 2019)."
+    assert extract_metadata(_pages(text)).year == year
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Large models have struggled to keep pace (Chang et al., 2024), notably on reasoning.",
+        "The transformer architecture by Vaswani (2017) marked a shift; GPT-2 (Radford, 2019).",
+        "This review examines recent work (2018-2025) across many domains.",
+        "Friday, November 17, 2000. The Year End 2000 performance review is due.",
+    ],
+)
+def test_a_year_in_running_text_is_not_the_papers(body: str) -> None:
+    meta = extract_metadata(_pages(f"A Paper About Long Documents\nAbstract\n{body}"))
+    assert meta.year is None
+
+
+def test_an_arxiv_stamp_read_from_rotated_text_gives_the_id_and_year() -> None:
+    stamp = "arXiv:2502.07747v1  [cs.CL]  11 Feb 2025"
+    body = [(72, 700, "WHODUNIT:|Evaluation|benchmark|for|culprit|detection")]
+    data = make_placed_pdf([body], turned=[[(30, 250, stamp, True), (590, 700, "draft", False)]])
+    page = extract_pages(data).pages[0]
+    lines = page.text.split("\n")
+    assert lines[:2] == ["arXiv:2502.07747v1 [cs.CL] 11 Feb 2025", "draft"]
+    assert lines[2:] == ["WHODUNIT: Evaluation benchmark for culprit detection"]
+    meta = extract_metadata([page])
+    assert (meta.arxiv_id, meta.year) == ("2502.07747", 2025)
+    assert meta.title == "WHODUNIT: Evaluation benchmark for culprit detection"
 
 
 # ---- ingest_file ---------------------------------------------------------------------------------
