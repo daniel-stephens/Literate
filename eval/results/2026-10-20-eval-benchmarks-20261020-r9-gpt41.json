@@ -1,0 +1,45 @@
+{
+  "slug": "eval-benchmarks-20261020-r9-gpt41",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "review",
+  "stopped": "review: TransitionError: review cannot be auto-approved: answers in 3 papers cite quotes that were not found (p-060c8184f32c, p-5363a88fba69, p-c38117573f6f); a person must check them",
+  "quote_check_rate": 0.8695652173913043,
+  "quote_checks": {
+    "exact": 32,
+    "fuzzy": 8,
+    "wrong_page": 1,
+    "not_found": 5
+  },
+  "filter_agreement": 1.0,
+  "filter_kappa": 1.0,
+  "filter_compared": 9,
+  "answers_filled": 0.9583333333333334,
+  "cost_by_stage": {
+    "scoping": 0.005858,
+    "filter": 0.59695,
+    "review": 1.353156
+  },
+  "total_cost_usd": 1.955964,
+  "wall_seconds": {
+    "scoping": 3.941,
+    "gather.upload": 12.098,
+    "gather.search": 0.003,
+    "gather.snowball": 0.003,
+    "filter": 90.963,
+    "review": 95.937
+  },
+  "total_wall_seconds": 202.945,
+  "stand_in": "eval-provisional",
+  "protocol": "fixed:eval/protocol.yaml (provisional)",
+  "drafted_criteria": [
+    "I1: Paper presents or proposes an evaluation benchmark, dataset, or structured evaluation protocol for large language models on multi-step reasoning or investigative tasks over long documents or narratives.",
+    "I2: Paper includes actual experiments/results or clear discussion of intended evaluation for LLMs (large language models).",
+    "I3: Benchmark/task involves documents or narratives that require multi-step or investigative reasoning (not just single question-answering).",
+    "E1: Paper does not focus on evaluation of LLMs.",
+    "E2: Paper only discusses short text or single-step reasoning tasks.",
+    "E3: No evaluation protocol, benchmark, or dataset is proposed, analyzed, or discussed in relation to LLMs and multi-step or investigative reasoning tasks."
+  ]
+}

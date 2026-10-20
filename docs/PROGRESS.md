@@ -102,7 +102,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-10-20 12:50Z | #106 H4-5c first live eval run | #134 | 1 | The owner fixed the key and the run reached review for $0.088, then stopped at the review gate: the calibration papers ended `invalid_output`. Quote-check 0.33, filter agreement 0.56 (kappa 0.20). The causes, from the run's own records, became backlog H6. Approved in round 1 with a minor (a doubled `review: review: unanswered: unanswered:` prefix in `stopped`) and a nit (H6 priority), folded into H6-1a. Lesson: read a failed run's events before its metrics; every low number here had one concrete cause. | 0.09 |
 | 2026-10-20 13:40Z | #135 H6-1a correction turns for a rejected submission | #136 | 2 | Round 1 approved with three minors and two nits, all fixed in the PR because each lost the rejection reason the run was meant to surface: a callable fake script that stopped, `max_turns` reached with a rejection pending (openai, anthropic, fake, SDK), and codex ordering. One rule now holds in every runtime: an uncorrected rejection is `invalid_output` with its reason. Round 2 approved with nits, folded into H6-1b. Lesson: when adding a recovery path, check every other way the run can end while it is pending. | 0.09 |
 | 2026-10-20 14:15Z | #137 H6-2 quote check: framing ellipses, missing spaces | #138 | 3 | Round 1 major: a quote that is only punctuation (`....`, `…,`, `. . .`) could strip to `.` and be `exact` on any page; a quote with no letter or digit is now `not_found`, and spaced dots frame a quote too, tested against pages with dots and dot leaders. Round 2 approved with two doc nits; a rebase after #136 needed round 3, which approved with none. On the first live eval's answers, quote-check 0.33 → 0.56. Lesson: whenever input is stripped, test what is left when nothing meaningful remains. | 0.09 |
 | 2026-10-20 15:05Z | #139 H6-3 two-column ingestion, kerned words | #141 | 2 | Round 1 approved with two minors fixed in the PR: the gutter search ignored a MediaBox not starting at 0, and the single-column test could not tell the 0.4 line limit from 0.99. Short lines alone keep their order when split; table-like rows with a mid-page gap do not, so they pin the limit. My first mutation check passed falsely on stale bytecode (a same-size edit). Round 2 approved with a doc nit, folded into H6-4. Lesson: a mutation check needs a fresh bytecode cache, and a test of a threshold needs input whose outcome changes at the threshold. | 0.09 |
@@ -117,8 +116,33 @@ Older rows: `docs/progress-archive.md`.
 | 2026-10-20 22:20Z | #164 H6-14 quote check ignores intra-word hyphens | #165 | 2 | A real hyphen at a line break no longer breaks a faithful quote. Round 1 approved with a minor that mattered: extraction drops spaces, so a minus touching a word ("to-0.5") was dropped as an intra-word hyphen, letting a quote lose a sign and stay `exact`; now only a hyphen before a letter goes. Round 2 approved with a test nit, folded into H6-15. Lesson: every normalisation that removes a character must be checked against signs and numbers. | 4.54 |
 | 2026-10-20 23:10Z | #166 H6-15 quotes around a caption as gapped pieces | #167 | 3 | A quote interrupted by a caption inside the quoted paragraph matches as `fuzzy`. Round 1 showed a gap could silently drop a negation; gaps are now short, must start like a float, and need a piece on the cited page. Round 2 (changes requested, major): "any digit" let "3 of the 12" vanish; floats are now a caption number, a footnote number before a capital or link, or a symbol, case-sensitive. Round 3 approved with a minor ("3 NLP …") and a nit, deferred to #168. Lesson: anything that skips text must say exactly what it may skip, and be tested against qualifiers. | 4.54 |
 | 2026-10-20 23:30Z | #161 TD-8 filter prompt and test tidy-ups | #169 | 1 | The `not_met` bullet says what it means for an exclusion; a test import tidied. Approved in round 1 with a taste nit, declined. | 4.54 |
+| 2026-10-20 23:55Z | #168 TD-9 footnote numbers in gapped quotes | #170 | 2 | Round 1 approved, but showed that "a footnote-number gap must end a sentence" still let a whole dropped "3 Models failed …" sentence through; a footnote number now never starts a float (captions and symbols only). Round 2 clean. The squash commit kept the first title ("must end a sentence"); the PR body describes the merged rule. Lesson: when a rule keeps leaking, take the safe side instead of patching it again. | 4.54 |
 
 ## Lead notes
+
+- 2026-10-21 00:10Z: **Live eval after H6-14, H6-15 and TD-9 (#171).** Both models, fixed protocol,
+  `main` at `75e712c` (`eval/results/2026-10-20-eval-benchmarks-20261020-r8-mini.json`, `-r9-gpt41.json`):
+
+  | Metric (SPEC §6) | Run 6, mini (#162) | Run 8, mini | Run 7, gpt-4.1 (#162) | Run 9, gpt-4.1 |
+  |---|---|---|---|---|
+  | Reached | review (`not_found` gate, 1 paper) | review (`not_found` gate, 3 papers) | review (`not_found` gate, 3 papers) | review (`not_found` gate, 3 papers) |
+  | Quote-check rate (≥ 0.9) | 0.91 | 0.81 (20/18/6/3) | 0.80 | **0.87** (32/8/1/5) |
+  | Filter agreement / kappa | 0.89 / 0.61 | 0.89 / 0.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+  | Answers filled | 0.98 | 0.98 | 0.96 | 0.96 |
+  | Total cost, wall time | $0.117, 247 s | $0.144, 217 s | $2.242, 190 s | $1.956, 203 s |
+
+  Total live spend: **$6.64** of $25. The checks only loosened between runs 6 and 8, so gpt-4o-mini's
+  drop from 0.91 to 0.81 is run-to-run variance: with about 47 quotes per run, one model's rate moves
+  by 0.1 from one run to the next. Its kappa of 0 comes from screening every paper `include` (8 of 9
+  agree, chance agreement is the same). Every remaining `not_found` was read against its page:
+  - Model (should go to a person): gpt-4o-mini's three (two paraphrases, one with dropped citations
+    and a renamed model); gpt-4.1's elision whose second fragment is not in the paper, and its
+    table elision.
+  - Harness, left on purpose: a superscript footnote "1" inside the extracted sentence; a quote
+    that continues onto the next page past table body; a date token that extraction moved. In
+    squashed text a stray digit cannot be told from a dropped one ("91%" quoted as "9%" would bridge
+    the same way), so these stay `not_found` for a person rather than loosening the check further.
+  No new backlog item: what is left is the gate working as SPEC §3.8 intends.
 
 - 2026-10-20 21:10Z: **Live eval after H6-11 and H6-12 (#162).** Both models, fixed protocol, `main`
   at `af8e32b` (`eval/results/2026-10-20-eval-benchmarks-20261020-r6-mini.json`, `-r7-gpt41.json`):
