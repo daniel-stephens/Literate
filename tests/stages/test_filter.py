@@ -20,6 +20,7 @@ from literate.stages.filter import (
     AGENT_ID,
     MAX_TEXT_CHARS,
     SCREENING_FAILED,
+    SYSTEM_PROMPT,
     latest_agent_decisions,
     run_filter,
     screen_paper,
@@ -451,10 +452,10 @@ def test_screening_allows_eight_turns(flow: ProjectFlow, tracker: CostTracker) -
 
 
 def test_the_prompt_spells_out_exclusion_verdicts() -> None:
-    from literate.stages.filter import SYSTEM_PROMPT
-
     system = " ".join(SYSTEM_PROMPT.split())
     assert (
         'For an exclusion criterion, answer "met" only when the paper should be excluded' in system
     )
     assert 'against "The paper is not written in English", an English paper is "not_met"' in system
+    not_met = '"not_met": the paper clearly does not (for an exclusion criterion: the reason does '
+    assert not_met + "not apply to this paper)" in system

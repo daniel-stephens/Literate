@@ -52,7 +52,8 @@ propose; the person decides. You cannot approve anything.
 Judge every criterion listed below, each exactly once, by its id:
 - "met": the paper clearly satisfies it (for an exclusion criterion: the paper must be excluded
   because of it);
-- "not_met": the paper clearly does not;
+- "not_met": the paper clearly does not (for an exclusion criterion: the reason does not apply to
+  this paper);
 - "unclear": the title and abstract do not say.
 For an exclusion criterion, answer "met" only when the paper should be excluded for that reason, and
 "not_met" when the reason does not apply to this paper, even when the criterion is worded
