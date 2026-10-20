@@ -837,3 +837,70 @@ def test_gather_search_after_a_send_back_runs_the_agent(
     )
     assert code == EXIT_OK, err
     assert "plan_version: 2" in out  # the agent drafted a new plan; v1 results were not resent
+
+
+# ---- gather.snowball (H2-6c) ---------------------------------------------------------------------
+
+
+def _at_gather_snowball(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ProjectStore:
+    from tests.stages.test_snowball import _to_snowball, provider
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_snowball(flow)
+    monkeypatch.setattr("literate.stages.snowball.connector_for", provider)
+    return flow.store
+
+
+def test_gather_snowball_run_show_approve(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_snowball import GO, _selection
+
+    store = _at_gather_snowball(tmp_path, monkeypatch)
+    code, out, _ = run(tmp_path, "show", "demo", "gather.snowball", capsys=capsys)
+    assert code == EXIT_OK and "no snowball draft yet" in out
+    _fake(monkeypatch, FakeTurn.final(_selection(GO)))
+    code, out, err = run(
+        tmp_path, "--json", "run", "demo", "gather.snowball", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    data = json.loads(out)
+    assert data["status"] == "awaiting_review" and data["draft_version"] == 1
+    assert data["candidates"] == 12 and data["selected"] == 1 and data["cost_usd"] == 0.0
+    code, out, _ = run(tmp_path, "show", "demo", "gather.snowball", capsys=capsys)
+    assert "document: snowball" in out and "version: 1" in out and f"id: {GO}" in out
+    assert "added by citation searching" not in out
+    code, _, err = run(tmp_path, "run", "demo", "gather.snowball", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "awaiting_review" in err
+    code, out, err = run(tmp_path, "approve", "demo", "gather.snowball", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "checkpoint: filter" in out
+    assert store.read_paper(GO).found_via == "snowball"
+    code, out, _ = run(tmp_path, "show", "demo", "gather.snowball", capsys=capsys)
+    assert "added by citation searching: 1" in out
+
+
+def test_gather_snowball_cli_failures(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _at_gather_snowball(tmp_path, monkeypatch)
+    code, _, err = run(
+        tmp_path, "run", "demo", "gather.snowball", "--questions", "q.txt", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "scoping only" in err
+    code, _, err = run(
+        tmp_path, "run", "demo", "gather.snowball", "--runtime", "nope", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "nope" in err
+    _fake(monkeypatch, FakeTurn.final({"selected": [{"id": "openalex-W0", "reason": "x"}]}))
+    code, out, err = run(
+        tmp_path, "run", "demo", "gather.snowball", "--runtime", "fake", capsys=capsys
+    )
+    assert code == EXIT_FAILED and "invalid_output" in err
+    assert "ok: false" in out and "status: failed" in out
+    asked = _fake(monkeypatch, FakeTurn.final({"selected": []}))
+    code, out, err = run(
+        tmp_path, "run", "demo", "gather.snowball", "--request", "only 2024", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    assert asked == ["openai"] and "selected: 0" in out

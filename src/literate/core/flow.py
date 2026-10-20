@@ -9,6 +9,7 @@ flow adds what else must happen around them: the brief gets a new version after 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from literate.core.brief import (
@@ -21,9 +22,10 @@ from literate.core.brief import (
 )
 from literate.core.dedupe import DedupeResult, dedupe
 from literate.core.machine import StageMachine, TransitionError, require_human
-from literate.core.models import Event, SearchRun
+from literate.core.models import Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
+from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import ProjectStore
 
 _log = logging.getLogger(__name__)
@@ -44,6 +46,8 @@ PAPERS_MERGED = "papers.merged"
 PAPERS_FAILED = "papers.failed"
 MAX_MERGES_LOGGED = 1000
 """Most ``[incoming, into]`` pairs a ``papers.merged`` event lists; its counts are always whole."""
+SNOWBALL_CHECKPOINT = "gather.snowball"
+"""Approving this checkpoint adds the latest snowball draft's selection to the library."""
 QUERIES_APPROVED = "queries_approved"
 """Key of the approved plan version in the ``stage.reopen`` event that approves the queries."""
 
@@ -86,6 +90,24 @@ def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
     newest = {run.database: run for run in full_runs(store, plan_version)}  # later ids win
     plan = plan_from_yaml(store.read_version("query_plan", plan_version))
     return [newest[q.database] for q in plan.queries if q.database in newest]
+
+
+def snowball_selection(store: ProjectStore, version: int) -> list[PaperRecord]:
+    """The selected candidates of snowball draft ``version`` as records, ``found_via: snowball``.
+
+    The records are read back from the draft's lookup runs, in selection order.
+
+    Raises:
+        SnowballError: the draft cannot be read.
+    """
+    draft = draft_from_yaml(store.read_version("snowball", version))
+    wanted = {selection.id for selection in draft.selected}
+    found: dict[str, PaperRecord] = {}
+    for run_id in draft.lookups:
+        for record in store.read_search_run(run_id).records:
+            if record.id in wanted and record.id not in found:
+                found[record.id] = record.model_copy(update={"found_via": "snowball"})
+    return [found[s.id] for s in draft.selected if s.id in found]
 
 
 def preview_merge(store: ProjectStore, plan_version: int) -> DedupeResult:
@@ -166,8 +188,10 @@ class ProjectFlow:
             recorded as a ``brief.failed`` event and never hides the approval, which stands.
 
         Approving ``gather.search`` also merges the approved results into the library
-        (:meth:`_merge_results`): a ``papers.merged`` event, or ``papers.failed`` if the merge
-        breaks; the approval stands either way (recovering a failed merge: #69).
+        (:meth:`_merge_results`), and approving ``gather.snowball`` adds the latest snowball
+        draft's selection (:meth:`_merge_selection`): a ``papers.merged`` event, or
+        ``papers.failed`` if the merge breaks; the approval stands either way (recovering a failed
+        merge: #69).
 
         Approving ``scoping`` also adopts the latest protocol version: ``project.yaml`` gets its
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
@@ -179,9 +203,12 @@ class ProjectFlow:
         """
         adopted = self._protocol_to_adopt(checkpoint)
         results = self._check_search_results(checkpoint)
+        selection = self._snowball_to_merge(checkpoint)
         self._machine.approve(checkpoint, by=by)
         if results is not None:
             self._merge_results(results, by)
+        if selection is not None:
+            self._merge_selection(selection, by)
         if adopted is not None:
             number, _ = adopted
             try:
@@ -318,25 +345,53 @@ class ProjectFlow:
         return version
 
     def _merge_results(self, plan_version: int, by: str) -> None:
-        """Add the approved results to the library: duplicates merged, one ``papers.merged`` event.
+        """Add the approved search results (:func:`plan_runs`) to the library."""
+        self._merge(
+            SEARCH_CHECKPOINT,
+            "plan_version",
+            plan_version,
+            lambda: [r for run in plan_runs(self._store, plan_version) for r in run.records],
+            by,
+        )
+
+    def _merge_selection(self, version: int, by: str) -> None:
+        """Add snowball draft ``version``'s selection to the library, tagged ``snowball``."""
+        self._merge(
+            SNOWBALL_CHECKPOINT,
+            "snowball_version",
+            version,
+            lambda: snowball_selection(self._store, version),
+            by,
+        )
+
+    def _merge(
+        self,
+        stage: str,
+        key: str,
+        version: int,
+        incoming: Callable[[], list[PaperRecord]],
+        by: str,
+    ) -> None:
+        """Merge ``incoming()`` into the library: duplicates merged, one ``papers.merged`` event.
 
         Runs after the approval, which stands whatever happens here; a failure is recorded as
         ``papers.failed``. Re-running it adds nothing, because every record is then a duplicate.
         """
         try:
-            incoming = sum(len(r.records) for r in plan_runs(self._store, plan_version))
-            result = preview_merge(self._store, plan_version)
+            records = incoming()
+            library = [self._store.read_paper(i) for i in self._store.list_papers()]
+            result = dedupe(library, records)
             for record in (*result.enriched, *result.added):
                 self._store.write_paper(record)
         except Exception as exc:  # recorded, never silent; the approval already stands
-            _log.exception("merging the results of plan v%s failed", plan_version)
+            _log.exception("merging %s v%s into the library failed", key, version)
             self._store.append(
                 "events",
                 Event(
                     kind=PAPERS_FAILED,
-                    stage=SEARCH_CHECKPOINT,
+                    stage=stage,
                     by=by,
-                    data={"plan_version": plan_version, "error": f"{type(exc).__name__}: {exc}"},
+                    data={key: version, "error": f"{type(exc).__name__}: {exc}"},
                 ),
             )
             return
@@ -344,11 +399,11 @@ class ProjectFlow:
             "events",
             Event(
                 kind=PAPERS_MERGED,
-                stage=SEARCH_CHECKPOINT,
+                stage=stage,
                 by=by,
                 data={
-                    "plan_version": plan_version,
-                    "identified": incoming,
+                    key: version,
+                    "identified": len(records),
                     "duplicates": result.duplicates,
                     "added": len(result.added),
                     "enriched": len(result.enriched),
@@ -356,6 +411,25 @@ class ProjectFlow:
                 },
             ),
         )
+
+    def _snowball_to_merge(self, checkpoint: str) -> int | None:
+        """The snowball draft version whose selection approving ``checkpoint`` will add."""
+        machine = self._machine
+        if (
+            checkpoint != SNOWBALL_CHECKPOINT
+            or machine.current_checkpoint != checkpoint
+            or machine.status != "awaiting_review"
+        ):
+            return None  # not this checkpoint, or the machine will refuse with its own reason
+        latest = self._store.read_latest("snowball")
+        if latest is None:
+            raise TransitionError(f"{SNOWBALL_CHECKPOINT} has no snowball draft to approve")
+        version, text = latest
+        try:
+            draft_from_yaml(text)
+        except SnowballError as exc:
+            raise TransitionError(f"snowball draft v{version} cannot be approved: {exc}") from exc
+        return version
 
     def _check_search_results(self, checkpoint: str) -> int | None:
         """Refuse approving ``gather.search`` until the latest plan was approved and has run."""

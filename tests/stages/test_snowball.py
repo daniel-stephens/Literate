@@ -327,3 +327,122 @@ def test_wrong_checkpoint_or_no_protocol(tmp_path: Path) -> None:
     with pytest.raises(TransitionError, match="no adopted protocol"):
         _run(flow, tracker, FakeTurn.final(_selection()))
     assert flow.machine.status == "not_started"
+
+
+# ---- approval merges the selection (H2-6c) -------------------------------------------------------
+
+
+def _approved_selection(flow: ProjectFlow, tracker: CostTracker, *ids: str) -> set[str]:
+    """Run the step selecting ``ids`` and approve it; returns the library before the approval."""
+    assert _run(flow, tracker, FakeTurn.final(_selection(*ids)))[0].ok
+    before = set(flow.store.list_papers())
+    flow.approve("gather.snowball", by=HUMAN)
+    return before
+
+
+def test_approving_adds_only_the_selection(flow: ProjectFlow, tracker: CostTracker) -> None:
+    from literate.core.flow import PAPERS_MERGED
+
+    before = _approved_selection(flow, tracker, GO, LLAMA)
+    assert set(flow.store.list_papers()) - before == {GO, LLAMA}  # ten candidates left out
+    assert flow.store.read_paper(GO).found_via == "snowball"
+    assert flow.store.read_paper(LLAMA).found_via == "snowball"
+    assert flow.machine.current_checkpoint == "filter"
+    (merged,) = _events(flow, PAPERS_MERGED)
+    assert merged.by == HUMAN and merged.stage == "gather.snowball"
+    assert merged.data["snowball_version"] == 1 and "plan_version" not in merged.data
+    assert merged.data["identified"] == 2 and merged.data["added"] == 2
+    assert merged.data["duplicates"] == 0
+    # a retry finds only duplicates of what the first merge added
+    flow._merge_selection(1, HUMAN)
+    assert set(flow.store.list_papers()) == before | {GO, LLAMA}
+    assert _events(flow, PAPERS_MERGED)[-1].data["added"] == 0
+
+
+def test_an_empty_selection_adds_nothing(flow: ProjectFlow, tracker: CostTracker) -> None:
+    from literate.core.flow import PAPERS_MERGED
+
+    before = _approved_selection(flow, tracker)
+    assert set(flow.store.list_papers()) == before
+    assert _events(flow, PAPERS_MERGED)[-1].data["added"] == 0
+
+
+def test_a_selected_paper_added_since_the_draft_is_not_added_twice(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.models import PaperRecord
+
+    assert _run(flow, tracker, FakeTurn.final(_selection(GO, LLAMA)))[0].ok
+    go = next(
+        r
+        for i in _latest(flow).lookups
+        for r in flow.store.read_search_run(i).records
+        if r.id == GO
+    )
+    # an upload of the same paper arrived while the selection waited for review
+    flow.store.write_paper(PaperRecord(id="p-go", title=go.title, year=go.year, source="upload"))
+    before = set(flow.store.list_papers())
+    flow.approve("gather.snowball", by=HUMAN)
+    assert set(flow.store.list_papers()) - before == {LLAMA}
+    merged = _events(flow, "papers.merged")[-1]
+    assert merged.data["duplicates"] == 1 and [GO, "p-go"] in merged.data["merges"]
+
+
+def test_the_latest_selection_is_the_one_merged(flow: ProjectFlow, tracker: CostTracker) -> None:
+    assert _run(flow, tracker, FakeTurn.final(_selection(GO)))[0].ok
+    flow.send_back("gather.snowball", "Go is off-topic", by=HUMAN)
+    before = _approved_selection(flow, tracker, LLAMA)
+    assert set(flow.store.list_papers()) - before == {LLAMA}
+
+
+def test_a_failed_merge_is_recorded_and_the_approval_stands(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.flow import PAPERS_FAILED, PAPERS_MERGED
+
+    assert _run(flow, tracker, FakeTurn.final(_selection(GO)))[0].ok
+
+    def full_disk(record: Any) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(flow.store, "write_paper", full_disk)
+    flow.approve("gather.snowball", by=HUMAN)
+    assert flow.machine.current_checkpoint == "filter"
+    (failed,) = _events(flow, PAPERS_FAILED)
+    assert failed.stage == "gather.snowball" and failed.data["snowball_version"] == 1
+    assert "no space left" in failed.data["error"]
+    assert _events(flow, PAPERS_MERGED) == []
+
+
+def test_approving_refuses_an_unreadable_draft(flow: ProjectFlow, tracker: CostTracker) -> None:
+    assert _run(flow, tracker, FakeTurn.final(_selection(GO)))[0].ok
+    flow.store.write_version("snowball", "protocol_version: [not, a, number]\n")
+    with pytest.raises(TransitionError, match="snowball draft v2 cannot be approved"):
+        flow.approve("gather.snowball", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.snowball"
+    assert flow.machine.status == "awaiting_review"
+    assert _events(flow, "papers.merged") == []
+
+
+def test_approving_refuses_without_a_draft(flow: ProjectFlow) -> None:
+    flow.start_drafting("gather.snowball", by=AGENT_ID)
+    flow.submit("gather.snowball", summary="by hand", by=AGENT_ID)
+    with pytest.raises(TransitionError, match="no snowball draft"):
+        flow.approve("gather.snowball", by=HUMAN)
+    assert flow.machine.status == "awaiting_review"
+
+
+def test_identification_counts_citation_searching_apart(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.prisma import identification
+
+    assert identification(flow.store).records_from_citation_searching == 0
+    _approved_selection(flow, tracker, GO, LLAMA)
+    counts = identification(flow.store)
+    assert counts.records_from_citation_searching == 2
+    # database and upload counts are untouched by snowballing
+    assert counts.records_from_databases == 0 and counts.records_from_uploads == 0
+    assert counts.duplicates_removed == 0 and counts.records_after_duplicates_removed == 0
+    flow._merge_selection(1, HUMAN)  # a retry is not counted again
+    assert identification(flow.store) == counts
