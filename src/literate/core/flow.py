@@ -95,19 +95,21 @@ def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
 def snowball_selection(store: ProjectStore, version: int) -> list[PaperRecord]:
     """The selected candidates of snowball draft ``version`` as records, ``found_via: snowball``.
 
-    The records are read back from the draft's lookup runs, in selection order.
+    The records are read back from the draft's lookup runs and merged as the draft merged them
+    (:func:`~literate.core.dedupe.dedupe`, earlier lookups first), so a field only another source's
+    copy had is kept. They come in selection order.
 
     Raises:
         SnowballError: the draft cannot be read.
     """
     draft = draft_from_yaml(store.read_version("snowball", version))
-    wanted = {selection.id for selection in draft.selected}
-    found: dict[str, PaperRecord] = {}
-    for run_id in draft.lookups:
-        for record in store.read_search_run(run_id).records:
-            if record.id in wanted and record.id not in found:
-                found[record.id] = record.model_copy(update={"found_via": "snowball"})
-    return [found[s.id] for s in draft.selected if s.id in found]
+    records = [r for run_id in draft.lookups for r in store.read_search_run(run_id).records]
+    merged = {r.id: r for r in dedupe([], records).added}
+    return [
+        merged[s.id].model_copy(update={"found_via": "snowball"})
+        for s in draft.selected
+        if s.id in merged
+    ]
 
 
 def preview_merge(store: ProjectStore, plan_version: int) -> DedupeResult:

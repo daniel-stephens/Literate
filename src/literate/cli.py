@@ -3,8 +3,9 @@
 ``new``, ``status``, ``approve``, ``send-back``, ``show`` and ``edit`` work on a project folder
 through :class:`~literate.core.flow.ProjectFlow`; ``run scoping`` runs the scoping agent on the
 selected runtime; ``run gather.search`` runs the query agent, or the approved queries after
-``approve-queries``; ``run gather.snowball`` looks up citations and runs the snowball agent. The CLI never writes a file itself and never imports a vendor SDK (runtimes are
-built by :func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
+``approve-queries``; ``run gather.snowball`` looks up citations and runs the snowball agent. The CLI
+never writes a file itself and never imports a vendor SDK (runtimes are built by
+:func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
 ``export`` and ``eval`` are registered so the help is complete, and exit with :data:`EXIT_NOT_YET`
 until their backlog items land. Output is plain text, one fact per line, or one JSON object with
 ``--json``.

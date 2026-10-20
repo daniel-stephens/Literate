@@ -446,3 +446,19 @@ def test_identification_counts_citation_searching_apart(
     assert counts.duplicates_removed == 0 and counts.records_after_duplicates_removed == 0
     flow._merge_selection(1, HUMAN)  # a retry is not counted again
     assert identification(flow.store) == counts
+
+
+def test_the_merged_record_enters_the_library(flow: ProjectFlow, tracker: CostTracker) -> None:
+    bare = PaperRecord(id="openalex-W1", title="A shared paper on long documents", doi="10.1/x")
+    full = bare.model_copy(
+        update={"id": "semantic_scholar-S1", "abstract": "Only the second copy has this."}
+    )
+
+    def two(name: str) -> Connector:
+        return _Echo([bare] if name == "openalex" else [full])  # type: ignore[return-value]
+
+    assert _run(flow, tracker, FakeTurn.final(_selection("openalex-W1")), provider=two)[0].ok
+    flow.approve("gather.snowball", by=HUMAN)
+    paper = flow.store.read_paper("openalex-W1")
+    assert paper.abstract == "Only the second copy has this." and paper.found_via == "snowball"
+    assert not flow.store.has_paper("semantic_scholar-S1")
