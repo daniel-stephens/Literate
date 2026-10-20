@@ -144,10 +144,25 @@ def test_a_framing_ellipsis_is_not_part_of_the_quote(quote: str) -> None:
     assert (result.check, result.page) == ("exact", 1)
 
 
-def test_an_inner_ellipsis_is_kept() -> None:
-    # the dots stay in the quote, so it is close to the page but not on it verbatim
-    result = check_quote("We study how ... large language models reason", PAGES, 1)
-    assert (result.check, result.page) == ("fuzzy", 1)
+def test_an_elided_quote_is_checked_fragment_by_fragment() -> None:
+    # every fragment verbatim on the cited page: exact
+    whole = check_quote("We study how large language models ... reason over long inputs", PAGES, 1)
+    assert (whole.check, whole.page) == ("exact", 1)
+    # fragments one page either side of the cited page: the weakest is fuzzy
+    near = "We study how large language models reason ... decline in accuracy as the context"
+    assert check_quote(near, PAGES, 2).check == "fuzzy"
+    # a fragment two pages away: the weakest is wrong_page
+    assert check_quote(near, PAGES, 1).check == "wrong_page"
+    # a fragment found nowhere: not_found, whatever the others are
+    made_up = "We study how large language models reason ... transformers were invented in 1999"
+    assert check_quote(made_up, PAGES, 1).check == "not_found"
+    # spaced dots split too, and a short fragment is ignored
+    spaced = "We study how . . . large language models reason over long inputs"
+    assert check_quote(spaced, PAGES, 1).check == "exact"
+
+
+def test_an_elision_of_short_fragments_only_is_not_found() -> None:
+    assert check_quote("We study ... language ... inputs", PAGES, 1).check == "not_found"
 
 
 DOTTED = [
