@@ -736,14 +736,17 @@ def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
         unknown = set(row) - {"paper", "decision", "criterion", "reason"}
         if unknown:
             raise CliError(f"{path}: label {number} has unknown keys: {', '.join(sorted(unknown))}")
-        rows.append(
-            (
-                str(row["paper"]),
-                str(row["decision"]),
-                str(row.get("criterion", MANUAL)),
-                str(row["reason"]),
+        paper, decision, reason = row["paper"], row["decision"], row["reason"]
+        criterion = row.get("criterion") or MANUAL  # missing or null: a reason outside the criteria
+        if (
+            not isinstance(paper, str | int)
+            or isinstance(paper, bool)
+            or not all(isinstance(v, str) for v in (decision, reason, criterion))
+        ):
+            raise CliError(
+                f"{path}: label {number} needs text for paper, decision, criterion and reason"
             )
-        )
+        rows.append((str(paper), decision, criterion, reason))
     return rows
 
 

@@ -413,3 +413,11 @@ def test_an_approved_filter_is_refused(fresh: ProjectFlow) -> None:
     fresh.approve("filter", by=HUMAN)
     with pytest.raises(TransitionError, match="not 'filter'"):
         _filter(fresh)
+
+
+def test_max_papers_counts_papers_tried_not_screened(fresh: ProjectFlow) -> None:
+    outcome, runtime = _filter(
+        fresh, FakeTurn.failure("HTTP 500"), FakeTurn.failure("HTTP 500"), max_papers=1
+    )
+    assert not outcome.ok and outcome.screened == 0 and len(runtime.tasks) == 2  # one paper, twice
+    assert outcome.missing == ("p-abs", "p-text")

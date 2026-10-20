@@ -73,3 +73,28 @@ def test_decide_only_at_filter(tmp_path: Path, flow: ProjectFlow) -> None:
     flow.store.update_meta(protocol_version=0)
     with pytest.raises(TransitionError, match="no adopted protocol"):
         flow.decide([("p-abs", "include", "I1", "r")], by=HUMAN)
+
+
+def test_a_send_back_keeps_the_people_and_voids_the_agent(flow: ProjectFlow) -> None:
+    from literate.core.models import Decision
+
+    flow.decide([("p-abs", "include", "I1", "fits")], by=HUMAN)
+    flow.start_drafting("filter", by=FILTER_AGENT)
+    flow.store.append(
+        "decisions",
+        Decision(
+            paper_id="p-text",
+            stage="filter",
+            decision="exclude",
+            criterion="E1",
+            reason="agent",
+            confidence=0.7,
+            by=FILTER_AGENT,
+            protocol_version=1,
+        ),
+    )
+    flow.submit("filter", by=FILTER_AGENT)
+    assert set(latest_agent_decisions(flow.store)) == {"p-text"}
+    flow.send_back("filter", "look again", by=HUMAN)
+    assert latest_agent_decisions(flow.store) == {}
+    assert set(latest_human_decisions(flow.store)) == {"p-abs"}
