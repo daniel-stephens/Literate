@@ -36,6 +36,7 @@ from literate.core.decisions import (
 from literate.core.flow import ProjectFlow
 from literate.core.machine import auto_approve_enabled
 from literate.core.models import Event
+from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.review_types import DECISION_VALUES
 from literate.ingest.ingest import paper_id_for as ingest_paper_id
 from literate.ingest.upload import upload_files
@@ -171,6 +172,10 @@ def run_eval(
     """
     if not auto_approve_enabled():
         raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
+    try:
+        validate_slug(slug)
+    except InvalidNameError as exc:
+        raise EvalError(f"bad project slug: {exc}") from exc
     if (root / slug).exists():
         raise EvalError(f"project {slug!r} exists; the eval never overwrites, choose another slug")
     if not pdfs:

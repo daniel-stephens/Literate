@@ -52,3 +52,24 @@ def test_type_check_is_strict_and_tests_live_in_tests() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert config["tool"]["mypy"]["strict"] is True
     assert config["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
+
+
+def test_eval_loads_env_and_runs_the_harness_with_the_labels() -> None:
+    recipe = _recipe("eval")
+    assert ". ./.env" in recipe and "LITERATE_AUTO_APPROVE=1" in recipe
+    assert "-m literate eval" in recipe and '"$(EVAL_LABELS)"' in recipe
+    assert re.search(r"^EVAL_LABELS \?= eval/labels/filter.yaml$", MAKEFILE, re.MULTILINE)
+    assert re.search(
+        r"^EVAL_PAPERS \?= \.\./LiteratureAgent/media/documents$", MAKEFILE, re.MULTILINE
+    )
+
+
+def test_the_provisional_labels_cover_every_benchmark_paper() -> None:
+    import yaml
+
+    data = yaml.safe_load((ROOT / "eval" / "labels" / "filter.yaml").read_text())
+    assert data["provisional"] is True
+    files = [label["file"] for label in data["labels"]]
+    assert len(files) == len(set(files)) == 9
+    assert all(label["decision"] in ("include", "exclude", "unsure") for label in data["labels"])
+    assert all(label["reason"].strip() for label in data["labels"])

@@ -33,6 +33,7 @@ from literate.runtime.base import (
     Usage,
     estimate_tokens,
     prompt_hash,
+    redact_secrets,
     task_text,
     validate_output,
 )
@@ -175,7 +176,9 @@ class OpenAIRuntime:
             try:
                 response = self._create_with_retries(params)
             except openai.APIError as exc:
-                return finish("error", error=f"{type(exc).__name__}: {exc}", turns=turn - 1)
+                return finish(
+                    "error", error=redact_secrets(f"{type(exc).__name__}: {exc}"), turns=turn - 1
+                )
 
             tokens_in, tokens_out = _usage_of(response)
             model_seen = getattr(response, "model", None) or model
@@ -394,4 +397,6 @@ def _safe_call(tools: ToolExecutor, call: ToolCall) -> ToolResult:
     try:
         return tools.call(call)
     except Exception as exc:  # the agent must see the failure; the process must not die
-        return ToolResult(call_id=call.id, name=call.name, error=f"{type(exc).__name__}: {exc}")
+        return ToolResult(
+            call_id=call.id, name=call.name, error=redact_secrets(f"{type(exc).__name__}: {exc}")
+        )

@@ -144,3 +144,21 @@ def test_protocols_are_runtime_checkable() -> None:
     assert isinstance(Executor(), ToolExecutor)
     assert isinstance(Runtime(), AgentRuntime)
     assert not isinstance(object(), ToolExecutor)
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        (
+            "Incorrect API key provided: ssk-proj****************WXYZ. See",
+            "Incorrect API key provided: sk-***. See",
+        ),
+        ("key sk-ant-api03-AbC_dEf-123 failed", "key sk-*** failed"),
+        ("plain sk-1234567890abcdef", "plain sk-***"),
+        ("task-123 and risk-free stay", "task-123 and risk-free stay"),
+    ],
+)
+def test_redact_secrets(text: str, kept: str) -> None:
+    from literate.runtime.base import redact_secrets
+
+    assert redact_secrets(text) == kept

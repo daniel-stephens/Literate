@@ -20,8 +20,16 @@ Older rows: `docs/progress-archive.md`.
 | 2026-10-20 02:21Z | #97 H4-3a synthesis document, citation checks, report | #98 | 2 | Round 1 major: raw HTML from paper metadata or agent text rendered in the report; `&`, `<` and `>` are now entities. Minors fixed: a duplicate DECISIONS row left by my keep-both conflict resolution, a CommonMark list escape, every question in the evidence appendix, the after-duplicates count, colliding citation keys tested. Round 2 approved with two nits, folded into H4-3b. Lesson: escaping Markdown is not enough when the renderer also takes HTML, and a keep-both resolution can duplicate a row that was meanwhile changed. | 0.00 (no live LLM calls) |
 | 2026-10-20 03:06Z | #99 H4-3b synthesis agent run, report versions, CLI | #100 | 2 | Round 1 major: `data_text` neutralised only `<paper>`, so `</papers>` in a title or note could close the synthesis data block; any paper/papers/report tag is now neutralised and the previous report has its own block. Minors fixed: a per-question share of the input cap, the report left behind by a failed submit named, a max-turns test, the sample reads fewer pages. Round 2 approved with a minor and two nits, folded into H4-4b. I wrongly told the reviewer one nit was already fixed (my edit had not applied after reformatting) and posted a correction. Lesson: check that an edit applied before claiming it, and generalise an escape to every tag the prompt uses. | 0.00 (no live LLM calls) |
 | 2026-10-20 03:13Z | #101 H4-4b PRISMA counts and diagram, `literate export`, export on sign-off | #102 | 1 | Approved in round 1 with three minors (a positive `with_answers` case, an export write failure printed a traceback, no box for papers awaiting screening) and two nits, folded into H4-5a. Lesson: a diagram whose boxes do not add up must show the missing box. | 0.00 (no live LLM calls) |
+| 2026-10-20 03:29Z | #103 H4-5a evaluation harness and metrics | #104 | 2 | Round 1 major: the stop-on-failure paths (invalid output, budget mid-run, a stopped CLI run) had no tests; added. Minors fixed: labels checked before anything is created (`criterion: manual`), only the sample and failed quotes verified by the stand-in, ingest's paper id, a result per slug, a preflight that builds the runtime before the project. Round 2 approved with a weak test and two nits, folded into H4-5b. Lesson: a harness that stops early needs a test for each way it stops. | 0.00 (no live LLM calls) |
 
 ## Lead notes
+
+- 2026-10-20: **Live eval blocked: the OpenAI key in `.env` is rejected (HTTP 401 `invalid_api_key`).** Two live runs
+  (`eval-benchmarks-live1`, `-live2`) stopped at the first scoping call; $0.00 was spent. The first run's
+  result held a masked fragment of the key from OpenAI's error and was deleted unpublished, together with its
+  local project; `redact_secrets` now strips such text. The committed result
+  (`eval/results/2026-10-20-eval-benchmarks-live2.json`) records the failure. A human must put a valid
+  `OPENAI_API_KEY` in `.env` and run `make eval`; the harness and labels are ready.
 
 - 2026-10-20: PR for H4-1b (#89) is about 750 changed lines, about 310 of them tests. The answer
   checks and the stage that is their only caller are reviewed together, as with H3-1a; the #88

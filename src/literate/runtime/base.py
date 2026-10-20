@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Literal, Protocol, runtime_checkable
 
 import jsonschema
@@ -190,3 +191,16 @@ def task_text(task: AgentTask, messages: list[Message] | None = None) -> str:
             parts.append(json.dumps(message.tool_result.model_dump(mode="json")))
     parts.extend(json.dumps(t.model_dump(mode="json")) for t in task.tools)
     return "\n".join(parts)
+
+
+_KEY_LIKE = re.compile(r"\bs?sk-[A-Za-z0-9_\-*]{6,}")
+"""An API key or a provider's masked echo of one (``sk-…``, ``sk-proj-…``, ``sk-ant-…``)."""
+
+
+def redact_secrets(text: str) -> str:
+    """``text`` with anything that looks like an API key, even masked, replaced by ``sk-***``.
+
+    Provider errors (an invalid key, for one) echo part of the key; that text reaches events,
+    results and logs, so the runtimes pass every exception message through this first.
+    """
+    return _KEY_LIKE.sub("sk-***", text)
