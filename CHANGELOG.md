@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- TD-6 (#124): the codex runner kills its process group on every exit and reads output for at most `DRAIN_S` after a kill; a codex turn counts the agent's tool-call items too (PR #123 R1-1 to R1-4).
 - TD-5 (#122): the codex runtime charges a timed-out run for its partial events, kills the whole process group on a timeout, and reports `max_turns` for a run with no output that reached the cap (PR #121 R1-1 to R1-4).
 - H5-5c (#120): the `codex` runtime (`codex exec --json` with the stdio MCP server for the stage's tools; per-run budget and timeout; injectable process runner); `StageTools.context`. PR #119 follow-ups: SDK-side `error_*` results are `error` with the SDK's text, bridged tool calls off the event loop, a zero-cost entry when the SDK raises, the prompt in streaming-input mode, `CostTracker.record(reported_usd=)` tested both ways.
 - H5-5b (#118): the `claude_agent_sdk` runtime (stage tools and `submit_output` bridged as an in-process MCP server; per-run budget and cost; lazy, injectable SDK); `CostTracker.record(reported_usd=)`. PR #117 follow-ups: `SUBMIT_TOOL` and `validate_output` shared from `runtime.base`, the first submission stands, MCP tool calls off the event loop.

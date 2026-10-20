@@ -365,3 +365,76 @@ def test_a_timeout_kills_the_process_group(tmp_path: Path) -> None:
     else:
         os.kill(child, 9)
         pytest.fail("the grandchild outlived the timeout")
+
+
+def test_tool_calls_count_as_turns(flow: ProjectFlow, tracker: CostTracker) -> None:
+    shell = json.dumps({"type": "item.completed", "item": {"type": "command_execution"}})
+    calls = [_item("list_papers", {}), _item("list_papers", {}), shell]
+    runner = Runner(lambda argv: (0, "\n".join([*calls, _turn()]) + "\n", ""))
+    result = CodexRuntime(tracker, runner=runner).run(_task(max_turns=3), _tools(flow))
+    assert result.turns == 3 and result.stop_reason == "max_turns"
+    assert len(result.trace) == 2  # only the literate server's calls are in the trace
+
+
+ESCAPED = (
+    "import os, subprocess, sys, time\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
+    " start_new_session=True)\n"  # leaves the group, keeps the pipes
+    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+    "print('started', flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def _gone(pid: int, wait_s: float = 5.0) -> bool:
+    import os
+    import time
+
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_process_holding_the_pipes_cannot_block_the_drain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    import time
+
+    from literate.runtime import codex_adapter
+
+    monkeypatch.setattr(codex_adapter, "DRAIN_S", 0.5)
+    pid_file = tmp_path / "escaped.pid"
+    started = time.monotonic()
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_process([sys.executable, "-c", ESCAPED, str(pid_file)], "", 1.0)
+        assert time.monotonic() - started < 10
+    finally:
+        if pid_file.exists():
+            os.kill(int(pid_file.read_text()), 9)
+
+
+LINGERING = (
+    "import subprocess, sys\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
+    " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+    "open(sys.argv[1], 'w').write(str(child.pid))\n"
+)
+
+
+def test_a_normal_exit_leaves_no_process_of_the_group(tmp_path: Path) -> None:
+    import os
+
+    pid_file = tmp_path / "child.pid"
+    code, _, _ = run_process([sys.executable, "-c", LINGERING, str(pid_file)], "", 30)
+    assert code == 0
+    child = int(pid_file.read_text())
+    if not _gone(child):
+        os.kill(child, 9)
+        pytest.fail("a process of the group outlived a normal exit")
