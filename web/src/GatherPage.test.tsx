@@ -110,7 +110,7 @@ describe("Gather page", () => {
     server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather();
     expect(await screen.findByText("OpenAlex")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Change on the Project page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose and test them on the Project page" }));
     expect(await screen.findByText(/Loading what this server can run|Configuration/)).toBeInTheDocument();
   });
 

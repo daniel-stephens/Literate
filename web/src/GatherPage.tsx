@@ -185,13 +185,14 @@ function Databases({ slug, onConfigure }: { slug: string; onConfigure: () => voi
           <strong>No database can run for this review.</strong>
         ) : (
           <>
-            Searches use <strong>{used.map(connectorLabel).join(", ")}</strong>
-            {config.databases === null ? " (every ready database)" : ""}.
+            Searches can use <strong>{used.map(connectorLabel).join(", ")}</strong>
+            {config.databases === null ? " (every database that can run here)" : ""}. A database can still
+            refuse requests; Test connections shows which answer.
           </>
         )}
       </span>{" "}
       <button type="button" className="link" onClick={onConfigure}>
-        Change on the Project page
+        Choose and test them on the Project page
       </button>
     </p>
   );

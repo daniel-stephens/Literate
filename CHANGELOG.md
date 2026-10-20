@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-2d (#183): gather page styling (tables, plan and candidate lists, step spacing); the databases line says which can run and points to Test connections; PROGRESS rows for #178, #180, #181.
 - H5-2c (#177): the Gather page runs upload (PDFs one at a time, with the library), search (draft queries, the plan with pilot hits and seeds found, approve queries, run them, results with PRISMA identification counts) and snowball (lookups, the agent's selection with reasons); the search and snowball views carry the parsed `plan` and `draft`; the connection check answers within 20 s; a saved config is adopted at once (PR #180 R2-1).
 - H5-2b (#176): per-review config (`config.yaml`: runtime, model, databases) edited on the Project page and read by the API, the CLI, search and snowball; `GET/PUT /projects/{slug}/config`; `POST /config/connectors/check` runs a one-record live search per database; priced models listed per runtime.
 - H5-2a (#175): redesigned web UI (home with review cards, stage stepper, decision dock, readable protocol, chat docked at scoping and a widget elsewhere); a Configuration panel on the Project page picks the agent runtime and model per review (sent with chat and scoping runs) and shows the budget, database readiness and approval mode from the new `GET /config`, which never returns key values.
