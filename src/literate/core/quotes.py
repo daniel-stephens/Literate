@@ -46,8 +46,10 @@ _LINE_HYPHEN = re.compile(r"(\w)[-\u00ad\u2010][ \t]*\r?\n[ \t]*(\w)")
 _SPACE = re.compile(r"\s+")
 _FRAMING_ELLIPSIS = re.compile(r"^\s*(?:\.\s*){3,}|(?:\s*\.){3,}\s*$")
 """Three or more dots, spaced or not, at the start or end of a normalised quote (NFKC makes ``…``
-three dots)."""
+three dots). A sentence's own full stop just before a trailing ellipsis (``reasoning....``) goes
+too; that is harmless, as a shorter quote is still a substring of the page."""
 _WORD = re.compile(r"\w")
+"""A letter, digit or underscore: a quote without one (a bare ellipsis, a comma) is never found."""
 
 
 class QuoteResult(BaseModel):
