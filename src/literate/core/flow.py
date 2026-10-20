@@ -380,7 +380,7 @@ class ProjectFlow:
             raise DecisionError(f"only must be include, exclude or unsure, not {only!r}")
         agent = latest_agent_decisions(self._store)
         human = latest_human_decisions(self._store)
-        names = list(agent) if paper_ids is None else paper_ids
+        names = list(agent) if paper_ids is None else list(dict.fromkeys(paper_ids))
         missing = [p for p in names if p not in agent]
         if missing:
             raise DecisionError(
@@ -400,11 +400,11 @@ class ProjectFlow:
         person's decision.
 
         Raises:
-            ApprovalError: ``by`` is not a human id.
-            TransitionError: the project is not at ``filter``, ``filter`` awaits review or is
-                approved, or a paper has no person's decision. Nothing is written.
+            DecisionError: ``by`` is not a person's id, or a paper has no person's decision.
+            TransitionError: the project is not at ``filter``, or ``filter`` awaits review or is
+                approved. Nothing is written in any case.
         """
-        require_human(by, "submit")
+        require_person(by)
         machine = self._at_filter("a manual screening")
         if machine.status in ("awaiting_review", "approved"):
             raise TransitionError(f"cannot submit filter: it is {machine.status}")
@@ -412,7 +412,7 @@ class ProjectFlow:
         human = latest_human_decisions(self._store)
         undecided = [p for p in papers if p not in human]
         if undecided:
-            raise TransitionError(
+            raise DecisionError(
                 f"{len(undecided)} of {len(papers)} papers have no person's decision "
                 f"({_first(undecided)}); record them with literate decide"
             )
