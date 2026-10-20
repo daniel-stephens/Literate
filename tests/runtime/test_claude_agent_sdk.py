@@ -44,9 +44,12 @@ class FakeSdk:
     def ClaudeAgentOptions(self, **kw: Any) -> Any:  # noqa: N802 - mirrors the SDK class
         return SimpleNamespace(**kw)
 
-    async def query(self, *, prompt: str, options: Any) -> AsyncIterator[Any]:
+    async def query(
+        self, *, prompt: AsyncIterator[dict[str, Any]], options: Any
+    ) -> AsyncIterator[Any]:
         self.options = options
-        self.prompt = prompt
+        self.sent = [m async for m in prompt]  # streaming input, as SDK MCP tools need
+        self.prompt = "".join(m["message"]["content"] for m in self.sent)
         tools = options.mcp_servers["literate"]["tools"]
         final = await self.script(tools)
         yield SimpleNamespace(kind="assistant")
@@ -162,7 +165,7 @@ def test_an_invalid_submission_is_reported_and_can_be_corrected(tracker: CostTra
     [
         ("error_max_turns", "max_turns"),
         ("error_max_budget_usd", "budget"),
-        ("error_during_execution", "invalid_output"),
+        ("success", "invalid_output"),
     ],
 )
 def test_stop_reasons_without_a_submission(tracker: CostTracker, subtype: str, stop: str) -> None:
@@ -171,6 +174,48 @@ def test_stop_reasons_without_a_submission(tracker: CostTracker, subtype: str, s
 
     result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
     assert result.stop_reason == stop and not result.ok
+
+
+def test_an_sdk_side_error_is_an_error_with_its_text(tracker: CostTracker) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        return _final(subtype="error_during_execution", is_error=True, errors=[LEAKY])
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
+    assert result.stop_reason == "error"
+    assert "error_during_execution: connection refused" in (result.error or "")
+    assert "abcd1234" not in (result.error or "")
+
+
+def test_the_prompt_is_streamed_as_one_user_message(tracker: CostTracker) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        await tools["submit_output"].handler({"answer": "x"})
+        return _final()
+
+    sdk = FakeSdk(agent)
+    assert ClaudeAgentSdkRuntime(tracker, sdk=sdk).run(_task(), Executor()).ok
+    (message,) = sdk.sent
+    assert message["type"] == "user" and message["message"]["role"] == "user"
+
+
+def test_a_slow_tool_runs_off_the_event_loop(tracker: CostTracker) -> None:
+    class Slow(Executor):
+        def call(self, call: ToolCall) -> ToolResult:
+            import threading
+
+            self.thread = threading.current_thread()
+            return super().call(call)
+
+    executor = Slow()
+
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        import threading
+
+        executor.loop_thread = threading.current_thread()  # type: ignore[attr-defined]
+        await tools["list_papers"].handler({})
+        return _final()
+
+    ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), executor)
+    assert executor.thread is not executor.loop_thread  # type: ignore[attr-defined]
 
 
 def test_no_budget_left_makes_no_call(tracker: CostTracker) -> None:
@@ -187,7 +232,9 @@ def test_a_failing_sdk_is_a_recorded_error(tracker: CostTracker) -> None:
 
     result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
     assert result.stop_reason == "error" and "sk-***" in (result.error or "")
-    assert "abcd1234" not in (result.error or "")
+    assert "abcd1234" not in (result.error or "") and "cost is unknown" in (result.error or "")
+    (cost,) = tracker._store.read("costs")  # type: ignore[attr-defined]
+    assert cost.runtime == "claude_agent_sdk" and cost.usd == 0.0 and cost.tokens_in == 0
 
 
 def test_make_runtime_builds_it(tracker: CostTracker) -> None:

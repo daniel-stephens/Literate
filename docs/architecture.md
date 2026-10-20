@@ -1140,7 +1140,27 @@ only the bridged tools are allowed, and `permission_mode="dontAsk"`. The first v
 is the output. The budget is per run: with nothing left no call is made; the SDK gets the remainder as
 `max_budget_usd`; afterwards `CostTracker.record(reported_usd=)` charges the larger of the SDK's
 `total_cost_usd` and the price table's cost for the reported usage. The result message's subtype
-maps to `max_turns`, `budget` or `invalid_output` when nothing valid was submitted, and an SDK or CLI
-failure is `error` (redacted). The SDK is imported lazily and can be injected, so the tests use a fake
+maps to `max_turns` or `budget` when nothing valid was submitted; an `error_*` subtype (or
+`is_error`) is `error` with the SDK's redacted error text; a success without a submission is
+`invalid_output`. An exception from the SDK or CLI is `error` (redacted) and records a zero-cost entry,
+since what the CLI spent before failing is not reported. The prompt goes in streaming-input mode (one
+user message, the task's messages joined without roles), which in-process MCP tools need; bridged tool
+calls run on a worker thread. The SDK is imported lazily and can be injected, so the tests use a fake
 SDK and CI does not install it. `LITERATE_RUNTIME=claude_agent_sdk` selects it.
+
+## The `codex` runtime (`literate.runtime.codex_adapter`, H5-5c)
+
+`CodexRuntime(tracker, model=, binary=, runner=, timeout_s=)` runs a task with `codex exec --json -`
+(the prompt on stdin, as paper text can exceed the argument limit; read-only sandbox, `approval_policy="never"`, `-m <model>`), configuring one MCP server, `literate`,
+whose command is this Python running `literate.runtime.mcp_server` for the executor's project,
+checkpoint and agent id. That server rebuilds the `StageTools` in its own process (so only a
+`StageTools` executor can be used; `StageTools.context` gives what it needs), records the `tool.call`
+events itself, and writes the first valid submission to a temporary file, which the adapter reads and
+checks against the schema again. Usage is summed from the `turn.completed` events and charged by the
+price table; the `literate` server's `mcp_tool_call` items are the trace. Codex has no spending cap,
+so the budget is per run: no process starts with nothing left, and a run is killed at `timeout_s`
+(default 600 s). A non-zero exit, a timeout, or a missing binary is `error` (stderr redacted); a
+missing or invalid output file is `invalid_output`. The flags live in `codex_argv`; they follow Codex's
+documented `exec` interface and have not been run against an installed CLI. The process runner is
+injectable, so the tests start no process. `LITERATE_RUNTIME=codex` selects it.
 
