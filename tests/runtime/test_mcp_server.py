@@ -11,6 +11,7 @@ import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from literate.core.flow import ProjectFlow
+from literate.runtime.base import MAX_CORRECTIONS
 from literate.runtime.mcp_server import SUBMIT_TOOL, stage_server
 from literate.tools import default_registry
 from literate.tools.registry import StageTools, ToolContext
@@ -148,3 +149,41 @@ def test_the_entry_point_writes_the_submission(flow: ProjectFlow, tmp_path: Path
 
     anyio.run(run)
     assert json.loads(output.read_text()) == {"verdict": "no"}
+
+
+def test_submissions_after_the_last_correction_are_refused(flow: ProjectFlow) -> None:
+    submitted: list[dict[str, Any]] = []
+    rejected: list[str] = []
+    server = stage_server(_tools(flow), SCHEMA, submitted.append, rejected.append)
+
+    async def run() -> list[Any]:
+        async with create_connected_server_and_client_session(server) as client:
+            bad = [
+                await client.call_tool(SUBMIT_TOOL, {"verdict": "maybe"})
+                for _ in range(MAX_CORRECTIONS + 1)
+            ]
+            return [*bad, await client.call_tool(SUBMIT_TOOL, {"verdict": "yes"})]
+
+    results = anyio.run(run)
+    assert all(r.isError and "rejected:" in r.content[0].text for r in results[:-1])
+    last = results[-1]
+    assert last.isError and "no more corrections" in last.content[0].text
+    assert submitted == [] and len(rejected) == MAX_CORRECTIONS + 1
+    assert "does not match the schema at verdict" in rejected[-1]
+
+
+def test_the_entry_point_writes_the_last_rejection(flow: ProjectFlow, tmp_path: Path) -> None:
+    from literate.runtime.mcp_server import rejected_path, server_from_args
+
+    schema, output = tmp_path / "schema.json", tmp_path / "out.json"
+    schema.write_text(json.dumps(SCHEMA))
+    argv = ["--project", str(flow.store.path), "--checkpoint", "filter", "--by", "filter-agent"]
+    server = server_from_args([*argv, "--schema", str(schema), "--output", str(output)])
+
+    async def run() -> None:
+        async with create_connected_server_and_client_session(server) as client:
+            await client.call_tool(SUBMIT_TOOL, {"verdict": "maybe"})
+
+    anyio.run(run)
+    assert not output.exists()
+    assert "does not match the schema at verdict" in rejected_path(output).read_text()

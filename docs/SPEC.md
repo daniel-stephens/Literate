@@ -238,7 +238,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H5-5 MCP server exposing the stage tools; `claude_agent_sdk` and `codex` runtime adapters using it.
 - H5-6 Docs: README quick start, architecture page, how to add a stage, a tool, a runtime, a review type.
 
-**H6 — Findings from the first live eval** (run `eval-benchmarks-20261020`, #106; in order)
+**H6 — Findings from the first live eval** (run `eval-benchmarks-20261020`, #106; in order). H6 comes
+before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in progress.
 - H6-1 Correction turns: a submission the runtime rejects (the output schema, or a check the stage
   passes with the task, such as "a category answer is one of the listed categories") goes back to the
   model as the submit tool's result with the reason, up to a small fixed number of times, in every

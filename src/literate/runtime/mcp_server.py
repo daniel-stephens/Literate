@@ -5,11 +5,13 @@ checkpoint's allowed, registered tools plus ``submit_output`` (its parameters ar
 schema) and runs every call through the executor, so the allowlist, the argument checks and the
 ``tool.call`` audit events are the same as for the in-process runtimes. A refused or failing call is
 an MCP error result, never a crash. The first valid ``submit_output`` goes to ``on_submit``; later
-ones are refused.
+ones are refused. A submission that fails the schema is answered with the reason and goes to
+``on_reject``; after ``MAX_CORRECTIONS + 1`` of them, further submissions are refused.
 
 Run as ``python -m literate.runtime.mcp_server --project DIR --checkpoint C --by ID --schema FILE
 --output FILE`` for an agent CLI that speaks MCP over stdio: the submitted output is written to
-``--output`` as JSON, the one file this module writes (its parent process names it).
+``--output`` as JSON and the latest rejection's reason to :func:`rejected_path` of it, the only
+files this module writes (its parent process names them).
 """
 
 from __future__ import annotations
@@ -27,7 +29,14 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from literate.core.store import ProjectStore
-from literate.runtime.base import SUBMIT_TOOL, ToolCall, validate_output
+from literate.runtime.base import (
+    MAX_CORRECTIONS,
+    SUBMIT_TOOL,
+    ToolCall,
+    no_more_corrections,
+    rejection,
+    validate_output,
+)
 from literate.tools import default_registry
 from literate.tools.registry import StageTools, ToolContext
 
@@ -40,11 +49,13 @@ def stage_server(
     tools: StageTools,
     output_schema: dict[str, Any] | None,
     on_submit: Callable[[dict[str, Any]], None],
+    on_reject: Callable[[str], None] | None = None,
 ) -> Server:
     """An MCP server offering ``tools`` and ``submit_output`` (see the module doc)."""
     server: Server = Server("literate")
     schema = output_schema or {"type": "object"}
     submitted: list[bool] = []  # the first valid submission stands
+    rejected: list[str] = []
 
     @server.list_tools()  # type: ignore[misc, no-untyped-call]
     async def list_tools() -> list[types.Tool]:
@@ -62,9 +73,14 @@ def stage_server(
         if name == SUBMIT_TOOL:
             if submitted:
                 return _error("the output was already submitted; the first submission stands")
+            if len(rejected) > MAX_CORRECTIONS:
+                return _error(no_more_corrections(len(rejected)))
             problem = validate_output(arguments, schema)
             if problem is not None:
-                return _error(problem)
+                rejected.append(problem)
+                if on_reject is not None:
+                    on_reject(problem)
+                return _error(rejection(problem))
             submitted.append(True)
             on_submit(arguments)
             return [types.TextContent(type="text", text="submitted")]
@@ -75,6 +91,11 @@ def stage_server(
         return [types.TextContent(type="text", text=json.dumps(result.output, default=str))]
 
     return server
+
+
+def rejected_path(output: Path) -> Path:
+    """Where the stdio server writes the latest rejection's reason, beside ``output``."""
+    return output.with_name(output.name + ".rejected")
 
 
 def _error(text: str) -> types.CallToolResult:
@@ -107,7 +128,10 @@ def server_from_args(argv: Sequence[str] | None = None) -> Server:
     def write(output: dict[str, Any]) -> None:
         target.write_text(json.dumps(output), encoding="utf-8")
 
-    return stage_server(tools, schema, write)
+    def reject(problem: str) -> None:
+        rejected_path(target).write_text(problem, encoding="utf-8")
+
+    return stage_server(tools, schema, write, reject)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

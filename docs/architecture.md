@@ -203,7 +203,13 @@ runtime by name). It talks to the Chat Completions API with function tools, the 
 
 - Each `ToolSpec` becomes a function tool. When the task has an output schema, a synthetic
   `submit_output` tool whose parameters are that schema is added; the model ends the run by calling it,
-  and the arguments are validated with `jsonschema` (`completed` or `invalid_output`). Without a schema
+  and the arguments are validated with `jsonschema`. A valid submission is `completed`; an invalid one
+  is answered with a `submit_output` tool result `rejected: <reason>. Fix this and call submit_output
+  again.`, recorded in the trace, and the model may resubmit up to `runtime.base.MAX_CORRECTIONS` (2)
+  times; the next failure is `invalid_output` with the last reason and output. A run that reaches
+  `max_turns` with its last submission rejected and never corrected is also `invalid_output`, with
+  that reason and `(not corrected within N turns)`; a budget stop stays `budget`. The `anthropic` and
+  `fake` runtimes do the same (the fake only when its script has a later turn). Without a schema
   the assistant's text is the output. A text answer where a schema was required gets one nudge to call
   `submit_output`, then counts as `invalid_output`; a valid JSON text answer is accepted as is.
 - Tool calls are parsed (`ToolCall`), executed through the `ToolExecutor` (an exception or unparsable
@@ -1156,7 +1162,9 @@ tools and `submit_output` are bridged in as an in-process MCP server (`create_sd
 names `mcp__literate__<tool>`). Each tool call goes through the stage's executor, so the allowlist
 and audit events are those of every other runtime. Claude Code's own tools are off (`tools=[]`),
 only the bridged tools are allowed, and `permission_mode="dontAsk"`. The first valid `submit_output`
-is the output. The budget is per run: with nothing left no call is made; the SDK gets the remainder as
+is the output; an invalid one is answered with the rejection, and after `MAX_CORRECTIONS + 1`
+rejections further submissions are refused (`no more corrections`). A run that ends at the SDK's
+`max_turns` with a rejection never corrected is `invalid_output` with the last reason. The budget is per run: with nothing left no call is made; the SDK gets the remainder as
 `max_budget_usd`; afterwards `CostTracker.record(reported_usd=)` charges the larger of the SDK's
 `total_cost_usd` and the price table's cost for the reported usage. The result message's subtype
 maps to `max_turns` or `budget` when nothing valid was submitted; an `error_*` subtype (or
@@ -1186,7 +1194,10 @@ group is killed on a normal exit too, and the output is read for at most `DRAIN_
 tool-call items, the closer match to the other runtimes' turns; this is unverified against an
 installed CLI. The runner is `runner(argv, stdin, timeout) -> (returncode, stdout, stderr)`. A
 non-zero exit, a timeout, or a missing binary is `error` (stderr redacted); a missing or invalid
-output file is `invalid_output`. The flags live in `codex_argv`; they follow Codex's
+output file is `invalid_output`. The MCP server answers a submission that fails the schema with the
+rejection, refuses submissions after `MAX_CORRECTIONS + 1` rejections, and writes the latest reason
+beside the output file (`mcp_server.rejected_path`), which the adapter reports as `invalid_output`
+when no output came, ahead of `max_turns`, as the other runtimes do. The flags live in `codex_argv`; they follow Codex's
 documented `exec` interface and have not been run against an installed CLI. The process runner is
 injectable, so the tests start no process. `LITERATE_RUNTIME=codex` selects it.
 

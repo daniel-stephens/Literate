@@ -259,7 +259,8 @@ def test_a_budget_stop_midway_still_measures(
 
     result = run_eval(tmp_path / "projects", pdfs, labels, runtime_for, budget_usd=0.05)
     assert result.reached == "review" and result.stopped is not None
-    assert result.stopped.startswith("review: review: budget")
+    assert result.stopped.startswith("review: budget")
+    assert "review: review" not in result.stopped
     assert set(result.cost_by_stage) == {"scoping", "filter"}  # what ran was measured
     assert result.filter_compared == 3 and result.total_cost_usd <= 0.05
 
@@ -351,3 +352,19 @@ def test_answers_outside_the_sample_are_not_verified(tmp_path: Path, labels: Pat
 def test_a_bad_slug_is_refused_first(tmp_path: Path, pdfs: list[Path], labels: Path) -> None:
     with pytest.raises(EvalError, match="slug"):
         run_eval(tmp_path / "projects", pdfs, labels, _runtime(), slug="../outside")
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "reason", "expected"),
+    [
+        ("unanswered", "unanswered: 6 of 8", "unanswered: 6 of 8"),
+        ("budget", "the run would pass $1", "budget: the run would pass $1"),
+        ("invalid_output", None, "invalid_output"),
+    ],
+)
+def test_a_stop_reason_is_labelled_once(
+    stop_reason: str, reason: str | None, expected: str
+) -> None:
+    from literate.evaluation import _labelled
+
+    assert _labelled(stop_reason, reason) == expected

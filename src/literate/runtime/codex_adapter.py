@@ -41,6 +41,7 @@ from literate.runtime.base import (
     validate_output,
 )
 from literate.runtime.cost import CostTracker
+from literate.runtime.mcp_server import rejected_path
 from literate.tools.registry import StageTools
 
 NAME = "codex"
@@ -244,6 +245,10 @@ class CodexRuntime:
                     **common,
                 )
             if not output_file.exists():
+                rejected = rejected_path(output_file)
+                if rejected.exists():  # every submission failed the schema
+                    reason = rejected.read_text(encoding="utf-8")
+                    return self._result(model, "invalid_output", error=reason, **common)
                 if turns >= task.max_turns:
                     return self._result(
                         model, "max_turns", error=f"{turns} turns without output", **common

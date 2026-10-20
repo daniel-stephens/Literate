@@ -9,6 +9,8 @@ import pytest
 
 from literate.core.store import ProjectStore
 from literate.runtime.base import (
+    MAX_CORRECTIONS,
+    SUBMIT_TOOL,
     AgentRuntime,
     AgentTask,
     Message,
@@ -132,6 +134,48 @@ def test_invalid_output(tracker: CostTracker) -> None:
     assert free.ok and free.output is None
 
 
+def test_invalid_output_gets_a_correction_turn(tracker: CostTracker) -> None:
+    seen: list[list[Message]] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        seen.append(list(messages))
+        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
+        if not rejected:
+            return FakeTurn.final({"questions": []})
+        return FakeTurn.final({"questions": [str(rejected[0].error)[:9]]})
+
+    result = FakeRuntime(script, tracker).run(_task(), Tools())
+    assert result.ok and result.output == {"questions": ["rejected:"]}
+    assert result.turns == 2 and result.usage.calls == 2
+    feedback = seen[1][-1].tool_result
+    assert feedback is not None and feedback.name == SUBMIT_TOOL
+    assert "rejected:" in str(feedback.error) and "questions" in str(feedback.error)
+    assert [t.call.name for t in result.trace] == [SUBMIT_TOOL]
+
+
+def test_invalid_output_after_max_corrections(tracker: CostTracker) -> None:
+    script = [FakeTurn.final({"questions": []})] * (MAX_CORRECTIONS + 2)
+    result = FakeRuntime(script, tracker).run(_task(max_turns=10), Tools())
+    assert result.stop_reason == "invalid_output"
+    assert result.turns == MAX_CORRECTIONS + 1 and result.usage.calls == MAX_CORRECTIONS + 1
+    assert result.cost_usd == pytest.approx(tracker.spent_usd)
+
+
+def test_correction_turns_respect_max_turns_and_budget(
+    tracker: CostTracker, store: ProjectStore
+) -> None:
+    script = [FakeTurn.final({"questions": []}), FakeTurn.final({"questions": ["ok"]})]
+    capped = FakeRuntime(script, tracker).run(_task(max_turns=1), Tools())
+    assert capped.stop_reason == "invalid_output" and capped.usage.calls == 1
+    assert "not corrected within 1 turns" in (capped.error or "")
+    poor = CostTracker(store, budget_usd=10.0, prices={"fake-1": (1.0, 2.0)})
+    one_call = poor.cost_of("fake-1", 100, 50)
+    broke = FakeRuntime(script, poor).run(
+        _task(budget_remaining_usd=one_call * 1.5, max_output_tokens=50), Tools()
+    )
+    assert broke.stop_reason == "budget" and broke.usage.calls == 1
+
+
 def test_scripted_error(tracker: CostTracker, store: ProjectStore) -> None:
     result = FakeRuntime([FakeTurn.failure("503 from the API")], tracker).run(_task(), Tools())
     assert result.stop_reason == "error"
@@ -245,3 +289,22 @@ def test_fake_runtime_never_touches_the_network(
     monkeypatch.setattr(socket.socket, "connect", no_network)
     result = FakeRuntime([FakeTurn.final({"questions": ["q"]})], tracker).run(_task(), Tools())
     assert result.ok
+
+
+def test_a_callable_script_that_stops_after_a_rejection_is_invalid_output(
+    tracker: CostTracker,
+) -> None:
+    def script(messages: list[Message]) -> FakeTurn | None:
+        if any(m.tool_result for m in messages):
+            return None  # the script gives up instead of correcting
+        return FakeTurn.final({"questions": []})
+
+    result = FakeRuntime(script, tracker).run(_task(), Tools())
+    assert result.stop_reason == "invalid_output" and result.output == {"questions": []}
+    assert result.error is not None and "questions" in result.error and result.turns == 1
+
+
+def test_a_rejection_does_not_double_a_full_stop() -> None:
+    from literate.runtime.base import rejection
+
+    assert rejection("bad value.") == f"rejected: bad value. Fix this and call {SUBMIT_TOOL} again."
