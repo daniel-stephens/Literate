@@ -1,0 +1,118 @@
+"""The quote check (SPEC §3.8, issue H4-1a)."""
+
+from __future__ import annotations
+
+import random
+import time
+
+import pytest
+
+from literate.core.models import PageText
+from literate.core.quotes import FUZZY_RATIO, check_quote, normalise, partial_ratio
+
+LIGATURE_FI = chr(0xFB01)
+SOFT_HYPHEN = chr(0x00AD)
+LEFT, RIGHT = chr(0x201C), chr(0x201D)
+EN_DASH = chr(0x2013)
+
+PAGES = [
+    PageText(
+        page=1, text="Introduction. We study how large language models reason over long inputs."
+    ),
+    PageText(
+        page=2,
+        text=f"The bench{LIGATURE_FI}nal suite evalu-\nates multi-step reasoning on "
+        f"{LEFT}needle{RIGHT} tasks {EN_DASH} up to 128k tokens. The results show a steady",
+    ),
+    PageText(page=3, text="decline in accuracy as the context grows longer than 32k tokens."),
+    PageText(page=4, text="Related work covers retrieval-augmented generation in depth."),
+    PageText(page=5, text="We release the code and the data under an open licence."),
+]
+
+
+def test_normalise() -> None:
+    assert normalise(f"  the {LIGATURE_FI}nal\n\tsuite ") == "the final suite"
+    assert normalise("evalu-\n  ates and long-context") == "evaluates and long-context"
+    assert normalise(f"de{SOFT_HYPHEN}cline") == "decline"
+    assert normalise(f"{LEFT}needle{RIGHT} {EN_DASH} it{chr(0x2019)}s") == '"needle" - it\'s'
+    assert normalise("Case Kept") == "Case Kept"
+
+
+@pytest.mark.parametrize(
+    ("needle", "haystack", "low", "high"),
+    [
+        ("abcdef", "xxabcdefyy", 1.0, 1.0),  # contained
+        ("multi-step reasoning", "it measures multi-step reasonin on tasks", 0.9, 0.99),  # one typo
+        ("completely different words", "nothing alike at all here, sorry", 0.0, 0.5),
+        ("a longer needle than the hay", "short hay", 0.0, 0.6),  # compared whole
+        ("", "anything", 0.0, 0.0),
+    ],
+)
+def test_partial_ratio(needle: str, haystack: str, low: float, high: float) -> None:
+    assert low <= partial_ratio(needle, haystack) <= high
+
+
+@pytest.mark.parametrize(
+    ("quote", "page", "check", "found"),
+    [
+        # exact on the cited page, through ligature, hyphenation, curly quotes and dashes
+        (
+            'The benchfinal suite evaluates multi-step reasoning on "needle" tasks - up to',
+            2,
+            "exact",
+            2,
+        ),
+        ("We study how large language models reason", 1, "exact", 1),
+        # running across the break from the cited page into the next
+        ("The results show a steady decline in accuracy", 2, "exact", 2),
+        # one slip on the cited page
+        ("We study how large language model reason over long inputs", 1, "fuzzy", 1),
+        # cited one page off: an exact match next door is fuzzy, not wrong_page
+        ("decline in accuracy as the context grows", 2, "fuzzy", 3),
+        ("decline in accuracy as the context grows", 4, "fuzzy", 3),
+        # two or more pages away
+        ("We release the code and the data under an open licence.", 1, "wrong_page", 5),
+        ("Related work covers retrieval-augmented generation", 1, "wrong_page", 4),
+        # cited page outside the paper, but the quote is there
+        ("We release the code and the data", 9, "wrong_page", 5),
+        # not there at all
+        ("Transformers were introduced in 2017 by Vaswani and colleagues.", 2, "not_found", None),
+        ("   ", 1, "not_found", None),
+        ("We study", 9, "wrong_page", 1),
+    ],
+)
+def test_check_quote(quote: str, page: int, check: str, found: int | None) -> None:
+    result = check_quote(quote, PAGES, page)
+    assert (result.check, result.page) == (check, found)
+    if check == "not_found":
+        assert result.ratio < FUZZY_RATIO
+    else:
+        assert result.ratio >= FUZZY_RATIO
+
+
+def test_a_paper_without_text_finds_nothing() -> None:
+    assert check_quote("anything", [], 1).check == "not_found"
+    assert check_quote("anything", [PageText(page=1, text="  ")], 1).check == "not_found"
+
+
+def test_a_long_paper_is_checked_quickly() -> None:
+    rng = random.Random(7)
+    words = [
+        "".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(rng.randint(2, 9)))
+        for _ in range(600)
+    ]
+
+    def page_text() -> str:
+        text = ""
+        while len(text) < 3000:
+            text += rng.choice(words) + " "
+        return text
+
+    pages = [PageText(page=n, text=page_text()) for n in range(1, 21)]
+    quote = "this sentence was never written anywhere in the paper at all, not even once"
+    started = time.perf_counter()
+    result = check_quote(quote, pages, 10)
+    assert time.perf_counter() - started < 1.0
+    assert result.check == "not_found"
+    found = check_quote(pages[14].text[100:300], pages, 3)
+    assert (found.check, found.page) == ("wrong_page", 15)

@@ -14,7 +14,7 @@ from literate.core.decisions import (
     latest_human_decisions,
 )
 from literate.core.flow import ProjectFlow
-from literate.core.machine import ApprovalError, TransitionError
+from literate.core.machine import TransitionError
 from literate.core.models import PaperRecord
 from tests.stages.test_filter import HUMAN, _output
 from tests.stages.test_filter_gates import MANY, _decide_all, _flow, _run
@@ -112,7 +112,7 @@ def test_confirm_only_at_filter(tmp_path: Path) -> None:
 
 def test_people_alone_screen_submit_and_approve(tmp_path: Path) -> None:
     flow = _flow(tmp_path, papers=THREE)
-    with pytest.raises(TransitionError, match=r"3 of 3 papers have no person's decision"):
+    with pytest.raises(DecisionError, match=r"3 of 3 papers have no person's decision"):
         flow.submit_manual_filter(by=HUMAN)
     assert flow.machine.status == "not_started"
     flow.decide(
@@ -136,8 +136,12 @@ def test_people_alone_screen_submit_and_approve(tmp_path: Path) -> None:
 def test_manual_submit_refusals(tmp_path: Path) -> None:
     flow = _flow(tmp_path, papers=THREE)
     _decide_all(flow, [p.id for p in THREE])
-    with pytest.raises(ApprovalError, match="human id"):
+    with pytest.raises(DecisionError, match="human id"):
         flow.submit_manual_filter(by="agent")
+    for agent_id in ("filter-agent", "literate-cli"):
+        with pytest.raises(DecisionError, match="a person's id"):
+            flow.submit_manual_filter(by=agent_id)
+    assert flow.machine.status == "not_started"
     flow.submit_manual_filter(by=HUMAN)
     with pytest.raises(TransitionError, match="awaiting_review"):
         flow.submit_manual_filter(by=HUMAN)
@@ -154,3 +158,10 @@ def test_a_manual_screening_after_a_failed_run(tmp_path: Path) -> None:
     flow.submit_manual_filter(by=HUMAN)  # drafts again from failed, then submits
     assert flow.machine.status == "awaiting_review"
     assert set(latest_human_decisions(flow.store)) == {p.id for p in THREE}
+
+
+def test_confirm_counts_each_paper_once(tmp_path: Path) -> None:
+    flow = _screened(tmp_path)
+    paper = checks_due(flow.store)[0]
+    records, _ = flow.confirm([paper, paper], by="lee")
+    assert [r.paper_id for r in records] == [paper]

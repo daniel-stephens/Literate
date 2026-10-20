@@ -1,0 +1,125 @@
+"""The quote check: is a cited quote really on the cited page? (SPEC §3.8 Quote check, rule 2).
+
+:func:`normalise` makes extracted PDF text and a model's quote comparable: Unicode NFKC (the
+U+FB01 ``fi`` ligature becomes ``fi``), soft hyphens removed, words hyphenated across a line
+break joined, curly quotes and dashes unified, whitespace collapsed; case is kept.
+:func:`check_quote` then looks for the quote:
+
+- ``exact``: on the cited page, or running from it into the next page;
+- ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
+  (an exact match one page off counts here);
+- ``wrong_page``: the same on any other page;
+- ``not_found``: none of these (also a blank quote or a paper with no text).
+
+``not_found`` answers can never be auto-approved (enforced where answers are approved).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Sequence
+from difflib import SequenceMatcher
+
+from pydantic import BaseModel, ConfigDict
+
+from literate.core.models import PageText, QuoteCheck
+
+FUZZY_RATIO = 0.9
+"""The least :func:`partial_ratio` that counts as a match (SPEC §3.8)."""
+
+_SINGLE_QUOTES = (0x2018, 0x2019, 0x201A, 0x201B, 0x2032)
+_DOUBLE_QUOTES = (0x201C, 0x201D, 0x201E, 0x201F, 0x2033)
+_DASHES = (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212)
+_SOFT_HYPHEN = 0x00AD
+_TRANSLATE: dict[int, str | None] = {
+    **dict.fromkeys(_SINGLE_QUOTES, "'"),
+    **dict.fromkeys(_DOUBLE_QUOTES, '"'),
+    **dict.fromkeys(_DASHES, "-"),
+    _SOFT_HYPHEN: None,
+}
+_LINE_HYPHEN = re.compile(r"(\w)-[ \t]*\r?\n[ \t]*(\w)")
+_SPACE = re.compile(r"\s+")
+
+
+class QuoteResult(BaseModel):
+    """The outcome of one quote check."""
+
+    model_config = ConfigDict(frozen=True)
+
+    check: QuoteCheck
+    page: int | None = None
+    """Where the quote was found (``None`` for ``not_found``)."""
+    ratio: float = 0.0
+    """The best :func:`partial_ratio` seen (1.0 for an exact match)."""
+
+
+def normalise(text: str) -> str:
+    """``text`` made comparable: NFKC, hyphenation joined, quotes and dashes unified, one space."""
+    text = unicodedata.normalize("NFKC", text).translate(_TRANSLATE)
+    text = _LINE_HYPHEN.sub(r"\1\2", text)
+    return _SPACE.sub(" ", text).strip()
+
+
+def partial_ratio(needle: str, haystack: str) -> float:
+    """The best :class:`difflib.SequenceMatcher` ratio of ``needle`` against a same-length window.
+
+    Windows start where ``needle`` and ``haystack`` share a matching block, as fuzzy matchers
+    usually do. A ``needle`` at least as long as ``haystack`` is compared whole.
+    """
+    if not needle or not haystack:
+        return 0.0
+    if len(needle) >= len(haystack):
+        return SequenceMatcher(None, needle, haystack, autojunk=False).ratio()
+    blocks = SequenceMatcher(None, needle, haystack, autojunk=False).get_matching_blocks()
+    best = 0.0
+    last_start = len(haystack) - len(needle)
+    seen: set[int] = set()
+    for a, b, size in blocks:
+        if size == 0:
+            continue
+        start = min(max(0, b - a), last_start)
+        if start in seen:
+            continue
+        seen.add(start)
+        window = haystack[start : start + len(needle)]
+        ratio = SequenceMatcher(None, needle, window, autojunk=False).ratio()
+        if ratio > best:
+            best = ratio
+            if best == 1.0:
+                break
+    return best
+
+
+def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult:
+    """Check ``quote`` against the paper's ``pages``, cited at ``page`` (see the module doc)."""
+    needle = normalise(quote)
+    texts = {p.page: normalise(p.text) for p in pages}
+    if not needle or not any(texts.values()):
+        return QuoteResult(check="not_found")
+    cited = texts.get(page)
+    if cited is not None:
+        across = f"{cited} {texts.get(page + 1, '')}"
+        start = across.find(needle)
+        if 0 <= start < len(cited):  # on the cited page, or starting there and running on
+            return QuoteResult(check="exact", page=page, ratio=1.0)
+    near = (page, page - 1, page + 1)  # the cited page wins a tie
+    best_near = _best(needle, [(n, texts[n]) for n in near if n in texts])
+    if best_near[1] >= FUZZY_RATIO:
+        return QuoteResult(check="fuzzy", page=best_near[0], ratio=best_near[1])
+    far = _best(needle, [(n, t) for n, t in sorted(texts.items()) if n not in near])
+    if far[1] >= FUZZY_RATIO:
+        return QuoteResult(check="wrong_page", page=far[0], ratio=far[1])
+    return QuoteResult(check="not_found", ratio=max(best_near[1], far[1]))
+
+
+def _best(needle: str, pages: list[tuple[int, str]]) -> tuple[int | None, float]:
+    """The page with the highest ratio for ``needle`` (an exact match is 1.0), and the ratio."""
+    best: tuple[int | None, float] = (None, 0.0)
+    for number, text in pages:
+        ratio = 1.0 if needle in text else partial_ratio(needle, text)
+        if ratio > best[1]:
+            best = (number, ratio)
+            if ratio == 1.0:
+                break
+    return best

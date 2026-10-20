@@ -854,5 +854,20 @@ The manual path: people decide every paper (`literate decide`, one or a labels f
 `ProjectFlow.submit_manual_filter(by)` (`literate submit <slug> filter`) drafts `filter` as that
 person if needed and submits it with `filter (manual): N papers decided by people: …`. It is
 refused while a paper has no person's decision. With no current agent decision, approval needs no
-calibration. `show <slug> filter` prints `final: a include, b exclude, c unsure (p by people)`.
+calibration. A `confirmed:` decision is a person's and survives a send-back, so a later
+manual submit can consist of such copies; PRISMA counts (H4-4) must not present them as an
+independent screening. `show <slug> filter` prints `final: a include, b exclude, c unsure (p by people)`.
+
+## Quote check (`literate.core.quotes`, H4-1a)
+
+`check_quote(quote, pages, page)` checks a cited quote against the paper's page map (SPEC §3.8).
+Both sides go through `normalise`: Unicode NFKC (ligatures), soft hyphens removed, words hyphenated
+across a line break joined, curly quotes and dashes made plain, whitespace collapsed, case kept.
+The result is `exact` when the quote is on the cited page, or starts there and runs into the next.
+It is `fuzzy` when `partial_ratio` is at least 0.9 on the cited page or a page next to it; an exact
+match one page off counts here. It is `wrong_page` for the same two or more pages away, or when the
+cited page is outside the paper but the quote is in it. Otherwise it is `not_found`, which also
+covers a blank quote and a paper with no text. `QuoteResult` carries the page where the quote was
+found and the best ratio. `partial_ratio` is the best `difflib` ratio of the quote against
+same-length windows that start at the quote's matching blocks; no new dependency, deterministic.
 
