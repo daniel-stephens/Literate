@@ -20,9 +20,10 @@ from literate.core.brief import (
     replace_section,
     review_question_body,
 )
+from literate.core.decisions import FILTER, DecisionError, human_decision
 from literate.core.dedupe import DedupeResult, dedupe
 from literate.core.machine import StageMachine, TransitionError, require_human
-from literate.core.models import Event, PaperRecord, SearchRun
+from literate.core.models import Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
@@ -307,6 +308,41 @@ class ProjectFlow:
             ),
         )
         return version
+
+    def decide(self, rows: list[tuple[str, str, str, str]], by: str) -> list[Decision]:
+        """Record a person's screening decisions: ``(paper_id, decision, criterion, reason)`` rows.
+
+        Allowed while the project is at ``filter``, whatever its status, so a person can label
+        papers before the agent runs (calibration) and check its decisions after. Every row is
+        checked (:func:`~literate.core.decisions.human_decision`) before any is written.
+
+        Raises:
+            DecisionError: a row is invalid or ``by`` is not a person's id; the message names the
+                row. Nothing is written.
+            TransitionError: the project is not at ``filter`` or has no adopted protocol.
+        """
+        machine = self._machine
+        if machine.current_checkpoint != FILTER:
+            raise TransitionError(
+                f"screening decisions are recorded at {FILTER}; the project is at "
+                f"{machine.current_checkpoint} ({machine.status})"
+            )
+        version = self._store.meta.protocol_version
+        if version < 1:
+            raise TransitionError("the project has no adopted protocol; approve scoping first")
+        protocol = protocol_from_yaml(self._store.read_version("protocol", version))
+        decisions = []
+        for number, (paper_id, decision, criterion, reason) in enumerate(rows, start=1):
+            try:
+                decisions.append(
+                    human_decision(self._store, protocol, paper_id, decision, criterion, reason, by)
+                )
+            except DecisionError as exc:
+                where = f"row {number} ({paper_id})" if len(rows) > 1 else paper_id
+                raise DecisionError(f"{where}: {exc}") from exc
+        for record in decisions:
+            self._store.append("decisions", record)
+        return decisions
 
     def approve_queries(self, by: str) -> int:
         """Approve the latest query plan and reopen ``gather.search`` so its queries can run.

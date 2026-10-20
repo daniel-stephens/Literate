@@ -50,6 +50,8 @@ literate show my-review gather.snowball                          # candidates an
 literate approve my-review gather.snowball --by alex             # the selection enters the library
 literate run my-review filter                                    # the filter agent screens every paper
 literate show my-review filter                                   # decisions, unsure first
+literate decide my-review p-1a2b3c include --criterion I1 --reason "fits" --by alex
+literate decide my-review --file eval/labels/filter.yaml --by alex   # many labels at once
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex

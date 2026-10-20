@@ -971,3 +971,104 @@ def test_filter_run_failure_exits_1(
     assert "status: failed" in out and "screened: 1" in out
     code, _, err = run(tmp_path, "run", "demo", "filter", "--questions", "q.txt", capsys=capsys)
     assert code == EXIT_USER_ERROR and "scoping only" in err
+
+
+# ---- decide and calibration (H3-2a) --------------------------------------------------------------
+
+
+def test_decide_one_paper_and_show_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _at_filter(tmp_path)
+    code, out, err = run(
+        tmp_path,
+        "decide",
+        "demo",
+        "p-abs",
+        "include",
+        "--criterion",
+        "I1",
+        "--reason",
+        "fits",
+        capsys=capsys,
+    )
+    assert code == EXIT_OK, err
+    assert "recorded: 1" in out and "p-abs  include  I1" in out
+    code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
+    assert "person   p-abs  include  I1  by dana: fits" in out
+    code, out, _ = run(tmp_path, "--json", "show", "demo", "filter", capsys=capsys)
+    assert json.loads(out)["human_decisions"][0]["by"] == "dana"
+
+
+def test_decide_from_a_labels_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    store = _at_filter(tmp_path)
+    labels = tmp_path / "filter.yaml"
+    labels.write_text(
+        "provisional: true\nlabels:\n"
+        "  - {paper: p-abs, decision: include, criterion: I1, reason: an LLM benchmark}\n"
+        "  - {paper: p-text, decision: exclude, reason: not about LLMs}\n"
+    )
+    code, out, err = run(tmp_path, "decide", "demo", "--file", str(labels), capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "recorded: 2" in out and "p-text  exclude  manual" in out
+    assert [d.paper_id for d in store.read("decisions")] == ["p-abs", "p-text"]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("labels: []\n", "non-empty 'labels' list"),
+        ("- a\n", "non-empty 'labels' list"),
+        (
+            "labels: [{paper: p-abs, decision: include}]\n",
+            "label 1 needs paper, decision and reason",
+        ),
+        ("labels: [{paper: p-abs, decision: include, reason: r, why: x}]\n", "unknown keys: why"),
+        ("labels: [\n", "not valid YAML"),
+        (
+            "labels:\n  - {paper: p-abs, decision: include, reason: r}\n"
+            "  - {paper: p-nope, decision: include, reason: r}\n",
+            "row 2 (p-nope): no paper",
+        ),
+    ],
+)
+def test_a_bad_labels_file_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, message: str
+) -> None:
+    store = _at_filter(tmp_path)
+    labels = tmp_path / "filter.yaml"
+    labels.write_text(text)
+    code, _, err = run(tmp_path, "decide", "demo", "--file", str(labels), capsys=capsys)
+    assert code == EXIT_USER_ERROR and message in err
+    assert store.read("decisions") == []
+
+
+def test_decide_usage_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _at_filter(tmp_path)
+    code, _, err = run(tmp_path, "decide", "demo", "p-abs", "include", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "--reason is required" in err
+    code, _, err = run(tmp_path, "decide", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "or --file" in err
+    code, _, err = run(
+        tmp_path, "decide", "demo", "p-abs", "include", "--file", "x.yaml", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "not both" in err
+    code, _, err = run(
+        tmp_path,
+        "decide",
+        "demo",
+        "p-abs",
+        "include",
+        "--reason",
+        "r",
+        "--by",
+        "filter-agent",
+        capsys=capsys,
+    )
+    assert code == EXIT_USER_ERROR and "a person's id" in err
+    code, _, err = run(tmp_path, "run", "demo", "filter", "--max-papers", "0", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "at least 1" in err
+
+
+def test_max_papers_is_for_filter_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _at_scoping(tmp_path, capsys)
+    code, _, err = run(tmp_path, "run", "demo", "scoping", "--max-papers", "2", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "for filter only" in err

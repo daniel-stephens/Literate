@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.decisions import FILTER_AGENT, latest_agent_decisions
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, DecisionValue, Event, PaperRecord
@@ -35,7 +36,7 @@ from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.tools.registry import shorten
 
 CHECKPOINT = "filter"
-AGENT_ID = "filter-agent"
+AGENT_ID = FILTER_AGENT
 """The ``by`` on the filter agent's decisions, tool calls and events."""
 SCREENING_FAILED = "screening.failed"
 """The event a screening that recorded no decision leaves, with the paper and the reason."""
@@ -234,31 +235,6 @@ def _failed(
     )
 
 
-def latest_agent_decisions(store: ProjectStore) -> dict[str, Decision]:
-    """Each paper's current agent decision at ``filter``, by paper id.
-
-    Current means by :data:`AGENT_ID`, for the adopted protocol version, and recorded after the
-    latest send-back of ``filter`` (a send-back asks for a new screening). The newest one wins.
-    """
-    version = store.meta.protocol_version
-    sent_back = [
-        e.time
-        for e in store.read("events")
-        if e.kind == "stage.send_back" and e.stage == CHECKPOINT
-    ]
-    since = sent_back[-1] if sent_back else None
-    current: dict[str, Decision] = {}
-    for decision in store.read("decisions"):
-        if (
-            decision.stage == CHECKPOINT
-            and decision.by == AGENT_ID
-            and decision.protocol_version == version
-            and (since is None or decision.time > since)
-        ):
-            current[decision.paper_id] = decision
-    return current
-
-
 def run_filter(
     flow: ProjectFlow,
     runtime: AgentRuntime,
@@ -267,18 +243,24 @@ def run_filter(
     request: str = "",
     model: str | None = None,
     seed: int | None = None,
+    max_papers: int | None = None,
 ) -> FilterOutcome:
     """Screen every library paper without a current decision, then submit ``filter``.
 
     A failed screening is retried once. Papers still without a decision fail the checkpoint
     (``unscreened``, the count and the first ids), and the next run screens only them. When the
     budget runs out the run stops and fails the checkpoint (``budget``); decisions made so far are
-    kept. Once every paper has a current decision the checkpoint is submitted with the counts.
+    kept. ``max_papers`` caps how many papers this call screens; papers left over fail the
+    checkpoint as ``unscreened`` and the next call resumes. Once every paper has a current decision
+    the checkpoint is submitted with the counts.
 
     Raises:
         TransitionError: the project is not at ``filter``, ``filter`` awaits review or is
             approved, or the project has no adopted protocol, or the protocol has no criteria.
+        ValueError: ``max_papers`` is below 1. Nothing is written.
     """
+    if max_papers is not None and max_papers < 1:
+        raise ValueError(f"max_papers must be at least 1, got {max_papers}")
     machine = flow.machine
     store = flow.store
     if machine.current_checkpoint != CHECKPOINT:
@@ -304,6 +286,8 @@ def run_filter(
     for paper_id in papers:
         if paper_id in done:
             continue
+        if max_papers is not None and screened >= max_papers:
+            break
         for _attempt in range(2):  # one retry
             if tracker.remaining() <= 0:
                 return _stop(flow, "budget", "budget: no budget left for screening", screened, cost)

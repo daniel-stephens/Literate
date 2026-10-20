@@ -392,3 +392,24 @@ def test_run_filter_refusals(fresh: ProjectFlow, tmp_path: Path) -> None:
     with pytest.raises(TransitionError, match="no inclusion or exclusion criteria"):
         _filter(bare)
     assert bare.machine.status == "not_started"
+
+
+# ---- PR #78 round 1 ------------------------------------------------------------------------------
+
+
+def test_max_papers_caps_a_run_and_the_next_resumes(fresh: ProjectFlow) -> None:
+    outcome, runtime = _filter(fresh, FakeTurn.final(_output()), max_papers=1)
+    assert not outcome.ok and outcome.stop_reason == "unscreened" and outcome.screened == 1
+    assert outcome.missing == ("p-text",) and len(runtime.tasks) == 1
+    assert fresh.machine.status == "failed"
+    again, _ = _filter(fresh, FakeTurn.final(_output()), max_papers=1)
+    assert again.ok and again.screened == 1 and fresh.machine.status == "awaiting_review"
+    with pytest.raises(ValueError, match="max_papers"):
+        _filter(fresh, max_papers=0)
+
+
+def test_an_approved_filter_is_refused(fresh: ProjectFlow) -> None:
+    assert _filter(fresh, FakeTurn.final(_output()), FakeTurn.final(_output()))[0].ok
+    fresh.approve("filter", by=HUMAN)
+    with pytest.raises(TransitionError, match="not 'filter'"):
+        _filter(fresh)
