@@ -3,6 +3,99 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, 2026-10-19 to 2026-10-20 05:56Z (session 1)
+
+**Why the run stopped.** Every backlog item in SPEC §7 is merged except three:
+- **H5-2 and H5-3 (the web UI screens).** The owner is building these in the main checkout. Their uncommitted changes are in `web/src/App.tsx`, `StageView.tsx`, `ChatPanel.tsx`, `ProtocolDocument.tsx` and `protocolView.ts`, plus `stages/scoping.py`. Building the same screens in a worktree would collide with that work.
+- **H4-5c (#106), the live evaluation.** It needs a valid OpenAI key.
+
+All tech-debt issues are closed.
+
+**Merged this run: 65 PRs.** One line each:
+- #2 H0-1: Repo scaffold, Makefile, lint/type/test config, CI
+- #4 H0-2: ProjectStore with folder layout, versioned documents, append-only logs, atomic writes
+- #7 H0-3: Stage machine with checkpoints, approve/send-back, auto-approve mode, persistence and resume
+- #9 H0-4: Runtime interface, fake runtime, cost tracker and budget
+- #11 H0-5: openai runtime adapter with tool-use loop, retries, usage and cost
+- #13 H0-6a: Tool registry with per-checkpoint allowlists and audited tool calls
+- #15 H0-6b: Read tools (brief, protocol, papers, pages, BM25 page search)
+- #17 H0-7: Settings bundles for scoping, systematic and rapid; validation; wired into the project store
+- #19 H0-8: CLI skeleton: new, status, approve, send-back, show
+- #21 chore: lower token use in the build and review loop
+- #24 feat(core,stages): project brief, ProjectFlow with brief updates on approval, build_task for agent calls
+- #26 chore(review): run make check in review.sh and pass the log to the reviewer (#25)
+- #28 feat(core): protocol document with YAML form, scoping output schema, question-list import and merge (#23)
+- #30 feat(stages): scoping agent drafts the protocol; approving scoping adopts it (#27)
+- #32 feat(cli): literate run scoping and literate edit scoping (#29)
+- #35 feat(stages,cli): project chat that answers and proposes stage actions; shared agent-run helpers (#31)
+- #37 feat(ingest): page-numbered PDF extraction, heuristic metadata and ingest_file (#33)
+- #39 chore: scoping API and web UI ahead of H2
+- #40 feat(ingest,cli): background ingestion jobs and literate upload driving gather.upload (#36)
+- #43 feat(api): scoping API with projects, drafts, approve/send-back/edit, chat history and SSE events; literate serve (#42)
+- #45 feat(api): run scoping as a background job, job status, chat (#44)
+- #48 feat(web): scoping web UI scaffold, API client and stage view with Approve / Send back / Edit; web checks in make check and CI (#46)
+- #51 feat(web,api): chat panel, run scoping button with job polling, live updates; job route waits for writes; Node engines (#49)
+- #52 feat(connectors): connector interface, HTTP client with retries, arXiv and PubMed clients with recorded fixtures (#41)
+- #54 feat(connectors): OpenAlex, Semantic Scholar and Crossref connectors (#53)
+- #56 H5-4: anthropic runtime adapter, tested with recorded fixtures
+- #57 feat(connectors): IEEE Xplore and Scopus connectors; ACM reported unavailable (#55)
+- #59 feat(tools,connectors): search_database pilot tool and total hit counts (#58)
+- #62 H4-4a: BibTeX and CSV export of paper records
+- #63 feat(stages): query agent and checked query plan (#61)
+- #65 feat(core,stages,cli): approve queries, run them, approve results (#64)
+- #68 feat(core): deduplicate approved search results; PRISMA identification counts (#66)
+- #70 feat(connectors,tools): references and citations; fetch_references / fetch_citations (#67)
+- #72 feat(stages): snowball step: candidates from citation lookups, agent selection (#71)
+- #74 feat(core,cli): approving gather.snowball merges the selection; citation-searching counts; CLI (#73)
+- #77 feat(core,stages): screening checklist and the filter agent for one paper (#75)
+- #78 feat(stages,cli): filter run over the library, submission, run/show filter (#76)
+- #81 feat(core,cli): people's screening decisions and literate decide (#79)
+- #83 feat(core,cli): calibration sample, agreement and Cohen's kappa (#80)
+- #84 feat(core,stages,cli): filtering begins with a calibration; approval requires the bundle's human checks (#82)
+- #86 feat(core,cli): shared decision record, bulk confirm and the manual filter path (#85)
+- #88 feat(core): quote check against the paper's pages (#87)
+- #90 feat(core,stages): the review agent answers one paper with quotes and pages (#89)
+- #92 feat(stages,cli): review run over the included papers, submission, run/show review (#91)
+- #94 feat(core,cli): people's answers (verify, edit, answer) and review notes (#93)
+- #96 feat(core,stages,cli): review calibration, approval gate on failed quotes, manual review path (#95)
+- #98 feat(core,export): synthesis document, citation checks and the report (#97)
+- #100 feat(stages,cli): synthesis agent run, report versions, run/show synthesis (#99)
+- #102 feat(core,export,cli): PRISMA counts and diagram, literate export, export on sign-off (#101)
+- #104 feat(eval,cli): evaluation harness and metrics, literate eval, make eval (#103)
+- #107 feat(eval,runtime): provisional labels, make eval reads .env, keys redacted from runtime errors, first live run (#105)
+- #109 refactor(core,cli,api): shared checkpoint views for the CLI and the API (#108)
+- #111 feat(api,stages): run routes for every agent checkpoint, approve-queries (#110)
+- #113 feat(api,ingest): routes for the person's operations (#112)
+- #115 docs: README quick start, extending guide, architecture map (#114)
+- #117 feat(runtime): MCP server exposing a checkpoint's stage tools (#116)
+- #119 feat(runtime): claude_agent_sdk runtime adapter (#118)
+- #121 feat(runtime): codex runtime adapter (#120)
+- #123 fix(runtime): codex timeout cost, process-group kill, max_turns (#122)
+- #125 fix(runtime): codex runner drain bound, group kill on every exit, turn measure (#124)
+- #126 fix(core): ProjectStore hardening from PR #4 round 3 (#5)
+- #127 fix(core,cli): names that differ only in case (#34)
+- #128 fix(core,api): job ids unique across restarts; a stage per job (#47)
+- #130 fix(runtime): kill the codex leader directly on a timeout (#129)
+- #131 feat(core,cli): retry failed merges; arXiv DOI matching (#69)
+
+**Left for a person.**
+- **#106 (`needs-human`): the OpenAI key in `.env` is rejected with a 401.** Its echo starts `ssk-`, so it probably has a stray leading `s`.
+  - Fix the key, and consider rotating it: a masked fragment of it appeared in one unpublished result file, deleted before any push.
+  - Then run `make eval`. The eval reads `.env` and is capped by `LITERATE_BUDGET_USD`.
+- **No PR is left `needs-human`.**
+
+**Eval and cost.** No eval result yet: both live attempts were refused at the first call. Live LLM spend: **$0.00** of the $25 cap.
+
+**Next three backlog items.**
+1. H5-2: the stage view and chat panel for every stage. The owner's work is in progress, and the API serves every checkpoint view (`GET /projects/{slug}/checkpoints/{checkpoint}`).
+2. H5-3: the paper table and answer grid, with the PDF viewer jumping to the quoted page.
+3. H4-5c (#106): the live evaluation once the key works. It is also the first live check of the `claude_agent_sdk` and `codex` adapters' assumptions: the SDK's streaming input, Codex's `exec` flags, its event shapes and its turn measure (DECISIONS rows dated 2026-10-20).
+
+**Look at first in the morning.**
+- The `.env` key (#106).
+- The main checkout's uncommitted UI edits may conflict with #109, which changed `web/src/StageView.tsx` to read the shared checkpoint views. Rebase them onto `main` before committing.
+- `scripts/review.sh` used `claude -p` as the reviewer all night, because the Codex CLI is not installed. Installing Codex would give the cross-tool review AGENTS.md §1 prefers.
+
 ## Merged PRs
 
 Older rows: `docs/progress-archive.md`.
@@ -23,6 +116,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-10-20 05:10Z | #34 TD-2 names that differ only in case | #127 | 1 | Approved in round 1 with three nits, all declined with reasons (question lists are refused, not remapped; `casefold` is stricter than APFS, which is the safe side; `add_file` has no concurrent callers). Before review I caught that the new refusal would also stop the exact name replacing itself beside a case variant. Lesson: when adding a refusal, test that the allowed path next to it still works. | 0.00 |
 | 2026-10-20 05:26Z | #47 TD-3 job ids unique across restarts and runners; a stage per job | #128 | 3 | Round 1 (approved): ids could still collide between two runners submitting at once, so I added a per-project submit lock and a test that fails without it. Round 2 (approved) showed a flaky failure in merged TD-6 code: macOS EPERM from `killpg` on a group of zombies, fixed here. Round 3 approved with two nits, deferred to #129. Lesson: gate the push on `make check` in a chained command; a `;` let a red run reach the reviewer. | 0.00 |
 | 2026-10-20 05:41Z | #129 TD-7 kill the codex leader directly on a timeout | #130 | 2 | Round 1 (approved): a comment that no longer matched the code; fixed. Round 2 clean. Lesson: when code is added to cover a case a comment called impossible, update the comment in the same change. | 0.00 |
+| 2026-10-20 05:56Z | #69 TD-4 retry failed merges; arXiv DOI matching | #131 | 2 | Round 1 asked for changes on two majors. A retry could overwrite what a later merge had added to a paper the failed attempt wrote; it now merges into the stored record. The new CLI command had no API route; added `POST /projects/{slug}/merges`. Round 2 approved with two nits, both declined. Lesson: a recovery path must assume the person carried on after the failure; test the retry with a change made in between. | 0.00 |
 
 ## Lead notes
 
@@ -71,4 +165,4 @@ Older rows: `docs/progress-archive.md`.
 
 ## Run summaries
 
-_None yet._
+The newest is at the top of this file.
