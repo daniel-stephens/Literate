@@ -296,3 +296,21 @@ def test_upload_name_clash_and_size(
     big = client.put(f"/projects/up/files/big.pdf?by={HUMAN}", content=b"%PDF" + b"x" * 200)
     assert big.status_code == 422 and "larger than" in big.json()["detail"]
     assert flow.store.list_files() == ["paper.pdf"]
+
+
+def test_the_chunked_cap_refuses_a_body_without_a_length(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.api import app as api
+
+    flow = _at_upload(tmp_path)
+    monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", 100)
+
+    def chunks() -> Any:  # a generator body is sent without a Content-Length
+        yield b"%PDF"
+        for _ in range(10):
+            yield b"x" * 50
+
+    big = client.put(f"/projects/up/files/big.pdf?by={HUMAN}", content=chunks())
+    assert big.status_code == 422 and "larger than" in big.json()["detail"]
+    assert flow.store.list_files() == []

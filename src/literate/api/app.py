@@ -537,14 +537,12 @@ def create_app(
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
             raise InputError(too_big)
-        chunks: list[bytes] = []
-        size = 0
+        buffer = bytearray()
         async for chunk in request.stream():
-            size += len(chunk)
-            if size > MAX_UPLOAD_BYTES:
+            buffer += chunk
+            if len(buffer) > MAX_UPLOAD_BYTES:
                 raise InputError(too_big)
-            chunks.append(chunk)
-        data = b"".join(chunks)
+        data = bytes(buffer)
         if not data:
             raise InputError("the upload is empty")
         if not data.startswith(b"%PDF"):

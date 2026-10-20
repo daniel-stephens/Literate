@@ -593,8 +593,13 @@ WRITE_PATTERNS = re.compile(
 VENDOR_SDKS = re.compile(r"^\s*(import|from)\s+(openai|anthropic|claude_agent_sdk|codex)\b", re.M)
 # Modules allowed to write files. Extend only with a reason: writes to a project folder belong in
 # store.py (SPEC §3.1); writes elsewhere (eval results, exports to a user path) need an entry.
-ALLOWED_WRITERS = {"literate/core/store.py", "literate/evaluation.py"}
-"""The store owns project folders; the eval also writes its result under ``eval/results/``."""
+ALLOWED_WRITERS = {
+    "literate/core/store.py",
+    "literate/evaluation.py",
+    "literate/runtime/mcp_server.py",
+}
+"""The store owns project folders; the eval writes its result under ``eval/results/`` and the MCP
+server the submitted output to the file its parent process names."""
 
 
 @pytest.mark.parametrize(
