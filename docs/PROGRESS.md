@@ -3,6 +3,68 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 2 (2026-10-20 12:21Z to 2026-10-20 16:38Z)
+
+**Why the run stops.** Every backlog item in SPEC §7 is merged except H5-2 and H5-3 (the web UI
+screens). The owner is still building those in the main checkout: uncommitted changes to
+`web/src/*` (now also `api.ts` and a new `stages.ts`) and `stages/scoping.py`. The session started
+when the owner fixed the OpenAI key, which unblocked the live evaluation (#106). The rest of the
+session followed what that evaluation found (backlog H6).
+
+**Merged this session: 21 PRs.**
+- #134 H4-5c: first live eval; it stopped at the review gate; causes became backlog H6
+- #136 H6-1a: a rejected submission gets correction turns in every runtime
+- #138 H6-2: the quote check drops framing ellipses and ignores spaces
+- #141 H6-3: ingestion keeps kerned words apart and reads two-column pages by column
+- #142 H6-1b: a stage's own output rules are checked by the runtime (review categories, quotes, pages)
+- #144 H6-4: rotated arXiv stamps read in order; the year from the paper's own date; unknown facts are `unclear`
+- #147 H6-5: scoping drafts no placeholder criteria
+- #148 H6-6: re-runs with gpt-4o-mini and gpt-4.1
+- #150 H6-7: the model is told its last turn; the filter allows 8 turns
+- #152 H6-8: review guidance for `Other` and page numbers
+- #154 H6-9: the eval screens and reviews against a fixed, provisional `eval/protocol.yaml`
+- #156 H6-10: re-runs on the fixed protocol
+- #158 H6-11: elided quotes checked fragment by fragment
+- #160 H6-12: exclusion verdicts spelled out for the filter agent
+- #163 H6-13: re-runs; gpt-4o-mini meets the quote-check target for the first time
+- #165 H6-14: the quote check ignores intra-word hyphens and keeps signs
+- #167 H6-15: a quote around a caption matches as gapped verbatim pieces
+- #169 TD-8: filter prompt and test tidy-ups
+- #170 TD-9: a footnote number never bridges a gap
+- #172 H6-16: re-runs; every remaining `not_found` classified; real timestamps and missing PROGRESS rows restored
+- (this PR) the summary
+
+**Left for a person.** No PR is `needs-human` and no issue is open.
+
+**Eval (SPEC §6).** 9 live runs, **$6.64** of the $25 cap. Each run stops at the designed gate,
+where `auto` may not approve a quote that was not found:
+
+| Metric | First run (gpt-4o-mini) | Best gpt-4o-mini | Latest gpt-4.1 |
+|---|---|---|---|
+| Quote-check rate (target ≥ 0.9) | 0.33 | 0.91 (run 6; run 8: 0.81) | 0.87 |
+| Filter agreement / kappa | 0.56 / 0.20 | 0.89 / 0.61 | 1.00 / 1.00 |
+| Answers filled | 0.225 | 0.98 | 0.96 |
+| Cost per run | $0.09 | $0.10 to $0.14 | $1.96 to $2.24 |
+
+Rates move by about 0.1 between runs of the same model (about 47 quotes and 9 papers per run). The
+labels and the protocol are provisional stand-ins written by the Lead.
+
+**Next three backlog items.**
+1. H5-2: the stage view and chat panel for every stage (the owner's work in progress).
+2. H5-3: the paper table and answer grid, with the PDF viewer jumping to the quoted page (the owner's).
+3. A person's labels (`eval/labels/filter.yaml`) and protocol (`eval/protocol.yaml`) in place of the
+   provisional ones, on a larger set, so agreement and kappa mean something (not yet a backlog item).
+
+**Look at first.**
+- The main checkout is at `79d23ea`, 36 commits behind `main` once this PR merges. Rebase the uncommitted UI work onto
+  `main` before committing. `stages/scoping.py` changed upstream (H6-5: the prompt and the
+  `build_task` call), next to the owner's edit in `run_scoping`.
+- The eval results in `eval/results/2026-10-20-*` and the classification of every remaining failed
+  quote are in the Lead notes below. Three are extraction artefacts that are deliberately left for
+  a person (a superscript footnote digit, a quote continuing past table body, a moved date token).
+- The Codex CLI is still not installed, so `claude -p` reviewed every PR. Installing Codex would give
+  the cross-tool review AGENTS.md §1 prefers.
+
 ## Run summary, 2026-10-19 to 2026-10-20 05:56Z (session 1)
 
 **Why the run stopped.** Every backlog item in SPEC §7 is merged except three:

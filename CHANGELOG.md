@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- chore (#173): the end-of-run summary of session 2 at the top of `docs/PROGRESS.md`.
 - H6-16 (#171): live eval runs with both models after H6-14, H6-15 and TD-9; every remaining `not_found` quote classified in `docs/PROGRESS.md`.
 - TD-9 (#168): a footnote number never starts a float, so neither a dropped qualifier ("3 NLP benchmarks …") nor a dropped number-led sentence is bridged; a quote across a numbered footnote goes to a person; a test comment reworded (PR #167 R3-1, R3-2).
 - TD-8 (#161): the filter prompt's `not_met` bullet says what it means for an exclusion criterion; the filter test imports `SYSTEM_PROMPT` with the module's other names (PR #160 R1-1, R1-2).
