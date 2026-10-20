@@ -16,6 +16,7 @@ from literate.core.review_config import (
     load_config,
     resolve_agent,
     review_connectors,
+    runtime_options,
     save_config,
 )
 from literate.core.store import ProjectStore
@@ -44,6 +45,7 @@ def test_save_writes_the_file_and_an_event(store: ProjectStore) -> None:
     assert event.data == {
         "runtime": "openai",
         "model": "gpt-4.1",
+        "base_url": None,
         "databases": ["arxiv", "openalex"],
     }
 
@@ -129,3 +131,26 @@ def test_every_database_when_none_chosen(
 ) -> None:
     monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: name)
     assert review_connectors(store)("scopus") == "scopus"  # type: ignore[comparison-overlap]
+
+
+def test_a_local_address_is_an_http_url(store: ProjectStore) -> None:
+    saved = save_config(
+        store,
+        {"runtime": "local", "model": "llama3.1", "base_url": "http://localhost:11434/v1/"},
+        by="dana",
+    )
+    assert saved.base_url == "http://localhost:11434/v1"  # the trailing slash is dropped
+    with pytest.raises(ReviewConfigError, match="not an http"):
+        save_config(store, {"runtime": "local", "base_url": "file:///etc/passwd"}, by="dana")
+    with pytest.raises(ReviewConfigError, match="not an http"):
+        save_config(store, {"runtime": "local", "base_url": "localhost:11434"}, by="dana")
+
+
+def test_runtime_options() -> None:
+    config = ReviewConfig(runtime="local", model="llama3.1", base_url="http://box:8000/v1")
+    assert runtime_options(config, "local", "llama3.1") == {
+        "model": "llama3.1",
+        "base_url": "http://box:8000/v1",
+    }
+    assert runtime_options(ReviewConfig(), "local", None) == {"model": None}
+    assert runtime_options(config, "openai", "gpt-4.1") == {}

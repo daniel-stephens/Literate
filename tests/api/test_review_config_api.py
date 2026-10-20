@@ -58,12 +58,18 @@ def test_get_and_put(client: TestClient, tmp_path: Path) -> None:
     assert client.get("/projects/demo/config").json() == {
         "runtime": None,
         "model": None,
+        "base_url": None,
         "databases": None,
     }
     body = {"by": HUMAN, "runtime": "openai", "model": "gpt-4.1", "databases": ["pubmed"]}
     saved = client.put("/projects/demo/config", json=body)
     assert saved.status_code == 200
-    assert saved.json() == {"runtime": "openai", "model": "gpt-4.1", "databases": ["pubmed"]}
+    assert saved.json() == {
+        "runtime": "openai",
+        "model": "gpt-4.1",
+        "base_url": None,
+        "databases": ["pubmed"],
+    }
     assert client.get("/projects/demo/config").json() == saved.json()
     assert (tmp_path / "demo" / "config.yaml").is_file()
 

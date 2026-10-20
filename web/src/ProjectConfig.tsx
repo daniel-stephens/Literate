@@ -4,7 +4,7 @@
 // environment, so the page shows them and says which variable changes each.
 import { useEffect, useState } from "react";
 import { api, type ApiError, type ConnectorCheck, type ReviewConfig, type ServerConfig } from "./api";
-import { DEFAULTS, RUNTIME_LABEL, announceConfig, connectorLabel, useReviewConfig } from "./reviewConfig";
+import { DEFAULTS, announceConfig, connectorLabel, useReviewConfig } from "./reviewConfig";
 
 const OLD_SERVER =
   "This server does not report its configuration. Update Literate and restart `literate serve` to configure the agent here.";
@@ -21,7 +21,6 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
   const [error, setError] = useState<string | null>(null);
   const { config: saved, error: configError } = useReviewConfig(slug);
   const [saving, setSaving] = useState(false);
-  const [model, setModel] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<string, ConnectorCheck> | null>(null);
   const [checking, setChecking] = useState(false);
@@ -44,12 +43,6 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
     };
   }, []);
 
-  // the field follows the saved model when it changes (a save, another view); typing stays local
-  const [modelFor, setModelFor] = useState<string | null | undefined>(undefined);
-  if (saved !== null && saved.model !== modelFor) {
-    setModelFor(saved.model);
-    setModel(saved.model ?? "");
-  }
 
   useEffect(() => {
     if (status === null) return;
@@ -114,12 +107,6 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
     );
   }
 
-  const choice = saved.runtime ?? "";
-  const runtimes = server.runtimes.filter((r) => r.name !== "fake" || choice === "fake");
-  const fallback = server.runtimes.find((r) => r.name === server.default_runtime);
-  const chosen = server.runtimes.find((r) => r.name === choice) ?? fallback;
-  const modelPlaceholder = chosen?.default_model ?? "the runtime's default";
-  const priced = chosen?.models ?? [];
   const budget = server.budget_usd;
   const share = budget && budget > 0 ? Math.min(1, spent / budget) : 0;
   const ready = new Set(server.connectors.filter((c) => c.ready).map((c) => c.name));
@@ -159,81 +146,6 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
           </ul>
         </div>
       )}
-
-      <fieldset className="config-group" disabled={!named || saving}>
-        <legend>Agent</legend>
-        <p className="hint">
-          The model every agent in this review uses: scoping, chat, queries, snowball, filter, review and
-          synthesis. Saved for this review, so <code>literate run</code> uses it too; <code>--runtime</code>{" "}
-          and <code>--model</code> override it for one run.
-        </p>
-        <div className="runtime-options" role="radiogroup" aria-label="Runtime">
-          <RuntimeOption
-            id=""
-            title={`Server default${fallback ? `: ${RUNTIME_LABEL[fallback.name] ?? fallback.name}` : ""}`}
-            detail={
-              fallback
-                ? `${fallback.default_model ?? ""} · set with ${server.runtime_env}`
-                : `${server.runtime_env} is not valid`
-            }
-            ready={fallback?.ready ?? false}
-            reason={fallback?.reason ?? null}
-            checked={choice === ""}
-            onPick={() => void save({ runtime: null, model: null })}
-          />
-          {runtimes.map((runtime) => (
-            <RuntimeOption
-              key={runtime.name}
-              id={runtime.name}
-              title={RUNTIME_LABEL[runtime.name] ?? runtime.name}
-              detail={runtime.default_model ?? ""}
-              ready={runtime.ready}
-              reason={runtime.reason}
-              checked={choice === runtime.name}
-              onPick={() => void save({ runtime: runtime.name, model: null })}
-            />
-          ))}
-        </div>
-        <label className="model-field">
-          Model
-          <span className="model-row">
-            <input
-              aria-label="Model"
-              list="priced-models"
-              value={model}
-              placeholder={modelPlaceholder}
-              onChange={(e) => setModel(e.target.value)}
-              onBlur={() => model.trim() !== (saved.model ?? "") && void save({ model: model.trim() || null })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void save({ model: model.trim() || null });
-              }}
-            />
-            <datalist id="priced-models">
-              {priced.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {`$${m.input_usd} in / $${m.output_usd} out per 1M tokens`}
-                </option>
-              ))}
-            </datalist>
-            {(saved.runtime || saved.model) && (
-              <button type="button" className="secondary" onClick={() => void save({ runtime: null, model: null })}>
-                Use server default
-              </button>
-            )}
-          </span>
-          <span className="hint">
-            Leave empty for {modelPlaceholder}
-            {chosen?.model_env ? ` (the server's ${chosen.model_env})` : ""}.
-            {model.trim() !== "" && priced.length > 0 && !isPriced(model.trim(), priced)
-              ? ` This model has no price in the cost tracker, so it is charged at the most expensive rate${
-                  server.fallback_price
-                    ? ` ($${server.fallback_price.input_usd} in / $${server.fallback_price.output_usd} out per 1M tokens)`
-                    : ""
-                } and uses the budget up faster.`
-              : ""}
-          </span>
-        </label>
-      </fieldset>
 
       <fieldset className="config-group" disabled={!named || saving}>
         <legend>
@@ -326,12 +238,6 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
   );
 }
 
-/** Whether the cost tracker prices ``model``: an exact id, or one with a snapshot date added. */
-function isPriced(model: string, priced: { id: string }[]): boolean {
-  const base = model.replace(/-\d{4}-\d{2}-\d{2}$/, "").replace(/-\d{8}$/, "");
-  return priced.some((m) => m.id === model || m.id === base);
-}
-
 function CheckResult({ result }: { result: ConnectorCheck }) {
   if (result.status === "ok") {
     const hits = result.total === null ? "" : ` · ${result.total.toLocaleString()} records`;
@@ -339,40 +245,4 @@ function CheckResult({ result }: { result: ConnectorCheck }) {
   }
   if (result.status === "skipped") return <span className="rt-status off">{`Not tested: ${result.reason}`}</span>;
   return <span className="rt-status off">{`Failed: ${result.reason}`}</span>;
-}
-
-function RuntimeOption({
-  id,
-  title,
-  detail,
-  ready,
-  reason,
-  checked,
-  onPick,
-}: {
-  id: string;
-  title: string;
-  detail: string;
-  ready: boolean;
-  reason: string | null;
-  checked: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <label className={`runtime${checked ? " chosen" : ""}${ready ? "" : " unavailable"}`}>
-      <input
-        type="radio"
-        name="runtime"
-        value={id}
-        checked={checked}
-        disabled={!ready && !checked}
-        onChange={onPick}
-      />
-      <span>
-        <strong>{title}</strong>
-        {detail && <span className="hint">{detail}</span>}
-        <span className={ready ? "rt-status ok" : "rt-status off"}>{ready ? "Ready" : `Not available: ${reason}`}</span>
-      </span>
-    </label>
-  );
 }

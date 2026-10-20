@@ -10,7 +10,7 @@ from literate.runtime.cost import CostTracker
 
 RUNTIME_ENV = "LITERATE_RUNTIME"
 DEFAULT_RUNTIME = "openai"
-RUNTIME_NAMES = ("openai", "anthropic", "claude_agent_sdk", "codex", "fake")
+RUNTIME_NAMES = ("openai", "anthropic", "local", "claude_agent_sdk", "codex", "fake")
 """The runtime adapters (SPEC §3.4)."""
 
 
@@ -40,6 +40,10 @@ def make_runtime(name: str, tracker: CostTracker, **options: Any) -> AgentRuntim
         from literate.runtime.openai_adapter import OpenAIRuntime
 
         return OpenAIRuntime(tracker, **options)
+    if name == "local":
+        from literate.runtime.local_adapter import LocalRuntime
+
+        return LocalRuntime(tracker, **options)
     if name == "anthropic":
         from literate.runtime.anthropic_adapter import AnthropicRuntime
 
