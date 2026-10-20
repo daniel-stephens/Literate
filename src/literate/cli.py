@@ -28,7 +28,7 @@ from typing import Any, TextIO
 import yaml
 
 from literate import __version__
-from literate.core.answers import AnswerError, answered_papers, final_answers
+from literate.core.answers import AnswerError, final_answers
 from literate.core.brief import BriefMissingError
 from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
@@ -499,11 +499,12 @@ def _show_review(store: ProjectStore, out: Output) -> int:
         or "no answers yet (literate run … review)",
     )
     version = store.meta.protocol_version
-    done = (
-        answered_papers(store, protocol_from_yaml(store.read_version("protocol", version)))
+    questions = (
+        {q.id for q in protocol_from_yaml(store.read_version("protocol", version)).questions}
         if version >= 1
         else set()
     )
+    done = {p for p, by_question in final.items() if questions <= by_question.keys()}
     unanswered = [p for p in included if p not in done]
     if unanswered:
         out.fact("unanswered", unanswered, f"unanswered: {', '.join(unanswered)}")

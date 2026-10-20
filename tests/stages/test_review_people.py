@@ -157,3 +157,38 @@ def test_an_excluded_papers_stale_quote_does_not_block_auto(
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
     flow.approve("review", by="auto")
     assert flow.machine.current_checkpoint == "synthesis"
+
+
+# ---- PR #94 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_persons_not_found_quote_blocks_auto(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.machine import AUTO_APPROVE_ENV
+
+    flow.answer([_row(quote="A quote a person made up", page=1)], by=HUMAN)  # agent's was exact
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+    with pytest.raises(TransitionError, match="cannot be auto-approved: answers in 1 paper"):
+        flow.approve("review", by="auto")
+    flow.answer([_row()], by=HUMAN)  # corrected: the final answer's quote is exact again
+    flow.approve("review", by="auto")
+    assert flow.machine.current_checkpoint == "synthesis"
+
+
+def test_verify_refuses_a_paper_no_longer_included(flow: ProjectFlow) -> None:
+    flow.store.append(
+        "decisions",
+        Decision(
+            paper_id="p-long",
+            stage="filter",
+            decision="exclude",
+            criterion="I1",
+            reason="overturned",
+            confidence=1.0,
+            by=HUMAN,
+            protocol_version=1,
+        ),
+    )
+    with pytest.raises(AnswerError, match="no current agent answer to verify for p-long Q1"):
+        flow.verify("p-long", "Q1", by=HUMAN)

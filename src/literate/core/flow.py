@@ -16,8 +16,8 @@ from literate.core.answers import (
     REVIEW,
     AnswerError,
     current_answers,
+    final_answers,
     human_answer,
-    latest_agent_answers,
     verification,
 )
 from literate.core.brief import (
@@ -481,12 +481,20 @@ class ProjectFlow:
 
         Raises:
             DecisionError: ``by`` is not a person's id.
-            AnswerError: there is no current agent answer to verify.
+            AnswerError: there is no current agent answer to verify (or the paper is no longer
+                included).
             TransitionError: the project is not at ``review`` or has no adopted protocol.
         """
         require_person(by)
         self._review_protocol("verifications")
-        current = latest_agent_answers(self._store).get(paper_id, {}).get(question_id)
+        current = next(
+            (
+                a
+                for a in current_answers(self._store)
+                if a.paper_id == paper_id and a.question_id == question_id
+            ),
+            None,
+        )
         if current is None:
             raise AnswerError(
                 f"no current agent answer to verify for {paper_id} {question_id}; run review first"
@@ -497,6 +505,9 @@ class ProjectFlow:
 
     def write_note(self, paper_id: str, text: str, by: str) -> None:
         """Store a person's review note for ``paper_id`` (``notes/<paper>.md``, latest wins).
+
+        Allowed at any checkpoint: a note can be taken while screening as well as while reviewing;
+        the ``note.written`` event names the checkpoint it was written at.
 
         Raises:
             DecisionError: ``by`` is not a person's id.
@@ -654,11 +665,24 @@ class ProjectFlow:
         )
 
     def _check_review(self, checkpoint: str, by: str) -> None:
-        """Refuse an ``auto`` approval of ``review`` while a current quote is ``not_found``."""
+        """Refuse an ``auto`` approval of ``review`` while a quote is ``not_found``.
+
+        Any final answer (a person's or the agent's) and any current agent answer of an included
+        paper counts: a person's own quote is held to the same rule.
+        """
         if checkpoint != REVIEW or by != AUTO_APPROVER:
             return
+        final = [
+            item.answer
+            for by_question in final_answers(self._store).values()
+            for item in by_question.values()
+        ]
         not_found = sorted(
-            {a.paper_id for a in current_answers(self._store) if a.quote_check == "not_found"}
+            {
+                a.paper_id
+                for a in (*final, *current_answers(self._store))
+                if a.quote_check == "not_found"
+            }
         )
         if not_found:
             papers = "1 paper" if len(not_found) == 1 else f"{len(not_found)} papers"

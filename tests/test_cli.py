@@ -1312,6 +1312,7 @@ def test_answer_note_and_show_sources(
     assert "fuzzy        person p-long  Q2  yes" in out
     assert "exact        person p-two  Q1  LongBench v2" in out
     assert "notes: p-two" in out
+    assert "unanswered" not in out
     code, out, _ = run(tmp_path, "--json", "show", "demo", "review", capsys=capsys)
     sources = {(a["paper_id"], a["question_id"]): a["source"] for a in json.loads(out)["answers"]}
     assert sources[("p-long", "Q1")] == "agent" and sources[("p-two", "Q3")] == "person"
@@ -1343,3 +1344,20 @@ def test_answer_and_note_usage(tmp_path: Path, capsys: pytest.CaptureFixture[str
     code, _, err = run(tmp_path, "note", "demo", "p-long", "--file", str(note), capsys=capsys)
     assert code == EXIT_OK, err
     assert flow.store.read_note("p-long") == "From a file\n"
+
+
+def test_show_review_counts_a_paper_answered_by_people(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.stages.test_review import _to_review
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    _to_review(flow, start=False, blank=False)
+    rows = [
+        ("p-two", "Q1", True, "LongBench", "We introduce LongBench", 1),
+        ("p-two", "Q2", False, "", None, None),
+        ("p-two", "Q3", False, "", None, None),
+    ]
+    flow.answer(rows, by="dana")
+    code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
+    assert "unanswered: p-long" in out and "p-two" not in out.split("unanswered:")[1]
