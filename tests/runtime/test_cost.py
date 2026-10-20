@@ -194,3 +194,24 @@ def test_budget_from_env(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -
     for bad_value in [-5, float("nan"), float("inf")]:
         with pytest.raises(ValueError, match="finite, non-negative"):
             CostTracker(store, budget_usd=bad_value)
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [(None, 0.21), (0.5, 0.5), (0.01, 0.21)],
+)
+def test_record_charges_the_larger_of_reported_and_table(
+    store: ProjectStore, reported: float | None, expected: float
+) -> None:
+    tracker = CostTracker(store, budget_usd=5.0)
+    record = tracker.record(
+        runtime="claude_agent_sdk",
+        model="gpt-4o-mini",
+        tokens_in=1_000_000,
+        tokens_out=100_000,
+        stage="review",
+        prompt_hash="abc",
+        reported_usd=reported,
+    )
+    assert record.usd == pytest.approx(expected)
+    assert tracker.spent_usd == pytest.approx(expected)

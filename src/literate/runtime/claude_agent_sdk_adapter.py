@@ -10,6 +10,10 @@ The SDK reports the run's cost and usage at the end, so the budget is enforced p
 refused with no budget left, the SDK gets the remaining budget as ``max_budget_usd``, and the cost
 charged is the larger of the SDK's figure and the price table's (:meth:`CostTracker.record`).
 
+The prompt is sent in streaming-input mode (an async iterable of one user message), which the SDK
+needs for in-process MCP tools. The task's messages are joined into that one message without their
+roles; that is enough for today's stages, whose tasks carry a single user message.
+
 The SDK is imported lazily and can be injected (``sdk=``), so tests run without it and without a
 model; no API key is used by this module directly.
 """
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import anyio
@@ -96,11 +101,15 @@ class ClaudeAgentSdkRuntime:
         try:
             final = anyio.run(self._drive, sdk, prompt, options)
         except Exception as exc:  # a CLI or connection failure is a recorded error
+            # What the CLI spent before failing is not reported: a zero entry marks the run in
+            # costs.jsonl and the error says the cost is unknown.
+            cost = self._charge(task, model, Usage(), None)
             return self._result(
                 model,
                 "error",
-                error=redact_secrets(f"{type(exc).__name__}: {exc}"),
+                error=redact_secrets(f"{type(exc).__name__}: {exc}; the run's cost is unknown"),
                 trace=state["trace"],
+                cost=cost,
             )
         usage = _usage(getattr(final, "usage", None))
         cost = self._charge(task, model, usage, getattr(final, "total_cost_usd", None))
@@ -115,6 +124,14 @@ class ClaudeAgentSdkRuntime:
             return self._result(model, "max_turns", error=subtype, **common)
         if "budget" in subtype:
             return self._result(model, "budget", error=subtype, **common)
+        if subtype.startswith("error") or getattr(final, "is_error", False):
+            detail = _sdk_error(final)
+            return self._result(
+                model,
+                "error",
+                error=redact_secrets(f"{subtype or 'error'}: {detail}" if detail else subtype),
+                **common,
+            )
         problem = state["problem"] or redact_secrets(
             f"no submit_output call ({subtype or 'no subtype'})"
         )
@@ -148,7 +165,7 @@ class ClaudeAgentSdkRuntime:
 
     async def _drive(self, sdk: Any, prompt: str, options: Any) -> Any:
         final = None
-        async for message in sdk.query(prompt=prompt, options=options):
+        async for message in sdk.query(prompt=_stream(prompt), options=options):
             if type(message).__name__ == "ResultMessage":
                 final = message
         return final
@@ -195,8 +212,8 @@ def _caller(name: str, tools: ToolExecutor, state: dict[str, Any]) -> Any:
     async def call(arguments: dict[str, Any]) -> dict[str, Any]:
         trace: list[TraceEntry] = state["trace"]
         tool_call = ToolCall(id=f"sdk-{len(trace) + 1}", name=name, arguments=arguments or {})
-        try:
-            result = tools.call(tool_call)
+        try:  # on a worker thread: a slow tool must not stall the SDK's event loop
+            result = await anyio.to_thread.run_sync(tools.call, tool_call)
         except Exception as exc:  # the agent must see the failure; the run must not die
             result = ToolResult(
                 call_id=tool_call.id,
@@ -209,6 +226,25 @@ def _caller(name: str, tools: ToolExecutor, state: dict[str, Any]) -> Any:
         return _text(json.dumps(result.output, default=str))
 
     return call
+
+
+async def _stream(prompt: str) -> AsyncIterator[dict[str, Any]]:
+    """The prompt as the SDK's streaming input: one user message."""
+    yield {
+        "type": "user",
+        "message": {"role": "user", "content": prompt},
+        "parent_tool_use_id": None,
+        "session_id": "default",
+    }
+
+
+def _sdk_error(final: Any) -> str:
+    """The error text the SDK put on its result message, if any."""
+    errors = getattr(final, "errors", None)
+    if isinstance(errors, list) and errors:
+        return "; ".join(str(e) for e in errors)
+    result = getattr(final, "result", None)
+    return str(result) if result else ""
 
 
 def _text(text: str, *, is_error: bool = False) -> dict[str, Any]:

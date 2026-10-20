@@ -596,10 +596,12 @@ VENDOR_SDKS = re.compile(r"^\s*(import|from)\s+(openai|anthropic|claude_agent_sd
 ALLOWED_WRITERS = {
     "literate/core/store.py",
     "literate/evaluation.py",
+    "literate/runtime/codex_adapter.py",
     "literate/runtime/mcp_server.py",
 }
-"""The store owns project folders; the eval writes its result under ``eval/results/`` and the MCP
-server the submitted output to the file its parent process names."""
+"""The store owns project folders; the eval writes its result under ``eval/results/``, the MCP
+server the submitted output to the file its parent process names, and the codex adapter the output
+schema to a temporary directory outside the project."""
 
 
 @pytest.mark.parametrize(

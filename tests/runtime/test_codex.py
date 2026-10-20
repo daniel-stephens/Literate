@@ -1,0 +1,299 @@
+"""The codex runtime with a fake process runner: no CLI, no model, no network (issue H5-5c)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import anyio
+import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
+
+from literate.core.flow import ProjectFlow
+from literate.runtime.base import SUBMIT_TOOL, AgentTask, Message, ToolCall, ToolResult
+from literate.runtime.codex_adapter import CodexRuntime, run_process
+from literate.runtime.cost import CostTracker
+from literate.runtime.mcp_server import server_from_args
+from literate.runtime.select import RUNTIME_NAMES, make_runtime
+from literate.tools import default_registry
+from literate.tools.registry import StageTools, ToolContext
+from tests.stages.test_filter import _to_filter
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"verdict": {"type": "string", "enum": ["yes", "no"]}},
+    "required": ["verdict"],
+    "additionalProperties": False,
+}
+LEAKY = "401 for key sk-proj-abcd1234****WXYZ"
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    flow = ProjectFlow.create(tmp_path, "codex", "Codex", "scoping")
+    _to_filter(flow)
+    return flow
+
+
+@pytest.fixture
+def tracker(flow: ProjectFlow) -> CostTracker:
+    return CostTracker(flow.store, budget_usd=5.0)
+
+
+def _tools(flow: ProjectFlow) -> StageTools:
+    context = ToolContext(
+        store=flow.store,
+        checkpoint="filter",
+        protocol_version=flow.store.meta.protocol_version,
+        by="filter-agent",
+    )
+    return StageTools(default_registry(), context)
+
+
+def _task(**overrides: Any) -> AgentTask:
+    values: dict[str, Any] = {
+        "system": "You screen papers.",
+        "messages": [Message(role="user", content="Screen p-1.")],
+        "output_schema": SCHEMA,
+        "budget_remaining_usd": 1.0,
+        "stage": "filter",
+        "model": "gpt-5-mini",
+    }
+    values.update(overrides)
+    return AgentTask(**values)
+
+
+def _server_argv(argv: Sequence[str]) -> list[str]:
+    """The MCP server command line from the ``-c mcp_servers.literate.*`` settings."""
+    settings = dict(
+        argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "-c" and "=" in argv[i + 1]
+    )
+    command = json.loads(settings["mcp_servers.literate.command"])
+    return [command, *json.loads(settings["mcp_servers.literate.args"])]
+
+
+def _option(argv: Sequence[str], name: str) -> str:
+    return argv[argv.index(name) + 1]
+
+
+def _turn(tokens_in: int = 100, tokens_out: int = 20) -> str:
+    usage = {"input_tokens": tokens_in, "cached_input_tokens": 0, "output_tokens": tokens_out}
+    return json.dumps({"type": "turn.completed", "usage": usage})
+
+
+def _item(tool: str, arguments: dict[str, Any], **extra: Any) -> str:
+    item = {"id": f"item_{tool}", "type": "mcp_tool_call", "server": "literate", "tool": tool}
+    item.update(arguments=arguments, status="completed", **extra)
+    return json.dumps({"type": "item.completed", "item": item})
+
+
+class Runner:
+    """Records the command; ``act`` plays Codex (it may write the output file)."""
+
+    def __init__(self, act: Callable[[list[str]], tuple[int, str, str]]) -> None:
+        self.act = act
+        self.argv: list[str] = []
+        self.timeout = 0.0
+        self.stdin = ""
+        self.files: list[Path] = []
+
+    def __call__(self, argv: Sequence[str], stdin: str, timeout: float) -> tuple[int, str, str]:
+        self.argv, self.stdin, self.timeout = list(argv), stdin, timeout
+        server = _server_argv(argv)
+        self.files = [Path(_option(server, "--schema")), Path(_option(server, "--output"))]
+        return self.act(self.argv)
+
+
+def _writes(output: Any, *lines: str) -> Callable[[list[str]], tuple[int, str, str]]:
+    def act(argv: list[str]) -> tuple[int, str, str]:
+        target = Path(_option(_server_argv(argv), "--output"))
+        target.write_text(output if isinstance(output, str) else json.dumps(output))
+        return 0, "\n".join(lines) + "\n", ""
+
+    return act
+
+
+def test_the_command_line_and_the_server_it_starts(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runner = Runner(_writes({"verdict": "yes"}, _turn()))
+    result = CodexRuntime(tracker, runner=runner, timeout_s=30).run(_task(), _tools(flow))
+    argv = runner.argv
+    assert argv[:2] == ["codex", "exec"]
+    assert {"--json", "--skip-git-repo-check"} <= set(argv)
+    assert _option(argv, "--sandbox") == "read-only"
+    assert 'approval_policy="never"' in argv
+    assert _option(argv, "-m") == "gpt-5-mini"
+    assert runner.timeout == 30
+    server = _server_argv(argv)
+    assert server[:3] == [sys.executable, "-m", "literate.runtime.mcp_server"]
+    assert _option(server, "--project") == str(flow.store.path)
+    assert _option(server, "--checkpoint") == "filter"
+    assert _option(server, "--by") == "filter-agent"
+    assert result.ok and result.output == {"verdict": "yes"}
+    assert argv[-1] == "-"  # the prompt comes on stdin
+    prompt = runner.stdin
+    assert prompt.startswith("You screen papers.") and SUBMIT_TOOL in prompt
+    assert prompt.endswith("Screen p-1.")
+
+
+def test_end_to_end_through_the_real_server(flow: ProjectFlow, tracker: CostTracker) -> None:
+    """The fake Codex drives the actual MCP server the command line names, in memory."""
+
+    def act(argv: list[str]) -> tuple[int, str, str]:
+        server_argv = _server_argv(argv)
+        assert json.loads(Path(_option(server_argv, "--schema")).read_text()) == SCHEMA
+        server = server_from_args(server_argv[3:])
+
+        async def drive() -> Any:
+            async with create_connected_server_and_client_session(server) as client:
+                listed = await client.call_tool("list_papers", {})
+                await client.call_tool(SUBMIT_TOOL, {"verdict": "no"})
+                return listed
+
+        listed = anyio.run(drive)
+        events = [
+            json.dumps({"type": "thread.started", "thread_id": "t-1"}),
+            _item("list_papers", {}, result={"content": listed.model_dump()["content"]}),
+            _item(SUBMIT_TOOL, {"verdict": "no"}, result="submitted"),
+            _turn(1000, 50),
+            _turn(500, 10),
+        ]
+        return 0, "codex banner\n" + "\n".join(events) + "\n", ""
+
+    result = CodexRuntime(tracker, runner=Runner(act)).run(_task(), _tools(flow))
+    assert result.ok and result.output == {"verdict": "no"}
+    assert [e.call.name for e in result.trace] == ["list_papers", SUBMIT_TOOL]
+    assert result.trace[0].result.error is None
+    assert (result.usage.tokens_in, result.usage.tokens_out, result.usage.calls) == (1500, 60, 2)
+    assert result.turns == 2
+    assert result.cost_usd == pytest.approx(tracker.cost_of("gpt-5-mini", 1500, 60))
+    assert tracker.spent_usd == pytest.approx(result.cost_usd)
+    (event,) = [e for e in flow.store.read("events") if e.kind == "tool.call"]
+    assert event.by == "filter-agent" and event.data["ok"] is True
+
+
+def test_a_failed_tool_call_is_in_the_trace_redacted(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    failed = _item("boom", {"x": 1}, error={"message": LEAKY})
+    runner = Runner(_writes({"verdict": "yes"}, failed, _turn()))
+    result = CodexRuntime(tracker, runner=runner).run(_task(), _tools(flow))
+    assert result.trace[0].result.error is not None
+    assert "abcd1234" not in result.trace[0].result.error
+    assert result.trace[0].call.arguments == {"x": 1}
+
+
+def test_other_servers_and_items_are_not_in_the_trace(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    other = json.dumps(
+        {"type": "item.completed", "item": {"type": "mcp_tool_call", "server": "x", "tool": "t"}}
+    )
+    message = json.dumps({"type": "item.completed", "item": {"type": "agent_message"}})
+    runner = Runner(_writes({"verdict": "yes"}, other, message, "{not json", _turn()))
+    result = CodexRuntime(tracker, runner=runner).run(_task(), _tools(flow))
+    assert result.ok and result.trace == []
+
+
+class OtherExecutor:
+    def call(self, call: ToolCall) -> ToolResult:
+        return ToolResult(call_id=call.id, name=call.name, output=None)
+
+
+def test_only_stage_tools_can_be_used(tracker: CostTracker) -> None:
+    runner = Runner(_writes({"verdict": "yes"}))
+    result = CodexRuntime(tracker, runner=runner).run(_task(), OtherExecutor())
+    assert result.stop_reason == "error" and "StageTools" in (result.error or "")
+    assert runner.argv == []
+
+
+def test_no_budget_left_starts_no_process(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runner = Runner(_writes({"verdict": "yes"}))
+    result = CodexRuntime(tracker, runner=runner).run(_task(budget_remaining_usd=0.0), _tools(flow))
+    assert result.stop_reason == "budget" and runner.argv == []
+    spent = CostTracker(flow.store, budget_usd=0.0)
+    result = CodexRuntime(spent, runner=runner).run(_task(), _tools(flow))
+    assert result.stop_reason == "budget" and runner.argv == []
+
+
+@pytest.mark.parametrize(
+    ("written", "reason"),
+    [
+        (None, "no submit_output call"),
+        ("{broken", "unreadable"),
+        ({"verdict": "maybe"}, "does not match the schema"),
+    ],
+)
+def test_a_missing_or_invalid_output_is_invalid_output(
+    flow: ProjectFlow, tracker: CostTracker, written: Any, reason: str
+) -> None:
+    act = (lambda argv: (0, _turn() + "\n", "")) if written is None else _writes(written, _turn())
+    result = CodexRuntime(tracker, runner=Runner(act)).run(_task(), _tools(flow))
+    assert result.stop_reason == "invalid_output"
+    assert reason in (result.error or "")
+    assert result.usage.tokens_in == 100  # the usage is still charged
+    assert tracker.spent_usd > 0
+
+
+def test_a_non_zero_exit_is_an_error_redacted(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runner = Runner(lambda argv: (2, _turn() + "\n", f"fatal: {LEAKY}\n"))
+    result = CodexRuntime(tracker, runner=runner).run(_task(), _tools(flow))
+    assert result.stop_reason == "error"
+    assert "exited with 2" in (result.error or "") and "abcd1234" not in (result.error or "")
+    assert tracker.spent_usd > 0
+
+
+def test_a_non_zero_exit_without_stderr_uses_the_error_event(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    failed = json.dumps({"type": "turn.failed", "error": {"message": "model not found"}})
+    runner = Runner(lambda argv: (1, failed + "\n", ""))
+    result = CodexRuntime(tracker, runner=runner).run(_task(), _tools(flow))
+    assert result.stop_reason == "error" and "model not found" in (result.error or "")
+
+
+@pytest.mark.parametrize(
+    ("raised", "reason"),
+    [
+        (subprocess.TimeoutExpired(["codex"], 5), "did not finish within 5s"),
+        (FileNotFoundError("codex"), "'codex' was not found"),
+        (PermissionError(LEAKY), "PermissionError"),
+    ],
+)
+def test_process_failures_are_errors(
+    flow: ProjectFlow, tracker: CostTracker, raised: Exception, reason: str
+) -> None:
+    def act(argv: list[str]) -> tuple[int, str, str]:
+        raise raised
+
+    runner = Runner(act)
+    result = CodexRuntime(tracker, runner=runner, timeout_s=5).run(_task(), _tools(flow))
+    assert result.stop_reason == "error" and reason in (result.error or "")
+    assert "abcd1234" not in (result.error or "")
+    assert not any(f.exists() for f in runner.files)
+
+
+def test_the_temporary_files_are_removed(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runner = Runner(_writes({"verdict": "yes"}, _turn()))
+    assert CodexRuntime(tracker, runner=runner).run(_task(), _tools(flow)).ok
+    assert runner.files and not any(f.exists() for f in runner.files)
+    assert not runner.files[0].parent.exists()
+
+
+def test_the_default_runner_runs_a_process() -> None:
+    echo = "import sys; print(sys.stdin.read().upper())"
+    code, out, err = run_process([sys.executable, "-c", echo], "hi", 30)
+    assert (code, out.strip(), err) == (0, "HI", "")
+    with pytest.raises(FileNotFoundError):
+        run_process(["literate-no-such-binary"], "", 5)
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_process([sys.executable, "-c", "import time; time.sleep(5)"], "", 0.2)
+
+
+def test_make_runtime_builds_it(tracker: CostTracker) -> None:
+    assert "codex" in RUNTIME_NAMES
+    runtime = make_runtime("codex", tracker, model="gpt-5")
+    assert isinstance(runtime, CodexRuntime) and runtime.model == "gpt-5"

@@ -226,6 +226,11 @@ class StageTools:
         return self._context.checkpoint
 
     @property
+    def context(self) -> ToolContext:
+        """The project, checkpoint, protocol version and caller the tool calls run under."""
+        return self._context
+
+    @property
     def allowed(self) -> list[str]:
         """Every tool name on the allowlist, registered or not, sorted."""
         return list(self._allowed)
