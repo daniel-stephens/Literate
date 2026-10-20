@@ -654,8 +654,21 @@ class ProjectStore:
     # ---- uploads ---------------------------------------------------------------------------------
 
     def add_file(self, name: str, data: bytes) -> Path:
-        """Store an upload as ``files/<name>`` (replacing any existing one) and return its path."""
-        target = self._path / "files" / validate_filename(name)
+        """Store an upload as ``files/<name>`` (replacing one of the same name) and return its path.
+
+        Raises:
+            RecordExistsError: Another upload's name differs from ``name`` only in case. On a
+                case-insensitive file system (the macOS default) they are one file, and writing
+                would silently replace it.
+        """
+        name = validate_filename(name)
+        files = self.list_files()
+        clash = [f for f in files if f != name and f.casefold() == name.casefold()]
+        if clash and name not in files:  # the exact name always replaces itself
+            raise RecordExistsError(
+                f"files/{clash[0]} differs from {name!r} only in case; rename the upload"
+            )
+        target = self._path / "files" / name
         _atomic_write(target, data)
         return target
 

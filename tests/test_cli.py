@@ -574,6 +574,9 @@ def test_run_scoping_list_names(
     (tmp_path / "b").mkdir()
     (tmp_path / "a" / "q.txt").write_text("First list?\n")
     (tmp_path / "b" / "q.txt").write_text("Second list?\n")
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "Q.txt").write_text("Third list?\n")
+    (tmp_path / "c" / "Taken.txt").write_text("Someone else's file?\n")
     (tmp_path / "ok.txt").write_text("Fine?\n")
     (tmp_path / "_notes.txt").write_text("Bad name?\n")
     store.add_file("taken.txt", b"Someone else's file?\n")
@@ -582,6 +585,8 @@ def test_run_scoping_list_names(
         ([tmp_path / "a" / "q.txt", tmp_path / "b" / "q.txt"], "two question lists are named"),
         ([tmp_path / "ok.txt", tmp_path / "_notes.txt"], "_notes.txt"),
         ([tmp_path / "taken.txt"], "already holds a different file"),
+        ([tmp_path / "a" / "q.txt", tmp_path / "c" / "Q.txt"], "(ignoring case)"),
+        ([tmp_path / "c" / "Taken.txt"], "files/taken.txt differs from 'Taken.txt' only in case"),
     ):
         args = [arg for p in paths for arg in ("--questions", str(p))]
         code, _, err = run(

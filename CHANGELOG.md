@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- TD-2 (#34): `ProjectStore.add_file` refuses a name that differs from an existing upload's only in case; `literate run --questions` compares list names case-folded. PR #126 nit: the file-mode note says which projects it covers.
 - TD-1 (#5): `ProjectStore` hardening: a failed `O_EXCL` fallback write removes its partial version, both write paths give `FILE_MODE`, invalid UTF-8 in a version, note or report artefact is a `CorruptProjectError`, and a rejected `write_pages` is tested to leave nothing behind (PR #4 R3-1 to R3-4).
 - TD-6 (#124): the codex runner kills its process group on every exit and reads output for at most `DRAIN_S` after a kill; a codex turn counts the agent's tool-call items too (PR #123 R1-1 to R1-4).
 - TD-5 (#122): the codex runtime charges a timed-out run for its partial events, kills the whole process group on a timeout, and reports `max_turns` for a run with no output that reached the cap (PR #121 R1-1 to R1-4).
