@@ -1,15 +1,23 @@
 """Page-numbered text from a PDF (SPEC §3.7), with pdfplumber.
 
 Ported from the prototype's ``documents/services/ingestion_service.py``
-(``_extract_text_from_pdf``): the same pdfplumber calls and error classes, but the text is kept per
+(``_extract_text_from_pdf``): the same error classes, but the text is built from pdfplumber's words
+(below) rather than ``extract_text``, and it is kept per
 page (``[PageText(page=1, text=…), …]``) so every quote can cite its page (SPEC §2 rule 2), pages
 with no text keep their number, and a page that fails is reported instead of silently skipped.
+
+A page's text is built from its words (:func:`page_text`): words are split at a gap of
+:data:`X_TOLERANCE` points, since PDFs often separate words by kerning rather than a space, and a
+two-column page (:func:`find_gutter`) is read column by column, with full-width lines (a title, a
+wide caption) kept in place between the column blocks.
 """
 
 from __future__ import annotations
 
 import io
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import pdfplumber
 
@@ -18,6 +26,22 @@ from literate.core.models import PageText
 PDF_MAGIC = b"%PDF-"
 MAGIC_WINDOW = 1024
 """The ``%PDF-`` header may follow a little junk; readers look this far."""
+X_TOLERANCE = 1.5
+"""The horizontal gap, in points, that starts a new word (pdfplumber's default of 3 runs words
+together in papers that separate them by kerning)."""
+LINE_TOLERANCE = 3.0
+"""Words whose tops differ by less than this many points are on one line."""
+GUTTER_HALF_WIDTH = 3.0
+"""Half the width of the strip that must stay (almost) empty between two columns."""
+MIN_WORDS_FOR_COLUMNS = 40
+"""A page with fewer words is read as one column."""
+MAX_GUTTER_LINES = 0.4
+"""At most this share of a page's lines may cross the gutter of a two-column page."""
+MIN_COLUMN_SHARE = 0.25
+"""Each column holds at least this share of the page's words."""
+
+Word = dict[str, Any]
+"""A pdfplumber word: ``text``, ``x0``, ``x1``, ``top`` and more."""
 
 
 class PdfReadError(Exception):
@@ -56,7 +80,8 @@ def extract_pages(data: bytes) -> Extraction:
                 raise PdfReadError("the PDF has no pages")
             for number, page in enumerate(pdf.pages, start=1):
                 try:
-                    text = page.extract_text() or ""
+                    words = page.extract_words(x_tolerance=X_TOLERANCE)
+                    text = page_text(words, page.width, origin=float(page.bbox[0]))
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
@@ -72,6 +97,79 @@ def extract_pages(data: bytes) -> Extraction:
             f"no text on any of {len(pages)} pages; it may be scanned images without OCR"
         )
     return Extraction(pages=pages, warnings=warnings)
+
+
+def page_text(words: Sequence[Word], width: float, origin: float = 0.0) -> str:
+    """The text of one page from its words: lines top to bottom, columns one after the other.
+
+    ``origin`` is the page's left edge in the words' coordinates (pdfplumber offsets words by the
+    MediaBox's ``x0``, so a page whose box does not start at 0 has its words shifted by it).
+
+    On a two-column page (:func:`find_gutter`), each run of lines that do not cross the gutter is
+    emitted as its left column, then its right column; a line that crosses it is emitted where it
+    stands. Words are joined by a space and lines by a newline.
+    """
+    lines = _lines(words)
+    gutter = find_gutter(words, width, len(lines), origin)
+    if gutter is None:
+        return "\n".join(_joined(line) for line in lines)
+    out: list[str] = []
+    left: list[str] = []
+    right: list[str] = []
+    for line in lines:
+        if any(_crosses(word, gutter) for word in line):
+            out += left + right + [_joined(line)]
+            left, right = [], []
+            continue
+        left_words = [w for w in line if w["x1"] <= gutter]
+        right_words = [w for w in line if w["x0"] >= gutter]
+        if left_words:
+            left.append(_joined(left_words))
+        if right_words:
+            right.append(_joined(right_words))
+    return "\n".join(out + left + right)
+
+
+def find_gutter(
+    words: Sequence[Word], width: float, line_count: int, origin: float = 0.0
+) -> float | None:
+    """The x of the gap between two columns, or ``None`` for a single-column page.
+
+    The candidate is the whole-point x between 40% and 60% of the page width (from ``origin``) whose
+    strip of
+    ``2 * GUTTER_HALF_WIDTH`` points the fewest words overlap. It is a gutter when at most
+    :data:`MAX_GUTTER_LINES` of the lines cross it (a single column crosses it on most lines, a
+    second column almost never) and each side holds :data:`MIN_COLUMN_SHARE` of the words.
+    """
+    if len(words) < MIN_WORDS_FOR_COLUMNS or line_count == 0:
+        return None
+    candidates = range(int(origin + width * 0.4), int(origin + width * 0.6) + 1)
+    hits, x = min((sum(1 for w in words if _crosses(w, c)), float(c)) for c in candidates)
+    left = sum(1 for w in words if w["x1"] <= x - GUTTER_HALF_WIDTH)
+    right = sum(1 for w in words if w["x0"] >= x + GUTTER_HALF_WIDTH)
+    share = MIN_COLUMN_SHARE * len(words)
+    if hits <= MAX_GUTTER_LINES * line_count and left >= share and right >= share:
+        return x
+    return None
+
+
+def _crosses(word: Word, x: float) -> bool:
+    return bool(word["x0"] < x + GUTTER_HALF_WIDTH and word["x1"] > x - GUTTER_HALF_WIDTH)
+
+
+def _lines(words: Sequence[Word]) -> list[list[Word]]:
+    """Words grouped into lines by ``top`` (within :data:`LINE_TOLERANCE`), each left to right."""
+    lines: list[list[Word]] = []
+    for word in sorted(words, key=lambda w: (w["top"], w["x0"])):
+        if lines and abs(lines[-1][0]["top"] - word["top"]) < LINE_TOLERANCE:
+            lines[-1].append(word)
+        else:
+            lines.append([word])
+    return [sorted(line, key=lambda w: w["x0"]) for line in lines]
+
+
+def _joined(words: Sequence[Word]) -> str:
+    return " ".join(str(w["text"]) for w in words)
 
 
 def _is_encryption_error(exc: BaseException) -> bool:
