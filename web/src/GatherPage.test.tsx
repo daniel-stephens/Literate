@@ -106,10 +106,11 @@ async function openGather(person = "dana") {
 }
 
 describe("Gather page", () => {
-  it("names the databases this review uses and links to the settings", async () => {
+  it("names the databases this review can use and links to the settings", async () => {
     server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather();
     expect(await screen.findByText("OpenAlex")).toBeInTheDocument();
+    expect(screen.getByText(/Searches can use/)).toHaveTextContent(/can still\s+refuse requests; Test connections shows which answer/);
     await userEvent.click(screen.getByRole("button", { name: "Choose and test them on the Project page" }));
     expect(await screen.findByText(/Loading what this server can run|Configuration/)).toBeInTheDocument();
   });

@@ -746,9 +746,10 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 .working { display: flex; align-items: center; gap: 0.5rem; margin: 0.4rem 0 0; color: var(--ink-soft); }
 .run-row { display: flex; gap: 0.5rem; }
 .run-row input { flex: 1; min-width: 0; }
-.file-drop { display: flex; align-items: center; justify-content: center; padding: 1.1rem; border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--sheet); cursor: pointer; font-weight: 600; }
+.file-drop { position: relative; display: flex; align-items: center; justify-content: center; padding: 1.1rem; border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--sheet); cursor: pointer; font-weight: 600; }
+.file-drop:focus-within { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; }
 .file-drop.disabled { cursor: not-allowed; color: var(--ink-faint); }
-.file-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
 .concepts, .queries, .candidates, .upload-results, .problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .concepts li { color: var(--ink); }
 .queries > li, .candidates > li { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.65rem 0.85rem; background: var(--sheet); border: 1px solid var(--line); border-radius: 0.6rem; }
