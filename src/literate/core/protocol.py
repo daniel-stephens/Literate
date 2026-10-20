@@ -240,8 +240,8 @@ SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
 PLACEHOLDER = (
     r"(?i)(to be (defined|determined|decided|confirmed|specified)"
     r"|\bTB[DC]\b"
-    r"|\b(a )?specific (year|date|period|time|language|number|country|region)\b"
-    r"|\bYYYY\b|\[[^\]]*\]|<[^>]*>)"
+    r"|(?<![\w-])(a )?specific (year|date|period|time|language|number|country|region)\b"
+    r"|\bYYYY\b|\[[A-Za-z _]+\]|<[A-Za-z _]+>)"
 )
 """A blank left in a criterion (``after a specific year (to be defined)``, ``TBD``, ``[year]``):
 a screener cannot apply it, so the scoping agent asks in ``clarifying_questions`` instead."""

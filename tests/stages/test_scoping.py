@@ -12,7 +12,7 @@ from literate.core.brief import EMPTY_QUESTION, section
 from literate.core.flow import PROTOCOL_ADOPTED, PROTOCOL_FAILED, ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.protocol import ProtocolError, protocol_from_yaml
-from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
+from literate.runtime.base import AgentResult, AgentTask, Message, ToolCall, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN, NOTES_HEADING
@@ -411,9 +411,8 @@ def _criteria_problem(inclusion: list[str]) -> str | None:
 def test_a_placeholder_criterion_is_refused(criterion: str) -> None:
     problem = _criteria_problem(["Evaluates an LLM", criterion])
     assert problem is not None
-    assert (
-        "inclusion/1" in problem and repr(criterion)[:20] in problem and "must not match" in problem
-    )
+    assert "inclusion/1" in problem and "must not match" in problem
+    assert criterion[:20] in problem
 
 
 @pytest.mark.parametrize(
@@ -424,6 +423,9 @@ def test_a_placeholder_criterion_is_refused(criterion: str) -> None:
         "Studies in English",
         "Defined benchmarks for long documents",
         "Reports results on at least 3 datasets",
+        "Uses a domain-specific language",
+        "Task-specific time series forecasting",
+        "Participants aged < 18 or samples > 100",
     ],
 )
 def test_ordinary_criteria_pass(criterion: str) -> None:
@@ -433,10 +435,22 @@ def test_ordinary_criteria_pass(criterion: str) -> None:
 def test_a_placeholder_gets_a_correction_and_the_fix_is_written(
     flow: ProjectFlow, tracker: CostTracker
 ) -> None:
-    bad = FakeTurn.final(_output(inclusion=["Published after a specific year (to be defined)"]))
-    good = FakeTurn.final(_output(inclusion=["Published in 2020 or later"]))
-    outcome, runtime = _run(flow, tracker, bad, good)
+    seen: list[str] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
+        if not rejected:
+            return FakeTurn.final(
+                _output(inclusion=["Published after a specific year (to be defined)"])
+            )
+        seen.append(str(rejected[0].error))
+        return FakeTurn.final(_output(inclusion=["Published in 2020 or later"]))
+
+    runtime = FakeRuntime(script, tracker)
+    outcome = run_scoping(flow, runtime, tracker)
     assert outcome.ok
+    (feedback,) = seen  # the model saw the rejection before its second submission
+    assert "inclusion/0" in feedback and "must not match" in feedback
     protocol = protocol_from_yaml(flow.store.read_version("protocol", outcome.protocol_version))
     assert [c.text for c in protocol.inclusion] == ["Published in 2020 or later"]
     (task,) = runtime.tasks

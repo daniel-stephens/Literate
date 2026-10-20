@@ -364,6 +364,7 @@ def test_the_year_comes_from_a_publication_marker(line: str, year: int) -> None:
         "We use a corpus published in Nature (Smith, 2019) and others.",
         "This view has been accepted by the community since 2018.",
         "Prior benchmarks (Liu et al., ACL 2023; Kim, EMNLP 2021) test short inputs.",
+        "Prior benchmarks (Liu et al., 2023;\nKim, EMNLP 2021) test short inputs.",
     ],
 )
 def test_a_year_in_running_text_is_not_the_papers(body: str) -> None:

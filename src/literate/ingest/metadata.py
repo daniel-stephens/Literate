@@ -181,14 +181,16 @@ def _doi(text: str) -> str | None:
     return match.group(1).rstrip(".,;)]}") if match else None
 
 
-def _cited(before: str) -> bool:
-    """Whether a venue marker preceded on its line by ``before`` is part of a citation: right
-    after ``et al.``, or after a comma or semicolon inside an open parenthesis (``(Liu et al., ACL
-    2023; Kim, EMNLP 2021)``). A header such as ``Vancouver, Canada, NeurIPS 2024`` is not."""
+def _cited(before: str, after: str) -> bool:
+    """Whether a venue marker between ``before`` and ``after`` on its line is part of a citation:
+    right after ``et al.``, or after a comma or semicolon inside parentheses (``(Liu et al., ACL
+    2023; Kim, EMNLP 2021)``), including parentheses opened on an earlier line and closed on this
+    one. A header such as ``Vancouver, Canada, NeurIPS 2024`` is not."""
     if _ET_AL.search(before):
         return True
-    inside = before.rfind("(") > before.rfind(")")
-    return inside and bool(_LISTED.search(before))
+    opened = before.rfind("(") > before.rfind(")")
+    closes = after.find(")") >= 0 and (after.find("(") < 0 or after.find(")") < after.find("("))
+    return (opened or (closes and "(" not in before)) and bool(_LISTED.search(before))
 
 
 def _year(first_page: str, arxiv_id: str | None) -> int | None:
@@ -200,8 +202,10 @@ def _year(first_page: str, arxiv_id: str | None) -> int | None:
     for marker in _PUBLISHED:
         for match in marker.finditer(first_page):
             line_start = first_page.rfind("\n", 0, match.start()) + 1
+            line_end = first_page.find("\n", match.end())
             before = first_page[line_start : match.start()]
-            if marker is _PUBLISHED[1] and _cited(before):
+            after = first_page[match.end() : None if line_end < 0 else line_end]
+            if marker is _PUBLISHED[1] and _cited(before, after):
                 continue  # a cited paper's venue, not this paper's
             year = int(match.group(match.lastindex or 1))
             if year <= latest:

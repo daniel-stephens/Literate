@@ -507,7 +507,7 @@ abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index ter
 at most 3,000 characters), a DOI, an arXiv id and a year. The year is the paper's own: from the
 arXiv id, else from a publication marker on page 1 (`©`/`Copyright` and a year, a venue in
 `VENUES` and a year such as `ICLR 2025` but not inside a citation (after `et al.`, or after a
-comma or semicolon inside an open parenthesis), or a line starting
+comma or semicolon inside parentheses, even ones opened on the line before), or a line starting
 `Proceedings of`/`Published at`/`Accepted to` … a year), else unknown; a bare year in running text is never used, since on a first page it is
 usually a citation (H6-4). It returns `None` for anything it does not find.
 
