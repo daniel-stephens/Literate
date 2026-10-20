@@ -1,0 +1,36 @@
+{
+  "slug": "eval-benchmarks-20261020",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "review",
+  "stopped": "review: review: unanswered: unanswered: 6 of 8 included papers have no answers (p-0ffe0659f975, p-4b6f903cb1d7, p-5363a88fba69, p-65ad774cbe46, p-c38117573f6f, …); the rest wait for the calibration sample, which failed: p-0ffe0659f975, p-4b6f903cb1d7, p-65ad774cbe46",
+  "quote_check_rate": 0.3333333333333333,
+  "quote_checks": {
+    "exact": 0,
+    "fuzzy": 3,
+    "wrong_page": 0,
+    "not_found": 6
+  },
+  "filter_agreement": 0.5555555555555556,
+  "filter_kappa": 0.20000000000000007,
+  "filter_compared": 9,
+  "answers_filled": 0.225,
+  "cost_by_stage": {
+    "scoping": 0.000356,
+    "filter": 0.018616,
+    "review": 0.069342
+  },
+  "total_cost_usd": 0.088314,
+  "wall_seconds": {
+    "scoping": 5.436,
+    "gather.upload": 12.136,
+    "gather.search": 0.004,
+    "gather.snowball": 0.003,
+    "filter": 97.731,
+    "review": 58.861
+  },
+  "total_wall_seconds": 174.172,
+  "stand_in": "eval-provisional"
+}

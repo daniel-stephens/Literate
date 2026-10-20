@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H4-5c (#106): the first live eval result (`eval/results/2026-10-20-eval-benchmarks-20261020.json`), its metrics and causes in `docs/PROGRESS.md`, and backlog H6 (SPEC §7) for what it found.
 - chore (#132): the end-of-run summary of session 1 at the top of `docs/PROGRESS.md`.
 - TD-4 (#69): `ProjectFlow.pending_merges` and `retry_merges`, `literate merge`, and failed merges in `literate status`; `papers.failed` records the new papers already written, so a retry's PRISMA counts match a clean merge. Different DOIs, one of them arXiv's, no longer keep a preprint and its publication apart (PR #68 R1-2, R1-6).
 - TD-7 (#129): the codex runner kills its leader directly when the group kill does not reach it, so a timeout cannot hang; the EPERM test counts its `killpg` calls; doc reflow (PR #128 R3-1, R3-2).

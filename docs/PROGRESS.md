@@ -120,6 +120,26 @@ Older rows: `docs/progress-archive.md`.
 
 ## Lead notes
 
+- 2026-10-20 12:26Z: **First live eval (#106).** The owner fixed the key; `make eval` ran on the 9
+  benchmark papers with `gpt-4o-mini` (`eval/results/2026-10-20-eval-benchmarks-20261020.json`). It passed
+  scoping, upload, search and snowball (skipped) and filter, and **stopped at the review gate**: the three
+  calibration papers failed, so 6 of 8 included papers have no answers. Metrics against SPEC §6:
+  quote-check rate **0.33** (0 exact, 3 fuzzy, 6 not_found; target ≥ 0.9); filter agreement **0.56**,
+  kappa **0.20** over 9 papers against the provisional labels; answers filled **0.225**; cost scoping
+  $0.0004, filter $0.0186, review $0.0693, **total $0.088**; wall time 174 s (filter 98 s, review 59 s).
+  What went wrong, from the run's own records (each now a backlog item, SPEC §7 H6):
+  - Review: every calibration paper ended `invalid_output` on one answer, a category outside the list
+    (`'inductive, multi-branch reasoning'` for deductive/inductive/abductive); the model never sees the
+    reason, so it cannot correct it (H6-1).
+  - Quotes: 3 quotes framed by `...` scored `fuzzy` and would be `exact` without the ellipsis; one
+    `not_found` becomes `fuzzy` (H6-2). The other `not_found` quotes are faithful, but NarraBench is two
+    columns and the extracted text interleaves them and drops spaces (`alignedbenchmarksweidentified`) (H6-3).
+  - Filter: three relevant papers were excluded on I3 "published after a specific year (to be defined)",
+    a placeholder scoping drafted and `auto` approved (H6-5), judged against heuristic years taken from
+    the first citation on page 1 (EnronQA 2000, PhantomWiki 2019, WHODUNIT 2020) (H6-4).
+  The run used `LITERATE_BUDGET_USD=10` and `EVAL_PAPERS` set to the prototype's absolute path: the
+  Makefile's relative default does not resolve from a worktree under `.run/`.
+
 - 2026-10-20: **Live eval blocked: the OpenAI key in `.env` is rejected (HTTP 401 `invalid_api_key`).** Two live runs
   (`eval-benchmarks-live1`, `-live2`) stopped at the first scoping call; $0.00 was spent. The first run's
   result held a masked fragment of the key from OpenAI's error and was deleted unpublished, together with its

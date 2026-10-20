@@ -237,3 +237,22 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H5-4 `anthropic` runtime adapter, tested with recorded fixtures; live comparison once a key exists.
 - H5-5 MCP server exposing the stage tools; `claude_agent_sdk` and `codex` runtime adapters using it.
 - H5-6 Docs: README quick start, architecture page, how to add a stage, a tool, a runtime, a review type.
+
+**H6 — Findings from the first live eval** (run `eval-benchmarks-20261020`, #106; in order)
+- H6-1 Correction turns: a submission the runtime rejects (the output schema, or a check the stage
+  passes with the task, such as "a category answer is one of the listed categories") goes back to the
+  model as the submit tool's result with the reason, up to a small fixed number of times, in every
+  runtime; only then is the run `invalid_output`. (Split: H6-1a correction turns in every runtime for a
+  submission that fails the output schema; H6-1b the review stage's output schema built from the
+  protocol, so a category outside the list, or a found answer without a quote and page, fails the
+  schema and gets a correction turn.)
+- H6-2 Quote check: a leading or trailing ellipsis (`...`, `…`) is not part of the quote, and a quote
+  that matches the page once spaces are ignored counts (PDF extraction drops spaces).
+- H6-3 Ingestion of two-column pages: text read column by column, and words not run together.
+- H6-4 Metadata year from the paper's own date (arXiv id, a dated venue or copyright line), never from a
+  citation; an unknown year stays unknown. The filter agent marks a paper `unsure`, not `exclude`, when
+  the only failing criterion depends on information the paper record lacks.
+- H6-5 Scoping drafts no placeholder criteria: a criterion that needs a value the person has not given
+  ("after a specific year (to be defined)") becomes a clarifying question instead, and the output check
+  refuses a criterion that still holds a placeholder.
+- H6-6 Re-run `make eval` after H6-1 to H6-5 and compare with the first run.
