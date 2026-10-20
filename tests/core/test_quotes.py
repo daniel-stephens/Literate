@@ -240,3 +240,40 @@ SQUEEZED = [
 def test_spaces_do_not_matter(quote: str, page: int, check: str, found: int) -> None:
     result = check_quote(quote, SQUEEZED, page)
     assert (result.check, result.page) == (check, found)
+
+
+HYPHENS = [
+    PageText(
+        page=1, text="We use the 8B-\nInstruct and 70B-Instruct variants for multi-\nstep tasks."
+    ),
+    PageText(page=2, text="The score fell to -0.5 on the hard split."),
+    PageText(page=3, text="The score rose to 0.5 on the easy split."),
+    PageText(page=4, text="Accuracy fell to-0.5 points; see ranges 3-5 and (Δ-0.05) here."),
+]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "We use the 8B-Instruct and 70B-Instruct variants",
+        "We use the 8BInstruct and 70BInstruct variants",
+        "variants for multi-step tasks",
+        "variants for multistep tasks",
+    ],
+)
+def test_an_intra_word_hyphen_does_not_matter(quote: str) -> None:
+    assert check_quote(quote, HYPHENS, 1).check == "exact"
+
+
+def test_a_sign_still_matters() -> None:
+    assert check_quote("The score fell to 0.5 on the hard split.", HYPHENS, 2).check != "exact"
+    assert check_quote("The score rose to -0.5 on the easy split.", HYPHENS, 3).check != "exact"
+    assert check_quote("The score fell to -0.5 on the hard split.", HYPHENS, 2).check == "exact"
+
+
+def test_a_sign_touching_a_word_is_kept() -> None:
+    # extraction dropped the space before the minus: the sign must still count
+    assert check_quote("Accuracy fell to 0.5 points", HYPHENS, 4).check != "exact"
+    assert check_quote("Accuracy fell to -0.5 points", HYPHENS, 4).check == "exact"
+    assert check_quote("see ranges 35 and (Δ0.05) here", HYPHENS, 4).check != "exact"
+    assert check_quote("see ranges 3-5 and (Δ-0.05) here", HYPHENS, 4).check == "exact"
