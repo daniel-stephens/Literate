@@ -315,7 +315,11 @@ def test_a_paper_without_text_fails_the_run_with_its_reason(tmp_path: Path) -> N
     flow = ProjectFlow.create(tmp_path, "blank", "Blank", "scoping")
     _to_review(flow, start=False)
     outcome, runtime = _review(flow, FakeTurn.final(_output()), FakeTurn.final(_output()))
-    assert not outcome.ok and outcome.missing == ("p-blank",) and len(runtime.tasks) == 2
+    assert outcome.stop_reason == "needs_verification" and len(runtime.tasks) == 2
+    assert "p-blank" not in outcome.missing  # a paper without text is not in the sample
+    verify_all(flow)
+    outcome, runtime = _review(flow)
+    assert not outcome.ok and outcome.missing == ("p-blank",) and runtime.tasks == []
     assert outcome.reason is not None
     assert outcome.reason.endswith("; no page text (upload the PDF): p-blank")
 

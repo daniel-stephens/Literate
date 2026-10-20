@@ -254,8 +254,8 @@ def _reference(paper: PaperRecord) -> str:
     return " ".join(parts)
 
 
-_BLOCK_START = re.compile(r"^[#>\-*+=|`~]")
-_NUMBERED = re.compile(r"^(\d+)([.)])(\s)")
+_BLOCK_START = re.compile(r"^[#\-*+=|`~]")  # ">" is already an entity
+_NUMBERED = re.compile(r"^(\d+)([.)])(\s|$)")
 
 
 def _plain(text: str) -> str:

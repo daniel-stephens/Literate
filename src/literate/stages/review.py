@@ -297,10 +297,12 @@ def run_review(
     cost = 0.0
     sample = review_calibration_sample(store)
     order = [*sample, *(p for p in papers if p not in sample)]
+    waited = False
     for index, paper_id in enumerate(order):
         if index == len(sample):  # the sample is answered: a person checks it before the rest
             report = record_review_calibration(store, protocol)
             if report.unanswered:
+                waited = True
                 break  # sample papers failed: reported as unanswered below
             if report.unchecked:
                 return ReviewRunOutcome(
@@ -342,6 +344,9 @@ def run_review(
         )
         if no_text:
             reason += f"; no page text (upload the PDF): {_first(no_text)}"
+        if waited:
+            failed = [p for p in sample if p in missing]
+            reason += f"; the rest wait for the calibration sample, which failed: {_first(failed)}"
         return _stop(flow, protocol, "unanswered", reason, answered, cost)
     found, not_reported, checks = _tally(store)
     summary = (

@@ -5,8 +5,8 @@ through :class:`~literate.core.flow.ProjectFlow`; ``run scoping`` runs the scopi
 selected runtime; ``run gather.search`` runs the query agent, or the approved queries after
 ``approve-queries``; ``run gather.snowball`` looks up citations and runs the snowball agent;
 ``run filter`` screens the library with the filter agent; ``run review`` answers the included
-papers. The CLI never writes a file itself and never imports a vendor SDK (runtimes are built by
-:func:`~literate.runtime.select.make_runtime`). ``run`` for later checkpoints, ``chat``,
+papers; ``run synthesis`` drafts the report. The CLI never writes a file itself and never imports
+a vendor SDK (runtimes are built by :func:`~literate.runtime.select.make_runtime`). ``chat``,
 ``export`` and ``eval`` are registered so the help is complete, and exit with
 :data:`EXIT_NOT_YET` until their backlog items land. Output is plain text, one fact per line, or
 one JSON object with ``--json``.
@@ -52,7 +52,7 @@ from literate.core.prisma import identification
 from literate.core.protocol import ProtocolError, parse_question_list, protocol_from_yaml
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
-from literate.core.store import DocumentKind, ProjectStore, StoreError
+from literate.core.store import ProjectStore, StoreError
 from literate.ingest.upload import UploadError, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
@@ -63,6 +63,7 @@ from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
 from literate.stages.search import run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
+from literate.stages.synthesis import run_synthesis
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -77,7 +78,6 @@ NOT_YET: dict[str, str] = {
 
 RUN_LATER: dict[str, str] = {
     "gather.upload": "no agent: add papers with `literate upload`",
-    "synthesis": "H4-3 (synthesis agent)",
 }
 """Checkpoints whose agent a later backlog item delivers; ``run`` exits 3 naming it."""
 
@@ -268,6 +268,15 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
         return _show_filter(store, out)
     if checkpoint == "review":
         return _show_review(store, out)
+    if checkpoint == "synthesis":
+        latest = store.read_latest("report")
+        if latest is None:
+            out.fact("version", None, "nothing to show: no report yet (literate run … synthesis)")
+            return EXIT_OK
+        out.fact("document", "report")
+        out.fact("version", latest[0])
+        out.text(latest[1])
+        return EXIT_OK
     if checkpoint == "project":
         settings = store.settings.model_dump()
         out.fact("name", store.meta.name)
@@ -275,20 +284,12 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
         lines = "\n".join(f"  {key}: {_plain(value)}" for key, value in settings.items())
         out.fact("settings", settings, f"settings:\n{lines}")
         return EXIT_OK
-    kind: DocumentKind = "protocol" if checkpoint == "scoping" else "brief"
-    latest = store.read_latest(kind)
-    if checkpoint != "scoping":
-        out.fact(
-            "note",
-            f"{checkpoint} has no draft format yet; showing the latest brief",
-            f"note: {checkpoint} has no draft format yet (arrives with its stage); "
-            f"showing the latest brief",
-        )
+    latest = store.read_latest("protocol")  # scoping: the draft protocol
     if latest is None:
-        out.fact("version", None, f"nothing to show: the project has no {kind} yet")
+        out.fact("version", None, "nothing to show: the project has no protocol yet")
         return EXIT_OK
     version, text = latest
-    out.fact("document", kind)
+    out.fact("document", "protocol")
     out.fact("version", version)
     out.text(text)
     return EXIT_OK
@@ -510,7 +511,9 @@ def _show_review(store: ProjectStore, out: Output) -> int:
     unanswered = [p for p in included if p not in done]
     if unanswered:
         out.fact("unanswered", unanswered, f"unanswered: {', '.join(unanswered)}")
-    if version >= 1:
+    if not any(item.source == "agent" for row in final.values() for item in row.values()):
+        out.fact("calibration", None, "calibration: not needed (no agent answers)")
+    elif version >= 1:
         report = review_calibration_report(
             store, protocol_from_yaml(store.read_version("protocol", version))
         )
@@ -529,6 +532,28 @@ def _show_review(store: ProjectStore, out: Output) -> int:
     if notes:
         out.fact("notes", notes, f"notes: {', '.join(notes)}")
     return EXIT_OK
+
+
+def _run_synthesis(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
+    """``run synthesis``: the synthesis agent drafts the report, then it is submitted."""
+    store = flow.store
+    tracker, runtime = _runtime(args, store)
+    outcome = run_synthesis(flow, runtime, tracker, request=args.request or "", model=args.model)
+    out.fact("checkpoint", "synthesis")
+    out.fact("status", flow.machine.status)
+    out.fact("ok", outcome.ok)
+    out.fact("stop_reason", outcome.stop_reason)
+    out.fact("report_version", outcome.report_version)
+    for key in ("questions", "themes", "gaps", "contradictions", "cited"):
+        out.fact(key, getattr(outcome, key))
+    out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
+    if outcome.ok:
+        out.fact("next", f"literate show {store.slug} synthesis, then approve or send-back")
+        return EXIT_OK
+    out.fact("reason", outcome.reason)
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    sys.stderr.write(f"literate: synthesis failed: {outcome.reason}\n")
+    return EXIT_FAILED
 
 
 def _run_review(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
@@ -679,7 +704,8 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
     """Run the agent of a checkpoint (``scoping``, ``gather.search``, ``gather.snowball``,
     ``filter``)."""
     checkpoint = _checkpoint(args.checkpoint)
-    if checkpoint not in ("scoping", "gather.search", "gather.snowball", "filter", "review"):
+    runnable = ("scoping", "gather.search", "gather.snowball", "filter", "review", "synthesis")
+    if checkpoint not in runnable:
         later = RUN_LATER.get(checkpoint, "no agent: a person completes this checkpoint")
         sys.stderr.write(f"literate: `run {checkpoint}` is not implemented yet; {later}.\n")
         return EXIT_NOT_YET
@@ -707,6 +733,8 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
         return _run_filter(args, out, flow)
     if checkpoint == "review":
         return _run_review(args, out, flow)
+    if checkpoint == "synthesis":
+        return _run_synthesis(args, out, flow)
     lists = _question_lists(flow.store, [Path(p) for p in args.questions])  # before any write
     tracker, runtime = _runtime(args, flow.store)
     existing = set(flow.store.list_files())  # an identical list already there is reused
@@ -1083,7 +1111,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_ = sub.add_parser(
         "run",
-        help="run a checkpoint's agent (scoping, gather.search, gather.snowball, filter, review)",
+        help="run a checkpoint's agent (scoping to synthesis)",
     )
     run_.add_argument("slug")
     run_.add_argument("checkpoint", help="the checkpoint to draft, e.g. scoping")

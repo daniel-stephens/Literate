@@ -233,3 +233,44 @@ def test_manual_review_refusals(tmp_path: Path) -> None:
     flow.submit_manual_review(by=HUMAN)
     with pytest.raises(TransitionError, match="awaiting_review"):
         flow.submit_manual_review(by=HUMAN)
+
+
+# ---- PR #96 round 1 ------------------------------------------------------------------------------
+
+
+def test_a_mixed_review_finished_by_people_is_not_stuck(tmp_path: Path) -> None:
+    flow = _flow(tmp_path)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(lambda messages: FakeTurn.final(_output()), tracker)
+    run_review(flow, runtime, tracker, max_papers=1)  # the agent answered one sample paper
+    rows = [
+        (p, q, False, "", None, None) for p in flow.store.list_papers() for q in ("Q1", "Q2", "Q3")
+    ]
+    flow.answer(rows, by=HUMAN)  # people answered everything
+    flow.submit_manual_review(by=HUMAN)
+    flow.approve("review", by=HUMAN)
+    assert flow.machine.current_checkpoint == "synthesis"
+
+
+def test_a_failing_sample_paper_is_named_and_the_rest_wait(tmp_path: Path) -> None:
+    flow = _flow(tmp_path)
+    sample = review_calibration_sample(flow.store)
+    bad = {sample[0]: {"answers": []}}  # invalid twice: the sample cannot complete
+    outcome, seen = _run(flow, bad)
+    assert not outcome.ok and outcome.stop_reason == "unanswered"
+    assert set(seen) == set(sample)  # nobody outside the sample was answered
+    assert outcome.reason is not None
+    assert f"the rest wait for the calibration sample, which failed: {sample[0]}" in outcome.reason
+
+
+def test_the_calibration_is_noted_after_the_approval(tmp_path: Path) -> None:
+    from literate.core.machine import ApprovalError
+
+    flow = _flow(tmp_path, papers=2)
+    assert _run(flow)[0].ok
+    verify_all(flow)
+    with pytest.raises(ApprovalError):  # the gates pass, the machine refuses: nothing written
+        flow.approve("review", by="agent")
+    assert _events(flow, REVIEW_CALIBRATION_DONE) == []
+    flow.approve("review", by=HUMAN)
+    assert len(_events(flow, REVIEW_CALIBRATION_DONE)) == 1

@@ -961,6 +961,28 @@ screened (`final_decisions`) and included (`included_papers`); one section per q
 `[key]` citations; an evidence appendix giving each cited paper's final answers with quote, page,
 quote check and source, so every claim traces to a quote (rule 2); and the references of the cited
 papers. Keys come from `export.citations.citation_keys` over the library in store order, the same
-keys `export_library` writes to `references.bib`. Paper and agent text is put on one line and a
-leading Markdown marker is escaped, so it cannot open a heading. The output is deterministic.
+keys `export_library` writes to `references.bib`. Paper and agent text is put on one line, `&`, `<` and
+`>` become entities (no raw HTML renders), and a leading Markdown marker is escaped, so it cannot
+open a heading or a block. The output is deterministic.
+
+## The synthesis run (`literate.stages.synthesis`, H4-3b)
+
+`run_synthesis(flow, runtime, tracker, request=, model=)` drafts `synthesis`. It is refused when the
+project is not at `synthesis`, when `synthesis` awaits review or is approved, or without an adopted
+protocol. The agent's first message holds the review question and, inside `<papers>` tags, each
+question with every included paper's final answer (id, year, title, answer with quote and page, or
+not reported) and the people's notes, cut at 80,000 characters. After a send-back it also holds the
+latest report. The agent submits `SYNTHESIS_OUTPUT_SCHEMA`. A valid synthesis is rendered with
+`render_report`, written as the next `report` version and submitted with `synthesis vN: Q
+questions, T themes, G gaps, C contradictions, P papers cited`. With no included papers the agent
+is not called, and the report says so for every question. Invalid output, runtime errors and the
+budget fail the checkpoint with the reason and write no report. Approving `synthesis` (the
+person's sign-off) moves the project to `done`. `literate run <slug> synthesis` and `literate show
+<slug> synthesis` are the CLI.
+
+The review gate after PR #96's follow-ups: no calibration is asked for when every final answer is
+a person's (a mixed review finished by people is not stuck); papers without page text are not in
+the review sample, and a run whose sample failed says the rest waited on it; the
+`review_calibration.done` event is recorded after a successful approval, never by a refused one;
+`show … review` says "calibration: not needed" when no answer is the agent's.
 

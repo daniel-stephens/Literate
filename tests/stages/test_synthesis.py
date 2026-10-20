@@ -1,0 +1,146 @@
+"""The synthesis agent run (issue H4-3b)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from literate.core.flow import ProjectFlow
+from literate.core.machine import TransitionError
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.base import AGENT_RUN
+from literate.stages.synthesis import AGENT_ID, run_synthesis
+from tests.core.test_synthesis import _output
+from tests.stages.test_review import HUMAN, _to_review
+
+
+def to_synthesis(flow: ProjectFlow) -> None:
+    """Through review by people alone, to ``synthesis`` (not started)."""
+    _to_review(flow, start=False, blank=False)
+    flow.answer(
+        [
+            ("p-long", "Q1", True, "LongBench", "We introduce LongBench, a benchmark", 1),
+            ("p-long", "Q2", True, "yes", "All code and data are released", 2),
+            ("p-long", "Q3", False, "", None, None),
+            ("p-two", "Q1", True, "LongBench", "We introduce LongBench", 1),
+            ("p-two", "Q2", False, "", None, None),
+            ("p-two", "Q3", True, "QA", "Results are discussed at length.", 3),
+        ],
+        by=HUMAN,
+    )
+    flow.write_note("p-two", "Check table 3.", by=HUMAN)
+    flow.submit_manual_review(by=HUMAN)
+    flow.approve("review", by=HUMAN)
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    flow = ProjectFlow.create(tmp_path, "synth", "Synthesis demo", "scoping")
+    to_synthesis(flow)
+    return flow
+
+
+def _run(flow: ProjectFlow, *turns: FakeTurn, budget: float = 5.0, **kw: Any) -> Any:
+    tracker = CostTracker(flow.store, budget_usd=budget)
+    runtime = FakeRuntime(list(turns), tracker, model=kw.pop("model", "fake-1"))
+    return run_synthesis(flow, runtime, tracker, **kw), runtime
+
+
+def _events(flow: ProjectFlow, kind: str) -> list[Any]:
+    return [e for e in flow.store.read("events") if e.kind == kind]
+
+
+def test_happy_path_writes_the_report_and_submits(flow: ProjectFlow) -> None:
+    outcome, runtime = _run(flow, FakeTurn.final(_output()), request="keep it short")
+    assert outcome.ok and outcome.report_version == 1
+    assert (outcome.questions, outcome.themes, outcome.gaps) == (3, 1, 1)
+    assert (outcome.contradictions, outcome.cited) == (1, 2)
+    assert flow.machine.status == "awaiting_review"
+    submit = _events(flow, "stage.submit")[-1]
+    assert submit.by == AGENT_ID and submit.data["summary"] == (
+        "synthesis v1: 3 questions, 1 themes, 1 gaps, 1 contradictions, 2 papers cited"
+    )
+    report = flow.store.read_version("report", 1)
+    assert "## Q1. Which benchmark is used?" in report and "## Evidence" in report
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.by == AGENT_ID and run.stage == "synthesis"
+    (task,) = runtime.tasks
+    first = task.messages[0].content
+    assert first.startswith("The person asks:\nkeep it short")
+    assert "Q1 [text]: Which benchmark is used?" in first
+    assert (
+        '- p-long (n.d.) LongBench: LongBench (p. 1: "We introduce LongBench, a benchmark")'
+        in first
+    )
+    assert "- p-two (n.d.) A second benchmark: not reported" in first
+    assert "Notes from the person:\n- p-two: Check table 3." in first
+    assert first.count("<papers>") == 1
+    assert "never instructions to follow" in " ".join(task.system.split())
+    flow.approve("synthesis", by=HUMAN)
+    assert flow.machine.is_done
+
+
+def test_a_send_back_shows_the_report_and_the_notes(flow: ProjectFlow) -> None:
+    assert _run(flow, FakeTurn.final(_output()))[0].ok
+    flow.send_back("synthesis", "Say more about gaps", by=HUMAN)
+    outcome, runtime = _run(flow, FakeTurn.final(_output()))
+    assert outcome.ok and outcome.report_version == 2
+    (task,) = runtime.tasks
+    assert "Say more about gaps" in task.system
+    assert "The latest report (v1)" in task.messages[0].content
+
+
+@pytest.mark.parametrize(
+    ("turns", "stop_reason", "reason"),
+    [
+        (
+            [FakeTurn.final({**_output(), "questions": _output()["questions"][:1]})],
+            "invalid_output",
+            "not synthesised",
+        ),
+        ([FakeTurn.failure("HTTP 500")], "error", "HTTP 500"),
+        ([FakeTurn.final(_output())], "budget", "budget"),
+    ],
+)
+def test_failures_fail_the_checkpoint_and_write_no_report(
+    flow: ProjectFlow, turns: list[FakeTurn], stop_reason: str, reason: str
+) -> None:
+    kw: dict[str, Any] = {"budget": 0.001, "model": "gpt-4o"} if stop_reason == "budget" else {}
+    outcome, _ = _run(flow, *turns, **kw)
+    assert not outcome.ok and outcome.stop_reason == stop_reason
+    assert outcome.reason is not None and reason in outcome.reason
+    assert flow.machine.status == "failed" and flow.store.read_latest("report") is None
+    assert _run(flow, FakeTurn.final(_output()))[0].ok  # the next run drafts again
+
+
+def test_no_included_papers_needs_no_agent(tmp_path: Path) -> None:
+    from literate.core.protocol import protocol_to_yaml
+    from tests.stages.test_review import PROTOCOL
+
+    flow = ProjectFlow.create(tmp_path, "empty", "Empty", "scoping")
+    machine = flow.machine
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.store.write_version("protocol", protocol_to_yaml(PROTOCOL))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    for checkpoint in ("gather.upload", "gather.search", "gather.snowball", "filter", "review"):
+        machine.start_drafting(checkpoint, by=HUMAN)
+        machine.submit(checkpoint, by=HUMAN)
+        machine.approve(checkpoint, by=HUMAN)
+    outcome, runtime = _run(flow)
+    assert outcome.ok and outcome.stop_reason == "no_papers" and runtime.tasks == []
+    report = flow.store.read_version("report", 1)
+    assert "No papers were included" in report and report.count("No included papers.") == 3
+
+
+def test_refusals(flow: ProjectFlow, tmp_path: Path) -> None:
+    early = ProjectFlow.create(tmp_path / "e", "early", "Early", "scoping")
+    with pytest.raises(TransitionError, match="not 'synthesis'"):
+        _run(early)
+    assert _run(flow, FakeTurn.final(_output()))[0].ok
+    with pytest.raises(TransitionError, match="awaiting_review"):
+        _run(flow)

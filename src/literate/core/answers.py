@@ -329,13 +329,12 @@ FAILED_CHECKS = ("not_found", "wrong_page")
 
 
 def review_calibration_sample(store: ProjectStore) -> list[str]:
-    """The first ``max(1, calibration_size // 4)`` included papers in a seeded per-paper order."""
+    """The first ``max(1, calibration_size // 4)`` included papers with page text, in a seeded
+    per-paper order (the agent cannot be calibrated on a paper it cannot read)."""
     seed = f"{store.slug}:review-v{store.meta.protocol_version}"
     size = max(1, store.settings.calibration_size // 4)
-    papers = sorted(
-        included_papers(store),
-        key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest(),
-    )
+    readable = [p for p in included_papers(store) if any(t.text.strip() for t in _pages(store, p))]
+    papers = sorted(readable, key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest())
     return papers[:size]
 
 
