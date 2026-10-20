@@ -120,7 +120,7 @@ def test_happy_path_records_a_draft_decision(flow: ProjectFlow, tracker: CostTra
     first = task.messages[0].content
     assert "Review question: How are LLMs evaluated on long documents?" in first
     assert "- I1 (include if met): Evaluates an LLM" in first
-    assert "- E1 (exclude if met): Not in English" in first
+    assert "- E1 (exclusion; met = exclude the paper for this reason): Not in English" in first
     assert "Title: A long-context benchmark" in first and "Year: 2025" in first
     assert "Venue: ACL" in first
     assert "Abstract: We evaluate large language models on 100k-token inputs." in first
@@ -448,3 +448,13 @@ def test_screening_allows_eight_turns(flow: ProjectFlow, tracker: CostTracker) -
     _outcome, runtime = _screen(flow, tracker, FakeTurn.final(_output()))
     (task,) = runtime.tasks
     assert task.max_turns == 8
+
+
+def test_the_prompt_spells_out_exclusion_verdicts() -> None:
+    from literate.stages.filter import SYSTEM_PROMPT
+
+    system = " ".join(SYSTEM_PROMPT.split())
+    assert (
+        'For an exclusion criterion, answer "met" only when the paper should be excluded' in system
+    )
+    assert 'against "The paper is not written in English", an English paper is "not_met"' in system
