@@ -987,7 +987,8 @@ match one page off counts here. It is also `fuzzy` (ratio 1.0, on the cited page
 is on the cited page and its neighbours as verbatim pieces of `MIN_PIECE` (20) or more characters,
 in order, at least one on the cited page, with at most `MAX_GAPS` (3) gaps, each at most `MAX_GAP`
 (400) characters and starting like a float (case-sensitive: `Figure`/`Fig.`/`Table`/`Tab.` and a
-number, a footnote number followed by a capital letter or a link, or `*`, `†`, `‡`, `§`; a gap
+number, a footnote number followed by a capital letter or a link and ending a sentence, or `*`,
+`†`, `‡`, `§`; a gap
 starting with a bare number such as "3 of the 12" or with lowercase prose is not a float): a
 caption or footnote that extraction placed inside the quoted paragraph (`_gapped`, H6-15). The gap
 rules keep a gap from silently dropping words such as a negation. It is never `exact`, since the

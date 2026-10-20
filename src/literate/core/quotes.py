@@ -208,11 +208,21 @@ def _gapped(needle: str, text: str, cited: tuple[int, int]) -> bool:
         if not first and at != start:
             gap = text[start:at]
             gaps += 1
-            if gaps > MAX_GAPS or len(gap) > MAX_GAP or not _FLOAT.match(gap):
+            if gaps > MAX_GAPS or len(gap) > MAX_GAP or not _is_float(gap):
                 return False
         on_cited = on_cited or (at < cited[1] and at + low > cited[0])
         start, rest, first = at + low, rest[low:], False
     return on_cited
+
+
+def _is_float(gap: str) -> bool:
+    """Whether a (squashed) gap looks like a caption or footnote: it starts like one
+    (:data:`_FLOAT`), and one that starts with a footnote number also ends a sentence, as a
+    footnote line does ("1 Code is available at our site."), unlike a dropped qualifier that
+    starts with a number and a capital ("3 NLP benchmarks from the GLUE suite and two private")."""
+    if not _FLOAT.match(gap):
+        return False
+    return not gap[0].isdigit() or gap.endswith(".")
 
 
 def _squash(text: str) -> str:

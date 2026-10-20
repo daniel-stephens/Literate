@@ -388,7 +388,7 @@ QUALIFIED = [
     "quote",
     [
         "Our method improves accuracy on benchmarks we evaluated in every setting.",
-        # the only gap is lowercase prose ("tables below are not"), not a caption
+        # the only gap is prose ("tables below are not"): it does not start like a float
         "In every experiment reported here we found that complete for each benchmark we evaluated.",
     ],
 )
@@ -400,3 +400,17 @@ def test_a_footnote_gap_is_bridged() -> None:
     quote = "We release the code for every experiment. For example, the scores are listed."
     result = check_quote(quote, QUALIFIED, 1)
     assert (result.check, result.page) == ("fuzzy", 1)
+
+
+def test_a_number_and_capital_led_qualifier_is_not_a_footnote() -> None:
+    pages = [
+        PageText(
+            page=1,
+            text=(
+                "Our method improves accuracy on 3 NLP benchmarks from the GLUE suite and two "
+                "private sets we evaluated in every setting."
+            ),
+        )
+    ]
+    quote = "Our method improves accuracy on sets we evaluated in every setting."
+    assert check_quote(quote, pages, 1).check == "not_found"
