@@ -112,7 +112,9 @@ def load_protocol(path: Path) -> tuple[str, bool]:
         raise EvalError(f"cannot read the protocol {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise EvalError(f"{path} must be a protocol mapping")
-    provisional = bool(data.pop("provisional", False))
+    provisional = data.pop("provisional", False)
+    if not isinstance(provisional, bool):
+        raise EvalError(f"{path}: provisional must be true or false")
     try:
         protocol = protocol_from_yaml(yaml.safe_dump(data, sort_keys=False))
     except ProtocolError as exc:
@@ -215,8 +217,14 @@ def run_eval(
     rows, provisional = load_labels(labels, by_file)
     fixed = load_protocol(protocol) if protocol is not None else None
     adopted = "drafted"
-    if protocol is not None and fixed is not None:
-        adopted = f"fixed:{protocol.name}" + (" (provisional)" if fixed[1] else "")
+    if protocol is not None and fixed is not None:  # both or neither; the check narrows types
+        file_question = protocol_from_yaml(fixed[0]).review_question
+        if " ".join(file_question.split()) != " ".join(question.split()):
+            raise EvalError(
+                f"{protocol} asks {file_question!r}, but the eval measures {question!r}; "
+                "they must be the same question"
+            )
+        adopted = f"fixed:{protocol}" + (" (provisional)" if fixed[1] else "")
     drafted: list[str] = []
     if preflight is not None:
         preflight()  # e.g. the runtime can be built: fail before a project exists
@@ -249,7 +257,9 @@ def run_eval(
         outcome = run_scoping(flow, runtime, tracker, request=request, model=model)
         if not outcome.ok:
             return f"scoping failed: {outcome.reason}"
-        draft = protocol_from_yaml(store.read_version("protocol", outcome.protocol_version or 1))
+        if outcome.protocol_version is None:  # a completed scoping run always writes one
+            return "scoping wrote no protocol version"
+        draft = protocol_from_yaml(store.read_version("protocol", outcome.protocol_version))
         drafted.extend(f"{c.id}: {c.text}" for c in (*draft.inclusion, *draft.exclusion))
         if fixed is not None:  # screen and review against the fixed protocol (H6-9)
             flow.edit_protocol(fixed[0], by=STAND_IN)

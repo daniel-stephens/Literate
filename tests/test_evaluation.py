@@ -8,9 +8,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from literate.core.machine import AUTO_APPROVE_ENV
-from literate.evaluation import STAND_IN, EvalError, load_labels, paper_id_for, run_eval
+from literate.evaluation import (
+    QUESTION,
+    STAND_IN,
+    EvalError,
+    load_labels,
+    paper_id_for,
+    run_eval,
+)
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from tests.ingest.pdfgen import make_pdf
@@ -372,8 +380,8 @@ def test_a_stop_reason_is_labelled_once(
 
 # ---- a fixed protocol (H6-9) -------------------------------------------------------------------
 
-FIXED = """provisional: true
-review_question: How are LLMs evaluated on long inputs?
+FIXED = f"""provisional: true
+review_question: {QUESTION}
 questions:
 - id: Q1
   text: Which benchmark is used?
@@ -399,7 +407,7 @@ def test_a_fixed_protocol_replaces_the_draft_and_the_draft_is_reported(
     fixed.write_text(FIXED)
     root = tmp_path / "projects"
     result = run_eval(root, pdfs, labels, _runtime(), protocol=fixed)
-    assert result.reached == "done" and result.protocol == "fixed:protocol.yaml (provisional)"
+    assert result.reached == "done" and result.protocol == f"fixed:{fixed} (provisional)"
     project = root / "eval-benchmarks"
     adopted = protocol_from_yaml((project / "protocol" / "questions.v002.yaml").read_text())
     assert [c.text for c in adopted.inclusion] == ["Evaluates a fixed-protocol language model."]
@@ -411,6 +419,8 @@ def test_a_fixed_protocol_replaces_the_draft_and_the_draft_is_reported(
     events = [json.loads(line) for line in (project / "events.jsonl").read_text().splitlines()]
     (edited,) = [e for e in events if e["kind"] == "protocol.edited"]
     assert edited["by"] == STAND_IN and edited["data"]["version"] == 2
+    meta = yaml.safe_load((project / "project.yaml").read_text())
+    assert meta["protocol_version"] == 2  # the fixed protocol is the adopted one
 
 
 def test_without_a_protocol_the_draft_is_used(
@@ -426,6 +436,7 @@ def test_without_a_protocol_the_draft_is_used(
         ("provisional: true\nreview_question: Only a question?\n", "not a valid protocol"),
         ("- a list\n", "must be a protocol mapping"),
         ("key: [unclosed\n", "cannot read the protocol"),
+        ('provisional: "false"\nreview_question: Q?\n', "provisional must be true or false"),
     ],
 )
 def test_a_bad_protocol_file_is_refused_before_anything_is_written(
@@ -439,6 +450,39 @@ def test_a_bad_protocol_file_is_refused_before_anything_is_written(
     assert not (root / "eval-benchmarks").exists()
 
 
+def test_a_protocol_asking_another_question_is_refused(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    other = tmp_path / "protocol.yaml"
+    other.write_text(FIXED.replace(QUESTION, "A different question?"))
+    root = tmp_path / "projects"
+    with pytest.raises(EvalError, match="must be the same question"):
+        run_eval(root, pdfs, labels, _runtime(), protocol=other)
+    assert not (root / "eval-benchmarks").exists()
+
+
+def test_literate_eval_passes_the_protocol(
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from literate.cli import main
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        return FakeRuntime(_script(), tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    fixed = tmp_path / "protocol.yaml"
+    fixed.write_text(FIXED)
+    out = tmp_path / "result.json"
+    argv = ["--projects-dir", str(tmp_path / "projects"), "eval", "--papers", str(pdfs[0].parent)]
+    argv += ["--labels", str(labels), "--protocol", str(fixed), "--runtime", "fake"]
+    assert main([*argv, "--out", str(out)]) == 0, capsys.readouterr().err
+    assert json.loads(out.read_text())["protocol"] == f"fixed:{fixed} (provisional)"
+
+
 def test_the_shipped_eval_protocol_fits_the_labels() -> None:
     import yaml
 
@@ -448,7 +492,7 @@ def test_the_shipped_eval_protocol_fits_the_labels() -> None:
     root = Path(__file__).resolve().parents[1]
     text, provisional = load_protocol(root / "eval" / "protocol.yaml")
     protocol = protocol_from_yaml(text)
-    assert provisional
+    assert provisional and protocol.review_question == QUESTION
     for question in protocol.questions:
         if question.answer_type == "category":
             assert any(c.casefold() == "other" for c in question.categories), question.id

@@ -59,6 +59,8 @@ def test_eval_loads_env_and_runs_the_harness_with_the_labels() -> None:
     assert ". ./.env" in recipe and "LITERATE_AUTO_APPROVE=1" in recipe
     assert "-m literate eval" in recipe and '"$(EVAL_LABELS)"' in recipe
     assert re.search(r"^EVAL_LABELS \?= eval/labels/filter.yaml$", MAKEFILE, re.MULTILINE)
+    assert '--protocol "$(EVAL_PROTOCOL)"' in recipe
+    assert re.search(r"^EVAL_PROTOCOL \?= eval/protocol.yaml$", MAKEFILE, re.MULTILINE)
     assert re.search(
         r"^EVAL_PAPERS \?= \.\./LiteratureAgent/media/documents$", MAKEFILE, re.MULTILINE
     )
