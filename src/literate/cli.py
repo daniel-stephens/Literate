@@ -24,8 +24,16 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+import yaml
+
 from literate import __version__
 from literate.core.brief import BriefMissingError
+from literate.core.decisions import (
+    MANUAL,
+    DecisionError,
+    latest_agent_decisions,
+    latest_human_decisions,
+)
 from literate.core.flow import ProjectFlow, full_runs, queries_approval
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
@@ -39,7 +47,7 @@ from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
 from literate.stages.chat import HISTORY, chat_turn
-from literate.stages.filter import latest_agent_decisions, run_filter
+from literate.stages.filter import run_filter
 from literate.stages.scoping import run_scoping
 from literate.stages.search import run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
@@ -405,6 +413,25 @@ def _show_filter(store: ProjectStore, out: Output) -> int:
     unscreened = [p for p in papers if p not in current]
     if unscreened:
         out.fact("unscreened", unscreened, f"unscreened: {', '.join(unscreened)}")
+    human = latest_human_decisions(store)
+    out.fact(
+        "human_decisions",
+        [
+            {
+                "paper_id": d.paper_id,
+                "decision": d.decision,
+                "criterion": d.criterion,
+                "reason": d.reason,
+                "by": d.by,
+            }
+            for d in sorted(human.values(), key=lambda d: d.paper_id)
+        ],
+        "\n".join(
+            f"person   {d.paper_id}  {d.decision}  {d.criterion}  by {d.by}: {d.reason}"
+            for d in sorted(human.values(), key=lambda d: d.paper_id)
+        )
+        or "no decisions by a person yet",
+    )
     return EXIT_OK
 
 
@@ -412,7 +439,14 @@ def _run_filter(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
     """``run filter``: screen every paper without a current decision, then submit."""
     store = flow.store
     tracker, runtime = _runtime(args, store)
-    outcome = run_filter(flow, runtime, tracker, request=args.request or "", model=args.model)
+    outcome = run_filter(
+        flow,
+        runtime,
+        tracker,
+        request=args.request or "",
+        model=args.model,
+        max_papers=args.max_papers,
+    )
     out.fact("checkpoint", "filter")
     out.fact("status", flow.machine.status)
     out.fact("ok", outcome.ok)
@@ -514,6 +548,10 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
         )
     if checkpoint != "scoping" and args.questions:
         raise CliError("--questions is for scoping only")
+    if checkpoint != "filter" and args.max_papers is not None:
+        raise CliError("--max-papers is for filter only")
+    if args.max_papers is not None and args.max_papers < 1:
+        raise CliError("--max-papers must be at least 1")
     if checkpoint == "gather.search":
         return _run_search(args, out, flow)
     if checkpoint == "gather.snowball":
@@ -636,6 +674,65 @@ def cmd_edit(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_decide(args: argparse.Namespace, out: Output) -> int:
+    """Record a person's screening decision on one paper, or every row of a labels file."""
+    by = _human(args)
+    if args.file is not None:
+        if args.paper is not None or args.decision is not None:
+            raise CliError("give either a paper and a decision, or --file, not both")
+        rows = _label_rows(Path(args.file))
+    else:
+        if args.paper is None or args.decision is None:
+            raise CliError("give a paper and a decision (include, exclude, unsure), or --file")
+        if not args.reason:
+            raise CliError("--reason is required")
+        rows = [(args.paper, args.decision, args.criterion, args.reason)]
+    flow = ProjectFlow(_open(args))
+    decisions = flow.decide(rows, by=by)
+    out.fact("recorded", len(decisions))
+    out.fact(
+        "decisions",
+        [
+            {"paper_id": d.paper_id, "decision": d.decision, "criterion": d.criterion}
+            for d in decisions
+        ],
+        "\n".join(f"{d.paper_id}  {d.decision}  {d.criterion}" for d in decisions),
+    )
+    return EXIT_OK
+
+
+def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
+    """The rows of a labels file: ``labels: [{paper, decision, criterion, reason}]``.
+
+    ``criterion`` defaults to ``manual``; ``provisional`` and other top-level keys are allowed.
+    """
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CliError(f"cannot read {path}: {exc}") from exc
+    except yaml.YAMLError as exc:
+        raise CliError(f"{path} is not valid YAML: {' '.join(str(exc).split())[:200]}") from exc
+    labels = data.get("labels") if isinstance(data, dict) else None
+    if not isinstance(labels, list) or not labels:
+        raise CliError(f"{path} must have a non-empty 'labels' list")
+    rows = []
+    for number, row in enumerate(labels, start=1):
+        if not isinstance(row, dict) or not {"paper", "decision", "reason"} <= row.keys():
+            raise CliError(f"{path}: label {number} needs paper, decision and reason")
+        unknown = set(row) - {"paper", "decision", "criterion", "reason"}
+        if unknown:
+            raise CliError(f"{path}: label {number} has unknown keys: {', '.join(sorted(unknown))}")
+        rows.append(
+            (
+                str(row["paper"]),
+                str(row["decision"]),
+                str(row.get("criterion", MANUAL)),
+                str(row["reason"]),
+            )
+        )
+    return rows
+
+
 def cmd_upload(args: argparse.Namespace, out: Output) -> int:
     """Copy PDFs into the project and ingest them; drafts and submits ``gather.upload`` there."""
     flow = ProjectFlow(_open(args))
@@ -755,6 +852,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--runtime", default=None, help=f"agent runtime (default: ${RUNTIME_ENV} or openai)"
     )
     run_.add_argument("--model", default=None, help="model name for this run")
+    run_.add_argument(
+        "--max-papers", type=int, default=None, help="filter: screen at most this many papers"
+    )
     run_.set_defaults(func=cmd_run)
 
     approve_queries = sub.add_parser(
@@ -763,6 +863,20 @@ def build_parser() -> argparse.ArgumentParser:
     approve_queries.add_argument("slug")
     approve_queries.add_argument("--by", default=None, help="your id (default: $USER)")
     approve_queries.set_defaults(func=cmd_approve_queries)
+
+    decide = sub.add_parser("decide", help="record your screening decision on a paper (filter)")
+    decide.add_argument("slug")
+    decide.add_argument("paper", nargs="?", default=None, help="the paper id")
+    decide.add_argument(
+        "decision", nargs="?", default=None, choices=("include", "exclude", "unsure")
+    )
+    decide.add_argument(
+        "--criterion", default=MANUAL, help="criterion ids joined by commas (default: manual)"
+    )
+    decide.add_argument("--reason", default=None, help="why (required for one paper)")
+    decide.add_argument("--file", default=None, help="a labels file (YAML) instead of one paper")
+    decide.add_argument("--by", default=None, help="your id (default: $USER)")
+    decide.set_defaults(func=cmd_decide)
 
     upload = sub.add_parser("upload", help="add PDFs to the library (drives gather.upload)")
     upload.add_argument("slug")
@@ -827,6 +941,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         TransitionError,
         ProtocolError,
         BriefMissingError,
+        DecisionError,
     ) as exc:
         sys.stderr.write(f"literate: {exc}\n")
         return EXIT_USER_ERROR

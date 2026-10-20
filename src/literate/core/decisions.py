@@ -1,0 +1,126 @@
+"""Screening decisions at ``filter``: the agent's drafts and the people's decisions (SPEC §3.8).
+
+Both are :class:`~literate.core.models.Decision` records in ``decisions.jsonl``. The filter agent's
+decisions are by :data:`FILTER_AGENT` and carry the checklist they were derived from; a person's
+are by their id, with confidence 1.0. :func:`latest_agent_decisions` and
+:func:`latest_human_decisions` give each paper's current one of each; :func:`human_decision` checks
+a person's decision before it is written.
+"""
+
+from __future__ import annotations
+
+from literate.core.machine import RESERVED_APPROVERS, ApprovalError, require_human
+from literate.core.models import Decision
+from literate.core.protocol import Protocol
+from literate.core.review_types import DECISION_VALUES
+from literate.core.store import ProjectStore
+
+FILTER = "filter"
+FILTER_AGENT = "filter-agent"
+"""The ``by`` on the filter agent's decisions."""
+MANUAL = "manual"
+"""The criterion of a person's decision whose reason is outside the protocol's criteria."""
+MAX_REASON = 1000
+
+
+class DecisionError(ValueError):
+    """A person's decision that cannot be recorded; nothing was written."""
+
+
+def latest_agent_decisions(store: ProjectStore) -> dict[str, Decision]:
+    """Each paper's current agent decision at ``filter``, by paper id.
+
+    Current means by :data:`FILTER_AGENT`, for the adopted protocol version, and recorded after
+    the latest send-back of ``filter`` (a send-back asks for a new screening). The newest one wins.
+    """
+    version = store.meta.protocol_version
+    sent_back = [
+        e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == FILTER
+    ]
+    since = sent_back[-1] if sent_back else None
+    current: dict[str, Decision] = {}
+    for decision in store.read("decisions"):
+        if (
+            decision.stage == FILTER
+            and decision.by == FILTER_AGENT
+            and decision.protocol_version == version
+            and (since is None or decision.time > since)
+        ):
+            current[decision.paper_id] = decision
+    return current
+
+
+def latest_human_decisions(store: ProjectStore) -> dict[str, Decision]:
+    """Each paper's newest decision by a person at ``filter`` for the adopted protocol version.
+
+    A send-back does not void them: it asks the agent, not the person, to look again.
+    """
+    version = store.meta.protocol_version
+    current: dict[str, Decision] = {}
+    for decision in store.read("decisions"):
+        if (
+            decision.stage == FILTER
+            and decision.protocol_version == version
+            and _is_human(decision.by)
+        ):
+            current[decision.paper_id] = decision
+    return current
+
+
+def human_decision(
+    store: ProjectStore,
+    protocol: Protocol,
+    paper_id: str,
+    decision: str,
+    criterion: str,
+    reason: str,
+    by: str,
+) -> Decision:
+    """A person's decision on ``paper_id``, checked against the library and ``protocol``.
+
+    ``criterion`` is one or more protocol criterion ids joined by commas, or :data:`MANUAL`.
+
+    Raises:
+        DecisionError: an unknown paper or decision value, a criterion id not in the protocol, a
+            blank or over-long reason, or ``by`` is not a human id.
+    """
+    try:
+        require_human(by, "a screening decision")
+    except ApprovalError as exc:
+        raise DecisionError(str(exc)) from exc
+    if not _is_human(by):
+        raise DecisionError(f"a screening decision needs a person's id, got {by!r}")
+    if not store.has_paper(paper_id):
+        raise DecisionError(f"no paper {paper_id!r} in the library")
+    if decision not in DECISION_VALUES:
+        raise DecisionError(
+            f"decision must be one of {', '.join(DECISION_VALUES)}, not {decision!r}"
+        )
+    ids = [part.strip() for part in criterion.split(",")]
+    known = {c.id for c in (*protocol.inclusion, *protocol.exclusion)}
+    if ids != [MANUAL] and (not all(ids) or any(i not in known for i in ids)):
+        allowed = ", ".join(sorted(known)) or "none"
+        raise DecisionError(
+            f"criterion {criterion!r} must be protocol criterion ids joined by commas "
+            f"({allowed}) or {MANUAL!r}"
+        )
+    text = " ".join(reason.split())
+    if not text:
+        raise DecisionError("the reason must not be blank")
+    if len(text) > MAX_REASON:
+        raise DecisionError(f"the reason is longer than {MAX_REASON} characters")
+    return Decision(
+        paper_id=paper_id,
+        stage=FILTER,
+        decision=decision,  # type: ignore[arg-type]  # checked against DECISION_VALUES above
+        criterion=",".join(ids),
+        reason=text,
+        confidence=1.0,
+        by=by,
+        protocol_version=store.meta.protocol_version,
+    )
+
+
+def _is_human(by: str) -> bool:
+    """Whether ``by`` names a person: not a reserved id, an agent (``…-agent``) or the CLI."""
+    return by not in RESERVED_APPROVERS and not by.endswith("-agent") and by != "literate-cli"

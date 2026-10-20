@@ -791,4 +791,20 @@ The decisions in `decisions.jsonl` are the draft: no separate document is writte
 approving `filter` is a plain machine approval. `literate run <slug> filter [--request] [--runtime]
 [--model]` prints the counts and the cost (exit 1 when the checkpoint fails). `literate show <slug>
 filter` lists each paper's current decision, unsure first, then include, then exclude, with
-criterion, confidence, reason and (in `--json`) the checklist, and names the unscreened papers.
+criterion, confidence, reason and (in `--json`) the checklist, and names the unscreened papers.`run_filter(max_papers=)` caps how many papers one call screens; the rest fail the checkpoint as
+`unscreened` and the next call resumes (`literate run … filter --max-papers N`).
+
+## People's decisions (`literate.core.decisions`, H3-2a)
+
+A person's screening decision is a `Decision` like the agent's, by their id, with confidence 1.0
+and no checklist. `ProjectFlow.decide(rows, by)` records `(paper, decision, criterion, reason)`
+rows while the project is at `filter`, whatever its status, so a person can label papers before the
+agent runs and check its decisions afterwards. Every row is checked first (`human_decision`): the
+paper must be in the library, the decision one of include, exclude or unsure, the criterion
+protocol ids joined by commas or `manual`, and the reason not blank. The id must be a person's, not
+a reserved id, an `…-agent` id or `literate-cli`. One bad row writes nothing.
+`latest_human_decisions` gives each paper's newest decision by a person for the adopted protocol; a
+send-back does not void them. `latest_agent_decisions` (moved here from the filter stage) is
+unchanged. `show <slug> filter` lists people's decisions too. `literate decide <slug> <paper> <decision> --criterion --reason [--by]` records one
+decision; `literate decide <slug> --file labels.yaml` records every row of
+`labels: [{paper, decision, criterion, reason}]` (`provisional` allowed), all checked first.
