@@ -119,6 +119,14 @@ lookups may call. "Test connections" runs a one-record live search on every data
 which answer. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
 keys stay in the server's `.env`.
 
+**Your own LLM.** The Project page shows whether the review's LLM connection is active; **Change…**
+picks the provider (OpenAI, Anthropic, a **Local LLM**, …) and the model, and **Test connection**
+asks the provider for its models. A local LLM is any server with an OpenAI-compatible API (Ollama
+`http://localhost:11434/v1`, LM Studio `http://localhost:1234/v1`, vLLM, llama.cpp); its calls cost
+nothing. The model must be able to call tools (for example llama3.1, qwen2.5, mistral-nemo); for
+Ollama the test says so. Server defaults: `LITERATE_LOCAL_BASE_URL`, `LITERATE_LOCAL_MODEL`, and
+`LITERATE_LOCAL_API_KEY` if the server wants one.
+
 The Gather page runs all three gather steps: upload your PDFs, have the agent draft and pilot-test a
 query per database, approve the queries, run them and approve the results, then look up references
 and citing papers and approve the agent's selection.

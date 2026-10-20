@@ -107,6 +107,7 @@ class CostTracker:
         if math.isnan(self._budget) or math.isinf(self._budget) or self._budget < 0:
             raise ValueError("budget must be a finite, non-negative number")
         self._prices = {**DEFAULT_PRICES, **(prices or {})}
+        self._free_runtimes: set[str] = set()
         self._spent = sum(record.usd for record in store.read("costs"))
 
     @property
@@ -143,6 +144,15 @@ class CostTracker:
         """Input and output USD per million tokens for ``model`` (fallback when unresolved)."""
         resolved = self.resolve_model(model)
         return self._prices[resolved] if resolved is not None else FALLBACK_PRICE
+
+    def charge_nothing_for(self, runtime: str, model: str) -> None:
+        """Calls by ``runtime`` cost nothing from now on: it runs on the person's own machine.
+
+        ``model`` (the one asked for) is priced at zero for the budget check; the record of each
+        call is zero whatever model name the server reports back.
+        """
+        self._free_runtimes.add(runtime)
+        self._prices[model] = (0.0, 0.0)
 
     def is_known_model(self, model: str) -> bool:
         """Whether ``model`` resolves to an entry in the price table."""
@@ -182,7 +192,7 @@ class CostTracker:
         whole run); the larger of it and the price table's is charged, so the budget never
         under-counts.
         """
-        usd = self.cost_of(model, tokens_in, tokens_out)
+        usd = 0.0 if runtime in self._free_runtimes else self.cost_of(model, tokens_in, tokens_out)
         if reported_usd is not None:
             usd = max(usd, reported_usd)
         record = CostRecord(
@@ -194,7 +204,13 @@ class CostTracker:
             stage=stage,
             prompt_hash=prompt_hash,
             protocol_version=protocol_version,
-            price_source="table" if self.is_known_model(model) else "fallback",
+            price_source=(
+                "free"
+                if runtime in self._free_runtimes
+                else "table"
+                if self.is_known_model(model)
+                else "fallback"
+            ),
         )
         self._store.append("costs", record)
         self._spent += usd

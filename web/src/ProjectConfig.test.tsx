@@ -79,57 +79,24 @@ describe("ProjectConfig", () => {
   it("shows what the server can run, with the reason for what it cannot", async () => {
     stub(CONFIG);
     render(<ProjectConfig slug="demo" spent={5} person="dana" />);
-    expect(await screen.findByText("Server default: OpenAI API")).toBeInTheDocument();
-    expect(screen.queryByText("Fake (tests)")).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Anthropic API/ })).toBeDisabled();
-    expect(screen.getByText("Not available: ANTHROPIC_API_KEY is not set")).toBeInTheDocument();
-    expect(screen.getByText("Can't run here: IEEE_API_KEY is not set")).toBeInTheDocument();
+    expect(await screen.findByText("Can't run here: IEEE_API_KEY is not set")).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument(); // the LLM is chosen in its own modal
     expect(screen.getByText("2 of 3 in use")).toBeInTheDocument();
     expect(screen.getByText(/of \$25\.00 spent on this review/)).toBeInTheDocument();
     expect(screen.getByText(/Only a person can approve/)).toBeInTheDocument();
-  });
-
-  it("saves the runtime and model on the server and can go back to the default", async () => {
-    const puts = stub(CONFIG);
-    render(<ProjectConfig slug="demo" spent={0} person="dana" />);
-    await userEvent.click(await screen.findByRole("radio", { name: /Codex CLI/ }));
-    await waitFor(() => expect(puts).toEqual([{ by: "dana", runtime: "codex", model: null, databases: null }]));
-    expect(await screen.findByRole("radio", { name: /Codex CLI/ })).toBeChecked();
-    expect(screen.getByLabelText("Model")).toHaveAttribute("placeholder", "gpt-5-mini");
-    await userEvent.type(screen.getByLabelText("Model"), "gpt-5{Enter}");
-    await waitFor(() => expect(puts.at(-1)).toEqual({ by: "dana", runtime: "codex", model: "gpt-5", databases: null }));
-    await userEvent.click(await screen.findByRole("button", { name: "Use server default" }));
-    await waitFor(() => expect(puts.at(-1)).toEqual({ by: "dana", runtime: null, model: null, databases: null }));
-    await waitFor(() => expect(screen.getByLabelText("Model")).toHaveValue(""));
-  });
-
-  it("offers the priced models and warns about an unpriced one", async () => {
-    stub(CONFIG, { runtime: "openai", model: "gpt-9", databases: null });
-    const { container } = render(<ProjectConfig slug="demo" spent={0} person="dana" />);
-    expect(await screen.findByLabelText("Model")).toHaveValue("gpt-9");
-    const options = [...container.querySelectorAll("#priced-models option")].map((o) => o.getAttribute("value"));
-    expect(options).toEqual(["gpt-4o-mini", "gpt-4.1"]);
-    expect(screen.getByText(/charged at the most expensive rate \(\$20 in \/ \$120 out per 1M tokens\)/)).toBeInTheDocument();
-  });
-
-  it("knows a dated snapshot of a priced model", async () => {
-    stub(CONFIG, { runtime: "openai", model: "gpt-4o-mini-2024-07-18", databases: null });
-    render(<ProjectConfig slug="demo" spent={0} person="dana" />);
-    expect(await screen.findByLabelText("Model")).toHaveValue("gpt-4o-mini-2024-07-18");
-    expect(screen.queryByText(/no price in the cost tracker/)).not.toBeInTheDocument();
   });
 
   it("says when the review's config cannot be read instead of showing the defaults", async () => {
     stub(CONFIG, undefined, { configStatus: 422 });
     render(<ProjectConfig slug="demo" spent={0} person="dana" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("config.yaml cannot be read");
-    expect(screen.queryByText("Server default: OpenAI API")).not.toBeInTheDocument();
+    expect(screen.queryByText("Databases")).not.toBeInTheDocument();
   });
 
   it("treats an older server without per-review config as the defaults", async () => {
     stub(CONFIG, undefined, { configStatus: 404 });
     render(<ProjectConfig slug="demo" spent={0} person="dana" />);
-    expect(await screen.findByRole("radio", { name: /Server default/ })).toBeChecked();
+    expect(await screen.findByRole("checkbox", { name: "Use OpenAlex" })).toBeChecked();
   });
 
   it("saves one change at a time", async () => {
@@ -170,7 +137,7 @@ describe("ProjectConfig", () => {
     const puts = stub(CONFIG);
     render(<ProjectConfig slug="demo" spent={0} person=" " />);
     expect(await screen.findByText(/Enter your name above/)).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Codex CLI/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Use OpenAlex" })).toBeDisabled();
     expect(puts).toEqual([]);
   });
 

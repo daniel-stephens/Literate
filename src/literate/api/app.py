@@ -36,7 +36,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from literate import __version__
-from literate.api.config import check_all, server_config
+from literate.api.config import check_all, check_llm, server_config
 from literate.core.answers import AnswerError
 from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
@@ -50,6 +50,7 @@ from literate.core.review_config import (
     ReviewConfigError,
     load_config,
     resolve_agent,
+    runtime_options,
     save_config,
 )
 from literate.core.review_types import UnknownBundleError
@@ -75,7 +76,7 @@ from literate.stages.search import queries_ready, run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 
-RuntimeFactory = Callable[[str, CostTracker], AgentRuntime]
+RuntimeFactory = Callable[..., AgentRuntime]
 """Builds a runtime by name: :func:`~literate.runtime.select.make_runtime`, or a test's fake."""
 
 API_ACTOR = "literate-api"
@@ -195,7 +196,16 @@ class ConfigIn(HumanAction):
 
     runtime: str | None = None
     model: str | None = Field(default=None, max_length=100)
+    base_url: str | None = Field(default=None, max_length=300)
     databases: list[str] | None = Field(default=None, max_length=20)
+
+
+class LlmCheckIn(BaseModel):
+    """Body of ``POST /config/llm/check``: what to check; empty is the server default."""
+
+    runtime: str | None = None
+    model: str | None = Field(default=None, max_length=100)
+    base_url: str | None = Field(default=None, max_length=300)
 
 
 class ChatIn(BaseModel):
@@ -356,7 +366,8 @@ def create_app(
     ) -> tuple[CostTracker, AgentRuntime, str | None]:
         """The tracker, runtime and model of a run: the request's, else the review's config."""
         try:
-            name, model = resolve_agent(load_config(store), name, model)
+            config = load_config(store)
+            name, model = resolve_agent(config, name, model)
         except ReviewConfigError as exc:
             raise InputError(str(exc)) from exc
         try:
@@ -365,7 +376,8 @@ def create_app(
         except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
             raise InputError(str(exc)) from exc
         try:
-            return tracker, build_runtime(chosen, tracker), model
+            options = runtime_options(config, chosen, model)
+            return tracker, build_runtime(chosen, tracker, **options), model
         except (ValueError, RuntimeConfigError) as exc:  # no API key; bugs propagate as 500
             raise InputError(f"cannot start the {chosen} runtime: {exc}") from exc
 
@@ -393,6 +405,11 @@ def create_app(
     async def check_connectors() -> dict[str, Any]:
         """Run a one-record search on every database that can run here, and say how each went."""
         return {"connectors": await run_in_threadpool(check_all)}
+
+    @app.post("/config/llm/check")
+    async def check_llm_route(body: LlmCheckIn) -> dict[str, Any]:
+        """Ask an LLM provider for its models: is the connection active, is the model there."""
+        return await run_in_threadpool(check_llm, body.runtime, body.model, body.base_url)
 
     @app.get("/projects/{slug}/config")
     def review_config(slug: str) -> dict[str, Any]:

@@ -203,6 +203,7 @@ class CostRecord(StoreModel):
     stage: str | None = None
     prompt_hash: str
     protocol_version: int = Field(default=0, ge=0)
-    price_source: Literal["table", "fallback"] = "table"
-    """``fallback`` when the model was not in the price table and the conservative rate was used."""
+    price_source: Literal["table", "fallback", "free"] = "table"
+    """``fallback`` when the model was not in the price table and the conservative rate was used;
+    ``free`` for a model run on the person's own machine (the ``local`` runtime)."""
     time: datetime = Field(default_factory=utcnow)

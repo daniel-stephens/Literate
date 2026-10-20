@@ -1,0 +1,170 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import LlmConnection, { LlmPill } from "./LlmConnection";
+import type { LlmCheck, ReviewConfig, ServerConfig } from "./api";
+import { clearLlmChecks } from "./llmStatus";
+
+const SERVER: ServerConfig = {
+  runtimes: [
+    { name: "openai", default_model: "gpt-4o-mini", model_env: "LITERATE_OPENAI_MODEL", ready: true, reason: null, models: [{ id: "gpt-4o-mini", input_usd: 0.15, output_usd: 0.6 }, { id: "gpt-4.1", input_usd: 2, output_usd: 8 }] },
+    { name: "anthropic", default_model: "claude-haiku-4-5", model_env: "LITERATE_ANTHROPIC_MODEL", ready: false, reason: "ANTHROPIC_API_KEY is not set" },
+    { name: "local", default_model: null, model_env: "LITERATE_LOCAL_MODEL", ready: true, reason: null, base_url: "http://localhost:11434/v1" },
+  ],
+  default_runtime: "openai",
+  runtime_env: "LITERATE_RUNTIME",
+  budget_usd: 25,
+  budget_env: "LITERATE_BUDGET_USD",
+  fallback_price: { input_usd: 20, output_usd: 120 },
+  auto_approve: false,
+  connectors: [],
+  problems: [],
+};
+
+function answer(overrides: Partial<LlmCheck> = {}): LlmCheck {
+  return { runtime: "openai", active: true, reason: null, model: null, model_listed: null, models: ["gpt-4o-mini"], base_url: null, ms: 120, ...overrides };
+}
+
+/** A server whose LLM check answers with ``check(body)``; returns the bodies sent. */
+function stub(review: ReviewConfig, check: (body: { runtime: string | null; model: string | null; base_url: string | null }) => LlmCheck) {
+  let saved = review;
+  const checks: unknown[] = [];
+  const puts: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (url === "/api/config") return json(SERVER);
+      if (url === "/api/config/llm/check") {
+        checks.push(body);
+        return json(check(body));
+      }
+      if (url === "/api/projects/demo/config" && init?.method === "PUT") {
+        puts.push(body);
+        const rest: ReviewConfig = { ...(body as ReviewConfig & { by?: string }) };
+        delete (rest as { by?: string }).by;
+        saved = rest;
+        return json(saved);
+      }
+      if (url === "/api/projects/demo/config") return json(saved);
+      return new Response(JSON.stringify({ detail: "no" }), { status: 404 });
+    }),
+  );
+  return { checks, puts };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearLlmChecks();
+});
+
+const DEFAULT_CONFIG: ReviewConfig = { runtime: null, model: null, base_url: null, databases: ["arxiv"] };
+
+describe("LlmConnection", () => {
+  it("checks the review's connection and says it is active", async () => {
+    const { checks } = stub(DEFAULT_CONFIG, () => answer());
+    render(<LlmConnection slug="demo" person="dana" />);
+    expect(await screen.findByText("LLM connection: Active")).toBeInTheDocument();
+    expect(screen.getByText(/OpenAI API \(server default\) · gpt-4o-mini/)).toBeInTheDocument();
+    expect(checks).toEqual([{ runtime: null, model: null, base_url: null }]);
+    expect(screen.queryByRole("list")).not.toBeInTheDocument(); // a status, not a list of runtimes
+  });
+
+  it("says why it is not connected, and tests again on request", async () => {
+    let calls = 0;
+    const { checks } = stub(DEFAULT_CONFIG, () => {
+      calls += 1;
+      return calls === 1 ? answer({ active: false, reason: "OPENAI_API_KEY is not set", models: [] }) : answer();
+    });
+    render(<LlmConnection slug="demo" person="dana" />);
+    expect(await screen.findByText("LLM connection: Not connected")).toBeInTheDocument();
+    expect(screen.getByText(/OPENAI_API_KEY is not set/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("LLM connection: Active")).toBeInTheDocument();
+    expect(checks).toHaveLength(2);
+  });
+
+  it("connects a local LLM from the modal: address, test, model from the list, save", async () => {
+    const { checks, puts } = stub(DEFAULT_CONFIG, (body) =>
+      body.runtime === "local"
+        ? answer({ runtime: "local", models: ["llama3.1:8b", "qwen2.5:7b"], base_url: body.base_url, model: body.model, model_listed: body.model ? true : null })
+        : answer(),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog", { name: "LLM connection" });
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "local");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Server address/ }), "http://localhost:1234/v1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
+    expect(await within(dialog).findByText(/Connected in 120 ms · 2 models listed/)).toBeInTheDocument();
+    expect(checks.slice(-2)).toEqual([
+      { runtime: "local", model: null, base_url: "http://localhost:1234/v1" },
+      { runtime: "local", model: "llama3.1:8b", base_url: "http://localhost:1234/v1" }, // the picked model
+    ]);
+    const model = within(dialog).getByRole("combobox", { name: "Model" });
+    expect(model).toHaveValue("llama3.1:8b"); // the first listed model is picked
+    await userEvent.selectOptions(model, "qwen2.5:7b");
+    await waitFor(() => expect(checks.at(-1)).toEqual({ runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(puts).toEqual([
+        { by: "dana", runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1", databases: ["arxiv"] },
+      ]),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByText(/Local LLM · qwen2\.5:7b · http:\/\/localhost:1234\/v1/)).toBeInTheDocument();
+  });
+
+  it("warns when the provider does not list the chosen model", async () => {
+    stub({ ...DEFAULT_CONFIG, runtime: "local", model: "gpt-oss" }, () =>
+      answer({ runtime: "local", model: "gpt-oss", model_listed: false, models: ["llama3.1"] }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    expect(await screen.findByText("LLM connection: Connected, model not found")).toBeInTheDocument();
+    expect(screen.getByText(/does not list gpt-oss/)).toBeInTheDocument();
+  });
+
+  it("warns when a local model cannot call tools", async () => {
+    stub({ ...DEFAULT_CONFIG, runtime: "local", model: "gemma3:4b" }, () =>
+      answer({ runtime: "local", model: "gemma3:4b", model_listed: true, models: ["gemma3:4b"], tools: false }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    expect(await screen.findByText("LLM connection: Connected, model cannot call tools")).toBeInTheDocument();
+    expect(screen.getByText(/cannot call tools, which every Literate agent needs/)).toBeInTheDocument();
+  });
+
+  it("warns about an unpriced cloud model and offers the priced ones", async () => {
+    stub(DEFAULT_CONFIG, () => answer());
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "openai");
+    const model = within(dialog).getByRole("combobox", { name: "Model" });
+    expect(within(model).getByRole("option", { name: "gpt-4.1" })).toBeInTheDocument();
+    await userEvent.selectOptions(model, "__other__");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Model" }), "gpt-9");
+    expect(within(dialog).getByText(/charged at the most expensive rate \(\$20 in \/ \$120 out/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("option", { name: /Anthropic API \(not available here\)/ })).toBeInTheDocument();
+  });
+
+  it("closes the modal on Escape and needs a name to save", async () => {
+    stub(DEFAULT_CONFIG, () => answer());
+    render(<LlmConnection slug="demo" person="" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("LlmPill", () => {
+  it("shows the connection in the header and opens the settings", async () => {
+    stub({ ...DEFAULT_CONFIG, runtime: "local", model: "llama3.1" }, () => answer({ runtime: "local", model: "llama3.1", model_listed: true }));
+    const onOpen = vi.fn();
+    render(<LlmPill slug="demo" onOpen={onOpen} />);
+    const pill = await screen.findByRole("button", { name: "LLM connection: Active, llama3.1" });
+    await userEvent.click(pill);
+    expect(onOpen).toHaveBeenCalled();
+  });
+});
