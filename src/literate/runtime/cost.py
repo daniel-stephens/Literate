@@ -174,9 +174,17 @@ class CostTracker:
         stage: str | None,
         prompt_hash: str,
         protocol_version: int = 0,
+        reported_usd: float | None = None,
     ) -> CostRecord:
-        """Append one call to ``costs.jsonl`` and add its cost to the running total."""
+        """Append one call to ``costs.jsonl`` and add its cost to the running total.
+
+        ``reported_usd`` is the provider's own figure when it gives one (an agent SDK reporting a
+        whole run); the larger of it and the price table's is charged, so the budget never
+        under-counts.
+        """
         usd = self.cost_of(model, tokens_in, tokens_out)
+        if reported_usd is not None:
+            usd = max(usd, reported_usd)
         record = CostRecord(
             runtime=runtime,
             model=model,

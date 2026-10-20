@@ -21,6 +21,7 @@ from typing import Any, Protocol
 import anthropic
 
 from literate.runtime.base import (
+    SUBMIT_TOOL,
     AgentResult,
     AgentTask,
     Message,
@@ -42,7 +43,6 @@ from literate.runtime.cost import BudgetExceededError, CostTracker
 API_KEY_ENV = "ANTHROPIC_API_KEY"
 MODEL_ENV = "LITERATE_ANTHROPIC_MODEL"
 DEFAULT_MODEL = "claude-haiku-4-5"
-SUBMIT_TOOL = "submit_output"
 NUDGE = (
     f"Your final answer must be submitted by calling the `{SUBMIT_TOOL}` tool with the fields the "
     "schema requires. Call it now."

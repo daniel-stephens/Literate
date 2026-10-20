@@ -21,6 +21,7 @@ from typing import Any, Protocol
 import openai
 
 from literate.runtime.base import (
+    SUBMIT_TOOL,
     AgentResult,
     AgentTask,
     Message,
@@ -42,7 +43,6 @@ from literate.runtime.cost import BudgetExceededError, CostTracker
 API_KEY_ENV = "OPENAI_API_KEY"
 MODEL_ENV = "LITERATE_OPENAI_MODEL"
 DEFAULT_MODEL = "gpt-4o-mini"
-SUBMIT_TOOL = "submit_output"
 NUDGE = (
     f"Your final answer must be submitted by calling the `{SUBMIT_TOOL}` tool with the fields the "
     "schema requires. Call it now."

@@ -10,7 +10,7 @@ from literate.runtime.cost import CostTracker
 
 RUNTIME_ENV = "LITERATE_RUNTIME"
 DEFAULT_RUNTIME = "openai"
-RUNTIME_NAMES = ("openai", "anthropic", "fake")
+RUNTIME_NAMES = ("openai", "anthropic", "claude_agent_sdk", "fake")
 """Adapters that exist today; ``claude_agent_sdk`` and ``codex`` arrive with H5-5."""
 
 
@@ -44,6 +44,10 @@ def make_runtime(name: str, tracker: CostTracker, **options: Any) -> AgentRuntim
         from literate.runtime.anthropic_adapter import AnthropicRuntime
 
         return AnthropicRuntime(tracker, **options)
+    if name == "claude_agent_sdk":
+        from literate.runtime.claude_agent_sdk_adapter import ClaudeAgentSdkRuntime
+
+        return ClaudeAgentSdkRuntime(tracker, **options)
     if name == "fake":
         from literate.runtime.fake import FakeRuntime
 

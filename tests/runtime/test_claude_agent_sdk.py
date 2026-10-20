@@ -1,0 +1,195 @@
+"""The claude_agent_sdk runtime with a fake SDK: no CLI, no model, no network (issue H5-5b)."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from literate.core.store import ProjectStore
+from literate.runtime.base import AgentTask, Message, ToolCall, ToolResult, ToolSpec
+from literate.runtime.claude_agent_sdk_adapter import ClaudeAgentSdkRuntime
+from literate.runtime.cost import CostTracker
+from literate.runtime.select import make_runtime
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}},
+    "required": ["answer"],
+    "additionalProperties": False,
+}
+LEAKY = "connection refused for key sk-proj-abcd1234****WXYZ"
+
+
+class ResultMessage(SimpleNamespace):
+    """Named like the SDK's, which is how the adapter recognises the final message."""
+
+
+class FakeSdk:
+    """Stands in for ``claude_agent_sdk``; ``script`` plays the agent against the bridged tools."""
+
+    def __init__(self, script: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]) -> None:
+        self.script = script
+        self.options: Any = None
+
+    def tool(self, name: str, description: str, schema: dict[str, Any]) -> Any:
+        return lambda handler: SimpleNamespace(name=name, schema=schema, handler=handler)
+
+    def create_sdk_mcp_server(self, name: str, tools: list[Any]) -> Any:
+        return {"name": name, "tools": {t.name: t for t in tools}}
+
+    def ClaudeAgentOptions(self, **kw: Any) -> Any:  # noqa: N802 - mirrors the SDK class
+        return SimpleNamespace(**kw)
+
+    async def query(self, *, prompt: str, options: Any) -> AsyncIterator[Any]:
+        self.options = options
+        self.prompt = prompt
+        tools = options.mcp_servers["literate"]["tools"]
+        final = await self.script(tools)
+        yield SimpleNamespace(kind="assistant")
+        yield ResultMessage(**final)
+
+
+class Executor:
+    def __init__(self) -> None:
+        self.calls: list[ToolCall] = []
+
+    def call(self, call: ToolCall) -> ToolResult:
+        self.calls.append(call)
+        if call.name == "boom":
+            raise RuntimeError(LEAKY)
+        if call.arguments.get("bad"):
+            return ToolResult(call_id=call.id, name=call.name, error="no such paper")
+        return ToolResult(call_id=call.id, name=call.name, output={"papers": ["p-1"]})
+
+
+@pytest.fixture
+def tracker(tmp_path: Path) -> CostTracker:
+    return CostTracker(ProjectStore.create(tmp_path, "sdk", "SDK", "scoping"), budget_usd=5.0)
+
+
+def _task(**overrides: Any) -> AgentTask:
+    values: dict[str, Any] = {
+        "system": "You review papers.",
+        "messages": [Message(role="user", content="Answer Q1.")],
+        "tools": [
+            ToolSpec(name="list_papers", description="List papers."),
+            ToolSpec(name="boom", description="Fails."),
+        ],
+        "output_schema": SCHEMA,
+        "max_turns": 6,
+        "budget_remaining_usd": 2.0,
+        "stage": "review",
+        "protocol_version": 1,
+    }
+    values.update(overrides)
+    return AgentTask(**values)
+
+
+def _final(**kw: Any) -> dict[str, Any]:
+    base = {
+        "subtype": "success",
+        "num_turns": 3,
+        "total_cost_usd": 0.0123,
+        "usage": {"input_tokens": 1000, "cache_read_input_tokens": 200, "output_tokens": 300},
+    }
+    base.update(kw)
+    return base
+
+
+def test_a_run_calls_tools_through_the_executor_and_submits(tracker: CostTracker) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        listed = await tools["list_papers"].handler({})
+        assert '"p-1"' in listed["content"][0]["text"]
+        failed = await tools["list_papers"].handler({"bad": True})
+        assert failed["is_error"] and "no such paper" in failed["content"][0]["text"]
+        crashed = await tools["boom"].handler({})
+        assert crashed["is_error"] and "sk-***" in crashed["content"][0]["text"]
+        assert "abcd1234" not in crashed["content"][0]["text"]
+        await tools["submit_output"].handler({"answer": "LongBench"})
+        return _final()
+
+    sdk = FakeSdk(agent)
+    executor = Executor()
+    result = ClaudeAgentSdkRuntime(tracker, sdk=sdk).run(_task(), executor)
+    assert (
+        result.ok and result.stop_reason == "completed" and result.output == {"answer": "LongBench"}
+    )
+    assert [c.name for c in executor.calls] == ["list_papers", "list_papers", "boom"]
+    assert len(result.trace) == 3 and result.turns == 3 and result.runtime == "claude_agent_sdk"
+    assert result.usage.tokens_in == 1200 and result.usage.tokens_out == 300
+    (cost,) = tracker._store.read("costs")  # type: ignore[attr-defined]
+    assert cost.runtime == "claude_agent_sdk" and cost.stage == "review" and cost.usd >= 0.0123
+    assert result.cost_usd == cost.usd
+    options = sdk.options
+    assert options.tools == [] and options.permission_mode == "dontAsk"
+    assert options.allowed_tools == [
+        "mcp__literate__list_papers",
+        "mcp__literate__boom",
+        "mcp__literate__submit_output",
+    ]
+    assert options.max_budget_usd == 2.0 and options.max_turns == 6
+    assert "submit_output" in options.system_prompt and sdk.prompt == "Answer Q1."
+
+
+def test_an_invalid_submission_is_reported_and_can_be_corrected(tracker: CostTracker) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        bad = await tools["submit_output"].handler({"answer": 3})
+        assert (
+            bad["is_error"] and "does not match the schema at answer" in bad["content"][0]["text"]
+        )
+        return _final()
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
+    assert result.stop_reason == "invalid_output" and "at answer" in (result.error or "")
+
+    async def corrected(tools: dict[str, Any]) -> dict[str, Any]:
+        await tools["submit_output"].handler({"answer": 3})
+        await tools["submit_output"].handler({"answer": "fixed"})
+        again = await tools["submit_output"].handler({"answer": "later"})
+        assert again["is_error"] and "already submitted" in again["content"][0]["text"]
+        return _final()
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(corrected)).run(_task(), Executor())
+    assert result.ok and result.output == {"answer": "fixed"}
+
+
+@pytest.mark.parametrize(
+    ("subtype", "stop"),
+    [
+        ("error_max_turns", "max_turns"),
+        ("error_max_budget_usd", "budget"),
+        ("error_during_execution", "invalid_output"),
+    ],
+)
+def test_stop_reasons_without_a_submission(tracker: CostTracker, subtype: str, stop: str) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        return _final(subtype=subtype)
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
+    assert result.stop_reason == stop and not result.ok
+
+
+def test_no_budget_left_makes_no_call(tracker: CostTracker) -> None:
+    sdk = FakeSdk(lambda tools: None)  # type: ignore[arg-type, return-value]
+    result = ClaudeAgentSdkRuntime(tracker, sdk=sdk).run(
+        _task(budget_remaining_usd=0.0), Executor()
+    )
+    assert result.stop_reason == "budget" and sdk.options is None
+
+
+def test_a_failing_sdk_is_a_recorded_error(tracker: CostTracker) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        raise ConnectionError(LEAKY)
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
+    assert result.stop_reason == "error" and "sk-***" in (result.error or "")
+    assert "abcd1234" not in (result.error or "")
+
+
+def test_make_runtime_builds_it(tracker: CostTracker) -> None:
+    runtime = make_runtime("claude_agent_sdk", tracker, sdk=FakeSdk(lambda tools: None))  # type: ignore[arg-type, return-value]
+    assert isinstance(runtime, ClaudeAgentSdkRuntime) and runtime.model == "claude-haiku-4-5"

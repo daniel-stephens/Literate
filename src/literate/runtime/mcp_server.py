@@ -4,7 +4,8 @@
 checkpoint's allowed, registered tools plus ``submit_output`` (its parameters are the stage's output
 schema) and runs every call through the executor, so the allowlist, the argument checks and the
 ``tool.call`` audit events are the same as for the in-process runtimes. A refused or failing call is
-an MCP error result, never a crash. A valid ``submit_output`` goes to ``on_submit``.
+an MCP error result, never a crash. The first valid ``submit_output`` goes to ``on_submit``; later
+ones are refused.
 
 Run as ``python -m literate.runtime.mcp_server --project DIR --checkpoint C --by ID --schema FILE
 --output FILE`` for an agent CLI that speaks MCP over stdio: the submitted output is written to
@@ -21,18 +22,15 @@ from pathlib import Path
 from typing import Any
 
 import anyio
-import jsonschema
 from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from literate.core.store import ProjectStore
-from literate.runtime.base import ToolCall
+from literate.runtime.base import SUBMIT_TOOL, ToolCall, validate_output
 from literate.tools import default_registry
 from literate.tools.registry import StageTools, ToolContext
 
-SUBMIT_TOOL = "submit_output"
-"""The synthetic tool through which the agent hands in the stage's output."""
 SUBMIT_DESCRIPTION = (
     "Submit the stage's final output. Its arguments are the output itself, following the schema."
 )
@@ -46,6 +44,7 @@ def stage_server(
     """An MCP server offering ``tools`` and ``submit_output`` (see the module doc)."""
     server: Server = Server("literate")
     schema = output_schema or {"type": "object"}
+    submitted: list[bool] = []  # the first valid submission stands
 
     @server.list_tools()  # type: ignore[misc, no-untyped-call]
     async def list_tools() -> list[types.Tool]:
@@ -61,14 +60,16 @@ def stage_server(
     @server.call_tool(validate_input=False)  # type: ignore[misc]  # executor and schema validate
     async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
         if name == SUBMIT_TOOL:
-            try:
-                jsonschema.validate(arguments, schema)
-            except jsonschema.ValidationError as exc:
-                return _error(f"the output does not match the schema: {exc.message}")
+            if submitted:
+                return _error("the output was already submitted; the first submission stands")
+            problem = validate_output(arguments, schema)
+            if problem is not None:
+                return _error(problem)
+            submitted.append(True)
             on_submit(arguments)
             return [types.TextContent(type="text", text="submitted")]
         call = ToolCall(id=f"mcp-{uuid.uuid4().hex[:12]}", name=name, arguments=arguments or {})
-        result = tools.call(call)
+        result = await anyio.to_thread.run_sync(tools.call, call)  # a slow tool must not block
         if result.error is not None:
             return _error(result.error)
         return [types.TextContent(type="text", text=json.dumps(result.output, default=str))]
