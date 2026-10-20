@@ -333,9 +333,16 @@ def review_calibration_sample(store: ProjectStore) -> list[str]:
     per-paper order (the agent cannot be calibrated on a paper it cannot read)."""
     seed = f"{store.slug}:review-v{store.meta.protocol_version}"
     size = max(1, store.settings.calibration_size // 4)
-    readable = [p for p in included_papers(store) if any(t.text.strip() for t in _pages(store, p))]
-    papers = sorted(readable, key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest())
-    return papers[:size]
+    ordered = sorted(
+        included_papers(store), key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest()
+    )
+    sample: list[str] = []
+    for paper in ordered:  # read pages only until the sample is full
+        if len(sample) == size:
+            break
+        if any(t.text.strip() for t in _pages(store, paper)):
+            sample.append(paper)
+    return sample
 
 
 class ReviewCalibration(BaseModel):

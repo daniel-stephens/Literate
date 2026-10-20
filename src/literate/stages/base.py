@@ -7,6 +7,7 @@ Stage modules call it and hand the result to a runtime; they never import a vend
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -140,6 +141,10 @@ def record_agent_run(
     )
 
 
+_DATA_TAG = re.compile(r"<(/?)\s*(papers?|report)\s*>", re.IGNORECASE)
+
+
 def data_text(text: str) -> str:
-    """``text`` safe to put between ``<paper>`` tags: a literal closing tag is neutralised."""
-    return text.replace("</paper>", "</ paper>").replace("<paper>", "< paper>")
+    """``text`` safe to put inside a data block: any ``<paper>``, ``<papers>`` or ``<report>`` tag
+    in it (opening or closing, any case or spacing) is neutralised, so it cannot end the block."""
+    return _DATA_TAG.sub(lambda m: f"< {m.group(1)}{m.group(2)}>", text)

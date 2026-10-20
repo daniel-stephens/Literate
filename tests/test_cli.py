@@ -1433,7 +1433,7 @@ def test_synthesis_run_show_and_sign_off(
     assert "document: report" in out and "# Demo: literature review report" in out
     code, out, err = run(tmp_path, "approve", "demo", "synthesis", capsys=capsys)
     assert code == EXIT_OK, err
-    assert flow.machine.is_done or ProjectFlow.open(tmp_path, "demo").machine.is_done
+    assert ProjectFlow.open(tmp_path, "demo").machine.is_done
 
 
 def test_synthesis_run_failure_exits_1(
