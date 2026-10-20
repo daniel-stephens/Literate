@@ -5,7 +5,7 @@ U+FB01 ``fi`` ligature becomes ``fi``), soft hyphens removed, words hyphenated a
 break joined, curly quotes and dashes unified, whitespace collapsed; case is kept.
 :func:`check_quote` then looks for the quote:
 
-- ``exact``: on the cited page, or running from it into the next page;
+- ``exact``: on the cited page, or running across a page break into or out of it;
 - ``fuzzy``: :func:`partial_ratio` ≥ :data:`FUZZY_RATIO` on the cited page or a page next to it
   (an exact match one page off counts here);
 - ``wrong_page``: the same on any other page;
@@ -29,7 +29,7 @@ FUZZY_RATIO = 0.9
 """The least :func:`partial_ratio` that counts as a match (SPEC §3.8)."""
 
 _SINGLE_QUOTES = (0x2018, 0x2019, 0x201A, 0x201B, 0x2032)
-_DOUBLE_QUOTES = (0x201C, 0x201D, 0x201E, 0x201F, 0x2033)
+_DOUBLE_QUOTES = (0x201C, 0x201D, 0x201E, 0x201F)  # U+2033 is two primes after NFKC
 _DASHES = (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212)
 _SOFT_HYPHEN = 0x00AD
 _TRANSLATE: dict[int, str | None] = {
@@ -38,7 +38,8 @@ _TRANSLATE: dict[int, str | None] = {
     **dict.fromkeys(_DASHES, "-"),
     _SOFT_HYPHEN: None,
 }
-_LINE_HYPHEN = re.compile(r"(\w)-[ \t]*\r?\n[ \t]*(\w)")
+_LINE_HYPHEN = re.compile(r"(\w)[-\u00ad\u2010][ \t]*\r?\n[ \t]*(\w)")
+"""A word broken across a line by a hyphen, a soft hyphen or U+2010; joined before translation."""
 _SPACE = re.compile(r"\s+")
 
 
@@ -56,8 +57,8 @@ class QuoteResult(BaseModel):
 
 def normalise(text: str) -> str:
     """``text`` made comparable: NFKC, hyphenation joined, quotes and dashes unified, one space."""
-    text = unicodedata.normalize("NFKC", text).translate(_TRANSLATE)
-    text = _LINE_HYPHEN.sub(r"\1\2", text)
+    text = unicodedata.normalize("NFKC", text)
+    text = _LINE_HYPHEN.sub(r"\1\2", text).translate(_TRANSLATE)
     return _SPACE.sub(" ", text).strip()
 
 
@@ -98,19 +99,37 @@ def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult
     if not needle or not any(texts.values()):
         return QuoteResult(check="not_found")
     cited = texts.get(page)
-    if cited is not None:
-        across = f"{cited} {texts.get(page + 1, '')}"
-        start = across.find(needle)
-        if 0 <= start < len(cited):  # on the cited page, or starting there and running on
-            return QuoteResult(check="exact", page=page, ratio=1.0)
+    if cited is not None and _overlaps_cited(needle, texts, page):
+        return QuoteResult(check="exact", page=page, ratio=1.0)
     near = (page, page - 1, page + 1)  # the cited page wins a tie
     best_near = _best(needle, [(n, texts[n]) for n in near if n in texts])
+    if best_near[1] < FUZZY_RATIO and cited is not None:  # a slip in a quote across a break
+        joined = [f"{texts[page - 1]} {cited}"] if page - 1 in texts else []
+        joined += [f"{cited} {texts[page + 1]}"] if page + 1 in texts else []
+        across = max((partial_ratio(needle, text) for text in joined), default=0.0)
+        if across > best_near[1]:
+            best_near = (page, across)
     if best_near[1] >= FUZZY_RATIO:
         return QuoteResult(check="fuzzy", page=best_near[0], ratio=best_near[1])
     far = _best(needle, [(n, t) for n, t in sorted(texts.items()) if n not in near])
     if far[1] >= FUZZY_RATIO:
         return QuoteResult(check="wrong_page", page=far[0], ratio=far[1])
     return QuoteResult(check="not_found", ratio=max(best_near[1], far[1]))
+
+
+def _overlaps_cited(needle: str, texts: dict[int, str], page: int) -> bool:
+    """Whether ``needle`` occurs verbatim in the cited page joined to its neighbours, overlapping
+    the cited page (so a quote that starts or ends on it across a page break counts)."""
+    before = texts.get(page - 1, "")
+    joined = f"{before} {texts[page]} {texts.get(page + 1, '')}"
+    first = len(before) + 1
+    last = first + len(texts[page])
+    start = joined.find(needle)
+    while start != -1:
+        if start < last and start + len(needle) > first:
+            return True
+        start = joined.find(needle, start + 1)
+    return False
 
 
 def _best(needle: str, pages: list[tuple[int, str]]) -> tuple[int | None, float]:

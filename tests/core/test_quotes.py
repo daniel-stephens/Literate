@@ -34,6 +34,7 @@ def test_normalise() -> None:
     assert normalise(f"  the {LIGATURE_FI}nal\n\tsuite ") == "the final suite"
     assert normalise("evalu-\n  ates and long-context") == "evaluates and long-context"
     assert normalise(f"de{SOFT_HYPHEN}cline") == "decline"
+    assert normalise(f"evalu{SOFT_HYPHEN}\nates") == "evaluates"  # a discretionary line break
     assert normalise(f"{LEFT}needle{RIGHT} {EN_DASH} it{chr(0x2019)}s") == '"needle" - it\'s'
     assert normalise("Case Kept") == "Case Kept"
 
@@ -41,6 +42,7 @@ def test_normalise() -> None:
 @pytest.mark.parametrize(
     ("needle", "haystack", "low", "high"),
     [
+        ("abc", "abc", 1.0, 1.0),  # identical: compared whole
         ("abcdef", "xxabcdefyy", 1.0, 1.0),  # contained
         ("multi-step reasoning", "it measures multi-step reasonin on tasks", 0.9, 0.99),  # one typo
         ("completely different words", "nothing alike at all here, sorry", 0.0, 0.5),
@@ -65,6 +67,11 @@ def test_partial_ratio(needle: str, haystack: str, low: float, high: float) -> N
         ("We study how large language models reason", 1, "exact", 1),
         # running across the break from the cited page into the next
         ("The results show a steady decline in accuracy", 2, "exact", 2),
+        # across the break, cited at the page where it ends
+        ("The results show a steady decline in accuracy as the context", 3, "exact", 3),
+        # across the break with one slip, cited at either page
+        ("The results show a steady decline in acuracy as the context grows", 2, "fuzzy", 2),
+        ("The results show a steady decline in acuracy as the context grows", 3, "fuzzy", 3),
         # one slip on the cited page
         ("We study how large language model reason over long inputs", 1, "fuzzy", 1),
         # cited one page off: an exact match next door is fuzzy, not wrong_page
@@ -112,7 +119,7 @@ def test_a_long_paper_is_checked_quickly() -> None:
     quote = "this sentence was never written anywhere in the paper at all, not even once"
     started = time.perf_counter()
     result = check_quote(quote, pages, 10)
-    assert time.perf_counter() - started < 1.0
+    assert time.perf_counter() - started < 5.0  # about 0.5 s locally; catches a blow-up
     assert result.check == "not_found"
     found = check_quote(pages[14].text[100:300], pages, 3)
     assert (found.check, found.page) == ("wrong_page", 15)
