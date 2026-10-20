@@ -11,17 +11,25 @@ function message(role: ChatMessage["role"], text: string): ChatMessage {
 
 let history: ChatMessage[] = [];
 let posted: unknown[] = [];
+let checkpoint = "gather";
+let stageStatus = "not_started";
 
 function stub(reply: (text: string) => [number, unknown]) {
   posted = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if ((init?.method ?? "GET") === "POST") {
+      if (url.endsWith("/projects/demo") && (init?.method ?? "GET") === "GET") {
+        return new Response(
+          JSON.stringify({ checkpoint, status: stageStatus, slug: "demo", name: "Demo", review_type: "scoping", settings_bundle: "scoping", protocol_version: 0, done: false, papers: 0, decisions: 0, answers: 0, spent_usd: 0, send_back_notes: [] }),
+          { status: 200 },
+        );
+      }
+      if ((init?.method ?? "GET") === "POST" && url.endsWith("/chat")) {
         const body = JSON.parse(String(init?.body));
         posted.push(body);
-        const [code, data] = reply(body.text);
         history = [...history, message("user", body.text)];
+        const [code, data] = reply(body.text);
         return new Response(JSON.stringify(data), { status: code });
       }
       expect(url).toBe("/api/projects/demo/chat");
@@ -33,7 +41,13 @@ function stub(reply: (text: string) => [number, unknown]) {
 afterEach(() => {
   vi.unstubAllGlobals();
   history = [];
+  checkpoint = "gather";
+  stageStatus = "not_started";
 });
+
+async function openChat() {
+  await userEvent.click(await screen.findByRole("button", { name: /^Open chat/ }));
+}
 
 describe("ChatPanel", () => {
   it("shows the chat, sends a message and shows the reply", async () => {
@@ -43,6 +57,7 @@ describe("ChatPanel", () => {
       return [200, { ok: true, reply: "Scoping is next.", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }];
     });
     render(<ChatPanel slug="demo" />);
+    await openChat();
     expect(await screen.findByText("Hi.")).toBeInTheDocument();
     const send = screen.getByRole("button", { name: "Send" });
     expect(send).toBeDisabled();
@@ -66,6 +81,7 @@ describe("ChatPanel", () => {
       },
     ]);
     render(<ChatPanel slug="demo" />);
+    await openChat();
     await userEvent.type(screen.getByLabelText("Message"), "redo it with cost");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByTestId("proposed")).toHaveTextContent(
@@ -81,6 +97,7 @@ describe("ChatPanel", () => {
         : [200, { ok: false, reply: null, proposed: null, stop_reason: "error", reason: "error: HTTP 500", cost_usd: 0 }],
     );
     render(<ChatPanel slug="demo" />);
+    await openChat();
     await userEvent.type(screen.getByLabelText("Message"), "hello");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("could not answer: error: HTTP 500");
@@ -92,6 +109,7 @@ describe("ChatPanel", () => {
   it("reloads on agent runs and stops listening when closed", async () => {
     stub(() => [200, {}]);
     const { unmount } = render(<ChatPanel slug="demo" />);
+    await openChat();
     await screen.findByRole("button", { name: "Send" });
     expect(FakeEventSource.instances[0].url).toBe("/api/projects/demo/events?new_only=true");
     history = [message("agent", "A late reply.")];
@@ -104,9 +122,120 @@ describe("ChatPanel", () => {
   it("re-reads when the stream opens, for anything recorded before it started", async () => {
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" />);
+    await openChat();
     await screen.findByRole("button", { name: "Send" });
     history = [message("agent", "Recorded while the page was loading.")];
     act(() => FakeEventSource.open());
     expect(await screen.findByText("Recorded while the page was loading.")).toBeInTheDocument();
+  });
+
+  it("drafts the protocol from a scoping message and then shows it is ready", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    checkpoint = "scoping";
+    let polls = 0;
+    stub(() => [202, { job_id: "job-0001" }]);
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (String(url).endsWith("/projects/demo") && method === "GET") {
+        return new Response(
+          JSON.stringify({ checkpoint: "scoping", status: stageStatus, slug: "demo", name: "Demo", review_type: "scoping", settings_bundle: "scoping", protocol_version: 0, done: false, papers: 0, decisions: 0, answers: 0, spent_usd: 0, send_back_notes: [] }),
+          { status: 200 },
+        );
+      }
+      if (method === "POST" && String(url).endsWith("/scoping/run")) {
+        posted.push(JSON.parse(String(init?.body)));
+        stageStatus = "drafting";
+        return new Response(JSON.stringify({ job_id: "job-0001" }), { status: 202 });
+      }
+      if (String(url).endsWith("/jobs/job-0001")) {
+        polls += 1;
+        if (polls < 2) return new Response(JSON.stringify({ job_id: "job-0001", state: "running" }), { status: 200 });
+        stageStatus = "awaiting_review";
+        history = [message("user", "whole books"), message("agent", "Should multimodal documents count?")];
+        return new Response(JSON.stringify({ job_id: "job-0001", state: "done", result: { ok: true, stop_reason: "completed", protocol_version: 1, reason: null, cost_usd: 0 } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ messages: history }), { status: 200 });
+    });
+    render(<ChatPanel slug="demo" />);
+    await screen.findByPlaceholderText("Say what this review should cover");
+    await userEvent.type(screen.getByLabelText("Message"), "whole books");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByTestId("running")).toBeInTheDocument();
+    expect(posted).toEqual([{ request: "whole books" }]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(await screen.findByText("Should multimodal documents count?")).toBeInTheDocument();
+    expect(screen.queryByTestId("running")).not.toBeInTheDocument();
+    expect(screen.getByText("The protocol is ready for you to approve.")).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("sits beside the protocol at scoping, with no launcher or close button", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
+    expect(screen.queryByRole("button", { name: /Open chat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close chat" })).not.toBeInTheDocument();
+  });
+
+  it("offers example requests that fill the message without sending it", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" />);
+    const examples = await screen.findAllByRole("button", { name: /review|LLMs|nurses|misinformation/i });
+    await userEvent.click(examples[0]);
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).not.toBe("");
+    expect(posted).toEqual([]);
+  });
+
+  it("is a widget at scoping while another stage is being looked at", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="gather" />);
+    await openChat();
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("widget");
+    expect(screen.getByPlaceholderText("Say what this review should cover")).toBeInTheDocument();
+  });
+
+  it("is a closed widget elsewhere that counts new messages and closes again", async () => {
+    history = [message("agent", "Hi.")];
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" />);
+    expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
+    history = [...history, message("agent", "A new reply.")];
+    act(() => FakeEventSource.emit("agent.run"));
+    expect(await screen.findByRole("button", { name: "Open chat, 1 new" })).toBeInTheDocument();
+    await openChat();
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("widget");
+    expect(screen.getByText("Hi.")).toBeInTheDocument();
+    expect(screen.getByText("A new reply.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close chat" }));
+    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    await openChat();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
+  });
+
+  it("sends with the agent chosen in the project's configuration", async () => {
+    localStorage.setItem("literate.agent.demo", JSON.stringify({ runtime: "codex", model: "gpt-5" }));
+    stub(() => [200, { ok: true, reply: "ok", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }]);
+    render(<ChatPanel slug="demo" />);
+    await openChat();
+    expect(screen.getByText("Agent: Codex CLI · gpt-5")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Message"), "hi{Enter}");
+    await waitFor(() => expect(posted).toEqual([{ text: "hi", runtime: "codex", model: "gpt-5" }]));
+    localStorage.clear();
+  });
+
+  it("sends on Enter and keeps Shift+Enter for a new line", async () => {
+    stub(() => [200, { ok: true, reply: "ok", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }]);
+    render(<ChatPanel slug="demo" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "one{Shift>}{Enter}{/Shift}two{Enter}");
+    await waitFor(() => expect(posted).toEqual([{ text: "one\ntwo" }]));
   });
 });

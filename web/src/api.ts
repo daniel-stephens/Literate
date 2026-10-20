@@ -87,6 +87,38 @@ export interface Job {
   error?: string | null;
 }
 
+export interface RuntimeInfo {
+  name: string;
+  default_model: string | null;
+  model_env: string | null;
+  ready: boolean;
+  reason: string | null;
+}
+
+export interface ServerConfig {
+  runtimes: RuntimeInfo[];
+  default_runtime: string | null;
+  runtime_env: string;
+  budget_usd: number | null;
+  budget_env: string;
+  auto_approve: boolean;
+  connectors: { name: string; ready: boolean; reason: string | null }[];
+  problems: string[];
+}
+
+/** Which agent runs a draft or a chat turn; empty fields leave the server's default. */
+export interface AgentChoice {
+  runtime: string;
+  model: string;
+}
+
+function agentFields(choice?: AgentChoice): { runtime?: string; model?: string } {
+  const fields: { runtime?: string; model?: string } = {};
+  if (choice?.runtime.trim()) fields.runtime = choice.runtime.trim();
+  if (choice?.model.trim()) fields.model = choice.model.trim();
+  return fields;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -96,14 +128,23 @@ export class ApiError extends Error {
   }
 }
 
+export const OFFLINE =
+  "Can't reach the Literate server. Start it with `literate serve`, then this page reconnects.";
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, OFFLINE); // the browser's "Failed to fetch" says nothing useful
+  }
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE); // the dev proxy found no server
     throw new ApiError(response.status, detail(data) ?? `${method} ${path}: HTTP ${response.status}`);
   }
   return data as T;
@@ -138,14 +179,18 @@ export const api = {
       `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/send-back`,
       { by, note },
     ),
-  runScoping: (slug: string, request: string) =>
-    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),
+  config: () => call<ServerConfig>("GET", "/config"),
+  runScoping: (slug: string, request: string, agent?: AgentChoice) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, {
+      request,
+      ...agentFields(agent),
+    }),
   job: (slug: string, jobId: string) =>
     call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
   chatHistory: (slug: string) =>
     call<{ messages: ChatMessage[] }>("GET", `/projects/${enc(slug)}/chat`),
-  chat: (slug: string, text: string) =>
-    call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, { text }),
+  chat: (slug: string, text: string, agent?: AgentChoice) =>
+    call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, { text, ...agentFields(agent) }),
   eventsUrl: (slug: string) => `/api/projects/${enc(slug)}/events`,
   editProtocol: (slug: string, by: string, text: string) =>
     call<{ protocol_version: number; status: Status }>(

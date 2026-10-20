@@ -123,6 +123,7 @@ def test_question_lists_are_merged(flow: ProjectFlow, tracker: CostTracker) -> N
     assert "Who funded the work?" in first and "Be brief." in first
     assert first.count("Who funded the work?") == 1  # not shown again as a text upload
     assert "Upload: mine.txt" not in first
+    assert [(m.role, m.text) for m in flow.store.read("chat")[:1]] == [("user", "Be brief.")]
     latest = flow.store.read_latest("protocol")
     assert latest is not None
     questions = protocol_from_yaml(latest[1]).questions

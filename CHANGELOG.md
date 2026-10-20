@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-2a (#175): redesigned web UI (home with review cards, stage stepper, decision dock, readable protocol, chat docked at scoping and a widget elsewhere); a Configuration panel on the Project page picks the agent runtime and model per review (sent with chat and scoping runs) and shows the budget, database readiness and approval mode from the new `GET /config`, which never returns key values.
 - chore (#173): the end-of-run summary of session 2 at the top of `docs/PROGRESS.md`.
 - H6-16 (#171): live eval runs with both models after H6-14, H6-15 and TD-9; every remaining `not_found` quote classified in `docs/PROGRESS.md`.
 - TD-9 (#168): a footnote number never starts a float, so neither a dropped qualifier ("3 NLP benchmarks …") nor a dropped number-led sentence is bridged; a quote across a numbered footnote goes to a person; a test comment reworded (PR #167 R3-1, R3-2).

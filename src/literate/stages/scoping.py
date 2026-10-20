@@ -121,6 +121,9 @@ def run_scoping(
     user_questions = load_question_lists(flow, question_files)
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
+    if request.strip():  # the chat message that started this draft, shown with the reply
+        store = flow.store
+        store.append("chat", ChatMessage(role="user", text=request.strip(), stage=CHECKPOINT))
     task, tools = build_task(
         flow.store,
         CHECKPOINT,

@@ -70,6 +70,8 @@ describe("StageView", () => {
     render(<StageView slug="demo" person="dana" />);
     expect(await screen.findByTestId("position")).toHaveTextContent("scoping · awaiting review");
     expect(screen.getByText("Protocol v1")).toBeInTheDocument();
+    expect(screen.getByText("Why")).toBeInTheDocument();
+    expect(screen.getByText("How")).toBeInTheDocument();
     expect(screen.getByTestId("draft")).toHaveTextContent("review_question: Why");
     expect(screen.getByText("add a cost question")).toBeInTheDocument();
   });
@@ -84,13 +86,62 @@ describe("StageView", () => {
           checkpoint: "project",
           name: "Demo review",
           review_type: "scoping",
-          settings: { reviewers: 1, required_fields: ["title", "year"] },
+          settings: {
+            reviewers: 1,
+            required_fields: ["title", "year"],
+            agent_may_exclude_alone: false,
+            human_checks: "spot_check:0.2",
+          },
         },
       ];
     });
     render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByText("Project settings")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Project settings" })).toBeInTheDocument();
+    expect(screen.getByText("Check the settings, then approve")).toBeInTheDocument();
     expect(screen.getByText("title, year")).toBeInTheDocument();
+    expect(screen.getByText("One person")).toBeInTheDocument();
+    expect(screen.getByText("No. A person confirms every exclusion.")).toBeInTheDocument();
+    expect(screen.getByText("A 20% spot check")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve settings" })).toBeEnabled();
+  });
+
+  it("shows the approved settings again when a finished stage is opened", async () => {
+    mockApi((_method, path) => {
+      if (path === "/projects/demo") return [200, status({ status: "not_started" })];
+      if (path === "/projects/demo/checkpoints/project") {
+        return [200, { slug: "demo", checkpoint: "project", review_type: "scoping", settings: { reviewers: 2 } }];
+      }
+      return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: null }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Project" }));
+    expect(screen.getByText("Settings approved")).toBeInTheDocument();
+    expect(await screen.findByText("Two people, independently")).toBeInTheDocument();
+  });
+
+  it("says what to do next and confirms an approval", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    const base = scopingAwaitingReview(current);
+    mockApi((method, path, body) => {
+      if (method === "POST" && path.endsWith("/approve")) {
+        current.status = status({ checkpoint: "gather.upload", status: "not_started" });
+        return [200, { approved: "scoping", checkpoint: "gather.upload", status: "not_started", done: false, brief_version: 2 }];
+      }
+      if (path === "/projects/demo/checkpoints/gather.upload") {
+        return [200, { slug: "demo", checkpoint: "gather.upload", note: "x", document: "brief", version: 2, text: "b" }];
+      }
+      return base(method, path, body);
+    });
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText("Describe your review in the chat")).toBeInTheDocument();
+    unmount();
+    current.status = status();
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText("Read the protocol, then decide")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Approve scoping" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Approved. Gather is next.");
+    expect(screen.getByRole("heading", { level: 1, name: "Gather papers" })).toBeInTheDocument();
+    expect(screen.getByText("literate upload demo paper-1.pdf paper-2.pdf")).toBeInTheDocument();
   });
 
   it("approves with the person's id", async () => {
@@ -182,58 +233,23 @@ describe("StageView", () => {
     expect(await screen.findByText("no project 'demo'")).toBeInTheDocument();
   });
 
-  it("runs the scoping agent and waits for its job", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const current = { status: status({ status: "not_started" }) };
-    let polls = 0;
-    mockApi((method, path, body) => {
-      if (method === "POST" && path.endsWith("/scoping/run")) {
-        current.status = status({ status: "drafting" });
-        return [202, { job_id: "job-0001" }];
-      }
-      if (path.endsWith("/jobs/job-0001")) {
-        polls += 1;
-        if (polls < 2) return [200, { job_id: "job-0001", state: "running" }];
-        current.status = status({ status: "awaiting_review" });
-        return [200, { job_id: "job-0001", state: "done", result: { ok: true, stop_reason: "completed", protocol_version: 1, reason: null, cost_usd: 0 } }];
-      }
-      return scopingAwaitingReview(current)(method, path, body);
-    });
+  it("shows Gather as upload, search, and snowball without leaving the protocol", async () => {
+    const current = { status: status() };
+    mockApi(scopingAwaitingReview(current));
     render(<StageView slug="demo" person="dana" />);
-    await userEvent.type(await screen.findByLabelText("Request for the agent"), "be brief");
-    await userEvent.click(screen.getByRole("button", { name: "Run scoping agent" }));
-    expect(await screen.findByTestId("running")).toBeInTheDocument();
-    expect(calls.find((c) => c.path.endsWith("/scoping/run"))?.body).toEqual({ request: "be brief" });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
-    });
-    await waitFor(() => expect(screen.queryByTestId("running")).not.toBeInTheDocument());
-    expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeInTheDocument();
-    vi.useRealTimers();
+    await screen.findByText("Protocol v1");
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    expect(screen.getByRole("heading", { name: "Upload" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Snowball" })).toBeInTheDocument();
+    expect(screen.getByText("arXiv")).toBeInTheDocument();
+    expect(screen.getByText("Crossref")).toBeInTheDocument();
+    expect(screen.queryByText("Protocol v1")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    expect(screen.getByText("Protocol v1")).toBeInTheDocument();
   });
 
-  it("shows a failed run's reason", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const current = { status: status({ status: "not_started" }) };
-    mockApi((method, path, body) => {
-      if (method === "POST" && path.endsWith("/scoping/run")) return [202, { job_id: "job-0001" }];
-      if (path.endsWith("/jobs/job-0001")) {
-        current.status = status({ status: "failed" });
-        return [200, { job_id: "job-0001", state: "done", result: { ok: false, stop_reason: "error", protocol_version: null, reason: "error: HTTP 500", cost_usd: 0 } }];
-      }
-      return scopingAwaitingReview(current)(method, path, body);
-    });
-    render(<StageView slug="demo" person="dana" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Run scoping agent" }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
-    });
-    expect(await screen.findByRole("alert")).toHaveTextContent("The scoping agent failed: error: HTTP 500");
-    expect(screen.getByRole("button", { name: "Run scoping agent" })).toBeInTheDocument(); // can retry
-    vi.useRealTimers();
-  });
-
-  it("offers no run while awaiting review or at a checkpoint without an agent", async () => {
+  it("offers no separate run control; approval is the decision", async () => {
     const current = { status: status() };
     mockApi(scopingAwaitingReview(current));
     const { unmount } = render(<StageView slug="demo" person="dana" />);
@@ -295,74 +311,7 @@ describe("StageView", () => {
     await waitFor(() => expect(screen.queryByLabelText("Protocol YAML")).not.toBeInTheDocument());
   });
 
-  it("never starts a poll while the previous one is still waiting", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const current = { status: status({ status: "not_started" }) };
-    let release: (() => void) | null = null;
-    let jobRequests = 0;
-    mockApi(scopingAwaitingReview(current));
-    const plain = globalThis.fetch;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (init?.method === "POST" && url.endsWith("/scoping/run")) {
-          return new Response(JSON.stringify({ job_id: "job-0001" }), { status: 202 });
-        }
-        if (url.endsWith("/jobs/job-0001")) {
-          jobRequests += 1;
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          return new Response(JSON.stringify({ job_id: "job-0001", state: "running" }), { status: 200 });
-        }
-        return plain(url, init);
-      }),
-    );
-    render(<StageView slug="demo" person="dana" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Run scoping agent" }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5500); // five poll intervals while the first answer hangs
-    });
-    expect(jobRequests).toBe(1);
-    await act(async () => {
-      release?.();
-      await vi.advanceTimersByTimeAsync(1500); // answered: the next poll is scheduled
-    });
-    expect(jobRequests).toBe(2);
-    vi.useRealTimers();
-  });
-
-  it("keeps tracking a run through a failed poll", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const current = { status: status({ status: "not_started" }) };
-    let polls = 0;
-    mockApi((method, path, body) => {
-      if (method === "POST" && path.endsWith("/scoping/run")) return [202, { job_id: "job-0001" }];
-      if (path.endsWith("/jobs/job-0001")) {
-        polls += 1;
-        if (polls === 1) return [502, { detail: "proxy blip" }];
-        if (polls === 2) return [200, { job_id: "job-0001", state: "running" }];
-        current.status = status();
-        return [200, { job_id: "job-0001", state: "done", result: { ok: true, stop_reason: "completed", protocol_version: 1, reason: null, cost_usd: 0 } }];
-      }
-      return scopingAwaitingReview(current)(method, path, body);
-    });
-    render(<StageView slug="demo" person="dana" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Run scoping agent" }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
-    });
-    expect(screen.getByTestId("running")).toBeInTheDocument(); // still tracking after the blip
-    expect(screen.queryByRole("button", { name: "Run scoping agent" })).not.toBeInTheDocument();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
-    });
-    expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    vi.useRealTimers();
-  });
-
-  it("clears a load error when a later load works, but keeps a run's failure", async () => {
+  it("clears a load error when a later load works", async () => {
     let fail = true;
     const current = { status: status({ status: "not_started" }) };
     const base = scopingAwaitingReview(current);
