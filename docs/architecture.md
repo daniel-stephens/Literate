@@ -808,3 +808,13 @@ send-back does not void them. `latest_agent_decisions` (moved here from the filt
 unchanged. `show <slug> filter` lists people's decisions too. `literate decide <slug> <paper> <decision> --criterion --reason [--by]` records one
 decision; `literate decide <slug> --file labels.yaml` records every row of
 `labels: [{paper, decision, criterion, reason}]` (`provisional` allowed), all checked first.
+
+## Calibration (`literate.core.calibration`, H3-2b)
+
+`calibration_sample(store)` is the first `calibration_size` library papers after a shuffle seeded
+with `<slug>:protocol-v<N>`, so the same project draws the same sample everywhere and a new protocol
+draws a new one. `calibration_report(store)` pairs each sample paper's current agent decision with
+its latest human decision. It reports the papers labelled and screened, `n` compared, `agreement`
+(the share agreeing), Cohen's `kappa` (`(po − pe) / (1 − pe)`, `None` when `pe` is 1 or nothing is
+compared) and the disagreements. A send-back voids only the agent's side. `show <slug> filter`
+prints the calibration line and each disagreement.

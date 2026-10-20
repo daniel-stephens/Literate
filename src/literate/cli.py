@@ -28,6 +28,7 @@ import yaml
 
 from literate import __version__
 from literate.core.brief import BriefMissingError
+from literate.core.calibration import calibration_report
 from literate.core.decisions import (
     MANUAL,
     DecisionError,
@@ -431,6 +432,19 @@ def _show_filter(store: ProjectStore, out: Output) -> int:
             for d in sorted(human.values(), key=lambda d: d.paper_id)
         )
         or "no decisions by a person yet",
+    )
+    report = calibration_report(store)
+    agreement = "-" if report.agreement is None else f"{report.agreement:.2f}"
+    kappa = "-" if report.kappa is None else f"{report.kappa:.2f}"
+    out.fact(
+        "calibration",
+        report.model_dump(mode="json"),
+        f"calibration: {len(report.labelled)} of {len(report.sample)} labelled, "
+        f"{report.n} compared, agreement {agreement}, kappa {kappa}"
+        + "".join(
+            f"\n  disagree {d.paper_id}: agent {d.agent}, person {d.human}"
+            for d in report.disagreements
+        ),
     )
     return EXIT_OK
 
