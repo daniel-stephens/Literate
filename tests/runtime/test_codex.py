@@ -445,11 +445,19 @@ def test_a_normal_exit_leaves_no_process_of_the_group(tmp_path: Path) -> None:
 def test_eperm_from_the_group_kill_is_not_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """macOS gives EPERM for a group of zombies, seen under load after a timeout's kill."""
     import os
+    import time
+
+    calls: list[int] = []
 
     def eperm(pid: int, sig: int) -> None:
+        calls.append(pid)
         raise PermissionError(1, "Operation not permitted")
 
     monkeypatch.setattr(os, "killpg", eperm)
     assert run_process([sys.executable, "-c", "print('ok')"], "", 30)[:2] == (0, "ok\n")
-    with pytest.raises(subprocess.TimeoutExpired):
-        run_process([sys.executable, "-c", "import time; time.sleep(1)"], "", 0.2)
+    assert calls  # the EPERM path ran
+    calls.clear()
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):  # the leader would sleep for a minute
+        run_process([sys.executable, "-c", "import time; time.sleep(60)"], "", 0.2)
+    assert calls and time.monotonic() - started < 15  # killed directly, not waited out

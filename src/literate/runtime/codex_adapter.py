@@ -109,6 +109,9 @@ def _kill_group(process: subprocess.Popen[str]) -> None:
     # either way there is nothing of ours left to kill.
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
+    if process.poll() is None:  # the group kill did not reach the leader: kill it directly
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
 
 
 def codex_argv(binary: str, model: str, server_argv: Sequence[str]) -> list[str]:

@@ -496,9 +496,10 @@ returns a `JobOutcome` per job (result or error and exception) in submission ord
 in one job never stops the next (anything a job raises, `SystemExit` included, is recorded and the
 worker carries on). The runner's lock is held while a job runs and while any `job.*` event is
 written, so a job's store writes never interleave with a `job.queued` from the caller's thread;
-writes made outside the runner while jobs run are the caller's to avoid. The CLI waits for its jobs; the API does not. Job ids (`job-0001`, …) continue from the highest
-`job.queued` id in `events.jsonl`, read at each submit under a lock every runner on the project
-shares, so a CLI command, an API restart or an upload's runner beside the API's never reuses an id.
+writes made outside the runner while jobs run are the caller's to avoid. The CLI waits for its jobs;
+the API does not. Job ids (`job-0001`, …) continue from the highest `job.queued` id in
+`events.jsonl`, read at each submit under a lock every runner on the project shares, so a CLI
+command, an API restart or an upload's runner beside the API's never reuses an id.
 `submit(name, fn, stage=)` puts that stage on the job's events (the runner's default otherwise); the
 API's per-project runner has no default and names each run's checkpoint.
 
