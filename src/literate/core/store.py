@@ -662,8 +662,9 @@ class ProjectStore:
                 would silently replace it.
         """
         name = validate_filename(name)
-        clash = [f for f in self.list_files() if f != name and f.casefold() == name.casefold()]
-        if clash:
+        files = self.list_files()
+        clash = [f for f in files if f != name and f.casefold() == name.casefold()]
+        if clash and name not in files:  # the exact name always replaces itself
             raise RecordExistsError(
                 f"files/{clash[0]} differs from {name!r} only in case; rename the upload"
             )

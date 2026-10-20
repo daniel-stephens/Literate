@@ -770,3 +770,14 @@ def test_add_file_refuses_a_name_that_differs_only_in_case(store: ProjectStore) 
     assert store.list_files() == ["Paper.pdf"] and store.read_file("Paper.pdf") == b"first"
     store.add_file("Paper.pdf", b"replaced")  # the exact name still replaces
     assert store.read_file("Paper.pdf") == b"replaced"
+
+
+def test_add_file_replaces_the_exact_name_beside_a_case_variant(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a case-sensitive file system both may exist; each still replaces itself."""
+    store.add_file("a.pdf", b"one")
+    real = ProjectStore.list_files
+    monkeypatch.setattr(ProjectStore, "list_files", lambda self: sorted([*real(self), "A.pdf"]))
+    store.add_file("a.pdf", b"two")
+    assert store.read_file("a.pdf") == b"two"
