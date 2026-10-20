@@ -34,9 +34,11 @@ export interface Draft {
   settings?: Record<string, unknown>;
   // document checkpoints
   note?: string;
-  document?: "protocol" | "brief";
+  document?: "protocol" | "brief" | "query_plan" | "snowball" | "report";
   version?: number | null;
   text?: string;
+  // later checkpoints add their own facts (papers, decisions, answers, calibration, …)
+  [fact: string]: unknown;
 }
 
 export interface Approved {

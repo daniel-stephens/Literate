@@ -252,19 +252,34 @@ function DraftPanel({ draft }: { draft: Draft | null }) {
       </section>
     );
   }
+  const facts = Object.fromEntries(
+    Object.entries(draft).filter(([key]) => !BASE_KEYS.has(key)),
+  );
   return (
     <section>
       {draft.note && <p>{draft.note}</p>}
-      {draft.version == null ? (
-        <p>Nothing drafted yet.</p>
-      ) : (
+      {draft.version != null && draft.text != null ? (
         <>
           <h2>
-            {draft.document === "protocol" ? "Protocol" : "Brief"} v{draft.version}
+            {DOCUMENT_LABELS[draft.document ?? "brief"] ?? "Draft"} v{draft.version}
           </h2>
           <pre data-testid="draft">{draft.text}</pre>
         </>
+      ) : Object.keys(facts).length > 0 ? (
+        <pre data-testid="facts">{JSON.stringify(facts, null, 2)}</pre>
+      ) : (
+        <p>Nothing drafted yet.</p>
       )}
     </section>
   );
 }
+
+const BASE_KEYS = new Set(["slug", "checkpoint", "note", "document", "version", "text"]);
+
+const DOCUMENT_LABELS: Record<string, string> = {
+  protocol: "Protocol",
+  brief: "Brief",
+  query_plan: "Query plan",
+  snowball: "Snowball draft",
+  report: "Report",
+};

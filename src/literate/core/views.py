@@ -115,7 +115,6 @@ def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
     out.fact("document", "protocol")
     out.fact("version", version)
     out.text(text)
-    return
 
 
 def _show_search(store: ProjectStore, out: View) -> None:
@@ -168,7 +167,6 @@ def _show_search(store: ProjectStore, out: View) -> None:
             f"{counts.records_from_uploads} uploaded; {counts.duplicates_removed} duplicates "
             f"removed; {counts.records_after_duplicates_removed} after duplicates removed",
         )
-    return
 
 
 def _show_snowball(store: ProjectStore, out: View) -> None:
@@ -192,7 +190,6 @@ def _show_snowball(store: ProjectStore, out: View) -> None:
             counts.records_from_citation_searching,
             f"added by citation searching: {counts.records_from_citation_searching}",
         )
-    return
 
 
 _FILTER_ORDER = {"unsure": 0, "include": 1, "exclude": 2}
@@ -280,7 +277,6 @@ def _show_filter(store: ProjectStore, out: View) -> None:
             f"{len(due)} ({', '.join(due[:10])}{', …' if len(due) > 10 else ''})" if due else "none"
         ),
     )
-    return
 
 
 _CHECK_ORDER = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3, None: 4}
@@ -332,4 +328,3 @@ def _show_review(store: ProjectStore, out: View) -> None:
     notes = store.list_notes()
     if notes:
         out.fact("notes", notes, f"notes: {', '.join(notes)}")
-    return
