@@ -721,6 +721,9 @@ def status_view(store: ProjectStore) -> dict[str, Any]:
         "answers": len(store.read("answers")),
         "spent_usd": sum(c.usd for c in store.read("costs")),
         "send_back_notes": machine.send_back_notes(machine.current_checkpoint),
+        "failed_merges": [
+            f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()
+        ],
     }
 
 

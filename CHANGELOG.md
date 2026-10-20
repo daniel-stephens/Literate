@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- TD-4 (#69): `ProjectFlow.pending_merges` and `retry_merges`, `literate merge`, and failed merges in `literate status`; `papers.failed` records the new papers already written, so a retry's PRISMA counts match a clean merge. Different DOIs, one of them arXiv's, no longer keep a preprint and its publication apart (PR #68 R1-2, R1-6).
 - TD-7 (#129): the codex runner kills its leader directly when the group kill does not reach it, so a timeout cannot hang; the EPERM test counts its `killpg` calls; doc reflow (PR #128 R3-1, R3-2).
 - TD-3 (#47): job ids continue from the event log, so they are unique across restarts and across runners on one project; `JobRunner.submit(stage=)` gives each job its own stage, and the API records each run under its checkpoint, not `scoping`.
 - TD-2 (#34): `ProjectStore.add_file` refuses a name that differs from an existing upload's only in case; `literate run --questions` compares list names case-folded. PR #126 nit: the file-mode note says which projects it covers.

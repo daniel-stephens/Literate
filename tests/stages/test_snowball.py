@@ -412,6 +412,12 @@ def test_a_failed_merge_is_recorded_and_the_approval_stands(
     assert failed.stage == "gather.snowball" and failed.data["snowball_version"] == 1
     assert "no space left" in failed.data["error"]
     assert _events(flow, PAPERS_MERGED) == []
+    monkeypatch.undo()
+    assert flow.pending_merges() == [("snowball_version", 1)]
+    assert flow.retry_merges(by=HUMAN) == [("snowball_version", 1, True)]
+    (merged,) = _events(flow, PAPERS_MERGED)
+    assert merged.data["snowball_version"] == 1 and merged.data["added"] >= 1
+    assert flow.pending_merges() == []
 
 
 def test_approving_refuses_an_unreadable_draft(flow: ProjectFlow, tracker: CostTracker) -> None:

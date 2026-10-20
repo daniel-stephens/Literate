@@ -713,3 +713,57 @@ def test_counts_add_up_with_an_upload_a_search_also_found(tmp_path: Path) -> Non
     after = counts.records_from_databases + counts.records_from_uploads - counts.duplicates_removed
     assert counts.records_after_duplicates_removed == after == 6
     assert len(flow.store.list_papers()) == 6
+
+
+def test_a_partly_written_failed_merge_retries_to_clean_counts(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.flow import PAPERS_FAILED
+    from literate.core.prisma import identification
+
+    before = set(flow.store.list_papers())
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    real = flow.store.write_paper
+    new_written: list[str] = []
+
+    def fails_on_the_second_new_paper(record: PaperRecord) -> None:
+        if record.id not in before:
+            if new_written:
+                raise OSError("no space left on device")
+            new_written.append(record.id)
+        real(record)
+
+    monkeypatch.setattr(flow.store, "write_paper", fails_on_the_second_new_paper)
+    flow.approve("gather.search", by=HUMAN)
+    monkeypatch.undo()
+    (failed,) = _events(flow, PAPERS_FAILED)
+    assert failed.data["written"] == new_written and len(new_written) == 1
+    assert flow.pending_merges() == [("plan_version", 1)]
+
+    assert flow.retry_merges(by=HUMAN) == [("plan_version", 1, True)]
+    assert flow.pending_merges() == []
+    counts = identification(flow.store)
+    assert (
+        counts.duplicates_removed == 2
+    )  # as a clean merge: the paper written first is not a duplicate
+    assert counts.records_after_duplicates_removed == counts.records_from_databases - 2
+    assert len(set(flow.store.list_papers()) - before) == 4
+    assert flow.retry_merges(by=HUMAN) == []  # nothing left to retry
+
+
+def test_a_failed_retry_stays_pending(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+
+    def full_disk(record: PaperRecord) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(flow.store, "write_paper", full_disk)
+    flow.approve("gather.search", by=HUMAN)
+    assert flow.retry_merges(by=HUMAN) == [("plan_version", 1, False)]
+    assert flow.pending_merges() == [("plan_version", 1)]

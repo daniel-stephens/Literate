@@ -7,6 +7,7 @@ import pytest
 from literate.core.dedupe import (
     TITLE_RATIO,
     dedupe,
+    is_arxiv_doi,
     merge_records,
     normalise_doi,
     same_paper,
@@ -120,3 +121,22 @@ def test_dedupe_is_deterministic_and_idempotent() -> None:
     assert first == dedupe([], incoming)
     again = dedupe(list(first.added), incoming)  # merging the same records a second time
     assert again.added == () and again.duplicates == 5 and again.enriched == ()
+
+
+def test_an_arxiv_doi_does_not_keep_a_preprint_and_its_publication_apart() -> None:
+    preprint = rec("a", year=2024, doi="10.48550/arXiv.2401.01234")
+    published = rec("b", year=2024, doi="10.18653/v1/2024.acl-long.1")
+    assert same_paper(preprint, published)  # the title and year decide
+    assert not same_paper(preprint, rec("c", "Another paper", year=2024, doi="10.1/x"))
+    result = dedupe([preprint], [published])
+    assert result.duplicates == 1 and result.added == ()
+    assert is_arxiv_doi("https://doi.org/10.48550/ARXIV.2401.01234")
+    assert not is_arxiv_doi("10.1/X") and not is_arxiv_doi(None)
+
+
+def test_one_arxiv_doi_on_both_still_matches_and_two_arxiv_dois_need_the_title() -> None:
+    doi = "10.48550/arXiv.2401.01234"
+    assert same_paper(rec("a", year=2024, doi=doi), rec("b", "Other title", year=2025, doi=doi))
+    v1 = rec("a", year=2024, doi=doi)
+    other = rec("b", "Something else entirely", year=2024, doi="10.48550/arXiv.2402.05678")
+    assert not same_paper(v1, other)  # different arXiv DOIs and different titles

@@ -725,7 +725,8 @@ voids the queries approval at once; the next run drafts a new plan, which needs 
 ## Deduplication and PRISMA identification (`literate.core.dedupe`, `literate.core.prisma`, H2-5)
 
 `same_paper(a, b)`: matching DOIs (case and `https://doi.org/` ignored) mean the same paper and two
-different DOIs mean different papers. Otherwise the normalised titles (`queryplan.normalise_title`)
+different DOIs mean different papers, unless one of them is an arXiv DOI (`is_arxiv_doi`,
+`10.48550/arXiv.…`), since a preprint and its published version carry different DOIs. Otherwise the normalised titles (`queryplan.normalise_title`)
 must be at least `TITLE_RATIO` = 0.9 similar (`difflib` ratio) and the years must agree, or one must
 be missing. `merge_records(kept, duplicate)` fills the kept record's empty `doi`, `abstract`, `venue`,
 `year`, `pdf_url`, `url` and empty `authors` from the duplicate and combines `external_ids` (the
@@ -739,7 +740,11 @@ merging the same batch twice adds nothing.
 `dedupe` over the library and the approved plan's full-run records, the added and enriched papers
 are written, and a `papers.merged` event records `plan_version`, `identified`, `duplicates`,
 `added`, `enriched` and up to 1,000 `merges` pairs. Like the brief update, a failure here is a
-`papers.failed` event and the approval stands. Records from pilot runs, or from results that were
+`papers.failed` event (with the ids of new papers already `written`) and the approval stands.
+`ProjectFlow.pending_merges()` lists merges that failed and have not succeeded since, `literate
+status` shows them, and `retry_merges(by)` (`literate merge <slug> --by ID`) re-runs each. A retry
+leaves the failed attempt's `written` papers out of the library it compares against, so they count
+as added, not duplicates, and the counts match a clean merge. Records from pilot runs, or from results that were
 sent back, never reach `papers/`. The results summary previews the counts ("4 new after removing 2
 duplicates").
 

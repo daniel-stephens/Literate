@@ -90,6 +90,7 @@ literate run my-review synthesis                                 # themes, gaps,
 literate show my-review synthesis                                # the latest report
 literate approve my-review synthesis --by alex                   # sign off: the review is done
 literate export my-review                                        # prisma.json, prisma.md, references.bib, papers.csv
+literate merge my-review --by alex                               # retry a library merge that failed after an approval
 make eval                                                        # the live evaluation (SPEC §6), budget-capped
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
