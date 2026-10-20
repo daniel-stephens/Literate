@@ -45,7 +45,11 @@ def runtimes() -> Runtimes:
 
 @pytest.fixture
 def client(tmp_path: Path, runtimes: Runtimes) -> TestClient:
-    return TestClient(create_app(tmp_path, runtime_factory=runtimes), raise_server_exceptions=False)
+    client = TestClient(
+        create_app(tmp_path, runtime_factory=runtimes), raise_server_exceptions=False
+    )
+    client.app.state.root = tmp_path  # type: ignore[attr-defined]  # where _run reads events
+    return client
 
 
 def _always(turn: FakeTurn) -> Script:
@@ -64,7 +68,14 @@ def _wait(client: TestClient, slug: str, job_id: str) -> dict[str, Any]:
 def _run(client: TestClient, slug: str, checkpoint: str, **body: Any) -> dict[str, Any]:
     response = client.post(f"/projects/{slug}/checkpoints/{checkpoint}/run", json=body)
     assert response.status_code == 202, response.text
-    return _wait(client, slug, response.json()["job_id"])
+    job = _wait(client, slug, response.json()["job_id"])
+    root = client.app.state.root  # type: ignore[attr-defined]
+    events = ProjectFlow.open(root, slug).store.read("events")
+    jobs = [
+        e for e in events if e.kind.startswith("job.") and e.data.get("name") == f"run {checkpoint}"
+    ]
+    assert {"job.queued", "job.done"} <= {e.kind for e in jobs}, checkpoint
+    return job
 
 
 def test_gather_search_plan_then_the_approved_queries(
@@ -194,3 +205,24 @@ def test_nothing_else_while_a_run_holds_the_project(
         assert response.status_code == 409 and "in progress" in response.json()["detail"], path
     release.set()
     assert _wait(client, "busy", job_id)["state"] == "done"
+
+
+def test_a_draft_awaiting_review_or_approved_is_not_redrafted(
+    client: TestClient, runtimes: Runtimes, tmp_path: Path
+) -> None:
+    from tests.stages.test_filter import _output, _to_filter, label_sample
+
+    flow = ProjectFlow.create(tmp_path, "done", "Done", "scoping")
+    _to_filter(flow, start=False)
+    label_sample(flow)
+    runtimes.script = _always(FakeTurn.final(_output()))
+    assert _run(client, "done", "filter")["result"]["ok"]
+    events = len(ProjectFlow.open(tmp_path, "done").store.read("events"))
+    again = client.post("/projects/done/checkpoints/filter/run", json={})
+    assert again.status_code == 409 and "awaiting_review" in again.json()["detail"]
+    assert len(ProjectFlow.open(tmp_path, "done").store.read("events")) == events
+    ProjectFlow.open(tmp_path, "done").approve("filter", by=HUMAN)
+    events = len(ProjectFlow.open(tmp_path, "done").store.read("events"))
+    after = client.post("/projects/done/checkpoints/filter/run", json={})
+    assert after.status_code == 409 and "the project is at review" in after.json()["detail"]
+    assert len(ProjectFlow.open(tmp_path, "done").store.read("events")) == events

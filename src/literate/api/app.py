@@ -345,6 +345,22 @@ def create_app(
             "status": project.machine.status,
         }
 
+    def start_job(slug: str, project: ProjectFlow, name: str, job: Any) -> dict[str, Any]:
+        """Mark the project busy and run ``job`` on its runner.
+
+        Released only once the outcome is stored and ``job.done`` is written, so no write can land
+        between the run and the job's own record of it.
+        """
+        projects.claim(slug)
+        try:
+            job_id = projects.runner(project.store).submit(
+                name, job, on_finish=lambda _: projects.release(slug)
+            )
+        except BaseException:
+            projects.release(slug)
+            raise
+        return {"job_id": job_id}
+
     @app.post("/projects/{slug}/checkpoints/scoping/run", status_code=202)
     def run_scoping_job(slug: str, body: RunScoping) -> dict[str, Any]:
         """Start the scoping agent as a background job; follow it with the job route or events.
@@ -377,29 +393,7 @@ def create_app(
                 )
                 return outcome.model_dump()
 
-            projects.claim(slug)
-            try:
-                # released only once the outcome is stored and job.done is written, so no write
-                # can land between the run and the job's own record of it
-                job_id = projects.runner(project.store).submit(
-                    "run scoping", job, on_finish=lambda _: projects.release(slug)
-                )
-            except BaseException:
-                projects.release(slug)
-                raise
-        return {"job_id": job_id}
-
-    def start_job(slug: str, project: ProjectFlow, name: str, job: Any) -> dict[str, Any]:
-        """Mark the project busy and run ``job`` on its runner; released once ``job.done``."""
-        projects.claim(slug)
-        try:
-            job_id = projects.runner(project.store).submit(
-                name, job, on_finish=lambda _: projects.release(slug)
-            )
-        except BaseException:
-            projects.release(slug)
-            raise
-        return {"job_id": job_id}
+            return start_job(slug, project, "run scoping", job)
 
     @app.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
     def approve_queries(slug: str, body: HumanAction) -> dict[str, Any]:
@@ -424,10 +418,10 @@ def create_app(
             raise InputError("run scoping with POST /projects/{slug}/checkpoints/scoping/run")
         if checkpoint not in RUNNABLE:
             raise InputError(f"{checkpoint} has no agent to run; a person completes it")
-        if body.max_papers is not None and checkpoint not in ("filter", "review"):
-            raise InputError("max_papers is for filter and review only")
         with writing(slug):
-            project = flow(slug)
+            project = flow(slug)  # 404 for an unknown project, before input checks
+            if body.max_papers is not None and checkpoint not in ("filter", "review"):
+                raise InputError("max_papers is for filter and review only")
             machine = project.machine
             if machine.current_checkpoint != checkpoint or machine.status in (
                 "awaiting_review",
