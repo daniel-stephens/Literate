@@ -155,6 +155,13 @@ function LlmModal({
   const listed = local ? (check?.active ? check.models : []) : (info?.models ?? []).map((m) => m.id);
   const options = model && !listed.includes(model) ? [model, ...listed] : listed;
 
+  /** Drop the shown result, and any test still running for the old provider or address. */
+  function forget() {
+    latest.current += 1;
+    setCheck(null);
+    setTesting(false);
+  }
+
   /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
   async function test(chosen: string = model) {
     const ticket = ++latest.current;
@@ -220,7 +227,7 @@ function LlmModal({
             onChange={(e) => {
               setRuntime(e.target.value);
               setModel("");
-              setCheck(null);
+              forget();
             }}
           >
             <option value="">
@@ -244,7 +251,7 @@ function LlmModal({
               placeholder={info?.base_url ?? "http://localhost:11434/v1"}
               onChange={(e) => {
                 setBaseUrl(e.target.value);
-                setCheck(null);
+                forget();
               }}
             />
             <span className="hint">{LOCAL_EXAMPLES}</span>

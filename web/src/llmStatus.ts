@@ -30,6 +30,7 @@ export async function checkNow(runtime: string | null, model: string | null, bas
     return result;
   } catch (err) {
     errors.set(key, (err as Error).message);
+    results.delete(key); // a newer failure wins over an older success
     throw err;
   } finally {
     inflight.delete(key);
