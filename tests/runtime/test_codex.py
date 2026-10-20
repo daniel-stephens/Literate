@@ -412,9 +412,11 @@ def test_a_process_holding_the_pipes_cannot_block_the_drain(
     pid_file = tmp_path / "escaped.pid"
     started = time.monotonic()
     try:
-        with pytest.raises(subprocess.TimeoutExpired):
-            run_process([sys.executable, "-c", ESCAPED, str(pid_file)], "", 1.0)
-        assert time.monotonic() - started < 10
+        with pytest.raises(subprocess.TimeoutExpired) as caught:
+            run_process([sys.executable, "-c", ESCAPED, str(pid_file)], "", 3.0)
+        assert time.monotonic() - started < 15
+        assert pid_file.exists()  # the escaped child held the pipes, so the drain bound mattered
+        assert "started" in str(caught.value.output)  # the output gathered so far
     finally:
         if pid_file.exists():
             os.kill(int(pid_file.read_text()), 9)

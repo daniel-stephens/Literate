@@ -97,9 +97,14 @@ def run_process(argv: Sequence[str], stdin: str, timeout: float) -> tuple[int, s
         return process.returncode, stdout, stderr
     finally:
         _kill_group(process)
+        if process.poll() is None:  # an interrupt: reap Codex, no zombie
+            process.wait()
 
 
 def _kill_group(process: subprocess.Popen[str]) -> None:
+    # After a normal exit the leader is reaped; its pgid could in principle be reused once the
+    # group is empty, but a new session leader's pid would have to collide in that instant, and
+    # an empty group is the common case (ProcessLookupError).
     with contextlib.suppress(ProcessLookupError):  # the group is already gone
         os.killpg(process.pid, signal.SIGKILL)
 
