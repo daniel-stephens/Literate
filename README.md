@@ -52,6 +52,9 @@ literate run my-review filter                                    # the filter ag
 literate show my-review filter                                   # decisions, unsure first; calibration
 literate decide my-review p-1a2b3c include --criterion I1 --reason "fits" --by alex
 literate decide my-review --file eval/labels/filter.yaml --by alex   # many labels at once
+literate confirm my-review --all --only include --by alex        # accept the agent's includes
+literate submit my-review filter --by alex                       # or: people screened every paper
+literate approve my-review filter --by alex                      # needs the calibration and checks
 literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex

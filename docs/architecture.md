@@ -835,5 +835,24 @@ check and that have no person's decision: every decision for `all`; includes and
 `sha256(<slug>:spot-check-v<N>:<paper id>)`; and agent excludes whenever `agent_may_exclude_alone` is
 false. Any person's decision on the paper counts as its check. Approving `filter` is refused, with
 nothing written, while a library paper has no decision at all (for example one uploaded after the
-screening), while the calibration is incomplete, or while `checks_due` is not empty. An empty
+screening), while the agent screened and the calibration is incomplete (the message names the
+sample papers still open), or while `checks_due` is not empty. An empty
 library approves. `show <slug> filter` prints `checks due: N (ids)`.
+
+## The decision record, bulk confirm and the manual path (H3-3)
+
+`final_decisions(store)` gives each decided library paper its decision as it stands: the person's
+latest if there is one (confirming or overturning), else the agent's current one, with its source
+(`person` / `agent`). `included_papers(store)` lists the papers whose final decision is `include`;
+later stages read it. `ProjectFlow.confirm(papers, by, only=)` records, for the named papers or all
+of them, a person's decision copying the agent's current decision and criterion with the reason
+`confirmed: <agent reason>`. Papers a person has already decided are skipped and reported. A paper
+with no agent decision, or an id that is not a person's (checked first, `require_person`), writes
+nothing. `literate confirm <slug> [PAPER...] [--all] [--only include|exclude|unsure]` is the CLI.
+
+The manual path: people decide every paper (`literate decide`, one or a labels file), then
+`ProjectFlow.submit_manual_filter(by)` (`literate submit <slug> filter`) drafts `filter` as that
+person if needed and submits it with `filter (manual): N papers decided by people: …`. It is
+refused while a paper has no person's decision. With no current agent decision, approval needs no
+calibration. `show <slug> filter` prints `final: a include, b exclude, c unsure (p by people)`.
+

@@ -24,9 +24,11 @@ from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
     FILTER,
     DecisionError,
+    confirmation,
     human_decision,
     latest_agent_decisions,
     latest_human_decisions,
+    require_person,
 )
 from literate.core.dedupe import DedupeResult, dedupe
 from literate.core.machine import StageMachine, TransitionError, require_human
@@ -211,9 +213,9 @@ class ProjectFlow:
         ``papers.failed`` if the merge breaks; the approval stands either way (recovering a failed
         merge: #69).
 
-        Approving ``filter`` is refused while a paper has no decision, the calibration is
-        incomplete, or a decision the bundle says a person must check has not been checked
-        (:func:`~literate.core.calibration.checks_due`).
+        Approving ``filter`` is refused while a paper has no decision, while the agent screened
+        and the calibration is incomplete, or while a decision the bundle says a person must check
+        has not been checked (:func:`~literate.core.calibration.checks_due`).
 
         Approving ``scoping`` also adopts the latest protocol version: ``project.yaml`` gets its
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
@@ -356,6 +358,85 @@ class ProjectFlow:
             self._store.append("decisions", record)
         return decisions
 
+    def confirm(
+        self, paper_ids: list[str] | None, by: str, only: str | None = None
+    ) -> tuple[list[Decision], list[str]]:
+        """A person confirms the agent's current decisions on ``paper_ids`` (``None``: every paper).
+
+        ``only`` keeps the agent decisions with that value. Papers a person has already decided
+        are skipped. Every paper is checked before anything is written.
+
+        Returns:
+            The decisions recorded and the papers skipped.
+
+        Raises:
+            DecisionError: a named paper has no current agent decision, ``only`` is not a decision
+                value, or ``by`` is not a person's id. Nothing is written.
+            TransitionError: the project is not at ``filter``.
+        """
+        require_person(by)
+        self._at_filter("confirmations")
+        if only is not None and only not in ("include", "exclude", "unsure"):
+            raise DecisionError(f"only must be include, exclude or unsure, not {only!r}")
+        agent = latest_agent_decisions(self._store)
+        human = latest_human_decisions(self._store)
+        names = list(agent) if paper_ids is None else paper_ids
+        missing = [p for p in names if p not in agent]
+        if missing:
+            raise DecisionError(
+                f"no current agent decision to confirm for {_first(missing)}; run filter first"
+            )
+        chosen = [p for p in names if only is None or agent[p].decision == only]
+        skipped = [p for p in chosen if p in human]
+        records = [confirmation(agent[p], by) for p in chosen if p not in human]
+        for record in records:
+            self._store.append("decisions", record)
+        return records, skipped
+
+    def submit_manual_filter(self, by: str) -> str:
+        """Submit ``filter`` screened by people alone; returns the summary.
+
+        Drafts the checkpoint as ``by`` if needed. Refused unless every library paper has a
+        person's decision.
+
+        Raises:
+            ApprovalError: ``by`` is not a human id.
+            TransitionError: the project is not at ``filter``, ``filter`` awaits review or is
+                approved, or a paper has no person's decision. Nothing is written.
+        """
+        require_human(by, "submit")
+        machine = self._at_filter("a manual screening")
+        if machine.status in ("awaiting_review", "approved"):
+            raise TransitionError(f"cannot submit filter: it is {machine.status}")
+        papers = self._store.list_papers()
+        human = latest_human_decisions(self._store)
+        undecided = [p for p in papers if p not in human]
+        if undecided:
+            raise TransitionError(
+                f"{len(undecided)} of {len(papers)} papers have no person's decision "
+                f"({_first(undecided)}); record them with literate decide"
+            )
+        counts = {"include": 0, "exclude": 0, "unsure": 0}
+        for paper in papers:
+            counts[human[paper].decision] += 1
+        summary = (
+            f"filter (manual): {len(papers)} papers decided by people: {counts['include']} "
+            f"include, {counts['exclude']} exclude, {counts['unsure']} unsure"
+        )
+        if machine.status != "drafting":
+            self.start_drafting(FILTER, by=by)
+        self.submit(FILTER, summary=summary, by=by)
+        return summary
+
+    def _at_filter(self, what: str) -> StageMachine:
+        machine = self._machine
+        if machine.current_checkpoint != FILTER:
+            raise TransitionError(
+                f"{what} are recorded at {FILTER}; the project is at "
+                f"{machine.current_checkpoint} ({machine.status})"
+            )
+        return machine
+
     def approve_queries(self, by: str) -> int:
         """Approve the latest query plan and reopen ``gather.search`` so its queries can run.
 
@@ -489,11 +570,15 @@ class ProjectFlow:
                 f"({_first(undecided)}); run filter again"
             )
         report = calibration_report(store)
-        if papers and not report.complete:
+        agent_screened = bool(latest_agent_decisions(store))  # a manual screening needs none
+        if papers and agent_screened and not report.complete:
+            both = set(report.labelled) & set(report.screened)
+            open_ = [p for p in report.sample if p not in both]
             raise TransitionError(
                 f"filter cannot be approved: the calibration is incomplete "
                 f"({len(report.labelled)} of {len(report.sample)} labelled by a person, "
-                f"{len(report.screened)} screened by the agent)"
+                f"{len(report.screened)} screened by the agent; still open: "
+                f"{_first(open_)})"
             )
         due = checks_due(store)
         if due:

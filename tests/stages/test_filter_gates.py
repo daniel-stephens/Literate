@@ -78,10 +78,10 @@ def test_the_sample_is_screened_first_and_the_calibration_recorded(tmp_path: Pat
     assert done.data["protocol_version"] == 1 and done.data["sample"] == sample
     assert done.data["n"] == 20 and done.data["agreement"] == pytest.approx(0.95)
     assert done.data["disagreements"] == 1
-    # recorded after the sample's decisions and before the rest
-    decisions = flow.store.read("decisions")
-    agent_times = [d.time for d in decisions if d.by == "filter-agent"]
-    assert agent_times[19] < done.time < agent_times[20]
+    # recorded after the sample's screenings and before the rest: count the agent runs before it
+    events = flow.store.read("events")
+    runs_before = sum(e.kind == "agent.run" for e in events[: events.index(done)])
+    assert runs_before == 20
 
 
 def test_the_calibration_is_recorded_once_per_send_back(tmp_path: Path) -> None:
@@ -160,11 +160,27 @@ def test_approval_waits_for_the_checks_then_passes(tmp_path: Path) -> None:
 
 
 def test_approval_refuses_an_incomplete_calibration(tmp_path: Path) -> None:
+    from literate.core.models import Decision
+
     flow = _flow(tmp_path, papers=MANY[:3])
     flow.start_drafting("filter", by="filter-agent")
-    _decide_all(flow, [p.id for p in MANY[:3]])  # people decided all, the agent none
+    _decide_all(flow, [p.id for p in MANY[:3]])  # people decided all
+    agent = Decision(
+        paper_id="p-00",
+        stage="filter",
+        decision="include",
+        criterion="I1,E1",
+        reason="agent",
+        confidence=0.9,
+        by="filter-agent",
+        protocol_version=1,
+    )
+    flow.store.append("decisions", agent)  # the agent screened one (a run cut short)
     flow.submit("filter", by="filter-agent")
-    with pytest.raises(TransitionError, match=r"calibration is incomplete \(3 of 3 labelled .* 0"):
+    with pytest.raises(
+        TransitionError,
+        match=r"calibration is incomplete \(3 of 3 labelled .* 1 .*still open: p-0[12], p-0[12]\)",
+    ):
         flow.approve("filter", by=HUMAN)
 
 

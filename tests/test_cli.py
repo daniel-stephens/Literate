@@ -18,7 +18,7 @@ from literate.cli import (
 )
 from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
-from literate.core.models import CostRecord, Decision
+from literate.core.models import CostRecord, Decision, PaperRecord
 from literate.core.store import ProjectStore
 from literate.runtime.base import RuntimeConfigError
 from literate.runtime.cost import CostTracker
@@ -1151,3 +1151,59 @@ def test_a_null_criterion_in_a_labels_file_is_manual(
     labels.write_text("labels: [{paper: p-abs, decision: include, criterion: null, reason: r}]\n")
     assert run(tmp_path, "decide", "demo", "--file", str(labels), capsys=capsys)[0] == EXIT_OK
     assert store.read("decisions")[0].criterion == "manual"
+
+
+# ---- confirm, submit, final record (H3-3) --------------------------------------------------------
+
+
+def _screened_many(tmp_path: Path, papers: int = 31) -> ProjectStore:
+    from literate.core.calibration import calibration_sample
+    from tests.stages.test_filter import _to_filter
+    from tests.stages.test_filter_gates import _decide_all, _run
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    records = tuple(PaperRecord(id=f"p-{n:02d}", title=f"Paper {n}") for n in range(papers))
+    _to_filter(flow, start=False, papers=records)
+    _decide_all(flow, calibration_sample(flow.store))
+    assert _run(flow)[0].ok
+    return flow.store
+
+
+def test_checks_due_confirm_and_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from literate.core.calibration import checks_due
+
+    store = _screened_many(tmp_path)
+    due = checks_due(store)
+    assert len(due) == 11
+    code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
+    assert f"checks due: 11 ({', '.join(due[:10])}, …)" in out
+    assert "final: 31 include, 0 exclude, 0 unsure (20 by people)" in out
+    code, _, err = run(tmp_path, "approve", "demo", "filter", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "11 decisions need a person's check" in err
+    code, out, err = run(tmp_path, "confirm", "demo", due[0], capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "confirmed: 1" in out and f"{due[0]}  include" in out
+    code, out, err = run(tmp_path, "confirm", "demo", "--all", "--only", "include", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "confirmed: 10" in out and "skipped (already decided by a person):" in out
+    code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
+    assert "checks due: none" in out and "(31 by people)" in out
+    assert run(tmp_path, "approve", "demo", "filter", capsys=capsys)[0] == EXIT_OK
+
+
+def test_confirm_and_submit_usage(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _at_filter(tmp_path)
+    code, _, err = run(tmp_path, "confirm", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "or give --all" in err
+    code, _, err = run(tmp_path, "confirm", "demo", "p-abs", "--all", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "or give --all" in err
+    code, _, err = run(tmp_path, "confirm", "demo", "p-abs", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "no current agent decision" in err
+    code, _, err = run(tmp_path, "submit", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "only filter can be submitted by hand" in err
+    code, _, err = run(tmp_path, "submit", "demo", "filter", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "2 of 2 papers have no person's decision" in err
+    _label_all(tmp_path, capsys)
+    code, out, err = run(tmp_path, "submit", "demo", "filter", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "status: awaiting_review" in out and "filter (manual): 2 papers" in out

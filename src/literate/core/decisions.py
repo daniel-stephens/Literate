@@ -9,6 +9,10 @@ a person's decision before it is written.
 
 from __future__ import annotations
 
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
 from literate.core.machine import RESERVED_APPROVERS, ApprovalError, require_human
 from literate.core.models import Decision
 from literate.core.protocol import Protocol
@@ -67,6 +71,59 @@ def latest_human_decisions(store: ProjectStore) -> dict[str, Decision]:
     return current
 
 
+class FinalDecision(BaseModel):
+    """A paper's decision as it stands: a person's if any, else the agent's."""
+
+    model_config = ConfigDict(frozen=True)
+
+    decision: Decision
+    source: Literal["person", "agent"]
+
+
+def final_decisions(store: ProjectStore) -> dict[str, FinalDecision]:
+    """Each decided library paper's final decision, in library order.
+
+    A person's latest decision wins over the agent's current one, whether it confirms or
+    overturns it; a paper with neither is left out.
+    """
+    agent = latest_agent_decisions(store)
+    human = latest_human_decisions(store)
+    final: dict[str, FinalDecision] = {}
+    for paper in store.list_papers():
+        if paper in human:
+            final[paper] = FinalDecision(decision=human[paper], source="person")
+        elif paper in agent:
+            final[paper] = FinalDecision(decision=agent[paper], source="agent")
+    return final
+
+
+def included_papers(store: ProjectStore) -> list[str]:
+    """The library papers whose final decision is ``include``, in library order."""
+    return [p for p, f in final_decisions(store).items() if f.decision.decision == "include"]
+
+
+def confirmation(decision: Decision, by: str) -> Decision:
+    """A person's decision that confirms the agent's ``decision``: same value and criterion.
+
+    Raises:
+        DecisionError: ``by`` is not a person's id, or ``decision`` is not the agent's.
+    """
+    require_person(by)
+    if decision.by != FILTER_AGENT:
+        raise DecisionError(f"{decision.paper_id}: only the agent's decision can be confirmed")
+    reason = f"confirmed: {decision.reason}"
+    return Decision(
+        paper_id=decision.paper_id,
+        stage=FILTER,
+        decision=decision.decision,
+        criterion=decision.criterion,
+        reason=reason if len(reason) <= MAX_REASON else reason[: MAX_REASON - 1] + "…",
+        confidence=1.0,
+        by=by,
+        protocol_version=decision.protocol_version,
+    )
+
+
 def human_decision(
     store: ProjectStore,
     protocol: Protocol,
@@ -84,12 +141,7 @@ def human_decision(
         DecisionError: an unknown paper or decision value, a criterion id not in the protocol, a
             blank or over-long reason, or ``by`` is not a human id.
     """
-    try:
-        require_human(by, "a screening decision")
-    except ApprovalError as exc:
-        raise DecisionError(str(exc)) from exc
-    if not _is_human(by):
-        raise DecisionError(f"a screening decision needs a person's id, got {by!r}")
+    require_person(by)
     if not store.has_paper(paper_id):
         raise DecisionError(f"no paper {paper_id!r} in the library")
     if decision not in DECISION_VALUES:
@@ -119,6 +171,21 @@ def human_decision(
         by=by,
         protocol_version=store.meta.protocol_version,
     )
+
+
+def require_person(by: str) -> None:
+    """Refuse ``by`` unless it names a person who may record a screening decision.
+
+    Raises:
+        DecisionError: ``by`` is not a human id (see
+            :func:`~literate.core.machine.require_human`), or is an agent's or the CLI's id.
+    """
+    try:
+        require_human(by, "a screening decision")
+    except ApprovalError as exc:
+        raise DecisionError(str(exc)) from exc
+    if not _is_human(by):
+        raise DecisionError(f"a screening decision needs a person's id, got {by!r}")
 
 
 def _is_human(by: str) -> bool:
