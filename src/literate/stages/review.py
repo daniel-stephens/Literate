@@ -21,7 +21,7 @@ from literate.core.answers import (
     AnswerError,
     answered_papers,
     answers_from_output,
-    latest_agent_answers,
+    current_answers,
 )
 from literate.core.decisions import included_papers
 from literate.core.flow import ProjectFlow
@@ -280,7 +280,7 @@ def run_review(
     papers = included_papers(store)
     if not papers:
         flow.submit(CHECKPOINT, summary="review: no included papers to answer", by=AGENT_ID)
-        return ReviewRunOutcome(ok=True, stop_reason="no_papers", quote_checks=_checks(store))
+        return ReviewRunOutcome(ok=True, stop_reason="no_papers", quote_checks=_tally(store)[2])
     done = answered_papers(store, protocol)
     no_text = [p for p in papers if not any(t.text.strip() for t in _pages(store, p))]
     answered = 0
@@ -313,8 +313,7 @@ def run_review(
         if no_text:
             reason += f"; no page text (upload the PDF): {_first(no_text)}"
         return _stop(flow, protocol, "unanswered", reason, answered, cost)
-    found, not_reported = _found(store)
-    checks = _checks(store)
+    found, not_reported, checks = _tally(store)
     summary = (
         f"review: {len(papers)} papers answered: {found} found, {not_reported} not reported; "
         f"quote checks: {checks['exact']} exact, {checks['fuzzy']} fuzzy, "
@@ -332,28 +331,15 @@ def run_review(
     )
 
 
-def _current(store: ProjectStore) -> list[Answer]:
-    included = set(included_papers(store))
-    return [
-        a
-        for paper, answers in latest_agent_answers(store).items()
-        if paper in included
-        for a in answers.values()
-    ]
-
-
-def _checks(store: ProjectStore) -> dict[str, int]:
-    counts = dict.fromkeys(QUOTE_CHECKS, 0)
-    for answer in _current(store):
+def _tally(store: ProjectStore) -> tuple[int, int, dict[str, int]]:
+    """Found and not-reported counts and quote checks of the current answers, in one read."""
+    current = current_answers(store)
+    checks = dict.fromkeys(QUOTE_CHECKS, 0)
+    for answer in current:
         if answer.quote_check is not None:
-            counts[answer.quote_check] += 1
-    return counts
-
-
-def _found(store: ProjectStore) -> tuple[int, int]:
-    current = _current(store)
+            checks[answer.quote_check] += 1
     found = sum(a.found for a in current)
-    return found, len(current) - found
+    return found, len(current) - found, checks
 
 
 def _first(ids: list[str], limit: int = 5) -> str:
@@ -372,14 +358,14 @@ def _stop(
     flow.fail(CHECKPOINT, reason, by=AGENT_ID)
     store = flow.store
     done = answered_papers(store, protocol)
-    found, not_reported = _found(store)
+    found, not_reported, checks = _tally(store)
     return ReviewRunOutcome(
         ok=False,
         stop_reason=stop_reason,
         answered=answered,
         found=found,
         not_reported=not_reported,
-        quote_checks=_checks(store),
+        quote_checks=checks,
         missing=tuple(p for p in included_papers(store) if p not in done),
         reason=reason,
         cost_usd=cost,

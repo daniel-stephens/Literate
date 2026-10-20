@@ -907,3 +907,21 @@ current answer's quote is `not_found` (SPEC §3.8); a person's approval is not b
 on failure). `literate show <slug> review` lists the answers, failed quote checks first. Page text
 and paper fields inside `<paper>` tags go through `data_text`, which neutralises a literal tag.
 
+## People's answers and notes (H4-2a)
+
+At `review`, in any status, a person can verify, correct or give answers, and write notes.
+`ProjectFlow.verify(paper, question, by)` copies the agent's current answer (answer, quote, page,
+quote check) as the person's, with `verified_by` set. `ProjectFlow.answer(rows, by)` records the
+person's own answers, checked like the agent's (`human_answer`: an included paper, a protocol
+question, the type rules, a quote and page when found) and quote-checked against the pages, so a
+person's `not_found` shows too. Every row is checked first. `latest_human_answers` gives each
+paper's newest answer by a person; a send-back of `review` voids only the agent's.
+`final_answers(store)` gives each included paper and question the person's latest answer, else the
+agent's current one, with its source. `current_answers(store)` is the agent's current answers of
+included papers, used by the run's counts and the `auto` check. `ProjectFlow.write_note(paper,
+text, by)` stores `notes/<paper>.md` (the latest replaces it) and records `note.written` (paper,
+by, length). CLI: `literate answer <slug> <paper> <Q> (--verify | --answer … --quote … --page N |
+--not-reported)` and `literate note <slug> <paper> (--text … | --file F)`. `show <slug> review`
+lists the final answers with `person` or `agent`, failed quote checks first, and the papers with
+notes.
+

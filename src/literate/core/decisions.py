@@ -65,7 +65,7 @@ def latest_human_decisions(store: ProjectStore) -> dict[str, Decision]:
         if (
             decision.stage == FILTER
             and decision.protocol_version == version
-            and _is_human(decision.by)
+            and is_person(decision.by)
         ):
             current[decision.paper_id] = decision
     return current
@@ -184,10 +184,10 @@ def require_person(by: str) -> None:
         require_human(by, "a screening decision")
     except ApprovalError as exc:
         raise DecisionError(str(exc)) from exc
-    if not _is_human(by):
+    if not is_person(by):
         raise DecisionError(f"a screening decision needs a person's id, got {by!r}")
 
 
-def _is_human(by: str) -> bool:
+def is_person(by: str) -> bool:
     """Whether ``by`` names a person: not a reserved id, an agent (``…-agent``) or the CLI."""
     return by not in RESERVED_APPROVERS and not by.endswith("-agent") and by != "literate-cli"

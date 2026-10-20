@@ -12,7 +12,14 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
-from literate.core.answers import REVIEW, latest_agent_answers
+from literate.core.answers import (
+    REVIEW,
+    AnswerError,
+    current_answers,
+    human_answer,
+    latest_agent_answers,
+    verification,
+)
 from literate.core.brief import (
     HEADINGS,
     BriefUpdate,
@@ -33,7 +40,7 @@ from literate.core.decisions import (
 )
 from literate.core.dedupe import DedupeResult, dedupe
 from literate.core.machine import AUTO_APPROVER, StageMachine, TransitionError, require_human
-from literate.core.models import Decision, Event, PaperRecord, SearchRun
+from literate.core.models import Answer, Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
@@ -53,6 +60,9 @@ PROTOCOL_CHECKPOINT = "scoping"
 """Approving this checkpoint adopts the latest protocol version for the project."""
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
+NOTE_WRITTEN = "note.written"
+AnswerRow = tuple[str, str, bool, str, str | None, int | None]
+"""A person's answer to record: paper, question, found, answer, quote, page."""
 PAPERS_MERGED = "papers.merged"
 PAPERS_FAILED = "papers.failed"
 MAX_MERGES_LOGGED = 1000
@@ -430,6 +440,96 @@ class ProjectFlow:
         self.submit(FILTER, summary=summary, by=by)
         return summary
 
+    def answer(self, rows: list[AnswerRow], by: str) -> list[Answer]:
+        """Record a person's own answers: ``(paper, question, found, answer, quote, page)`` rows.
+
+        Allowed while the project is at ``review``, whatever its status. Every row is checked and
+        quote-checked (:func:`~literate.core.answers.human_answer`) before any is written.
+
+        Raises:
+            DecisionError: ``by`` is not a person's id.
+            AnswerError: a row is invalid; the message names it. Nothing is written.
+            TransitionError: the project is not at ``review`` or has no adopted protocol.
+        """
+        require_person(by)
+        protocol = self._review_protocol("answers")
+        answers = []
+        for number, (paper, question, found, text, quote, page) in enumerate(rows, start=1):
+            try:
+                answers.append(
+                    human_answer(
+                        self._store,
+                        protocol,
+                        paper,
+                        question,
+                        found=found,
+                        answer=text,
+                        quote=quote,
+                        page=page,
+                        by=by,
+                    )
+                )
+            except AnswerError as exc:
+                where = f"row {number} ({paper} {question})" if len(rows) > 1 else ""
+                raise AnswerError(f"{where}: {exc}" if where else str(exc)) from exc
+        for answer in answers:
+            self._store.append("answers", answer)
+        return answers
+
+    def verify(self, paper_id: str, question_id: str, by: str) -> Answer:
+        """A person confirms the agent's current answer to ``question_id`` for ``paper_id``.
+
+        Raises:
+            DecisionError: ``by`` is not a person's id.
+            AnswerError: there is no current agent answer to verify.
+            TransitionError: the project is not at ``review`` or has no adopted protocol.
+        """
+        require_person(by)
+        self._review_protocol("verifications")
+        current = latest_agent_answers(self._store).get(paper_id, {}).get(question_id)
+        if current is None:
+            raise AnswerError(
+                f"no current agent answer to verify for {paper_id} {question_id}; run review first"
+            )
+        record = verification(current, by)
+        self._store.append("answers", record)
+        return record
+
+    def write_note(self, paper_id: str, text: str, by: str) -> None:
+        """Store a person's review note for ``paper_id`` (``notes/<paper>.md``, latest wins).
+
+        Raises:
+            DecisionError: ``by`` is not a person's id.
+            AnswerError: the paper is unknown or the text is blank.
+        """
+        require_person(by)
+        if not self._store.has_paper(paper_id):
+            raise AnswerError(f"no paper {paper_id!r} in the library")
+        if not text.strip():
+            raise AnswerError("the note must not be blank")
+        self._store.write_note(paper_id, text if text.endswith("\n") else text + "\n")
+        self._store.append(
+            "events",
+            Event(
+                kind=NOTE_WRITTEN,
+                stage=self._machine.current_checkpoint,
+                by=by,
+                data={"paper_id": paper_id, "chars": len(text)},
+            ),
+        )
+
+    def _review_protocol(self, what: str) -> Protocol:
+        machine = self._machine
+        if machine.current_checkpoint != REVIEW:
+            raise TransitionError(
+                f"{what} are recorded at {REVIEW}; the project is at "
+                f"{machine.current_checkpoint} ({machine.status})"
+            )
+        version = self._store.meta.protocol_version
+        if version < 1:
+            raise TransitionError("the project has no adopted protocol; approve scoping first")
+        return protocol_from_yaml(self._store.read_version("protocol", version))
+
     def _at_filter(self, what: str) -> StageMachine:
         machine = self._machine
         if machine.current_checkpoint != FILTER:
@@ -558,16 +658,12 @@ class ProjectFlow:
         if checkpoint != REVIEW or by != AUTO_APPROVER:
             return
         not_found = sorted(
-            {
-                a.paper_id
-                for answers in latest_agent_answers(self._store).values()
-                for a in answers.values()
-                if a.quote_check == "not_found"
-            }
+            {a.paper_id for a in current_answers(self._store) if a.quote_check == "not_found"}
         )
         if not_found:
+            papers = "1 paper" if len(not_found) == 1 else f"{len(not_found)} papers"
             raise TransitionError(
-                f"review cannot be auto-approved: answers in {len(not_found)} papers cite quotes "
+                f"review cannot be auto-approved: answers in {papers} cite quotes "
                 f"that were not found ({_first(not_found)}); a person must check them"
             )
 

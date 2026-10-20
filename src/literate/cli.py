@@ -28,7 +28,7 @@ from typing import Any, TextIO
 import yaml
 
 from literate import __version__
-from literate.core.answers import latest_agent_answers
+from literate.core.answers import AnswerError, answered_papers, final_answers
 from literate.core.brief import BriefMissingError
 from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
@@ -43,7 +43,7 @@ from literate.core.flow import ProjectFlow, full_runs, queries_approval
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.prisma import identification
-from literate.core.protocol import ProtocolError, parse_question_list
+from literate.core.protocol import ProtocolError, parse_question_list, protocol_from_yaml
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import DocumentKind, ProjectStore, StoreError
@@ -479,28 +479,37 @@ _CHECK_ORDER = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3, None: 4
 
 
 def _show_review(store: ProjectStore, out: Output) -> int:
-    """The current answers, failed quote checks first (SPEC §3.8), then the rest."""
-    included = set(included_papers(store))
-    answers = [
-        a
-        for paper, by_question in latest_agent_answers(store).items()
-        if paper in included
-        for a in by_question.values()
-    ]
-    answers.sort(key=lambda a: (_CHECK_ORDER[a.quote_check], a.paper_id, a.question_id))
+    """The final answers, failed quote checks first (SPEC §3.8), with who gave each; notes."""
+    final = final_answers(store)
+    included = included_papers(store)
+    rows = [(paper, item) for paper, by_question in final.items() for item in by_question.values()]
+    rows.sort(key=lambda r: (_CHECK_ORDER[r[1].answer.quote_check], r[0], r[1].answer.question_id))
     out.fact(
         "answers",
-        [a.model_dump(mode="json", exclude={"time"}) for a in answers],
+        [
+            {**item.answer.model_dump(mode="json", exclude={"time"}), "source": item.source}
+            for _, item in rows
+        ],
         "\n".join(
-            f"{a.quote_check or 'not reported':<12} {a.paper_id}  {a.question_id}  {a.answer}"
-            + (f'  (p. {a.page}: "{a.quote}")' if a.found else "")
-            for a in answers
+            f"{item.answer.quote_check or 'not reported':<12} {item.source:<6} {paper}  "
+            f"{item.answer.question_id}  {item.answer.answer}"
+            + (f'  (p. {item.answer.page}: "{item.answer.quote}")' if item.answer.found else "")
+            for paper, item in rows
         )
         or "no answers yet (literate run … review)",
     )
-    unanswered = [p for p in included_papers(store) if p not in latest_agent_answers(store)]
+    version = store.meta.protocol_version
+    done = (
+        answered_papers(store, protocol_from_yaml(store.read_version("protocol", version)))
+        if version >= 1
+        else set()
+    )
+    unanswered = [p for p in included if p not in done]
     if unanswered:
         out.fact("unanswered", unanswered, f"unanswered: {', '.join(unanswered)}")
+    notes = store.list_notes()
+    if notes:
+        out.fact("notes", notes, f"notes: {', '.join(notes)}")
     return EXIT_OK
 
 
@@ -850,6 +859,60 @@ def cmd_submit(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_answer(args: argparse.Namespace, out: Output) -> int:
+    """Verify the agent's answer, or record your own (found with a quote, or not reported)."""
+    by = _human(args)
+    modes = sum([args.verify, args.answer is not None, args.not_reported])
+    if modes != 1:
+        raise CliError("give exactly one of --verify, --answer or --not-reported")
+    flow = ProjectFlow(_open(args))
+    if args.verify:
+        if args.quote is not None or args.page is not None:
+            raise CliError("--quote and --page go with --answer")
+        record = flow.verify(args.paper, args.question, by=by)
+    else:
+        if args.not_reported and (args.quote is not None or args.page is not None):
+            raise CliError("a not reported answer has no --quote or --page")
+        (record,) = flow.answer(
+            [
+                (
+                    args.paper,
+                    args.question,
+                    not args.not_reported,
+                    args.answer or "",
+                    args.quote,
+                    args.page,
+                )
+            ],
+            by=by,
+        )
+    out.fact("paper_id", record.paper_id)
+    out.fact("question_id", record.question_id)
+    out.fact("answer", record.answer)
+    out.fact("quote_check", record.quote_check, f"quote_check: {record.quote_check or '-'}")
+    out.fact("by", record.by)
+    return EXIT_OK
+
+
+def cmd_note(args: argparse.Namespace, out: Output) -> int:
+    """Write your review note for a paper (``notes/<paper>.md``; the latest replaces it)."""
+    by = _human(args)
+    if (args.text is None) == (args.file is None):
+        raise CliError("give the note with --text or --file")
+    if args.file is not None:
+        try:
+            text = Path(args.file).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise CliError(f"cannot read {args.file}: {exc}") from exc
+    else:
+        text = args.text
+    flow = ProjectFlow(_open(args))
+    flow.write_note(args.paper, text, by=by)
+    out.fact("paper_id", args.paper)
+    out.fact("note", f"notes/{args.paper}.md")
+    return EXIT_OK
+
+
 def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
     """The rows of a labels file: ``labels: [{paper, decision, criterion, reason}]``.
 
@@ -1043,6 +1106,26 @@ def build_parser() -> argparse.ArgumentParser:
     confirm.add_argument("--by", default=None, help="your id (default: $USER)")
     confirm.set_defaults(func=cmd_confirm)
 
+    answer = sub.add_parser("answer", help="verify the review agent's answer, or give your own")
+    answer.add_argument("slug")
+    answer.add_argument("paper")
+    answer.add_argument("question", help="the question id, e.g. Q1")
+    answer.add_argument("--verify", action="store_true", help="confirm the agent's answer")
+    answer.add_argument("--answer", default=None, help="your answer (found in the paper)")
+    answer.add_argument("--quote", default=None, help="a verbatim quote supporting it")
+    answer.add_argument("--page", type=int, default=None, help="the quote's page")
+    answer.add_argument("--not-reported", action="store_true", help="the paper does not say")
+    answer.add_argument("--by", default=None, help="your id (default: $USER)")
+    answer.set_defaults(func=cmd_answer)
+
+    note = sub.add_parser("note", help="write your review note for a paper")
+    note.add_argument("slug")
+    note.add_argument("paper")
+    note.add_argument("--text", default=None, help="the note")
+    note.add_argument("--file", default=None, help="read the note from a file")
+    note.add_argument("--by", default=None, help="your id (default: $USER)")
+    note.set_defaults(func=cmd_note)
+
     submit = sub.add_parser("submit", help="submit filter screened by people alone")
     submit.add_argument("slug")
     submit.add_argument("checkpoint", help="filter")
@@ -1113,6 +1196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ProtocolError,
         BriefMissingError,
         DecisionError,
+        AnswerError,
     ) as exc:
         sys.stderr.write(f"literate: {exc}\n")
         return EXIT_USER_ERROR
