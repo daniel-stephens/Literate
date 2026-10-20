@@ -48,6 +48,8 @@ from literate.core.review_types import ReviewSettings, get_bundle, validate_bund
 _M = TypeVar("_M", bound=StoreModel)
 
 META_FILE = "project.yaml"
+CONFIG_FILE = "config.yaml"
+"""The review's runtime, model and databases (:mod:`literate.core.review_config`)."""
 TEMP_PREFIX = ".tmp-"
 FILE_MODE = 0o600
 """The mode of every file the store writes, whichever write path made it: owner-only, as
@@ -416,6 +418,21 @@ class ProjectStore:
         text = yaml.safe_dump(meta.model_dump(mode="json"), sort_keys=False)
         _atomic_write(self._path / META_FILE, text.encode("utf-8"))
         self._meta = meta
+
+    # ---- review config ---------------------------------------------------------------------------
+
+    def read_config_text(self) -> str | None:
+        """The text of ``config.yaml`` (the review's runtime, model and databases), if any.
+
+        Raises:
+            CorruptProjectError: The file is not valid UTF-8.
+        """
+        target = self._path / CONFIG_FILE
+        return _read_text(target, CONFIG_FILE) if target.is_file() else None
+
+    def write_config_text(self, text: str) -> None:
+        """Replace ``config.yaml`` atomically; :mod:`literate.core.review_config` validates it."""
+        _atomic_write(self._path / CONFIG_FILE, text.encode("utf-8"))
 
     # ---- versioned documents ---------------------------------------------------------------------
 

@@ -112,3 +112,9 @@ enter your id in the header (it is sent with every decision), and approve, send 
 draft of the current checkpoint, run the scoping agent, and use the chat beside it. `make setup`
 installs the UI's pinned packages (`npm ci`; Node 22.22+ or 24.15+, which the pinned Vite, Vitest and
 jsdom need); `make check` runs its lint, build and tests too.
+
+Each review has its own configuration on the Project page, saved in the project's `config.yaml`:
+the runtime and model every agent in the review uses, and the databases searches and citation
+lookups may call. "Test connections" runs a one-record live search on every database and shows
+which answer. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
+keys stay in the server's `.env`.

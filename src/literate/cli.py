@@ -41,6 +41,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
+from literate.core.review_config import load_config, resolve_agent
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import ProjectStore, StoreError
@@ -246,8 +247,8 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
 def _run_snowball(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
     """``run gather.snowball``: the citation lookups, then the snowball agent's selection."""
     store = flow.store
-    tracker, runtime = _runtime(args, store)
-    outcome = run_snowball(flow, runtime, tracker, request=args.request or "", model=args.model)
+    tracker, runtime, model = _runtime(args, store)
+    outcome = run_snowball(flow, runtime, tracker, request=args.request or "", model=model)
     out.fact("checkpoint", "gather.snowball")
     out.fact("status", flow.machine.status)
     out.fact("ok", outcome.ok)
@@ -268,8 +269,8 @@ def _run_snowball(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> i
 def _run_synthesis(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
     """``run synthesis``: the synthesis agent drafts the report, then it is submitted."""
     store = flow.store
-    tracker, runtime = _runtime(args, store)
-    outcome = run_synthesis(flow, runtime, tracker, request=args.request or "", model=args.model)
+    tracker, runtime, model = _runtime(args, store)
+    outcome = run_synthesis(flow, runtime, tracker, request=args.request or "", model=model)
     out.fact("checkpoint", "synthesis")
     out.fact("status", flow.machine.status)
     out.fact("ok", outcome.ok)
@@ -290,13 +291,13 @@ def _run_synthesis(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> 
 def _run_review(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
     """``run review``: answer every included paper without current answers, then submit."""
     store = flow.store
-    tracker, runtime = _runtime(args, store)
+    tracker, runtime, model = _runtime(args, store)
     outcome = run_review(
         flow,
         runtime,
         tracker,
         request=args.request or "",
-        model=args.model,
+        model=model,
         max_papers=args.max_papers,
     )
     out.fact("checkpoint", "review")
@@ -333,13 +334,13 @@ def _run_review(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
 def _run_filter(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
     """``run filter``: screen every paper without a current decision, then submit."""
     store = flow.store
-    tracker, runtime = _runtime(args, store)
+    tracker, runtime, model = _runtime(args, store)
     outcome = run_filter(
         flow,
         runtime,
         tracker,
         request=args.request or "",
-        model=args.model,
+        model=model,
         max_papers=args.max_papers,
     )
     out.fact("checkpoint", "filter")
@@ -405,8 +406,8 @@ def _run_search(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
         )
         out.fact("next", f"literate show {store.slug} gather.search, then approve or send-back")
         return EXIT_OK
-    tracker, runtime = _runtime(args, store)
-    outcome = run_query_agent(flow, runtime, tracker, request=args.request or "", model=args.model)
+    tracker, runtime, model = _runtime(args, store)
+    outcome = run_query_agent(flow, runtime, tracker, request=args.request or "", model=model)
     out.fact("status", flow.machine.status)
     out.fact("ok", outcome.ok)
     out.fact("stop_reason", outcome.stop_reason)
@@ -460,11 +461,11 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
     if checkpoint == "synthesis":
         return _run_synthesis(args, out, flow)
     lists = _question_lists(flow.store, [Path(p) for p in args.questions])  # before any write
-    tracker, runtime = _runtime(args, flow.store)
+    tracker, runtime, model = _runtime(args, flow.store)
     existing = set(flow.store.list_files())  # an identical list already there is reused
     names = [n if n in existing else flow.store.add_file(n, data).name for n, data in lists]
     outcome = run_scoping(
-        flow, runtime, tracker, question_files=names, request=args.request or "", model=args.model
+        flow, runtime, tracker, question_files=names, request=args.request or "", model=model
     )
     out.fact("checkpoint", checkpoint)
     out.fact("status", flow.machine.status)
@@ -511,15 +512,22 @@ def _question_lists(store: ProjectStore, paths: list[Path]) -> list[tuple[str, b
     return lists
 
 
-def _runtime(args: argparse.Namespace, store: ProjectStore) -> tuple[CostTracker, AgentRuntime]:
-    """The cost tracker and the runtime named by ``--runtime`` or ``$LITERATE_RUNTIME``."""
+def _runtime(
+    args: argparse.Namespace, store: ProjectStore
+) -> tuple[CostTracker, AgentRuntime, str | None]:
+    """The cost tracker, runtime and model of a run.
+
+    ``--runtime`` and ``--model`` win; otherwise the review's ``config.yaml``, then
+    ``$LITERATE_RUNTIME`` and the runtime's default model.
+    """
     try:
-        name = args.runtime or runtime_name_from_env()
+        runtime_name, model = resolve_agent(load_config(store), args.runtime, args.model)
+        name = runtime_name or runtime_name_from_env()
         tracker = CostTracker(store)
-    except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
+    except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD, bad config.yaml
         raise CliError(str(exc)) from exc
     try:
-        return tracker, make_runtime(name, tracker)
+        return tracker, make_runtime(name, tracker), model
     except (ValueError, RuntimeConfigError) as exc:  # unknown name, no API key; bugs propagate
         raise CliError(f"cannot start the {name} runtime: {exc}") from exc
 
@@ -537,9 +545,9 @@ def cmd_chat(args: argparse.Namespace, out: Output) -> int:
         return EXIT_OK
     if not args.message.strip():
         raise CliError("the message must not be blank")
-    tracker, runtime = _runtime(args, flow.store)
+    tracker, runtime, model = _runtime(args, flow.store)
     try:
-        reply = chat_turn(flow, runtime, tracker, args.message, model=args.model)
+        reply = chat_turn(flow, runtime, tracker, args.message, model=model)
     except ValueError as exc:
         raise CliError(str(exc)) from exc
     out.fact("ok", reply.ok)

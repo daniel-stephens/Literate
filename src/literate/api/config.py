@@ -9,10 +9,19 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from literate.connectors.base import FACTORIES, available_connectors
+import httpx2
+
+from literate.connectors.base import (
+    FACTORIES,
+    ConnectorError,
+    ConnectorUnavailableError,
+    available_connectors,
+)
 from literate.core.machine import auto_approve_enabled
 from literate.runtime import (
     anthropic_adapter,
@@ -20,7 +29,7 @@ from literate.runtime import (
     codex_adapter,
     openai_adapter,
 )
-from literate.runtime.cost import BUDGET_ENV, budget_from_env
+from literate.runtime.cost import BUDGET_ENV, DEFAULT_PRICES, budget_from_env
 from literate.runtime.select import RUNTIME_ENV, RUNTIME_NAMES, runtime_name_from_env
 
 Which = Callable[[str], str | None]
@@ -36,6 +45,24 @@ def _has_module(name: str) -> bool:
 
 def _key_reason(variable: str) -> str | None:
     return None if (os.environ.get(variable) or "").strip() else f"{variable} is not set"
+
+
+CHECK_QUERY = "systematic review"
+"""What the connection check searches for: common enough that every database has hits."""
+
+
+def _priced_models(name: str) -> list[dict[str, Any]]:
+    """The models of runtime ``name`` the cost tracker has prices for (USD per 1M tokens)."""
+    if name == "openai":
+        ids = [m for m in DEFAULT_PRICES if not m.startswith(("claude-", "fake-"))]
+    elif name == "anthropic":
+        ids = [m for m in DEFAULT_PRICES if m.startswith("claude-")]
+    else:
+        return []
+    return [
+        {"id": m, "input_usd": DEFAULT_PRICES[m][0], "output_usd": DEFAULT_PRICES[m][1]}
+        for m in ids
+    ]
 
 
 def _runtime(name: str, which: Which, has_module: HasModule) -> dict[str, Any]:
@@ -64,6 +91,7 @@ def _runtime(name: str, which: Which, has_module: HasModule) -> dict[str, Any]:
         "model_env": model_env,
         "ready": reason is None,
         "reason": reason,
+        "models": _priced_models(name),
     }
 
 
@@ -108,3 +136,43 @@ def server_config(
         ],
         "problems": problems,
     }
+
+
+def check_connector(
+    name: str,
+    env: Mapping[str, str] | None = None,
+    transport: httpx2.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Search database ``name`` for one record and report how it went.
+
+    ``status`` is ``ok`` (with the database's total hits), ``skipped`` (it cannot run here, for
+    example its key is not set) or ``failed`` (it was called and did not answer properly).
+    """
+    started = time.monotonic()
+    status: str
+    reason: str | None
+    total: int | None
+    try:
+        factory = FACTORIES[name]
+        connector = factory(os.environ if env is None else env, transport)
+    except ConnectorUnavailableError as exc:
+        return {"name": name, "status": "skipped", "reason": str(exc), "total": None, "ms": 0}
+    try:
+        with connector:
+            page = connector.search_page(CHECK_QUERY, limit=1)
+    except ConnectorError as exc:
+        status, reason, total = "failed", str(exc), None
+    except Exception as exc:  # reported, not raised: one broken database must not hide the rest
+        status, reason, total = "failed", f"unexpected {type(exc).__name__}: {exc}", None
+    else:
+        status, reason, total = "ok", None, page.total
+    ms = round((time.monotonic() - started) * 1000)
+    return {"name": name, "status": status, "reason": reason, "total": total, "ms": ms}
+
+
+def check_all(
+    env: Mapping[str, str] | None = None, transport: httpx2.BaseTransport | None = None
+) -> list[dict[str, Any]]:
+    """:func:`check_connector` for every database, in parallel, in search order."""
+    with ThreadPoolExecutor(max_workers=len(FACTORIES)) as pool:
+        return list(pool.map(lambda name: check_connector(name, env, transport), FACTORIES))

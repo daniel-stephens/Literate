@@ -85,7 +85,7 @@ def test_gather_search_plan_then_the_approved_queries(
 
     flow = ProjectFlow.create(tmp_path, "search", "Search", "scoping")
     _to_gather_search(flow, SEEDS)
-    monkeypatch.setattr("literate.stages.search.connector_for", lambda name: Provider()(name))
+    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
     runtimes.script = _always(FakeTurn.final(_output()))
     job = _run(client, "search", "gather.search")
     assert job["state"] == "done" and job["result"]["ok"] and job["result"]["plan_version"] == 1
@@ -112,7 +112,7 @@ def test_gather_snowball(
 
     flow = ProjectFlow.create(tmp_path, "snow", "Snow", "scoping")
     _to_snowball(flow)
-    monkeypatch.setattr("literate.stages.snowball.connector_for", provider)
+    monkeypatch.setattr("literate.core.review_config.connector_for", provider)
     runtimes.script = _always(FakeTurn.final(_selection(GO)))
     job = _run(client, "snow", "gather.snowball")
     assert job["state"] == "done" and job["result"]["selected"] == 1

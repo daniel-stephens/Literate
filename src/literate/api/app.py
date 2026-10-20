@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from literate import __version__
-from literate.api.config import server_config
+from literate.api.config import check_all, server_config
 from literate.core.answers import AnswerError
 from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
@@ -45,6 +45,12 @@ from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_slug
 from literate.core.protocol import ProtocolError
+from literate.core.review_config import (
+    ReviewConfigError,
+    load_config,
+    resolve_agent,
+    save_config,
+)
 from literate.core.review_types import UnknownBundleError
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import (
@@ -181,6 +187,14 @@ class Note(HumanAction):
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 """Largest PDF one upload request may carry."""
+
+
+class ConfigIn(HumanAction):
+    """Body of ``PUT /projects/{slug}/config``: the whole config; ``null`` is the default."""
+
+    runtime: str | None = None
+    model: str | None = Field(default=None, max_length=100)
+    databases: list[str] | None = Field(default=None, max_length=20)
 
 
 class ChatIn(BaseModel):
@@ -328,14 +342,21 @@ def create_app(
     def flow(slug: str) -> ProjectFlow:
         return ProjectFlow(ProjectStore.open(root, slug))
 
-    def runtime_for(store: ProjectStore, name: str | None) -> tuple[CostTracker, AgentRuntime]:
+    def runtime_for(
+        store: ProjectStore, name: str | None, model: str | None
+    ) -> tuple[CostTracker, AgentRuntime, str | None]:
+        """The tracker, runtime and model of a run: the request's, else the review's config."""
+        try:
+            name, model = resolve_agent(load_config(store), name, model)
+        except ReviewConfigError as exc:
+            raise InputError(str(exc)) from exc
         try:
             chosen = name or runtime_name_from_env()
             tracker = CostTracker(store)
         except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
             raise InputError(str(exc)) from exc
         try:
-            return tracker, build_runtime(chosen, tracker)
+            return tracker, build_runtime(chosen, tracker), model
         except (ValueError, RuntimeConfigError) as exc:  # no API key; bugs propagate as 500
             raise InputError(f"cannot start the {chosen} runtime: {exc}") from exc
 
@@ -358,6 +379,30 @@ def create_app(
     def config() -> dict[str, Any]:
         """What this server can run with: runtimes, models, budget, connectors (no secrets)."""
         return server_config()
+
+    @app.post("/config/connectors/check")
+    async def check_connectors() -> dict[str, Any]:
+        """Run a one-record search on every database that can run here, and say how each went."""
+        return {"connectors": await run_in_threadpool(check_all)}
+
+    @app.get("/projects/{slug}/config")
+    def review_config(slug: str) -> dict[str, Any]:
+        """The review's runtime, model and databases (``null`` is the server's default)."""
+        try:
+            return load_config(ProjectStore.open(root, slug)).model_dump(mode="json")
+        except ReviewConfigError as exc:
+            raise InputError(str(exc)) from exc
+
+    @app.put("/projects/{slug}/config")
+    def set_review_config(slug: str, body: ConfigIn) -> dict[str, Any]:
+        """Replace the review's runtime, model and databases; recorded as an event."""
+        values = body.model_dump(exclude={"by"})
+        with writing(slug):
+            try:
+                saved = save_config(ProjectStore.open(root, slug), values, by=body.by)
+            except ReviewConfigError as exc:
+                raise InputError(str(exc)) from exc
+        return saved.model_dump(mode="json")
 
     @app.get("/projects")
     def list_projects() -> dict[str, Any]:
@@ -452,7 +497,7 @@ def create_app(
                     f"({machine.status})"
                 )
             load_question_lists(project, body.question_files)  # 422 before anything is written
-            tracker, runtime = runtime_for(project.store, body.runtime)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
 
             def job() -> dict[str, Any]:
                 outcome = run_scoping(
@@ -461,7 +506,7 @@ def create_app(
                     tracker,
                     question_files=body.question_files,
                     request=body.request,
-                    model=body.model,
+                    model=model,
                 )
                 return outcome.model_dump()
 
@@ -517,10 +562,10 @@ def create_app(
                     lambda: run_searches(project).model_dump(),
                     stage=checkpoint,
                 )
-            tracker, runtime = runtime_for(project.store, body.runtime)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
 
             def job() -> dict[str, Any]:
-                kw: dict[str, Any] = {"request": body.request, "model": body.model}
+                kw: dict[str, Any] = {"request": body.request, "model": model}
                 if checkpoint == "gather.search":
                     return run_query_agent(project, runtime, tracker, **kw).model_dump()
                 if checkpoint == "gather.snowball":
@@ -670,8 +715,8 @@ def create_app(
             raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
         with writing(slug):  # the turn writes the chat, events and costs
             project = flow(slug)
-            tracker, runtime = runtime_for(project.store, body.runtime)
-            reply = chat_turn(project, runtime, tracker, body.text, model=body.model)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+            reply = chat_turn(project, runtime, tracker, body.text, model=model)
         return {
             "ok": reply.ok,
             "reply": reply.reply,

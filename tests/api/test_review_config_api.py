@@ -1,0 +1,171 @@
+"""The review's config over HTTP, runs that follow it, and the live database check (H5-2b)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from literate.api.app import create_app
+from literate.api.config import CHECK_QUERY, check_all, check_connector
+from literate.connectors.base import ConnectorError, ConnectorUnavailableError, SearchPage
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+
+HUMAN = "dana"
+
+
+class Factory:
+    """Builds fake runtimes; records the runtime names asked for and the runtimes built."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.built: list[FakeRuntime] = []
+
+    def __call__(self, name: str, tracker: CostTracker) -> Any:
+        self.asked.append(name)
+        runtime = FakeRuntime(lambda messages: FakeTurn.final({"reply": "ok"}), tracker)
+        self.built.append(runtime)
+        return runtime
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+
+
+@pytest.fixture
+def factory() -> Factory:
+    return Factory()
+
+
+@pytest.fixture
+def client(tmp_path: Path, factory: Factory) -> TestClient:
+    client = TestClient(create_app(tmp_path, runtime_factory=factory))
+    created = client.post(
+        "/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"}
+    )
+    assert created.status_code == 201
+    return client
+
+
+def test_get_and_put(client: TestClient, tmp_path: Path) -> None:
+    assert client.get("/projects/demo/config").json() == {
+        "runtime": None,
+        "model": None,
+        "databases": None,
+    }
+    body = {"by": HUMAN, "runtime": "openai", "model": "gpt-4.1", "databases": ["pubmed"]}
+    saved = client.put("/projects/demo/config", json=body)
+    assert saved.status_code == 200
+    assert saved.json() == {"runtime": "openai", "model": "gpt-4.1", "databases": ["pubmed"]}
+    assert client.get("/projects/demo/config").json() == saved.json()
+    assert (tmp_path / "demo" / "config.yaml").is_file()
+
+
+def test_put_refuses_bad_values(client: TestClient) -> None:
+    bad = client.put("/projects/demo/config", json={"by": HUMAN, "databases": ["jstor"]})
+    assert bad.status_code == 422 and "unknown database jstor" in bad.json()["detail"]
+    agent = client.put("/projects/demo/config", json={"by": "agent", "runtime": "openai"})
+    assert agent.status_code == 409
+    assert client.get("/projects/ghost/config").status_code == 404
+
+
+def test_chat_uses_the_review_config(client: TestClient, factory: Factory) -> None:
+    client.put("/projects/demo/config", json={"by": HUMAN, "runtime": "fake", "model": "fake-1"})
+    assert client.post("/projects/demo/chat", json={"text": "hi"}).status_code == 200
+    assert factory.asked == ["fake"] and factory.built[0].tasks[0].model == "fake-1"
+    # the request still wins
+    assert client.post("/projects/demo/chat", json={"text": "hi", "model": "other"}).is_success
+    assert factory.built[1].tasks[0].model == "other"
+
+
+def test_server_default_without_config(client: TestClient, factory: Factory) -> None:
+    assert client.post("/projects/demo/chat", json={"text": "hi"}).status_code == 200
+    assert factory.asked == ["fake"] and factory.built[0].tasks[0].model is None
+
+
+# ---- the live check, with stand-in connectors (never the network) ----------------------------
+
+
+class Stub:
+    def __init__(self, outcome: object) -> None:
+        self.outcome = outcome
+        self.queries: list[tuple[str, int]] = []
+        self.closed = False
+
+    def search_page(self, query: str, limit: int = 10) -> SearchPage:
+        self.queries.append((query, limit))
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return SearchPage(records=[], total=int(str(self.outcome)))
+
+    def close(self) -> None:
+        self.closed = True
+
+    def __enter__(self) -> Stub:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+def _factories(monkeypatch: pytest.MonkeyPatch, outcomes: dict[str, object]) -> dict[str, Stub]:
+    built: dict[str, Stub] = {}
+
+    def make(name: str) -> Any:
+        def factory(env: object, transport: object) -> Stub:
+            outcome = outcomes[name]
+            if isinstance(outcome, ConnectorUnavailableError):
+                raise outcome
+            built[name] = Stub(outcome)
+            return built[name]
+
+        return factory
+
+    monkeypatch.setattr("literate.api.config.FACTORIES", {name: make(name) for name in outcomes})
+    return built
+
+
+def test_check_reports_each_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
+    built = _factories(
+        monkeypatch,
+        {
+            "arxiv": 1200,
+            "semantic_scholar": ConnectorError("semantic_scholar: HTTP 429"),
+            "ieee": ConnectorUnavailableError("IEEE_API_KEY is not set"),
+            "pubmed": RuntimeError("parser bug"),
+        },
+    )
+    results = {r["name"]: r for r in check_all()}
+    assert list(results) == ["arxiv", "semantic_scholar", "ieee", "pubmed"]  # search order
+    assert results["arxiv"]["status"] == "ok" and results["arxiv"]["total"] == 1200
+    assert results["semantic_scholar"] == {
+        **results["semantic_scholar"],
+        "status": "failed",
+        "reason": "semantic_scholar: HTTP 429",
+    }
+    assert results["ieee"]["status"] == "skipped"
+    assert results["ieee"]["reason"] == "IEEE_API_KEY is not set"
+    assert results["pubmed"]["status"] == "failed"
+    assert results["pubmed"]["reason"] == "unexpected RuntimeError: parser bug"
+    assert built["arxiv"].queries == [(CHECK_QUERY, 1)] and built["arxiv"].closed
+    assert built["pubmed"].closed  # closed even when the search raised
+
+
+def test_check_with_a_failing_transport() -> None:
+    """A real connector over a transport that always fails: failed, never raised."""
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(500))
+    result = check_connector("crossref", env={}, transport=transport)
+    assert result["status"] == "failed" and result["total"] is None
+    assert check_connector("ieee", env={})["status"] == "skipped"
+
+
+def test_check_route(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _factories(monkeypatch, {"arxiv": 5})
+    response = client.post("/config/connectors/check")
+    assert response.status_code == 200
+    assert [r["name"] for r in response.json()["connectors"]] == ["arxiv"]

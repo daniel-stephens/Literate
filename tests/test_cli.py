@@ -19,6 +19,7 @@ from literate.cli import (
 from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.models import CostRecord, Decision, PaperRecord
+from literate.core.review_config import save_config
 from literate.core.store import ProjectStore
 from literate.runtime.base import RuntimeConfigError
 from literate.runtime.cost import CostTracker
@@ -438,6 +439,21 @@ def test_run_scoping(
     assert [m.text for m in store.read("chat")] == ["Any date limit?"]
 
 
+def test_run_follows_the_review_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _at_scoping(tmp_path, capsys)
+    asked = _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+    save_config(store, {"runtime": "openai"}, by="dana")
+    code, _, err = run(tmp_path, "run", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert asked == ["openai"]  # the review's config, over LITERATE_RUNTIME
+    store.write_config_text("runtime: [broken]\n")
+    code, _, err = run(tmp_path, "chat", "demo", "hello", capsys=capsys)
+    assert code != EXIT_OK and "config.yaml cannot be read" in err
+
+
 def test_run_scoping_with_questions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -746,7 +762,7 @@ def _at_gather_search(
 
     flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
     _to_gather_search(flow, [])
-    monkeypatch.setattr("literate.stages.search.connector_for", lambda name: Provider()(name))
+    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
     return flow.store
 
 
@@ -849,7 +865,7 @@ def _at_gather_snowball(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Proj
 
     flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
     _to_snowball(flow)
-    monkeypatch.setattr("literate.stages.snowball.connector_for", provider)
+    monkeypatch.setattr("literate.core.review_config.connector_for", provider)
     return flow.store
 
 
