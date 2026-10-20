@@ -986,3 +986,18 @@ the review sample, and a run whose sample failed says the rest waited on it; the
 `review_calibration.done` event is recorded after a successful approval, never by a refused one;
 `show … review` says "calibration: not needed" when no answer is the agent's.
 
+## PRISMA counts, the diagram and the exports (`literate.core.prisma`, `literate.export.report`, H4-4b)
+
+`prisma(store)` adds screening and inclusion to the identification counts, all from the log and the
+decision record. Screening: papers with a final decision (`final_decisions`); excluded, split by the
+criterion ids that decided each exclusion (a decision naming several counts under each); unsure;
+and who screened: agent-screened papers a person then checked (confirmed or overturned), agent
+decisions left standing, and papers people decided with no agent decision. So `confirmed:` copies
+are counted as checks, not as an independent screening. Inclusion: `included_papers`, those without
+page text ("reports not retrieved"), and those with a final answer to every question.
+`render_prisma` draws the flow as a Mermaid flowchart in Markdown; the numbers equal `prisma`.
+`export_all(store)` writes `reports/prisma.json`, `reports/prisma.md`, `reports/references.bib` and
+`reports/papers.csv` through the store. `literate export <slug>` runs it at any checkpoint.
+Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
+`export.failed` (the error); the sign-off stands either way.
+

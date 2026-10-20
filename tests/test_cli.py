@@ -341,7 +341,7 @@ def test_not_yet_commands(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         code, out, err = run(tmp_path, name, "demo", "scoping", "--whatever", capsys=capsys)
         assert code == EXIT_NOT_YET and out == "", name
         assert "not implemented yet" in err and item.split(" ")[0] in err, name
-    assert set(NOT_YET) == {"export", "eval"}
+    assert set(NOT_YET) == {"eval"}
 
 
 def test_help_and_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1446,3 +1446,16 @@ def test_synthesis_run_failure_exits_1(
     _fake(monkeypatch, FakeTurn.final({"overview": "x", "questions": []}))
     code, out, err = run(tmp_path, "run", "demo", "synthesis", "--runtime", "fake", capsys=capsys)
     assert code == EXIT_FAILED and "invalid_output" in err and "status: failed" in out
+
+
+# ---- export (H4-4b) ------------------------------------------------------------------------------
+
+
+def test_export_writes_reports(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _at_filter(tmp_path)
+    code, out, err = run(tmp_path, "export", "demo", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "files: reports/prisma.json, reports/prisma.md, reports/references.bib" in out
+    assert "screened: 0; excluded: 0; unsure: 0" in out and "included: 0" in out
+    code, out, _ = run(tmp_path, "--json", "export", "demo", capsys=capsys)
+    assert json.loads(out)["prisma"]["screening"]["screened"] == 0
