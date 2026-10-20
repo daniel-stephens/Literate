@@ -81,7 +81,7 @@ def test_a_call_runs_through_the_executor_and_is_audited(flow: ProjectFlow) -> N
     [
         ("read_paper_pages", {"paper_id": "p-nope"}, "p-nope"),
         ("search_database", {"database": "openalex", "query": "x"}, "not available at checkpoint"),
-        ("approve", {}, ""),
+        ("approve", {}, "not available at checkpoint"),
     ],
 )
 def test_refused_calls_are_error_results(
@@ -105,8 +105,21 @@ def test_submit_validates_and_hands_over(flow: ProjectFlow) -> None:
             return bad, good
 
     bad, good = anyio.run(run)
-    assert bad.isError and "does not match the schema" in bad.content[0].text
+    assert bad.isError and "does not match the schema at verdict" in bad.content[0].text
     assert not good.isError and submitted == [{"verdict": "yes"}]
+
+
+def test_the_first_submission_stands(flow: ProjectFlow) -> None:
+    submitted: list[dict[str, Any]] = []
+
+    async def run() -> Any:
+        async with _session(flow, submitted) as client:
+            await client.call_tool(SUBMIT_TOOL, {"verdict": "yes"})
+            return await client.call_tool(SUBMIT_TOOL, {"verdict": "no"})
+
+    second = anyio.run(run)
+    assert second.isError and "already submitted" in second.content[0].text
+    assert submitted == [{"verdict": "yes"}]
 
 
 def test_the_entry_point_writes_the_submission(flow: ProjectFlow, tmp_path: Path) -> None:

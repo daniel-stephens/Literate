@@ -157,6 +157,10 @@ def prompt_hash(task: AgentTask) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+SUBMIT_TOOL = "submit_output"
+"""The synthetic tool every runtime offers for the final output (reserved in the tool registry)."""
+
+
 def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
     """Check ``output`` against a JSON ``schema``: ``None`` if valid, else the error message."""
     if schema is None:

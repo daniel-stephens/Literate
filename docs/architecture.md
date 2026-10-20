@@ -1124,8 +1124,23 @@ because 2.x needs pydantic ≥ 2.12) over a `StageTools` executor. `list_tools` 
 allowed, registered tools, the same as an in-process runtime sees, plus `submit_output` with the stage's
 output schema as its parameters. `call_tool` runs each call through `StageTools.call`, so the
 allowlist, argument checks and `tool.call` events are unchanged; a refusal or failure is an MCP error
-result. A `submit_output` that matches the schema goes to `on_submit`; one that does not is an error the
-agent can correct. `python -m literate.runtime.mcp_server --project DIR --checkpoint C --by ID --schema
+result. The first `submit_output` that matches the schema (`runtime.base.validate_output`) goes to
+`on_submit`; an invalid one is an error the agent can correct, and a second valid one is refused.
+Tool calls run on a worker thread. `python -m literate.runtime.mcp_server --project DIR --checkpoint C --by ID --schema
 FILE --output FILE` serves it over stdio for an agent CLI (H5-5c) and writes the submission to
 `--output`, the one file this module writes.
+
+## The `claude_agent_sdk` runtime (`literate.runtime.claude_agent_sdk_adapter`, H5-5b)
+
+`ClaudeAgentSdkRuntime(tracker, model=, sdk=)` runs a task on the Claude Agent SDK's `query`. The task's
+tools and `submit_output` are bridged in as an in-process MCP server (`create_sdk_mcp_server`, tool
+names `mcp__literate__<tool>`). Each tool call goes through the stage's executor, so the allowlist
+and audit events are those of every other runtime. Claude Code's own tools are off (`tools=[]`),
+only the bridged tools are allowed, and `permission_mode="dontAsk"`. The first valid `submit_output`
+is the output. The budget is per run: with nothing left no call is made; the SDK gets the remainder as
+`max_budget_usd`; afterwards `CostTracker.record(reported_usd=)` charges the larger of the SDK's
+`total_cost_usd` and the price table's cost for the reported usage. The result message's subtype
+maps to `max_turns`, `budget` or `invalid_output` when nothing valid was submitted, and an SDK or CLI
+failure is `error` (redacted). The SDK is imported lazily and can be injected, so the tests use a fake
+SDK and CI does not install it. `LITERATE_RUNTIME=claude_agent_sdk` selects it.
 
