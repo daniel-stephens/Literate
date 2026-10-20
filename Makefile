@@ -56,6 +56,7 @@ web-check:
 	cd web && npm run lint && npm run build && npm test
 
 ## eval: live, budget-capped evaluation on the benchmark papers (SPEC §6). Not part of `check`.
+## It sources .env as shell, so .env must hold plain KEY=value lines (no spaces around =).
 EVAL_PAPERS ?= ../LiteratureAgent/media/documents
 EVAL_LABELS ?= eval/labels/filter.yaml
 EVAL_SLUG ?= eval-benchmarks-$(shell date -u +%Y%m%d-%H%M)

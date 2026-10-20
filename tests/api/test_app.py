@@ -335,3 +335,34 @@ def test_new_only_starts_after_the_existing_events(client: TestClient, tmp_path:
         headers={"Last-Event-ID": str(lines)},  # a reconnect still gets what it missed
     )
     assert _parse_sse(resumed.text)[0]["id"] == lines + 1
+
+
+# ---- every checkpoint's view (H5-1a) -------------------------------------------------------------
+
+
+def test_every_checkpoint_view_matches_the_cli(
+    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from literate.core.flow import ProjectFlow
+    from literate.core.stages import CHECKPOINTS
+    from literate.runtime.cost import CostTracker
+    from literate.runtime.fake import FakeRuntime, FakeTurn
+    from literate.stages.synthesis import run_synthesis
+    from tests.core.test_synthesis import _output
+    from tests.stages.test_synthesis import to_synthesis
+
+    flow = ProjectFlow.create(tmp_path, "views", "Views", "scoping")
+    to_synthesis(flow)  # people screened and answered; the review is approved
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    assert run_synthesis(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker).ok
+    shown = [c for c in CHECKPOINTS if c != "done"]
+    assert len(shown) == 8
+    for checkpoint in shown:
+        api = client.get(f"/projects/views/checkpoints/{checkpoint}")
+        assert api.status_code == 200, checkpoint
+        assert api.json() == _cli_json(tmp_path, capsys, "show", "views", checkpoint), checkpoint
+    report = client.get("/projects/views/checkpoints/synthesis").json()
+    assert report["document"] == "report" and report["version"] == 1
+    review = client.get("/projects/views/checkpoints/review").json()
+    assert review["calibration"] is None and len(review["answers"]) == 6
+    assert client.get("/projects/views/checkpoints/done").status_code == 422

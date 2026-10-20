@@ -1,0 +1,335 @@
+"""What each checkpoint looks like: the facts ``literate show`` prints and the API returns.
+
+:func:`checkpoint_view` builds a :class:`View` for a checkpoint: an ordered set of facts, each with
+its JSON value and its text line, plus an optional free-text block (a draft). The CLI prints a view
+as lines or as one JSON object; the API returns its facts. One function serves both, so the two
+never drift apart (SPEC §3.9).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from literate.core.answers import (
+    adopted_questions,
+    answer_checks_due,
+    final_answers,
+    review_calibration_report,
+)
+from literate.core.calibration import calibration_report, checks_due
+from literate.core.decisions import (
+    final_decisions,
+    included_papers,
+    latest_agent_decisions,
+    latest_human_decisions,
+)
+from literate.core.flow import full_runs, queries_approval
+from literate.core.prisma import identification
+from literate.core.protocol import protocol_from_yaml
+from literate.core.store import ProjectStore
+
+
+class View:
+    """Facts in order, each a JSON value and a text line, and an optional text block."""
+
+    def __init__(self) -> None:
+        self.facts: dict[str, Any] = {}
+        self.lines: list[str] = []
+
+    def fact(self, key: str, value: Any, line: str | None = None) -> None:
+        """Record ``key: value``; ``line`` is the text form (default ``key: <value>``)."""
+        self.facts[key] = value
+        self.lines.append(f"{key}: {plain(value)}" if line is None else line)
+
+    def text(self, block: str) -> None:
+        """A free-text block (a draft); in JSON it is the ``text`` field."""
+        self.facts["text"] = block
+        self.lines.append(block)
+
+
+def plain(value: Any) -> str:
+    """A value as text: booleans ``true``/``false``, ``None`` as ``-``, lists comma-joined."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "-"
+    if isinstance(value, list | tuple):
+        return ", ".join(plain(v) for v in value)
+    return str(value)
+
+
+def checkpoint_view(store: ProjectStore, checkpoint: str) -> View:
+    """The facts ``literate show`` prints for ``checkpoint`` (any checkpoint but ``done``)."""
+    out = View()
+    _fill(store, checkpoint, out)
+    return out
+
+
+def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
+    out.fact("slug", store.slug)
+    out.fact("checkpoint", checkpoint)
+    if checkpoint == "gather.upload":
+        papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+        out.fact(
+            "papers",
+            [{"id": p.id, "title": p.title, "year": p.year, "pages": p.page_count} for p in papers],
+            "\n".join(
+                f"{p.id}  {p.year or '-'}  {p.page_count or 0:>3} pp  {p.title}" for p in papers
+            )
+            or "no papers in the library yet",
+        )
+        return
+    if checkpoint == "gather.search":
+        _show_search(store, out)
+        return
+    if checkpoint == "gather.snowball":
+        _show_snowball(store, out)
+        return
+    if checkpoint == "filter":
+        _show_filter(store, out)
+        return
+    if checkpoint == "review":
+        _show_review(store, out)
+        return
+    if checkpoint == "synthesis":
+        latest = store.read_latest("report")
+        if latest is None:
+            out.fact("version", None, "nothing to show: no report yet (literate run … synthesis)")
+            return
+        out.fact("document", "report")
+        out.fact("version", latest[0])
+        out.text(latest[1])
+        return
+    if checkpoint == "project":
+        settings = store.settings.model_dump()
+        out.fact("name", store.meta.name)
+        out.fact("review_type", store.meta.review_type)
+        lines = "\n".join(f"  {key}: {plain(value)}" for key, value in settings.items())
+        out.fact("settings", settings, f"settings:\n{lines}")
+        return
+    latest = store.read_latest("protocol")  # scoping: the draft protocol
+    if latest is None:
+        out.fact("version", None, "nothing to show: the project has no protocol yet")
+        return
+    version, text = latest
+    out.fact("document", "protocol")
+    out.fact("version", version)
+    out.text(text)
+    return
+
+
+def _show_search(store: ProjectStore, out: View) -> None:
+    """The latest query plan, whether its queries are approved, and its full runs if any."""
+    latest = store.read_latest("query_plan")
+    if latest is None:
+        out.fact(
+            "version", None, "nothing to show: no query plan yet (literate run … gather.search)"
+        )
+        return
+    version, text = latest
+    approval = queries_approval(store)
+    approver = approval[1] if approval is not None and approval[0] == version else None
+    out.fact("document", "query_plan")
+    out.fact("version", version)
+    out.fact(
+        "queries_approved_by",
+        approver,
+        f"queries approved by: {approver}" if approver else "queries: not approved",
+    )
+    out.text(text)
+    if approver:
+        runs = full_runs(store, version)
+        out.fact(
+            "runs",
+            [
+                {
+                    "run_id": r.run_id,
+                    "database": r.database,
+                    "status": r.status,
+                    "hits": r.hits,
+                    "total": r.total,
+                    "reason": r.reason,
+                }
+                for r in runs
+            ],
+            "\n".join(
+                f"{r.database}  {r.status}  {r.hits} of {r.total if r.total is not None else '?'}"
+                + (f"  ({r.reason})" if r.reason else "")
+                for r in runs
+            )
+            or "runs: none yet",
+        )
+    counts = identification(store)
+    if counts.databases:
+        out.fact(
+            "identification",
+            counts.model_dump(mode="json"),
+            f"identified: {counts.records_from_databases} from databases, "
+            f"{counts.records_from_uploads} uploaded; {counts.duplicates_removed} duplicates "
+            f"removed; {counts.records_after_duplicates_removed} after duplicates removed",
+        )
+    return
+
+
+def _show_snowball(store: ProjectStore, out: View) -> None:
+    """The latest snowball draft, and what citation searching has added to the library."""
+    latest = store.read_latest("snowball")
+    if latest is None:
+        out.fact(
+            "version",
+            None,
+            "nothing to show: no snowball draft yet (literate run … gather.snowball)",
+        )
+        return
+    version, text = latest
+    out.fact("document", "snowball")
+    out.fact("version", version)
+    out.text(text)
+    counts = identification(store)
+    if counts.records_from_citation_searching:
+        out.fact(
+            "records_from_citation_searching",
+            counts.records_from_citation_searching,
+            f"added by citation searching: {counts.records_from_citation_searching}",
+        )
+    return
+
+
+_FILTER_ORDER = {"unsure": 0, "include": 1, "exclude": 2}
+
+
+def _show_filter(store: ProjectStore, out: View) -> None:
+    """Each paper's current agent decision, unsure first, then include, then exclude."""
+    current = latest_agent_decisions(store)
+    papers = store.list_papers()
+    rows = sorted(
+        (current[p] for p in papers if p in current),
+        key=lambda d: (_FILTER_ORDER[d.decision], d.paper_id),
+    )
+    out.fact(
+        "decisions",
+        [
+            {
+                "paper_id": d.paper_id,
+                "decision": d.decision,
+                "criterion": d.criterion,
+                "confidence": d.confidence,
+                "reason": d.reason,
+                "checks": [c.model_dump(mode="json") for c in d.checks],
+            }
+            for d in rows
+        ],
+        "\n".join(
+            f"{d.decision:<8} {d.paper_id}  {d.criterion}  {d.confidence:.2f}  {d.reason}"
+            for d in rows
+        )
+        or "no decisions yet (literate run … filter)",
+    )
+    unscreened = [p for p in papers if p not in current]
+    if unscreened:
+        out.fact("unscreened", unscreened, f"unscreened: {', '.join(unscreened)}")
+    human = latest_human_decisions(store)
+    out.fact(
+        "human_decisions",
+        [
+            {
+                "paper_id": d.paper_id,
+                "decision": d.decision,
+                "criterion": d.criterion,
+                "reason": d.reason,
+                "by": d.by,
+            }
+            for d in sorted(human.values(), key=lambda d: d.paper_id)
+        ],
+        "\n".join(
+            f"person   {d.paper_id}  {d.decision}  {d.criterion}  by {d.by}: {d.reason}"
+            for d in sorted(human.values(), key=lambda d: d.paper_id)
+        )
+        or "no decisions by a person yet",
+    )
+    report = calibration_report(store)
+    agreement = "-" if report.agreement is None else f"{report.agreement:.2f}"
+    kappa = "-" if report.kappa is None else f"{report.kappa:.2f}"
+    out.fact(
+        "calibration",
+        report.model_dump(mode="json"),
+        f"calibration: {len(report.labelled)} of {len(report.sample)} labelled, "
+        f"{report.n} compared, agreement {agreement}, kappa {kappa}"
+        + "".join(
+            f"\n  disagree {d.paper_id}: agent {d.agent}, person {d.human}"
+            for d in report.disagreements
+        ),
+    )
+    final = final_decisions(store)
+    totals = {"include": 0, "exclude": 0, "unsure": 0}
+    for item in final.values():
+        totals[item.decision.decision] += 1
+    by_people = sum(item.source == "person" for item in final.values())
+    out.fact(
+        "final",
+        {**totals, "by_people": by_people},
+        f"final: {totals['include']} include, {totals['exclude']} exclude, "
+        f"{totals['unsure']} unsure ({by_people} by people)",
+    )
+    due = checks_due(store)
+    out.fact(
+        "checks_due",
+        due,
+        "checks due: "
+        + (
+            f"{len(due)} ({', '.join(due[:10])}{', …' if len(due) > 10 else ''})" if due else "none"
+        ),
+    )
+    return
+
+
+_CHECK_ORDER = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3, None: 4}
+
+
+def _show_review(store: ProjectStore, out: View) -> None:
+    """The final answers, failed quote checks first (SPEC §3.8), with who gave each; notes."""
+    final = final_answers(store)
+    included = included_papers(store)
+    rows = [(paper, item) for paper, by_question in final.items() for item in by_question.values()]
+    rows.sort(key=lambda r: (_CHECK_ORDER[r[1].answer.quote_check], r[0], r[1].answer.question_id))
+    out.fact(
+        "answers",
+        [
+            {**item.answer.model_dump(mode="json", exclude={"time"}), "source": item.source}
+            for _, item in rows
+        ],
+        "\n".join(
+            f"{item.answer.quote_check or 'not reported':<12} {item.source:<6} {paper}  "
+            f"{item.answer.question_id}  {item.answer.answer}"
+            + (f'  (p. {item.answer.page}: "{item.answer.quote}")' if item.answer.found else "")
+            for paper, item in rows
+        )
+        or "no answers yet (literate run … review)",
+    )
+    version = store.meta.protocol_version
+    questions = set(adopted_questions(store))
+    done = {p for p, by_question in final.items() if questions <= by_question.keys()}
+    unanswered = [p for p in included if p not in done]
+    if unanswered:
+        out.fact("unanswered", unanswered, f"unanswered: {', '.join(unanswered)}")
+    if not any(item.source == "agent" for row in final.values() for item in row.values()):
+        out.fact("calibration", None, "calibration: not needed (no agent answers)")
+    elif version >= 1:
+        report = review_calibration_report(
+            store, protocol_from_yaml(store.read_version("protocol", version))
+        )
+        agreement = "-" if report.agreement is None else f"{report.agreement:.2f}"
+        checked = len(report.sample) - len(report.unchecked) - len(report.unanswered)
+        out.fact(
+            "calibration",
+            report.model_dump(mode="json"),
+            f"calibration: {checked} of {len(report.sample)} sample papers checked, "
+            f"{report.compared} answers compared, agreement {agreement}",
+        )
+    due = [f"{p} {q}" for p, q in answer_checks_due(store)]
+    shown = ", ".join(due[:10]) + (", …" if len(due) > 10 else "")
+    out.fact("checks_due", due, f"checks due: {len(due)} ({shown})" if due else "checks due: none")
+    notes = store.list_notes()
+    if notes:
+        out.fact("notes", notes, f"notes: {', '.join(notes)}")
+    return

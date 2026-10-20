@@ -194,7 +194,10 @@ def task_text(task: AgentTask, messages: list[Message] | None = None) -> str:
 
 
 _KEY_LIKE = re.compile(r"\bs?sk-[A-Za-z0-9_\-*]{6,}")
-"""An API key or a provider's masked echo of one (``sk-…``, ``sk-proj-…``, ``sk-ant-…``)."""
+"""An API key or a provider's masked echo of one (``sk-…``, ``sk-proj-…``, ``sk-ant-…``).
+
+The optional leading ``s`` is there because OpenAI echoes the key as given: a key pasted with a
+stray character (``ssk-proj-…``, seen in the 2026-10-20 eval) must be caught too."""
 
 
 def redact_secrets(text: str) -> str:
