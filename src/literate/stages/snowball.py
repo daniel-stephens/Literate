@@ -23,9 +23,12 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import PaperRecord, SearchRun
 from literate.core.snowball import (
+    MAX_ABSTRACT,
+    MAX_PROBLEMS,
     SNOWBALL_OUTPUT_SCHEMA,
     Candidate,
     FoundBy,
+    LookupCounts,
     SnowballDraft,
     SnowballError,
     draft_to_yaml,
@@ -39,6 +42,7 @@ from literate.tools.read_tools import register_read_tools
 from literate.tools.registry import ToolRegistry, shorten
 from literate.tools.search_tools import ConnectorProvider
 from literate.tools.snowball_tools import (
+    LOOKUP_LIMIT_MAX,
     SNOWBALL_SOURCES,
     register_snowball_tools,
     run_citation_lookup,
@@ -51,8 +55,6 @@ LOOKUP_LIMIT = 20
 """Records per lookup: each seed's references and its citations, in each source."""
 MAX_SHOWN = 300
 """Most candidates shown to the agent; the rest are kept in the draft as not shown."""
-MAX_ABSTRACT = 300
-"""Characters of each candidate's abstract shown to the agent."""
 MAX_DRAFT_CHARS = 20_000
 
 _log = logging.getLogger(__name__)
@@ -101,10 +103,18 @@ def run_snowball(
 ) -> SnowballOutcome:
     """Look up candidates, have the agent select from them, write the draft and submit it.
 
+    When no lookup succeeds and at least one failed (the sources are down), the checkpoint fails
+    with the reasons. When every lookup was skipped (no seed has an id the sources know), the draft
+    is submitted with ``stop_reason: no_lookups`` and its summary says so.
+
     Raises:
         TransitionError: the project is not at ``gather.snowball``, has no adopted protocol, or the
             checkpoint cannot be drafted (for example it awaits review). Nothing is written.
+        ValueError: ``limit`` outside 1..:data:`~literate.tools.snowball_tools.LOOKUP_LIMIT_MAX`.
+            Nothing is written.
     """
+    if not 1 <= limit <= LOOKUP_LIMIT_MAX:
+        raise ValueError(f"limit must be between 1 and {LOOKUP_LIMIT_MAX}, got {limit}")
     machine = flow.machine
     store = flow.store
     if machine.current_checkpoint != CHECKPOINT:
@@ -124,6 +134,13 @@ def run_snowball(
     except Exception as exc:  # recorded; the next run starts the lookups again
         _log.exception("the snowball lookups failed")
         return _fail(flow, "error", shorten(f"error: the lookups failed: {exc}"), None)
+    counts = draft.lookup_counts
+    if counts.ok == 0 and counts.failed:
+        problems = "; ".join(draft.lookup_problems)
+        reason = f"error: no lookup succeeded ({_counts(counts)}): {problems}"
+        return _fail(flow, "error", shorten(reason), None)
+    if counts.ok == 0:
+        return _write_and_submit(flow, draft, "no_lookups", None)
     if not draft.candidates:
         return _write_and_submit(flow, draft, "no_candidates", None)
     registry = register_snowball_tools(register_read_tools(ToolRegistry()), connectors)
@@ -206,15 +223,23 @@ def candidates_draft(
     for record in result.added:
         sources = [*found.get(record.id, [])]
         for other in merged_into.get(record.id, []):
-            sources.extend(found.get(other, []))
+            if other != record.id:  # a record found twice under one id is merged into itself
+                sources.extend(found.get(other, []))
         candidates.append((record, tuple(dict.fromkeys(sources))))
     order = sorted(
         range(len(candidates)),
         key=lambda i: (-len({f.seed for f in candidates[i][1]}), i),
     )
+    problems = dict.fromkeys(r.reason or "no reason" for r in runs if r.status == "failed")
     return SnowballDraft(
         protocol_version=protocol_version,
         lookups=tuple(run.run_id for run in runs),
+        lookup_counts=LookupCounts(
+            ok=sum(r.status == "ok" for r in runs),
+            failed=sum(r.status == "failed" for r in runs),
+            skipped=sum(r.status == "skipped" for r in runs),
+        ),
+        lookup_problems=tuple(shorten(p, 300) for p in list(problems)[:MAX_PROBLEMS]),
         candidates=tuple(
             Candidate(
                 id=candidates[i][0].id,
@@ -224,6 +249,7 @@ def candidates_draft(
                 venue=candidates[i][0].venue,
                 found_by=candidates[i][1],
                 shown=rank < MAX_SHOWN,
+                abstract=_cut(candidates[i][0].abstract),
             )
             for rank, i in enumerate(order)
         ),
@@ -236,7 +262,6 @@ def _first_message(store: ProjectStore, draft: SnowballDraft, request: str) -> s
         parts.append(f"The person asks:\n{request.strip()}")
     protocol = store.read_version("protocol", draft.protocol_version)
     parts.append(f"The adopted protocol (v{draft.protocol_version}):\n{protocol.rstrip()}")
-    abstracts = _abstracts(store, draft)
     lines = []
     for candidate in (c for c in draft.candidates if c.shown):
         via = ", ".join(sorted({f"{f.direction} of {f.seed}" for f in candidate.found_by}))
@@ -244,8 +269,8 @@ def _first_message(store: ProjectStore, draft: SnowballDraft, request: str) -> s
         head += f" ({candidate.year})" if candidate.year else ""
         head += f", {candidate.venue}" if candidate.venue else ""
         lines.append(f"{head}\n  found as: {via}")
-        if abstracts.get(candidate.id):
-            lines.append(f"  abstract: {abstracts[candidate.id]}")
+        if candidate.abstract:
+            lines.append(f"  abstract: {candidate.abstract}")
     shown = sum(1 for c in draft.candidates if c.shown)
     hidden = len(draft.candidates) - shown
     more = f", {hidden} more not shown" if hidden else ""
@@ -262,17 +287,17 @@ def _first_message(store: ProjectStore, draft: SnowballDraft, request: str) -> s
     return "\n\n".join(parts)
 
 
-def _abstracts(store: ProjectStore, draft: SnowballDraft) -> dict[str, str]:
-    """Cut abstracts of the shown candidates, read back from the lookup runs."""
-    wanted = {c.id for c in draft.candidates if c.shown}
-    abstracts: dict[str, str] = {}
-    for run_id in draft.lookups:
-        for record in store.read_search_run(run_id).records:
-            if record.id in wanted and record.abstract and record.id not in abstracts:
-                text = " ".join(record.abstract.split())
-                cut = text[:MAX_ABSTRACT]
-                abstracts[record.id] = cut + ("…" if cut != text else "")
-    return abstracts
+def _cut(abstract: str | None) -> str | None:
+    """The first :data:`MAX_ABSTRACT` characters of ``abstract`` on one line, ``…`` when cut."""
+    if not abstract or not abstract.strip():
+        return None
+    text = " ".join(abstract.split())
+    cut = text[:MAX_ABSTRACT]
+    return cut + ("…" if cut != text else "")
+
+
+def _counts(counts: LookupCounts) -> str:
+    return f"{counts.ok} ok, {counts.failed} failed, {counts.skipped} skipped"
 
 
 def _write_and_submit(
@@ -281,9 +306,12 @@ def _write_and_submit(
     cost = result.cost_usd if result is not None else 0.0
     try:
         version = flow.store.write_version("snowball", draft_to_yaml(draft))
+        lookups = f"{len(draft.lookups)} lookups ({_counts(draft.lookup_counts)})"
+        if draft.lookup_counts.ok == 0:
+            lookups += ", none succeeded, so nothing was looked up"
         summary = (
-            f"snowball v{version}: {len(draft.lookups)} lookups, {len(draft.candidates)} new "
-            f"candidates, {len(draft.selected)} selected"
+            f"snowball v{version}: {lookups}, {len(draft.candidates)} new candidates, "
+            f"{len(draft.selected)} selected"
         )
         flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     except Exception as exc:  # the run may be paid for; its failure must be recorded

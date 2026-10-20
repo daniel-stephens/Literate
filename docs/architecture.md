@@ -720,8 +720,15 @@ both snowball sources, each a logged run by `snowball-agent`. `candidates_draft`
 the returned records against the library and each other (`dedupe`). Every new record is a
 `Candidate` naming the lookups that found it (`FoundBy`: seed, direction, database, run id). Those
 found from more seeds come first, and only the first `MAX_SHOWN` = 300 are shown to the agent; the
-rest stay in the draft with `shown: false`. With no candidates the agent is not called, and an empty
-draft is submitted (`stop_reason: no_candidates`).
+rest stay in the draft with `shown: false`. Each candidate keeps the first 300 characters of the
+abstract of its merged record (another source's copy may supply it). The draft counts the lookups by
+status (`lookup_counts`: ok, failed, skipped) and lists up to five distinct failure reasons
+(`lookup_problems`); the submit summary repeats the counts. When no lookup succeeded and one failed
+(the sources are down), the checkpoint fails with the reasons. When every lookup was skipped (no seed
+has an id the sources know, or both sources are off), the empty draft is submitted with
+`stop_reason: no_lookups` and a summary saying nothing was looked up, so the person can still move
+on. With lookups but no new records the agent is not called either (`stop_reason: no_candidates`).
+A `limit` outside 1..50 is refused before anything is written.
 
 The agent sees the adopted protocol and the shown candidates (id, title, year, venue, how each was
 found, 300 characters of abstract). After a send-back it also sees the latest draft. It has the

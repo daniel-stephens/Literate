@@ -7,6 +7,7 @@ import pytest
 from literate.core.snowball import (
     Candidate,
     FoundBy,
+    LookupCounts,
     SnowballDraft,
     SnowballError,
     draft_from_yaml,
@@ -21,6 +22,7 @@ def _draft() -> SnowballDraft:
     return SnowballDraft(
         protocol_version=2,
         lookups=("citations-1",),
+        lookup_counts=LookupCounts(ok=1),
         candidates=(
             Candidate(id="openalex-W1", title="One", year=2024, found_by=FOUND),
             Candidate(id="openalex-W2", title="Two", found_by=FOUND, shown=False),
@@ -64,3 +66,16 @@ def test_candidates_need_a_finder_and_unique_ids() -> None:
 def test_unreadable_drafts(text: str) -> None:
     with pytest.raises(SnowballError):
         draft_from_yaml(text)
+
+
+def test_lookup_counts_add_up_to_the_lookups() -> None:
+    with pytest.raises(ValueError, match="add up"):
+        SnowballDraft(protocol_version=1, lookups=("a", "b"), lookup_counts=LookupCounts(ok=1))
+    draft = SnowballDraft(
+        protocol_version=1,
+        lookups=("a", "b"),
+        lookup_counts=LookupCounts(ok=1, failed=1),
+        lookup_problems=("openalex: HTTP 503",),
+    )
+    assert draft.lookup_counts.total == 2
+    assert draft_from_yaml(draft_to_yaml(draft)) == draft

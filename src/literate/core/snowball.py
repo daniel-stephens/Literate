@@ -26,6 +26,10 @@ MAX_REASON = 500
 MAX_NOTES = 1000
 MAX_SELECTED = 300
 """Most candidates one draft may select (the number shown to the agent)."""
+MAX_ABSTRACT = 300
+"""Characters of a candidate's abstract kept in the draft and shown to the agent."""
+MAX_PROBLEMS = 5
+"""Most distinct reasons of failed lookups a draft lists."""
 _ERROR_CHARS = 300
 
 Reason = Annotated[str, StringConstraints(min_length=1, max_length=MAX_REASON, pattern=r"\S")]
@@ -61,6 +65,21 @@ class Candidate(_Frozen):
     found_by: tuple[FoundBy, ...] = Field(min_length=1)
     shown: bool = True
     """Whether the agent saw it (only the first candidates are shown)."""
+    abstract: Annotated[str, StringConstraints(max_length=MAX_ABSTRACT + 1)] | None = None
+    """The first :data:`MAX_ABSTRACT` characters of the abstract, ``…`` added when cut."""
+
+
+class LookupCounts(_Frozen):
+    """How the lookups of one draft ended, by :class:`~literate.core.models.SearchRun` status."""
+
+    ok: int = Field(default=0, ge=0)
+    failed: int = Field(default=0, ge=0)
+    skipped: int = Field(default=0, ge=0)
+
+    @property
+    def total(self) -> int:
+        """All lookups."""
+        return self.ok + self.failed + self.skipped
 
 
 class Selection(_Frozen):
@@ -76,12 +95,19 @@ class SnowballDraft(_Frozen):
     protocol_version: int = Field(ge=1)
     lookups: tuple[str, ...] = ()
     """Search run ids of every lookup, in the order they ran."""
+    lookup_counts: LookupCounts = LookupCounts()
+    lookup_problems: tuple[Annotated[str, StringConstraints(max_length=MAX_REASON)], ...] = Field(
+        default=(), max_length=MAX_PROBLEMS
+    )
+    """Distinct reasons of failed lookups, the first :data:`MAX_PROBLEMS`."""
     candidates: tuple[Candidate, ...] = ()
     selected: tuple[Selection, ...] = ()
     notes: Notes | None = None
 
     @model_validator(mode="after")
     def _selection_is_of_candidates(self) -> SnowballDraft:
+        if self.lookup_counts.total != len(self.lookups):
+            raise ValueError("lookup_counts must add up to the number of lookups")
         ids = [c.id for c in self.candidates]
         if len(set(ids)) != len(ids):
             raise ValueError("candidate ids must be unique")
