@@ -106,6 +106,16 @@ class SearchRun(StoreModel):
 
 
 DecisionValue = Literal["include", "exclude", "unsure"]
+Verdict = Literal["met", "not_met", "unclear"]
+"""How one criterion applies to a paper; for an exclusion criterion ``met`` means it excludes."""
+
+
+class CriterionCheck(StoreModel):
+    """One line of a screening checklist: a protocol criterion, its verdict and why."""
+
+    id: str = Field(pattern=r"^[IE][1-9]\d*$")
+    verdict: Verdict
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class Decision(StoreModel):
@@ -120,6 +130,8 @@ class Decision(StoreModel):
     by: str
     protocol_version: int = Field(default=0, ge=0)
     time: datetime = Field(default_factory=utcnow)
+    checks: list[CriterionCheck] = Field(default_factory=list)
+    """The per-criterion checklist the decision was derived from (agent screening, H3-1)."""
 
 
 QuoteCheck = Literal["exact", "fuzzy", "wrong_page", "not_found"]
