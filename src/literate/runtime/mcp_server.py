@@ -34,9 +34,9 @@ from literate.runtime.base import (
     MAX_CORRECTIONS,
     SUBMIT_TOOL,
     ToolCall,
+    check_submission,
     no_more_corrections,
     rejection,
-    validate_output,
 )
 from literate.tools import default_registry
 from literate.tools.registry import StageTools, ToolContext
@@ -77,7 +77,7 @@ def stage_server(
                 return _error("the output was already submitted; the first submission stands")
             if len(rejected) > MAX_CORRECTIONS:
                 return _error(no_more_corrections(len(rejected)))
-            problem = validate_output(arguments, schema) or validate_output(arguments, output_rules)
+            problem = check_submission(arguments, schema, output_rules)
             if problem is not None:
                 rejected.append(problem)
                 if on_reject is not None:

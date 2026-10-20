@@ -189,7 +189,15 @@ def no_more_corrections(count: int) -> str:
 
 def submission_problem(output: Any, task: AgentTask) -> str | None:
     """Why ``output`` breaks ``task``'s output schema, then its rules; ``None`` when it is valid."""
-    return validate_output(output, task.output_schema) or validate_output(output, task.output_rules)
+    return check_submission(output, task.output_schema, task.output_rules)
+
+
+def check_submission(
+    output: Any, schema: dict[str, Any] | None, rules: dict[str, Any] | None
+) -> str | None:
+    """Why ``output`` breaks ``schema``, then ``rules``; ``None`` when it meets both. The one place
+    the order is set, for runtimes that hold a task and for the MCP server, which holds neither."""
+    return validate_output(output, schema) or validate_output(output, rules)
 
 
 _ECHO_CHARS = 80
