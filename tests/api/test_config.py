@@ -93,3 +93,15 @@ def test_route(tmp_path: Path) -> None:
     body = response.json()
     assert {r["name"] for r in body["runtimes"]} >= {"openai", "anthropic", "codex"}
     assert body["budget_env"] == "LITERATE_BUDGET_USD"
+
+
+def test_a_broken_connector_factory_is_a_problem_not_a_500(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken() -> object:
+        raise RuntimeError("factory bug")
+
+    monkeypatch.setattr("literate.api.config.available_connectors", broken)
+    config = server_config(which=lambda _: None, has_module=lambda _: False)
+    assert all(not c["ready"] for c in config["connectors"])
+    assert any("factory bug" in p for p in config["problems"])

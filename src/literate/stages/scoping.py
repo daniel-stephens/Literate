@@ -106,7 +106,8 @@ def run_scoping(
     Args:
         question_files: uploads in ``files/`` holding the user's own questions; merged into the
             draft, user questions first.
-        request: extra instructions from the person, added to the first message.
+        request: extra instructions from the person, added to the first message and, when not
+            blank, recorded in the chat log as the person's message that started the draft.
 
     Raises:
         TransitionError: the project is not at ``scoping`` or the checkpoint cannot be drafted

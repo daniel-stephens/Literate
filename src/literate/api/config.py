@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from literate.connectors.base import FACTORIES, available_connectors
-from literate.core.machine import AUTO_APPROVE_ENV
+from literate.core.machine import auto_approve_enabled
 from literate.runtime import (
     anthropic_adapter,
     claude_agent_sdk_adapter,
@@ -87,7 +87,11 @@ def server_config(
         budget = None
         problems.append(str(exc))
 
-    ready, skipped = available_connectors()
+    try:
+        ready, skipped = available_connectors()
+    except Exception as exc:  # a broken connector factory: say so, never a 500 for the page
+        ready, skipped = {}, {name: "could not be checked" for name in FACTORIES}
+        problems.append(f"the databases could not be checked: {type(exc).__name__}: {exc}")
     for connector in ready.values():
         connector.close()  # only asked whether they could run
 
@@ -97,7 +101,7 @@ def server_config(
         "runtime_env": RUNTIME_ENV,
         "budget_usd": budget,
         "budget_env": BUDGET_ENV,
-        "auto_approve": os.environ.get(AUTO_APPROVE_ENV, "") == "1",
+        "auto_approve": auto_approve_enabled(),
         "connectors": [
             {"name": name, "ready": name in ready, "reason": skipped.get(name)}
             for name in FACTORIES

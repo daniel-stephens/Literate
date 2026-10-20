@@ -135,6 +135,15 @@ def test_question_lists_are_merged(flow: ProjectFlow, tracker: CostTracker) -> N
     ]
 
 
+@pytest.mark.parametrize("request_text", ["", "   "])
+def test_a_blank_request_writes_no_chat_message(
+    flow: ProjectFlow, tracker: CostTracker, request_text: str
+) -> None:
+    outcome, _ = _run(flow, tracker, FakeTurn.final(_output()), request=request_text)
+    assert outcome.ok
+    assert [m for m in flow.store.read("chat") if m.role == "user"] == []
+
+
 def test_bad_question_list_raises_before_anything(flow: ProjectFlow, tracker: CostTracker) -> None:
     flow.store.add_file("empty.txt", b"\n\n")
     events = len(flow.store.read("events"))
