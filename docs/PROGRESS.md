@@ -102,7 +102,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-10-20 05:10Z | #34 TD-2 names that differ only in case | #127 | 1 | Approved in round 1 with three nits, all declined with reasons (question lists are refused, not remapped; `casefold` is stricter than APFS, which is the safe side; `add_file` has no concurrent callers). Before review I caught that the new refusal would also stop the exact name replacing itself beside a case variant. Lesson: when adding a refusal, test that the allowed path next to it still works. | 0.00 |
 | 2026-10-20 05:26Z | #47 TD-3 job ids unique across restarts and runners; a stage per job | #128 | 3 | Round 1 (approved): ids could still collide between two runners submitting at once, so I added a per-project submit lock and a test that fails without it. Round 2 (approved) showed a flaky failure in merged TD-6 code: macOS EPERM from `killpg` on a group of zombies, fixed here. Round 3 approved with two nits, deferred to #129. Lesson: gate the push on `make check` in a chained command; a `;` let a red run reach the reviewer. | 0.00 |
 | 2026-10-20 05:41Z | #129 TD-7 kill the codex leader directly on a timeout | #130 | 2 | Round 1 (approved): a comment that no longer matched the code; fixed. Round 2 clean. Lesson: when code is added to cover a case a comment called impossible, update the comment in the same change. | 0.00 |
 | 2026-10-20 05:56Z | #69 TD-4 retry failed merges; arXiv DOI matching | #131 | 2 | Round 1 asked for changes on two majors. A retry could overwrite what a later merge had added to a paper the failed attempt wrote; it now merges into the stored record. The new CLI command had no API route; added `POST /projects/{slug}/merges`. Round 2 approved with two nits, both declined. Lesson: a recovery path must assume the person carried on after the failure; test the retry with a change made in between. | 0.00 |
@@ -117,6 +116,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-10-20 18:50Z | #151 H6-8 review guidance for Other and pages | #152 | 2 | The review prompt says to use a listed `Other` (else `found: false`) and what a page is; category questions with an "other" category carry the hint. Round 1 approved with a minor: my keep-both conflict resolution had kept two versions of a DECISIONS row that #150 had reworded, again; removed. Round 2 clean. Lesson: after a keep-both resolution, read the whole diff of each resolved file, not only the conflict markers. | 0.46 |
 | 2026-10-20 19:55Z | #155 H6-10 live runs on the fixed protocol, both models | #156 | 1 | Both models now answer every included paper (0.98 filled) and stop only at the designed `not_found` gate; gpt-4.1 screens perfectly (1.00/1.00); gpt-4o-mini inverts negatively worded exclusion verdicts (0.44). Most `not_found` quotes were elisions of verbatim fragments (H6-11). Approved in round 1 with two wording nits, folded into H6-11. Lesson: report a number from code the repo has, not from a scratch script. | 2.18 |
 | 2026-10-20 20:30Z | #157 H6-11 elided quotes fragment by fragment | #158 | 2 | An elided quote is checked fragment by fragment; on the H6-10 runs the rate goes to 0.91 (gpt-4o-mini) and 0.77 (gpt-4.1). Round 1 approved with three minors fixed in the PR: a dropped short fragment could hide a made-up claim ("99% accuracy") behind an `exact`, so short fragments must now be verbatim near the cited page; a verbatim quote with dots (`x1, ..., xn`) had become `not_found`; and SPEC still promised an order check. Round 2 approved with a nit. Lesson: when loosening a check, ask what the loosened part can hide. | 2.18 |
+| 2026-10-20 21:40Z | #162 H6-13 live runs after H6-11 and H6-12 | #163 | 2 | gpt-4o-mini meets the quote-check target (0.91) and screens at 0.89 / κ 0.61; gpt-4.1 at 1.00 / 1.00 with quote-check 0.80. I first wrote that what was left was model behaviour; round 1 asked what gpt-4.1's four `not_found` quotes were, and all four turned out faithful, failing on captions inside paragraphs, a real line-break hyphen and a subscript (H6-14 to H6-16). Round 2 approved with a nit, folded into H6-14. Lesson: inspect every remaining failure before calling it the model's. | 4.54 |
 
 ## Lead notes
 
@@ -146,7 +146,8 @@ Older rows: `docs/progress-archive.md`.
     middle of the paragraph ("…For Figure 1: The twelve primary narrative features…"); one keeps
     a real hyphen at a line break ("8B-Instruct", which normalisation joins to "8BInstruct"); one
     is an elision whose fragment has a subscript extracted apart ("F1" read as "F … 1") and cites
-    the next page. Backlog H6-14 (hyphens) and H6-15 (a quote interrupted by a caption).
+    the next page. Backlog H6-14 (hyphens), H6-15 (a quote interrupted by a caption) and H6-16
+    (the re-run after them).
 
 - 2026-10-20 19:40Z: **Live eval after H6-7 to H6-9 (#155).** Both models, fixed protocol
   (`eval/protocol.yaml`), `main` at `24009bc` (`eval/results/2026-10-20-eval-benchmarks-20261020-r4-mini.json`,
