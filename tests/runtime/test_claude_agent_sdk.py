@@ -10,7 +10,14 @@ from typing import Any
 import pytest
 
 from literate.core.store import ProjectStore
-from literate.runtime.base import AgentTask, Message, ToolCall, ToolResult, ToolSpec
+from literate.runtime.base import (
+    MAX_CORRECTIONS,
+    AgentTask,
+    Message,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+)
 from literate.runtime.claude_agent_sdk_adapter import ClaudeAgentSdkRuntime
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime
@@ -158,6 +165,20 @@ def test_an_invalid_submission_is_reported_and_can_be_corrected(tracker: CostTra
 
     result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(corrected)).run(_task(), Executor())
     assert result.ok and result.output == {"answer": "fixed"}
+
+
+def test_submissions_after_the_last_correction_are_refused(tracker: CostTracker) -> None:
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        for _ in range(MAX_CORRECTIONS + 1):
+            bad = await tools["submit_output"].handler({"answer": 3})
+            assert bad["is_error"] and "rejected:" in bad["content"][0]["text"]
+        late = await tools["submit_output"].handler({"answer": "fixed"})
+        assert late["is_error"] and "no more corrections" in late["content"][0]["text"]
+        return _final()
+
+    result = ClaudeAgentSdkRuntime(tracker, sdk=FakeSdk(agent)).run(_task(), Executor())
+    assert result.stop_reason == "invalid_output" and result.output is None
+    assert "does not match the schema at answer" in (result.error or "")
 
 
 @pytest.mark.parametrize(

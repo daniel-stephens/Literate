@@ -28,6 +28,7 @@ from typing import Any
 import anyio
 
 from literate.runtime.base import (
+    MAX_CORRECTIONS,
     SUBMIT_TOOL,
     AgentResult,
     AgentTask,
@@ -36,8 +37,10 @@ from literate.runtime.base import (
     ToolResult,
     TraceEntry,
     Usage,
+    no_more_corrections,
     prompt_hash,
     redact_secrets,
+    rejection,
     validate_output,
 )
 from literate.runtime.cost import CostTracker
@@ -85,7 +88,7 @@ class ClaudeAgentSdkRuntime:
         if remaining <= 0:
             return self._result(model, "budget", error="no budget left for this run")
         sdk = self._sdk or importlib.import_module("claude_agent_sdk")
-        state: dict[str, Any] = {"output": None, "trace": [], "problem": None}
+        state: dict[str, Any] = {"output": None, "trace": [], "problem": None, "rejected": 0}
         server = sdk.create_sdk_mcp_server(name=SERVER, tools=self._bridge(sdk, task, tools, state))
         options = sdk.ClaudeAgentOptions(
             system_prompt=task.system + SUBMIT_HINT,
@@ -153,10 +156,13 @@ class ClaudeAgentSdkRuntime:
         async def submit(arguments: dict[str, Any]) -> dict[str, Any]:
             if state["output"] is not None:
                 return _text("the output was already submitted; the first stands", is_error=True)
+            if state["rejected"] > MAX_CORRECTIONS:
+                return _text(no_more_corrections(state["rejected"]), is_error=True)
             problem = validate_output(arguments, schema)
             if problem is not None:
                 state["problem"] = problem
-                return _text(problem, is_error=True)
+                state["rejected"] += 1
+                return _text(rejection(problem), is_error=True)
             state["output"] = arguments
             return _text("submitted")
 

@@ -21,6 +21,7 @@ from typing import Any, Protocol
 import anthropic
 
 from literate.runtime.base import (
+    MAX_CORRECTIONS,
     SUBMIT_TOOL,
     AgentResult,
     AgentTask,
@@ -35,6 +36,7 @@ from literate.runtime.base import (
     estimate_tokens,
     prompt_hash,
     redact_secrets,
+    rejection,
     task_text,
     validate_output,
 )
@@ -134,6 +136,7 @@ class AnthropicRuntime:
         digest = prompt_hash(task)
         model_seen = model
         nudged = False
+        corrections = 0
 
         def finish(
             stop: StopReason, output: Any = None, error: str | None = None, turns: int = 0
@@ -223,8 +226,8 @@ class AnthropicRuntime:
                 # rejected if a tool_result arrives out of order or is missing.
                 by_id = {call.id: call for call in calls}
                 problem_by_id = {call_id: (name, error) for call_id, name, error in problems}
-                submitted: ToolCall | None = None
-                results: list[ToolResult] = []
+                submits: list[tuple[int, ToolCall]] = []  # position in ``results``, call
+                results: list[ToolResult | None] = []
                 for block in content:
                     if _block_type(block) != "tool_use":
                         continue
@@ -246,20 +249,35 @@ class AnthropicRuntime:
                             "error", error=f"tool call {call_id} could not be parsed", turns=turn
                         )
                     if call.name == SUBMIT_TOOL and task.output_schema is not None:
-                        submitted = call
+                        submits.append((len(results), call))
+                        results.append(None)  # filled below if the submission is rejected
                         continue
                     result = _safe_call(tools, call)
                     trace.append(TraceEntry(turn=turn, call=call, result=result))
                     messages.append(Message(role="tool", tool_result=result))
                     results.append(result)
-                if submitted is not None:
-                    problem = validate_output(submitted.arguments, task.output_schema)
-                    if problem is not None:
+                if submits:
+                    faults = [validate_output(c.arguments, task.output_schema) for _, c in submits]
+                    for (_, call), fault in zip(submits, faults, strict=True):
+                        if fault is None:  # the first valid submission stands
+                            return finish("completed", output=call.arguments, turns=turn)
+                    corrections += 1
+                    if corrections > MAX_CORRECTIONS:
                         return finish(
-                            "invalid_output", output=submitted.arguments, error=problem, turns=turn
+                            "invalid_output",
+                            output=submits[-1][1].arguments,
+                            error=faults[-1],
+                            turns=turn,
                         )
-                    return finish("completed", output=submitted.arguments, turns=turn)
-                wire.append({"role": "user", "content": [_tool_result_block(r) for r in results]})
+                    for (position, call), fault in zip(submits, faults, strict=True):
+                        result = ToolResult(
+                            call_id=call.id, name=SUBMIT_TOOL, error=rejection(str(fault))
+                        )
+                        trace.append(TraceEntry(turn=turn, call=call, result=result))
+                        messages.append(Message(role="tool", tool_result=result))
+                        results[position] = result
+                blocks = [_tool_result_block(r) for r in results if r is not None]
+                wire.append({"role": "user", "content": blocks})
                 continue
 
             text = _text_of(content)

@@ -3,8 +3,11 @@
 A script is a list of :class:`FakeTurn` (or a callable that produces the next turn from the
 messages so far). Each turn is one of: tool calls, which are executed through the
 :class:`ToolExecutor` and fed back as ``tool`` messages; a final ``output``, validated against the
-task's schema; or an ``error``, standing in for an API failure. Every turn is charged through the
-:class:`CostTracker` like a real call, so stage tests can exercise the budget path with no network.
+task's schema; or an ``error``, standing in for an API failure. An output that fails the schema is
+answered with a rejected ``submit_output`` result, as the real runtimes do, when the script has a
+later turn and corrections remain (``MAX_CORRECTIONS``); otherwise it is ``invalid_output``. Every
+turn is charged through the :class:`CostTracker` like a real call, so stage tests can exercise the
+budget path with no network.
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ from typing import Any
 from pydantic import Field, model_validator
 
 from literate.runtime.base import (
+    MAX_CORRECTIONS,
+    SUBMIT_TOOL,
     AgentResult,
     AgentTask,
     Message,
@@ -27,6 +32,7 @@ from literate.runtime.base import (
     Usage,
     estimate_tokens,
     prompt_hash,
+    rejection,
     task_text,
     validate_output,
 )
@@ -103,6 +109,7 @@ class FakeRuntime:
         usage = Usage()
         cost = 0.0
         digest = prompt_hash(task)
+        corrections = 0
 
         def finish(
             stop: StopReason, output: Any = None, error: str | None = None, turns: int = 0
@@ -168,9 +175,21 @@ class FakeRuntime:
             if turn.has_output:
                 problem = validate_output(turn.output, task.output_schema)
                 if problem is not None:
-                    return finish(
-                        "invalid_output", output=turn.output, error=problem, turns=turn_number
+                    corrections += 1
+                    more = callable(self._script) or turn_number < len(self._script)
+                    if corrections > MAX_CORRECTIONS or not more:
+                        return finish(
+                            "invalid_output", output=turn.output, error=problem, turns=turn_number
+                        )
+                    arguments = turn.output if isinstance(turn.output, dict) else {}
+                    call = ToolCall(
+                        id=f"fake-submit-{turn_number}", name=SUBMIT_TOOL, arguments=arguments
                     )
+                    result = ToolResult(call_id=call.id, name=SUBMIT_TOOL, error=rejection(problem))
+                    messages.append(Message(role="assistant", tool_calls=[call]))
+                    messages.append(Message(role="tool", tool_result=result))
+                    trace.append(TraceEntry(turn=turn_number, call=call, result=result))
+                    continue
                 return finish("completed", output=turn.output, turns=turn_number)
             return finish(
                 "error", error="the fake turn had no tool calls, output or error", turns=turn_number

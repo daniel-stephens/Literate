@@ -17,7 +17,7 @@ from literate.core.flow import ProjectFlow
 from literate.runtime.base import SUBMIT_TOOL, AgentTask, Message, ToolCall, ToolResult
 from literate.runtime.codex_adapter import CodexRuntime, run_process
 from literate.runtime.cost import CostTracker
-from literate.runtime.mcp_server import server_from_args
+from literate.runtime.mcp_server import rejected_path, server_from_args
 from literate.runtime.select import RUNTIME_NAMES, make_runtime
 from literate.tools import default_registry
 from literate.tools.registry import StageTools, ToolContext
@@ -235,6 +235,20 @@ def test_a_missing_or_invalid_output_is_invalid_output(
     assert result.stop_reason == "invalid_output"
     assert reason in (result.error or "")
     assert result.usage.tokens_in == 100  # the usage is still charged
+    assert tracker.spent_usd > 0
+
+
+def test_rejected_submissions_without_output_report_the_last_reason(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    def act(argv: list[str]) -> tuple[int, str, str]:
+        target = Path(_option(_server_argv(argv), "--output"))
+        rejected_path(target).write_text("output does not match the schema at verdict")
+        return 0, _turn() + "\n", ""
+
+    result = CodexRuntime(tracker, runner=Runner(act)).run(_task(), _tools(flow))
+    assert result.stop_reason == "invalid_output"
+    assert result.error == "output does not match the schema at verdict"
     assert tracker.spent_usd > 0
 
 

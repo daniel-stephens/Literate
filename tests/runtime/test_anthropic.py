@@ -28,6 +28,7 @@ from literate.runtime.anthropic_adapter import (
     RuntimeConfigError,
 )
 from literate.runtime.base import (
+    MAX_CORRECTIONS,
     AgentRuntime,
     AgentTask,
     ToolCall,
@@ -305,12 +306,52 @@ def test_text_instead_of_submit_output(tracker: CostTracker) -> None:
     assert result.error is not None and SUBMIT_TOOL in result.error
 
 
-def test_invalid_submit_output(tracker: CostTracker) -> None:
-    rt, _ = runtime(tracker, [tool_response(("c", SUBMIT_TOOL, {"questions": []}))])
+def test_invalid_submit_output_gets_a_correction_turn(tracker: CostTracker) -> None:
+    script = [tool_response(("c", SUBMIT_TOOL, {"questions": []})), fixture("submit_output")]
+    rt, client = runtime(tracker, script)
+    result = rt.run(_task(), Tools())
+    assert result.ok and result.turns == 2 and result.usage.calls == 2
+    block = client.requests[1]["messages"][-1]["content"][0]
+    assert block["type"] == "tool_result" and block["tool_use_id"] == "c"
+    assert block["is_error"] is True and "rejected:" in str(block["content"])
+    rejected = [t for t in result.trace if t.call.name == SUBMIT_TOOL]
+    assert [t.call.id for t in rejected] == ["c"] and "rejected:" in str(rejected[0].result.error)
+
+
+def test_invalid_submit_output_after_max_corrections(tracker: CostTracker) -> None:
+    script = [
+        tool_response((f"c{i}", SUBMIT_TOOL, {"questions": []})) for i in range(MAX_CORRECTIONS + 1)
+    ]
+    rt, client = runtime(tracker, script)
     result = rt.run(_task(), Tools())
     assert result.stop_reason == "invalid_output"
     assert result.output == {"questions": []}
     assert result.error is not None and "questions" in result.error
+    assert result.turns == MAX_CORRECTIONS + 1 == len(client.requests)
+    assert result.usage.calls == MAX_CORRECTIONS + 1
+    assert result.cost_usd == pytest.approx(tracker.spent_usd)
+
+
+def test_correction_turns_stop_at_max_turns(tracker: CostTracker) -> None:
+    script = [tool_response((f"c{i}", SUBMIT_TOOL, {"questions": []})) for i in range(2)]
+    rt, _ = runtime(tracker, script)
+    result = rt.run(_task().model_copy(update={"max_turns": 1}), Tools())
+    assert result.stop_reason == "max_turns" and result.turns == 1
+
+
+def test_rejected_submission_keeps_tool_result_order(tracker: CostTracker) -> None:
+    script = [
+        tool_response(
+            ("a", "read_brief", {}), ("s", SUBMIT_TOOL, {"questions": []}), ("b", "read_brief", {})
+        ),
+        fixture("submit_output"),
+    ]
+    rt, client = runtime(tracker, script)
+    result = rt.run(_task(), Tools())
+    assert result.ok
+    blocks = client.requests[1]["messages"][-1]["content"]
+    assert [b["tool_use_id"] for b in blocks] == ["a", "s", "b"]
+    assert blocks[1]["is_error"] is True and "rejected:" in str(blocks[1]["content"])
 
 
 def test_bad_tool_arguments(tracker: CostTracker) -> None:

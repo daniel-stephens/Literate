@@ -232,7 +232,7 @@ def run_eval(
         flow.decide(rows, by=STAND_IN)
         outcome = run_filter(flow, runtime, tracker, model=model)
         if not outcome.ok:
-            return f"filter: {outcome.stop_reason}: {outcome.reason}"
+            return _labelled(outcome.stop_reason, outcome.reason)
         due = _agent_only(flow)
         if due:
             flow.confirm(due, by=STAND_IN)
@@ -245,7 +245,7 @@ def run_eval(
                 break
             _verify_papers(flow, set(outcome.missing))
         if not outcome.ok:
-            return f"review: {outcome.stop_reason}: {outcome.reason}"
+            return _labelled(outcome.stop_reason, outcome.reason)
         _verify_papers(flow, set(review_calibration_sample(store)))  # an all-sample library
         for paper, question in answer_checks_due(store):  # failed quotes
             flow.verify(paper, question, by=STAND_IN)
@@ -362,3 +362,10 @@ def write_result(result: EvalResult, target: Path) -> None:
     """
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(result.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+
+def _labelled(stop_reason: str, reason: str | None) -> str:
+    """``stop_reason: reason``, without repeating a label the reason already starts with."""
+    if not reason:
+        return stop_reason
+    return reason if reason.startswith(f"{stop_reason}:") else f"{stop_reason}: {reason}"

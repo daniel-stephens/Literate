@@ -21,6 +21,7 @@ from typing import Any, Protocol
 import openai
 
 from literate.runtime.base import (
+    MAX_CORRECTIONS,
     SUBMIT_TOOL,
     AgentResult,
     AgentTask,
@@ -35,6 +36,7 @@ from literate.runtime.base import (
     estimate_tokens,
     prompt_hash,
     redact_secrets,
+    rejection,
     task_text,
     validate_output,
 )
@@ -132,6 +134,7 @@ class OpenAIRuntime:
         digest = prompt_hash(task)
         model_seen = model
         nudged = False
+        corrections = 0
 
         def finish(
             stop: StopReason, output: Any = None, error: str | None = None, turns: int = 0
@@ -217,10 +220,10 @@ class OpenAIRuntime:
                 assistant = Message(role="assistant", content=reply.content or "", tool_calls=calls)
                 messages.append(assistant)
                 wire.append(_assistant_wire(reply.content, reply.tool_calls))
-                submitted: ToolCall | None = None
+                submits: list[ToolCall] = []
                 for call in calls:
                     if call.name == SUBMIT_TOOL and task.output_schema is not None:
-                        submitted = call
+                        submits.append(call)
                         continue
                     result = _safe_call(tools, call)
                     trace.append(TraceEntry(turn=turn, call=call, result=result))
@@ -234,13 +237,26 @@ class OpenAIRuntime:
                     messages.append(Message(role="tool", tool_result=result))
                     if echoed:  # the API only accepts a tool message for a call it was shown
                         wire.append(_tool_wire(result))
-                if submitted is not None:
-                    problem = validate_output(submitted.arguments, task.output_schema)
-                    if problem is not None:
+                if submits:
+                    problems = [validate_output(c.arguments, task.output_schema) for c in submits]
+                    for call, problem in zip(submits, problems, strict=True):
+                        if problem is None:  # the first valid submission stands
+                            return finish("completed", output=call.arguments, turns=turn)
+                    corrections += 1
+                    if corrections > MAX_CORRECTIONS:
                         return finish(
-                            "invalid_output", output=submitted.arguments, error=problem, turns=turn
+                            "invalid_output",
+                            output=submits[-1].arguments,
+                            error=problems[-1],
+                            turns=turn,
                         )
-                    return finish("completed", output=submitted.arguments, turns=turn)
+                    for call, problem in zip(submits, problems, strict=True):
+                        result = ToolResult(
+                            call_id=call.id, name=SUBMIT_TOOL, error=rejection(str(problem))
+                        )
+                        trace.append(TraceEntry(turn=turn, call=call, result=result))
+                        messages.append(Message(role="tool", tool_result=result))
+                        wire.append(_tool_wire(result))
                 continue
 
             text = reply.content or ""

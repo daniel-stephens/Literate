@@ -161,6 +161,21 @@ SUBMIT_TOOL = "submit_output"
 """The synthetic tool every runtime offers for the final output (reserved in the tool registry)."""
 
 
+MAX_CORRECTIONS = 2
+"""How many times a run may resubmit after a submission fails the output schema; the next failure
+ends the run as ``invalid_output``. Every runtime applies the same bound."""
+
+
+def rejection(problem: str) -> str:
+    """The ``submit_output`` tool result that tells the model why its submission was rejected."""
+    return f"rejected: {problem}. Fix this and call {SUBMIT_TOOL} again."
+
+
+def no_more_corrections(count: int) -> str:
+    """The refusal of a submission after ``count`` rejected ones (``MAX_CORRECTIONS`` used up)."""
+    return f"no more corrections: {count} submissions were rejected; the run ends"
+
+
 def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
     """Check ``output`` against a JSON ``schema``: ``None`` if valid, else the error message."""
     if schema is None:
