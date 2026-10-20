@@ -29,7 +29,7 @@ def make_pdf(pages: list[list[str]]) -> bytes:
 
 Turned = tuple[float, float, str, bool]
 """A line turned 90 degrees at ``(x, y)``: counter-clockwise when the flag is set (reading upwards,
-as arXiv's side stamp does), else clockwise (reading downwards)."""
+as arXiv's side stamp does), else clockwise (reading downwards). ``|`` kerns words apart."""
 
 
 def make_placed_pdf(
@@ -53,7 +53,9 @@ def _turned_stream(lines: list[Turned]) -> bytes:
     ops = []
     for x, y, text, counter_clockwise in lines:
         matrix = "0 1 -1 0" if counter_clockwise else "0 -1 1 0"
-        ops.append(f"BT /F1 10 Tf {matrix} {x} {y} Tm ({_escape(text)}) Tj ET")
+        words = " ".join(f"({_escape(w)})" for w in text.split("|"))
+        kerned = words.replace(") (", f") -{KERN_GAP} (")
+        ops.append(f"BT /F1 10 Tf {matrix} {x} {y} Tm [{kerned}] TJ ET")
     return " ".join(ops).encode("latin-1")
 
 

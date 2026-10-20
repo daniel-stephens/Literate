@@ -11,7 +11,7 @@ A page's text is built from its words (:func:`page_text`): words are split at a 
 two-column page (:func:`find_gutter`) is read column by column, with full-width lines (a title, a
 wide caption) kept in place between the column blocks. Rotated text, such as arXiv's side stamp
 (``arXiv:2502.07747v1 [cs.CL] 11 Feb 2025``), is kept out of the body and read in its own order
-(:func:`rotated_lines`), first on the page.
+(:func:`rotated_lines`): margin text first on the page, other rotated text after the body.
 """
 
 from __future__ import annotations
@@ -85,8 +85,9 @@ def extract_pages(data: bytes) -> Extraction:
                     upright = page.filter(_is_upright)
                     words = upright.extract_words(x_tolerance=X_TOLERANCE)
                     body = page_text(words, page.width, origin=float(page.bbox[0]))
-                    margin = rotated_lines([c for c in page.chars if not _is_upright(c)])
-                    text = "\n".join([*margin, body]) if margin else body
+                    rotated = [c for c in page.chars if not _is_upright(c)]
+                    margin, inner = rotated_lines(rotated, _extent(words))
+                    text = "\n".join(part for part in [*margin, body, *inner] if part)
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
@@ -157,12 +158,19 @@ def find_gutter(
     return None
 
 
-def rotated_lines(chars: Sequence[Word]) -> list[str]:
-    """The text of rotated characters, one line per vertical run, left to right.
+def rotated_lines(
+    chars: Sequence[Word], body: tuple[float, float] | None = None
+) -> tuple[list[str], list[str]]:
+    """The text of rotated characters: ``(margin lines, other lines)``, one line per vertical run.
 
     A run is the characters within :data:`LINE_TOLERANCE` points of one x. Text turned
     counter-clockwise (its matrix's second entry is positive, as in arXiv's stamp) reads from the
-    bottom up; text turned clockwise reads from the top down. Whitespace is collapsed.
+    bottom up, and its lines run left to right; text turned clockwise reads from the top down, and
+    its lines run right to left. Within a run, a gap of more than :data:`X_TOLERANCE` points along
+    the reading direction starts a new word, as for upright text; whitespace is collapsed. A run
+    lies in the margin when it is wholly left or right of ``body``, the x-extent of the page's
+    upright words (every run does when there is none): margin lines go before the body, the
+    others (a turned figure label, a sideways table) after it.
     """
     runs: list[list[Word]] = []
     for char in sorted(chars, key=lambda c: c["x0"]):
@@ -170,14 +178,42 @@ def rotated_lines(chars: Sequence[Word]) -> list[str]:
             runs[-1].append(char)
         else:
             runs.append([char])
-    lines = []
+    placed: list[tuple[bool, bool, float, str]] = []  # margin?, upward?, x, text
     for run in runs:
         upward = sum(1 for c in run if _turned_counter_clockwise(c)) * 2 >= len(run)
-        ordered = sorted(run, key=lambda c: -c["top"] if upward else c["top"])
-        line = " ".join("".join(str(c["text"]) for c in ordered).split())
-        if line:
-            lines.append(line)
-    return lines
+        line = _run_text(run, upward)
+        if not line:
+            continue
+        left = min(float(c["x0"]) for c in run)
+        right = max(float(c["x1"]) for c in run)
+        margin = body is None or right <= body[0] or left >= body[1]
+        placed.append((margin, upward, left, line))
+    ordered = sorted(placed, key=lambda r: (not r[1], r[2] if r[1] else -r[2]))
+    margin_lines = [text for is_margin, _, _, text in ordered if is_margin]
+    other_lines = [text for is_margin, _, _, text in ordered if not is_margin]
+    return margin_lines, other_lines
+
+
+def _run_text(run: Sequence[Word], upward: bool) -> str:
+    """One run's characters in reading order, a space at each gap wider than X_TOLERANCE."""
+    ordered = sorted(run, key=lambda c: -c["top"] if upward else c["top"])
+    parts: list[str] = []
+    previous: Word | None = None
+    for char in ordered:
+        if previous is not None:
+            gap = previous["top"] - char["bottom"] if upward else char["top"] - previous["bottom"]
+            if gap > X_TOLERANCE:
+                parts.append(" ")
+        parts.append(str(char["text"]))
+        previous = char
+    return " ".join("".join(parts).split())
+
+
+def _extent(words: Sequence[Word]) -> tuple[float, float] | None:
+    """The x-extent of ``words``, or ``None`` when there are none."""
+    if not words:
+        return None
+    return min(float(w["x0"]) for w in words), max(float(w["x1"]) for w in words)
 
 
 def _is_upright(obj: Word) -> bool:

@@ -151,9 +151,9 @@ def test_an_unknown_year_is_said_and_the_prompt_says_what_to_do(
     _outcome, runtime = _screen(flow, tracker, FakeTurn.final(_output()), paper="p-text")
     (task,) = runtime.tasks
     assert "Year: unknown" in task.messages[0].content
-    rule = "A criterion that depends on something the paper's record does\nnot give"
-    assert rule in task.system and '"Year: unknown"' in task.system
-    assert 'is "unclear", not "not_met"' in task.system
+    system = " ".join(task.system.split())  # independent of the prompt's line wrap
+    assert "A criterion that depends on something the paper's record does not give" in system
+    assert '"Year: unknown"' in system and 'is "unclear", not "not_met"' in system
 
 
 def test_no_abstract_shows_the_start_of_the_text(flow: ProjectFlow, tracker: CostTracker) -> None:

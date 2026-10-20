@@ -489,9 +489,11 @@ stand. Pages with fewer than 40 words are read as one column. Measured on the be
 two-column pages score 0.23 or less and single-column pages 0.62 or more (H6-3). Otherwise the text
 is kept as extracted; normalising ligatures and hyphenation is the quote check's job (SPEC §3.8).
 Rotated characters (pdfplumber's `upright` false, such as arXiv's side stamp) are kept out of the
-body and read by `rotated_lines`, one line per vertical run, bottom-up when turned
-counter-clockwise and top-down when turned clockwise, and put first on the page (H6-4); read with
-the body, the stamp came out backwards (`1v74770.2052:viXra`). Projects ingested before H6-3 keep
+body and read by `rotated_lines`, one line per vertical run: bottom-up, lines left to right, when
+turned counter-clockwise; top-down, lines right to left, when turned clockwise; a gap of more than
+1.5 pt along the run starts a word. Runs wholly outside the body's x-extent (the margin) go first
+on the page, others (a turned figure label, a sideways table) after the body (H6-4); read with the
+body, the stamp came out backwards (`1v74770.2052:viXra`). Projects ingested before H6-3 keep
 their old page maps.
 
 `extract_metadata(pages)` reads the first two pages: the title (the first line of at least three
@@ -500,8 +502,8 @@ joined with a wrapped second line; none if the abstract comes first), the
 abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index terms`, de-hyphenated,
 at most 3,000 characters), a DOI, an arXiv id and a year. The year is the paper's own: from the
 arXiv id, else from a publication marker on page 1 (`©`/`Copyright` and a year, a venue in
-`VENUES` and a year such as `ICLR 2025`, or `Proceedings of`/`Published at`/`Accepted to` … a
-year), else unknown; a bare year in running text is never used, since on a first page it is
+`VENUES` and a year such as `ICLR 2025` but not after `et al.` or a comma, or a line starting
+`Proceedings of`/`Published at`/`Accepted to` … a year), else unknown; a bare year in running text is never used, since on a first page it is
 usually a citation (H6-4). It returns `None` for anything it does not find.
 
 `ingest_file(store, name)` reads `files/<name>`, names the paper `p-<first 12 hex of SHA-256>`, and

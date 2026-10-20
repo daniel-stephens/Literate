@@ -53,13 +53,17 @@ _PUBLISHED = (
     re.compile(rf"(?:©|\(c\)|copyright)\s*{_Y}\b", re.IGNORECASE),
     re.compile(rf"\b(?:{'|'.join(re.escape(v) for v in VENUES)})\s*['\u2019]?\s*{_Y}\b"),
     re.compile(
-        rf"\b(?:proceedings of|published (?:as|in|at)|accepted (?:at|to|by))\b"
+        rf"^\s*(?:in\s+)?(?:proceedings of|published (?:as|in|at)|accepted (?:at|to|by))\b"
         rf"[^\n]{{0,80}}?\b{_Y}\b",
-        re.IGNORECASE,
+        re.IGNORECASE | re.MULTILINE,
     ),
 )
-"""Markers of a paper's own date on its first page, in order of trust. A bare year in running text
-is never used: on a first page it is usually a citation (``Chang et al., 2024``)."""
+"""Markers of a paper's own date on its first page, in order of trust; the phrase markers count only
+at the start of a line, and a venue marker not after ``et al.`` or a comma (:data:`_CITED`). A bare
+year in running text is never used: on a first page it is usually a citation (``Chang et al.,
+2024``)."""
+_CITED = re.compile(r"(?:et al\.?|,)\s*$")
+"""Text just before a venue marker that makes it part of a citation (``Liu et al., ACL 2023``)."""
 _ABSTRACT = re.compile(r"^\s*abstract\s*(?:[.:\u2014\u2013-]+\s*|$)", re.IGNORECASE)
 """The abstract heading: the word alone, or followed by ``.``, ``:`` or a dash; "Abstract Meaning
 Representation for Sembanking" is a title, not the heading."""
@@ -185,6 +189,9 @@ def _year(first_page: str, arxiv_id: str | None) -> int | None:
     latest = datetime.now(UTC).year + 1
     for marker in _PUBLISHED:
         for match in marker.finditer(first_page):
+            line_start = first_page.rfind("\n", 0, match.start()) + 1
+            if _CITED.search(first_page[line_start : match.start()]):
+                continue  # a cited paper's venue, not this paper's
             year = int(match.group(match.lastindex or 1))
             if year <= latest:
                 return year
