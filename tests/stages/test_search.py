@@ -745,9 +745,8 @@ def test_a_partly_written_failed_merge_retries_to_clean_counts(
     assert flow.retry_merges(by=HUMAN) == [("plan_version", 1, True)]
     assert flow.pending_merges() == []
     counts = identification(flow.store)
-    assert (
-        counts.duplicates_removed == 2
-    )  # as a clean merge: the paper written first is not a duplicate
+    # as a clean merge: the paper written first is not a duplicate
+    assert counts.duplicates_removed == 2
     assert counts.records_after_duplicates_removed == counts.records_from_databases - 2
     assert len(set(flow.store.list_papers()) - before) == 4
     assert flow.retry_merges(by=HUMAN) == []  # nothing left to retry
@@ -767,3 +766,40 @@ def test_a_failed_retry_stays_pending(
     flow.approve("gather.search", by=HUMAN)
     assert flow.retry_merges(by=HUMAN) == [("plan_version", 1, False)]
     assert flow.pending_merges() == [("plan_version", 1)]
+
+
+def test_a_retry_keeps_what_a_later_merge_added_to_a_written_paper(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = set(flow.store.list_papers())
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    real = flow.store.write_paper
+    new_written: list[str] = []
+
+    def fails_on_the_second_new_paper(record: PaperRecord) -> None:
+        if record.id not in before:
+            if new_written:
+                raise OSError("no space left on device")
+            new_written.append(record.id)
+        real(record)
+
+    monkeypatch.setattr(flow.store, "write_paper", fails_on_the_second_new_paper)
+    flow.approve("gather.search", by=HUMAN)
+    monkeypatch.undo()
+    (paper_id,) = new_written
+    later = flow.store.read_paper(paper_id).model_copy(
+        update={"abstract": "added by a later merge", "external_ids": {"pmid": "123"}}
+    )
+    flow.store.write_paper(later)  # what a snowball merge before the retry could do
+    assert flow.retry_merges(by=HUMAN) == [("plan_version", 1, True)]
+    kept = flow.store.read_paper(paper_id)
+    assert kept.abstract == "added by a later merge" and kept.external_ids.get("pmid") == "123"
+
+
+def test_retry_merges_needs_a_person(flow: ProjectFlow) -> None:
+    from literate.core.machine import ApprovalError
+
+    with pytest.raises(ApprovalError):
+        flow.retry_merges(by="search-agent")

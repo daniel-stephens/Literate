@@ -174,6 +174,7 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/answers/verify"),
         ("PUT", "/projects/{slug}/notes/{paper}"),
         ("POST", "/projects/{slug}/export"),
+        ("POST", "/projects/{slug}/merges"),  # a person's retry; no stage moves
     }
 
 

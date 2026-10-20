@@ -39,12 +39,19 @@ from literate.core.decisions import (
     confirmation,
     human_decision,
     included_papers,
+    is_person,
     latest_agent_decisions,
     latest_human_decisions,
     require_person,
 )
-from literate.core.dedupe import DedupeResult, dedupe
-from literate.core.machine import AUTO_APPROVER, StageMachine, TransitionError, require_human
+from literate.core.dedupe import DedupeResult, dedupe, merge_records
+from literate.core.machine import (
+    AUTO_APPROVER,
+    ApprovalError,
+    StageMachine,
+    TransitionError,
+    require_human,
+)
 from literate.core.models import Answer, Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
@@ -672,7 +679,13 @@ class ProjectFlow:
         did. New papers a failed attempt already wrote (its event's ``written``) are left out of
         the library the retry compares against, so they count as added, not as duplicates, and
         PRISMA's counts (the first ``papers.merged`` of each version) are those of a clean merge.
+
+        Raises:
+            ApprovalError: ``by`` is not a person's id (nothing is retried).
         """
+        require_human(by, "a merge retry")
+        if not is_person(by):
+            raise ApprovalError(f"a merge retry needs a person's id, got {by!r}")
         outcomes = []
         for key, version in self.pending_merges():
             if key == "plan_version":
@@ -736,7 +749,11 @@ class ProjectFlow:
             result = dedupe(library, records)
             for record in result.enriched:
                 self._store.write_paper(record)
+            stored = set(self._store.list_papers())
             for record in result.added:
+                if record.id in earlier and record.id in stored:
+                    # written by a failed attempt and perhaps enriched since: keep what it has
+                    record = merge_records(self._store.read_paper(record.id), record)
                 self._store.write_paper(record)
                 written.append(record.id)
         except Exception as exc:  # recorded, never silent; the approval already stands

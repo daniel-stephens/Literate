@@ -626,6 +626,15 @@ def create_app(
             files, counts = export_all(ProjectStore.open(root, slug))
         return {"files": [f"reports/{f}" for f in files], "prisma": counts.model_dump(mode="json")}
 
+    @app.post("/projects/{slug}/merges")
+    def retry_merges(slug: str, body: HumanAction) -> dict[str, Any]:
+        """Retry library merges that failed after an approval, like ``literate merge``."""
+        with writing(slug):  # refused while a job is running
+            outcomes = flow(slug).retry_merges(by=body.by)
+        return {
+            "merges": [{"key": k, "version": v, "merged": ok} for k, v, ok in outcomes],
+        }
+
     @app.get("/projects/{slug}/jobs/{job_id}")
     def job_status(slug: str, job_id: str) -> dict[str, Any]:
         """A job's state (``running``, ``done`` or ``failed``) and, once finished, its result."""

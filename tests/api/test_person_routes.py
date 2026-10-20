@@ -314,3 +314,32 @@ def test_the_chunked_cap_refuses_a_body_without_a_length(
     big = client.put(f"/projects/up/files/big.pdf?by={HUMAN}", content=chunks())
     assert big.status_code == 422 and "larger than" in big.json()["detail"]
     assert flow.store.list_files() == []
+
+
+def test_merges_route_retries_a_failed_merge(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.models import PaperRecord
+    from literate.core.store import ProjectStore
+    from tests.stages import test_search as search
+
+    flow = ProjectFlow.create(tmp_path, "merge", "Merge", "scoping")
+    search._to_gather_search(flow, search.SEEDS)
+    search._planned(flow, CostTracker(flow.store, budget_usd=5.0))
+    flow.approve_queries(by=HUMAN)
+    search.run_searches(flow, search.Provider())
+
+    def full_disk(self: ProjectStore, record: PaperRecord) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(ProjectStore, "write_paper", full_disk)
+    flow.approve("gather.search", by=HUMAN)
+    monkeypatch.undo()
+    assert client.get("/projects/merge").json()["failed_merges"] == ["plan_version 1"]
+    by_agent = client.post("/projects/merge/merges", json={"by": "search-agent"})
+    assert by_agent.status_code == 409 and client.get("/projects/merge").json()["failed_merges"]
+    retried = client.post("/projects/merge/merges", json={"by": HUMAN})
+    assert retried.status_code == 200, retried.text
+    assert retried.json() == {"merges": [{"key": "plan_version", "version": 1, "merged": True}]}
+    assert client.get("/projects/merge").json()["failed_merges"] == []
+    assert client.post("/projects/merge/merges", json={"by": HUMAN}).json() == {"merges": []}
