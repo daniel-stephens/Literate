@@ -252,6 +252,26 @@ def test_rejected_submissions_without_output_report_the_last_reason(
     assert tracker.spent_usd > 0
 
 
+def test_output_rules_go_to_the_server_and_the_final_check(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    rules = {"properties": {"verdict": {"const": "no"}}}
+    seen: dict[str, Any] = {}
+
+    def act(argv: list[str]) -> tuple[int, str, str]:
+        server = _server_argv(argv)
+        seen["rules"] = json.loads(Path(_option(server, "--rules")).read_text())
+        Path(_option(server, "--output")).write_text(json.dumps({"verdict": "yes"}))
+        return 0, _turn() + "\n", ""
+
+    result = CodexRuntime(tracker, runner=Runner(act)).run(_task(output_rules=rules), _tools(flow))
+    assert seen["rules"] == rules
+    assert result.stop_reason == "invalid_output" and "verdict" in (result.error or "")
+    runner = Runner(_writes({"verdict": "yes"}, _turn()))
+    CodexRuntime(tracker, runner=runner).run(_task(), _tools(flow))
+    assert "--rules" not in _server_argv(runner.argv)
+
+
 def test_a_non_zero_exit_is_an_error_redacted(flow: ProjectFlow, tracker: CostTracker) -> None:
     runner = Runner(lambda argv: (2, _turn() + "\n", f"fatal: {LEAKY}\n"))
     result = CodexRuntime(tracker, runner=runner).run(_task(), _tools(flow))

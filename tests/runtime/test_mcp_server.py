@@ -187,3 +187,29 @@ def test_the_entry_point_writes_the_last_rejection(flow: ProjectFlow, tmp_path: 
     anyio.run(run)
     assert not output.exists()
     assert "does not match the schema at verdict" in rejected_path(output).read_text()
+
+
+def test_output_rules_are_checked_but_not_listed(flow: ProjectFlow, tmp_path: Path) -> None:
+    from literate.runtime.mcp_server import server_from_args
+
+    rules = {"properties": {"verdict": {"const": "no"}}}
+    schema, output, rules_file = tmp_path / "s.json", tmp_path / "o.json", tmp_path / "r.json"
+    schema.write_text(json.dumps(SCHEMA))
+    rules_file.write_text(json.dumps(rules))
+    argv = ["--project", str(flow.store.path), "--checkpoint", "filter", "--by", "filter-agent"]
+    server = server_from_args(
+        [*argv, "--schema", str(schema), "--output", str(output), "--rules", str(rules_file)]
+    )
+
+    async def run() -> tuple[Any, Any, Any]:
+        async with create_connected_server_and_client_session(server) as client:
+            listed = await client.list_tools()
+            bad = await client.call_tool(SUBMIT_TOOL, {"verdict": "yes"})
+            good = await client.call_tool(SUBMIT_TOOL, {"verdict": "no"})
+            return listed, bad, good
+
+    listed, bad, good = anyio.run(run)
+    submit = next(t for t in listed.tools if t.name == SUBMIT_TOOL)
+    assert submit.inputSchema == SCHEMA
+    assert bad.isError and "rejected:" in bad.content[0].text and not good.isError
+    assert json.loads(output.read_text()) == {"verdict": "no"}

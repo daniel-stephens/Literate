@@ -33,9 +33,9 @@ from literate.runtime.base import (
     estimate_tokens,
     prompt_hash,
     rejection,
+    submission_problem,
     task_text,
     uncorrected,
-    validate_output,
 )
 from literate.runtime.cost import BudgetExceededError, CostTracker
 
@@ -183,7 +183,7 @@ class FakeRuntime:
                     messages.append(Message(role="tool", tool_result=result))
                 continue
             if turn.has_output:
-                problem = validate_output(turn.output, task.output_schema)
+                problem = submission_problem(turn.output, task)
                 if problem is not None:
                     corrections += 1
                     more = callable(self._script) or turn_number < len(self._script)

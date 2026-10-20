@@ -96,3 +96,83 @@ def test_an_answer_record_needs_its_quote_when_found() -> None:
 @pytest.mark.parametrize("number", ["128000", "128,000", "-0.5", "+3", "1,234,567.89"])
 def test_plain_numbers_are_accepted(number: str) -> None:
     assert typed_answer(PROTOCOL.questions[2], number) == number
+
+
+# ---- output rules (H6-1b) ------------------------------------------------------------------------
+
+
+def _rules_problem(output: dict[str, Any]) -> str | None:
+    from literate.core.answers import REVIEW_OUTPUT_SCHEMA, review_output_rules
+    from literate.runtime.base import validate_output
+
+    rules = review_output_rules(PROTOCOL)
+    return validate_output(output, REVIEW_OUTPUT_SCHEMA) or validate_output(output, rules)
+
+
+def test_rules_accept_a_valid_output() -> None:
+    assert _rules_problem(_output()) is None
+    assert _rules_problem(_output(Q4=_found("Q4", "QA"))) is None
+
+
+@pytest.mark.parametrize(
+    ("output", "named"),
+    [
+        (_output(Q4=_found("Q4", "inductive, multi-branch reasoning")), "inductive, multi-branch"),
+        (_output(Q2=_found("Q2", "probably")), "probably"),
+        (_output(Q3=_found("Q3", "about 128k")), "about 128k"),
+        (_output(Q1=_found("Q1", "   ")), "'   '"),
+        (_output(Q1={"question_id": "Q1", "found": True, "answer": "x"}), "'quote'"),
+        (_output(Q1={"question_id": "Q1", "found": True, "answer": "x", "quote": "q"}), "'page'"),
+        (_output(Q1={**_found("Q1", "x"), "quote": " \n "}), "' \\n '"),
+        ({"answers": [*_output()["answers"][:3], _found("Q9", "x")]}, "'Q9'"),
+        ({"answers": _output()["answers"][:3]}, "has 3 items, needs at least 4"),
+        ({"answers": [*_output()["answers"], _found("Q1", "x")]}, "has 5 items, needs at most 4"),
+    ],
+)
+def test_rules_name_what_is_wrong(output: dict[str, Any], named: str) -> None:
+    problem = _rules_problem(output)
+    assert problem is not None and named in problem
+
+
+def test_rules_leave_a_not_found_answer_alone() -> None:
+    absent = {"question_id": "Q4", "found": False, "answer": "not one of the categories"}
+    assert _rules_problem(_output(Q4=absent)) is None
+
+
+def test_whatever_the_rules_accept_answers_from_output_accepts() -> None:
+    import random
+
+    rng = random.Random(11)
+    valid = {
+        "Q1": ["LongBench", "  x\n y "],
+        "Q2": ["yes", "No", " YES "],
+        "Q3": ["128,000", " -0.5 ", "+7"],
+        "Q4": ["QA", "Summarisation"],
+    }
+    invalid = {
+        "Q1": ["", "  "],
+        "Q2": ["maybe", "y", ""],
+        "Q3": ["1e5", "12 000", "1,23", "0.", ""],
+        "Q4": ["qa", " QA", "Other", ""],
+    }
+    accepted = rejected = 0
+    for _ in range(3000):
+        answers = []
+        for qid in rng.sample(list(valid), k=4):
+            entry: dict[str, Any] = {
+                "question_id": qid,
+                "found": rng.random() < 0.8,
+                "answer": rng.choice(valid[qid] if rng.random() < 0.9 else invalid[qid]),
+            }
+            if rng.random() < 0.95:
+                entry["quote"] = rng.choice(["a quote", "q", "a quote", " "])
+            if rng.random() < 0.95:
+                entry["page"] = rng.choice([1, 3])
+            answers.append(entry)
+        output = {"answers": answers}
+        if _rules_problem(output) is None:
+            accepted += 1
+            answers_from_output(output, PROTOCOL)  # must not raise
+        else:
+            rejected += 1
+    assert accepted > 100 and rejected > 100  # both sides were exercised

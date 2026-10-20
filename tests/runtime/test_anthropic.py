@@ -519,3 +519,17 @@ def test_no_network() -> None:
     """The module-wide guard is active: a real connection attempt fails loudly."""
     with pytest.raises(AssertionError, match="network access attempted"):
         socket.create_connection(("127.0.0.1", 9), timeout=0.01)
+
+
+RULES = {"properties": {"questions": {"items": {"pattern": "[?]$"}}}}
+
+
+def test_output_rules_are_checked_but_never_sent(tracker: CostTracker) -> None:
+    script = [tool_response(("c", SUBMIT_TOOL, {"questions": ["Why"]})), fixture("submit_output")]
+    rt, client = runtime(tracker, script)
+    result = rt.run(_task(output_rules=RULES), Tools())
+    assert client.requests[0]["tools"][1]["input_schema"] == SCHEMA
+    assert "pattern" not in json.dumps(client.requests)  # the rules never reach the API
+    rejected = [t for t in result.trace if t.call.name == SUBMIT_TOOL]
+    assert len(rejected) == 1 and "does not match '[?]$'" in str(rejected[0].result.error)
+    assert result.ok and result.turns == 2

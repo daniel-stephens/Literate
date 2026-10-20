@@ -41,7 +41,7 @@ from literate.runtime.base import (
     prompt_hash,
     redact_secrets,
     rejection,
-    validate_output,
+    submission_problem,
 )
 from literate.runtime.cost import CostTracker
 
@@ -162,7 +162,7 @@ class ClaudeAgentSdkRuntime:
                 return _text("the output was already submitted; the first stands", is_error=True)
             if state["rejected"] > MAX_CORRECTIONS:
                 return _text(no_more_corrections(state["rejected"]), is_error=True)
-            problem = validate_output(arguments, schema)
+            problem = submission_problem(arguments, task)
             if problem is not None:
                 state["problem"] = problem
                 state["rejected"] += 1
