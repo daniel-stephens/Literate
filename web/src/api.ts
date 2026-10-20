@@ -97,6 +97,34 @@ export interface LibraryPaper {
   pages: number | null;
 }
 
+/** A paper as the viewer shows it: a library record, a search result or a snowball candidate. */
+export interface Paper {
+  id: string;
+  title: string;
+  authors?: string[];
+  year?: number | null;
+  venue?: string | null;
+  doi?: string | null;
+  abstract?: string | null;
+  source?: string;
+  found_via?: string;
+  url?: string | null;
+  pdf_url?: string | null;
+  pages?: number | null;
+  /** An uploaded PDF the viewer can show. */
+  has_pdf?: boolean;
+  /** Page text extracted from that PDF. */
+  has_text?: boolean;
+}
+
+export interface SearchRunRecords {
+  run_id: string;
+  database: string;
+  query: string;
+  status: string;
+  records: Paper[];
+}
+
 export interface UploadResult {
   items: { file: string; ok: boolean; paper_id: string | null; title: string | null; duplicate: boolean; error: string | null }[];
   library_size: number;
@@ -297,6 +325,13 @@ export const api = {
   /** Upload one PDF; the server ingests it before answering. */
   upload: (slug: string, file: File, by: string) =>
     call<UploadResult>("PUT", `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}`, undefined, file),
+  papers: (slug: string) => call<{ papers: Paper[] }>("GET", `/projects/${enc(slug)}/papers`),
+  paper: (slug: string, id: string) => call<Paper>("GET", `/projects/${enc(slug)}/papers/${enc(id)}`),
+  pages: (slug: string, id: string) =>
+    call<{ pages: { page: number; text: string }[] }>("GET", `/projects/${enc(slug)}/papers/${enc(id)}/pages`),
+  pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
+  searchRun: (slug: string, runId: string) =>
+    call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
   job: (slug: string, jobId: string) =>
     call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
   chatHistory: (slug: string) =>

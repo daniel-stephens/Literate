@@ -32,7 +32,7 @@ from typing import Any
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from literate import __version__
@@ -43,7 +43,8 @@ from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
-from literate.core.paths import InvalidNameError, projects_root, validate_slug
+from literate.core.models import PaperRecord
+from literate.core.paths import InvalidNameError, projects_root, validate_id, validate_slug
 from literate.core.protocol import ProtocolError
 from literate.core.review_config import (
     ReviewConfigError,
@@ -209,6 +210,10 @@ class JobNotFoundError(LookupError):
     """No such job in this project (404)."""
 
 
+class RecordNotFoundError(LookupError):
+    """No such paper, upload or search run in this project (404)."""
+
+
 class InputError(ValueError):
     """A request the API refuses as invalid input (422)."""
 
@@ -284,6 +289,10 @@ def create_app(
 
     @app.exception_handler(JobNotFoundError)
     async def _no_job(request: Request, exc: JobNotFoundError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    @app.exception_handler(RecordNotFoundError)
+    async def _no_record(request: Request, exc: RecordNotFoundError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=404)
 
     @app.exception_handler(TransitionError)
@@ -686,6 +695,63 @@ def create_app(
             "merges": [{"key": k, "version": v, "merged": ok} for k, v, ok in outcomes],
         }
 
+    def paper_of(store: ProjectStore, paper_id: str) -> PaperRecord:
+        validate_id(paper_id, "paper id")  # 422 for a name that cannot be a paper
+        if not store.has_paper(paper_id):
+            raise RecordNotFoundError(f"no paper {paper_id!r} in {store.slug}")
+        return store.read_paper(paper_id)
+
+    @app.get("/projects/{slug}/papers")
+    def list_papers(slug: str) -> dict[str, Any]:
+        """Every paper in the library, without abstracts (the viewer asks for one paper)."""
+        store = ProjectStore.open(root, slug)
+        papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+        return {"papers": [paper_summary(p) for p in papers]}
+
+    @app.get("/projects/{slug}/papers/{paper_id}")
+    def get_paper(slug: str, paper_id: str) -> dict[str, Any]:
+        """One paper's whole record, and whether it has a PDF and page text to show."""
+        paper = paper_of(ProjectStore.open(root, slug), paper_id)
+        return {**paper.model_dump(mode="json"), **paper_summary(paper)}
+
+    @app.get("/projects/{slug}/papers/{paper_id}/pdf")
+    def get_paper_pdf(slug: str, paper_id: str) -> FileResponse:
+        """The uploaded PDF of a paper, shown inline in the browser."""
+        store = ProjectStore.open(root, slug)
+        paper = paper_of(store, paper_id)
+        if paper.file is None:
+            raise RecordNotFoundError(f"{paper_id} has no uploaded PDF")
+        try:
+            path = store.file_path(paper.file)
+        except UnknownRecordError as exc:
+            raise RecordNotFoundError(str(exc)) from exc
+        return FileResponse(
+            path,
+            media_type="application/pdf",
+            content_disposition_type="inline",
+            filename=path.name,
+        )
+
+    @app.get("/projects/{slug}/papers/{paper_id}/pages")
+    def get_paper_pages(slug: str, paper_id: str) -> dict[str, Any]:
+        """The page-numbered text extracted from a paper's PDF."""
+        store = ProjectStore.open(root, slug)
+        paper = paper_of(store, paper_id)
+        if paper.text_path is None:
+            raise RecordNotFoundError(f"{paper_id} has no extracted text")
+        return {"paper_id": paper_id, "pages": [p.model_dump() for p in store.read_pages(paper_id)]}
+
+    @app.get("/projects/{slug}/searches/{run_id}")
+    def get_search_run(slug: str, run_id: str) -> dict[str, Any]:
+        """One search or citation lookup with the records the database returned."""
+        store = ProjectStore.open(root, slug)
+        validate_id(run_id, "search run id")
+        try:
+            run = store.read_search_run(run_id)
+        except UnknownRecordError as exc:
+            raise RecordNotFoundError(str(exc)) from exc
+        return run.model_dump(mode="json")
+
     @app.get("/projects/{slug}/jobs/{job_id}")
     def job_status(slug: str, job_id: str) -> dict[str, Any]:
         """A job's state (``running``, ``done`` or ``failed``) and, once finished, its result."""
@@ -784,6 +850,25 @@ def status_view(store: ProjectStore) -> dict[str, Any]:
         "failed_merges": [
             f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()
         ],
+    }
+
+
+def paper_summary(paper: PaperRecord) -> dict[str, Any]:
+    """What a list of papers shows, and what the viewer can open for one."""
+    return {
+        "id": paper.id,
+        "title": paper.title,
+        "authors": paper.authors,
+        "year": paper.year,
+        "venue": paper.venue,
+        "doi": paper.doi,
+        "source": paper.source,
+        "found_via": paper.found_via,
+        "pages": paper.page_count,
+        "has_pdf": paper.file is not None,
+        "has_text": paper.text_path is not None,
+        "url": paper.url,
+        "pdf_url": paper.pdf_url,
     }
 
 

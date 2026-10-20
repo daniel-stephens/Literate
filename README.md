@@ -122,3 +122,6 @@ keys stay in the server's `.env`.
 The Gather page runs all three gather steps: upload your PDFs, have the agent draft and pilot-test a
 query per database, approve the queries, run them and approve the results, then look up references
 and citing papers and approve the agent's selection.
+Click any paper title (in the library, a search run's papers or the snowball candidates) to open
+it: uploaded PDFs show in the page with their extracted text, and papers from a database show their
+abstract and links to the source, the DOI and any open-access copy.

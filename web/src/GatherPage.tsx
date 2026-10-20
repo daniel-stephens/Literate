@@ -7,6 +7,7 @@ import {
   type Draft,
   type Identification,
   type LibraryPaper,
+  type Paper,
   type ProjectStatus,
   type QueryPlan,
   type SearchRunRow,
@@ -14,6 +15,7 @@ import {
   type SnowballDraft,
   type UploadResult,
 } from "./api";
+import PaperViewer, { origin } from "./PaperViewer";
 import { connectorLabel, useReviewConfig } from "./reviewConfig";
 import { stageIndex } from "./stages";
 
@@ -48,7 +50,9 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
       : -1;
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{ paper: Paper; inLibrary: boolean } | null>(null);
   const named = person.trim() !== "";
+  const onOpen = (paper: Paper, inLibrary: boolean) => setViewing({ paper, inLibrary });
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
@@ -65,7 +69,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
     }
   }
 
-  const props = { slug, person, named, status, draft, running: jobId !== null, start, onChanged, setError };
+  const props = { slug, person, named, status, draft, running: jobId !== null, start, onChanged, setError, onOpen };
   return (
     <div className="gather-page">
       <Databases onConfigure={onConfigure} slug={slug} />
@@ -96,7 +100,85 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           );
         })}
       </ol>
+      <LibrarySection slug={slug} papers={status.papers} onOpen={onOpen} />
+      {viewing && (
+        <PaperViewer
+          key={viewing.paper.id}
+          slug={slug}
+          paper={viewing.paper}
+          inLibrary={viewing.inLibrary}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/** Every paper in the library, wherever it came from, each one opening the viewer. */
+function LibrarySection({ slug, papers: count, onOpen }: { slug: string; papers: number; onOpen: OpenPaper }) {
+  const [open, setOpen] = useState(false);
+  const [papers, setPapers] = useState<Paper[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    api
+      .papers(slug)
+      .then((loaded) => {
+        if (current) setPapers(loaded.papers);
+      })
+      .catch((err: Error) => {
+        if (current) setError(err.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [slug, open, count]);
+  return (
+    <details className="source library" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>
+        The library: {count} {count === 1 ? "paper" : "papers"}
+      </summary>
+      {error && <p className="error">{error}</p>}
+      {papers === null ? (
+        open && !error && <p className="quiet">Loading…</p>
+      ) : papers.length === 0 ? (
+        <p className="quiet">No papers in the library yet.</p>
+      ) : (
+        <table className="data">
+          <thead>
+            <tr>
+              <th scope="col">Title</th>
+              <th scope="col">Year</th>
+              <th scope="col">From</th>
+              <th scope="col">PDF</th>
+            </tr>
+          </thead>
+          <tbody>
+            {papers.map((paper) => (
+              <tr key={paper.id}>
+                <td>
+                  <PaperLink paper={paper} onOpen={() => onOpen(paper, true)} />
+                </td>
+                <td>{paper.year ?? "—"}</td>
+                <td>{origin(paper) ?? "—"}</td>
+                <td>{paper.has_pdf ? "Yes" : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </details>
+  );
+}
+
+type OpenPaper = (paper: Paper, inLibrary: boolean) => void;
+
+function PaperLink({ paper, onOpen }: { paper: Paper; onOpen: () => void }) {
+  return (
+    <button type="button" className="link paper-link" onClick={onOpen}>
+      {paper.title || paper.id}
+    </button>
   );
 }
 
@@ -110,6 +192,7 @@ interface StepProps {
   start: (run: () => Promise<{ job_id: string }>) => Promise<void>;
   onChanged: () => void;
   setError: (message: string | null) => void;
+  onOpen: OpenPaper;
 }
 
 /** Poll a job until it ends; ``done`` gets the failure message, or null when it went well. */
@@ -263,7 +346,7 @@ function Instruction({
 
 // ---- upload -------------------------------------------------------------------------------------
 
-function UploadStep({ slug, person, named, status, draft, onChanged, setError }: StepProps) {
+function UploadStep({ slug, person, named, status, draft, onChanged, setError, onOpen }: StepProps) {
   const [progress, setProgress] = useState<string | null>(null);
   const [results, setResults] = useState<UploadResult["items"]>([]);
   const input = useRef<HTMLInputElement>(null);
@@ -334,12 +417,12 @@ function UploadStep({ slug, person, named, status, draft, onChanged, setError }:
           ))}
         </ul>
       )}
-      <Library papers={papers} />
+      <Library papers={papers} onOpen={onOpen} />
     </div>
   );
 }
 
-function Library({ papers }: { papers: LibraryPaper[] }) {
+function Library({ papers, onOpen }: { papers: LibraryPaper[]; onOpen: OpenPaper }) {
   if (papers.length === 0) return <p className="quiet">No papers in the library yet.</p>;
   return (
     <table className="data">
@@ -356,7 +439,9 @@ function Library({ papers }: { papers: LibraryPaper[] }) {
       <tbody>
         {papers.map((paper) => (
           <tr key={paper.id}>
-            <td>{paper.title || paper.id}</td>
+            <td>
+              <PaperLink paper={paper} onOpen={() => onOpen({ ...paper, has_pdf: true }, true)} />
+            </td>
             <td>{paper.year ?? "—"}</td>
             <td>{paper.pages ?? "—"}</td>
           </tr>
@@ -368,7 +453,7 @@ function Library({ papers }: { papers: LibraryPaper[] }) {
 
 // ---- search -------------------------------------------------------------------------------------
 
-function SearchStep({ slug, named, status, draft, running, start }: StepProps) {
+function SearchStep({ slug, named, status, draft, running, start, onOpen }: StepProps) {
   const plan = (draft?.plan ?? null) as QueryPlan | null;
   const approvedBy = typeof draft?.queries_approved_by === "string" ? draft.queries_approved_by : null;
   const runs = (Array.isArray(draft?.runs) ? draft.runs : []) as SearchRunRow[];
@@ -402,7 +487,7 @@ function SearchStep({ slug, named, status, draft, running, start }: StepProps) {
     return (
       <div className="step-body">
         <p>The searches ran. Approve the results below to add them to the library, or send them back.</p>
-        <RunsTable runs={runs} counts={counts} />
+        <RunsTable slug={slug} runs={runs} counts={counts} onOpen={onOpen} />
         {plan && (
           <details className="source">
             <summary>The approved queries</summary>
@@ -422,7 +507,7 @@ function SearchStep({ slug, named, status, draft, running, start }: StepProps) {
         <button type="button" disabled={!named} onClick={() => void start(() => api.run(slug, "gather.search"))}>
           {state === "failed" ? "Run the searches again" : "Run the searches"}
         </button>
-        {runs.length > 0 && <RunsTable runs={runs} counts={counts} />}
+        {runs.length > 0 && <RunsTable slug={slug} runs={runs} counts={counts} onOpen={onOpen} />}
         {plan && <PlanView plan={plan} />}
       </div>
     );
@@ -496,7 +581,18 @@ function PilotLine({ check }: { check: NonNullable<QueryPlan["queries"][number][
   );
 }
 
-function RunsTable({ runs, counts }: { runs: SearchRunRow[]; counts: Identification | null }) {
+function RunsTable({
+  slug,
+  runs,
+  counts,
+  onOpen,
+}: {
+  slug: string;
+  runs: SearchRunRow[];
+  counts: Identification | null;
+  onOpen: OpenPaper;
+}) {
+  const [shown, setShown] = useState<string | null>(null);
   return (
     <>
       <table className="data">
@@ -507,6 +603,9 @@ function RunsTable({ runs, counts }: { runs: SearchRunRow[]; counts: Identificat
             <th scope="col">Status</th>
             <th scope="col">Retrieved</th>
             <th scope="col">Total hits</th>
+            <th scope="col">
+              <span className="visually-hidden">Papers</span>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -516,10 +615,23 @@ function RunsTable({ runs, counts }: { runs: SearchRunRow[]; counts: Identificat
               <td>{run.reason ? `${run.status}: ${run.reason}` : run.status}</td>
               <td>{run.hits}</td>
               <td>{run.total === null ? "—" : run.total.toLocaleString()}</td>
+              <td>
+                {run.hits > 0 && (
+                  <button
+                    type="button"
+                    className="link"
+                    aria-expanded={shown === run.run_id}
+                    onClick={() => setShown(shown === run.run_id ? null : run.run_id)}
+                  >
+                    {shown === run.run_id ? "Hide papers" : "Show papers"}
+                  </button>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {shown && <RunRecords slug={slug} runId={shown} onOpen={onOpen} />}
       {counts && (
         <p className="hint" data-testid="identification">
           {counts.records_from_databases} records from databases and {counts.records_from_uploads} uploaded;{" "}
@@ -530,9 +642,49 @@ function RunsTable({ runs, counts }: { runs: SearchRunRow[]; counts: Identificat
   );
 }
 
+/** The records one search run returned, as the database gave them (before they are merged). */
+function RunRecords({ slug, runId, onOpen }: { slug: string; runId: string; onOpen: OpenPaper }) {
+  const [records, setRecords] = useState<Paper[] | null>(null);
+  const [database, setDatabase] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    api
+      .searchRun(slug, runId)
+      .then((run) => {
+        if (!current) return;
+        setRecords(run.records);
+        setDatabase(run.database);
+      })
+      .catch((err: Error) => {
+        if (current) setError(err.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [slug, runId]);
+  if (error) return <p className="error">{error}</p>;
+  if (records === null) return <p className="quiet">Loading the papers…</p>;
+  return (
+    <div className="run-records">
+      <h3>
+        {connectorLabel(database)}: {records.length} {records.length === 1 ? "paper" : "papers"}
+      </h3>
+      <ul className="candidates">
+        {records.map((record) => (
+          <li key={record.id}>
+            <PaperLink paper={record} onOpen={() => onOpen(record, false)} />
+            <span className="hint">{[record.year, record.venue].filter(Boolean).join(" · ")}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // ---- snowball -----------------------------------------------------------------------------------
 
-function SnowballStep({ slug, named, status, draft, running, start }: StepProps) {
+function SnowballStep({ slug, named, status, draft, running, start, onOpen }: StepProps) {
   const snowball = (draft?.draft ?? null) as SnowballDraft | null;
   const state = status.status;
   if (running) return <Working text="Looking up references and citations, then selecting…" />;
@@ -561,7 +713,7 @@ function SnowballStep({ slug, named, status, draft, running, start }: StepProps)
           The agent proposes {snowball.selected.length} of {snowball.candidates.length} candidates. Approving adds
           them to the library; send back with a note to change the selection.
         </p>
-        <SnowballView draft={snowball} />
+        <SnowballView draft={snowball} onOpen={onOpen} />
       </div>
     );
   }
@@ -581,7 +733,7 @@ function SnowballStep({ slug, named, status, draft, running, start }: StepProps)
   );
 }
 
-function SnowballView({ draft }: { draft: SnowballDraft }) {
+function SnowballView({ draft, onOpen }: { draft: SnowballDraft; onOpen: OpenPaper }) {
   const reasons = new Map(draft.selected.map((s) => [s.id, s.reason]));
   const chosen = draft.candidates.filter((c) => reasons.has(c.id));
   const others = draft.candidates.filter((c) => !reasons.has(c.id));
@@ -606,7 +758,7 @@ function SnowballView({ draft }: { draft: SnowballDraft }) {
         <ul className="candidates">
           {chosen.map((c) => (
             <li key={c.id}>
-              <Candidate candidate={c} />
+              <Candidate candidate={c} onOpen={onOpen} />
               <p className="reason">{reasons.get(c.id)}</p>
             </li>
           ))}
@@ -620,7 +772,7 @@ function SnowballView({ draft }: { draft: SnowballDraft }) {
           <ul className="candidates">
             {others.map((c) => (
               <li key={c.id}>
-                <Candidate candidate={c} />
+                <Candidate candidate={c} onOpen={onOpen} />
               </li>
             ))}
           </ul>
@@ -631,11 +783,12 @@ function SnowballView({ draft }: { draft: SnowballDraft }) {
   );
 }
 
-function Candidate({ candidate }: { candidate: SnowballDraft["candidates"][number] }) {
+function Candidate({ candidate, onOpen }: { candidate: SnowballDraft["candidates"][number]; onOpen: OpenPaper }) {
   const via = candidate.found_by[0];
+  const paper: Paper = { ...candidate, source: via?.database };
   return (
     <>
-      <strong>{candidate.title}</strong>
+      <PaperLink paper={paper} onOpen={() => onOpen(paper, false)} />
       <span className="hint">
         {[candidate.year, candidate.venue].filter(Boolean).join(" · ")}
         {via ? ` · ${via.direction === "references" ? "cited by" : "cites"} ${via.seed} (${connectorLabel(via.database)})` : ""}
