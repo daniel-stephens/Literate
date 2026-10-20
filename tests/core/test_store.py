@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import re
+import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from literate.core.models import (
 )
 from literate.core.paths import InvalidNameError
 from literate.core.store import (
+    FILE_MODE,
     LOGS,
     SUBDIRS,
     CorruptProjectError,
@@ -257,6 +259,70 @@ def test_version_create_falls_back_without_hard_links(
     monkeypatch.undo()
     assert store.read_version("brief", 1) == "first"
     assert sorted(p.name for p in (store.path / "brief").iterdir()) == ["brief.v001.md"]
+
+
+def test_a_failed_fallback_write_leaves_no_partial_version(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.write_version("brief", "first")
+
+    def no_links(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        raise OSError(errno.ENOTSUP, "hard links not supported")
+
+    real_fsync = os.fsync
+    calls: list[int] = []
+
+    def fsync_fails_in_fallback(fd: int) -> None:
+        calls.append(fd)
+        if len(calls) == 2:  # the temp file's fsync passes; the fallback's own fails
+            raise OSError(errno.EIO, "disk error")
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "link", no_links)
+    monkeypatch.setattr(os, "fsync", fsync_fails_in_fallback)
+    with pytest.raises(OSError, match="disk error"):
+        store.write_version("brief", "second")
+    monkeypatch.undo()
+    assert sorted(p.name for p in (store.path / "brief").iterdir()) == ["brief.v001.md"]
+    assert store.list_versions("brief") == [1]
+
+
+def test_both_write_paths_give_the_same_mode(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.write_version("brief", "linked")
+
+    def no_links(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        raise OSError(errno.ENOTSUP, "hard links not supported")
+
+    monkeypatch.setattr(os, "link", no_links)
+    store.write_version("brief", "fallback")
+    monkeypatch.undo()
+    store.write_note("p1", "replaced in place")
+    modes = {
+        stat.S_IMODE(f.stat().st_mode)
+        for f in [
+            *(store.path / "brief").iterdir(),
+            *(store.path / "notes").iterdir(),
+            *(store.path / f"{log}.jsonl" for log in LOGS),
+            store.path / "project.yaml",
+        ]
+    }
+    assert modes == {FILE_MODE}
+
+
+def test_text_reads_report_invalid_utf8(store: ProjectStore) -> None:
+    store.write_version("brief", "first")
+    store.write_note("p1", "note")
+    (store.path / "brief" / "brief.v001.md").write_bytes(b"\xff\xfe")
+    with pytest.raises(CorruptProjectError, match="brief version 1.*not valid UTF-8"):
+        store.read_version("brief", 1)
+    next(iter((store.path / "notes").iterdir())).write_bytes(b"\xff")
+    with pytest.raises(CorruptProjectError, match="note for p1"):
+        store.read_note("p1")
+    store.write_report_artifact("prisma.md", b"\xff")
+    with pytest.raises(CorruptProjectError, match="report artefact prisma.md"):
+        store.read_report_artifact("prisma.md")
 
 
 def test_list_versions_ignores_lookalike_files(store: ProjectStore) -> None:
@@ -494,6 +560,8 @@ def test_file_writes_revalidate_and_reads_report_corruption(store: ProjectStore)
     assert store.read_paper("p1").page_count == 2
     with pytest.raises(ValidationError):
         store.write_pages("p1", [PageText.model_construct(page=0, text="x")])
+    with pytest.raises(UnknownRecordError):
+        store.read_pages("p1")  # the rejected write left nothing behind
     run = SearchRun(run_id="r1", database="d", query="q")
     with pytest.raises(ValidationError):
         store.write_search_run(run.model_copy(update={"hits": -5}))

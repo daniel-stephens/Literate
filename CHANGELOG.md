@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- TD-1 (#5): `ProjectStore` hardening: a failed `O_EXCL` fallback write removes its partial version, both write paths give `FILE_MODE`, invalid UTF-8 in a version, note or report artefact is a `CorruptProjectError`, and a rejected `write_pages` is tested to leave nothing behind (PR #4 R3-1 to R3-4).
 - TD-6 (#124): the codex runner kills its process group on every exit and reads output for at most `DRAIN_S` after a kill; a codex turn counts the agent's tool-call items too (PR #123 R1-1 to R1-4).
 - TD-5 (#122): the codex runtime charges a timed-out run for its partial events, kills the whole process group on a timeout, and reports `max_turns` for a run with no output that reached the cap (PR #121 R1-1 to R1-4).
 - H5-5c (#120): the `codex` runtime (`codex exec --json` with the stdio MCP server for the stage's tools; per-run budget and timeout; injectable process runner); `StageTools.context`. PR #119 follow-ups: SDK-side `error_*` results are `error` with the SDK's text, bridged tool calls off the event loop, a zero-cost entry when the SDK raises, the prompt in streaming-input mode, `CostTracker.record(reported_usd=)` tested both ways.
