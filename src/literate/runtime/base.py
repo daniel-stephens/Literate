@@ -206,7 +206,8 @@ _ECHO_CHARS = 80
 
 def _schema_message(exc: jsonschema.ValidationError) -> str:
     """``exc``'s message, without repeating a long value: a length breach is told by its count,
-    and a ``pattern`` or ``enum`` breach quotes at most :data:`_ECHO_CHARS` of the value."""
+    and a ``pattern``, ``enum`` or ``not pattern`` breach quotes at most :data:`_ECHO_CHARS` of the
+    value."""
     rule, bound, value = exc.validator, exc.validator_value, exc.instance
     if rule in ("minItems", "maxItems", "minLength", "maxLength") and hasattr(value, "__len__"):
         unit = "items" if str(rule).endswith("Items") else "characters"
@@ -219,6 +220,8 @@ def _schema_message(exc: jsonschema.ValidationError) -> str:
         return f"{shown} does not match {bound!r}"
     if rule == "enum":
         return f"{shown} is not one of {bound!r}"
+    if rule == "not" and isinstance(bound, dict) and set(bound) == {"pattern"}:
+        return f"{shown} must not match {bound['pattern']!r}"
     return str(exc.message)
 
 

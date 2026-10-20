@@ -28,6 +28,7 @@ from literate.core.protocol import (
     parse_question_list,
     protocol_from_output,
     protocol_to_yaml,
+    scoping_output_rules,
 )
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
@@ -51,6 +52,8 @@ Draft:
   answer_type: "text", "yes_no", "number" or "category" (a category question lists at least two
   categories).
 - inclusion and exclusion: short, checkable criteria a screener can apply to a title and abstract.
+  Each must be usable as written: if one needs a value the person has not given (a year, a
+  language), leave it out and ask for the value in clarifying_questions.
 - recommendation: the review type that fits ("scoping", "systematic" or "rapid") and why.
 - clarifying_questions: what you would ask the person before going further (at most a few).
 
@@ -130,6 +133,7 @@ def run_scoping(
             )
         ],
         output_schema=SCOPING_OUTPUT_SCHEMA,
+        output_rules=scoping_output_rules(),
         model=model,
         max_turns=max_turns,
         seed=seed,

@@ -432,8 +432,12 @@ text, or similarity ≥ 0.85).
 before any transition or model call), starts drafting (or resumes a checkpoint left `drafting`),
 builds the task with `build_task` (brief, send-back notes, the `scoping` tools) and a first message
 holding the person's request, their questions, the text uploads (up to 20,000 characters) and the
-names of other uploads, and runs it with `SCOPING_OUTPUT_SCHEMA` as the output schema. Every run
-appends an `agent.run` event. A completed run's output becomes a `Protocol` (the user's questions
+names of other uploads, and runs it with `SCOPING_OUTPUT_SCHEMA` as the output schema and
+`scoping_output_rules()` as its rules: no inclusion or exclusion criterion may hold a `PLACEHOLDER`
+(`to be defined`, `TBD`, `a specific year`, `YYYY`, `[year]`, `<language>` …), so a drafted blank
+gets a correction turn, and the prompt says to leave such a criterion out and ask for the value in
+`clarifying_questions` (H6-5). A person's own edits are not checked. Every run appends an
+`agent.run` event. A completed run's output becomes a `Protocol` (the user's questions
 merged in first), is written as the next protocol version, its clarifying questions are appended to
 `chat.jsonl` as `agent` messages, and the checkpoint is submitted with a summary. A runtime error,
 max turns, budget, schema-invalid output, an output the protocol model refuses, or an exception

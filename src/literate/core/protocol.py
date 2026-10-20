@@ -237,6 +237,32 @@ SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
 """What the scoping agent submits: texts only; :func:`protocol_from_output` assigns the ids."""
 
 
+PLACEHOLDER = (
+    r"(?i)(to be (defined|determined|decided|confirmed|specified)"
+    r"|\bTB[DC]\b"
+    r"|\b(a )?specific (year|date|period|time|language|number|country|region)\b"
+    r"|\bYYYY\b|\[[^\]]*\]|<[^>]*>)"
+)
+"""A blank left in a criterion (``after a specific year (to be defined)``, ``TBD``, ``[year]``):
+a screener cannot apply it, so the scoping agent asks in ``clarifying_questions`` instead."""
+
+
+def scoping_output_rules() -> dict[str, Any]:
+    """The scoping stage's ``output_rules`` (H6-5): no criterion text holds a :data:`PLACEHOLDER`.
+
+    Checked by the runtime after :data:`SCOPING_OUTPUT_SCHEMA`, so a placeholder gets a correction
+    turn with the reason; a person's own edits are not checked.
+    """
+    criterion = {"not": {"pattern": PLACEHOLDER}}
+    return {
+        "type": "object",
+        "properties": {
+            "inclusion": {"items": criterion},
+            "exclusion": {"items": criterion},
+        },
+    }
+
+
 def protocol_from_output(output: Any) -> Protocol:
     """Turn the scoping agent's output into a :class:`Protocol`, numbering questions and criteria.
 
