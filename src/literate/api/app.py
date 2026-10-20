@@ -31,11 +31,14 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from literate import __version__
+from literate.core.answers import AnswerError
 from literate.core.brief import BriefMissingError
+from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.jobs import JobRunner
 from literate.core.machine import StageMachine, TransitionError
@@ -51,6 +54,8 @@ from literate.core.store import (
     UnknownRecordError,
 )
 from literate.core.views import checkpoint_view
+from literate.export.report import export_all
+from literate.ingest.upload import UploadError, upload_data
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
@@ -119,6 +124,62 @@ class RunAgent(BaseModel):
 
 RUNNABLE = ("gather.search", "gather.snowball", "filter", "review", "synthesis")
 """Checkpoints the generic run route runs; ``scoping`` has its own route (question files)."""
+
+
+class DecisionRow(BaseModel):
+    """One screening decision by a person."""
+
+    paper: str
+    decision: str
+    criterion: str = "manual"
+    reason: str
+
+
+class Decisions(HumanAction):
+    """Body of ``POST /decisions``: like ``literate decide`` (one row or many)."""
+
+    rows: list[DecisionRow] = Field(min_length=1, max_length=1000)
+
+
+class Confirmations(HumanAction):
+    """Body of ``POST /confirmations``: like ``literate confirm``; no papers means all."""
+
+    papers: list[str] | None = Field(default=None, max_length=1000)
+    only: str | None = None
+
+
+class AnswerRow(BaseModel):
+    """One answer by a person: found with a quote and page, or not reported."""
+
+    paper: str
+    question: str
+    found: bool = True
+    answer: str = ""
+    quote: str | None = None
+    page: int | None = None
+
+
+class Answers(HumanAction):
+    """Body of ``POST /answers``: like ``literate answer --answer`` / ``--not-reported``."""
+
+    rows: list[AnswerRow] = Field(min_length=1, max_length=1000)
+
+
+class Verify(HumanAction):
+    """Body of ``POST /answers/verify``: like ``literate answer --verify``."""
+
+    paper: str
+    question: str
+
+
+class Note(HumanAction):
+    """Body of ``PUT /notes/{paper}``: like ``literate note``."""
+
+    text: str = Field(max_length=100_000)
+
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+"""Largest PDF one upload request may carry."""
 
 
 class ChatIn(BaseModel):
@@ -219,6 +280,9 @@ def create_app(
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
     for error in (
+        DecisionError,
+        AnswerError,
+        UploadError,
         UnknownRecordError,
         InvalidNameError,
         UnknownBundleError,
@@ -423,6 +487,7 @@ def create_app(
             if body.max_papers is not None and checkpoint not in ("filter", "review"):
                 raise InputError("max_papers is for filter and review only")
             machine = project.machine
+            # "approved" cannot match here (approval moves the project on); kept as a guard
             if machine.current_checkpoint != checkpoint or machine.status in (
                 "awaiting_review",
                 "approved",
@@ -460,6 +525,86 @@ def create_app(
                 return run_synthesis(project, runtime, tracker, **kw).model_dump()
 
             return start_job(slug, project, f"run {checkpoint}", job)
+
+    @app.put("/projects/{slug}/files/{name}")
+    async def upload(slug: str, name: str, by: str, request: Request) -> dict[str, Any]:
+        """Upload one PDF (the raw request body) and ingest it, like ``literate upload``."""
+        data = await request.body()
+        if not data:
+            raise InputError("the upload is empty")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise InputError(f"the upload is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+        if not data.startswith(b"%PDF"):
+            raise InputError(f"{name} is not a PDF")
+        return await run_in_threadpool(_upload, slug, name, data, by)
+
+    def _upload(slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
+        with writing(slug):
+            project = flow(slug)
+            report = upload_data(project, [(name, data)], by=by)
+        return {
+            **report.model_dump(mode="json"),
+            "checkpoint": project.machine.current_checkpoint,
+            "status": project.machine.status,
+        }
+
+    @app.post("/projects/{slug}/decisions")
+    def decide(slug: str, body: Decisions) -> dict[str, Any]:
+        """Record a person's screening decisions, like ``literate decide``."""
+        rows = [(r.paper, r.decision, r.criterion, r.reason) for r in body.rows]
+        with writing(slug):
+            decisions = flow(slug).decide(rows, by=body.by)
+        return {"recorded": [d.model_dump(mode="json") for d in decisions]}
+
+    @app.post("/projects/{slug}/confirmations")
+    def confirm(slug: str, body: Confirmations) -> dict[str, Any]:
+        """Confirm the agent's current decisions as the person's, like ``literate confirm``."""
+        with writing(slug):
+            records, skipped = flow(slug).confirm(body.papers, by=body.by, only=body.only)
+        return {"confirmed": [d.model_dump(mode="json") for d in records], "skipped": skipped}
+
+    @app.post("/projects/{slug}/checkpoints/{checkpoint}/submit")
+    def submit_manual(slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
+        """Submit ``filter`` or ``review`` done by people alone, like ``literate submit``."""
+        checkpoint = _checkpoint(checkpoint)
+        if checkpoint not in ("filter", "review"):
+            raise InputError(f"only filter and review are submitted by hand, not {checkpoint}")
+        with writing(slug):
+            project = flow(slug)
+            if checkpoint == "filter":
+                summary = project.submit_manual_filter(by=body.by)
+            else:
+                summary = project.submit_manual_review(by=body.by)
+        return {"summary": summary, "status": project.machine.status}
+
+    @app.post("/projects/{slug}/answers")
+    def answer(slug: str, body: Answers) -> dict[str, Any]:
+        """Record a person's own answers (quote-checked), like ``literate answer``."""
+        rows = [(r.paper, r.question, r.found, r.answer, r.quote, r.page) for r in body.rows]
+        with writing(slug):
+            answers = flow(slug).answer(rows, by=body.by)
+        return {"recorded": [a.model_dump(mode="json") for a in answers]}
+
+    @app.post("/projects/{slug}/answers/verify")
+    def verify(slug: str, body: Verify) -> dict[str, Any]:
+        """Verify the agent's current answer as the person's, like ``literate answer --verify``."""
+        with writing(slug):
+            record = flow(slug).verify(body.paper, body.question, by=body.by)
+        return {"recorded": record.model_dump(mode="json")}
+
+    @app.put("/projects/{slug}/notes/{paper}")
+    def note(slug: str, paper: str, body: Note) -> dict[str, Any]:
+        """Write the person's note for ``paper``, like ``literate note``."""
+        with writing(slug):
+            flow(slug).write_note(paper, body.text, by=body.by)
+        return {"paper_id": paper, "note": f"notes/{paper}.md"}
+
+    @app.post("/projects/{slug}/export")
+    def export(slug: str) -> dict[str, Any]:
+        """Write the PRISMA counts and diagram, BibTeX and CSV, like ``literate export``."""
+        with writing(slug):
+            files, counts = export_all(ProjectStore.open(root, slug))
+        return {"files": [f"reports/{f}" for f in files], "prisma": counts.model_dump(mode="json")}
 
     @app.get("/projects/{slug}/jobs/{job_id}")
     def job_status(slug: str, job_id: str) -> dict[str, Any]:
