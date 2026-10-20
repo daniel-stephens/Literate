@@ -28,7 +28,13 @@ from typing import Any, TextIO
 import yaml
 
 from literate import __version__
-from literate.core.answers import AnswerError, final_answers
+from literate.core.answers import (
+    AnswerError,
+    adopted_questions,
+    answer_checks_due,
+    final_answers,
+    review_calibration_report,
+)
 from literate.core.brief import BriefMissingError
 from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
@@ -499,15 +505,26 @@ def _show_review(store: ProjectStore, out: Output) -> int:
         or "no answers yet (literate run … review)",
     )
     version = store.meta.protocol_version
-    questions = (
-        {q.id for q in protocol_from_yaml(store.read_version("protocol", version)).questions}
-        if version >= 1
-        else set()
-    )
+    questions = set(adopted_questions(store))
     done = {p for p, by_question in final.items() if questions <= by_question.keys()}
     unanswered = [p for p in included if p not in done]
     if unanswered:
         out.fact("unanswered", unanswered, f"unanswered: {', '.join(unanswered)}")
+    if version >= 1:
+        report = review_calibration_report(
+            store, protocol_from_yaml(store.read_version("protocol", version))
+        )
+        agreement = "-" if report.agreement is None else f"{report.agreement:.2f}"
+        checked = len(report.sample) - len(report.unchecked) - len(report.unanswered)
+        out.fact(
+            "calibration",
+            report.model_dump(mode="json"),
+            f"calibration: {checked} of {len(report.sample)} sample papers checked, "
+            f"{report.compared} answers compared, agreement {agreement}",
+        )
+    due = [f"{p} {q}" for p, q in answer_checks_due(store)]
+    shown = ", ".join(due[:10]) + (", …" if len(due) > 10 else "")
+    out.fact("checks_due", due, f"checks due: {len(due)} ({shown})" if due else "checks due: none")
     notes = store.list_notes()
     if notes:
         out.fact("notes", notes, f"notes: {', '.join(notes)}")
@@ -541,6 +558,14 @@ def _run_review(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
     out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
     if outcome.ok:
         out.fact("next", f"literate show {store.slug} review, then approve or send-back")
+        return EXIT_OK
+    if outcome.stop_reason == "needs_verification":  # waiting for the person, not a failure
+        out.fact("to_check", list(outcome.missing), f"to check: {', '.join(outcome.missing)}")
+        out.fact(
+            "next",
+            f"literate answer {store.slug} <paper> <Q> --verify (or --answer …) for every "
+            f"question of those papers, then run review again",
+        )
         return EXIT_OK
     out.fact("missing", list(outcome.missing))
     out.fact("reason", outcome.reason)
@@ -845,18 +870,21 @@ def cmd_confirm(args: argparse.Namespace, out: Output) -> int:
 
 
 def cmd_submit(args: argparse.Namespace, out: Output) -> int:
-    """Submit ``filter`` screened by people alone (the manual path)."""
+    """Submit ``filter`` or ``review`` done by people alone (the manual path)."""
     checkpoint = _checkpoint(args.checkpoint)
-    if checkpoint != "filter":
+    if checkpoint not in ("filter", "review"):
         raise CliError(
-            f"only filter can be submitted by hand; {checkpoint} is submitted by its run"
+            f"only filter and review can be submitted by hand; {checkpoint} is submitted by its run"
         )
     flow = ProjectFlow(_open(args))
-    summary = flow.submit_manual_filter(by=_human(args))
+    if checkpoint == "filter":
+        summary = flow.submit_manual_filter(by=_human(args))
+    else:
+        summary = flow.submit_manual_review(by=_human(args))
     out.fact("checkpoint", checkpoint)
     out.fact("status", flow.machine.status)
     out.fact("summary", summary)
-    out.fact("next", f"literate show {flow.store.slug} filter, then approve or send-back")
+    out.fact("next", f"literate show {flow.store.slug} {checkpoint}, then approve or send-back")
     return EXIT_OK
 
 
@@ -1127,9 +1155,9 @@ def build_parser() -> argparse.ArgumentParser:
     note.add_argument("--by", default=None, help="your id (default: $USER)")
     note.set_defaults(func=cmd_note)
 
-    submit = sub.add_parser("submit", help="submit filter screened by people alone")
+    submit = sub.add_parser("submit", help="submit filter or review done by people alone")
     submit.add_argument("slug")
-    submit.add_argument("checkpoint", help="filter")
+    submit.add_argument("checkpoint", help="filter or review")
     submit.add_argument("--by", default=None, help="your id (default: $USER)")
     submit.set_defaults(func=cmd_submit)
 

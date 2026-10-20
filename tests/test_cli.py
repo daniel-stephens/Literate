@@ -1200,7 +1200,7 @@ def test_confirm_and_submit_usage(tmp_path: Path, capsys: pytest.CaptureFixture[
     code, _, err = run(tmp_path, "confirm", "demo", "p-abs", capsys=capsys)
     assert code == EXIT_USER_ERROR and "no current agent decision" in err
     code, _, err = run(tmp_path, "submit", "demo", "scoping", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "only filter can be submitted by hand" in err
+    assert code == EXIT_USER_ERROR and "only filter and review can be submitted by hand" in err
     code, _, err = run(tmp_path, "submit", "demo", "filter", capsys=capsys)
     assert code == EXIT_USER_ERROR and "2 of 2 papers have no person's decision" in err
     _label_all(tmp_path, capsys)
@@ -1235,6 +1235,7 @@ def test_review_run_and_show_failed_quotes_first(
     assert data["quote_checks"] == {"exact": 1, "fuzzy": 2, "wrong_page": 0, "not_found": 1}
     code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
     lines = out.splitlines()[2:]
+    lines = lines[: next(i for i, line in enumerate(lines) if line.startswith("calibration:"))]
     assert lines[0].startswith("not_found    agent  p-long  Q1  LongBench  (p. 1:")
     assert [line.split()[0] for line in lines] == [
         "not_found",
@@ -1361,3 +1362,49 @@ def test_show_review_counts_a_paper_answered_by_people(
     flow.answer(rows, by="dana")
     code, out, _ = run(tmp_path, "show", "demo", "review", capsys=capsys)
     assert "unanswered: p-long" in out and "p-two" not in out.split("unanswered:")[1]
+
+
+# ---- review calibration, gate and manual path (H4-2b) --------------------------------------------
+
+
+def test_review_waits_for_verification_then_approves(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.answers import review_calibration_sample
+    from tests.stages.test_review import _output
+    from tests.stages.test_review_gates import _flow
+
+    flow = _flow(tmp_path, papers=7)
+    flow.store.update_meta()  # the CLI opens the same folder
+    turns = {p: [FakeTurn.final(_output())] for p in flow.store.list_papers()}
+    _per_paper(monkeypatch, turns)
+    code, out, err = run(tmp_path, "run", "gates", "review", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK, err
+    sample = review_calibration_sample(flow.store)
+    assert "stop_reason: needs_verification" in out and "status: drafting" in out
+    assert f"to check: {', '.join(sample)}" in out and "literate answer gates" in out
+    code, out, _ = run(tmp_path, "show", "gates", "review", capsys=capsys)
+    assert "calibration: 0 of 5 sample papers checked, 0 answers compared, agreement -" in out
+    for paper in sample:
+        for q in ("Q1", "Q2", "Q3"):
+            assert run(tmp_path, "answer", "gates", paper, q, "--verify", capsys=capsys)[0] == 0
+    code, out, err = run(tmp_path, "run", "gates", "review", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK and "stop_reason: completed" in out, err
+    code, out, _ = run(tmp_path, "show", "gates", "review", capsys=capsys)
+    assert "calibration: 5 of 5 sample papers checked, 15 answers compared, agreement 1.00" in out
+    assert "checks due: none" in out
+    assert run(tmp_path, "approve", "gates", "review", capsys=capsys)[0] == EXIT_OK
+
+
+def test_submit_review_by_hand(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.stages.test_review_gates import _flow
+
+    flow = _flow(tmp_path, papers=1)
+    code, _, err = run(tmp_path, "submit", "gates", "review", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "lack a person's answer" in err
+    flow.answer([("p-00", q, False, "", None, None) for q in ("Q1", "Q2", "Q3")], by="dana")
+    code, out, err = run(tmp_path, "submit", "gates", "review", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "review (manual): 1 paper answered by people" in out
+    code, _, err = run(tmp_path, "submit", "gates", "synthesis", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "only filter and review" in err

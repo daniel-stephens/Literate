@@ -22,6 +22,8 @@ from literate.core.answers import (
     answered_papers,
     answers_from_output,
     current_answers,
+    record_review_calibration,
+    review_calibration_sample,
 )
 from literate.core.decisions import included_papers
 from literate.core.flow import ProjectFlow
@@ -70,7 +72,8 @@ class ReviewRunOutcome(BaseModel):
     ok: bool
     """``True`` when every included paper has answers and the checkpoint was submitted."""
     stop_reason: str
-    """``completed``, ``no_papers``, ``unanswered`` or ``budget``."""
+    """``completed``, ``no_papers``, ``needs_verification`` (a person must check the calibration
+    sample first), ``unanswered`` or ``budget``."""
     answered: int = 0
     """Papers answered in this run."""
     found: int = 0
@@ -78,7 +81,8 @@ class ReviewRunOutcome(BaseModel):
     quote_checks: dict[str, int] = {}
     """Current found answers by quote-check result, after the run."""
     missing: tuple[str, ...] = ()
-    """Included papers left without answers (those without page text among them)."""
+    """Included papers left without answers (those without page text among them); for
+    ``needs_verification``, the sample papers a person must check."""
     reason: str | None = None
     cost_usd: float = 0.0
 
@@ -251,7 +255,12 @@ def run_review(
     seed: int | None = None,
     max_papers: int | None = None,
 ) -> ReviewRunOutcome:
-    """Answer every included paper without current answers, then submit ``review``.
+    """Calibrate, answer every included paper without current answers, then submit ``review``.
+
+    The review begins with a calibration (rule 5): the seeded sample
+    (:func:`~literate.core.answers.review_calibration_sample`) is answered first, and the rest wait
+    (``needs_verification``, the checkpoint stays drafting) until a person has answered every
+    question of every sample paper; then ``review_calibration.done`` is recorded.
 
     A failed paper is retried once. Papers still unanswered, and included papers without page
     text, fail the checkpoint (``unanswered``, the count and the first ids); the next run answers
@@ -286,7 +295,27 @@ def run_review(
     answered = 0
     attempted = 0
     cost = 0.0
-    for paper_id in papers:
+    sample = review_calibration_sample(store)
+    order = [*sample, *(p for p in papers if p not in sample)]
+    for index, paper_id in enumerate(order):
+        if index == len(sample):  # the sample is answered: a person checks it before the rest
+            report = record_review_calibration(store, protocol)
+            if report.unanswered:
+                break  # sample papers failed: reported as unanswered below
+            if report.unchecked:
+                return ReviewRunOutcome(
+                    ok=False,
+                    stop_reason="needs_verification",
+                    answered=answered,
+                    quote_checks=_tally(store)[2],
+                    missing=report.unchecked,
+                    reason=(
+                        f"needs_verification: a person must check every answer of "
+                        f"{len(report.unchecked)} of {len(sample)} calibration papers "
+                        f"({_first(list(report.unchecked))}) before the rest are answered"
+                    ),
+                    cost_usd=cost,
+                )
         if paper_id in done or paper_id in no_text:
             continue
         if max_papers is not None and attempted >= max_papers:
@@ -304,6 +333,7 @@ def run_review(
                 break
             if outcome.stop_reason == "budget":
                 return _stop(flow, protocol, "budget", outcome.reason or "budget", answered, cost)
+    record_review_calibration(store, protocol)  # a library that is all sample
     missing = [p for p in papers if p not in answered_papers(store, protocol)]
     if missing:
         reason = (
