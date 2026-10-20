@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H6-14 (#164): the quote check ignores intra-word hyphens (a real hyphen at a line break no longer breaks a faithful quote); signs are kept.
 - H6-13 (#162): live eval runs with both models after H6-11 and H6-12; gpt-4o-mini meets the quote-check target (0.91) and filter agreement is 0.89 (mini) and 1.00 (gpt-4.1); compared in `docs/PROGRESS.md`.
 - H6-12 (#159): the filter agent sees exclusion criteria as "met = exclude the paper for this reason", and its prompt explains negatively worded exclusions.
 - H6-11 (#157): an elided quote is checked fragment by fragment (`MIN_FRAGMENT`, weakest fragment wins); the review prompt asks for one continuous passage. PR #156 nits: PROGRESS gives the measured re-check rates and what the 48th answer slot is.

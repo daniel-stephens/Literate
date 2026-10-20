@@ -45,6 +45,8 @@ _TRANSLATE: dict[int, str | None] = {
 _LINE_HYPHEN = re.compile(r"(\w)[-\u00ad\u2010][ \t]*\r?\n[ \t]*(\w)")
 """A word broken across a line by a hyphen, a soft hyphen or U+2010; joined before translation."""
 _SPACE = re.compile(r"\s+")
+_INNER_HYPHEN = re.compile(r"(?<=\w)-(?=\w)")
+"""A hyphen between two word characters (``8B-Instruct``, ``multi-step``)."""
 _FRAMING_ELLIPSIS = re.compile(r"^\s*(?:\.\s*){3,}|(?:\s*\.){3,}\s*$")
 """Three or more dots, spaced or not, at the start or end of a normalised quote (NFKC makes ``…``
 three dots). A sentence's own full stop just before a trailing ellipsis (``reasoning....``) goes
@@ -159,8 +161,11 @@ def _check_needle(needle: str, texts: dict[int, str], page: int) -> QuoteResult:
 
 
 def _squash(text: str) -> str:
-    """``text`` without any whitespace (the comparison form of :func:`check_quote`)."""
-    return _SPACE.sub("", text)
+    """``text`` without whitespace or intra-word hyphens: the comparison form of
+    :func:`check_quote`. A hyphen with a letter or digit on both sides goes (H6-14), since a real
+    hyphen at a line break ("8B-\\nInstruct") is joined away by :func:`normalise`; a sign or a
+    leading dash ("-0.5", "- item") stays."""
+    return _SPACE.sub("", _INNER_HYPHEN.sub("", text))
 
 
 def _overlaps_cited(needle: str, texts: dict[int, str], page: int) -> bool:
