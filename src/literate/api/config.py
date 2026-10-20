@@ -185,7 +185,9 @@ def check_all(
     """:func:`check_connector` for every database, in parallel, in search order.
 
     The whole check answers within ``timeout`` seconds: a database still retrying then (a rate
-    limit with a long ``Retry-After``) is reported as failed, and its thread finishes on its own.
+    limit with a long ``Retry-After``) is reported as failed, and its thread finishes on its own,
+    bounded by the connector's own timeout and retries (about 70 s at most); a person clicking the
+    check again meanwhile starts a new set of threads.
     """
     pool = ThreadPoolExecutor(max_workers=len(FACTORIES))
     futures = {name: pool.submit(check_connector, name, env, transport) for name in FACTORIES}

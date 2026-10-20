@@ -205,6 +205,34 @@ function Working({ text }: { text: string }) {
   );
 }
 
+/**
+ * A run this page is not tracking left the step drafting: it crashed (the next run resumes where
+ * it stopped) or is still going from the terminal or another tab (then running again is refused).
+ */
+function Unfinished({ what, action, disabled, onRun }: { what: string; action: string; disabled: boolean; onRun: () => void }) {
+  return (
+    <div className="step-body">
+      <p>
+        {what} has not finished. It may still be running from the terminal or another tab; if it stopped, resume
+        it here and it picks up where it stopped.
+      </p>
+      <button type="button" disabled={disabled} onClick={onRun}>
+        {action}
+      </button>
+    </div>
+  );
+}
+
+/** A draft whose structured form the server could not read: show its text so it can be reviewed. */
+function RawDraft({ draft }: { draft: Draft | null }) {
+  if (typeof draft?.text !== "string") return null;
+  return (
+    <pre className="raw-draft" data-testid="raw-draft">
+      {draft.text}
+    </pre>
+  );
+}
+
 function Instruction({
   label,
   action,
@@ -347,7 +375,16 @@ function SearchStep({ slug, named, status, draft, running, start }: StepProps) {
   const state = status.status;
 
   if (running) return <Working text={approvedBy ? "Running the approved queries…" : "The agent is drafting and pilot-testing the queries…"} />;
-  if (state === "drafting" && !approvedBy) return <Working text="The agent is drafting the queries…" />;
+  if (state === "drafting" && (!approvedBy || runs.length > 0)) {
+    return (
+      <Unfinished
+        what={approvedBy ? "Running the searches" : "Drafting the queries"}
+        action={approvedBy ? "Resume the searches" : "Resume drafting the queries"}
+        disabled={!named}
+        onRun={() => void start(() => api.run(slug, "gather.search"))}
+      />
+    );
+  }
 
   if (state === "awaiting_review" && !approvedBy) {
     return (
@@ -356,7 +393,7 @@ function SearchStep({ slug, named, status, draft, running, start }: StepProps) {
           Check the queries. <strong>Approve queries</strong> below runs them on each database; send them back
           with a note to have the agent revise them.
         </p>
-        {plan && <PlanView plan={plan} />}
+        {plan ? <PlanView plan={plan} /> : <RawDraft draft={draft} />}
       </div>
     );
   }
@@ -497,7 +534,25 @@ function RunsTable({ runs, counts }: { runs: SearchRunRow[]; counts: Identificat
 function SnowballStep({ slug, named, status, draft, running, start }: StepProps) {
   const snowball = (draft?.draft ?? null) as SnowballDraft | null;
   const state = status.status;
-  if (running || state === "drafting") return <Working text="Looking up references and citations, then selecting…" />;
+  if (running) return <Working text="Looking up references and citations, then selecting…" />;
+  if (state === "drafting") {
+    return (
+      <Unfinished
+        what="The citation lookup"
+        action="Resume the citation lookup"
+        disabled={!named}
+        onRun={() => void start(() => api.run(slug, "gather.snowball"))}
+      />
+    );
+  }
+  if (state === "awaiting_review" && !snowball) {
+    return (
+      <div className="step-body">
+        <p>The selection could not be read as a structured draft. Its text is below; approve it or send it back.</p>
+        <RawDraft draft={draft} />
+      </div>
+    );
+  }
   if (state === "awaiting_review" && snowball) {
     return (
       <div className="step-body">
@@ -558,7 +613,9 @@ function SnowballView({ draft }: { draft: SnowballDraft }) {
       )}
       {others.length > 0 && (
         <details className="source">
-          <summary>{others.length} other candidates</summary>
+          <summary>
+            {others.length} other {others.length === 1 ? "candidate" : "candidates"}
+          </summary>
           <ul className="candidates">
             {others.map((c) => (
               <li key={c.id}>

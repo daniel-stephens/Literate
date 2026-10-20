@@ -223,5 +223,5 @@ function gatherStep(status: ProjectStatus): NextStep {
         title: "Follow the citations",
         body: "Literate looks up the references and citing papers of the library, and the agent proposes the relevant ones.",
         tone: drafting ? "agent" : status.status === "failed" ? "problem" : "you",
-        };
+      };
 }
