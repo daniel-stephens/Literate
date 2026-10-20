@@ -754,3 +754,20 @@ it, the person sends it back with a note. `run <slug> gather.snowball [--request
 [--model]` runs the step and prints the candidates, the selection and the cost (exit 1 when the
 checkpoint fails); `show <slug> gather.snowball` prints the latest draft and, once merged, how many
 papers citation searching added.
+
+## Screening one paper (`literate.stages.filter`, `literate.core.screening`, H3-1a)
+
+`screen_paper(flow, runtime, tracker, paper_id)` is one filter-agent run while `filter` is drafting.
+It is refused, with nothing written, without an adopted protocol, when the protocol has no inclusion
+or exclusion criteria, or for an unknown paper. The agent's first message holds the review question,
+every criterion (`I…` "include if met", `E…` "exclude if met") and the paper's title, year, venue
+and abstract. With no abstract it holds the first 4,000 characters of the page text instead. The
+agent has the filter allowlist's read tools and submits `SCREENING_OUTPUT_SCHEMA`: a verdict per
+criterion (`met`, `not_met`, `unclear`, each with a reason), an overall reason and a confidence.
+`checklist_from_output` refuses a missing, unknown or repeated criterion id. `decide` derives the
+decision from the checklist: `exclude` if an exclusion criterion is met or an inclusion criterion is
+not, `include` if all inclusion criteria are met and no exclusion applies, otherwise `unsure`. The
+deciding ids become the decision's `criterion`. The decision is appended to `decisions.jsonl`
+by `filter-agent` with the protocol version and the checklist (`Decision.checks`); it is a draft
+until a person confirms it (H3-2, H3-3). A failed run appends no decision and records
+`screening.failed` (paper, stop reason, reason); the checkpoint stays drafting.
