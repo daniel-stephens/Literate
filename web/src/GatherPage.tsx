@@ -47,6 +47,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
       ? STEPS.length
       : -1;
   const [jobId, setJobId] = useState<string | null>(null);
+  const [jobLabel, setJobLabel] = useState<string | null>(null); // what the running job is doing
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{ paper: Paper; inLibrary: boolean } | null>(null);
   const named = person.trim() !== "";
@@ -58,16 +59,17 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
     onChanged();
   });
 
-  async function start(run: () => Promise<{ job_id: string }>) {
+  async function start(run: () => Promise<{ job_id: string }>, label: string | null = null) {
     setError(null);
     try {
+      setJobLabel(label);
       setJobId((await run()).job_id);
     } catch (err) {
       setError((err as Error).message);
     }
   }
 
-  const props = { slug, person, named, status, draft, running: jobId !== null, start, onChanged, setError, onOpen };
+  const props = { slug, person, named, status, draft, running: jobId !== null, jobLabel, start, onChanged, setError, onOpen };
   return (
     <div className="gather-page">
       <Databases onConfigure={onConfigure} slug={slug} />
@@ -132,7 +134,9 @@ interface StepProps {
   status: ProjectStatus;
   draft: Draft | null;
   running: boolean;
-  start: (run: () => Promise<{ job_id: string }>) => Promise<void>;
+  /** What the running job is doing, when its starter said. */
+  jobLabel: string | null;
+  start: (run: () => Promise<{ job_id: string }>, label?: string | null) => Promise<void>;
   onChanged: () => void;
   setError: (message: string | null) => void;
   onOpen: OpenPaper;
@@ -289,14 +293,15 @@ function NextToSearch({ slug, person, status, start, onChanged, setError }: Step
 
 // ---- search -------------------------------------------------------------------------------------
 
-function SearchStep({ slug, named, status, draft, running, start, onOpen }: StepProps) {
+function SearchStep({ slug, person, named, status, draft, running, jobLabel, start, onOpen }: StepProps) {
   const plan = (draft?.plan ?? null) as QueryPlan | null;
   const approvedBy = typeof draft?.queries_approved_by === "string" ? draft.queries_approved_by : null;
   const runs = (Array.isArray(draft?.runs) ? draft.runs : []) as SearchRunRow[];
   const counts = (draft?.identification ?? null) as Identification | null;
   const state = status.status;
 
-  if (running) return <Working text={approvedBy ? "Running the approved queries…" : "The agent is drafting and pilot-testing the queries…"} />;
+  if (running)
+    return <Working text={jobLabel ?? (approvedBy ? "Running the approved queries…" : "The agent is drafting and pilot-testing the queries…")} />;
   if (state === "drafting" && (!approvedBy || runs.length > 0)) {
     return (
       <Unfinished
@@ -312,10 +317,22 @@ function SearchStep({ slug, named, status, draft, running, start, onOpen }: Step
     return (
       <div className="step-body">
         <p>
-          Check the queries. <strong>Approve queries</strong> below runs them on each database; send them back
-          with a note to have the agent revise them.
+          Check the queries and edit any of them. <strong>Approve queries</strong> below runs them on each database;
+          send them back with a note to have the agent revise them.
         </p>
-        {plan ? <PlanView plan={plan} /> : <RawDraft draft={draft} />}
+        {plan ? (
+          <PlanView
+            key={String(draft?.version ?? "")} // a new plan version starts with no edits open
+            plan={plan}
+            edit={{
+              named,
+              save: (queries) =>
+                start(() => api.editPlan(slug, person.trim(), queries), "Checking your queries on each database…"),
+            }}
+          />
+        ) : (
+          <RawDraft draft={draft} />
+        )}
       </div>
     );
   }
@@ -370,7 +387,14 @@ function SearchStep({ slug, named, status, draft, running, start, onOpen }: Step
   );
 }
 
-function PlanView({ plan }: { plan: QueryPlan }) {
+type QueryEdits = { database: string; query: string }[];
+
+/** The plan; with ``edit``, each query can be changed and the changes saved (checked again). */
+function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; save: (queries: QueryEdits) => Promise<void> } }) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const changed = plan.queries
+    .filter((q) => drafts[q.database] !== undefined && drafts[q.database] !== q.query)
+    .map((q) => ({ database: q.database, query: drafts[q.database] }));
   return (
     <div className="plan">
       <h3>Concepts</h3>
@@ -383,17 +407,56 @@ function PlanView({ plan }: { plan: QueryPlan }) {
       </ul>
       <h3>Queries</h3>
       <ul className="queries">
-        {plan.queries.map((q) => (
-          <li key={q.database}>
-            <div className="query-head">
-              <strong>{connectorLabel(q.database)}</strong>
-              {q.check && <PilotLine check={q.check} />}
-            </div>
-            <code className="query">{q.query}</code>
-            {q.rationale && <p className="hint">{q.rationale}</p>}
-          </li>
-        ))}
+        {plan.queries.map((q) => {
+          const editing = edit !== undefined && drafts[q.database] !== undefined;
+          return (
+            <li key={q.database}>
+              <div className="query-head">
+                <strong>{connectorLabel(q.database)}</strong>
+                {q.check && <PilotLine check={q.check} />}
+                {edit && !editing && (
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={!edit.named}
+                    aria-label={`Edit the ${connectorLabel(q.database)} query`}
+                    onClick={() => setDrafts({ ...drafts, [q.database]: q.query })}
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
+              {editing ? (
+                <textarea
+                  className="query-edit"
+                  aria-label={`${connectorLabel(q.database)} query`}
+                  rows={3}
+                  value={drafts[q.database]}
+                  onChange={(e) => setDrafts({ ...drafts, [q.database]: e.target.value })}
+                />
+              ) : (
+                <code className="query">{q.query}</code>
+              )}
+              {q.rationale && <p className="hint">{q.rationale}</p>}
+            </li>
+          );
+        })}
       </ul>
+      {edit && Object.keys(drafts).length > 0 && (
+        <div className="query-save">
+          <button
+            type="button"
+            disabled={!edit.named || changed.length === 0 || changed.some((c) => !c.query.trim())}
+            onClick={() => void edit.save(changed)}
+          >
+            Save and check {changed.length === 1 ? "the query" : `${changed.length} queries`}
+          </button>
+          <button type="button" className="secondary" onClick={() => setDrafts({})}>
+            Cancel
+          </button>
+          <span className="hint">Each changed query runs once on its database. Save before you approve.</span>
+        </div>
+      )}
       {plan.recall !== null && (
         <p className="hint">
           Seed papers found by the pilot searches: {Math.round(plan.recall * 100)}%
