@@ -161,10 +161,19 @@ def test_placeholders_are_not_understood(flow: ProjectFlow, tracker: CostTracker
         flow,
         tracker,
         "Benchmarks.",
-        _said("Years?", topic="Multi-party QA", years="Not specified yet", languages="unknown"),
+        _said(
+            "Years?",
+            topic="Multi-party QA",
+            years="Not specified yet.",
+            languages="unknown",
+            setting="NA hospitals",
+            exclude="Unknown-provenance datasets",
+            before="None yet published before 2018",
+        ),
     )
-    assert [i.label for i in reply.understanding] == ["Topic"]
-    assert [i.label for i in latest_understanding(flow.store)] == ["Topic"]
+    kept = ["Topic", "Setting", "Exclude", "Before"]  # real answers that start like a placeholder
+    assert [i.label for i in reply.understanding] == kept
+    assert [i.label for i in latest_understanding(flow.store)] == kept
 
 
 def test_the_interview_is_refused_elsewhere(tmp_path: Path, tracker: CostTracker) -> None:

@@ -32,8 +32,11 @@ HISTORY = 30
 """How many scoping chat messages the interview and the drafting agent see."""
 MAX_ITEMS = 12
 _UNSET = re.compile(
-    r"^\s*(not\s+(yet\s+)?(set|specified|given|known|stated)|unknown|n/?a|tbd|none yet)\b", re.I
+    r"^\s*(not\s+(yet\s+)?(set|specified|given|known|stated)(\s+yet)?|unknown|n/a|tbd|none\s+yet)"
+    r"\s*[.!]?\s*$",
+    re.I,
 )
+"""A whole value that only says nothing is known yet; a real answer that starts so is kept."""
 MAX_REPLY = 4000
 
 INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
