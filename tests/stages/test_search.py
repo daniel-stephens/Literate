@@ -938,3 +938,23 @@ def test_going_back_voids_the_queries_approval(flow: ProjectFlow, tracker: CostT
         "gather.search",
         "not_started",
     )
+
+
+def test_going_back_to_the_search_reopens_its_queries(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    flow.approve("gather.search", by=HUMAN)  # on to gather.snowball
+    flow.go_back("gather.search", "change the arXiv query", by=HUMAN)
+    assert queries_approval(flow.store) is None
+    assert (flow.machine.current_checkpoint, flow.machine.status) == (
+        "gather.search",
+        "awaiting_review",
+    )
+    assert edit_query_plan(flow, {"arxiv": "ti:reasoning"}, by=HUMAN, provider=Provider()) == 2
+    assert flow.approve_queries(by=HUMAN) == 2
+    run_searches(flow, Provider())
+    flow.approve("gather.search", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.snowball"
