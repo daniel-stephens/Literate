@@ -355,6 +355,9 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.85rem; margin: 0; font-size: 0.875rem; color: var(--ink-soft); }
 
 .stage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 1.35rem 1.75rem 6rem; }
+/* the decision footer ends the page: no padding under it, or the sticky footer would stick that far
+   above the bottom and cover the last card */
+.stage-scroll:has(> .dock) { padding-bottom: 0; }
 /* one centred reading column, so a wide screen keeps equal space on both sides; the page header and
    the decision bar line up with it (on a narrow screen, or beside the docked chat, it fills the space) */
 .stage-column { --column: 72rem; --gutter: max(1.75rem, calc((100% - var(--column)) / 2)); }
@@ -591,7 +594,7 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
 .dock {
   position: sticky;
   bottom: 0;
-  margin: 1.75rem -1.75rem -6rem;
+  margin: 1.75rem -1.75rem 0;
   padding: 0.9rem var(--gutter) 1rem;
   background: color-mix(in srgb, var(--sheet) 92%, transparent);
   backdrop-filter: blur(10px);
