@@ -39,6 +39,7 @@ from literate.core.protocol import (
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
+from literate.stages.interview import conversation_text
 
 CHECKPOINT = "scoping"
 AGENT_ID = "scoping-agent"
@@ -70,10 +71,12 @@ Draft:
   itself ("Studies set outside education"). Offer ones that would change what the review finds;
   never repeat what is in the draft.
 
-Ground everything in the project brief and the uploads below. If the person supplied questions,
-they are kept as they are: do not repeat them; add only what is missing. If notes from the
-reviewer are present, the previous draft was sent back: address every note. You may read the
-previous draft with read_protocol. Submit the protocol with submit_output."""
+Ground everything in the project brief, the conversation with the person and the uploads
+below. Draft what the person told you; do not ask again what they already answered. If the
+person supplied questions, they are kept as they are: do not repeat them; add only what is
+missing. If notes from the reviewer are present, the previous draft was sent back: address every
+note. You may read the previous draft with read_protocol. Submit the protocol with
+submit_output."""
 
 
 class ScopingOutcome(BaseModel):
@@ -212,6 +215,9 @@ def _first_message(
     parts = ["Draft the protocol for this review."]
     if request.strip():
         parts.append(f"The person asks:\n{request.strip()}")
+    talked = conversation_text(store)
+    if talked:
+        parts.append(talked)
     if user_questions:
         listed = "\n".join(f"- {q.text}" for q in user_questions)
         parts.append(
@@ -260,3 +266,40 @@ def _fail(flow: ProjectFlow, stop_reason: str, reason: str, result: AgentResult)
     return ScopingOutcome(
         ok=False, stop_reason=stop_reason, reason=reason, cost_usd=result.cost_usd
     )
+
+
+def revise_scoping(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    text: str,
+    by: str,
+    *,
+    model: str | None = None,
+) -> ScopingOutcome:
+    """Revise the draft awaiting review from the person's message: send it back with ``text`` as
+    the note (by ``by``), then draft the next version with ``text`` as the request.
+
+    Raises:
+        ApprovalError: ``by`` is not a person's id. Nothing is written.
+        TransitionError: scoping is not awaiting review. Nothing is written.
+    """
+    start_revision(flow, text, by)
+    return run_scoping(flow, runtime, tracker, request=text, model=model)
+
+
+def start_revision(flow: ProjectFlow, text: str, by: str) -> None:
+    """The first, synchronous half of :func:`revise_scoping`: check and send the draft back.
+
+    Raises:
+        ApprovalError: ``by`` is not a person's id. Nothing is written.
+        TransitionError: scoping is not awaiting review. Nothing is written.
+    """
+    require_human(by, "revise the draft")
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status != "awaiting_review":
+        raise TransitionError(
+            f"only a draft awaiting review can be revised; scoping is at "
+            f"{machine.current_checkpoint} ({machine.status})"
+        )
+    flow.send_back(CHECKPOINT, note=text.strip(), by=by)
