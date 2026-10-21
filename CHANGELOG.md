@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-14a (#239): the query agent must write a query for every database available to the review (a plan that leaves one out is rejected, naming it, and the agent corrects it); the person edits queries while the plan awaits review: `PUT …/checkpoints/gather.search/plan` (a job) checks the edited queries again on their databases, stores a new plan version and records `query_plan.edited`; approving the queries then approves the edited plan.
 - H2-13 (#237): **Next: search the databases →** moves out of the Upload card to the bottom right, under the Gather steps.
 - H2-12 (#235): **Next: search the databases** on Gather's Upload step: with papers in the library it approves the library with your name and starts the query agent on the Search step (replaces **Use the papers already in the library**).
 - H2-11 (#233): a compact library panel: papers grouped by where they came from (with a count), one row each with the title on two lines at most (the full title on hover), the year and a PDF tag; a smaller **Add PDFs** button; after an upload one summary line (added, already in the library, failed) with only the failures listed, and the added papers marked New; a find box from 7 papers.

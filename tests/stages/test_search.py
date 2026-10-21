@@ -16,12 +16,21 @@ from literate.core.flow import QUERIES_APPROVED, ProjectFlow, full_runs, queries
 from literate.core.machine import ApprovalError, TransitionError
 from literate.core.models import PaperRecord
 from literate.core.protocol import Criterion, Protocol, Question, protocol_to_yaml
-from literate.core.queryplan import plan_from_yaml
-from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor
+from literate.core.queryplan import QUERY_AGENT_OUTPUT_SCHEMA, QueryPlanError, plan_from_yaml
+from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor, check_submission
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN, NOTES_HEADING
-from literate.stages.search import AGENT_ID, CHECK_LIMIT, FULL_LIMIT, run_query_agent, run_searches
+from literate.stages.search import (
+    AGENT_ID,
+    CHECK_LIMIT,
+    FULL_LIMIT,
+    PLAN_EDITED,
+    coverage_rules,
+    edit_query_plan,
+    run_query_agent,
+    run_searches,
+)
 from literate.tools.search_tools import run_search
 
 HUMAN = "dana"
@@ -198,14 +207,42 @@ def test_agent_pilots_are_logged_too(flow: ProjectFlow, tracker: CostTracker) ->
 def test_a_query_for_an_unavailable_database_is_checked_as_skipped(
     flow: ProjectFlow, tracker: CostTracker
 ) -> None:
-    queries = [{"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Broad."}]
+    scopus_query = {"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Broad."}
+    queries = [*_output()["queries"], scopus_query]
     outcome, _, _ = _run(flow, tracker, FakeTurn.final(_output(queries=queries)))
     assert outcome.ok
     plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
-    (scopus,) = plan.queries
+    (scopus,) = [q for q in plan.queries if q.database == "scopus"]
     assert scopus.check is not None and scopus.check.status == "skipped"
     assert scopus.check.reason == "SCOPUS_API_KEY is not set"
-    assert plan.recall == 0.0 and plan.missed_seeds == plan.seeds
+
+
+def test_a_plan_must_have_a_query_for_every_available_database(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    only_openalex = _output(queries=_output()["queries"][:1])
+    problem = check_submission(
+        only_openalex, QUERY_AGENT_OUTPUT_SCHEMA, coverage_rules(["openalex", "arxiv"])
+    )
+    assert problem is not None and "queries: has no query for arxiv" in problem
+    assert check_submission(_output(), QUERY_AGENT_OUTPUT_SCHEMA, coverage_rules(["arxiv"])) is None
+    assert coverage_rules([]) is None
+    # in a run: rejected, then corrected
+    outcome, _, _ = _run(flow, tracker, FakeTurn.final(only_openalex), FakeTurn.final(_output()))
+    assert outcome.ok
+    plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
+    assert {q.database for q in plan.queries} == {"openalex", "arxiv"}
+
+
+def test_a_plan_that_never_covers_every_database_fails(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "cover", "Cover", "scoping")
+    _to_gather_search(flow, SEEDS)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    only_openalex = _output(queries=_output()["queries"][:1])
+    outcome, _, _ = _run(flow, tracker, FakeTurn.final(only_openalex))
+    assert not outcome.ok and outcome.reason is not None
+    assert "has no query for arxiv" in outcome.reason
+    assert flow.store.read_latest("query_plan") is None
 
 
 def test_no_seed_papers(tmp_path: Path) -> None:
@@ -266,7 +303,7 @@ def test_tool_error_is_returned_to_the_agent(flow: ProjectFlow, tracker: CostTra
     [
         ([FakeTurn.final({"concepts": []})], "invalid_output", "invalid_output", "invalid_output"),
         (  # schema-valid, so the runtime completes; the model refuses the repeated database
-            [FakeTurn.final(_output(queries=[_output()["queries"][0]] * 2))],
+            [FakeTurn.final(_output(queries=[_output()["queries"][0], *_output()["queries"]]))],
             "invalid_output",
             "one query per database",
             "completed",
@@ -453,12 +490,22 @@ def test_run_searches_runs_each_query_once_and_submits(
     assert flow.machine.current_checkpoint == "gather.snowball"
 
 
+class _ArxivOnly(Provider):
+    """Only arXiv can run, so a plan of arXiv (and an unavailable database) covers it."""
+
+    def __call__(self, name: str) -> Connector:
+        if name == "openalex":
+            raise ConnectorUnavailableError("turned off for this review")
+        return super().__call__(name)
+
+
 def test_unavailable_databases_are_recorded_runs(flow: ProjectFlow, tracker: CostTracker) -> None:
     queries = [
         {"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Broad."},
         {"database": "arxiv", "query": "all:llm", "rationale": "Preprints."},
     ]
-    _planned(flow, tracker, queries=queries)
+    planned = _run(flow, tracker, FakeTurn.final(_output(queries=queries)), provider=_ArxivOnly())
+    assert planned[0].ok
     flow.approve_queries(by=HUMAN)
     results = run_searches(flow, Provider())
     scopus, _ = results.runs
@@ -520,7 +567,8 @@ def test_sending_back_results_starts_a_new_plan(flow: ProjectFlow, tracker: Cost
     flow.approve_queries(by=HUMAN)
     run_searches(flow, Provider())
     flow.send_back("gather.search", "too many preprints; add PubMed", by=HUMAN)
-    queries = [{"database": "pubmed", "query": "llm[tiab]", "rationale": "Clinical."}]
+    pubmed = {"database": "pubmed", "query": "llm[tiab]", "rationale": "Clinical."}
+    queries = [*_output()["queries"], pubmed]
     outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output(queries=queries)))
     assert outcome.ok and outcome.plan_version == 2
     assert "too many preprints" in runtime.tasks[0].system
@@ -803,3 +851,77 @@ def test_retry_merges_needs_a_person(flow: ProjectFlow) -> None:
 
     with pytest.raises(ApprovalError):
         flow.retry_merges(by="search-agent")
+
+
+# ---- the person edits the queries (H2-14a) -------------------------------------------------------
+
+
+def test_the_person_edits_queries_and_they_are_checked_again(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _planned(flow, tracker)
+    before = set(flow.store.list_search_runs())
+    provider = Provider()
+    version = edit_query_plan(
+        flow,
+        {"arxiv": "ti:benchmark AND abs:reasoning", "pubmed": "benchmark[tiab]"},
+        by=HUMAN,
+        provider=provider,
+    )
+    assert version == 2 and flow.machine.status == "awaiting_review"
+    plan = plan_from_yaml(flow.store.read_version("query_plan", 2))
+    by_db = {q.database: q for q in plan.queries}
+    assert by_db["openalex"].query == '("large language model" OR LLM) AND "long context"'
+    assert by_db["openalex"].rationale == "Full-text search across fields."
+    assert by_db["arxiv"].query == "ti:benchmark AND abs:reasoning"
+    assert by_db["arxiv"].rationale == f"Edited by {HUMAN}."
+    assert by_db["pubmed"].rationale == f"Added by {HUMAN}."
+    assert by_db["pubmed"].check is not None and by_db["pubmed"].check.status == "skipped"
+    assert all(q.check is not None for q in plan.queries)  # every query checked again
+    new_runs = [flow.store.read_search_run(i) for i in set(flow.store.list_search_runs()) - before]
+    assert len(new_runs) == 3 and {r.by for r in new_runs} == {HUMAN}
+    (event,) = _events(flow, PLAN_EDITED)
+    assert event.by == HUMAN
+    assert event.data == {"version": 2, "from": 1, "databases": ["arxiv", "pubmed"]}
+    assert flow.approve_queries(by=HUMAN) == 2  # approving now approves the edited plan
+
+
+@pytest.mark.parametrize(
+    ("queries", "by", "error", "match"),
+    [
+        ({"arxiv": "x"}, "agent", ApprovalError, "human id"),
+        ({}, HUMAN, QueryPlanError, "no queries"),
+        ({"nowhere": "x"}, HUMAN, QueryPlanError, "unknown database"),
+        ({"arxiv": "   "}, HUMAN, QueryPlanError, "the query for arxiv is empty"),
+    ],
+)
+def test_bad_edits_write_nothing(
+    flow: ProjectFlow,
+    tracker: CostTracker,
+    queries: dict[str, str],
+    by: str,
+    error: type[Exception],
+    match: str,
+) -> None:
+    _planned(flow, tracker)
+    events = flow.store.read("events")
+    with pytest.raises(error, match=match):
+        edit_query_plan(flow, queries, by=by, provider=Provider())
+    assert flow.store.read("events") == events
+    assert flow.store.list_versions("query_plan") == [1]
+
+
+def test_edits_are_refused_outside_the_queries_review(
+    flow: ProjectFlow, tracker: CostTracker, tmp_path: Path
+) -> None:
+    at_project = ProjectFlow.create(tmp_path / "other", "early", "Early", "scoping")
+    with pytest.raises(TransitionError, match="the project is at project"):
+        edit_query_plan(at_project, {"arxiv": "x"}, by=HUMAN, provider=Provider())
+    with pytest.raises(TransitionError, match="awaits review"):
+        edit_query_plan(flow, {"arxiv": "x"}, by=HUMAN, provider=Provider())  # nothing drafted
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())  # the results now await review
+    with pytest.raises(TransitionError, match="approved and have run"):
+        edit_query_plan(flow, {"arxiv": "x"}, by=HUMAN, provider=Provider())
+    assert flow.store.list_versions("query_plan") == [1]

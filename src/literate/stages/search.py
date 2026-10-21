@@ -13,14 +13,15 @@ nothing is submitted in its place. Approving the queries and running them is H2-
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from literate.connectors.base import FACTORIES, ConnectorUnavailableError
 from literate.core.flow import ProjectFlow, full_runs, preview_merge, queries_approval
-from literate.core.machine import TransitionError
-from literate.core.models import PaperRecord, SearchRun
+from literate.core.machine import TransitionError, require_human
+from literate.core.models import Event, PaperRecord, SearchRun
 from literate.core.queryplan import (
     QUERY_AGENT_OUTPUT_SCHEMA,
     PilotCheck,
@@ -61,10 +62,11 @@ cannot approve anything.
 
 1. From the protocol's review question and inclusion criteria, name the concepts the search must
    combine (usually 2 to 4) and list synonyms, spelling variants and related terms for each.
-2. Write one query per database you recommend, in that database's own syntax: OR the terms within
-   a concept, AND the concepts together, and use its field tags where they help (for example
-   arXiv `all:` / `ti:` / `abs:`, PubMed `[tiab]` and MeSH terms, Scopus `TITLE-ABS-KEY(...)`).
-   Only plan for databases listed as available; give a short rationale for each query.
+2. Write one query for every database listed as available, in that database's own syntax: OR the
+   terms within a concept, AND the concepts together, and use its field tags where they help (for
+   example arXiv `all:` / `ti:` / `abs:`, PubMed `[tiab]` and MeSH terms, Scopus
+   `TITLE-ABS-KEY(...)`). Give a short rationale for each query; the person edits them before
+   approving.
 3. Use search_database to try a query and see its total hit count and first hits. Revise a query
    that finds far too much or too little, or that misses the seed papers listed below.
 
@@ -152,6 +154,7 @@ def run_query_agent(
             )
         ],
         output_schema=QUERY_AGENT_OUTPUT_SCHEMA,
+        output_rules=coverage_rules([name for name, why in availability.items() if why is None]),
         registry=registry,
         model=model,
         max_turns=max_turns,
@@ -179,6 +182,32 @@ def run_query_agent(
     )
 
 
+def coverage_rules(databases: Sequence[str]) -> dict[str, Any] | None:
+    """Output rules that the plan holds a query for each of ``databases`` (the available ones).
+
+    A submission that leaves one out is rejected with a reason naming it, and the agent corrects it.
+    """
+    if not databases:
+        return None
+    return {
+        "properties": {
+            "queries": {
+                "allOf": [
+                    {
+                        "contains": {
+                            "$comment": f"has no query for {name}; write one for every "
+                            "available database",
+                            "properties": {"database": {"const": name}},
+                            "required": ["database"],
+                        }
+                    }
+                    for name in databases
+                ]
+            }
+        }
+    }
+
+
 def check_plan(
     store: ProjectStore,
     plan: QueryPlan,
@@ -186,8 +215,10 @@ def check_plan(
     provider: ConnectorProvider,
     *,
     limit: int = CHECK_LIMIT,
+    by: str = AGENT_ID,
 ) -> QueryPlan:
-    """``plan`` with each query run once (a logged pilot) and the seed papers each one found."""
+    """``plan`` with each query run once (a logged pilot, recorded as ``by``) and the seed papers
+    each one found."""
     seed_ids = tuple(s.id for s in seeds)
     checked: list[PlannedQuery] = []
     found_any: set[str] = set()
@@ -199,7 +230,7 @@ def check_plan(
             planned.query,
             limit,
             protocol_version=plan.protocol_version,
-            by=AGENT_ID,
+            by=by,
         )
         found = found_seeds(seeds, records)
         found_any |= found
@@ -221,6 +252,107 @@ def check_plan(
             "missed_seeds": tuple(i for i in seed_ids if i not in found_any),
         }
     )
+
+
+PLAN_EDITED = "query_plan.edited"
+"""The event of a person's edit of the query plan: the new version and the databases changed."""
+
+
+def prepare_plan_edit(flow: ProjectFlow, queries: Mapping[str, str], by: str) -> QueryPlan:
+    """The latest plan with ``queries`` (database -> query text) put in, not yet checked.
+
+    A query for a database the plan has replaces its text (its rationale becomes "Edited by
+    ``by``."); one for a database it lacks is added. Other queries stay as they are. Writes
+    nothing, so a refusal leaves the project untouched.
+
+    Raises:
+        ApprovalError: ``by`` is not a person's id.
+        TransitionError: ``gather.search`` is not awaiting review, it has no readable plan, or the
+            latest plan's queries are already approved (their results await review).
+        QueryPlanError: no queries, an unknown database, or an empty or overlong query.
+    """
+    require_human(by, "edit the queries")
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status != "awaiting_review":
+        raise TransitionError(
+            f"queries can be edited while {CHECKPOINT} awaits review; "
+            f"the project is at {machine.current_checkpoint} ({machine.status})"
+        )
+    latest = flow.store.read_latest("query_plan")
+    if latest is None:
+        raise TransitionError(f"{CHECKPOINT} has no query plan to edit; run the query agent")
+    version, text = latest
+    approval = queries_approval(flow.store)
+    if approval is not None and approval[0] == version:
+        raise TransitionError(
+            f"the queries of plan v{version} are approved and have run; send the results back "
+            "to change them"
+        )
+    if not queries:
+        raise QueryPlanError("no queries to change")
+    for name, query in queries.items():
+        if name not in FACTORIES:
+            raise QueryPlanError(
+                f"unknown database {name!r}; expected one of {', '.join(FACTORIES)}"
+            )
+        if not query.strip():
+            raise QueryPlanError(f"the query for {name} is empty")
+    plan = plan_from_yaml(text)
+    note = f"Edited by {by}."
+    try:
+        changed = [
+            PlannedQuery(database=q.database, query=queries[q.database], rationale=note)
+            if q.database in queries and queries[q.database] != q.query
+            else q
+            for q in plan.queries
+        ]
+        have = {q.database for q in plan.queries}
+        added = [
+            PlannedQuery(database=name, query=query, rationale=f"Added by {by}.")
+            for name, query in queries.items()
+            if name not in have
+        ]
+        return QueryPlan(**{**plan.model_dump(), "queries": [*changed, *added]})
+    except ValidationError as exc:
+        problem = exc.errors()[0]
+        where = ".".join(str(p) for p in problem["loc"])
+        raise QueryPlanError(f"{where}: {problem['msg']}" if where else problem["msg"]) from exc
+
+
+def edit_query_plan(
+    flow: ProjectFlow,
+    queries: Mapping[str, str],
+    by: str,
+    *,
+    provider: ConnectorProvider | None = None,
+) -> int:
+    """Put the person's ``queries`` into the plan, check them again and store the new version.
+
+    The checkpoint stays awaiting review: the person approves the queries afterwards, as with
+    the agent's plan. The pilot runs are recorded as ``by``; no LLM is called.
+
+    Returns:
+        The new plan version.
+
+    Raises:
+        As :func:`prepare_plan_edit`; nothing is written then.
+    """
+    plan = prepare_plan_edit(flow, queries, by)
+    store = flow.store
+    previous = store.list_versions("query_plan")[-1]
+    seeds = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+    checked = check_plan(store, plan, seeds, provider or review_connectors(store), by=by)
+    version = store.write_version("query_plan", plan_to_yaml(checked))
+    store.append(
+        "events",
+        Event(
+            kind=PLAN_EDITED,
+            stage=CHECKPOINT,
+            by=by,
+            data={"version": version, "from": previous, "databases": sorted(queries)},
+        ),
+    )
+    return version
 
 
 def _first_message(
