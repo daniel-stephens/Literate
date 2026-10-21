@@ -190,6 +190,24 @@ describe("ChatPanel", () => {
     expect(screen.queryByRole("button", { name: "Close chat" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["the review has moved past scoping", "filter"],
+    ["the review has not reached scoping", "project"],
+  ])("is docked on the Scoping page when %s", async (_why, at) => {
+    checkpoint = at;
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="scoping" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
+  });
+
+  it("is a widget on other pages, even while scoping is current", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("button", { name: /Open chat|Chat/ })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Project chat" })).not.toBeInTheDocument();
+  });
+
   it("offers example requests that fill the message without sending it", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
