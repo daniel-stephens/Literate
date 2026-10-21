@@ -333,6 +333,54 @@ describe("Gather page", () => {
     expect(await screen.findByText(/Queries of plan v1 approved/)).toBeInTheDocument();
   });
 
+  it("edits a query and saves it to be checked again", async () => {
+    const project = {
+      status: status("gather.search", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan: PLAN } as Record<string, unknown>,
+    };
+    const calls = server(project, {
+      "PUT /projects/demo/checkpoints/gather.search/plan": { job_id: "job-e" },
+      "GET /projects/demo/jobs/job-e": { job_id: "job-e", state: "running" },
+    });
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the arXiv query" }));
+    const box = screen.getByRole("textbox", { name: "arXiv query" });
+    expect(screen.getByRole("button", { name: /Save and check/ })).toBeDisabled(); // nothing changed yet
+    await userEvent.clear(box);
+    await userEvent.type(box, "ti:benchmark");
+    await userEvent.click(screen.getByRole("button", { name: "Save and check the query" }));
+    const put = calls.find((c) => c.method === "PUT");
+    expect(put).toEqual({
+      method: "PUT",
+      path: "/projects/demo/checkpoints/gather.search/plan",
+      body: { by: "dana", queries: [{ database: "arxiv", query: "ti:benchmark" }] },
+    });
+    expect(await screen.findByText("Checking your queries on each database…")).toBeInTheDocument();
+  });
+
+  it("cancels an edit and needs a name to edit", async () => {
+    const draft = { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan: PLAN };
+    server({ status: status("gather.search", "awaiting_review"), draft });
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the OpenAlex query" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "OpenAlex query" })).not.toBeInTheDocument();
+    expect(screen.getByText('"large language model" AND evaluation')).toBeInTheDocument();
+    unmount();
+    await openGather(" ");
+    expect(await screen.findByRole("button", { name: "Edit the OpenAlex query" })).toBeDisabled();
+  });
+
+  it("offers no editing once the queries are approved", async () => {
+    server({
+      status: status("gather.search", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.search", version: 1, queries_approved_by: "dana", plan: PLAN, runs: [] },
+    });
+    await openGather();
+    expect(await screen.findByText(/The searches ran/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Edit the/ })).not.toBeInTheDocument();
+  });
+
   it("runs the approved queries", async () => {
     const calls = server(
       {

@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-14b (#241): edit the agent's queries on the Search step: **Edit** on any query, then **Save and check** runs each changed query once on its database and shows the new plan to approve.
 - H2-14a (#239): the query agent must write a query for every database available to the review (a plan that leaves one out is rejected, naming it, and the agent corrects it); the person edits queries while the plan awaits review: `PUT …/checkpoints/gather.search/plan` (a job) checks the edited queries again on their databases, stores a new plan version and records `query_plan.edited`; approving the queries then approves the edited plan.
 - H2-13 (#237): **Next: search the databases →** moves out of the Upload card to the bottom right, under the Gather steps.
 - H2-12 (#235): **Next: search the databases** on Gather's Upload step: with papers in the library it approves the library with your name and starts the query agent on the Search step (replaces **Use the papers already in the library**).
