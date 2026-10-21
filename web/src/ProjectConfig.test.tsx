@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ProjectConfig from "./ProjectConfig";
 import type { ReviewConfig, ServerConfig } from "./api";
@@ -79,7 +80,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("ProjectConfig", () => {
   it("shows the budget and the approval mode, and no database list", async () => {
     stub(CONFIG);
-    render(<ProjectConfig spent={5} />);
+    render(<ProjectConfig slug="demo" person="dana" spent={5} />);
     expect(await screen.findByText(/of \$25\.00 spent on this review/)).toBeInTheDocument();
     expect(screen.getByText(/Only a person can approve/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
@@ -88,8 +89,69 @@ describe("ProjectConfig", () => {
 
   it("warns when auto-approve is on and lists the server's problems", async () => {
     stub({ ...CONFIG, auto_approve: true, default_runtime: null, problems: ["LITERATE_RUNTIME='x' is not one of …"] });
-    render(<ProjectConfig spent={0} />);
+    render(<ProjectConfig slug="demo" person="dana" spent={0} />);
     expect(await screen.findByText(/Auto-approve is on/)).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("LITERATE_RUNTIME='x'");
+  });
+
+  it("sets the review's own budget, keeping its other choices", async () => {
+    const puts = stub(CONFIG, { runtime: "openai", model: "gpt-4.1", databases: ["arxiv"] });
+    render(<ProjectConfig slug="demo" person="dana" spent={2} />);
+    expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change budget…" }));
+    const dialog = screen.getByRole("dialog", { name: "Budget for this review" });
+    const amount = within(dialog).getByLabelText("Budget (USD)");
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "10");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(puts).toEqual([
+      { by: "dana", runtime: "openai", model: "gpt-4.1", base_url: null, databases: ["arxiv"], budget_usd: 10 },
+    ]);
+    expect(await screen.findByText(/of \$10\.00 spent on this review/)).toBeInTheDocument();
+    expect(screen.getByText(/set for this review/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("refuses an amount above the ceiling or below what was spent, and needs a name", async () => {
+    stub(CONFIG);
+    const { rerender } = render(<ProjectConfig slug="demo" person="dana" spent={3} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change budget…" }));
+    const dialog = screen.getByRole("dialog");
+    const amount = within(dialog).getByLabelText("Budget (USD)");
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "30");
+    expect(within(dialog).getByText("The most a review can have on this server is $25.00.")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "1");
+    expect(within(dialog).getByText("This review has already spent $3.00.")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "5");
+    expect(save).toBeEnabled();
+    rerender(<ProjectConfig slug="demo" person="" spent={3} />);
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByText("Enter your name above to change the budget.")).toBeInTheDocument();
+  });
+
+  it("goes back to the server's default, and a lowered ceiling wins", async () => {
+    const puts = stub(CONFIG, { runtime: null, model: null, databases: null, budget_usd: 40 });
+    render(<ProjectConfig slug="demo" person="dana" spent={0} />);
+    expect(await screen.findByText(/of \$25\.00 spent on this review/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change budget…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use the server's default ($25.00)" }));
+    expect(puts).toEqual([{ by: "dana", runtime: null, model: null, base_url: null, databases: null, budget_usd: null }]);
+    expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
+  });
+
+  it("says why no budget can be set when spending already passed a lowered ceiling", async () => {
+    stub(CONFIG);
+    render(<ProjectConfig slug="demo" person="dana" spent={30} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change budget…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/so no new budget can be set/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Budget (USD)")).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
   });
 });

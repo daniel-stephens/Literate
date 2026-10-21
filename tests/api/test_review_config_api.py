@@ -26,9 +26,11 @@ class Factory:
     def __init__(self) -> None:
         self.asked: list[str] = []
         self.built: list[FakeRuntime] = []
+        self.budgets: list[float] = []
 
     def __call__(self, name: str, tracker: CostTracker) -> Any:
         self.asked.append(name)
+        self.budgets.append(tracker.budget_usd)
         runtime = FakeRuntime(lambda messages: FakeTurn.final({"reply": "ok"}), tracker)
         self.built.append(runtime)
         return runtime
@@ -60,6 +62,7 @@ def test_get_and_put(client: TestClient, tmp_path: Path) -> None:
         "model": None,
         "base_url": None,
         "databases": None,
+        "budget_usd": None,
     }
     body = {"by": HUMAN, "runtime": "openai", "model": "gpt-4.1", "databases": ["pubmed"]}
     saved = client.put("/projects/demo/config", json=body)
@@ -69,6 +72,7 @@ def test_get_and_put(client: TestClient, tmp_path: Path) -> None:
         "model": "gpt-4.1",
         "base_url": None,
         "databases": ["pubmed"],
+        "budget_usd": None,
     }
     assert client.get("/projects/demo/config").json() == saved.json()
     assert (tmp_path / "demo" / "config.yaml").is_file()
@@ -89,6 +93,20 @@ def test_chat_uses_the_review_config(client: TestClient, factory: Factory) -> No
     # the request still wins
     assert client.post("/projects/demo/chat", json={"text": "hi", "model": "other"}).is_success
     assert factory.built[1].tasks[0].model == "other"
+
+
+def test_runs_use_the_review_budget(
+    client: TestClient, factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "25")
+    assert client.post("/projects/demo/chat", json={"text": "hi"}).is_success
+    saved = client.put("/projects/demo/config", json={"by": HUMAN, "budget_usd": 4})
+    assert saved.status_code == 200 and saved.json()["budget_usd"] == 4.0
+    assert client.post("/projects/demo/chat", json={"text": "hi"}).is_success
+    assert factory.budgets == [25.0, 4.0]
+    too_much = client.put("/projects/demo/config", json={"by": HUMAN, "budget_usd": 26})
+    assert too_much.status_code == 422 and "ceiling of $25.00" in too_much.json()["detail"]
+    assert client.get("/projects/demo/config").json()["budget_usd"] == 4.0
 
 
 def test_server_default_without_config(client: TestClient, factory: Factory) -> None:

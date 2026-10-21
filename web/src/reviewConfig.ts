@@ -1,11 +1,11 @@
-// The review's agent (runtime and model) and databases. They are saved on the server in the
+// The review's agent (runtime and model), databases and budget. They are saved on the server in the
 // project's config.yaml, so this page, the CLI and the gather stages all use the same choice.
 import { useEffect, useState } from "react";
 import { api, type ApiError, type ReviewConfig } from "./api";
 
 const EVENT = "literate:review-config";
 
-export const DEFAULTS: ReviewConfig = { runtime: null, model: null, base_url: null, databases: null };
+export const DEFAULTS: ReviewConfig = { runtime: null, model: null, base_url: null, databases: null, budget_usd: null };
 
 /** Tell every view of this review that its config is now ``saved`` (the server's answer to a save). */
 export function announceConfig(slug: string, saved: ReviewConfig) {

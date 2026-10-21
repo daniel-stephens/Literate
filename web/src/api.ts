@@ -254,13 +254,15 @@ export interface ServerConfig {
   problems: string[];
 }
 
-/** A review's own agent and databases; null is the server's default (every ready database). */
+/** A review's own agent, databases and budget; null is the server's default (every ready database). */
 export interface ReviewConfig {
   runtime: string | null;
   model: string | null;
   /** The local runtime's OpenAI-compatible address; null is the server's default. */
   base_url?: string | null;
   databases: string[] | null;
+  /** The review's budget in USD; null is the server's (LITERATE_BUDGET_USD, also the most allowed). */
+  budget_usd?: number | null;
 }
 
 /** Whether an LLM provider answered, and which models it listed. */

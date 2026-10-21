@@ -111,7 +111,7 @@ describe("LlmConnection", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(puts).toEqual([
-        { by: "dana", runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1", databases: ["arxiv"] },
+        { by: "dana", runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1", databases: ["arxiv"], budget_usd: null },
       ]),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

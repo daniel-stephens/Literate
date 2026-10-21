@@ -177,8 +177,10 @@ in another process (H5-5) can receive them. `prompt_hash(task)` is a sha256 of w
 through the store (`record(...)` → `CostRecord` with runtime, model, tokens, USD, stage, prompt hash,
 protocol version) and refuses a call before it is made when `spent + estimate > budget` (`check(model,
 tokens_in, max_tokens_out)` raises `BudgetExceededError`). It starts from the USD already in the log, so
-a restart keeps counting. The budget comes from `LITERATE_BUDGET_USD` (default 25); NaN, infinity and
-negatives are rejected. A task's own `budget_remaining_usd` is a second, per-task cap that the runtime
+a restart keeps counting. The budget is the review's own `budget_usd` from `config.yaml`, capped
+by `LITERATE_BUDGET_USD` (default 25), which is also the budget of a review that sets none
+(`review_budget`); NaN, infinity and negatives are rejected. A task's own `budget_remaining_usd` is a
+second, per-task cap that the runtime
 enforces on top: it stops with `budget` once the task's spending plus the next estimate would exceed it.
 The estimate covers everything the model would see on that turn, tool results included. Prices are a table of
 USD per million tokens keyed by model name, replaceable through `prices`; a dated snapshot name the
