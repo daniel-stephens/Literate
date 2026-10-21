@@ -178,6 +178,9 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("PUT", "/projects/{slug}/config"),  # the review's model and databases
         ("POST", "/config/connectors/check"),  # a read of the databases; nothing is written
         ("POST", "/config/llm/check"),  # a read of the LLM provider; nothing is written
+        ("POST", "/projects/{slug}/checkpoints/scoping/explore"),  # advice; never drafts (H1-6)
+        ("POST", "/projects/{slug}/checkpoints/scoping/directions/{direction}/draft"),  # drafts
+        ("POST", "/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept"),  # edit
     }
 
 

@@ -27,8 +27,12 @@ from literate.core.protocol import (
     merge_questions,
     parse_question_list,
     protocol_from_output,
+    protocol_from_yaml,
     protocol_to_yaml,
     scoping_output_rules,
+)
+from literate.core.protocol import (
+    accept_suggestion as accept_one,
 )
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
@@ -56,6 +60,9 @@ Draft:
   language), leave it out and ask for the value in clarifying_questions.
 - recommendation: the review type that fits ("scoping", "systematic" or "rapid") and why.
 - clarifying_questions: what you would ask the person before going further (at most a few).
+- suggestions (optional): a few further questions or criteria the person might want but did not
+  ask for, kept out of the draft so they can add each with one click. Offer only ones that would
+  change what the review finds; never repeat what is already in the draft.
 
 Ground everything in the project brief and the uploads below. If the person supplied questions,
 they are kept as they are: do not repeat them; add only what is missing. If notes from the
@@ -162,6 +169,23 @@ def run_scoping(
     return ScopingOutcome(
         ok=True, stop_reason=result.stop_reason, protocol_version=version, cost_usd=result.cost_usd
     )
+
+
+def accept_suggestion(flow: ProjectFlow, suggestion_id: str, by: str) -> int:
+    """Add suggestion ``suggestion_id`` of the draft awaiting review; returns the new version.
+
+    The draft with the suggestion moved in is the person's edit (:meth:`ProjectFlow.edit_protocol`).
+
+    Raises:
+        TransitionError: ``scoping`` is not awaiting review, or the protocol cannot be read.
+        ApprovalError: ``by`` is not a person.
+        ProtocolError: no such suggestion.
+    """
+    latest = flow.store.read_latest("protocol")
+    if latest is None:
+        raise TransitionError("scoping has no draft protocol")
+    protocol = accept_one(protocol_from_yaml(latest[1]), suggestion_id)
+    return flow.edit_protocol(protocol_to_yaml(protocol), by=by)
 
 
 def _first_message(

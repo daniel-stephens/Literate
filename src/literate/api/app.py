@@ -41,6 +41,7 @@ from literate.connectors.base import FACTORIES
 from literate.core.answers import AnswerError
 from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
+from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
 from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
@@ -71,9 +72,10 @@ from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
 from literate.stages.chat import MAX_MESSAGE, chat_turn
+from literate.stages.explore import explore_scoping
 from literate.stages.filter import run_filter
 from literate.stages.review import run_review
-from literate.stages.scoping import load_question_lists, run_scoping
+from literate.stages.scoping import accept_suggestion, load_question_lists, run_scoping
 from literate.stages.search import queries_ready, run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
@@ -227,6 +229,21 @@ class LlmCheckIn(BaseModel):
         if isinstance(value, str):
             return http_url(value.strip() or None)
         return value
+
+
+class ExploreIn(BaseModel):
+    """Body of the explore route: what the person said, and optionally another runtime/model."""
+
+    request: str = Field(default="", max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class RunAgentChoice(BaseModel):
+    """Body of drafting a direction: optionally another runtime or model."""
+
+    runtime: str | None = None
+    model: str | None = None
 
 
 class ChatIn(BaseModel):
@@ -562,6 +579,88 @@ def create_app(
                 return outcome.model_dump()
 
             return start_job(slug, project, "run scoping", job, stage="scoping")
+
+    @app.post("/projects/{slug}/checkpoints/scoping/explore", status_code=202)
+    def explore_job(slug: str, body: ExploreIn) -> dict[str, Any]:
+        """Propose directions with pilot searches, as a background job; the stage does not move."""
+        with writing(slug):
+            project = flow(slug)
+            machine = project.machine
+            if machine.current_checkpoint != "scoping":
+                raise TransitionError(
+                    f"directions are explored at scoping; the project is at "
+                    f"{machine.current_checkpoint} ({machine.status})"
+                )
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+
+            def job() -> dict[str, Any]:
+                return explore_scoping(
+                    project, runtime, tracker, request=body.request, model=model
+                ).model_dump()
+
+            return start_job(slug, project, "explore scoping", job, stage="scoping")
+
+    @app.get("/projects/{slug}/checkpoints/scoping/directions")
+    def directions(slug: str) -> dict[str, Any]:
+        """The latest directions (``version`` is ``null`` when none were explored yet)."""
+        latest = ProjectStore.open(root, slug).read_latest("directions")
+        if latest is None:
+            return {"version": None, "directions": []}
+        try:
+            parsed = directions_from_yaml(latest[1])
+        except DirectionsError as exc:
+            raise InputError(str(exc)) from exc
+        return {"version": latest[0], **parsed.model_dump(mode="json")}
+
+    @app.post("/projects/{slug}/checkpoints/scoping/directions/{direction}/draft", status_code=202)
+    def draft_direction(slug: str, direction: str, body: RunAgentChoice) -> dict[str, Any]:
+        """Draft the protocol for one of the latest directions: a scoping run with it as request."""
+        with writing(slug):
+            project = flow(slug)
+            machine = project.machine
+            if machine.current_checkpoint != "scoping" or machine.status in (
+                "awaiting_review",
+                "approved",
+            ):
+                raise TransitionError(
+                    f"cannot draft scoping: the project is at {machine.current_checkpoint} "
+                    f"({machine.status}); send the draft back first"
+                )
+            latest = project.store.read_latest("directions")
+            try:
+                chosen = (
+                    next(
+                        (
+                            d
+                            for d in directions_from_yaml(latest[1]).directions
+                            if d.id == direction
+                        ),
+                        None,
+                    )
+                    if latest is not None
+                    else None
+                )
+            except DirectionsError as exc:
+                raise InputError(str(exc)) from exc
+            if chosen is None:
+                raise RecordNotFoundError(f"no direction {direction!r} in the latest directions")
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+            request = draft_request(chosen)
+
+            def job() -> dict[str, Any]:
+                return run_scoping(
+                    project, runtime, tracker, request=request, model=model
+                ).model_dump()
+
+            return start_job(slug, project, "run scoping", job, stage="scoping")
+
+    @app.post("/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept")
+    def accept_suggestion_route(slug: str, suggestion: str, body: HumanAction) -> dict[str, Any]:
+        """Move one suggestion into the draft awaiting review, as the person's new version."""
+        with writing(slug):
+            project = flow(slug)
+            version = accept_suggestion(project, suggestion, by=body.by)
+        return {"protocol_version": version, "status": project.machine.status}
 
     @app.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
     def approve_queries(slug: str, body: HumanAction) -> dict[str, Any]:
