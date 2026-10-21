@@ -77,7 +77,10 @@ describe("StageView", () => {
   });
 
   it("shows the project settings at the project checkpoint", async () => {
-    mockApi((_method, path) => {
+    const calls: [string, string, unknown][] = [];
+    mockApi((method, path, body) => {
+      calls.push([method, path, body]);
+      if (path.endsWith("/approve")) return [200, status({ checkpoint: "scoping", status: "not_started" })];
       if (path === "/projects/demo") return [200, status({ checkpoint: "project" })];
       return [
         200,
@@ -112,6 +115,8 @@ describe("StageView", () => {
     // no agent writes the settings: nothing to send back
     expect(screen.queryByLabelText("Note for the agent")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send back" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start scoping" }));
+    expect(calls).toContainEqual(["POST", "/projects/demo/checkpoints/project/approve", { by: "dana" }]);
   });
 
   it("shows the approved settings again when a finished stage is opened", async () => {
@@ -202,6 +207,7 @@ describe("StageView", () => {
     expect(screen.getByText(/Enter your name/)).toBeInTheDocument();
     expect(screen.getByText("Your approval is recorded with your name.")).toBeInTheDocument();
     expect(screen.getByLabelText("Note for the agent")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send back" })).toBeInTheDocument();
     unmount();
     current.status = status({ status: "drafting" });
     render(<StageView slug="demo" person="dana" />);

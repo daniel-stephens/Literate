@@ -1,6 +1,6 @@
 // Project configuration: the review's budget, which the person can change here up to the server's
-// ceiling, and a warning when the server lets stages advance without a person (auto-approve). The review's other
-// choices (its LLM and its databases) have their status bars at the top of the Project page.
+// ceiling, and a warning when the server lets stages advance without a person (auto-approve). The
+// review's other choices (its LLM and its databases) have their status bars at the top of the page.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type ServerConfig } from "./api";
 import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
@@ -117,7 +117,6 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
           save={(budget_usd) => api.saveReviewConfig(slug, person.trim(), { ...DEFAULTS, ...config, budget_usd })}
         />
       )}
-
     </section>
   );
 }
