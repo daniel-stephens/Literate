@@ -540,7 +540,9 @@ dd { margin: 0; }
 .meter.high > span { background: var(--accent); }
 
 .connector-status { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.5rem 1rem; }
-.connector-status li { display: flex; gap: 0.55rem; align-items: flex-start; }
+.connector-status li { display: flex; gap: 0.55rem; align-items: flex-start; justify-content: space-between; }
+.connector-test { flex: none; }
+.db-status { margin: 0.25rem 0 0.9rem; }
 .connector-status li > span:last-child { display: flex; flex-direction: column; }
 .connector-status .ready .mark { background: var(--ok-soft); color: var(--ok); }
 .connector-status .missing .mark { background: var(--paper); color: var(--ink-faint); }

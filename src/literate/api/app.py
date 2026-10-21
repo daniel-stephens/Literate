@@ -25,10 +25,10 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
+from literate.connectors.base import FACTORIES
 from literate.core.answers import AnswerError
 from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
@@ -77,8 +78,14 @@ from literate.stages.search import queries_ready, run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 
-RuntimeFactory = Callable[..., AgentRuntime]
-"""Builds a runtime by name: :func:`~literate.runtime.select.make_runtime`, or a test's fake."""
+
+class RuntimeFactory(Protocol):
+    """Builds a runtime by name: :func:`~literate.runtime.select.make_runtime`, or a test's fake."""
+
+    def __call__(self, name: str, tracker: CostTracker, **options: Any) -> AgentRuntime:
+        """The runtime ``name``, recording to ``tracker``; ``options`` go to its constructor."""
+        ...
+
 
 API_ACTOR = "literate-api"
 """The ``by`` on the project-creation transitions the API makes itself (never approvals)."""
@@ -199,6 +206,12 @@ class ConfigIn(HumanAction):
     model: str | None = Field(default=None, max_length=100)
     base_url: str | None = Field(default=None, max_length=300)
     databases: list[str] | None = Field(default=None, max_length=20)
+
+
+class ConnectorCheckIn(BaseModel):
+    """Body of ``POST /config/connectors/check``: the databases to test; none means all."""
+
+    names: list[str] | None = Field(default=None, max_length=20)
 
 
 class LlmCheckIn(BaseModel):
@@ -410,9 +423,13 @@ def create_app(
         return server_config()
 
     @app.post("/config/connectors/check")
-    async def check_connectors() -> dict[str, Any]:
-        """Run a one-record search on every database that can run here, and say how each went."""
-        return {"connectors": await run_in_threadpool(check_all)}
+    async def check_connectors(body: ConnectorCheckIn | None = None) -> dict[str, Any]:
+        """Run a one-record search on the named databases (default: all) and say how each went."""
+        names = body.names if body is not None else None
+        unknown = [n for n in names or () if n not in FACTORIES]
+        if unknown:
+            raise InputError(f"unknown database {', '.join(unknown)}")
+        return {"connectors": await run_in_threadpool(lambda: check_all(names=names))}
 
     @app.post("/config/llm/check")
     async def check_llm_route(body: LlmCheckIn) -> dict[str, Any]:

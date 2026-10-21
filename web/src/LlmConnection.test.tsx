@@ -104,7 +104,10 @@ describe("LlmConnection", () => {
     ]);
     const model = within(dialog).getByRole("combobox", { name: "Model" });
     expect(model).toHaveValue("llama3.1:8b"); // the first listed model is picked
-    await userEvent.selectOptions(model, "qwen2.5:7b");
+    const suggestions = [...document.querySelectorAll("#llm-model-options option")].map((o) => o.getAttribute("value"));
+    expect(suggestions).toEqual(["llama3.1:8b", "qwen2.5:7b"]);
+    await userEvent.clear(model);
+    await userEvent.type(model, "qwen2.5:7b"); // a listed name: tested at once
     await waitFor(() => expect(checks.at(-1)).toEqual({ runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -153,8 +156,10 @@ describe("LlmConnection", () => {
     pending[0](done("a", true));
     const model = await within(dialog).findByRole("combobox", { name: "Model" });
     await within(dialog).findByText(/2 models listed/);
-    await userEvent.selectOptions(model, "b"); // tests b
-    await userEvent.selectOptions(model, "a"); // then a, before b answers
+    await userEvent.clear(model);
+    await userEvent.type(model, "b"); // a listed name: tests b
+    await userEvent.clear(model);
+    await userEvent.type(model, "a"); // then a, before b answers
     await waitFor(() => expect(pending).toHaveLength(3));
     pending[2](done("a", true));
     pending[1](done("b", false)); // the stale answer arrives last
@@ -188,6 +193,22 @@ describe("LlmConnection", () => {
     expect(within(dialog).getByText("Test the connection before saving.")).toBeInTheDocument();
   });
 
+  it("saves a model name typed by hand", async () => {
+    const { checks, puts } = stub(DEFAULT_CONFIG, (body) =>
+      answer({ runtime: body.runtime, model: body.model, models: ["llama3.1"], model_listed: body.model === "llama3.1", tools: true }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "local");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: "Model" }), "my-finetune:q4");
+    await userEvent.tab(); // leaving the field tests the typed model
+    await waitFor(() => expect(checks.at(-1)).toEqual({ runtime: "local", model: "my-finetune:q4", base_url: null }));
+    expect(await within(dialog).findByText(/my-finetune:q4 is not one of them/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts.at(-1)).toMatchObject({ runtime: "local", model: "my-finetune:q4" }));
+  });
+
   it("warns when the provider does not list the chosen model", async () => {
     stub({ ...DEFAULT_CONFIG, runtime: "local", model: "gpt-oss" }, () =>
       answer({ runtime: "local", model: "gpt-oss", model_listed: false, models: ["llama3.1"] }),
@@ -213,9 +234,9 @@ describe("LlmConnection", () => {
     const dialog = screen.getByRole("dialog");
     await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "openai");
     const model = within(dialog).getByRole("combobox", { name: "Model" });
-    expect(within(model).getByRole("option", { name: "gpt-4.1" })).toBeInTheDocument();
-    await userEvent.selectOptions(model, "__other__");
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Model" }), "gpt-9");
+    const suggestions = [...document.querySelectorAll("#llm-model-options option")].map((o) => o.getAttribute("value"));
+    expect(suggestions).toEqual(["gpt-4o-mini", "gpt-4.1"]);
+    await userEvent.type(model, "gpt-9"); // any name can be typed
     expect(within(dialog).getByText(/charged at the most expensive rate \(\$20 in \/ \$120 out/)).toBeInTheDocument();
     expect(within(dialog).getByRole("option", { name: /Anthropic API \(not available here\)/ })).toBeInTheDocument();
   });

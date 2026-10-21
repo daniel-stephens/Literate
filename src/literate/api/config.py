@@ -10,7 +10,7 @@ import importlib.util
 import os
 import shutil
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -188,16 +188,18 @@ def check_all(
     env: Mapping[str, str] | None = None,
     transport: httpx2.BaseTransport | None = None,
     timeout: float = CHECK_TIMEOUT,
+    names: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """:func:`check_connector` for every database, in parallel, in search order.
+    """:func:`check_connector` for ``names`` (default: all databases), in parallel, in search order.
 
     The whole check answers within ``timeout`` seconds: a database still retrying then (a rate
     limit with a long ``Retry-After``) is reported as failed, and its thread finishes on its own,
     bounded by the connector's own timeout and retries (about 70 s at most); a person clicking the
     check again meanwhile starts a new set of threads.
     """
-    pool = ThreadPoolExecutor(max_workers=len(FACTORIES))
-    futures = {name: pool.submit(check_connector, name, env, transport) for name in FACTORIES}
+    chosen = [name for name in FACTORIES if names is None or name in names]
+    pool = ThreadPoolExecutor(max_workers=max(1, len(chosen)))
+    futures = {name: pool.submit(check_connector, name, env, transport) for name in chosen}
     deadline = time.monotonic() + timeout
     results: list[dict[str, Any]] = []
     for name, future in futures.items():
@@ -334,7 +336,12 @@ def _llm_result(
     base_url: str | None = None,
     started: float | None = None,
 ) -> dict[str, Any]:
-    listed = None if models is None or not model else model in models
+    # Ollama lists "llama3.1:latest" and runs "llama3.1" as the same model
+    listed = (
+        None
+        if models is None or not model
+        else model in models or (":" not in model and f"{model}:latest" in models)
+    )
     ms = 0 if started is None else round((time.monotonic() - started) * 1000)
     return {
         "runtime": runtime,

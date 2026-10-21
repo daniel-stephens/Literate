@@ -8,7 +8,6 @@ import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
-const OTHER = "__other__";
 const NO_TOOLS =
   "this model cannot call tools, which every Literate agent needs; choose one that can (for example llama3.1, qwen2.5 or mistral-nemo)";
 
@@ -129,7 +128,6 @@ function LlmModal({
   const [runtime, setRuntime] = useState(config.runtime ?? "");
   const [baseUrl, setBaseUrl] = useState(config.base_url ?? "");
   const [model, setModel] = useState(config.model ?? "");
-  const [custom, setCustom] = useState(false);
   const [check, setCheck] = useState<LlmCheck | null>(null);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -259,32 +257,29 @@ function LlmModal({
         )}
         <label className="field">
           Model
-          {custom || options.length === 0 ? (
-            <input
-              aria-label="Model"
-              value={model}
-              placeholder={info?.default_model ?? (local ? "Test the connection to list the models" : "the provider's default")}
-              onChange={(e) => setModel(e.target.value)}
-            />
-          ) : (
-            <select
-              aria-label="Model"
-              value={model}
-              onChange={(e) => {
-                if (e.target.value === OTHER) return setCustom(true);
-                setModel(e.target.value);
-                if (local) void test(e.target.value); // the list is the server's own: say what this one can do
-              }}
-            >
-              <option value="">{info?.default_model ? `Default: ${info.default_model}` : "Choose a model"}</option>
-              {options.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-              <option value={OTHER}>Another model…</option>
-            </select>
-          )}
+          <input
+            aria-label="Model"
+            list="llm-model-options"
+            value={model}
+            placeholder={info?.default_model ?? (local ? "Type a model name, or test to list the server's models" : "the provider's default")}
+            onChange={(e) => {
+              setModel(e.target.value);
+              // picked from the suggestions: say at once what this model can do
+              if (local && listed.includes(e.target.value)) void test(e.target.value);
+            }}
+            onBlur={() => {
+              if (local && model.trim() && model.trim() !== check?.model) void test(model.trim()); // typed by hand
+            }}
+          />
+          <datalist id="llm-model-options">
+            {options.map((id) => (
+              <option key={id} value={id} />
+            ))}
+          </datalist>
+          <span className="hint">
+            Type any model name{options.length > 0 ? ", or pick one of the suggestions" : ""}.
+            {info?.default_model ? ` Empty means ${info.default_model}.` : ""}
+          </span>
           {!local && model.trim() && (info?.models?.length ?? 0) > 0 && !isPriced(model.trim(), info?.models ?? []) && (
             <span className="hint warn-text">
               This model has no price in the cost tracker, so it is charged at the most expensive rate

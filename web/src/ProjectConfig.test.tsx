@@ -124,15 +124,30 @@ describe("ProjectConfig", () => {
     await waitFor(() => expect(puts.at(-1)).toEqual({ by: "dana", runtime: null, model: null, databases: null }));
   });
 
-  it("tests the connections and shows each database's answer", async () => {
+  it("tests all the databases from the status line, or one on its own", async () => {
     stub(CONFIG);
+    const fetchMock = vi.mocked(fetch);
     render(<ProjectConfig slug="demo" spent={0} person="dana" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Test connections" }));
+    expect(await screen.findByText("Connections not tested yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Test all" }));
     expect(await screen.findByText("Connected (420 ms · 1,655,796 records)")).toBeInTheDocument();
     expect(screen.getByText("Failed: openalex: HTTP 503")).toBeInTheDocument();
     expect(screen.getByText("Not tested: IEEE_API_KEY is not set")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 databases in use connected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Test arXiv" }));
+    const bodies = fetchMock.mock.calls
+      .filter(([url]) => url === "/api/config/connectors/check")
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+    expect(bodies).toEqual([{}, { names: ["arxiv"] }]);
   });
 
+  it("tests without a name; changing what is used needs one", async () => {
+    stub(CONFIG);
+    render(<ProjectConfig slug="demo" spent={0} person="" />);
+    expect(await screen.findByRole("button", { name: "Test all" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Test arXiv" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Use arXiv" })).toBeDisabled();
+  });
   it("needs the person's name to change anything", async () => {
     const puts = stub(CONFIG);
     render(<ProjectConfig slug="demo" spent={0} person=" " />);
