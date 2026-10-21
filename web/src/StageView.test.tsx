@@ -144,6 +144,25 @@ describe("StageView", () => {
     expect(screen.getByLabelText("PDF files")).toBeEnabled(); // gather starts on this page
   });
 
+  it("adds a suggestion to the draft awaiting review", async () => {
+    const current = { status: status() };
+    const text = PROTOCOL + "suggestions:\n- id: S1\n  kind: question\n  text: Is cost reported?\n  answer_type: yes_no\n";
+    mockApi((method, path) => {
+      if (method === "GET" && path === "/projects/demo") return [200, current.status];
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping") {
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text }];
+      }
+      if (method === "POST" && path === "/projects/demo/checkpoints/scoping/suggestions/S1/accept") {
+        return [200, { protocol_version: 2, status: "awaiting_review" }];
+      }
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add: Is cost reported?" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Added. Saved as protocol v2.");
+    expect(calls.find((c) => c.path.endsWith("/suggestions/S1/accept"))?.body).toEqual({ by: "dana" });
+  });
+
   it("approves with the person's id", async () => {
     const current = { status: status() };
     const base = scopingAwaitingReview(current);

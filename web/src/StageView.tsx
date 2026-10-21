@@ -213,7 +213,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               slug={slug}
               person={person}
               revision={revision}
-              canDraft={status.status !== "awaiting_review" && status.status !== "approved" && status.status !== "drafting"}
+              canDraft={status.status !== "awaiting_review" && status.status !== "approved"}
               folded={draft?.version != null || status.status === "drafting"}
               onStarted={(message) => setNotice(message)}
               onError={(message) => setError(message)}

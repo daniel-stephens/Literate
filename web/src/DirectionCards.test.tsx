@@ -37,13 +37,14 @@ const FOUND: Directions = {
   ],
 };
 
-function stub(found: Directions | { version: null; directions: [] }) {
+function stub(found: Directions | { version: null; directions: [] }, job: unknown = { job_id: "job-1", state: "done", result: { ok: true } }) {
   const calls: { url: string; body: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url === "/api/projects/demo/checkpoints/scoping/directions") return new Response(JSON.stringify(found), { status: 200 });
+      if (url === "/api/projects/demo/jobs/job-1") return new Response(JSON.stringify(job), { status: 200 });
       return new Response(JSON.stringify({ job_id: "job-1" }), { status: 202 });
     }),
   );
@@ -92,5 +93,13 @@ describe("DirectionCards", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Explore directions" }));
     await waitFor(() => expect(onStarted).toHaveBeenCalled());
     expect(calls.find((c) => c.url.endsWith("/scoping/explore"))?.body).toEqual({ request: "" });
+  });
+
+  it("says why exploring failed: the stage does not move, so only the job tells", async () => {
+    stub({ version: null, directions: [] }, { job_id: "job-1", state: "done", result: { ok: false, stop_reason: "invalid_output", reason: "invalid_output: fewer than two directions" } });
+    const onError = vi.fn();
+    render(<DirectionCards {...props} onError={onError} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Explore directions" }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("Exploring directions failed: invalid_output: fewer than two directions"), { timeout: 3000 });
   });
 });

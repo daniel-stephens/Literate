@@ -227,6 +227,23 @@ describe("ChatPanel", () => {
     expect(await screen.findByText("Exploring directions…")).toBeInTheDocument();
   });
 
+  it("says when exploring failed", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const u = String(url);
+      if (u.endsWith("/scoping/explore")) return new Response(JSON.stringify({ job_id: "job-7" }), { status: 202 });
+      if (u.endsWith("/jobs/job-7")) {
+        return new Response(JSON.stringify({ job_id: "job-7", state: "done", result: { ok: false, stop_reason: "budget", reason: "the budget would be passed" } }), { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Explore" }));
+    expect(await screen.findByText("Exploring directions failed: the budget would be passed", {}, { timeout: 4000 })).toBeInTheDocument();
+  });
+
   it("offers example requests that fill the message without sending it", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);

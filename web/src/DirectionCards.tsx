@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, type Directions, type Paper } from "./api";
 import PaperViewer from "./PaperViewer";
+import { useJob } from "./useJob";
 import { connectorLabel } from "./reviewConfig";
 
 interface Props {
@@ -26,7 +27,14 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
   const [found, setFound] = useState<Directions | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<Paper | null>(null);
+  const [job, setJob] = useState<{ id: string; what: string } | null>(null);
   const named = person.trim() !== "";
+
+  // a failed explore leaves the stage as it was, so only the job says why: report it
+  useJob(slug, job?.id ?? null, (message) => {
+    if (message) onError(`${job?.what ?? "The run"} failed: ${message.replace(/^The run stopped: /, "")}`);
+    setJob(null);
+  });
 
   useEffect(() => {
     let current = true;
@@ -44,7 +52,8 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
   async function explore() {
     setBusy(true);
     try {
-      await api.explore(slug, "");
+      const started = await api.explore(slug, "");
+      setJob({ id: started.job_id, what: "Exploring directions" });
       onStarted("Exploring directions. They show up here in a moment.");
     } catch (err) {
       onError((err as Error).message);
@@ -56,7 +65,8 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
   async function draft(id: string, title: string) {
     setBusy(true);
     try {
-      await api.draftDirection(slug, id);
+      const started = await api.draftDirection(slug, id);
+      setJob({ id: started.job_id, what: `Drafting "${title}"` });
       onStarted(`Drafting the protocol for "${title}".`);
     } catch (err) {
       onError((err as Error).message);
@@ -78,7 +88,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
             the project brief alone.
           </p>
         </div>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void explore()}>
+        <button type="button" className="secondary" disabled={busy || job !== null} onClick={() => void explore()}>
           Explore directions
         </button>
       </section>
@@ -128,7 +138,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
           </div>
           <button
             type="button"
-            disabled={!canDraft || !named || busy}
+            disabled={!canDraft || !named || busy || job !== null}
             title={!canDraft ? "Send the current draft back first" : !named ? "Enter your name above" : undefined}
             onClick={() => void draft(d.id, d.title)}
           >
@@ -150,7 +160,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
         <>
           <div className="directions-head">
             <h2>Directions the review could take</h2>
-            <button type="button" className="secondary small" disabled={busy} onClick={() => void explore()}>
+            <button type="button" className="secondary small" disabled={busy || job !== null} onClick={() => void explore()}>
               Explore again
             </button>
           </div>

@@ -317,13 +317,11 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
               </button>
             )}
             <button type="submit" disabled={sending || jobId !== null || text.trim() === ""}>
-              {jobId !== null && !exploring
+              {(jobId !== null && !exploring) || (sending && scoping)
                 ? "Drafting the protocol…"
-                : sending && scoping
-                  ? "Drafting the protocol…"
-                  : sending
-                    ? "Waiting for the reply…"
-                    : "Send"}
+                : sending
+                  ? "Waiting for the reply…"
+                  : "Send"}
             </button>
           </span>
         </div>
