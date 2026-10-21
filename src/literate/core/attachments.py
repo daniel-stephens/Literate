@@ -127,17 +127,22 @@ def add_attachment(store: ProjectStore, name: str, data: bytes, by: str) -> Atta
     return Attachment(name=name, chars=len(text))
 
 
-def remove_attachment(store: ProjectStore, name: str, by: str) -> None:
+def remove_attachment(store: ProjectStore, name: str, by: str) -> str:
     """Remove the attachment ``name`` from what the agents see (kept as withdrawn, never
     deleted); records ``attachment.removed`` with the name it is kept under.
 
     Raises:
         ApprovalError: ``by`` is not a person's id.
         UnknownRecordError: no such attachment.
+
+    Returns:
+        The attachment's normalised name.
     """
     require_human(by, "remove an attachment")
+    name = validate_filename(name)
     kept = store.withdraw_attachment(name)
     store.append("events", Event(kind=REMOVED, by=by, data={"name": name, "kept_as": kept}))
+    return name
 
 
 def list_attachments(store: ProjectStore) -> list[Attachment]:

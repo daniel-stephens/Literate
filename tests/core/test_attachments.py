@@ -158,6 +158,8 @@ def test_the_name_is_normalised_everywhere(store: ProjectStore) -> None:
     added = add_attachment(store, decomposed, b"cv", by="dana")
     assert added.name == "r\u00e9sum\u00e9.md" == store.list_attachments()[0]
     assert store.read("events")[-1].data["name"] == added.name
+    assert remove_attachment(store, decomposed, by="dana") == added.name
+    assert store.read("events")[-1].data == {"name": added.name, "kept_as": f"001-{added.name}"}
 
 
 def test_the_store_never_overwrites_a_listed_attachment(store: ProjectStore) -> None:

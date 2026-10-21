@@ -812,10 +812,10 @@ def create_app(
         with writing(slug):
             store = ProjectStore.open(root, slug)
             try:
-                remove_attachment(store, name, by=by)
+                removed = remove_attachment(store, name, by=by)
             except UnknownRecordError as exc:
                 raise RecordNotFoundError(str(exc)) from exc
-        return {"removed": name}
+        return {"removed": removed}
 
     @app.post("/projects/{slug}/decisions")
     def decide(slug: str, body: Decisions) -> dict[str, Any]:
