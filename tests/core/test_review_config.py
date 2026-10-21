@@ -221,3 +221,13 @@ def test_an_unchanged_budget_never_blocks_another_change(
     monkeypatch.setenv("LITERATE_BUDGET_USD", "2")
     saved = save_config(store, {"budget_usd": 3, "model": "gpt-4.1"}, by="dana")
     assert saved.model == "gpt-4.1" and saved.budget_usd == 3.0
+
+
+def test_a_new_budget_over_an_unreadable_config_is_still_checked(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "25")
+    store.write_config_text("budget_usd: [broken]\n")
+    with pytest.raises(ReviewConfigError, match="ceiling"):
+        save_config(store, {"budget_usd": 30}, by="dana")
+    assert save_config(store, {"budget_usd": 20}, by="dana").budget_usd == 20.0

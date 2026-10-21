@@ -144,4 +144,14 @@ describe("ProjectConfig", () => {
     expect(puts).toEqual([{ by: "dana", runtime: null, model: null, base_url: null, databases: null, budget_usd: null }]);
     expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
   });
+
+  it("says why no budget can be set when spending already passed a lowered ceiling", async () => {
+    stub(CONFIG);
+    render(<ProjectConfig slug="demo" person="dana" spent={30} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change budget…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/so no new budget can be set/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Budget (USD)")).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
 });

@@ -197,8 +197,10 @@ function BudgetModal({
       >
         <h2 id="budget-modal-title">Budget for this review</h2>
         <p className="hint">
-          Calls to a cloud model stop before they would pass it; a local model is free. Between {usd(spent)} (spent so far)
-          and {usd(ceiling)} (this server's most).
+          Calls to a cloud model stop before they would pass it; a local model is free.{" "}
+          {spent > ceiling
+            ? `This review has spent ${usd(spent)}, more than this server's most (${usd(ceiling)}), so no new budget can be set; it stays at the server's ${usd(ceiling)}.`
+            : `Between ${usd(spent)} (spent so far) and ${usd(ceiling)} (this server's most).`}
         </p>
         {!named && <p className="error">Enter your name above to change the budget.</p>}
         <label className="budget-amount">
@@ -210,6 +212,7 @@ function BudgetModal({
             min={0}
             step="0.5"
             value={amount}
+            disabled={spent > ceiling}
             aria-invalid={problem !== null}
             onChange={(event) => setAmount(event.target.value)}
           />
