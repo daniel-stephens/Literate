@@ -10,6 +10,7 @@ conversation and the latest summary, so the draft is built from all of it.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -30,12 +31,21 @@ UNDERSTOOD = "scoping.understood"
 HISTORY = 30
 """How many scoping chat messages the interview and the drafting agent see."""
 MAX_ITEMS = 12
+_UNSET = re.compile(
+    r"^\s*(not\s+(yet\s+)?(set|specified|given|known|stated)|unknown|n/?a|tbd|none yet)\b", re.I
+)
 MAX_REPLY = 4000
 
 INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "reply": {"type": "string", "minLength": 1, "maxLength": MAX_REPLY, "pattern": r"\S"},
+        "confirm": {"type": "string", "minLength": 1, "maxLength": MAX_REPLY, "pattern": r"\S"},
+        "questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {"type": "string", "minLength": 1, "maxLength": 600, "pattern": r"\S"},
+        },
         "understanding": {
             "type": "array",
             "maxItems": MAX_ITEMS,
@@ -51,7 +61,7 @@ INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
         },
         "ready": {"type": "boolean"},
     },
-    "required": ["reply", "understanding", "ready"],
+    "required": ["confirm", "questions", "understanding", "ready"],
     "additionalProperties": False,
 }
 
@@ -67,11 +77,19 @@ empirical studies, surveys); where to search; what must be extracted from each p
 should be excluded. Do not ask what the person already said or what their documents answer. Never
 invent a value the person has not given.
 
+"confirm" is one or two sentences, in your own words, saying what you took from the person's last
+message. "questions" holds your next one or two questions, each a single short question; when
+"ready" is true, the one question is whether to draft the protocol now. The person sees "confirm",
+then the questions; do not paste the summary into either, as the person sees "understanding"
+beside the chat.
+
 Keep "understanding" as the full, current summary of what the person has told you so far, as short
 label/value pairs ("Review question", "Purpose", "Years", "Sources", "Include", "Exclude", ...);
-revise it as answers come in. Set "ready" to true only when you could draft a protocol the person
-would recognise; then say so in your reply and ask whether to draft now. You do not draft here: the
-person starts the draft. Submit with submit_output."""
+leave a label out until the person has given it (never "not set" or "unknown"), and revise it as
+answers come in. Set "ready" to true only when you know at least the review question, its
+purpose, the years, the kinds of work that count and what to extract; then your one question is
+whether to draft now. You do not draft here: the person starts the draft. Submit with
+submit_output."""
 
 
 class UnderstoodItem(BaseModel):
@@ -161,8 +179,13 @@ def scoping_interview(
             return InterviewReply(
                 ok=False, stop_reason=result.stop_reason, reason=reason, cost_usd=result.cost_usd
             )
-        reply = str(result.output["reply"])
-        items = tuple(UnderstoodItem(**item) for item in result.output["understanding"])
+        asked = [str(q).strip() for q in result.output["questions"]]
+        reply = "\n\n".join([str(result.output["confirm"]).strip(), *asked])
+        items = tuple(
+            UnderstoodItem(**item)
+            for item in result.output["understanding"]
+            if not _UNSET.match(item["value"])  # a placeholder is not something understood
+        )
         ready = bool(result.output["ready"])
         store.append("chat", ChatMessage(role="agent", text=reply, stage=CHECKPOINT))
         store.append(

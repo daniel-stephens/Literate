@@ -10,6 +10,7 @@ import pytest
 from literate.core.attachments import add_attachment
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
+from literate.core.models import ChatMessage
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.interview import (
@@ -37,9 +38,12 @@ def tracker(flow: ProjectFlow) -> CostTracker:
     return CostTracker(flow.store, budget_usd=5.0)
 
 
-def _said(reply: str, ready: bool = False, **understood: str) -> FakeTurn:
+def _said(question: str, ready: bool = False, **understood: str) -> FakeTurn:
+    """An interview reply: "Noted." then ``question``; ``understood`` becomes the summary."""
     items = [{"label": k.replace("_", " ").capitalize(), "value": v} for k, v in understood.items()]
-    return FakeTurn.final({"reply": reply, "understanding": items, "ready": ready})
+    return FakeTurn.final(
+        {"confirm": "Noted.", "questions": [question], "understanding": items, "ready": ready}
+    )
 
 
 def _talk(flow: ProjectFlow, tracker: CostTracker, text: str, turn: FakeTurn) -> Any:
@@ -57,14 +61,14 @@ def test_an_interview_turn_asks_and_records_the_summary(
         "I want to position a benchmark against prior work.",
         _said("Which years should count?", purpose="Position a new benchmark"),
     )
-    assert reply.ok and reply.reply == "Which years should count?" and not reply.ready
+    assert reply.ok and reply.reply == "Noted.\n\nWhich years should count?" and not reply.ready
     assert [(i.label, i.value) for i in reply.understanding] == [
         ("Purpose", "Position a new benchmark")
     ]
     chat = flow.store.read("chat")
     assert [(m.role, m.text, m.stage) for m in chat] == [
         ("user", "I want to position a benchmark against prior work.", "scoping"),
-        ("agent", "Which years should count?", "scoping"),
+        ("agent", "Noted.\n\nWhich years should count?", "scoping"),
     ]
     assert flow.store.list_versions("protocol") == []  # never drafts
     assert flow.machine.status == "not_started"  # no stage moved
@@ -84,7 +88,7 @@ def test_the_interview_sees_the_conversation_and_documents(
     task = runtime.tasks[0]
     assert [m.content for m in task.messages] == [
         "Benchmarks for multi-party QA.",
-        "Years?",
+        "Noted.\n\nYears?",
         "2020 to date.",
     ]
     assert "## plan.md\nWho Knew What" in task.system
@@ -99,7 +103,8 @@ def test_drafting_reads_the_conversation(flow: ProjectFlow, tracker: CostTracker
     outcome = run_scoping(flow, runtime, tracker, request="Draft it now.")
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
-    assert "Person: Benchmarks for multi-party QA.\nYou: Years?" in first
+    assert "Person: Benchmarks for multi-party QA.\nYou: Noted.\n\nYears?" in first
+    assert first.count("Draft it now.") == 1  # the request, read once
     assert "What you understood in the interview:\n- Topic: Multi-party QA" in first
     assert conversation_text(flow.store) is not None
 
@@ -149,3 +154,46 @@ def test_revise_is_only_for_a_person_and_a_draft_awaiting_review(
     with pytest.raises(ApprovalError):
         start_revision(flow, "more", "agent")
     assert flow.machine.status == "awaiting_review"
+
+
+def test_placeholders_are_not_understood(flow: ProjectFlow, tracker: CostTracker) -> None:
+    reply, _ = _talk(
+        flow,
+        tracker,
+        "Benchmarks.",
+        _said("Years?", topic="Multi-party QA", years="Not specified yet", languages="unknown"),
+    )
+    assert [i.label for i in reply.understanding] == ["Topic"]
+    assert [i.label for i in latest_understanding(flow.store)] == ["Topic"]
+
+
+def test_the_interview_is_refused_elsewhere(tmp_path: Path, tracker: CostTracker) -> None:
+    early = ProjectFlow.create(tmp_path / "early", "early", "Early", "scoping")  # at project
+    with pytest.raises(TransitionError, match="the project is at 'project'"):
+        scoping_interview(early, FakeRuntime([], tracker), tracker, "hello")
+    assert early.store.read("chat") == []
+
+
+def test_the_agents_see_the_last_thirty_scoping_messages(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    for n in range(40):
+        flow.store.append("chat", ChatMessage(role="user", text=f"m{n}", stage="scoping"))
+    flow.store.append("chat", ChatMessage(role="user", text="elsewhere", stage="gather"))
+    _, runtime = _talk(flow, tracker, "latest", _said("ok?"))
+    contents = [m.content for m in runtime.tasks[0].messages]
+    assert contents[0] == "m10" and contents[-1] == "latest" and len(contents) == 31
+    assert "elsewhere" not in contents
+    text = conversation_text(flow.store)
+    # after the turn, the last 30 are m12..m39, the message and the reply
+    assert text is not None and "Person: m11\n" not in text and "Person: m12\n" in text
+
+
+def test_a_revised_draft_says_so_in_the_chat(flow: ProjectFlow, tracker: CostTracker) -> None:
+    run_scoping(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker)
+    revise_scoping(
+        flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker, "Add 2019.", HUMAN
+    )
+    texts = [m.text for m in flow.store.read("chat")]
+    assert "Draft v2 of the protocol is ready for you to read." in texts
+    assert "Draft v1 of the protocol is ready for you to read." not in texts

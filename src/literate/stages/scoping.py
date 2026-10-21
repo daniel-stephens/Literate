@@ -138,6 +138,8 @@ def run_scoping(
     user_questions = load_question_lists(flow, question_files)
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
+    # built before the request joins the chat, so the agent reads that message once
+    first = _first_message(flow, user_questions, request, set(question_files))
     if request.strip():  # the chat message that started this draft, shown with the reply
         store = flow.store
         store.append("chat", ChatMessage(role="user", text=request.strip(), stage=CHECKPOINT))
@@ -146,12 +148,7 @@ def run_scoping(
         CHECKPOINT,
         SYSTEM_PROMPT,
         tracker,
-        messages=[
-            Message(
-                role="user",
-                content=_first_message(flow, user_questions, request, set(question_files)),
-            )
-        ],
+        messages=[Message(role="user", content=first)],
         output_schema=SCOPING_OUTPUT_SCHEMA,
         output_rules=scoping_output_rules(),
         model=model,
@@ -173,6 +170,15 @@ def run_scoping(
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
     store = flow.store
     version = store.write_version("protocol", protocol_to_yaml(protocol))
+    if version > 1:  # a later draft: say so, so the conversation shows where it was revised
+        store.append(
+            "chat",
+            ChatMessage(
+                role="agent",
+                text=f"Draft v{version} of the protocol is ready for you to read.",
+                stage=CHECKPOINT,
+            ),
+        )
     for text in protocol.clarifying_questions:
         store.append("chat", ChatMessage(role="agent", text=text, stage=CHECKPOINT))
     flow.submit(CHECKPOINT, summary=_summary(protocol, version), by=AGENT_ID)
@@ -278,7 +284,8 @@ def revise_scoping(
     model: str | None = None,
 ) -> ScopingOutcome:
     """Revise the draft awaiting review from the person's message: send it back with ``text`` as
-    the note (by ``by``), then draft the next version with ``text`` as the request.
+    the note (by ``by``), then draft the next version with ``text`` as the request. The API runs
+    the two halves apart (:func:`start_revision` under the lock, the draft as a job).
 
     Raises:
         ApprovalError: ``by`` is not a person's id. Nothing is written.
