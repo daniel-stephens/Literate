@@ -102,6 +102,8 @@ describe("DatabaseConnection", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Connected (420 ms · 1,655,796 records)")).toBeInTheDocument();
     expect(within(dialog).getByText("Failed: openalex: HTTP 503")).toBeInTheDocument();
+    // the full reason is on hover too, since a long one is clamped to three lines
+    expect(within(dialog).getByText("Failed: openalex: HTTP 503")).toHaveAttribute("title", "Failed: openalex: HTTP 503");
     expect(within(dialog).getByText("Not tested: IEEE_API_KEY is not set")).toBeInTheDocument();
   });
 

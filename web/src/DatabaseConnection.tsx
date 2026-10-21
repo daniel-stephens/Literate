@@ -260,6 +260,11 @@ function CheckResult({ result }: { result: ConnectorCheck }) {
     const hits = result.total === null ? "" : ` · ${result.total.toLocaleString()} records`;
     return <span className="rt-status ok">{`Connected (${result.ms} ms${hits})`}</span>;
   }
-  if (result.status === "skipped") return <span className="rt-status off">{`Not tested: ${result.reason}`}</span>;
-  return <span className="rt-status off">{`Failed: ${result.reason}`}</span>;
+  const text = result.status === "skipped" ? `Not tested: ${result.reason}` : `Failed: ${result.reason}`;
+  // a long reason is clamped to three lines (index.css); the whole of it is on hover
+  return (
+    <span className="rt-status off reason" title={text}>
+      {text}
+    </span>
+  );
 }
