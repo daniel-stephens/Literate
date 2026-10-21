@@ -287,87 +287,99 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <div className="dock" role="group" aria-label="Your decision">
               {!named && (
                 <p className="error dock-wide">
-                  Enter your name above to approve or send back.{" "}
+                  {checkpoint === "project"
+                    ? "Enter your name above to start the review."
+                    : "Enter your name above to approve or send back."}{" "}
                   <button type="button" className="link" onClick={() => document.getElementById("person")?.focus()}>
                     Add your name
                   </button>
                 </p>
               )}
-              <div className="decide">
-                {queriesPending ? (
+              <div className="decide-col">
+                <div className="decide">
+                  {queriesPending ? (
+                    <button
+                      type="button"
+                      className="approve"
+                      disabled={!canDecide}
+                      onClick={() =>
+                        void act(
+                          () => api.approveQueries(slug, person.trim()),
+                          (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`),
+                        )
+                      }
+                    >
+                      Approve queries
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="approve"
+                      disabled={!canDecide}
+                      onClick={() =>
+                        void act(
+                          () => api.approve(slug, checkpoint, person.trim()),
+                          (done) => {
+                            setView(stageOf(done.checkpoint));
+                            setNotice(
+                              done.done || done.checkpoint === "done"
+                                ? "Approved. The review is complete."
+                                : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
+                            );
+                          },
+                        )
+                      }
+                    >
+                      {checkpoint === "project" ? "Start scoping" : `Approve ${APPROVE_WHAT[checkpoint] ?? checkpoint}`}
+                    </button>
+                  )}
+                  {checkpoint === "scoping" && editing === null && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={!canDecide}
+                      onClick={() => setEditing(draft?.text ?? "")}
+                    >
+                      Edit protocol
+                    </button>
+                  )}
+                </div>
+                <p className="hint dock-note">
+                  {checkpoint === "project"
+                    ? "Uses the LLM, databases and budget above; you can change them later. Recorded with your name."
+                    : "Your approval is recorded with your name."}
+                </p>
+              </div>
+              {/* no agent writes the project settings, so there is nothing to send back */}
+              {checkpoint !== "project" && (
+                <div className="return">
+                  <label className="send-back">
+                    Note for the agent
+                    <input
+                      aria-label="Note for the agent"
+                      placeholder="Not quite right? Say what should change"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                    />
+                  </label>
                   <button
                     type="button"
-                    className="approve"
-                    disabled={!canDecide}
+                    className="secondary"
+                    disabled={!canDecide || note.trim() === ""}
                     onClick={() =>
                       void act(
-                        () => api.approveQueries(slug, person.trim()),
-                        (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`),
-                      )
-                    }
-                  >
-                    Approve queries
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="approve"
-                    disabled={!canDecide}
-                    onClick={() =>
-                      void act(
-                        () => api.approve(slug, checkpoint, person.trim()),
-                        (done) => {
-                          setView(stageOf(done.checkpoint));
-                          setNotice(
-                            done.done || done.checkpoint === "done"
-                              ? "Approved. The review is complete."
-                              : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
-                          );
+                        () => api.sendBack(slug, checkpoint, person.trim(), note),
+                        () => {
+                          setNote("");
+                          setNotice("Sent back. The agent has your note.");
                         },
                       )
                     }
                   >
-                    Approve {APPROVE_WHAT[checkpoint] ?? checkpoint}
+                    Send back
                   </button>
-                )}
-                {checkpoint === "scoping" && editing === null && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!canDecide}
-                    onClick={() => setEditing(draft?.text ?? "")}
-                  >
-                    Edit protocol
-                  </button>
-                )}
-              </div>
-              <div className="return">
-                <label className="send-back">
-                  Note for the agent
-                  <input
-                    aria-label="Note for the agent"
-                    placeholder="Not quite right? Say what should change"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!canDecide || note.trim() === ""}
-                  onClick={() =>
-                    void act(
-                      () => api.sendBack(slug, checkpoint, person.trim(), note),
-                      () => {
-                        setNote("");
-                        setNotice("Sent back. The agent has your note.");
-                      },
-                    )
-                  }
-                >
-                  Send back
-                </button>
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -491,9 +503,9 @@ const SETTING_LABEL: Record<string, string> = {
 
 function settingValue(key: string, value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
-  if (key === "reviewers") return value === 2 ? "Two people, independently" : "One person";
+  if (key === "reviewers") return value === 2 ? "Two people, independently (not built yet)" : "One person";
   if (key === "agent_may_exclude_alone") return value ? "Yes" : "No. A person confirms every exclusion.";
-  if (key === "quality_scoring") return value ? "On" : "Off";
+  if (key === "quality_scoring") return value ? "On (not built yet)" : "Off";
   if (key === "calibration_size") return `The agent is checked against your labels on ${String(value)} papers first`;
   if (key === "human_checks") {
     const text = String(value);
@@ -509,15 +521,14 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
   if (draft === null) return null;
   if (draft.settings) {
     return (
-      <section className="settings">
-        <h2>The rules this review follows</h2>
+      <details className="settings">
+        <summary>
+          <h2>
+            Rules for a <span className="capital">{draft.review_type ?? "this"}</span> review
+          </h2>
+          <span className="hint">Set by the review type. They decide what you check and what the agent may do.</span>
+        </summary>
         <dl>
-          {draft.review_type && (
-            <div>
-              <dt>Review type</dt>
-              <dd className="capital">{draft.review_type}</dd>
-            </div>
-          )}
           {Object.entries(draft.settings)
             .filter(([key]) => key !== "name")
             .map(([key, value]) => (
@@ -527,7 +538,7 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
               </div>
             ))}
         </dl>
-      </section>
+      </details>
     );
   }
   if (draft.version != null && draft.text != null) {

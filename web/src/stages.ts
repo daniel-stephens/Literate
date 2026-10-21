@@ -106,11 +106,11 @@ export function nextStep(status: ProjectStatus): NextStep {
   if (stage === "project") {
     return status.status === "awaiting_review"
       ? {
-          title: "Check the settings, then approve",
-          body: "They come from the review type. Approving starts scoping, where you and the agent write the protocol together.",
+          title: "Check the setup, then start",
+          body: "Pick the LLM, the databases and the budget below. Start scoping when they look right: you and the agent then write the protocol together.",
           tone: "you",
         }
-      : { title: "Project settings", body: "These are the rules this review follows.", tone: "info" };
+      : { title: "Project settings", body: "The setup and the rules this review follows.", tone: "info" };
   }
   if (stage === "scoping") {
     switch (status.status) {

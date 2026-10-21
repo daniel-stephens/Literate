@@ -78,11 +78,12 @@ function stub(
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ProjectConfig", () => {
-  it("shows the budget and the approval mode, and no database list", async () => {
+  it("shows the budget, no Approvals panel, and no database list", async () => {
     stub(CONFIG);
     render(<ProjectConfig slug="demo" person="dana" spent={5} />);
     expect(await screen.findByText(/of \$25\.00 spent on this review/)).toBeInTheDocument();
-    expect(screen.getByText(/Only a person can approve/)).toBeInTheDocument();
+    expect(screen.queryByText("Approvals")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   });
@@ -91,7 +92,9 @@ describe("ProjectConfig", () => {
     stub({ ...CONFIG, auto_approve: true, default_runtime: null, problems: ["LITERATE_RUNTIME='x' is not one of …"] });
     render(<ProjectConfig slug="demo" person="dana" spent={0} />);
     expect(await screen.findByText(/Auto-approve is on/)).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("LITERATE_RUNTIME='x'");
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toHaveTextContent("LITERATE_RUNTIME='x'");
   });
 
   it("sets the review's own budget, keeping its other choices", async () => {

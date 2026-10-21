@@ -503,7 +503,12 @@ pre {
 .empty-draft { border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 1.25rem; color: var(--ink-soft); }
 .empty-draft p { margin: 0; }
 
-.settings h2 { font-size: 1.25rem; }
+.settings h2 { font-size: 1.25rem; margin: 0; }
+.settings > summary { cursor: pointer; display: flex; flex-direction: column; gap: 0.15rem; list-style: none; }
+.settings > summary::-webkit-details-marker { display: none; }
+.settings > summary h2::before { content: "▸"; display: inline-block; width: 1.1rem; color: var(--ink-faint); transition: transform 0.15s; }
+.settings[open] > summary h2::before { transform: rotate(90deg); }
+.settings > summary .hint { padding-left: 1.1rem; }
 dl { display: flex; flex-direction: column; margin: 0.75rem 0 0; background: var(--white); border: 1px solid var(--line); border-radius: 0.7rem; }
 dl > div { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: 1rem; padding: 0.7rem 1rem; }
 dl > div + div { border-top: 1px solid var(--line); }
@@ -607,6 +612,8 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
 }
 .dock-wide { flex-basis: 100%; margin: 0; }
 .decide { display: flex; gap: 0.5rem; }
+.decide-col { display: flex; flex-direction: column; gap: 0.35rem; }
+.dock-note { margin: 0; font-size: 0.8125rem; }
 .decide .approve { padding-inline: 1.25rem; }
 .return { display: flex; gap: 0.5rem; align-items: flex-end; flex: 1; min-width: 18rem; max-width: 34rem; }
 .send-back { flex: 1; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
