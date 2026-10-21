@@ -1,5 +1,5 @@
 // Project configuration: the review's budget, which the person can change here up to the server's
-// ceiling, and the approval mode, which comes from the server's environment. The review's other
+// ceiling, and a warning when the server lets stages advance without a person (auto-approve). The review's other
 // choices (its LLM and its databases) have their status bars at the top of the Project page.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type ServerConfig } from "./api";
@@ -62,6 +62,12 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
           </ul>
         </div>
       )}
+      {server.auto_approve && (
+        <p className="error" role="alert">
+          Auto-approve is on (<code>LITERATE_AUTO_APPROVE=1</code>). Stages can advance without a person. It is meant
+          for the evaluation run only.
+        </p>
+      )}
       <fieldset className="config-group">
         <legend>Budget</legend>
         {budget === null ? (
@@ -112,17 +118,6 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
         />
       )}
 
-      <fieldset className="config-group">
-        <legend>Approvals</legend>
-        {server.auto_approve ? (
-          <p className="error">
-            Auto-approve is on (<code>LITERATE_AUTO_APPROVE=1</code>). Stages can advance without a person. It
-            is meant for the evaluation run only.
-          </p>
-        ) : (
-          <p className="quiet">Only a person can approve a stage. Every approval records who made it.</p>
-        )}
-      </fieldset>
     </section>
   );
 }

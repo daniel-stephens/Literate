@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-2n (#215): the Project page says what its button does: **Start scoping** (with what it uses), no Send back there; the rules are a collapsed "Rules for a Scoping review" section, set by the review type, with two reviewers and quality scoring marked "not built yet"; the Approvals panel is gone (every decision bar says approvals are recorded with your name; auto-approve still warns).
 - H5-2m (#213): a budget per review: `budget_usd` in `config.yaml`, set with **Change budget…** on the Project page's Budget card; `LITERATE_BUDGET_USD` is the server's ceiling and the default; a changed budget may not pass the ceiling or fall below what was spent; API and CLI runs use the review's budget.
 - H5-2l (#211): the decision footer sits flush at the bottom of a stage page and no longer covers its last card (the Project page's Approvals card was hidden behind it).
 - H5-2j (#207): the home page fits the window: the review list and the New review panel end on the same line, and only the list scrolls (the panel scrolls itself in a short window); one column on narrow screens scrolls the page as before.

@@ -120,7 +120,7 @@ describe("Projects", () => {
     expect(screen.getByText("1 review is waiting for you.")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Demo" }));
     await waitFor(() => expect(window.location.hash).toBe("#demo"));
-    expect(await screen.findByText("Check the settings, then approve")).toBeInTheDocument();
+    expect(await screen.findByText("Check the setup, then start")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
     expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ui-preview" })).toBeInTheDocument();
