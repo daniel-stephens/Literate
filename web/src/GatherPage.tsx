@@ -13,6 +13,7 @@ import {
   type ServerConfig,
   type SnowballDraft,
 } from "./api";
+import GoBack from "./GoBack";
 import PaperViewer from "./PaperViewer";
 import { LibraryPanel, PaperLink, Working, type OpenPaper } from "./PaperUpload";
 import { connectorLabel, useReviewConfig } from "./reviewConfig";
@@ -30,6 +31,8 @@ interface Props {
   onChanged: () => void;
   /** Open the Project page, where the databases are chosen. */
   onConfigure: () => void;
+  /** The person went back to a finished step: reload and say so. */
+  onWentBack: (message: string) => void;
 }
 
 const STEPS = [
@@ -38,7 +41,7 @@ const STEPS = [
   { id: "gather.snowball", title: "Snowball", about: "References and citing papers of the library. The agent proposes, you approve what comes in." },
 ] as const;
 
-export default function GatherPage({ slug, person, status, draft, onChanged, onConfigure }: Props) {
+export default function GatherPage({ slug, person, status, draft, onChanged, onConfigure, onWentBack }: Props) {
   const current = status.checkpoint;
   // past gather (filter onwards) every step is done; before it (scoping) every step is ahead
   const at = current.startsWith("gather.")
@@ -94,6 +97,9 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
                       {state === "done" && <span className="pill approved">Done</span>}
                     </h2>
                     {state !== "current" && <p>{step.about}</p>}
+                  {state === "done" && (
+                    <GoBack slug={slug} person={person} to={step.id} label={step.title} onDone={onWentBack} />
+                  )}
                     {state === "current" && step.id === "gather.upload" && <UploadStep {...props} />}
                     {state === "current" && step.id === "gather.search" && <SearchStep {...props} />}
                     {state === "current" && step.id === "gather.snowball" && <SnowballStep {...props} />}

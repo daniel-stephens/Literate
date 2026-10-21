@@ -393,6 +393,9 @@ export const api = {
       `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/run`,
       request.trim() ? { request: request.trim() } : {},
     ),
+  /** Return the review to an earlier checkpoint; it awaits the person's review again. */
+  goBack: (slug: string, by: string, to: string, note = "") =>
+    call<{ checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/go-back`, { by, to, note }),
   /** Save the person's changed queries: a job that checks them and writes a new plan version. */
   editPlan: (slug: string, by: string, queries: { database: string; query: string }[]) =>
     call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, queries }),

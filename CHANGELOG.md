@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-15b (#246): **Go back to …** on a finished stage's page and on each finished Gather step: it asks once (with an optional reason), then the review returns there for your check.
 - H2-15a (#244): go back to an earlier checkpoint: a person returns the review to it (`POST /projects/{slug}/go-back` `{by, to, note}`, `literate go-back <slug> <checkpoint>`), where it awaits review again with what was approved there; approving it moves forward as usual and the later checkpoints are done again (their earlier records stay). Going back to gather.search or earlier voids the queries approval.
 - H2-14b (#241): edit the agent's queries on the Search step: **Edit** on any query, then **Save and check** runs each changed query once on its database and shows the new plan to approve.
 - H2-14a (#239): the query agent must write a query for every database available to the review (a plan that leaves one out is rejected, naming it, and the agent corrects it); the person edits queries while the plan awaits review: `PUT …/checkpoints/gather.search/plan` (a job) checks the edited queries again on their databases, stores a new plan version and records `query_plan.edited`; approving the queries then approves the edited plan.

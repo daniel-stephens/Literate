@@ -8,6 +8,7 @@ import DatabaseConnection from "./DatabaseConnection";
 import DirectionCards from "./DirectionCards";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
+import GoBack from "./GoBack";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import PaperUpload from "./PaperUpload";
 import ProjectConfig from "./ProjectConfig";
@@ -188,6 +189,19 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <AboutNote {...aboutStage(viewing, checkpoint)} />
           )}
 
+          {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
+            <GoBack
+              slug={slug}
+              person={person}
+              to={viewing}
+              label={stageLabel(viewing)}
+              onDone={(message) => {
+                setNotice(message);
+                setRevision((n) => n + 1);
+              }}
+            />
+          )}
+
           {showingCurrent && status.send_back_notes.length > 0 && (
             <section className="notes">
               <h2>Your notes to the agent</h2>
@@ -207,6 +221,10 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               draft={showingCurrent ? draft : null}
               onChanged={() => setRevision((n) => n + 1)}
               onConfigure={() => setView("project")}
+              onWentBack={(message) => {
+                setNotice(message);
+                setRevision((n) => n + 1);
+              }}
             />
           ) : null}
 
