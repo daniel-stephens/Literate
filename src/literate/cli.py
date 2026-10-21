@@ -48,7 +48,7 @@ from literate.core.store import ProjectStore, StoreError
 from literate.core.views import View, checkpoint_view, plain
 from literate.evaluation import EvalError, run_eval, write_result
 from literate.export.report import export_all
-from literate.ingest.upload import UploadError, submit_library, upload_files
+from literate.ingest.upload import UploadError, library_summary, submit_library, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
@@ -651,7 +651,7 @@ def cmd_submit(args: argparse.Namespace, out: Output) -> int:
             report = submit_library(flow, by=_human(args))
         except UploadError as exc:
             raise CliError(str(exc)) from exc
-        summary = f"{report.library_size} papers in the library"
+        summary = library_summary(report.library_size)
     elif checkpoint == "filter":
         summary = flow.submit_manual_filter(by=_human(args))
     else:

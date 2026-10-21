@@ -179,6 +179,11 @@ def upload_data(flow: ProjectFlow, uploads: list[tuple[str, bytes]], by: str) ->
     return UploadReport(items=tuple(items), library_size=library, submitted=submitted)
 
 
+def library_summary(size: int) -> str:
+    """How a submitted library is described: "1 paper in the library", "3 papers ..."."""
+    return f"{size} {'paper' if size == 1 else 'papers'} in the library"
+
+
 def submit_library(flow: ProjectFlow, by: str) -> UploadReport:
     """Submit ``gather.upload`` with the papers already in the library, uploading nothing.
 
@@ -204,5 +209,5 @@ def submit_library(flow: ProjectFlow, by: str) -> UploadReport:
         raise UploadError("the library is empty; upload PDFs first")
     if machine.status != "drafting":
         flow.start_drafting(CHECKPOINT, by=by)
-    flow.submit(CHECKPOINT, summary=f"{library} papers in the library", by=by)
+    flow.submit(CHECKPOINT, summary=library_summary(library), by=by)
     return UploadReport(items=(), library_size=library, submitted=True)

@@ -805,7 +805,7 @@ def test_submit_the_library_as_it_is(tmp_path: Path, capsys: pytest.CaptureFixtu
     flow.approve("scoping", by="dana")
     code, out, err = run(tmp_path, "submit", "demo", "gather.upload", capsys=capsys)
     assert code == EXIT_OK, err
-    assert "status: awaiting_review" in out and "summary: 1 papers in the library" in out
+    assert "status: awaiting_review" in out and "summary: 1 paper in the library" in out
     code, _, err = run(tmp_path, "submit", "demo", "gather.upload", capsys=capsys)
     assert code == EXIT_USER_ERROR and "already awaits review" in err
 

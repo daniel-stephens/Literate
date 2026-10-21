@@ -150,7 +150,7 @@ describe("Gather page", () => {
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "Early paper", year: 2023, pages: 4 }] as unknown[] },
     };
     const calls = server(project, {
-      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 papers in the library", status: "awaiting_review" },
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 paper in the library", status: "awaiting_review" },
     });
     await openGather();
     const use = await screen.findByRole("button", { name: "Use the paper already in the library" });
@@ -189,10 +189,23 @@ describe("Gather page", () => {
     expect(await screen.findByText("The library: 1 paper")).toBeInTheDocument();
   });
 
-  it("keeps the early upload card off the pages past scoping", async () => {
+  it("keeps the early upload card off the Project and Scoping pages once Gather has started", async () => {
     server({ status: status("gather.search", "not_started"), draft: null });
-    await openGather();
+    const { unmount } = render(<StageView slug="demo" person="dana" view="project" onView={() => {}} />);
+    expect(await screen.findByRole("button", { name: "Change budget…" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Your papers" })).not.toBeInTheDocument();
+    unmount();
+    render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
+    expect(await screen.findByTestId("position")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Your papers" })).not.toBeInTheDocument();
+  });
+
+  it("asks for a name before uploading on the Project page", async () => {
+    server({ status: status("project", "not_started"), draft: null });
+    render(<StageView slug="demo" person=" " />);
+    expect(await screen.findByRole("heading", { name: "Your papers" })).toBeInTheDocument();
+    expect(screen.getByText("Enter your name above to upload")).toBeInTheDocument();
+    expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
 
   it("asks for a name before uploading", async () => {

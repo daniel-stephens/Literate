@@ -111,7 +111,7 @@ def test_submit_the_library_uploaded_early(client: TestClient, tmp_path: Path) -
     assert flow.machine.status == "not_started"
     response = client.post(url, json={"by": HUMAN})
     assert response.status_code == 200, response.text
-    assert response.json() == {"summary": "1 papers in the library", "status": "awaiting_review"}
+    assert response.json() == {"summary": "1 paper in the library", "status": "awaiting_review"}
 
 
 def test_submit_an_empty_library_is_refused(client: TestClient, tmp_path: Path) -> None:

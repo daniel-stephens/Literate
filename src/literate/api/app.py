@@ -75,7 +75,7 @@ from literate.core.store import (
 )
 from literate.core.views import checkpoint_view
 from literate.export.report import export_all
-from literate.ingest.upload import UploadError, submit_library, upload_data
+from literate.ingest.upload import UploadError, library_summary, submit_library, upload_data
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
@@ -908,7 +908,7 @@ def create_app(
                     report = submit_library(project, by=body.by)
                 except ApprovalError as exc:  # a non-person id is a bad input (422), as on upload
                     raise UploadError(str(exc)) from exc
-                summary = f"{report.library_size} papers in the library"
+                summary = library_summary(report.library_size)
             elif checkpoint == "filter":
                 summary = project.submit_manual_filter(by=body.by)
             else:

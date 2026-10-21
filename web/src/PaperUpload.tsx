@@ -171,7 +171,6 @@ export function PaperLink({ paper, onOpen }: { paper: Paper; onOpen: () => void 
   );
 }
 
-
 export function Working({ text }: { text: string }) {
   return (
     <p className="working" role="status">

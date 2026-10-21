@@ -88,7 +88,7 @@ def test_papers_uploaded_early_submit_the_library(flow: ProjectFlow, tmp_path: P
         ("stage.start_drafting", HUMAN),
         ("stage.submit", HUMAN),
     ]
-    assert new[-1].data["summary"] == "1 papers in the library"
+    assert new[-1].data["summary"] == "1 paper in the library"
     with pytest.raises(TransitionError, match="already awaits review"):
         submit_library(flow, by=HUMAN)
 
