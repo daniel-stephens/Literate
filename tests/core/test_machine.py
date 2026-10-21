@@ -493,3 +493,66 @@ def test_reopen_needs_a_note_and_awaiting_review(machine: StageMachine) -> None:
     with pytest.raises(TransitionError, match="note"):
         machine.reopen("project", note="  ", by=HUMAN)
     assert machine.status == "awaiting_review"
+
+
+# ---- going back (H2-15a) -------------------------------------------------------------------------
+
+
+def test_go_back_to_an_earlier_checkpoint(machine: StageMachine, store: ProjectStore) -> None:
+    for checkpoint in ("project", "scoping", "gather.upload"):
+        _pass(machine, checkpoint)
+    machine.start_drafting("gather.search")
+    machine.go_back("gather.upload", "add two more papers", by=HUMAN)
+    assert (machine.current_checkpoint, machine.status) == ("gather.upload", "awaiting_review")
+    event = machine.history()[-1]
+    assert event.kind == "stage.go_back" and event.stage == "gather.upload" and event.by == HUMAN
+    assert event.data["note"] == "add two more papers"
+    assert (event.data["from_stage"], event.data["from_status"]) == ("gather.search", "drafting")
+    assert (store.meta.current_stage, store.meta.stage_status) == (
+        "gather.upload",
+        "awaiting_review",
+    )
+    replayed = StageMachine(store)  # a restart lands at the same place
+    assert (replayed.current_checkpoint, replayed.status) == ("gather.upload", "awaiting_review")
+    # approved again, the review moves forward as usual and gather.search is done again
+    machine.approve("gather.upload", by=HUMAN)
+    assert (machine.current_checkpoint, machine.status) == ("gather.search", "not_started")
+    assert machine.send_back_notes("gather.upload") == []  # the note is the record, not agent input
+
+
+def test_go_back_from_the_end(machine: StageMachine) -> None:
+    for checkpoint in CHECKPOINTS[:-1]:
+        _pass(machine, checkpoint)
+    assert machine.is_done
+    machine.go_back("scoping", "the question changed", by=HUMAN)
+    assert (machine.current_checkpoint, machine.status) == ("scoping", "awaiting_review")
+    assert not machine.is_done
+
+
+@pytest.mark.parametrize(
+    ("to", "by", "error", "match"),
+    [
+        ("project", "agent", ApprovalError, "human id"),
+        ("project", "auto", ApprovalError, "'auto'"),
+        ("scoping", HUMAN, TransitionError, "not before the current checkpoint"),
+        ("filter", HUMAN, TransitionError, "not before the current checkpoint"),
+        ("nowhere", HUMAN, TransitionError, "not a checkpoint"),
+        ("done", HUMAN, TransitionError, "not a checkpoint"),
+    ],
+)
+def test_go_back_refusals_write_nothing(
+    machine: StageMachine,
+    store: ProjectStore,
+    monkeypatch: pytest.MonkeyPatch,
+    to: str,
+    by: str,
+    error: type[Exception],
+    match: str,
+) -> None:
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")  # even in the eval, auto never goes back
+    _pass(machine, "project")
+    events = store.read("events")
+    with pytest.raises(error, match=match):
+        machine.go_back(to, "why", by=by)
+    assert store.read("events") == events
+    assert (machine.current_checkpoint, machine.status) == ("scoping", "not_started")

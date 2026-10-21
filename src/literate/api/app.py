@@ -131,6 +131,13 @@ class HumanAction(BaseModel):
     by: str
 
 
+class GoBack(HumanAction):
+    """Body of go-back: the person's id, the earlier checkpoint and why."""
+
+    to: str
+    note: str = ""
+
+
 class QueryEdit(BaseModel):
     """One database's query as the person wrote it."""
 
@@ -567,6 +574,17 @@ def create_app(
             "checkpoint": project.machine.current_checkpoint,
             "status": project.machine.status,
             "note": body.note,
+        }
+
+    @app.post("/projects/{slug}/go-back")
+    def go_back(slug: str, body: GoBack) -> dict[str, Any]:
+        """Return the review to an earlier checkpoint, which awaits the person's review again."""
+        with writing(slug):
+            project = flow(slug)
+            project.go_back(body.to, body.note.strip(), by=body.by)
+        return {
+            "checkpoint": project.machine.current_checkpoint,
+            "status": project.machine.status,
         }
 
     @app.put("/projects/{slug}/checkpoints/scoping/protocol")

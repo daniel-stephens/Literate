@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from literate.api.app import create_app
 from literate.core.decisions import FILTER_AGENT
 from literate.core.flow import ProjectFlow
-from literate.core.models import Decision
+from literate.core.models import Decision, PaperRecord
 from literate.core.protocol import protocol_to_yaml
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -119,6 +119,29 @@ def test_submit_an_empty_library_is_refused(client: TestClient, tmp_path: Path) 
     response = client.post("/projects/up/checkpoints/gather.upload/submit", json={"by": HUMAN})
     assert response.status_code == 422 and "library is empty" in response.json()["detail"]
     assert flow.machine.status == "not_started"
+
+
+def test_go_back_to_the_uploads(client: TestClient, tmp_path: Path) -> None:
+    flow = _at_upload(tmp_path)
+    flow.start_drafting("gather.upload", by=HUMAN)
+    flow.store.write_paper(PaperRecord(id="p-1", title="A paper"))
+    flow.submit("gather.upload", by=HUMAN)
+    flow.approve("gather.upload", by=HUMAN)
+    for body, status, message in (
+        ({"by": "agent", "to": "gather.upload"}, 409, "human id"),
+        ({"by": HUMAN, "to": "filter"}, 409, "not before the current checkpoint"),
+        ({"by": HUMAN, "to": "nowhere"}, 409, "not a checkpoint"),
+    ):
+        refused = client.post("/projects/up/go-back", json=body)
+        assert refused.status_code == status and message in refused.json()["detail"], body
+    response = client.post(
+        "/projects/up/go-back", json={"by": HUMAN, "to": "gather.upload", "note": "more papers"}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"checkpoint": "gather.upload", "status": "awaiting_review"}
+    # papers can be added, and the library comes back for the person's check
+    more = client.put(f"/projects/up/files/more.pdf?by={HUMAN}", content=make_pdf([["More"]]))
+    assert more.status_code == 200 and more.json()["status"] == "awaiting_review"
 
 
 def _at_filter(tmp_path: Path) -> ProjectFlow:
@@ -346,7 +369,6 @@ def test_the_chunked_cap_refuses_a_body_without_a_length(
 def test_merges_route_retries_a_failed_merge(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from literate.core.models import PaperRecord
     from literate.core.store import ProjectStore
     from tests.stages import test_search as search
 

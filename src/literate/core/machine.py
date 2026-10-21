@@ -3,7 +3,8 @@
 Design rule 1 (agents propose, people decide) is enforced here, not in a prompt: the only
 transition that advances to the next checkpoint is :meth:`StageMachine.approve`, and it demands a
 human approver. ``auto`` is accepted only when ``LITERATE_AUTO_APPROVE=1`` (the eval) and is
-recorded as ``by: "auto"``.
+recorded as ``by: "auto"``. :meth:`StageMachine.go_back` only ever moves back, and only for a
+person.
 
 Persistence: every transition appends a ``stage.<action>`` :class:`~literate.core.models.Event` to
 ``events.jsonl`` *first*, then updates ``project.yaml``. The events log is the source of truth; on
@@ -20,7 +21,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from literate.core.models import Event
-from literate.core.stages import STATUSES, Status, is_checkpoint, next_checkpoint, stage_of
+from literate.core.stages import (
+    CHECKPOINTS,
+    STATUSES,
+    Status,
+    is_checkpoint,
+    next_checkpoint,
+    stage_of,
+)
 from literate.core.store import CorruptProjectError, ProjectStore
 
 AUTO_APPROVE_ENV = "LITERATE_AUTO_APPROVE"
@@ -62,6 +70,7 @@ class StageMachine:
     ``send_back``             awaiting_review                       sent_back
     ``reopen``                awaiting_review                       drafting
     ``fail``                  drafting, awaiting_review             failed
+    ``go_back``               any (also done); ``to`` is earlier    ``to`` at awaiting_review
     ========================  ====================================  ==================
     """
 
@@ -191,6 +200,43 @@ class StageMachine:
         self._transition(
             "reopen", stage, ("awaiting_review",), "drafting", by, {**(data or {}), "note": note}
         )
+
+    def go_back(self, to: str, note: str, by: str) -> None:
+        """Return the review to the earlier checkpoint ``to`` at a person's word.
+
+        ``to`` awaits review again with what was last approved there, so the person can change it
+        (add papers, edit queries, revise the protocol) and approve it once more; the checkpoints
+        after it are then done again. Nothing is removed: their earlier records stay in the
+        project. It never advances, so design rule 1 holds. Allowed from any status, also once the
+        review is done.
+
+        Raises:
+            ApprovalError: ``by`` is not a human id (``auto`` is never accepted).
+            TransitionError: ``to`` is unknown, the current checkpoint or a later one.
+        """
+        self._check_human(by, "go back", allow_auto=False)
+        if not is_checkpoint(to) or to == "done":
+            raise TransitionError(f"cannot go back to {to!r}: not a checkpoint")
+        if CHECKPOINTS.index(to) >= CHECKPOINTS.index(self._stage):
+            raise TransitionError(
+                f"cannot go back to {to!r}: it is not before the current checkpoint {self._stage!r}"
+            )
+        event = Event(
+            kind=EVENT_PREFIX + "go_back",
+            stage=to,
+            by=by,
+            data={
+                "note": note,
+                "from_stage": self._stage,
+                "from_status": self._status,
+                "to_status": "awaiting_review",
+                "current_stage": to,
+                "current_status": "awaiting_review",
+            },
+        )
+        self._store.append("events", event)  # the log first, as in _transition
+        self._stage, self._status = to, "awaiting_review"
+        self._store.update_meta(current_stage=to, stage_status="awaiting_review")
 
     @staticmethod
     def _check_human(by: str, action: str, *, allow_auto: bool) -> None:

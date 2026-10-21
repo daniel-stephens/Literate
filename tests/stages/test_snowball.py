@@ -538,3 +538,23 @@ def test_a_merge_event_without_a_version_is_an_error(flow: ProjectFlow) -> None:
     flow.store.append("events", Event(kind="papers.merged", stage="x", by=HUMAN, data={}))
     with pytest.raises(ValueError, match="neither a plan nor a snowball version"):
         identification(flow.store)
+
+
+def test_approving_again_after_going_back_merges_without_new_copies(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.flow import PAPERS_MERGED
+
+    _approved_selection(flow, tracker, GO)
+    library = set(flow.store.list_papers())
+    flow.go_back("gather.snowball", "check the selection again", by=HUMAN)
+    assert (flow.machine.current_checkpoint, flow.machine.status) == (
+        "gather.snowball",
+        "awaiting_review",
+    )
+    flow.approve("gather.snowball", by=HUMAN)  # the same draft version is merged a second time
+    assert set(flow.store.list_papers()) == library  # its papers are already there: no copies
+    first, second = _events(flow, PAPERS_MERGED)
+    assert first.data["snowball_version"] == second.data["snowball_version"]
+    assert second.data["added"] == 0
+    assert flow.retry_merges(by=HUMAN) == []  # nothing failed, so nothing to retry
