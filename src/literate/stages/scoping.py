@@ -39,6 +39,7 @@ from literate.core.protocol import (
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
+from literate.stages.interview import conversation_text
 
 CHECKPOINT = "scoping"
 AGENT_ID = "scoping-agent"
@@ -70,10 +71,12 @@ Draft:
   itself ("Studies set outside education"). Offer ones that would change what the review finds;
   never repeat what is in the draft.
 
-Ground everything in the project brief and the uploads below. If the person supplied questions,
-they are kept as they are: do not repeat them; add only what is missing. If notes from the
-reviewer are present, the previous draft was sent back: address every note. You may read the
-previous draft with read_protocol. Submit the protocol with submit_output."""
+Ground everything in the project brief, the conversation with the person and the uploads
+below. Draft what the person told you; do not ask again what they already answered. If the
+person supplied questions, they are kept as they are: do not repeat them; add only what is
+missing. If notes from the reviewer are present, the previous draft was sent back: address every
+note. You may read the previous draft with read_protocol. Submit the protocol with
+submit_output."""
 
 
 class ScopingOutcome(BaseModel):
@@ -135,6 +138,8 @@ def run_scoping(
     user_questions = load_question_lists(flow, question_files)
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
+    # built before the request joins the chat, so the agent reads that message once
+    first = _first_message(flow, user_questions, request, set(question_files))
     if request.strip():  # the chat message that started this draft, shown with the reply
         store = flow.store
         store.append("chat", ChatMessage(role="user", text=request.strip(), stage=CHECKPOINT))
@@ -143,12 +148,7 @@ def run_scoping(
         CHECKPOINT,
         SYSTEM_PROMPT,
         tracker,
-        messages=[
-            Message(
-                role="user",
-                content=_first_message(flow, user_questions, request, set(question_files)),
-            )
-        ],
+        messages=[Message(role="user", content=first)],
         output_schema=SCOPING_OUTPUT_SCHEMA,
         output_rules=scoping_output_rules(),
         model=model,
@@ -170,6 +170,15 @@ def run_scoping(
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
     store = flow.store
     version = store.write_version("protocol", protocol_to_yaml(protocol))
+    if version > 1:  # a later draft: say so, so the conversation shows where it was revised
+        store.append(
+            "chat",
+            ChatMessage(
+                role="agent",
+                text=f"Draft v{version} of the protocol is ready for you to read.",
+                stage=CHECKPOINT,
+            ),
+        )
     for text in protocol.clarifying_questions:
         store.append("chat", ChatMessage(role="agent", text=text, stage=CHECKPOINT))
     flow.submit(CHECKPOINT, summary=_summary(protocol, version), by=AGENT_ID)
@@ -212,6 +221,9 @@ def _first_message(
     parts = ["Draft the protocol for this review."]
     if request.strip():
         parts.append(f"The person asks:\n{request.strip()}")
+    talked = conversation_text(store)
+    if talked:
+        parts.append(talked)
     if user_questions:
         listed = "\n".join(f"- {q.text}" for q in user_questions)
         parts.append(
@@ -260,3 +272,41 @@ def _fail(flow: ProjectFlow, stop_reason: str, reason: str, result: AgentResult)
     return ScopingOutcome(
         ok=False, stop_reason=stop_reason, reason=reason, cost_usd=result.cost_usd
     )
+
+
+def revise_scoping(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    text: str,
+    by: str,
+    *,
+    model: str | None = None,
+) -> ScopingOutcome:
+    """Revise the draft awaiting review from the person's message: send it back with ``text`` as
+    the note (by ``by``), then draft the next version with ``text`` as the request. The API runs
+    the two halves apart (:func:`start_revision` under the lock, the draft as a job).
+
+    Raises:
+        ApprovalError: ``by`` is not a person's id. Nothing is written.
+        TransitionError: scoping is not awaiting review. Nothing is written.
+    """
+    start_revision(flow, text, by)
+    return run_scoping(flow, runtime, tracker, request=text, model=model)
+
+
+def start_revision(flow: ProjectFlow, text: str, by: str) -> None:
+    """The first, synchronous half of :func:`revise_scoping`: check and send the draft back.
+
+    Raises:
+        ApprovalError: ``by`` is not a person's id. Nothing is written.
+        TransitionError: scoping is not awaiting review. Nothing is written.
+    """
+    require_human(by, "revise the draft")
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status != "awaiting_review":
+        raise TransitionError(
+            f"only a draft awaiting review can be revised; scoping is at "
+            f"{machine.current_checkpoint} ({machine.status})"
+        )
+    flow.send_back(CHECKPOINT, note=text.strip(), by=by)

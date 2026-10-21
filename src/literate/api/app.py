@@ -82,8 +82,14 @@ from literate.runtime.select import make_runtime, runtime_name_from_env
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.explore import explore_scoping
 from literate.stages.filter import run_filter
+from literate.stages.interview import interview_ready, latest_understanding, scoping_interview
 from literate.stages.review import run_review
-from literate.stages.scoping import accept_suggestion, load_question_lists, run_scoping
+from literate.stages.scoping import (
+    accept_suggestion,
+    load_question_lists,
+    run_scoping,
+    start_revision,
+)
 from literate.stages.search import queries_ready, run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
@@ -128,6 +134,22 @@ class ProtocolEdit(HumanAction):
     """Body of the scoping edit: the person's id and the edited protocol (YAML)."""
 
     text: str = Field(min_length=1)
+
+
+class TalkIn(BaseModel):
+    """Body of an interview turn at scoping."""
+
+    text: str = Field(max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class ReviseIn(HumanAction):
+    """Body of a revision: the person's message about the draft awaiting review."""
+
+    text: str = Field(max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
 
 
 class RunScoping(BaseModel):
@@ -589,6 +611,44 @@ def create_app(
                 return outcome.model_dump()
 
             return start_job(slug, project, "run scoping", job, stage="scoping")
+
+    @app.post("/projects/{slug}/checkpoints/scoping/talk")
+    def talk(slug: str, body: TalkIn) -> dict[str, Any]:
+        """One interview turn before the draft: the reply, the summary so far, and ``ready``."""
+        if not body.text.strip():
+            raise InputError("a message must not be blank")
+        with writing(slug):  # the turn writes the chat, events and costs
+            project = flow(slug)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+            reply = scoping_interview(project, runtime, tracker, body.text, model=model)
+        return reply.model_dump(mode="json")
+
+    @app.get("/projects/{slug}/checkpoints/scoping/understanding")
+    def understanding(slug: str) -> dict[str, Any]:
+        """What the scoping agent has understood in the interview, and whether it can draft."""
+        store = ProjectStore.open(root, slug)
+        return {
+            "understanding": [i.model_dump() for i in latest_understanding(store)],
+            "ready": interview_ready(store),
+        }
+
+    @app.post("/projects/{slug}/checkpoints/scoping/revise", status_code=202)
+    def revise_job(slug: str, body: ReviseIn) -> dict[str, Any]:
+        """Revise the draft awaiting review from the person's message, as a background job: the
+        draft is sent back with the message as the note (now), then drafted again (the job)."""
+        if not body.text.strip():
+            raise InputError("say what should change")
+        with writing(slug):
+            project = flow(slug)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+            start_revision(project, body.text, body.by)
+
+            def job() -> dict[str, Any]:
+                return run_scoping(
+                    project, runtime, tracker, request=body.text, model=model
+                ).model_dump()
+
+            return start_job(slug, project, "revise scoping", job, stage="scoping")
 
     @app.post("/projects/{slug}/checkpoints/scoping/explore", status_code=202)
     def explore_job(slug: str, body: ExploreIn) -> dict[str, Any]:

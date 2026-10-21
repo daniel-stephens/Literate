@@ -215,6 +215,10 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H1-7a Scoping reads the person's own documents: attachments (PDF, .docx, .txt, .md) kept apart from the
   library, their text given to the scoping, chat and explore agents; API to attach, list and remove.
 - H1-7b The web side of H1-7a: an attach button in the scoping chat, and the attached documents as chips.
+- H1-8a Scoping as a conversation: an interview before the draft (questions, confirmations, a running
+  summary, `ready`), the draft built from the conversation, and revising a draft by talking.
+- H1-8b The web side of H1-8a: the scoping chat interviews, a **Draft the protocol** button, the summary
+  on the Scoping page, and messages to a draft awaiting review revise it.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.
