@@ -254,13 +254,13 @@ export interface ServerConfig {
   problems: string[];
 }
 
-/** A review's own agent, databases and budget; null is the server's default (every ready database). */
 /** One of the person's own documents for scoping, with the size of its extracted text. */
 export interface Attachment {
   name: string;
   chars: number;
 }
 
+/** A review's own agent, databases and budget; null is the server's default (every ready database). */
 export interface ReviewConfig {
   runtime: string | null;
   model: string | null;

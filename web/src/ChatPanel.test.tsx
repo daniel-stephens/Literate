@@ -356,4 +356,21 @@ describe("ChatPanel", () => {
     await openChat();
     expect(screen.queryByRole("button", { name: "Attach documents" })).not.toBeInTheDocument();
   });
+
+  it("keeps the chip and says why when removing fails", async () => {
+    checkpoint = "scoping";
+    attachments = [{ name: "notes.md", chars: 42 }];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        return new Response(JSON.stringify({ detail: "the project is busy with a run" }), { status: 409 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove notes.md" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the project is busy with a run");
+    expect(screen.getByRole("list", { name: "Attached documents" })).toHaveTextContent("notes.md");
+  });
 });
