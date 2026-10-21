@@ -26,7 +26,7 @@ export default function GoBack({ slug, person, to, label, onDone }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await api.goBack(slug, person.trim(), to, note);
+      await api.goBack(slug, person.trim(), to, note.trim());
       setOpen(false);
       onDone(`Back at ${label}. Change what you need, then approve it to go on.`);
     } catch (err) {

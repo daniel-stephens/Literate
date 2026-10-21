@@ -386,6 +386,8 @@ describe("Gather page", () => {
     const calls = server(project, { "POST /projects/demo/go-back": { checkpoint: "gather.upload", status: "awaiting_review" } });
     await openGather();
     await userEvent.click(await screen.findByRole("button", { name: /Go back to Upload/ }));
+    // only finished steps: not the current one (Search) or the one ahead (Snowball)
+    expect(screen.queryByRole("button", { name: /Go back to (Search|Snowball)/ })).not.toBeInTheDocument();
     const confirm = screen.getByRole("group", { name: "Go back to Upload" });
     expect(confirm).toHaveTextContent("The steps after it run again once you approve it");
     await userEvent.type(within(confirm).getByLabelText("Why (optional)"), "two more papers");
@@ -395,6 +397,16 @@ describe("Gather page", () => {
     expect(post?.body).toEqual({ by: "dana", to: "gather.upload", note: "two more papers" });
     expect(await screen.findByText(/Back at Upload\. Change what you need/)).toBeInTheDocument();
     expect(await screen.findByTestId("position")).toHaveTextContent("gather.upload · awaiting review");
+  });
+
+  it("keeps the confirm open with the reason when going back is refused", async () => {
+    server({ status: status("gather.search", "not_started"), draft: null });
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: /Go back to Upload/ }));
+    const confirm = screen.getByRole("group", { name: "Go back to Upload" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Go back to Upload" }));
+    expect(await within(confirm).findByText(/unexpected POST \/projects\/demo\/go-back/)).toBeInTheDocument();
+    expect(screen.queryByText(/Back at Upload/)).not.toBeInTheDocument();
   });
 
   it("goes back to an earlier stage from its page, and only with a name", async () => {
