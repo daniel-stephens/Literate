@@ -115,8 +115,8 @@ jsdom need); `make check` runs its lint, build and tests too.
 
 Each review has its own configuration on the Project page, saved in the project's `config.yaml`:
 the runtime and model every agent in the review uses, and the databases searches and citation
-lookups may call. **Test all** runs a one-record live search on every database and shows which
-answer; each database also has its own **Test**. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
+lookups may call. The Databases bar under it says how many answered their last test; **Test all** runs a
+one-record live search on each, and **Manage…** opens the list to choose them and test one. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
 keys stay in the server's `.env`.
 
 **Your own LLM.** The Project page shows whether the review's LLM connection is active; **Change…**
