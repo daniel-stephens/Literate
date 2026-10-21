@@ -792,6 +792,24 @@ def test_upload_while_awaiting_review(tmp_path: Path, capsys: pytest.CaptureFixt
     assert code == EXIT_USER_ERROR and out == "" and "send it back to add papers" in err
 
 
+def test_submit_the_library_as_it_is(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    store = new(tmp_path, capsys)
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(make_pdf([["A Study Of Long Documents"]]))
+    assert run(tmp_path, "upload", "demo", str(pdf), capsys=capsys)[0] == EXIT_OK
+    flow = ProjectFlow(store)
+    flow.approve("project", by="dana")
+    store.write_version("protocol", "review_question: Why\nquestions:\n- {id: Q1, text: How}\n")
+    flow.start_drafting("scoping")
+    flow.submit("scoping")
+    flow.approve("scoping", by="dana")
+    code, out, err = run(tmp_path, "submit", "demo", "gather.upload", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "status: awaiting_review" in out and "summary: 1 paper in the library" in out
+    code, _, err = run(tmp_path, "submit", "demo", "gather.upload", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "already awaits review" in err
+
+
 # ---- gather.search (H2-4c) -----------------------------------------------------------------------
 
 
@@ -1258,7 +1276,10 @@ def test_confirm_and_submit_usage(tmp_path: Path, capsys: pytest.CaptureFixture[
     code, _, err = run(tmp_path, "confirm", "demo", "p-abs", capsys=capsys)
     assert code == EXIT_USER_ERROR and "no current agent decision" in err
     code, _, err = run(tmp_path, "submit", "demo", "scoping", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "only filter and review can be submitted by hand" in err
+    assert (
+        code == EXIT_USER_ERROR
+        and "only filter, review and gather.upload can be submitted by hand" in err
+    )
     code, _, err = run(tmp_path, "submit", "demo", "filter", capsys=capsys)
     assert code == EXIT_USER_ERROR and "2 of 2 papers have no person's decision" in err
     _label_all(tmp_path, capsys)
@@ -1465,7 +1486,7 @@ def test_submit_review_by_hand(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert code == EXIT_OK, err
     assert "review (manual): 1 paper answered by people" in out
     code, _, err = run(tmp_path, "submit", "gates", "synthesis", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "only filter and review" in err
+    assert code == EXIT_USER_ERROR and "only filter, review and gather.upload" in err
 
 
 # ---- synthesis (H4-3b) ---------------------------------------------------------------------------

@@ -228,6 +228,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   hit totals; H2-4b query agent and plan; H2-4c approve queries, run them, submit results.)
 - H2-5 Normalise and deduplicate; PRISMA identification counts from the log.
 - H2-6 Snowballing via OpenAlex / Semantic Scholar with approval gate.
+- H2-9 Upload papers to the library from the start (Project and Scoping pages), and submit
+  `gather.upload` with the papers already there, without another upload.
 
 **H3 — Filter**
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).

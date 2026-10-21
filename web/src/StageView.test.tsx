@@ -226,7 +226,7 @@ describe("StageView", () => {
     mockApi(scopingAwaitingReview(current));
     const { unmount } = render(<StageView slug="demo" person="  " />);
     expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeDisabled();
-    expect(screen.getByText(/Enter your name/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter your name above to approve or send back/)).toBeInTheDocument();
     expect(screen.getByText("Your approval is recorded with your name.")).toBeInTheDocument();
     expect(screen.getByLabelText("Note for the agent")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send back" })).toBeInTheDocument();

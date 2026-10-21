@@ -402,6 +402,9 @@ export const api = {
   /** Upload one PDF; the server ingests it before answering. */
   upload: (slug: string, file: File, by: string) =>
     call<UploadResult>("PUT", `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}`, undefined, file),
+  /** Submit gather.upload with the papers already in the library, uploading nothing. */
+  submitLibrary: (slug: string, by: string) =>
+    call<{ summary: string; status: Status }>("POST", `/projects/${enc(slug)}/checkpoints/gather.upload/submit`, { by }),
   papers: (slug: string) => call<{ papers: Paper[] }>("GET", `/projects/${enc(slug)}/papers`),
   paper: (slug: string, id: string) => call<Paper>("GET", `/projects/${enc(slug)}/papers/${enc(id)}`),
   pages: (slug: string, id: string) =>

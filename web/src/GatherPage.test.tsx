@@ -144,6 +144,70 @@ describe("Gather page", () => {
     expect(await screen.findByText("Library: 1 paper")).toBeInTheDocument();
   });
 
+  it("submits the papers uploaded before Gather without another upload", async () => {
+    const project = {
+      status: status("gather.upload", "not_started"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "Early paper", year: 2023, pages: 4 }] as unknown[] },
+    };
+    const calls = server(project, {
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 paper in the library", status: "awaiting_review" },
+    });
+    await openGather();
+    const use = await screen.findByRole("button", { name: "Use the paper already in the library" });
+    project.status = status("gather.upload", "awaiting_review");
+    await userEvent.click(use);
+    const posts = calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/"));
+    expect(posts).toEqual([{ method: "POST", path: "/projects/demo/checkpoints/gather.upload/submit", body: { by: "dana" } }]);
+    expect(await screen.findByText(/The library is ready for your check/)).toBeInTheDocument();
+  });
+
+  it("offers no submit while the library is empty", async () => {
+    server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    await openGather();
+    expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /already in the library/ })).not.toBeInTheDocument();
+  });
+
+  it("uploads papers from the Project page before Gather", async () => {
+    const project = { status: status("project", "not_started"), draft: null };
+    project.status.papers = 0;
+    const calls = server(project, {
+      "PUT /projects/demo/files/early.pdf": {
+        items: [{ file: "early.pdf", ok: true, paper_id: "p-1", title: "Early paper", duplicate: false, error: null }],
+        library_size: 1,
+        submitted: false,
+        checkpoint: "project",
+        status: "not_started",
+      },
+    });
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("heading", { name: "Your papers" })).toBeInTheDocument();
+    project.status = { ...project.status, papers: 1 };
+    await userEvent.upload(screen.getByLabelText("PDF files"), [new File(["%PDF-1"], "early.pdf", { type: "application/pdf" })]);
+    expect(await screen.findByText(/early\.pdf · Early paper/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/projects/demo/files/early.pdf?by=dana"]);
+    expect(await screen.findByText("The library: 1 paper")).toBeInTheDocument();
+  });
+
+  it("keeps the early upload card off the Project and Scoping pages once Gather has started", async () => {
+    server({ status: status("gather.search", "not_started"), draft: null });
+    const { unmount } = render(<StageView slug="demo" person="dana" view="project" onView={() => {}} />);
+    expect(await screen.findByRole("button", { name: "Change budget…" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Your papers" })).not.toBeInTheDocument();
+    unmount();
+    render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
+    expect(await screen.findByTestId("position")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Your papers" })).not.toBeInTheDocument();
+  });
+
+  it("asks for a name before uploading on the Project page", async () => {
+    server({ status: status("project", "not_started"), draft: null });
+    render(<StageView slug="demo" person=" " />);
+    expect(await screen.findByRole("heading", { name: "Your papers" })).toBeInTheDocument();
+    expect(screen.getByText("Enter your name above to upload")).toBeInTheDocument();
+    expect(screen.getByLabelText("PDF files")).toBeDisabled();
+  });
+
   it("asks for a name before uploading", async () => {
     server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather(" ");

@@ -9,6 +9,7 @@ import DirectionCards from "./DirectionCards";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
 import LlmConnection, { LlmPill } from "./LlmConnection";
+import PaperUpload from "./PaperUpload";
 import ProjectConfig from "./ProjectConfig";
 import ProtocolDocument from "./ProtocolDocument";
 import {
@@ -253,6 +254,10 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           ) : null}
 
           {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
+
+          {(viewing === "project" || viewing === "scoping") && (currentStage === "project" || currentStage === "scoping") && (
+            <PaperUpload slug={slug} person={person} papers={status.papers} onChanged={() => setRevision((n) => n + 1)} />
+          )}
 
           {showingCurrent && editing !== null && (
             <section className="editor">

@@ -1,4 +1,4 @@
-"""Adding PDFs and the gather.upload checkpoint (issue H2-1b)."""
+"""Adding PDFs and the gather.upload checkpoint (issues H2-1b, H2-9)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.jobs import JOB_DONE, JOB_FAILED
 from literate.core.machine import ApprovalError, TransitionError
 from literate.ingest.ingest import INGEST_DONE
-from literate.ingest.upload import UploadError, upload_files
+from literate.ingest.upload import UploadError, submit_library, upload_files
 from tests.ingest.pdfgen import make_pdf
 
 HUMAN = "dana"
@@ -70,6 +70,35 @@ def test_upload_before_scoping_adds_papers_only(flow: ProjectFlow, tmp_path: Pat
     report = upload_files(flow, [_pdf(tmp_path, "a.pdf", "A Study Of Long Documents")], by=HUMAN)
     assert report.library_size == 1 and not report.submitted
     assert flow.machine.current_checkpoint == "project" and flow.machine.status == status
+
+
+def test_papers_uploaded_early_submit_the_library(flow: ProjectFlow, tmp_path: Path) -> None:
+    upload_files(flow, [_pdf(tmp_path, "a.pdf", "A Study Of Long Documents")], by=HUMAN)
+    with pytest.raises(TransitionError, match="submitted at gather.upload"):
+        submit_library(flow, by=HUMAN)  # still at project
+    _to_upload(flow)
+    with pytest.raises(ApprovalError):
+        submit_library(flow, by="agent")
+    before = len(flow.store.read("events"))
+    report = submit_library(flow, by=HUMAN)
+    assert report.submitted and report.library_size == 1 and report.items == ()
+    assert flow.machine.status == "awaiting_review"
+    new = flow.store.read("events")[before:]
+    assert [(e.kind, e.by) for e in new] == [
+        ("stage.start_drafting", HUMAN),
+        ("stage.submit", HUMAN),
+    ]
+    assert new[-1].data["summary"] == "1 paper in the library"
+    with pytest.raises(TransitionError, match="already awaits review"):
+        submit_library(flow, by=HUMAN)
+
+
+def test_an_empty_library_is_not_submitted(flow: ProjectFlow) -> None:
+    _to_upload(flow)
+    before = flow.store.read("events")
+    with pytest.raises(UploadError, match="library is empty"):
+        submit_library(flow, by=HUMAN)
+    assert flow.store.read("events") == before and flow.machine.status == "not_started"
 
 
 def test_failures_are_reported(flow: ProjectFlow, tmp_path: Path) -> None:

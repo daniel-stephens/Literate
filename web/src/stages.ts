@@ -195,7 +195,7 @@ function gatherStep(status: ProjectStatus): NextStep {
         }
       : {
           title: "Add your PDFs",
-          body: "Upload the papers you already have below. They are the seed papers the searches are checked against.",
+          body: "Upload the papers you already have below, or use the ones you added earlier. They are the seed papers the searches are checked against.",
           tone: "you",
         };
   }

@@ -75,7 +75,7 @@ from literate.core.store import (
 )
 from literate.core.views import checkpoint_view
 from literate.export.report import export_all
-from literate.ingest.upload import UploadError, upload_data
+from literate.ingest.upload import UploadError, library_summary, submit_library, upload_data
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
@@ -894,13 +894,22 @@ def create_app(
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/submit")
     def submit_manual(slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
-        """Submit ``filter`` or ``review`` done by people alone, like ``literate submit``."""
+        """Submit ``filter`` or ``review`` done by people alone, or ``gather.upload`` with the
+        papers already in the library, like ``literate submit``."""
         checkpoint = _checkpoint(checkpoint)
-        if checkpoint not in ("filter", "review"):
-            raise InputError(f"only filter and review are submitted by hand, not {checkpoint}")
+        if checkpoint not in ("filter", "review", "gather.upload"):
+            raise InputError(
+                f"only filter, review and gather.upload are submitted by hand, not {checkpoint}"
+            )
         with writing(slug):
             project = flow(slug)
-            if checkpoint == "filter":
+            if checkpoint == "gather.upload":
+                try:
+                    report = submit_library(project, by=body.by)
+                except ApprovalError as exc:  # a non-person id is a bad input (422), as on upload
+                    raise UploadError(str(exc)) from exc
+                summary = library_summary(report.library_size)
+            elif checkpoint == "filter":
                 summary = project.submit_manual_filter(by=body.by)
             else:
                 summary = project.submit_manual_review(by=body.by)

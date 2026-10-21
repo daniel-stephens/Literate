@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-9 (#228): upload your own PDFs to the library from the start: a "Your papers" card on the Project and Scoping pages; at Gather's Upload step, **Use the papers already in the library** submits it without another upload (`POST …/checkpoints/gather.upload/submit`, `literate submit <slug> gather.upload`).
 - fix (#226): the web build passes again (an unused parameter in a StageView test).
 - H1-8b (#223): the scoping chat is a conversation: before a draft, **Send** is an interview turn and **Draft the protocol** starts the draft (it leads once the agent is ready); the Scoping page shows "What the agent understood so far"; at awaiting review, **Ask for changes** revises the draft (needs your name); the guidance says how.
 - H1-8a (#221): scoping as a conversation: `POST …/scoping/talk` is an interview turn (the agent asks one or two questions, confirms, keeps a summary, says when it can draft; no stage moves), `GET …/scoping/understanding`; a scoping run's first message carries the conversation and the summary; `POST …/scoping/revise` sends a draft awaiting review back with the person's message and drafts the next version.

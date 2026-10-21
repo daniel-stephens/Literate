@@ -48,7 +48,7 @@ from literate.core.store import ProjectStore, StoreError
 from literate.core.views import View, checkpoint_view, plain
 from literate.evaluation import EvalError, run_eval, write_result
 from literate.export.report import export_all
-from literate.ingest.upload import UploadError, upload_files
+from literate.ingest.upload import UploadError, library_summary, submit_library, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
@@ -637,14 +637,22 @@ def cmd_confirm(args: argparse.Namespace, out: Output) -> int:
 
 
 def cmd_submit(args: argparse.Namespace, out: Output) -> int:
-    """Submit ``filter`` or ``review`` done by people alone (the manual path)."""
+    """Submit ``filter`` or ``review`` done by people alone (the manual path), or
+    ``gather.upload`` with the papers already in the library."""
     checkpoint = _checkpoint(args.checkpoint)
-    if checkpoint not in ("filter", "review"):
+    if checkpoint not in ("filter", "review", "gather.upload"):
         raise CliError(
-            f"only filter and review can be submitted by hand; {checkpoint} is submitted by its run"
+            "only filter, review and gather.upload can be submitted by hand; "
+            f"{checkpoint} is submitted by its run"
         )
     flow = ProjectFlow(_open(args))
-    if checkpoint == "filter":
+    if checkpoint == "gather.upload":
+        try:
+            report = submit_library(flow, by=_human(args))
+        except UploadError as exc:
+            raise CliError(str(exc)) from exc
+        summary = library_summary(report.library_size)
+    elif checkpoint == "filter":
         summary = flow.submit_manual_filter(by=_human(args))
     else:
         summary = flow.submit_manual_review(by=_human(args))
@@ -1024,9 +1032,11 @@ def build_parser() -> argparse.ArgumentParser:
     note.add_argument("--by", default=None, help="your id (default: $USER)")
     note.set_defaults(func=cmd_note)
 
-    submit = sub.add_parser("submit", help="submit filter or review done by people alone")
+    submit = sub.add_parser(
+        "submit", help="submit filter or review done by people alone, or the library as it is"
+    )
     submit.add_argument("slug")
-    submit.add_argument("checkpoint", help="filter or review")
+    submit.add_argument("checkpoint", help="filter, review or gather.upload")
     submit.add_argument("--by", default=None, help="your id (default: $USER)")
     submit.set_defaults(func=cmd_submit)
 
