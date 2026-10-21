@@ -912,8 +912,11 @@ def test_bad_edits_write_nothing(
 
 
 def test_edits_are_refused_outside_the_queries_review(
-    flow: ProjectFlow, tracker: CostTracker
+    flow: ProjectFlow, tracker: CostTracker, tmp_path: Path
 ) -> None:
+    at_project = ProjectFlow.create(tmp_path / "other", "early", "Early", "scoping")
+    with pytest.raises(TransitionError, match="the project is at project"):
+        edit_query_plan(at_project, {"arxiv": "x"}, by=HUMAN, provider=Provider())
     with pytest.raises(TransitionError, match="awaits review"):
         edit_query_plan(flow, {"arxiv": "x"}, by=HUMAN, provider=Provider())  # nothing drafted
     _planned(flow, tracker)

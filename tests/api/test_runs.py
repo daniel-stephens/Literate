@@ -117,8 +117,11 @@ def test_the_person_edits_the_queries(
     _to_gather_search(flow, SEEDS)
     monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
     runtimes.script = _always(FakeTurn.final(_output()))
-    _run(client, "edit", "gather.search")
     url = "/projects/edit/checkpoints/gather.search/plan"
+    early = client.put(url, json={"by": HUMAN, "queries": [{"database": "arxiv", "query": "x"}]})
+    assert early.status_code == 409 and "awaits review" in early.json()["detail"]  # no job
+    assert not [e for e in flow.store.read("events") if e.kind.startswith("job.")]
+    _run(client, "edit", "gather.search")
     for body, status, message in (
         ({"by": "agent", "queries": [{"database": "arxiv", "query": "x"}]}, 422, "human id"),
         ({"by": HUMAN, "queries": [{"database": "arxiv", "query": " "}]}, 422, "is empty"),
