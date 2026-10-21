@@ -816,3 +816,6 @@ table.data tr:last-child td { border-bottom: none; }
 .llm-test span { display: inline-flex; align-items: center; gap: 0.45rem; }
 .modal-actions { display: flex; gap: 0.5rem; align-items: center; }
 .modal-actions .spacer { flex: 1; }
+.modal.wide { width: min(46rem, 100%); }
+.connections { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
+.connections .llm-bar { margin-bottom: 0; }

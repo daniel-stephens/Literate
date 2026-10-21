@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-2g (#195): the databases work like the LLM connection: a status bar at the top of the Project page (in use, connected, Test all, Manage…) and the list in a Manage modal (choose, test one, test all); the Configuration panel keeps the budget and the approval mode.
 - H5-2f (#193): the LLM model is one field you can type any name into, with the known models as suggestions (a typed local model is tested when you leave the field); the Databases section opens with a status line and **Test all**, and each database has its own **Test** (`POST /config/connectors/check` takes `names`); an untagged Ollama name matches `:latest`; `RuntimeFactory` is a Protocol (PR #192 R1-1, R1-2).
 - H5-7 (#186): local LLM connection. A `local` runtime (the OpenAI loop on any OpenAI-compatible server; no key needed; $0, `price_source: free`); `base_url` in the review config; `POST /config/llm/check` (the provider's model list, whether the model is there, and for Ollama whether it can call tools); the Project page shows the connection as a status bar with Test and a Change… modal (provider and model dropdowns, address, Test connection), replacing the runtime list; the stage header shows it as a pill.
 - H5-2e (#189): home page columns line up: the heading spans both, and the New review panel starts level with the first review card and stays in view.

@@ -214,6 +214,24 @@ describe("LlmConnection", () => {
     await waitFor(() => expect(checks.length).toBe(before + 1));
   });
 
+  it("tests the same model again after the address changes", async () => {
+    const { checks } = stub(DEFAULT_CONFIG, (body) => answer({ runtime: body.runtime, model: body.model, models: ["llama3.1"], tools: true }));
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "local");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
+    await within(dialog).findByText(/models listed/); // auto-picked llama3.1 and tested it
+    const before = checks.length;
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Model" }));
+    await userEvent.tab(); // leaving it unchanged: already tested, no second test
+    expect(checks.length).toBe(before);
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Server address/ }), "http://other:1/v1");
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Model" }));
+    await userEvent.tab(); // a new address: the same model is tested there
+    await waitFor(() => expect(checks.at(-1)).toEqual({ runtime: "local", model: "llama3.1", base_url: "http://other:1/v1" }));
+  });
+
   it("saves a model name typed by hand", async () => {
     const { checks, puts } = stub(DEFAULT_CONFIG, (body) =>
       answer({ runtime: body.runtime, model: body.model, models: ["llama3.1"], model_listed: body.model === "llama3.1", tools: true }),

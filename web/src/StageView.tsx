@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
+import DatabaseConnection from "./DatabaseConnection";
 import GatherPage from "./GatherPage";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
@@ -171,7 +172,12 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </p>
           )}
 
-          {viewing === "project" && <LlmConnection slug={slug} person={person} />}
+          {viewing === "project" && (
+            <div className="connections">
+              <LlmConnection slug={slug} person={person} />
+              <DatabaseConnection slug={slug} person={person} />
+            </div>
+          )}
 
           {showingCurrent ? (
             <NextStepNote step={step} />
@@ -214,7 +220,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <DraftPanel draft={past.draft} />
           ) : null}
 
-          {viewing === "project" && <ProjectConfig slug={slug} spent={status.spent_usd} person={person} />}
+          {viewing === "project" && <ProjectConfig spent={status.spent_usd} />}
 
           {showingCurrent && editing !== null && (
             <section className="editor">

@@ -156,6 +156,7 @@ function LlmModal({
   /** Drop the shown result, and any test still running for the old provider or address. */
   function forget() {
     latest.current += 1;
+    asked.current = "";
     setCheck(null);
     setTesting(false);
   }
@@ -172,6 +173,7 @@ function LlmModal({
       if (ticket !== latest.current) return; // a newer test (another model) is under way
       if (result.active && !chosen && result.models.length > 0 && local) {
         setModel(result.models[0]);
+        asked.current = result.models[0];
         result = await checkNow(runtime || null, result.models[0], address); // can it call tools?
         if (ticket !== latest.current) return;
       }
