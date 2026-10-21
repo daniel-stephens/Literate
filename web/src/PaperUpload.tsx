@@ -137,6 +137,7 @@ export function LibraryPanel({ title, className, slug, person, papers: count, ca
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // the last upload's summary and New marks stay until the next upload, on purpose
   const [uploaded, setUploaded] = useState<Item[]>([]);
   const [find, setFind] = useState("");
   useEffect(() => {
@@ -157,7 +158,8 @@ export function LibraryPanel({ title, className, slug, person, papers: count, ca
   }, [slug, count]);
   const id = useId();
   const fresh = new Set(uploaded.filter((i) => i.ok && !i.duplicate).map((i) => i.paper_id));
-  const needle = find.trim().toLowerCase();
+  // the find box shows from FIND_FROM papers; below that a stale filter is ignored
+  const needle = papers !== null && papers.length >= FIND_FROM ? find.trim().toLowerCase() : "";
   const shown = (papers ?? []).filter((p) => !needle || (p.title || p.id).toLowerCase().includes(needle));
   const groups = new Map<string, Paper[]>();
   for (const paper of shown) {
@@ -206,6 +208,14 @@ export function LibraryPanel({ title, className, slug, person, papers: count, ca
                       type="button"
                       className="paper-row"
                       title={paper.title || paper.id}
+                      aria-label={[
+                        paper.title || paper.id,
+                        fresh.has(paper.id) ? "new" : null,
+                        paper.year,
+                        paper.has_pdf ? "PDF" : null,
+                      ]
+                        .filter((part) => part != null)
+                        .join(", ")}
                       onClick={() => onOpen(paper, true)}
                     >
                       <span className="paper-title">{paper.title || paper.id}</span>

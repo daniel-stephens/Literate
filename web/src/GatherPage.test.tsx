@@ -150,6 +150,7 @@ describe("Gather page", () => {
     const row = await within(panel).findByTitle("First paper");
     expect(row).toHaveTextContent("New");
     expect(row).toHaveTextContent("2023");
+    expect(row).toHaveAccessibleName("First paper, new, 2023, PDF");
     expect(within(panel).getByText("1 paper")).toBeInTheDocument();
   });
 
