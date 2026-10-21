@@ -30,6 +30,7 @@ from literate.core.protocol import (
     protocol_from_yaml,
     protocol_to_yaml,
     scoping_output_rules,
+    without_repeated_suggestions,
 )
 from literate.core.protocol import (
     accept_suggestion as accept_one,
@@ -163,6 +164,7 @@ def run_scoping(
         if user_questions:
             merged = merge_questions(user_questions, protocol.questions)
             protocol = Protocol.model_validate({**protocol.model_dump(), "questions": merged})
+            protocol = without_repeated_suggestions(protocol)  # the person's questions too
     except (ProtocolError, ValueError) as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
     store = flow.store
@@ -181,9 +183,10 @@ def accept_suggestion(flow: ProjectFlow, suggestion_id: str, by: str) -> int:
     The draft with the suggestion moved in is the person's edit (:meth:`ProjectFlow.edit_protocol`).
 
     Raises:
-        TransitionError: ``scoping`` is not awaiting review, or the protocol cannot be read.
+        TransitionError: ``scoping`` is not awaiting review, or has no draft.
         ApprovalError: ``by`` is not a person.
-        ProtocolError: no such suggestion.
+        ProtocolError: no such suggestion, it repeats a question already in the draft, or the
+            draft cannot be read.
     """
     # the person and the stage first, as edit_protocol checks them: a refusal says why it is
     # refused, not that the suggestion is unknown

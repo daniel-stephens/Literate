@@ -364,6 +364,22 @@ def _suggestions(
     return [{"id": f"S{n}", **item} for n, item in enumerate(items[:MAX_SUGGESTIONS], start=1)]
 
 
+def without_repeated_suggestions(protocol: Protocol) -> Protocol:
+    """``protocol`` without the suggested questions that repeat one of its questions, renumbered.
+
+    For a draft whose questions were merged after the agent's output (a person's question list):
+    the agent was told not to repeat those questions, so its suggestions were not checked
+    against them.
+    """
+    kept = [
+        s
+        for s in protocol.suggestions
+        if s.kind != "question" or not any(is_duplicate(s.text, q.text) for q in protocol.questions)
+    ]
+    renumbered = [{**s.model_dump(mode="json"), "id": f"S{n}"} for n, s in enumerate(kept, 1)]
+    return _validate({**protocol.model_dump(mode="json"), "suggestions": renumbered}, "protocol")
+
+
 def accept_suggestion(protocol: Protocol, suggestion_id: str) -> Protocol:
     """``protocol`` with suggestion ``suggestion_id`` moved into its questions or criteria.
 
@@ -371,7 +387,8 @@ def accept_suggestion(protocol: Protocol, suggestion_id: str) -> Protocol:
     type and categories and is marked ``source: user`` (the person chose it).
 
     Raises:
-        ProtocolError: no such suggestion, or the protocol would break its limits.
+        ProtocolError: no such suggestion, a question it repeats is already in the protocol (the
+            person may have added it by hand), or the protocol would break its limits.
     """
     chosen = next((s for s in protocol.suggestions if s.id == suggestion_id), None)
     if chosen is None:
@@ -379,7 +396,10 @@ def accept_suggestion(protocol: Protocol, suggestion_id: str) -> Protocol:
     data = protocol.model_dump(mode="json")
     data["suggestions"] = [s for s in data["suggestions"] if s["id"] != suggestion_id]
     if chosen.kind == "question":
-        number = 1 + max(int(q.id[1:]) for q in protocol.questions)
+        repeated = next((q for q in protocol.questions if is_duplicate(chosen.text, q.text)), None)
+        if repeated is not None:
+            raise ProtocolError(f"{suggestion_id} repeats {repeated.id}, already in the protocol")
+        number = 1 + max((int(q.id[1:]) for q in protocol.questions), default=0)
         data["questions"].append(
             {
                 "id": f"Q{number}",

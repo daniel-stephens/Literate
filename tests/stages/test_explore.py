@@ -234,3 +234,36 @@ def test_a_suggested_duplicate_question_is_dropped(flow: ProjectFlow, tracker: C
     assert run_scoping(flow, runtime, tracker).ok
     protocol = protocol_from_yaml(flow.store.read_latest("protocol")[1])  # type: ignore[index]
     assert [s.text for s in protocol.suggestions] == ["Is compute cost reported?"]
+
+
+def test_a_suggestion_repeating_a_supplied_question_is_dropped(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    flow.store.add_file("mine.txt", b"- Is compute cost reported?\n")
+    suggestions = {
+        "questions": [
+            {"text": "Is the compute cost reported?", "answer_type": "yes_no"},  # the person's
+            {"text": "Which modality is used?", "answer_type": "text"},
+        ]
+    }
+    runtime = FakeRuntime([FakeTurn.final(scoping_output(suggestions=suggestions))], tracker)
+    assert run_scoping(flow, runtime, tracker, question_files=["mine.txt"]).ok
+    protocol = protocol_from_yaml(flow.store.read_latest("protocol")[1])  # type: ignore[index]
+    assert [(s.id, s.text) for s in protocol.suggestions] == [("S1", "Which modality is used?")]
+
+
+def test_accepting_a_question_already_added_by_hand_is_refused(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _draft_with_suggestions(flow, tracker)
+    text = flow.store.read_latest("protocol")[1]  # type: ignore[index]
+    flow.edit_protocol(
+        text.replace(
+            "questions:\n",
+            "questions:\n- id: Q9\n  text: Is compute cost reported?\n  answer_type: yes_no\n",
+            1,
+        ),
+        by=HUMAN,
+    )
+    with pytest.raises(ProtocolError, match="S1 repeats Q9"):
+        accept_suggestion(flow, "S1", by=HUMAN)
