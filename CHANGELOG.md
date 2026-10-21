@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-2l (#211): the decision footer sits flush at the bottom of a stage page and no longer covers its last card (the Project page's Approvals card was hidden behind it).
 - H5-2j (#207): the home page fits the window: the review list and the New review panel end on the same line, and only the list scrolls (the panel scrolls itself in a short window); one column on narrow screens scrolls the page as before.
 - H5-2k (#209): a long database failure reason wraps inside its row in Manage databases (clamped to three lines, full text on hover), so the Test button keeps its place.
 - H1-6b (#203): on the Scoping page, direction cards (question, what it finds, who it helps, scope, rough count and example papers that open in the viewer, **Draft this**) and an invitation to explore; **Explore** in the scoping chat sends the message as the request; a draft's suggested additions show apart from the protocol with **+ Add**.
