@@ -345,7 +345,14 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.85rem; margin: 0; font-size: 0.875rem; color: var(--ink-soft); }
 
 .stage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 1.35rem 1.75rem 6rem; }
-.stage-scroll > :not(.dock) { max-width: 60rem; }
+/* one centred reading column, so a wide screen keeps equal space on both sides; the page header and
+   the decision bar line up with it (on a narrow screen, or beside the docked chat, it fills the space) */
+.stage-column { --column: 72rem; --gutter: max(1.75rem, calc((100% - var(--column)) / 2)); }
+/* the decision bar's padding is a share of the scroll area's inner width (1.75rem narrower on
+   each side than the column), so it adds that back to line up with the content */
+.dock { --gutter: max(1.75rem, calc((100% - var(--column)) / 2 + 1.75rem)); }
+.stage-scroll > :not(.dock) { max-width: var(--column); margin-inline: auto; }
+.stage-head { padding-inline: var(--gutter); }
 .stage-loading { padding-top: 1.5rem; }
 
 /* what to do now */
@@ -573,7 +580,7 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
   position: sticky;
   bottom: 0;
   margin: 1.75rem -1.75rem -6rem;
-  padding: 0.9rem 1.75rem 1rem;
+  padding: 0.9rem var(--gutter) 1rem;
   background: color-mix(in srgb, var(--sheet) 92%, transparent);
   backdrop-filter: blur(10px);
   border-top: 1px solid var(--line);
@@ -589,7 +596,7 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
 .return { display: flex; gap: 0.5rem; align-items: flex-end; flex: 1; min-width: 18rem; max-width: 34rem; }
 .send-back { flex: 1; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
 .send-back input { width: 100%; }
-.workspace:not(:has(.chat.docked)) .dock { padding-right: 9rem; }
+.workspace:not(:has(.chat.docked)) .dock { padding-right: max(9rem, var(--gutter)); }
 
 /* ---------- chat ---------- */
 

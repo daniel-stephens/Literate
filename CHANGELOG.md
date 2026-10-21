@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-2i (#204): stage pages use one centred 72rem column with equal space on both sides; the page header and the decision bar line up with it.
 - H5-2h (#198): the chat is docked beside the Scoping page whenever it is shown (before, during and after scoping); other pages keep the widget.
 - H5-2g (#195): the databases work like the LLM connection: a status bar at the top of the Project page (in use, connected, Test all, Manage…) and the list in a Manage modal (choose, test one, test all); the Configuration panel keeps the budget and the approval mode.
 - H5-2f (#193): the LLM model is one field you can type any name into, with the known models as suggestions (a typed local model is tested when you leave the field); the Databases section opens with a status line and **Test all**, and each database has its own **Test** (`POST /config/connectors/check` takes `names`); an untagged Ollama name matches `:latest`; `RuntimeFactory` is a Protocol (PR #192 R1-1, R1-2).
