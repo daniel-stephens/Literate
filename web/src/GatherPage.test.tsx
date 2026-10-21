@@ -76,7 +76,7 @@ const SERVER = {
 type Call = { method: string; path: string; body: unknown };
 
 /** A server at ``project``; ``routes`` answers the rest by "METHOD path". */
-function server(project: { status: ProjectStatus; draft: unknown }, routes: Record<string, unknown> = {}) {
+function server(project: { status: ProjectStatus; draft: unknown; library?: unknown[] }, routes: Record<string, unknown> = {}) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -92,6 +92,7 @@ function server(project: { status: ProjectStatus; draft: unknown }, routes: Reco
       if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: ["openalex"] });
       const key = `${method} ${path.split("?")[0]}`;
       if (key in routes) return json(routes[key], 200);
+      if (key === "GET /projects/demo/papers") return json({ papers: project.library ?? [] });
       return json({ detail: `unexpected ${key}` }, 404);
     }),
   );
@@ -117,8 +118,9 @@ describe("Gather page", () => {
 
   it("uploads PDFs one at a time and shows the library", async () => {
     const project = {
-      status: status("gather.upload", "not_started"),
+      status: { ...status("gather.upload", "not_started"), papers: 0 },
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [] as unknown[] },
+      library: [] as unknown[],
     };
     const calls = server(project, {
       "PUT /projects/demo/files/a.pdf": {
@@ -132,6 +134,8 @@ describe("Gather page", () => {
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
     project.draft.papers = [{ id: "p-1", title: "First paper", year: 2023, pages: 12 }];
+    project.status = { ...project.status, papers: 1 };
+    project.library = [{ id: "p-1", title: "First paper", year: 2023, source: "upload", found_via: "upload", has_pdf: true }];
     const files = [new File(["%PDF-1"], "a.pdf", { type: "application/pdf" }), new File(["%PDF-1"], "b.pdf", { type: "application/pdf" })];
     await userEvent.upload(screen.getByLabelText("PDF files"), files);
     const results = await screen.findByRole("list", { name: "Upload results" });
@@ -141,7 +145,10 @@ describe("Gather page", () => {
     const puts = calls.filter((c) => c.method === "PUT");
     expect(puts.map((c) => c.path)).toEqual(["/projects/demo/files/a.pdf?by=dana", "/projects/demo/files/b.pdf?by=dana"]);
     expect(puts[0].body).toBeInstanceOf(Blob);
-    expect(await screen.findByText("Library: 1 paper")).toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: /^Library/ });
+    expect(await within(panel).findByRole("button", { name: "First paper" })).toBeInTheDocument();
+    expect(within(panel).getByText("2023 · Uploaded · PDF")).toBeInTheDocument();
+    expect(within(panel).getByText("1 paper")).toBeInTheDocument();
   });
 
   it("submits the papers uploaded before Gather without another upload", async () => {
@@ -169,8 +176,7 @@ describe("Gather page", () => {
   });
 
   it("uploads papers from the Project page before Gather", async () => {
-    const project = { status: status("project", "not_started"), draft: null };
-    project.status.papers = 0;
+    const project = { status: { ...status("project", "not_started"), papers: 0 }, draft: null, library: [] as unknown[] };
     const calls = server(project, {
       "PUT /projects/demo/files/early.pdf": {
         items: [{ file: "early.pdf", ok: true, paper_id: "p-1", title: "Early paper", duplicate: false, error: null }],
@@ -181,29 +187,30 @@ describe("Gather page", () => {
       },
     });
     render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByRole("heading", { name: "Your papers" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
     project.status = { ...project.status, papers: 1 };
+    project.library = [{ id: "p-1", title: "Early paper", year: 2024, source: "upload", found_via: "upload", has_pdf: true }];
     await userEvent.upload(screen.getByLabelText("PDF files"), [new File(["%PDF-1"], "early.pdf", { type: "application/pdf" })]);
     expect(await screen.findByText(/early\.pdf · Early paper/)).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/projects/demo/files/early.pdf?by=dana"]);
-    expect(await screen.findByText("The library: 1 paper")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Early paper" })).toBeInTheDocument();
   });
 
   it("keeps the early upload card off the Project and Scoping pages once Gather has started", async () => {
     server({ status: status("gather.search", "not_started"), draft: null });
     const { unmount } = render(<StageView slug="demo" person="dana" view="project" onView={() => {}} />);
     expect(await screen.findByRole("button", { name: "Change budget…" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Your papers" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^Your papers/ })).not.toBeInTheDocument();
     unmount();
     render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
     expect(await screen.findByTestId("position")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Your papers" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^Your papers/ })).not.toBeInTheDocument();
   });
 
   it("asks for a name before uploading on the Project page", async () => {
     server({ status: status("project", "not_started"), draft: null });
     render(<StageView slug="demo" person=" " />);
-    expect(await screen.findByRole("heading", { name: "Your papers" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
     expect(screen.getByText("Enter your name above to upload")).toBeInTheDocument();
     expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
@@ -441,10 +448,10 @@ describe("Gather page", () => {
       },
     );
     await openGather();
-    await userEvent.click(await screen.findByText(/The library: 3 papers/));
     expect(await screen.findByRole("button", { name: "Searched one" })).toBeInTheDocument();
-    expect(screen.getByText("Uploaded")).toBeInTheDocument();
-    expect(screen.getByText("Snowball (OpenAlex)")).toBeInTheDocument();
+    expect(screen.getByText("2025 · Uploaded · PDF")).toBeInTheDocument();
+    expect(screen.getByText("2023 · Snowball (OpenAlex)")).toBeInTheDocument();
+    expect(screen.getByLabelText("PDF files")).toBeEnabled(); // more can be added at any gather step
     await userEvent.click(screen.getByRole("button", { name: "Uploaded one" }));
     expect(await screen.findByTitle("PDF of Uploaded one")).toBeInTheDocument();
   });
@@ -454,5 +461,19 @@ describe("Gather page", () => {
     await openGather();
     await userEvent.click(screen.getByRole("button", { name: "Gather" }));
     expect(await screen.findAllByText("Done", { selector: ".pill" })).toHaveLength(3);
+    // past gather the library is listed, without an upload
+    expect(await screen.findByRole("region", { name: /^Library/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("PDF files")).not.toBeInTheDocument();
+  });
+
+  it("keeps the upload while the library awaits review", async () => {
+    server({
+      status: status("gather.upload", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "First paper", year: 2023, pages: 4 }] },
+    });
+    await openGather();
+    expect(await screen.findByText(/comes back to you to check again/)).toBeInTheDocument();
+    expect(screen.getByLabelText("PDF files")).toBeEnabled();
+    expect(screen.queryByText(/The library:/)).not.toBeInTheDocument(); // no collapsible list any more
   });
 });

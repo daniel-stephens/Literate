@@ -788,8 +788,11 @@ def test_upload_while_awaiting_review(tmp_path: Path, capsys: pytest.CaptureFixt
     pdf = tmp_path / "paper.pdf"
     pdf.write_bytes(make_pdf([["A Study Of Long Documents"]]))
     assert run(tmp_path, "upload", "demo", str(pdf), capsys=capsys)[0] == EXIT_OK
-    code, out, err = run(tmp_path, "upload", "demo", str(pdf), capsys=capsys)
-    assert code == EXIT_USER_ERROR and out == "" and "send it back to add papers" in err
+    more = tmp_path / "more.pdf"
+    more.write_bytes(make_pdf([["Another Study Of Reasoning"]]))
+    code, out, err = run(tmp_path, "upload", "demo", str(more), capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "library_size: 2" in out and "status: awaiting_review" in out
 
 
 def test_submit_the_library_as_it_is(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

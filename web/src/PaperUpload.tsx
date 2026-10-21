@@ -1,7 +1,7 @@
 // The person's own PDFs in the paper library (SPEC §3.8). Uploading works from the start of a
 // review, not only at Gather's Upload step: the Project and Scoping pages show this card, and the
 // Upload step uses the same control. Each file is uploaded and ingested on its own request.
-import { useRef, useState, useEffect } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
 
@@ -82,82 +82,90 @@ export function UploadControl({ slug, person, onChanged, setError }: UploadProps
 
 /** The card on the Project and Scoping pages: add papers before Gather. */
 export default function PaperUpload({ slug, person, papers, onChanged }: Omit<UploadProps, "setError"> & { papers: number }) {
-  const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Paper | null>(null);
   return (
-    <section className="paper-upload" aria-labelledby="paper-upload-title">
-      <h2 id="paper-upload-title">Your papers</h2>
-      <p className="quiet">
-        Add the PDFs you already have to the library now, or at Gather's Upload step. They are the seed papers the
-        searches are checked against, and the agents can read them.
-      </p>
-      {error && <p className="error">{error}</p>}
-      <UploadControl slug={slug} person={person} onChanged={onChanged} setError={setError} />
-      <LibrarySection slug={slug} papers={papers} onOpen={(paper) => setViewing(paper)} />
+    <>
+      <LibraryPanel
+        title="Your papers"
+        className="paper-upload"
+        slug={slug}
+        person={person}
+        papers={papers}
+        canUpload
+        onChanged={onChanged}
+        onOpen={(paper) => setViewing(paper)}
+      >
+        <p className="quiet">
+          Add the PDFs you already have to the library now, or during Gather. They are the seed papers the searches
+          are checked against, and the agents can read them.
+        </p>
+      </LibraryPanel>
       {viewing && (
         <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />
       )}
-    </section>
+    </>
   );
 }
 
-/** Every paper in the library, wherever it came from, each one opening the viewer. */
-export function LibrarySection({ slug, papers: count, onOpen }: { slug: string; papers: number; onOpen: OpenPaper }) {
-  const [open, setOpen] = useState(false);
+interface PanelProps extends Omit<UploadProps, "setError"> {
+  title: string;
+  className?: string;
+  /** How many papers the library holds (from the project status): the list reloads when it changes. */
+  papers: number;
+  /** Whether papers can still be added here (until Gather ends). */
+  canUpload: boolean;
+  onOpen: OpenPaper;
+  children?: ReactNode;
+}
+
+/** The library with the upload control on top: every paper, where it came from, each opening the viewer. */
+export function LibraryPanel({ title, className, slug, person, papers: count, canUpload, onChanged, onOpen, children }: PanelProps) {
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
-    if (!open) return;
     let current = true;
     api
       .papers(slug)
       .then((loaded) => {
         if (!current) return;
-        setPapers(loaded.papers);
-        setError(null);
+        setPapers(Array.isArray(loaded.papers) ? loaded.papers : []);
+        setLoadError(null);
       })
       .catch((err: Error) => {
-        if (current) setError(err.message);
+        if (current) setLoadError(err.message);
       });
     return () => {
       current = false;
     };
-  }, [slug, open, count]);
+  }, [slug, count]);
+  const id = `${className ?? "library"}-title`;
   return (
-    <details className="source library" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-      <summary>
-        The library: {count} {count === 1 ? "paper" : "papers"}
-      </summary>
+    <section className={`library-panel${className ? ` ${className}` : ""}`} aria-labelledby={id}>
+      <h2 id={id}>
+        {title} <span className="count">{count} {count === 1 ? "paper" : "papers"}</span>
+      </h2>
+      {children}
+      {canUpload && <UploadControl slug={slug} person={person} onChanged={onChanged} setError={setError} />}
       {error && <p className="error">{error}</p>}
+      {loadError && <p className="error">{loadError}</p>}
       {papers === null ? (
-        open && !error && <p className="quiet">Loading…</p>
+        !loadError && <p className="quiet">Loading…</p>
       ) : papers.length === 0 ? (
         <p className="quiet">No papers in the library yet.</p>
       ) : (
-        <table className="data">
-          <thead>
-            <tr>
-              <th scope="col">Title</th>
-              <th scope="col">Year</th>
-              <th scope="col">From</th>
-              <th scope="col">PDF</th>
-            </tr>
-          </thead>
-          <tbody>
-            {papers.map((paper) => (
-              <tr key={paper.id}>
-                <td>
-                  <PaperLink paper={paper} onOpen={() => onOpen(paper, true)} />
-                </td>
-                <td>{paper.year ?? "—"}</td>
-                <td>{origin(paper) ?? "—"}</td>
-                <td>{paper.has_pdf ? "Yes" : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="library-list" aria-label="Papers in the library">
+          {papers.map((paper) => (
+            <li key={paper.id}>
+              <PaperLink paper={paper} onOpen={() => onOpen(paper, true)} />
+              <span className="meta">
+                {[paper.year, origin(paper), paper.has_pdf ? "PDF" : null].filter((part) => part != null).join(" · ")}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-    </details>
+    </section>
   );
 }
 
