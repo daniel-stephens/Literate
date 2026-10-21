@@ -6,7 +6,6 @@ import {
   api,
   type Draft,
   type Identification,
-  type LibraryPaper,
   type Paper,
   type ProjectStatus,
   type QueryPlan,
@@ -15,7 +14,7 @@ import {
   type SnowballDraft,
 } from "./api";
 import PaperViewer from "./PaperViewer";
-import { LibrarySection, PaperLink, UploadControl, Working, type OpenPaper } from "./PaperUpload";
+import { LibraryPanel, PaperLink, Working, type OpenPaper } from "./PaperUpload";
 import { connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useJob } from "./useJob";
 import { stageIndex } from "./stages";
@@ -77,29 +76,39 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           {error}
         </p>
       )}
-      <ol className="gather">
-        {STEPS.map((step, index) => {
-          const state = index < at ? "done" : index === at ? "current" : "ahead";
-          return (
-            <li key={step.id} className={state} aria-current={state === "current" ? "step" : undefined}>
-              <span className="gather-n" aria-hidden="true">
-                {state === "done" ? "✓" : index + 1}
-              </span>
-              <div>
-                <h2>
-                  {step.title}
-                  {state === "done" && <span className="pill approved">Done</span>}
-                </h2>
-                {state !== "current" && <p>{step.about}</p>}
-                {state === "current" && step.id === "gather.upload" && <UploadStep {...props} />}
-                {state === "current" && step.id === "gather.search" && <SearchStep {...props} />}
-                {state === "current" && step.id === "gather.snowball" && <SnowballStep {...props} />}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      <LibrarySection slug={slug} papers={status.papers} onOpen={onOpen} />
+      <div className="gather-layout">
+        <ol className="gather">
+          {STEPS.map((step, index) => {
+            const state = index < at ? "done" : index === at ? "current" : "ahead";
+            return (
+              <li key={step.id} className={state} aria-current={state === "current" ? "step" : undefined}>
+                <span className="gather-n" aria-hidden="true">
+                  {state === "done" ? "✓" : index + 1}
+                </span>
+                <div>
+                  <h2>
+                    {step.title}
+                    {state === "done" && <span className="pill approved">Done</span>}
+                  </h2>
+                  {state !== "current" && <p>{step.about}</p>}
+                  {state === "current" && step.id === "gather.upload" && <UploadStep {...props} />}
+                  {state === "current" && step.id === "gather.search" && <SearchStep {...props} />}
+                  {state === "current" && step.id === "gather.snowball" && <SnowballStep {...props} />}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        <LibraryPanel
+          title="Library"
+          slug={slug}
+          person={person}
+          papers={status.papers}
+          canUpload={stageIndex(current) < stageIndex("filter")}
+          onChanged={onChanged}
+          onOpen={onOpen}
+        />
+      </div>
       {viewing && (
         <PaperViewer
           key={viewing.paper.id}
@@ -228,8 +237,8 @@ function Instruction({
 
 // ---- upload -------------------------------------------------------------------------------------
 
-function UploadStep({ slug, person, status, draft, onChanged, setError, onOpen }: StepProps) {
-  const papers = (Array.isArray(draft?.papers) ? draft.papers : []) as LibraryPaper[];
+function UploadStep({ slug, person, status, draft, onChanged, setError }: StepProps) {
+  const papers = Array.isArray(draft?.papers) ? draft.papers.length : 0;
   const awaiting = status.status === "awaiting_review";
   const [submitting, setSubmitting] = useState(false);
   const named = person.trim() !== "";
@@ -251,54 +260,26 @@ function UploadStep({ slug, person, status, draft, onChanged, setError, onOpen }
     <div className="step-body">
       {awaiting ? (
         <p>
-          The library is ready for your check. Approve it below to move on to the database searches, or send it
-          back to add more papers.
+          The library is ready for your check. Approve it below to move on to the database searches. Papers you
+          upload in the Library panel are added, and the library comes back to you to check again.
         </p>
       ) : (
         <>
-          <p>Add the PDFs you already have. Text is read page by page, so answers can cite pages later.</p>
-          <UploadControl slug={slug} person={person} onChanged={onChanged} setError={setError} />
-          {papers.length > 0 && (
+          <p>
+            Add the PDFs you already have with <strong>Choose PDFs to upload</strong> in the Library panel. Text is
+            read page by page, so answers can cite pages later.
+          </p>
+          {papers > 0 && (
             <p className="use-library">
               <button type="button" disabled={!named || submitting} onClick={() => void submitLibrary()}>
-                Use the {papers.length === 1 ? "paper" : `${papers.length} papers`} already in the library
+                Use the {papers === 1 ? "paper" : `${papers} papers`} already in the library
               </button>{" "}
               <span className="quiet">Nothing more to add? Send the library for your check as it is.</span>
             </p>
           )}
         </>
       )}
-      <Library papers={papers} onOpen={onOpen} />
     </div>
-  );
-}
-
-function Library({ papers, onOpen }: { papers: LibraryPaper[]; onOpen: OpenPaper }) {
-  if (papers.length === 0) return <p className="quiet">No papers in the library yet.</p>;
-  return (
-    <table className="data">
-      <caption>
-        Library: {papers.length} {papers.length === 1 ? "paper" : "papers"}
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Title</th>
-          <th scope="col">Year</th>
-          <th scope="col">Pages</th>
-        </tr>
-      </thead>
-      <tbody>
-        {papers.map((paper) => (
-          <tr key={paper.id}>
-            <td>
-              <PaperLink paper={paper} onOpen={() => onOpen(paper, true)} />
-            </td>
-            <td>{paper.year ?? "—"}</td>
-            <td>{paper.pages ?? "—"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 

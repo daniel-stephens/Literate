@@ -55,14 +55,34 @@ def test_upload_at_gather_upload(flow: ProjectFlow, tmp_path: Path) -> None:
     assert start.stage == "gather.upload" and start.by == HUMAN
     assert len([e for e in events if e.kind == JOB_DONE]) == 2
     assert len([e for e in events if e.kind == INGEST_DONE]) == 2
-    # awaiting review: more papers need a send-back first
-    with pytest.raises(TransitionError, match="awaits review"):
-        upload_files(flow, [a], by=HUMAN)
-    flow.send_back("gather.upload", "add the third paper", by=HUMAN)
+    # awaiting review: more papers reopen the library as the person and submit it again
+    before = len(flow.store.read("events"))
     c = _pdf(tmp_path, "c.pdf", "A Third Study Of Narratives")
     report = upload_files(flow, [a, c], by=HUMAN)
     assert [i.duplicate for i in report.items] == [True, False] and report.library_size == 3
-    assert flow.machine.status == "awaiting_review"
+    assert report.submitted and flow.machine.status == "awaiting_review"
+    moves = [e for e in flow.store.read("events")[before:] if e.kind.startswith("stage.")]
+    assert [(e.kind, e.by) for e in moves] == [
+        ("stage.reopen", HUMAN),
+        ("stage.submit", HUMAN),
+    ]
+    assert moves[0].data["note"] == "Adding papers: a.pdf, c.pdf"
+    assert flow.machine.send_back_notes("gather.upload") == []
+    assert moves[-1].data["summary"].startswith("3 papers in the library: 1 added, 1 duplicates")
+
+
+def test_a_refused_upload_while_awaiting_review_writes_nothing(
+    flow: ProjectFlow, tmp_path: Path
+) -> None:
+    _to_upload(flow)
+    upload_files(flow, [_pdf(tmp_path, "a.pdf", "A Study Of Long Documents")], by=HUMAN)
+    before = flow.store.read("events")
+    clash = tmp_path / "other" / "a.pdf"  # a different file under a name already used
+    clash.parent.mkdir()
+    clash.write_bytes(make_pdf([["Something Else Entirely"]]))
+    with pytest.raises(UploadError, match="already holds a different file"):
+        upload_files(flow, [clash], by=HUMAN)
+    assert flow.store.read("events") == before and flow.machine.status == "awaiting_review"
 
 
 def test_upload_before_scoping_adds_papers_only(flow: ProjectFlow, tmp_path: Path) -> None:

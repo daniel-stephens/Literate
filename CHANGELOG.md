@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-10 (#230): the Gather page has a Library panel beside the steps: the upload (several PDFs at once) always on top while Gather lasts, then every paper with its year, where it came from and whether it has a PDF, each opening the viewer; the collapsible library list is gone. Uploading while the library awaits your check reopens it as you and submits it again with the new papers. The Project/Scoping "Your papers" card uses the same panel.
 - H2-9 (#228): upload your own PDFs to the library from the start: a "Your papers" card on the Project and Scoping pages; at Gather's Upload step, **Use the papers already in the library** submits it without another upload (`POST …/checkpoints/gather.upload/submit`, `literate submit <slug> gather.upload`).
 - fix (#226): the web build passes again (an unused parameter in a StageView test).
 - H1-8b (#223): the scoping chat is a conversation: before a draft, **Send** is an interview turn and **Draft the protocol** starts the draft (it leads once the agent is ready); the Scoping page shows "What the agent understood so far"; at awaiting review, **Ask for changes** revises the draft (needs your name); the guidance says how.

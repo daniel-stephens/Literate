@@ -3,8 +3,9 @@
 :func:`upload_files` checks every path first (readable, a safe name, not clashing with a different
 upload), then copies the files into ``files/`` and ingests each one as a background job. At the
 ``gather.upload`` checkpoint it also drafts the checkpoint as the person and, once the library holds
-at least one paper, submits it for the person's approval; at any other checkpoint papers are simply
-added (they can be uploaded before scoping, for the scoping agent to see).
+at least one paper, submits it for the person's approval (an upload while it awaits review
+reopens it as the person and submits it again); at any other checkpoint papers are simply added
+(they can be uploaded before scoping, for the scoping agent to see).
 """
 
 from __future__ import annotations
@@ -108,7 +109,6 @@ def upload_files(flow: ProjectFlow, paths: list[Path], by: str) -> UploadReport:
     Raises:
         UploadError: a path cannot be uploaded (nothing written).
         ApprovalError: ``by`` is not a person's id.
-        TransitionError: ``gather.upload`` is awaiting review (send it back to add papers).
     """
     require_human(by, "upload")
     if not paths:
@@ -122,7 +122,6 @@ def upload_data(flow: ProjectFlow, uploads: list[tuple[str, bytes]], by: str) ->
     Raises:
         UploadError: no uploads, an unsafe name or a name clash (nothing written).
         ApprovalError: ``by`` is not a person's id.
-        TransitionError: ``gather.upload`` is awaiting review.
     """
     require_human(by, "upload")
     if not uploads:
@@ -131,9 +130,10 @@ def upload_data(flow: ProjectFlow, uploads: list[tuple[str, bytes]], by: str) ->
     machine = flow.machine
     at_upload = machine.current_checkpoint == CHECKPOINT
     if at_upload and machine.status == "awaiting_review":
-        raise TransitionError(
-            f"{CHECKPOINT} awaits review; send it back to add papers, or approve the library"
-        )
+        # more papers reopen the library as the person (a note naming them, not one for an agent);
+        # it is submitted again below with the new summary
+        names = ", ".join(name for name, _ in files)
+        machine.reopen(CHECKPOINT, f"Adding papers: {names}", by=by)
     if at_upload and machine.status != "drafting":
         flow.start_drafting(CHECKPOINT, by=by)
     store = flow.store
