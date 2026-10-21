@@ -154,28 +154,61 @@ describe("Gather page", () => {
     expect(within(panel).getByText("1 paper")).toBeInTheDocument();
   });
 
-  it("submits the papers uploaded before Gather without another upload", async () => {
+  it("goes on to the database searches from the papers uploaded before Gather", async () => {
     const project = {
       status: status("gather.upload", "not_started"),
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "Early paper", year: 2023, pages: 4 }] as unknown[] },
     };
     const calls = server(project, {
       "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 paper in the library", status: "awaiting_review" },
+      "POST /projects/demo/checkpoints/gather.upload/approve": { checkpoint: "gather.search", status: "not_started" },
+      "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-n" },
+      "GET /projects/demo/jobs/job-n": { job_id: "job-n", state: "running" },
     });
     await openGather();
-    const use = await screen.findByRole("button", { name: "Use the paper already in the library" });
-    project.status = status("gather.upload", "awaiting_review");
-    await userEvent.click(use);
+    expect(await screen.findByText(/Approves the library of 1 paper with your name/)).toBeInTheDocument();
+    project.status = status("gather.search", "drafting");
+    project.draft = { slug: "demo", checkpoint: "gather.search" } as never;
+    await userEvent.click(screen.getByRole("button", { name: "Next: search the databases" }));
     const posts = calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/"));
-    expect(posts).toEqual([{ method: "POST", path: "/projects/demo/checkpoints/gather.upload/submit", body: { by: "dana" } }]);
-    expect(await screen.findByText(/The library is ready for your check/)).toBeInTheDocument();
+    expect(posts.map((c) => [c.path, c.body])).toEqual([
+      ["/projects/demo/checkpoints/gather.upload/submit", { by: "dana" }],
+      ["/projects/demo/checkpoints/gather.upload/approve", { by: "dana" }],
+      ["/projects/demo/checkpoints/gather.search/run", {}],
+    ]);
+    expect(await screen.findByText("The agent is drafting and pilot-testing the queries…")).toBeInTheDocument();
   });
 
-  it("offers no submit while the library is empty", async () => {
+  it("goes on without a second submit once the library awaits review, and stops at a refusal", async () => {
+    const calls = server(
+      {
+        status: status("gather.upload", "awaiting_review"),
+        draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }, { id: "p-2", title: "B" }] },
+      },
+      {},
+    );
+    await openGather();
+    expect(await screen.findByText(/Approves the library of 2 papers/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next: search the databases" }));
+    expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.upload\/approve/)).toBeInTheDocument();
+    const posts = calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/"));
+    expect(posts.map((c) => c.path)).toEqual(["/projects/demo/checkpoints/gather.upload/approve"]);
+  });
+
+  it("offers Next only with a name", async () => {
+    server({
+      status: status("gather.upload", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
+    });
+    await openGather(" ");
+    expect(await screen.findByRole("button", { name: "Next: search the databases" })).toBeDisabled();
+  });
+
+  it("offers no Next while the library is empty", async () => {
     server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /already in the library/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next: search the databases" })).not.toBeInTheDocument();
   });
 
   it("uploads papers from the Project page before Gather", async () => {
@@ -496,7 +529,7 @@ describe("Gather page", () => {
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "First paper", year: 2023, pages: 4 }] },
     });
     await openGather();
-    expect(await screen.findByText(/comes back to you to check again/)).toBeInTheDocument();
+    expect(await screen.findByText(/come back to you to check again/)).toBeInTheDocument();
     expect(screen.getByLabelText("PDF files")).toBeEnabled();
     expect(screen.queryByText(/The library:/)).not.toBeInTheDocument(); // no collapsible list any more
   });

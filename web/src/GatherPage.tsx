@@ -237,47 +237,45 @@ function Instruction({
 
 // ---- upload -------------------------------------------------------------------------------------
 
-function UploadStep({ slug, person, status, draft, onChanged, setError }: StepProps) {
+function UploadStep({ slug, person, status, draft, start, onChanged, setError }: StepProps) {
   const papers = Array.isArray(draft?.papers) ? draft.papers.length : 0;
   const awaiting = status.status === "awaiting_review";
-  const [submitting, setSubmitting] = useState(false);
+  const [moving, setMoving] = useState(false);
   const named = person.trim() !== "";
 
-  async function submitLibrary() {
+  /** Approve the library as the person and start the query agent on the Search step. */
+  async function next() {
     setError(null);
-    setSubmitting(true);
+    setMoving(true);
     try {
-      await api.submitLibrary(slug, person.trim());
+      if (!awaiting) await api.submitLibrary(slug, person.trim());
+      await api.approve(slug, "gather.upload", person.trim());
+      await start(() => api.run(slug, "gather.search"));
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setSubmitting(false);
+      setMoving(false);
       onChanged();
     }
   }
 
   return (
     <div className="step-body">
-      {awaiting ? (
-        <p>
-          The library is ready for your check. Approve it below to move on to the database searches. Papers you
-          upload in the Library panel are added, and the library comes back to you to check again.
+      <p>
+        {awaiting
+          ? "The library is ready for your check. Papers you add in the Library panel come back to you to check again."
+          : "Add the PDFs you already have with Add PDFs in the Library panel. Text is read page by page, so answers can cite pages later."}
+      </p>
+      {papers > 0 && (
+        <p className="use-library">
+          <button type="button" disabled={!named || moving} onClick={() => void next()}>
+            Next: search the databases
+          </button>{" "}
+          <span className="quiet">
+            Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name, and the agent drafts
+            and tests a query for each database.
+          </span>
         </p>
-      ) : (
-        <>
-          <p>
-            Add the PDFs you already have with <strong>Choose PDFs to upload</strong> in the Library panel. Text is
-            read page by page, so answers can cite pages later.
-          </p>
-          {papers > 0 && (
-            <p className="use-library">
-              <button type="button" disabled={!named || submitting} onClick={() => void submitLibrary()}>
-                Use the {papers === 1 ? "paper" : `${papers} papers`} already in the library
-              </button>{" "}
-              <span className="quiet">Nothing more to add? Send the library for your check as it is.</span>
-            </p>
-          )}
-        </>
       )}
     </div>
   );
