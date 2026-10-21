@@ -55,6 +55,7 @@ from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.models import PaperRecord
 from literate.core.paths import InvalidNameError, projects_root, validate_id, validate_slug
 from literate.core.protocol import ProtocolError
+from literate.core.queryplan import QueryPlanError
 from literate.core.review_config import (
     ReviewConfigError,
     http_url,
@@ -90,7 +91,13 @@ from literate.stages.scoping import (
     run_scoping,
     start_revision,
 )
-from literate.stages.search import queries_ready, run_query_agent, run_searches
+from literate.stages.search import (
+    edit_query_plan,
+    prepare_plan_edit,
+    queries_ready,
+    run_query_agent,
+    run_searches,
+)
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 
@@ -122,6 +129,19 @@ class HumanAction(BaseModel):
     """Body of approve: the person's id (no default: an approval must name a person)."""
 
     by: str
+
+
+class QueryEdit(BaseModel):
+    """One database's query as the person wrote it."""
+
+    database: str
+    query: str
+
+
+class PlanEdit(HumanAction):
+    """Body of a query plan edit: the person's id and the queries they changed or added."""
+
+    queries: list[QueryEdit] = Field(min_length=1)
 
 
 class SendBack(HumanAction):
@@ -391,6 +411,7 @@ def create_app(
         InvalidNameError,
         UnknownBundleError,
         ProtocolError,
+        QueryPlanError,
         InputError,
     ):
 
@@ -743,6 +764,26 @@ def create_app(
             "checkpoint": project.machine.current_checkpoint,
             "status": project.machine.status,
         }
+
+    @app.put("/projects/{slug}/checkpoints/gather.search/plan", status_code=202)
+    def edit_plan(slug: str, body: PlanEdit) -> dict[str, Any]:
+        """Put the person's queries into the plan awaiting review, as a background job: each query
+        is checked again on its database (no LLM), then stored as a new plan version. Refusals
+        (wrong state, unknown database, empty query, not a person) come before the job."""
+        queries = {q.database: q.query for q in body.queries}
+        if len(queries) != len(body.queries):
+            raise InputError("one query per database")
+        with writing(slug):
+            project = flow(slug)
+            try:
+                prepare_plan_edit(project, queries, body.by)
+            except ApprovalError as exc:  # a non-person id is a bad input (422)
+                raise InputError(str(exc)) from exc
+
+            def job() -> dict[str, Any]:
+                return {"plan_version": edit_query_plan(project, queries, body.by)}
+
+            return start_job(slug, project, "edit queries", job, stage="gather.search")
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/run", status_code=202)
     def run_agent_job(slug: str, checkpoint: str, body: RunAgent) -> dict[str, Any]:

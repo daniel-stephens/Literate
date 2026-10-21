@@ -233,6 +233,9 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H2-10 Gather library panel beside the steps; upload any time during Gather.
 - H2-11 A compact library panel: grouped by origin, clamped titles, an upload summary, a find box.
 - H2-12 A Next button from Upload: approve the library and start the query agent in one step.
+- H2-14a A query for every available database; the person edits queries (re-checked, a new plan version).
+- H2-14b The web side of H2-14a: edit each query on the Search step.
+- H2-15 Go back to an earlier stage after approving it (owner request).
 
 **H3 — Filter**
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).

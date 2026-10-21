@@ -108,6 +108,41 @@ def test_gather_search_plan_then_the_approved_queries(
     assert client.get("/projects/search").json()["status"] == "awaiting_review"
 
 
+def test_the_person_edits_the_queries(
+    client: TestClient, runtimes: Runtimes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages.test_search import SEEDS, Provider, _output, _to_gather_search
+
+    flow = ProjectFlow.create(tmp_path, "edit", "Edit", "scoping")
+    _to_gather_search(flow, SEEDS)
+    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
+    runtimes.script = _always(FakeTurn.final(_output()))
+    _run(client, "edit", "gather.search")
+    url = "/projects/edit/checkpoints/gather.search/plan"
+    for body, status, message in (
+        ({"by": "agent", "queries": [{"database": "arxiv", "query": "x"}]}, 422, "human id"),
+        ({"by": HUMAN, "queries": [{"database": "arxiv", "query": " "}]}, 422, "is empty"),
+        ({"by": HUMAN, "queries": [{"database": "nowhere", "query": "x"}]}, 422, "unknown"),
+        (
+            {"by": HUMAN, "queries": [{"database": "arxiv", "query": "a"}] * 2},
+            422,
+            "one query per database",
+        ),
+    ):
+        refused = client.put(url, json=body)
+        assert refused.status_code == status and message in refused.json()["detail"], body
+    response = client.put(
+        url, json={"by": HUMAN, "queries": [{"database": "arxiv", "query": "ti:benchmark"}]}
+    )
+    assert response.status_code == 202, response.text
+    job = _wait(client, "edit", response.json()["job_id"])
+    assert job["state"] == "done" and job["result"] == {"plan_version": 2}
+    view = client.get("/projects/edit/checkpoints/gather.search").json()
+    arxiv = next(q for q in view["plan"]["queries"] if q["database"] == "arxiv")
+    assert arxiv["query"] == "ti:benchmark" and arxiv["check"]["status"] == "ok"
+    assert client.get("/projects/edit").json()["status"] == "awaiting_review"
+
+
 def test_gather_snowball(
     client: TestClient, runtimes: Runtimes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

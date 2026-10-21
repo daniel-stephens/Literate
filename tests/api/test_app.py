@@ -165,6 +165,7 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/run"),  # drafts, submits (H5-1b)
         # a person's reopen: back to drafting, never forward (H2-4c, H5-1b)
         ("POST", "/projects/{slug}/checkpoints/gather.search/approve-queries"),
+        ("PUT", "/projects/{slug}/checkpoints/gather.search/plan"),  # a new plan version; no move
         # a person's records; none moves a stage (H5-1c)
         ("PUT", "/projects/{slug}/files/{name}"),  # upload; drafts and submits gather.upload
         ("POST", "/projects/{slug}/decisions"),
