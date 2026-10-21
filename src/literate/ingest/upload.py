@@ -177,3 +177,32 @@ def upload_data(flow: ProjectFlow, uploads: list[tuple[str, bytes]], by: str) ->
         )
         submitted = True
     return UploadReport(items=tuple(items), library_size=library, submitted=submitted)
+
+
+def submit_library(flow: ProjectFlow, by: str) -> UploadReport:
+    """Submit ``gather.upload`` with the papers already in the library, uploading nothing.
+
+    For papers added before Gather (from the Project or Scoping page): without this the step
+    could only be submitted by uploading one more file.
+
+    Raises:
+        ApprovalError: ``by`` is not a person's id.
+        TransitionError: the project is not at ``gather.upload``, or it already awaits review.
+        UploadError: the library is empty. Nothing is written in any of these cases.
+    """
+    require_human(by, "submit the library")
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT:
+        raise TransitionError(
+            f"the library is submitted at {CHECKPOINT}; the project is at "
+            f"{machine.current_checkpoint!r}"
+        )
+    if machine.status == "awaiting_review":
+        raise TransitionError(f"{CHECKPOINT} already awaits review")
+    library = len(flow.store.list_papers())
+    if library == 0:
+        raise UploadError("the library is empty; upload PDFs first")
+    if machine.status != "drafting":
+        flow.start_drafting(CHECKPOINT, by=by)
+    flow.submit(CHECKPOINT, summary=f"{library} papers in the library", by=by)
+    return UploadReport(items=(), library_size=library, submitted=True)

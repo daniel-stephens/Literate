@@ -46,9 +46,12 @@ def client(tmp_path: Path, runtimes: Runtimes) -> TestClient:
 
 
 def _at_upload(tmp_path: Path) -> ProjectFlow:
+    return _at_upload_from(ProjectFlow.create(tmp_path, "up", "Upload", "scoping"))
+
+
+def _at_upload_from(flow: ProjectFlow) -> ProjectFlow:
     from tests.stages.test_search import _protocol
 
-    flow = ProjectFlow.create(tmp_path, "up", "Upload", "scoping")
     flow.approve("project", by=HUMAN)
     flow.start_drafting("scoping", by="scoping-agent")
     flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
@@ -92,6 +95,30 @@ def test_upload_refusals_write_nothing(
     response = client.put(f"/projects/up/files/{name}?by={by}", content=data)
     assert response.status_code == status and message in response.json()["detail"]
     assert flow.store.list_files() == [] and flow.store.list_papers() == []
+
+
+def test_submit_the_library_uploaded_early(client: TestClient, tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "up", "Upload", "scoping")
+    pdf = make_pdf([["A paper about LLM evaluation", "Long documents."]])
+    early = client.put(f"/projects/up/files/paper.pdf?by={HUMAN}", content=pdf)
+    assert early.status_code == 200 and early.json()["checkpoint"] == "project"
+    url = "/projects/up/checkpoints/gather.upload/submit"
+    refused = client.post(url, json={"by": HUMAN})
+    assert refused.status_code == 409 and "submitted at gather.upload" in refused.json()["detail"]
+    _at_upload_from(flow)
+    agent = client.post(url, json={"by": "agent"})
+    assert agent.status_code == 422 and "human id" in agent.json()["detail"]
+    assert flow.machine.status == "not_started"
+    response = client.post(url, json={"by": HUMAN})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"summary": "1 papers in the library", "status": "awaiting_review"}
+
+
+def test_submit_an_empty_library_is_refused(client: TestClient, tmp_path: Path) -> None:
+    flow = _at_upload(tmp_path)
+    response = client.post("/projects/up/checkpoints/gather.upload/submit", json={"by": HUMAN})
+    assert response.status_code == 422 and "library is empty" in response.json()["detail"]
+    assert flow.machine.status == "not_started"
 
 
 def _at_filter(tmp_path: Path) -> ProjectFlow:
