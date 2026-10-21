@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- fix (#226): the web build passes again (an unused parameter in a StageView test).
 - H1-8b (#223): the scoping chat is a conversation: before a draft, **Send** is an interview turn and **Draft the protocol** starts the draft (it leads once the agent is ready); the Scoping page shows "What the agent understood so far"; at awaiting review, **Ask for changes** revises the draft (needs your name); the guidance says how.
 - H1-8a (#221): scoping as a conversation: `POST …/scoping/talk` is an interview turn (the agent asks one or two questions, confirms, keeps a summary, says when it can draft; no stage moves), `GET …/scoping/understanding`; a scoping run's first message carries the conversation and the summary; `POST …/scoping/revise` sends a draft awaiting review back with the person's message and drafts the next version.
 - H1-7b (#219): attach your own documents in the scoping chat: a paperclip button (PDF, Word, .txt, .md, several at once), the attached documents as chips with their size and a remove ×; refusals show the server's reason; attaching needs your name.
