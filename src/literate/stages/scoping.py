@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import ProjectFlow
-from literate.core.machine import TransitionError
+from literate.core.machine import TransitionError, require_human
 from literate.core.models import ChatMessage
 from literate.core.protocol import (
     SCOPING_OUTPUT_SCHEMA,
@@ -60,9 +60,13 @@ Draft:
   language), leave it out and ask for the value in clarifying_questions.
 - recommendation: the review type that fits ("scoping", "systematic" or "rapid") and why.
 - clarifying_questions: what you would ask the person before going further (at most a few).
-- suggestions (optional): a few further questions or criteria the person might want but did not
-  ask for, kept out of the draft so they can add each with one click. Offer only ones that would
-  change what the review finds; never repeat what is already in the draft.
+- suggestions: 2 to 5 further questions or criteria the person might want but did not ask for,
+  kept out of the draft so they can add each with one click. Write each exactly as it would
+  appear in the protocol, not as advice: a question goes under "questions" with its
+  answer_type ({"text": "Does the study compare the chatbot with a human tutor?",
+  "answer_type": "yes_no"}); a criterion goes under "inclusion" or "exclusion" as the criterion
+  itself ("Studies set outside education"). Offer ones that would change what the review finds;
+  never repeat what is in the draft.
 
 Ground everything in the project brief and the uploads below. If the person supplied questions,
 they are kept as they are: do not repeat them; add only what is missing. If notes from the
@@ -181,6 +185,15 @@ def accept_suggestion(flow: ProjectFlow, suggestion_id: str, by: str) -> int:
         ApprovalError: ``by`` is not a person.
         ProtocolError: no such suggestion.
     """
+    # the person and the stage first, as edit_protocol checks them: a refusal says why it is
+    # refused, not that the suggestion is unknown
+    require_human(by, "add a suggestion")
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status != "awaiting_review":
+        raise TransitionError(
+            f"suggestions are added while scoping awaits review; the project is at "
+            f"{machine.current_checkpoint} ({machine.status})"
+        )
     latest = flow.store.read_latest("protocol")
     if latest is None:
         raise TransitionError("scoping has no draft protocol")

@@ -53,3 +53,4 @@ def test_draft_request_carries_the_direction() -> None:
     direction = directions_from_output({"directions": [ONE, ONE]}, "").directions[0]
     text = draft_request(direction)
     assert "Which benchmarks test long-document reasoning?" in text and "Scope: narrow" in text
+    assert "Pilot query the person saw counts for: long-context benchmark" in text

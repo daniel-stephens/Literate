@@ -212,3 +212,25 @@ def test_suggestions_only_while_awaiting_review(flow: ProjectFlow, tracker: Cost
     flow.send_back("scoping", "narrower", by=HUMAN)
     with pytest.raises(TransitionError):
         accept_suggestion(flow, "S1", by=HUMAN)
+
+
+def test_refusals_say_who_or_when_before_which(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _draft_with_suggestions(flow, tracker)
+    with pytest.raises(ApprovalError):
+        accept_suggestion(flow, "S99", by="agent")  # not "no suggestion": the id is not a person
+    flow.send_back("scoping", "narrower", by=HUMAN)
+    with pytest.raises(TransitionError, match="awaits review"):
+        accept_suggestion(flow, "S99", by=HUMAN)  # not "no suggestion": the stage is wrong
+
+
+def test_a_suggested_duplicate_question_is_dropped(flow: ProjectFlow, tracker: CostTracker) -> None:
+    suggestions = {
+        "questions": [
+            {"text": "Which benchmark is used?", "answer_type": "text"},  # already drafted
+            {"text": "Is compute cost reported?", "answer_type": "yes_no"},
+        ]
+    }
+    runtime = FakeRuntime([FakeTurn.final(scoping_output(suggestions=suggestions))], tracker)
+    assert run_scoping(flow, runtime, tracker).ok
+    protocol = protocol_from_yaml(flow.store.read_latest("protocol")[1])  # type: ignore[index]
+    assert [s.text for s in protocol.suggestions] == ["Is compute cost reported?"]

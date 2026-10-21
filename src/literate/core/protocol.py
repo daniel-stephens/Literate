@@ -111,8 +111,6 @@ class Suggestion(_Frozen):
     text: Text
     answer_type: AnswerType = "text"
     categories: tuple[Category, ...] = Field(default=(), max_length=MAX_CATEGORIES)
-    why: Text | None = None
-    """Why it might help, in a sentence."""
 
     @model_validator(mode="after")
     def _shape(self) -> Suggestion:
@@ -336,15 +334,21 @@ def protocol_from_output(output: Any) -> Protocol:
             "exclusion": _criteria("E", output["exclusion"]),
             "recommendation": output["recommendation"],
             "clarifying_questions": output.get("clarifying_questions", []),
-            "suggestions": _suggestions(output.get("suggestions") or {}),
+            "suggestions": _suggestions(output.get("suggestions") or {}, output["questions"]),
         },
         "scoping output",
     )
 
 
-def _suggestions(offered: dict[str, Any]) -> list[dict[str, Any]]:
+def _suggestions(
+    offered: dict[str, Any], drafted: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
     """The agent's optional additions as :class:`Suggestion` data, numbered ``S1…``, at most
-    :data:`MAX_SUGGESTIONS` (questions first, then inclusion, then exclusion)."""
+    :data:`MAX_SUGGESTIONS` (questions first, then inclusion, then exclusion).
+
+    A suggested question that repeats a drafted one (:func:`is_duplicate`) is dropped, so one
+    click never adds a near-duplicate.
+    """
     items: list[dict[str, Any]] = [
         {
             "kind": "question",
@@ -353,6 +357,7 @@ def _suggestions(offered: dict[str, Any]) -> list[dict[str, Any]]:
             "categories": q.get("categories", []),
         }
         for q in offered.get("questions", [])
+        if not any(is_duplicate(q["text"], d["text"]) for d in drafted)
     ]
     items += [{"kind": "inclusion", "text": t} for t in offered.get("inclusion", [])]
     items += [{"kind": "exclusion", "text": t} for t in offered.get("exclusion", [])]

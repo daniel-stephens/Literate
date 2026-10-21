@@ -207,6 +207,11 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H1-5 Scoping web UI: stage view (project settings and scoping draft with Approve / Send back / Edit)
   and the always-visible chat panel, on the H1-4 API; `make web` starts API and UI together. Built so
   H5-2 to H5-3 only add screens.
+- H1-6a Scoping, explore first: for a person who does not yet know what they want, the agent proposes
+  2 to 4 directions, each with a pilot search (rough count, example papers); choosing one drafts the
+  protocol from it. A draft offers suggested questions and criteria the person can add with one click.
+  Agent, documents and API.
+- H1-6b The web side of H1-6a: direction cards, Explore in the scoping chat, + Add on suggestions.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.

@@ -163,5 +163,6 @@ def draft_request(direction: Direction) -> str:
         f"Review question: {direction.review_question}\n"
         f"It should find: {direction.finds}\n"
         f"Useful for: {direction.helps}\n"
-        f"Scope: {direction.scope}"
+        f"Scope: {direction.scope}\n"
+        f"Pilot query the person saw counts for: {direction.query}"
     )
