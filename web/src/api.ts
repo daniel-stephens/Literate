@@ -125,6 +125,36 @@ export interface SearchRunRecords {
   records: Paper[];
 }
 
+/** A paper a direction's pilot search found. */
+export interface PilotExample {
+  id: string;
+  title: string;
+  year: number | null;
+  venue: string | null;
+  doi: string | null;
+  url: string | null;
+  abstract: string | null;
+}
+
+/** One direction the review could take, with its pilot search. */
+export interface Direction {
+  id: string;
+  title: string;
+  review_question: string;
+  finds: string;
+  helps: string;
+  scope: "narrow" | "medium" | "broad";
+  query: string;
+  pilot: { database: string | null; total: number | null; examples: PilotExample[]; reason: string | null } | null;
+}
+
+export interface Directions {
+  version: number | null;
+  request?: string;
+  directions: Direction[];
+  notes?: string | null;
+}
+
 export interface UploadResult {
   items: { file: string; ok: boolean; paper_id: string | null; title: string | null; duplicate: boolean; error: string | null }[];
   library_size: number;
@@ -354,6 +384,19 @@ export const api = {
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
+  /** Propose directions with pilot searches (a job); the stage does not move. */
+  explore: (slug: string, request: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/explore`, { request }),
+  directions: (slug: string) => call<Directions>("GET", `/projects/${enc(slug)}/checkpoints/scoping/directions`),
+  /** Draft the protocol for one direction (a scoping run). */
+  draftDirection: (slug: string, id: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/directions/${enc(id)}/draft`, {}),
+  acceptSuggestion: (slug: string, id: string, by: string) =>
+    call<{ protocol_version: number; status: Status }>(
+      "POST",
+      `/projects/${enc(slug)}/checkpoints/scoping/suggestions/${enc(id)}/accept`,
+      { by },
+    ),
   job: (slug: string, jobId: string) =>
     call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
   chatHistory: (slug: string) =>

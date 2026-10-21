@@ -119,6 +119,11 @@ lookups may call. The Databases bar under it says how many answered their last t
 one-record live search on each, and **Manage…** opens the list to choose them and test one. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
 keys stay in the server's `.env`.
 
+**Not sure what to review?** In the scoping chat, say what interests you and press **Explore**: the
+agent proposes a few directions, each with a quick search showing roughly how much has been
+published and some example papers. **Draft this** turns one into a protocol. A draft also lists
+suggested questions and criteria, kept out of the protocol until you **+ Add** them.
+
 **Your own LLM.** The Project page shows whether the review's LLM connection is active; **Change…**
 picks the provider (OpenAI, Anthropic, a **Local LLM**, …) and the model, and **Test connection**
 asks the provider for its models. A local LLM is any server with an OpenAI-compatible API (Ollama

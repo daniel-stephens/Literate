@@ -826,3 +826,30 @@ table.data tr:last-child td { border-bottom: none; }
 .modal.wide { width: min(46rem, 100%); }
 .connections { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
 .connections .llm-bar { margin-bottom: 0; }
+
+/* scoping: directions and suggestions (H1-6) */
+.explore-invite { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem 1.15rem; margin-bottom: 1rem; background: var(--white); border: 1px dashed var(--line); border-radius: var(--radius); }
+.explore-invite h2 { margin: 0 0 0.25rem; font-size: 1rem; }
+.explore-invite .hint { margin: 0; }
+.directions { margin-bottom: 1rem; }
+.directions-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.directions-head h2 { margin: 0; }
+.direction-cards { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.75rem; }
+.direction { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.9rem 1rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.direction-head { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
+.direction .question { margin: 0; font-weight: 600; }
+.direction dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.6rem; font-size: 0.9rem; border: 0; background: none; padding: 0; box-shadow: none; }
+.direction dl > div, .direction dt, .direction dd { border: 0; padding: 0; }
+.direction dt { color: var(--ink-soft); font-weight: 600; }
+.direction dd { margin: 0; }
+.direction .pilot { font-size: 0.9rem; padding: 0.5rem 0.6rem; background: var(--sheet); border-radius: 0.5rem; }
+.direction .pilot p { margin: 0 0 0.3rem; }
+.direction .examples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.direction .examples .paper-link { font-weight: 500; font-size: 0.875rem; }
+.direction > button { align-self: flex-start; margin-top: auto; }
+.chip.scope-narrow { background: var(--ok-soft); }
+.chip.scope-broad { background: var(--accent-soft); }
+.suggestions ul { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.suggestions li { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.7rem; border: 1px dashed var(--line); border-radius: 0.6rem; background: var(--sheet); }
+.suggestion-text { flex: 1; min-width: 0; }
+.send-buttons { display: inline-flex; gap: 0.4rem; }

@@ -21,6 +21,7 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
   const [revision, setRevision] = useState(0);
   const [place, setPlace] = useState<{ checkpoint: string; status: Status } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [exploring, setExploring] = useState(false); // the job running is an explore, not a draft
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0); // messages already read while the widget was open
   const list = useRef<HTMLOListElement>(null);
@@ -84,9 +85,11 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
             return;
           }
           setJobId(null);
+          setExploring(false);
           const result = job.result;
           if (job.state === "failed") setError(job.error ?? "the run failed");
-          else if (result && !result.ok) setError(`The scoping agent failed: ${result.reason}`);
+          else if (result && !result.ok)
+            setError(`${exploring ? "Exploring directions" : "The scoping agent"} failed: ${result.reason}`);
           else setError(null);
           setRevision((n) => n + 1);
         })
@@ -106,7 +109,7 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
       stopped = true;
       clearTimeout(timer);
     };
-  }, [slug, jobId]);
+  }, [slug, jobId, exploring]);
 
   const showing = docked || open;
   useEffect(() => {
@@ -143,6 +146,26 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
         setRevision((n) => n + 1);
       }
     } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /** Ask for directions instead of a draft: the message, if any, says what interests the person. */
+  async function explore() {
+    if (sending || jobId !== null) return;
+    const message = text.trim();
+    setSending(true);
+    setProposed(null);
+    setError(null);
+    try {
+      if (message) setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
+      setText("");
+      setExploring(true);
+      setJobId((await api.explore(slug, message)).job_id);
+    } catch (err) {
+      setExploring(false);
       setError((err as Error).message);
     } finally {
       setSending(false);
@@ -233,7 +256,7 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
                 <span />
                 <span />
               </span>
-              Drafting the protocol…
+              {exploring ? "Exploring directions…" : "Drafting the protocol…"}
             </p>
           </li>
         )}
@@ -281,9 +304,26 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
               ? `Agent: ${[agent.runtime ? (RUNTIME_LABEL[agent.runtime] ?? agent.runtime) : null, agent.model].filter(Boolean).join(" · ")}`
               : "Enter to send, Shift+Enter for a new line"}
           </span>
-          <button type="submit" disabled={sending || jobId !== null || text.trim() === ""}>
-            {jobId !== null || (sending && scoping) ? "Drafting the protocol…" : sending ? "Waiting for the reply…" : "Send"}
-          </button>
+          <span className="send-buttons">
+            {place?.checkpoint === "scoping" && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={sending || jobId !== null}
+                title="Not sure yet? Get a few directions to choose from, each with a quick search"
+                onClick={() => void explore()}
+              >
+                {jobId !== null && exploring ? "Exploring…" : "Explore"}
+              </button>
+            )}
+            <button type="submit" disabled={sending || jobId !== null || text.trim() === ""}>
+              {(jobId !== null && !exploring) || (sending && scoping)
+                ? "Drafting the protocol…"
+                : sending
+                  ? "Waiting for the reply…"
+                  : "Send"}
+            </button>
+          </span>
         </div>
       </form>
     </aside>

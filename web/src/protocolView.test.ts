@@ -88,3 +88,30 @@ describe("answerLabel", () => {
     expect(answerLabel("custom")).toBe("custom");
   });
 });
+
+describe("suggestions", () => {
+  it("reads the suggested additions apart from the protocol", () => {
+    const view = readProtocol(
+      [
+        "review_question: Why?",
+        "questions:",
+        "- id: Q1",
+        "  text: How?",
+        "suggestions:",
+        "- id: S1",
+        "  kind: question",
+        "  text: Is cost reported?",
+        "  answer_type: yes_no",
+        "- id: S2",
+        "  kind: exclusion",
+        "  text: Only a model card",
+        "  answer_type: text",
+      ].join("\n"),
+    );
+    expect(view?.questions.map((q) => q.id)).toEqual(["Q1"]);
+    expect(view?.suggestions).toEqual([
+      { id: "S1", kind: "question", text: "Is cost reported?", answerType: "yes_no", categories: [] },
+      { id: "S2", kind: "exclusion", text: "Only a model card", answerType: "text", categories: [] },
+    ]);
+  });
+});

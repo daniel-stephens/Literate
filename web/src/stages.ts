@@ -141,7 +141,7 @@ export function nextStep(status: ProjectStatus): NextStep {
       default:
         return {
           title: "Describe your review in the chat",
-          body: "Say what it should cover: the question, the kinds of papers, and limits such as years or language. The agent drafts a protocol here for you to approve.",
+          body: "Say what it should cover: the question, the kinds of papers, and limits such as years or language. The agent drafts a protocol here for you to approve. Not sure yet? Press Explore in the chat for a few directions to choose from.",
           tone: "you",
         };
     }

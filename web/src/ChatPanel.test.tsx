@@ -208,6 +208,42 @@ describe("ChatPanel", () => {
     expect(screen.queryByRole("complementary", { name: "Project chat" })).not.toBeInTheDocument();
   });
 
+  it("explores directions from the scoping chat with the message as the request", async () => {
+    checkpoint = "scoping";
+    const calls: { url: string; body: unknown }[] = [];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/scoping/explore")) {
+        calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return new Response(JSON.stringify({ job_id: "job-9" }), { status: 202 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" />);
+    await userEvent.type(await screen.findByLabelText("Message"), "chatbots and students");
+    await userEvent.click(screen.getByRole("button", { name: "Explore" }));
+    expect(calls).toEqual([{ url: "/api/projects/demo/checkpoints/scoping/explore", body: { request: "chatbots and students" } }]);
+    expect(await screen.findByText("Exploring directions…")).toBeInTheDocument();
+  });
+
+  it("says when exploring failed", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const u = String(url);
+      if (u.endsWith("/scoping/explore")) return new Response(JSON.stringify({ job_id: "job-7" }), { status: 202 });
+      if (u.endsWith("/jobs/job-7")) {
+        return new Response(JSON.stringify({ job_id: "job-7", state: "done", result: { ok: false, stop_reason: "budget", reason: "the budget would be passed" } }), { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Explore" }));
+    expect(await screen.findByText("Exploring directions failed: the budget would be passed", {}, { timeout: 4000 })).toBeInTheDocument();
+  });
+
   it("offers example requests that fill the message without sending it", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
