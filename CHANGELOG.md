@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H2-13 (#237): **Next: search the databases →** moves out of the Upload card to the bottom right, under the Gather steps.
 - H2-12 (#235): **Next: search the databases** on Gather's Upload step: with papers in the library it approves the library with your name and starts the query agent on the Search step (replaces **Use the papers already in the library**).
 - H2-11 (#233): a compact library panel: papers grouped by where they came from (with a count), one row each with the title on two lines at most (the full title on hover), the year and a PDF tag; a smaller **Add PDFs** button; after an upload one summary line (added, already in the library, failed) with only the failures listed, and the added papers marked New; a find box from 7 papers.
 - H2-10 (#230): the Gather page has a Library panel beside the steps: the upload (several PDFs at once) always on top while Gather lasts, then every paper with its year, where it came from and whether it has a PDF, each opening the viewer; the collapsible library list is gone. Uploading while the library awaits your check reopens it as you and submits it again with the new papers. The Project/Scoping "Your papers" card uses the same panel.

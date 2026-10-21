@@ -169,7 +169,7 @@ describe("Gather page", () => {
     expect(await screen.findByText(/Approves the library of 1 paper with your name/)).toBeInTheDocument();
     project.status = status("gather.search", "drafting");
     project.draft = { slug: "demo", checkpoint: "gather.search" } as never;
-    await userEvent.click(screen.getByRole("button", { name: "Next: search the databases" }));
+    await userEvent.click(screen.getByRole("button", { name: /Next: search the databases/ }));
     const posts = calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/"));
     expect(posts.map((c) => [c.path, c.body])).toEqual([
       ["/projects/demo/checkpoints/gather.upload/submit", { by: "dana" }],
@@ -182,14 +182,14 @@ describe("Gather page", () => {
   it("goes on without a second submit once the library awaits review, and stops at a refusal", async () => {
     const calls = server(
       {
-        status: status("gather.upload", "awaiting_review"),
+        status: { ...status("gather.upload", "awaiting_review"), papers: 2 },
         draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }, { id: "p-2", title: "B" }] },
       },
       {},
     );
     await openGather();
     expect(await screen.findByText(/Approves the library of 2 papers/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Next: search the databases" }));
+    await userEvent.click(screen.getByRole("button", { name: /Next: search the databases/ }));
     expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.upload\/approve/)).toBeInTheDocument();
     const posts = calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/"));
     expect(posts.map((c) => c.path)).toEqual(["/projects/demo/checkpoints/gather.upload/approve"]);
@@ -201,7 +201,7 @@ describe("Gather page", () => {
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
     });
     await openGather();
-    await userEvent.click(await screen.findByRole("button", { name: "Next: search the databases" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Next: search the databases/ }));
     expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.upload\/submit/)).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/")).map((c) => c.path)).toEqual([
       "/projects/demo/checkpoints/gather.upload/submit",
@@ -217,9 +217,20 @@ describe("Gather page", () => {
     await openGather();
     project.status = status("gather.search", "not_started");
     project.draft = { slug: "demo", checkpoint: "gather.search" };
-    await userEvent.click(await screen.findByRole("button", { name: "Next: search the databases" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Next: search the databases/ }));
     expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.search\/run/)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Draft the queries" })).toBeInTheDocument();
+  });
+
+  it("puts Next under the steps, not inside the Upload card", async () => {
+    server({
+      status: status("gather.upload", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
+    });
+    await openGather();
+    const next = await screen.findByRole("button", { name: /Next: search the databases/ });
+    expect(next.closest(".gather-next")).not.toBeNull();
+    expect(next.closest("ol.gather")).toBeNull();
   });
 
   it("offers Next only with a name", async () => {
@@ -228,14 +239,14 @@ describe("Gather page", () => {
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
     });
     await openGather(" ");
-    expect(await screen.findByRole("button", { name: "Next: search the databases" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: /Next: search the databases/ })).toBeDisabled();
   });
 
   it("offers no Next while the library is empty", async () => {
-    server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    server({ status: { ...status("gather.upload", "not_started"), papers: 0 }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Next: search the databases" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
   });
 
   it("uploads papers from the Project page before Gather", async () => {
