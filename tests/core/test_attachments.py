@@ -19,7 +19,7 @@ from literate.core.attachments import (
     remove_attachment,
 )
 from literate.core.machine import ApprovalError
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import ProjectStore, RecordExistsError, UnknownRecordError
 from tests.ingest.pdfgen import make_pdf
 
 
@@ -108,17 +108,21 @@ def test_remove_and_replace(store: ProjectStore) -> None:
     add_attachment(store, "notes.md", b"first", by="dana")
     add_attachment(store, "notes.md", b"second version", by="dana")
     assert store.read_attachment_text("notes.md") == "second version"
+    # the replaced one is kept, and the event says where
+    assert store.read("events")[-1].data == {
+        "name": "notes.md",
+        "chars": 14,
+        "replaced": "001-notes.md",
+    }
+    assert (store.path / "attachments" / "withdrawn" / "001-notes.md").read_bytes() == b"first"
     remove_attachment(store, "notes.md", by="dana")
     assert store.list_attachments() == [] and attachments_text(store) is None
     event = store.read("events")[-1]
-    assert event.kind == REMOVED and event.data == {"name": "notes.md", "kept_as": "001-notes.md"}
+    assert event.kind == REMOVED and event.data == {"name": "notes.md", "kept_as": "002-notes.md"}
     # never deleted: what the agents were given stays on record
     withdrawn = store.path / "attachments" / "withdrawn"
-    assert (withdrawn / "001-notes.md").read_bytes() == b"second version"
-    assert (withdrawn / "001-notes.md.txt").read_text() == "second version"
-    add_attachment(store, "notes.md", b"third", by="dana")
-    remove_attachment(store, "notes.md", by="dana")
-    assert (withdrawn / "002-notes.md").read_bytes() == b"third"
+    assert (withdrawn / "002-notes.md").read_bytes() == b"second version"
+    assert (withdrawn / "002-notes.md.txt").read_text() == "second version"
     with pytest.raises(UnknownRecordError):
         remove_attachment(store, "notes.md", by="dana")
 
@@ -132,3 +136,32 @@ def test_the_agents_text_is_capped_and_says_so(store: ProjectStore) -> None:
     assert "## a.txt\n" + "a" * 30 in text
     assert "## b.txt\n" + "b" * 10 + "\n[… cut: the documents are longer" in text
     assert "## c.txt\n[not shown" in text
+
+
+def test_a_text_file_withdrawn_twice_keeps_both_copies(store: ProjectStore) -> None:
+    for version in (b"one", b"two", b"three"):
+        add_attachment(store, "notes.txt", version, by="dana")
+        remove_attachment(store, "notes.txt", by="dana")
+    withdrawn = store.path / "attachments" / "withdrawn"
+    assert [(withdrawn / f"00{n}-notes.txt").read_bytes() for n in (1, 2, 3)] == [
+        b"one",
+        b"two",
+        b"three",
+    ]
+    assert (withdrawn / "003-notes.txt.txt").read_text() == "three"
+    kept = [e.data["kept_as"] for e in store.read("events") if e.kind == REMOVED]
+    assert kept == ["001-notes.txt", "002-notes.txt", "003-notes.txt"]
+
+
+def test_the_name_is_normalised_everywhere(store: ProjectStore) -> None:
+    decomposed = "re\u0301sume\u0301.md"  # é as e + combining accent
+    added = add_attachment(store, decomposed, b"cv", by="dana")
+    assert added.name == "r\u00e9sum\u00e9.md" == store.list_attachments()[0]
+    assert store.read("events")[-1].data["name"] == added.name
+
+
+def test_the_store_never_overwrites_a_listed_attachment(store: ProjectStore) -> None:
+    store.add_attachment("notes.md", b"first", "first")
+    with pytest.raises(RecordExistsError, match="withdraw it first"):
+        store.add_attachment("notes.md", b"second", "second")
+    assert store.read_attachment_text("notes.md") == "first"

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.machine import require_human
 from literate.core.models import Event
+from literate.core.paths import validate_filename
 from literate.core.store import ProjectStore
 from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages
 
@@ -104,8 +105,9 @@ def _docx_text(name: str, data: bytes) -> str:
 
 
 def add_attachment(store: ProjectStore, name: str, data: bytes, by: str) -> Attachment:
-    """Extract the text of ``data`` and keep it as the attachment ``name`` (replacing one of the
-    same name); records ``attachment.added``.
+    """Extract the text of ``data`` and keep it as the attachment ``name``; records
+    ``attachment.added``. One of the same name is replaced, and kept as withdrawn (the event's
+    ``replaced`` says under which name).
 
     Raises:
         ApprovalError: ``by`` is not a person's id.
@@ -116,8 +118,12 @@ def add_attachment(store: ProjectStore, name: str, data: bytes, by: str) -> Atta
     if len(data) > MAX_ATTACHMENT_BYTES:
         raise AttachmentError(f"{name} is larger than {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB")
     text = extract_text(name, data)
+    name = validate_filename(name)
+    record: dict[str, object] = {"name": name, "chars": len(text)}
+    if name in store.list_attachments():  # replaced: the earlier one is kept as withdrawn
+        record["replaced"] = store.withdraw_attachment(name)
     store.add_attachment(name, data, text)
-    store.append("events", Event(kind=ADDED, by=by, data={"name": name, "chars": len(text)}))
+    store.append("events", Event(kind=ADDED, by=by, data=record))
     return Attachment(name=name, chars=len(text))
 
 
