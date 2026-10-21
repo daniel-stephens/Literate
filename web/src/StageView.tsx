@@ -281,6 +281,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </section>
           )}
 
+          {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
+              `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
           {showingCurrent && awaiting && (
             <div className="dock" role="group" aria-label="Your decision">
               {!named && (
