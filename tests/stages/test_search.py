@@ -925,3 +925,16 @@ def test_edits_are_refused_outside_the_queries_review(
     with pytest.raises(TransitionError, match="approved and have run"):
         edit_query_plan(flow, {"arxiv": "x"}, by=HUMAN, provider=Provider())
     assert flow.store.list_versions("query_plan") == [1]
+
+
+def test_going_back_voids_the_queries_approval(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _planned(flow, tracker)
+    flow.approve_queries(by=HUMAN)
+    run_searches(flow, Provider())
+    flow.go_back("gather.upload", "one more paper", by=HUMAN)
+    assert queries_approval(flow.store) is None
+    flow.approve("gather.upload", by=HUMAN)  # the library again; the queries are drafted again
+    assert (flow.machine.current_checkpoint, flow.machine.status) == (
+        "gather.search",
+        "not_started",
+    )

@@ -56,6 +56,7 @@ from literate.core.models import Answer, Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
+from literate.core.stages import CHECKPOINTS
 from literate.core.store import ProjectStore
 
 _log = logging.getLogger(__name__)
@@ -93,11 +94,20 @@ def queries_approval(store: ProjectStore) -> tuple[int, str] | None:
     """The approved query plan version and who approved it, while that approval is current.
 
     A send-back of ``gather.search`` after the approval voids it: the person rejected the results,
-    so the next run drafts a new plan, even if the agent crashed before writing one.
+    so the next run drafts a new plan, even if the agent crashed before writing one. So does going
+    back to ``gather.search`` or an earlier checkpoint: the queries are open to change again.
     """
     approval = None
+    search = CHECKPOINTS.index(SEARCH_CHECKPOINT)
     for event in store.read("events"):
         if event.kind == "stage.send_back" and event.stage == SEARCH_CHECKPOINT:
+            approval = None
+            continue
+        if (
+            event.kind == "stage.go_back"
+            and event.stage in CHECKPOINTS
+            and CHECKPOINTS.index(event.stage) <= search
+        ):
             approval = None
             continue
         version = event.data.get(QUERIES_APPROVED)
@@ -222,6 +232,10 @@ class ProjectFlow:
     def send_back(self, checkpoint: str, note: str, by: str) -> None:
         """See :meth:`StageMachine.send_back`."""
         self._machine.send_back(checkpoint, note, by=by)
+
+    def go_back(self, to: str, note: str, by: str) -> None:
+        """See :meth:`StageMachine.go_back`."""
+        self._machine.go_back(to, note, by=by)
 
     def fail(self, checkpoint: str, reason: str, by: str = "agent") -> None:
         """See :meth:`StageMachine.fail`."""

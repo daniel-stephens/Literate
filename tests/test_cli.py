@@ -17,7 +17,7 @@ from literate.cli import (
     main,
 )
 from literate.core.flow import ProjectFlow
-from literate.core.machine import AUTO_APPROVE_ENV
+from literate.core.machine import AUTO_APPROVE_ENV, StageMachine
 from literate.core.models import CostRecord, Decision, PaperRecord
 from literate.core.review_config import save_config
 from literate.core.store import ProjectStore
@@ -811,6 +811,28 @@ def test_submit_the_library_as_it_is(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "status: awaiting_review" in out and "summary: 1 paper in the library" in out
     code, _, err = run(tmp_path, "submit", "demo", "gather.upload", capsys=capsys)
     assert code == EXIT_USER_ERROR and "already awaits review" in err
+
+
+def test_go_back(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    store = new(tmp_path, capsys)
+    flow = ProjectFlow(store)
+    flow.approve("project", by="dana")
+    code, _, err = run(tmp_path, "go-back", "demo", "scoping", "--by", "dana", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "not before the current checkpoint" in err
+    code, out, err = run(
+        tmp_path,
+        "go-back",
+        "demo",
+        "project",
+        "--note",
+        "change the LLM",
+        "--by",
+        "dana",
+        capsys=capsys,
+    )
+    assert code == EXIT_OK, err
+    assert "checkpoint: project" in out and "status: awaiting_review" in out
+    assert StageMachine(store).history()[-1].data["note"] == "change the LLM"
 
 
 # ---- gather.search (H2-4c) -----------------------------------------------------------------------

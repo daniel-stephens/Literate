@@ -238,6 +238,20 @@ def cmd_send_back(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_go_back(args: argparse.Namespace, out: Output) -> int:
+    """Return the review to an earlier checkpoint; it awaits your review again."""
+    store = _open(args)
+    machine = StageMachine(store)
+    machine.go_back(_checkpoint(args.checkpoint), args.note.strip(), by=_human(args))
+    out.fact("checkpoint", machine.current_checkpoint)
+    out.fact("status", machine.status)
+    out.fact(
+        "next",
+        f"literate show {store.slug} {machine.current_checkpoint}, change it, then approve it",
+    )
+    return EXIT_OK
+
+
 def cmd_show(args: argparse.Namespace, out: Output) -> int:
     """Print the latest draft for a checkpoint (:func:`~literate.core.views.checkpoint_view`)."""
     out.extend(checkpoint_view(_open(args), _checkpoint(args.checkpoint)))
@@ -952,6 +966,13 @@ def build_parser() -> argparse.ArgumentParser:
     send_back.add_argument("--note", required=True, help="what the agent should change")
     send_back.add_argument("--by", default=None, help="your id (default: $USER)")
     send_back.set_defaults(func=cmd_send_back)
+
+    go_back = sub.add_parser("go-back", help="return the review to an earlier checkpoint")
+    go_back.add_argument("slug")
+    go_back.add_argument("checkpoint", help="the earlier checkpoint, e.g. gather.upload")
+    go_back.add_argument("--note", default="", help="why (kept in the record)")
+    go_back.add_argument("--by", default=None, help="your id (default: $USER)")
+    go_back.set_defaults(func=cmd_go_back)
 
     show = sub.add_parser("show", help="print the latest draft of a checkpoint")
     show.add_argument("slug")
