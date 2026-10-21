@@ -88,6 +88,17 @@ def test_the_default_model_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result["model"] == "gpt-4o-mini" and result["model_listed"] is True
 
 
+def test_an_untagged_ollama_name_matches_latest() -> None:
+    body = {"data": [{"id": "llama3.1:latest"}, {"id": "qwen2.5:7b"}]}
+    assert check_llm("local", "llama3.1", "http://box:8000/x", _transport(body=body))[
+        "model_listed"
+    ]
+    assert (
+        check_llm("local", "qwen2.5", "http://box:8000/x", _transport(body=body))["model_listed"]
+        is False
+    )  # only :latest is implied
+
+
 def test_a_model_the_server_does_not_have() -> None:
     result = check_llm("local", "gpt-oss", "http://box:11434/v1", _transport())
     assert result["active"] is True and result["model_listed"] is False

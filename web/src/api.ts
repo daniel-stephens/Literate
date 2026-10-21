@@ -326,7 +326,9 @@ export const api = {
     call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),
   checkLlm: (runtime: string | null, model: string | null, baseUrl: string | null) =>
     call<LlmCheck>("POST", "/config/llm/check", { runtime, model, base_url: baseUrl }),
-  checkConnectors: () => call<{ connectors: ConnectorCheck[] }>("POST", "/config/connectors/check"),
+  /** Test the named databases (default: all) with a one-record live search. */
+  checkConnectors: (names?: string[]) =>
+    call<{ connectors: ConnectorCheck[] }>("POST", "/config/connectors/check", names ? { names } : {}),
   runScoping: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),
   /** Run a later checkpoint's agent, or the approved queries at gather.search, as a job. */

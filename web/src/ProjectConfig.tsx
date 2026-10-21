@@ -22,8 +22,9 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
   const { config: saved, error: configError } = useReviewConfig(slug);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  const [checks, setChecks] = useState<Record<string, ConnectorCheck> | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [checks, setChecks] = useState<Record<string, ConnectorCheck>>({});
+  const [testing, setTesting] = useState<Set<string>>(new Set());
+  const [testedAt, setTestedAt] = useState<Date | null>(null);
   const named = person.trim() !== "";
 
   useEffect(() => {
@@ -67,16 +68,19 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
     }
   }
 
-  async function check() {
-    setChecking(true);
+  /** Test ``names`` (default: every database); each answer replaces that database's last one. */
+  async function check(names?: string[]) {
+    const which = names ?? server?.connectors.map((c) => c.name) ?? [];
+    setTesting((now) => new Set([...now, ...which]));
     try {
-      const result = await api.checkConnectors();
-      setChecks(Object.fromEntries(result.connectors.map((c) => [c.name, c])));
+      const result = await api.checkConnectors(names);
+      setChecks((now) => ({ ...now, ...Object.fromEntries(result.connectors.map((c) => [c.name, c])) }));
+      setTestedAt(new Date());
       setError(null);
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setChecking(false);
+      setTesting((now) => new Set([...now].filter((name) => !which.includes(name))));
     }
   }
 
@@ -147,13 +151,20 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
         </div>
       )}
 
-      <fieldset className="config-group" disabled={!named || saving}>
+      <fieldset className="config-group">
         <legend>
           Databases{" "}
           <span className="count">
             {using} of {server.connectors.length} in use
           </span>
         </legend>
+        <DatabaseStatus
+          checks={checks}
+          inUse={server.connectors.map((c) => c.name).filter(inUse)}
+          testing={testing.size > 0}
+          testedAt={testedAt}
+          onTestAll={() => void check()}
+        />
         <ul className="connector-status">
           {server.connectors.map((connector) => {
             const result = checks?.[connector.name];
@@ -164,7 +175,7 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
                     type="checkbox"
                     aria-label={`Use ${connectorLabel(connector.name)}`}
                     checked={inUse(connector.name)}
-                    disabled={!connector.ready && !inUse(connector.name)}
+                    disabled={!named || saving || (!connector.ready && !inUse(connector.name))}
                     onChange={(e) => toggle(connector.name, e.target.checked)}
                   />
                   <span>
@@ -175,20 +186,31 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
                     {result && <CheckResult result={result} />}
                   </span>
                 </label>
+                <button
+                  type="button"
+                  className="secondary small connector-test"
+                  aria-label={`Test ${connectorLabel(connector.name)}`}
+                  disabled={testing.has(connector.name)}
+                  onClick={() => void check([connector.name])}
+                >
+                  {testing.has(connector.name) ? "Testing…" : "Test"}
+                </button>
               </li>
             );
           })}
         </ul>
-        <div className="actions">
-          <button type="button" className="secondary" disabled={checking} onClick={() => void check()}>
-            {checking ? "Testing connections…" : "Test connections"}
-          </button>
-          {saved.databases !== null && (
-            <button type="button" className="secondary" onClick={() => void save({ databases: null })}>
+        {saved.databases !== null && (
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={!named || saving}
+              onClick={() => void save({ databases: null })}
+            >
               Use every ready database
             </button>
-          )}
-        </div>
+          </div>
+        )}
         <p className="hint">
           Searches and citation lookups use only the databases ticked here. A database turned off, or one
           that can't run, is recorded with its reason. Add keys to the server's <code>.env</code>, then
@@ -235,6 +257,47 @@ export default function ProjectConfig({ slug, spent, person }: Props) {
         )}
       </fieldset>
     </section>
+  );
+}
+
+/** How the databases in use answered their last test, with Test all. */
+function DatabaseStatus({
+  checks,
+  inUse,
+  testing,
+  testedAt,
+  onTestAll,
+}: {
+  checks: Record<string, ConnectorCheck>;
+  inUse: string[];
+  testing: boolean;
+  testedAt: Date | null;
+  onTestAll: () => void;
+}) {
+  const tested = inUse.filter((name) => checks[name]);
+  const untested = inUse.length - tested.length;
+  const connected = tested.filter((name) => checks[name].status === "ok").length;
+  const tone =
+    tested.length === 0 ? "checking" : connected < tested.length ? (connected === 0 ? "off" : "warn") : untested ? "checking" : "on";
+  return (
+    <div className={`db-status llm-bar ${tone}`} role="status">
+      <span className="dot" aria-hidden="true" />
+      <div className="llm-bar-text">
+        <strong>
+          {tested.length === 0
+            ? "Connections not tested yet"
+            : untested > 0
+              ? `${connected} of ${tested.length} tested connected · ${untested} not tested yet`
+              : `${connected} of ${inUse.length} databases in use connected`}
+        </strong>
+        <span className="hint">
+          {testedAt ? `Last tested at ${testedAt.toLocaleTimeString()}` : "Each test is a one-record live search."}
+        </span>
+      </div>
+      <button type="button" className="small" disabled={testing} onClick={onTestAll}>
+        {testing ? "Testing…" : "Test all"}
+      </button>
+    </div>
   );
 }
 

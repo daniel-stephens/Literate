@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LlmConnection, { LlmPill } from "./LlmConnection";
@@ -104,7 +104,9 @@ describe("LlmConnection", () => {
     ]);
     const model = within(dialog).getByRole("combobox", { name: "Model" });
     expect(model).toHaveValue("llama3.1:8b"); // the first listed model is picked
-    await userEvent.selectOptions(model, "qwen2.5:7b");
+    const suggestions = [...document.querySelectorAll("#llm-model-options option")].map((o) => o.getAttribute("value"));
+    expect(suggestions).toEqual(["llama3.1:8b", "qwen2.5:7b"]);
+    fireEvent.change(model, { target: { value: "qwen2.5:7b" } }); // a suggestion picked: tested at once
     await waitFor(() => expect(checks.at(-1)).toEqual({ runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -137,27 +139,29 @@ describe("LlmConnection", () => {
       vi.fn(async (url: string) => {
         const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
         if (url === "/api/config") return json(SERVER);
-        if (url === "/api/projects/demo/config") return json({ ...DEFAULT_CONFIG, runtime: "local", model: "a" });
+        if (url === "/api/projects/demo/config") return json({ ...DEFAULT_CONFIG, runtime: "local", model: "aa" });
         checks += 1;
-        if (checks === 1) return json(answer({ runtime: "local", model: "a", models: ["a", "b"], tools: true })); // the bar
+        if (checks === 1) return json(answer({ runtime: "local", model: "a", models: ["aa", "bb"], tools: true })); // the bar
         return new Promise<Response>((resolve) => pending.push((value) => resolve(json(value))));
       }),
     );
-    const done = (model: string, tools: boolean) => answer({ runtime: "local", model, models: ["a", "b"], tools });
+    const done = (model: string, tools: boolean) => answer({ runtime: "local", model, models: ["aa", "bb"], tools });
     render(<LlmConnection slug="demo" person="dana" />);
     await screen.findByText("LLM connection: Active");
     await userEvent.click(screen.getByRole("button", { name: "Change…" }));
     const dialog = screen.getByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
     await waitFor(() => expect(pending).toHaveLength(1));
-    pending[0](done("a", true));
+    pending[0](done("aa", true));
     const model = await within(dialog).findByRole("combobox", { name: "Model" });
     await within(dialog).findByText(/2 models listed/);
-    await userEvent.selectOptions(model, "b"); // tests b
-    await userEvent.selectOptions(model, "a"); // then a, before b answers
+    fireEvent.change(model, { target: { value: "" } });
+    fireEvent.change(model, { target: { value: "bb" } }); // picks "bb": tests it
+    fireEvent.change(model, { target: { value: "" } });
+    fireEvent.change(model, { target: { value: "aa" } }); // then "aa", before "bb" answers
     await waitFor(() => expect(pending).toHaveLength(3));
-    pending[2](done("a", true));
-    pending[1](done("b", false)); // the stale answer arrives last
+    pending[2](done("aa", true));
+    pending[1](done("bb", false)); // the stale answer arrives last
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeEnabled());
     expect(within(dialog).queryByText(/cannot call tools/)).not.toBeInTheDocument();
   });
@@ -188,6 +192,44 @@ describe("LlmConnection", () => {
     expect(within(dialog).getByText("Test the connection before saving.")).toBeInTheDocument();
   });
 
+  it("does not test while a name is being typed, and offers only the server's models", async () => {
+    const { checks } = stub(DEFAULT_CONFIG, (body) =>
+      answer({ runtime: body.runtime, model: body.model, models: ["llama3.1", "llama3.1:8b"], tools: true }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "local");
+    expect(within(dialog).queryByText(/pick one of the suggestions/)).not.toBeInTheDocument(); // none yet
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
+    await within(dialog).findByText(/2 models listed/);
+    const before = checks.length;
+    const model = within(dialog).getByRole("combobox", { name: "Model" });
+    await userEvent.clear(model);
+    await userEvent.type(model, "llama3.1:8b"); // passes through "llama3.1" while typing
+    expect(checks.length).toBe(before); // no test mid-typing
+    const suggestions = [...document.querySelectorAll("#llm-model-options option")].map((o) => o.getAttribute("value"));
+    expect(suggestions).toEqual(["llama3.1", "llama3.1:8b"]); // never the typed text itself
+    await userEvent.tab();
+    await waitFor(() => expect(checks.length).toBe(before + 1));
+  });
+
+  it("saves a model name typed by hand", async () => {
+    const { checks, puts } = stub(DEFAULT_CONFIG, (body) =>
+      answer({ runtime: body.runtime, model: body.model, models: ["llama3.1"], model_listed: body.model === "llama3.1", tools: true }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "local");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: "Model" }), "my-finetune:q4");
+    await userEvent.tab(); // leaving the field tests the typed model
+    await waitFor(() => expect(checks.at(-1)).toEqual({ runtime: "local", model: "my-finetune:q4", base_url: null }));
+    expect(await within(dialog).findByText(/my-finetune:q4 is not one of them/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts.at(-1)).toMatchObject({ runtime: "local", model: "my-finetune:q4" }));
+  });
+
   it("warns when the provider does not list the chosen model", async () => {
     stub({ ...DEFAULT_CONFIG, runtime: "local", model: "gpt-oss" }, () =>
       answer({ runtime: "local", model: "gpt-oss", model_listed: false, models: ["llama3.1"] }),
@@ -213,9 +255,9 @@ describe("LlmConnection", () => {
     const dialog = screen.getByRole("dialog");
     await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "openai");
     const model = within(dialog).getByRole("combobox", { name: "Model" });
-    expect(within(model).getByRole("option", { name: "gpt-4.1" })).toBeInTheDocument();
-    await userEvent.selectOptions(model, "__other__");
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Model" }), "gpt-9");
+    const suggestions = [...document.querySelectorAll("#llm-model-options option")].map((o) => o.getAttribute("value"));
+    expect(suggestions).toEqual(["gpt-4o-mini", "gpt-4.1"]);
+    await userEvent.type(model, "gpt-9"); // any name can be typed
     expect(within(dialog).getByText(/charged at the most expensive rate \(\$20 in \/ \$120 out/)).toBeInTheDocument();
     expect(within(dialog).getByRole("option", { name: /Anthropic API \(not available here\)/ })).toBeInTheDocument();
   });

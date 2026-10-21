@@ -214,6 +214,16 @@ def test_check_with_a_failing_transport() -> None:
     assert check_connector("ieee", env={})["status"] == "skipped"
 
 
+def test_check_one_database(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    built = _factories(monkeypatch, {"arxiv": 5, "pubmed": 6})
+    monkeypatch.setattr("literate.api.app.FACTORIES", {"arxiv": None, "pubmed": None})
+    response = client.post("/config/connectors/check", json={"names": ["pubmed"]})
+    assert [r["name"] for r in response.json()["connectors"]] == ["pubmed"]
+    assert list(built) == ["pubmed"]  # arxiv was not called
+    bad = client.post("/config/connectors/check", json={"names": ["jstor"]})
+    assert bad.status_code == 422 and "unknown database jstor" in bad.json()["detail"]
+
+
 def test_check_route(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _factories(monkeypatch, {"arxiv": 5})
     response = client.post("/config/connectors/check")
