@@ -77,28 +77,31 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
         </p>
       )}
       <div className="gather-layout">
-        <ol className="gather">
-          {STEPS.map((step, index) => {
-            const state = index < at ? "done" : index === at ? "current" : "ahead";
-            return (
-              <li key={step.id} className={state} aria-current={state === "current" ? "step" : undefined}>
-                <span className="gather-n" aria-hidden="true">
-                  {state === "done" ? "✓" : index + 1}
-                </span>
-                <div>
-                  <h2>
-                    {step.title}
-                    {state === "done" && <span className="pill approved">Done</span>}
-                  </h2>
-                  {state !== "current" && <p>{step.about}</p>}
-                  {state === "current" && step.id === "gather.upload" && <UploadStep {...props} />}
-                  {state === "current" && step.id === "gather.search" && <SearchStep {...props} />}
-                  {state === "current" && step.id === "gather.snowball" && <SnowballStep {...props} />}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="gather-main">
+          <ol className="gather">
+            {STEPS.map((step, index) => {
+              const state = index < at ? "done" : index === at ? "current" : "ahead";
+              return (
+                <li key={step.id} className={state} aria-current={state === "current" ? "step" : undefined}>
+                  <span className="gather-n" aria-hidden="true">
+                    {state === "done" ? "✓" : index + 1}
+                  </span>
+                  <div>
+                    <h2>
+                      {step.title}
+                      {state === "done" && <span className="pill approved">Done</span>}
+                    </h2>
+                    {state !== "current" && <p>{step.about}</p>}
+                    {state === "current" && step.id === "gather.upload" && <UploadStep {...props} />}
+                    {state === "current" && step.id === "gather.search" && <SearchStep {...props} />}
+                    {state === "current" && step.id === "gather.snowball" && <SnowballStep {...props} />}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          {current === "gather.upload" && status.papers > 0 && <NextToSearch {...props} />}
+        </div>
         <LibraryPanel
           title="Library"
           slug={slug}
@@ -237,13 +240,25 @@ function Instruction({
 
 // ---- upload -------------------------------------------------------------------------------------
 
-function UploadStep({ slug, person, status, draft, start, onChanged, setError }: StepProps) {
-  const papers = Array.isArray(draft?.papers) ? draft.papers.length : 0;
+function UploadStep({ status }: StepProps) {
+  return (
+    <div className="step-body">
+      <p>
+        {status.status === "awaiting_review"
+          ? "The library is ready for your check. Papers you add in the Library panel come back to you to check again."
+          : "Add the PDFs you already have with Add PDFs in the Library panel. Text is read page by page, so answers can cite pages later."}
+      </p>
+    </div>
+  );
+}
+
+/** Under the steps, bottom right: approve the library as the person and start the query agent. */
+function NextToSearch({ slug, person, status, start, onChanged, setError }: StepProps) {
+  const papers = status.papers;
   const awaiting = status.status === "awaiting_review";
   const [advancing, setAdvancing] = useState(false);
   const named = person.trim() !== "";
 
-  /** Approve the library as the person and start the query agent on the Search step. */
   async function next() {
     setError(null);
     setAdvancing(true);
@@ -260,23 +275,14 @@ function UploadStep({ slug, person, status, draft, start, onChanged, setError }:
   }
 
   return (
-    <div className="step-body">
-      <p>
-        {awaiting
-          ? "The library is ready for your check. Papers you add in the Library panel come back to you to check again."
-          : "Add the PDFs you already have with Add PDFs in the Library panel. Text is read page by page, so answers can cite pages later."}
-      </p>
-      {papers > 0 && (
-        <p className="use-library">
-          <button type="button" disabled={!named || advancing} onClick={() => void next()}>
-            Next: search the databases
-          </button>{" "}
-          <span className="quiet">
-            Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name, and the agent drafts
-            and tests a query for each database.
-          </span>
-        </p>
-      )}
+    <div className="gather-next">
+      <span className="quiet">
+        Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name, and the agent drafts and
+        tests a query for each database.
+      </span>
+      <button type="button" disabled={!named || advancing} onClick={() => void next()}>
+        Next: search the databases <span aria-hidden="true">→</span>
+      </button>
     </div>
   );
 }
