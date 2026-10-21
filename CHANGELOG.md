@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-7b (#219): attach your own documents in the scoping chat: a paperclip button (PDF, Word, .txt, .md, several at once), the attached documents as chips with their size and a remove ×; refusals show the server's reason; attaching needs your name.
 - H1-7a (#217): scoping reads the person's own documents: attachments (PDF, .docx, .txt, .md, up to 20 MB) kept in `attachments/`, apart from the library; text extracted on upload (a file without text is refused); the scoping, chat and explore agents see it (40,000 characters in total). API: `PUT/DELETE …/attachments/{name}`, `GET …/attachments`; a removed attachment is withdrawn to `attachments/withdrawn/`, never deleted.
 - H5-2n (#215): the Project page says what its button does: **Start scoping** (with what it uses), no Send back there; the rules are a collapsed "Rules for a Scoping review" section, set by the review type, with two reviewers and quality scoring marked "not built yet"; the Approvals panel is gone (every decision bar says approvals are recorded with your name; auto-approve still warns).
 - H5-2m (#213): a budget per review: `budget_usd` in `config.yaml`, set with **Change budget…** on the Project page's Budget card; `LITERATE_BUDGET_USD` is the server's ceiling and the default; a changed budget may not pass the ceiling or fall below what was spent; API and CLI runs use the review's budget.

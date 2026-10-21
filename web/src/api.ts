@@ -254,6 +254,12 @@ export interface ServerConfig {
   problems: string[];
 }
 
+/** One of the person's own documents for scoping, with the size of its extracted text. */
+export interface Attachment {
+  name: string;
+  chars: number;
+}
+
 /** A review's own agent, databases and budget; null is the server's default (every ready database). */
 export interface ReviewConfig {
   runtime: string | null;
@@ -401,6 +407,11 @@ export const api = {
     ),
   job: (slug: string, jobId: string) =>
     call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
+  attachments: (slug: string) => call<{ attachments: Attachment[] }>("GET", `/projects/${enc(slug)}/attachments`),
+  attach: (slug: string, by: string, file: File) =>
+    call<Attachment>("PUT", `/projects/${enc(slug)}/attachments/${enc(file.name)}?by=${enc(by)}`, undefined, file),
+  detach: (slug: string, by: string, name: string) =>
+    call<{ removed: string }>("DELETE", `/projects/${enc(slug)}/attachments/${enc(name)}?by=${enc(by)}`),
   chatHistory: (slug: string) =>
     call<{ messages: ChatMessage[] }>("GET", `/projects/${enc(slug)}/chat`),
   chat: (slug: string, text: string) => call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, { text }),
