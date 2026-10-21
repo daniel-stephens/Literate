@@ -81,6 +81,13 @@ describe("Projects", () => {
     );
   });
 
+  it("shows the first-run steps inside the reviews column when there are no reviews", async () => {
+    stubFetch(() => [200, { projects: [] }]);
+    render(<App />);
+    const empty = await screen.findByText("No previous projects.");
+    expect(empty.closest(".how")?.parentElement).toHaveClass("reviews");
+  });
+
   it("opens a previous project and can start another", async () => {
     stubFetch((_method, path) => {
       if (path === "/projects") return [200, { projects: ["ui-preview", "demo"] }];

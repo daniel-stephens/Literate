@@ -203,7 +203,8 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 
 .project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
 /* room inside the scroll box for the cards' shadow and hover lift, which it would clip */
-.reviews > .project-list, .reviews > .how { min-height: 0; overflow: auto; margin: -0.25rem -0.5rem 0; padding: 0.25rem 0.5rem 0.75rem; }
+.reviews > .project-list { min-height: 0; overflow: auto; margin: -0.25rem -0.5rem 0; padding: 0.25rem 0.5rem 0.75rem; }
+.reviews > .how { min-height: 0; overflow: auto; }
 .reviews > .project-list > li { flex-shrink: 0; }
 .project-card {
   width: 100%;
@@ -738,11 +739,10 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 /* ---------- small screens ---------- */
 
 @media (max-width: 960px) {
-  .home { grid-template-columns: 1fr; }
+  /* one column: the page scrolls, as before */
+  .home { grid-template-columns: 1fr; grid-template-rows: none; align-items: start; overflow: auto; }
   .sheet { position: static; }
   .home > .sheet { margin-top: 0; overflow: visible; }
-  /* one column: the page scrolls, as before */
-  .home { overflow: auto; grid-template-rows: none; align-items: start; }
   .reviews { contain: none; }
   .reviews > .project-list, .reviews > .how { overflow: visible; }
 }
