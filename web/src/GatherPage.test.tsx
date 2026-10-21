@@ -457,12 +457,17 @@ describe("Gather page", () => {
   });
 
   it("marks every step done once the review is past gather", async () => {
-    server({ status: status("filter", "not_started"), draft: { slug: "demo", checkpoint: "filter" } });
+    server({
+      status: status("filter", "not_started"),
+      draft: { slug: "demo", checkpoint: "filter" },
+      library: [{ id: "p-1", title: "Kept paper", year: 2022, source: "upload", found_via: "upload", has_pdf: true }],
+    });
     await openGather();
     await userEvent.click(screen.getByRole("button", { name: "Gather" }));
     expect(await screen.findAllByText("Done", { selector: ".pill" })).toHaveLength(3);
     // past gather the library is listed, without an upload
-    expect(await screen.findByRole("region", { name: /^Library/ })).toBeInTheDocument();
+    const panel = await screen.findByRole("region", { name: /^Library/ });
+    expect(await within(panel).findByRole("button", { name: "Kept paper" })).toBeInTheDocument();
     expect(screen.queryByLabelText("PDF files")).not.toBeInTheDocument();
   });
 

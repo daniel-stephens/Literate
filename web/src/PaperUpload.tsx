@@ -1,7 +1,7 @@
 // The person's own PDFs in the paper library (SPEC §3.8). Uploading works from the start of a
 // review, not only at Gather's Upload step: the Project and Scoping pages show this card, and the
 // Upload step uses the same control. Each file is uploaded and ingested on its own request.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
 
@@ -139,7 +139,7 @@ export function LibraryPanel({ title, className, slug, person, papers: count, ca
       current = false;
     };
   }, [slug, count]);
-  const id = `${className ?? "library"}-title`;
+  const id = useId();
   return (
     <section className={`library-panel${className ? ` ${className}` : ""}`} aria-labelledby={id}>
       <h2 id={id}>

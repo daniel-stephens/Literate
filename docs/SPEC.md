@@ -230,6 +230,7 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H2-6 Snowballing via OpenAlex / Semantic Scholar with approval gate.
 - H2-9 Upload papers to the library from the start (Project and Scoping pages), and submit
   `gather.upload` with the papers already there, without another upload.
+- H2-10 Gather library panel beside the steps; upload any time during Gather.
 
 **H3 — Filter**
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).
