@@ -357,3 +357,51 @@ def test_category_length_bounded_in_the_model() -> None:
 def test_hash_questions_are_not_headings() -> None:
     questions = parse_question_list("# Title\n## Part\n#\n#tags used?\n", "q.md")
     assert [q.text for q in questions] == ["#tags used?"]
+
+
+# ---- suggestions (H1-6) --------------------------------------------------------------------------
+
+
+def test_suggestion_shapes() -> None:
+    from literate.core.protocol import Suggestion
+
+    with pytest.raises(ValueError):
+        Suggestion(id="S1", kind="inclusion", text="x", answer_type="yes_no")
+    with pytest.raises(ValueError):
+        Suggestion(id="S1", kind="question", text="x", answer_type="category", categories=("a",))
+    assert Suggestion(id="S1", kind="question", text="x", answer_type="number").kind == "question"
+
+
+def test_at_most_ten_suggestions_and_ids_unique() -> None:
+    from literate.core.protocol import protocol_from_output
+
+    output = {
+        "review_question": "Q?",
+        "questions": [{"text": "A?", "answer_type": "text"}],
+        "inclusion": [],
+        "exclusion": [],
+        "recommendation": {"review_type": "scoping", "reason": "r"},
+        "suggestions": {
+            "inclusion": [f"I {n}" for n in range(8)],
+            "exclusion": ["E a", "E b", "E c"],
+        },
+    }
+    protocol = protocol_from_output(output)
+    assert [s.id for s in protocol.suggestions] == [f"S{n}" for n in range(1, 11)]
+    assert protocol.suggestions[-1].text == "E b"  # cut at ten, in order: "E c" is dropped
+
+
+def test_accept_into_an_empty_criteria_list() -> None:
+    from literate.core.protocol import accept_suggestion, protocol_from_output
+
+    output = {
+        "review_question": "Q?",
+        "questions": [{"text": "A?", "answer_type": "text"}],
+        "inclusion": [],
+        "exclusion": [],
+        "recommendation": {"review_type": "scoping", "reason": "r"},
+        "suggestions": {"inclusion": ["Peer reviewed"]},
+    }
+    accepted = accept_suggestion(protocol_from_output(output), "S1")
+    assert [(c.id, c.text) for c in accepted.inclusion] == [("I1", "Peer reviewed")]
+    assert accepted.suggestions == ()

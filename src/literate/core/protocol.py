@@ -40,6 +40,8 @@ MAX_CATEGORIES = 20
 MAX_CATEGORY = 200
 """Longest category label, in characters."""
 MAX_CLARIFYING = 10
+MAX_SUGGESTIONS = 10
+"""Optional additions the agent may offer with a draft (questions and criteria together)."""
 DUPLICATE_RATIO = 0.85
 """Similarity of normalised texts at or above which two questions count as duplicates."""
 
@@ -97,6 +99,30 @@ class Recommendation(_Frozen):
     reason: Text
 
 
+class Suggestion(_Frozen):
+    """An optional addition the agent offers with a draft; the person adds it with one click.
+
+    Not part of the protocol until accepted (:func:`accept_suggestion`): screening and review use
+    only ``questions``, ``inclusion`` and ``exclusion``.
+    """
+
+    id: str = Field(pattern=r"^S[1-9]\d*$")
+    kind: Literal["question", "inclusion", "exclusion"]
+    text: Text
+    answer_type: AnswerType = "text"
+    categories: tuple[Category, ...] = Field(default=(), max_length=MAX_CATEGORIES)
+
+    @model_validator(mode="after")
+    def _shape(self) -> Suggestion:
+        if self.kind != "question" and (self.answer_type != "text" or self.categories):
+            raise ValueError("a suggested criterion has no answer type or categories")
+        if self.kind == "question":
+            Question(
+                id="Q1", text=self.text, answer_type=self.answer_type, categories=self.categories
+            )
+        return self
+
+
 class Protocol(_Frozen):
     """A whole protocol version: what ``questions.vNNN.yaml`` holds."""
 
@@ -106,9 +132,13 @@ class Protocol(_Frozen):
     exclusion: tuple[Criterion, ...] = Field(default=(), max_length=MAX_CRITERIA)
     recommendation: Recommendation | None = None
     clarifying_questions: tuple[Text, ...] = Field(default=(), max_length=MAX_CLARIFYING)
+    suggestions: tuple[Suggestion, ...] = Field(default=(), max_length=MAX_SUGGESTIONS)
 
     @model_validator(mode="after")
     def _ids_consistent(self) -> Protocol:
+        suggestion_ids = [s.id for s in self.suggestions]
+        if len(set(suggestion_ids)) != len(suggestion_ids):
+            raise ValueError("suggestion ids must be unique")
         question_ids = [q.id for q in self.questions]
         if len(set(question_ids)) != len(question_ids):
             raise ValueError("question ids must be unique")
@@ -230,6 +260,19 @@ SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
             "additionalProperties": False,
         },
         "clarifying_questions": {"type": "array", "maxItems": MAX_CLARIFYING, "items": _TEXT},
+        "suggestions": {
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "maxItems": MAX_SUGGESTIONS,
+                    "items": {"anyOf": _QUESTION_SHAPES},
+                },
+                "inclusion": {"type": "array", "maxItems": MAX_SUGGESTIONS, "items": _TEXT},
+                "exclusion": {"type": "array", "maxItems": MAX_SUGGESTIONS, "items": _TEXT},
+            },
+            "additionalProperties": False,
+        },
     },
     "required": ["review_question", "questions", "inclusion", "exclusion", "recommendation"],
     "additionalProperties": False,
@@ -291,9 +334,87 @@ def protocol_from_output(output: Any) -> Protocol:
             "exclusion": _criteria("E", output["exclusion"]),
             "recommendation": output["recommendation"],
             "clarifying_questions": output.get("clarifying_questions", []),
+            "suggestions": _suggestions(output.get("suggestions") or {}, output["questions"]),
         },
         "scoping output",
     )
+
+
+def _suggestions(
+    offered: dict[str, Any], drafted: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The agent's optional additions as :class:`Suggestion` data, numbered ``S1…``, at most
+    :data:`MAX_SUGGESTIONS` (questions first, then inclusion, then exclusion).
+
+    A suggested question that repeats a drafted one (:func:`is_duplicate`) is dropped, so one
+    click never adds a near-duplicate.
+    """
+    items: list[dict[str, Any]] = [
+        {
+            "kind": "question",
+            "text": q["text"],
+            "answer_type": q["answer_type"],
+            "categories": q.get("categories", []),
+        }
+        for q in offered.get("questions", [])
+        if not any(is_duplicate(q["text"], d["text"]) for d in drafted)
+    ]
+    items += [{"kind": "inclusion", "text": t} for t in offered.get("inclusion", [])]
+    items += [{"kind": "exclusion", "text": t} for t in offered.get("exclusion", [])]
+    return [{"id": f"S{n}", **item} for n, item in enumerate(items[:MAX_SUGGESTIONS], start=1)]
+
+
+def without_repeated_suggestions(protocol: Protocol) -> Protocol:
+    """``protocol`` without the suggested questions that repeat one of its questions, renumbered.
+
+    For a draft whose questions were merged after the agent's output (a person's question list):
+    the agent was told not to repeat those questions, so its suggestions were not checked
+    against them.
+    """
+    kept = [
+        s
+        for s in protocol.suggestions
+        if s.kind != "question" or not any(is_duplicate(s.text, q.text) for q in protocol.questions)
+    ]
+    renumbered = [{**s.model_dump(mode="json"), "id": f"S{n}"} for n, s in enumerate(kept, 1)]
+    return _validate({**protocol.model_dump(mode="json"), "suggestions": renumbered}, "protocol")
+
+
+def accept_suggestion(protocol: Protocol, suggestion_id: str) -> Protocol:
+    """``protocol`` with suggestion ``suggestion_id`` moved into its questions or criteria.
+
+    The new item gets the next id of its kind (``Q…``, ``I…``, ``E…``); a question keeps its answer
+    type and categories and is marked ``source: user`` (the person chose it).
+
+    Raises:
+        ProtocolError: no such suggestion, a question it repeats is already in the protocol (the
+            person may have added it by hand), or the protocol would break its limits.
+    """
+    chosen = next((s for s in protocol.suggestions if s.id == suggestion_id), None)
+    if chosen is None:
+        raise ProtocolError(f"the protocol has no suggestion {suggestion_id!r}")
+    data = protocol.model_dump(mode="json")
+    data["suggestions"] = [s for s in data["suggestions"] if s["id"] != suggestion_id]
+    if chosen.kind == "question":
+        repeated = next((q for q in protocol.questions if is_duplicate(chosen.text, q.text)), None)
+        if repeated is not None:
+            raise ProtocolError(f"{suggestion_id} repeats {repeated.id}, already in the protocol")
+        number = 1 + max((int(q.id[1:]) for q in protocol.questions), default=0)
+        data["questions"].append(
+            {
+                "id": f"Q{number}",
+                "text": chosen.text,
+                "answer_type": chosen.answer_type,
+                "categories": list(chosen.categories),
+                "source": "user",
+            }
+        )
+    else:
+        key, prefix = ("inclusion", "I") if chosen.kind == "inclusion" else ("exclusion", "E")
+        items = getattr(protocol, key)
+        number = 1 + max((int(c.id[1:]) for c in items), default=0)
+        data[key].append({"id": f"{prefix}{number}", "text": chosen.text})
+    return _validate(data, "protocol")
 
 
 def _criteria(prefix: str, texts: Iterable[str]) -> list[dict[str, str]]:

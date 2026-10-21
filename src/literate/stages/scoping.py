@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import ProjectFlow
-from literate.core.machine import TransitionError
+from literate.core.machine import TransitionError, require_human
 from literate.core.models import ChatMessage
 from literate.core.protocol import (
     SCOPING_OUTPUT_SCHEMA,
@@ -27,8 +27,13 @@ from literate.core.protocol import (
     merge_questions,
     parse_question_list,
     protocol_from_output,
+    protocol_from_yaml,
     protocol_to_yaml,
     scoping_output_rules,
+    without_repeated_suggestions,
+)
+from literate.core.protocol import (
+    accept_suggestion as accept_one,
 )
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
@@ -56,6 +61,13 @@ Draft:
   language), leave it out and ask for the value in clarifying_questions.
 - recommendation: the review type that fits ("scoping", "systematic" or "rapid") and why.
 - clarifying_questions: what you would ask the person before going further (at most a few).
+- suggestions: 2 to 5 further questions or criteria the person might want but did not ask for,
+  kept out of the draft so they can add each with one click. Write each exactly as it would
+  appear in the protocol, not as advice: a question goes under "questions" with its
+  answer_type ({"text": "Does the study compare the chatbot with a human tutor?",
+  "answer_type": "yes_no"}); a criterion goes under "inclusion" or "exclusion" as the criterion
+  itself ("Studies set outside education"). Offer ones that would change what the review finds;
+  never repeat what is in the draft.
 
 Ground everything in the project brief and the uploads below. If the person supplied questions,
 they are kept as they are: do not repeat them; add only what is missing. If notes from the
@@ -152,6 +164,7 @@ def run_scoping(
         if user_questions:
             merged = merge_questions(user_questions, protocol.questions)
             protocol = Protocol.model_validate({**protocol.model_dump(), "questions": merged})
+            protocol = without_repeated_suggestions(protocol)  # the person's questions too
     except (ProtocolError, ValueError) as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
     store = flow.store
@@ -162,6 +175,33 @@ def run_scoping(
     return ScopingOutcome(
         ok=True, stop_reason=result.stop_reason, protocol_version=version, cost_usd=result.cost_usd
     )
+
+
+def accept_suggestion(flow: ProjectFlow, suggestion_id: str, by: str) -> int:
+    """Add suggestion ``suggestion_id`` of the draft awaiting review; returns the new version.
+
+    The draft with the suggestion moved in is the person's edit (:meth:`ProjectFlow.edit_protocol`).
+
+    Raises:
+        TransitionError: ``scoping`` is not awaiting review, or has no draft.
+        ApprovalError: ``by`` is not a person.
+        ProtocolError: no such suggestion, it repeats a question already in the draft, or the
+            draft cannot be read.
+    """
+    # the person and the stage first, as edit_protocol checks them: a refusal says why it is
+    # refused, not that the suggestion is unknown
+    require_human(by, "add a suggestion")
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status != "awaiting_review":
+        raise TransitionError(
+            f"suggestions are added while scoping awaits review; the project is at "
+            f"{machine.current_checkpoint} ({machine.status})"
+        )
+    latest = flow.store.read_latest("protocol")
+    if latest is None:
+        raise TransitionError("scoping has no draft protocol")
+    protocol = accept_one(protocol_from_yaml(latest[1]), suggestion_id)
+    return flow.edit_protocol(protocol_to_yaml(protocol), by=by)
 
 
 def _first_message(

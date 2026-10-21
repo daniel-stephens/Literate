@@ -66,11 +66,12 @@ LOGS: dict[str, type[StoreModel]] = {
     "costs": CostRecord,
 }
 
-DocumentKind = Literal["brief", "protocol", "report", "query_plan", "snowball"]
+DocumentKind = Literal["brief", "protocol", "directions", "report", "query_plan", "snowball"]
 # kind -> (folder, file name pattern with the version number)
 VERSIONED: dict[str, tuple[str, str]] = {
     "brief": ("brief", "brief.v{n:03d}.md"),
     "protocol": ("protocol", "questions.v{n:03d}.yaml"),
+    "directions": ("protocol", "directions.v{n:03d}.yaml"),
     "report": ("reports", "report.v{n:03d}.md"),
     "query_plan": ("searches", "plan.v{n:03d}.yaml"),
     "snowball": ("searches", "snowball.v{n:03d}.yaml"),
