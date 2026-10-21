@@ -173,14 +173,19 @@ function DatabaseModal({
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
+  const closing = useRef(onClose);
+  useEffect(() => {
+    closing.current = onClose;
+  });
+  // focus Done once when the modal opens; later renders (a test, a save) leave focus alone
   useEffect(() => {
     close.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") closing.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>

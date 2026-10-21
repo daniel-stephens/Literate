@@ -175,6 +175,32 @@ describe("DatabaseConnection", () => {
     expect(within(dialog).getByRole("checkbox", { name: "Use arXiv" })).toBeDisabled();
   });
 
+  it("keeps focus where it is while a choice is saved", async () => {
+    stub(CONFIG);
+    render(<DatabaseConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Manage…" }));
+    const box = within(screen.getByRole("dialog")).getByRole("checkbox", { name: "Use OpenAlex" });
+    box.focus();
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(box).not.toBeChecked());
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(box).toHaveFocus();
+  });
+
+  it("closes on the backdrop", async () => {
+    stub(CONFIG);
+    const { container } = render(<DatabaseConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Manage…" }));
+    await userEvent.click(container.querySelector(".modal-backdrop")!);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("treats an older server without per-review config as the defaults", async () => {
+    stub(CONFIG, undefined, { configStatus: 404 });
+    render(<DatabaseConnection slug="demo" person="dana" />);
+    expect(await screen.findByText("Databases: 2 in use, not tested yet")).toBeInTheDocument();
+  });
+
   it("says when the review's config cannot be read", async () => {
     stub(CONFIG, undefined, { configStatus: 422 });
     render(<DatabaseConnection slug="demo" person="dana" />);
