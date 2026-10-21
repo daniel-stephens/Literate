@@ -929,3 +929,7 @@ table.data tr:last-child td { border-bottom: none; }
 .query-head .link { margin-left: auto; font-size: 0.8125rem; }
 .query-edit { width: 100%; font-family: var(--mono, ui-monospace, monospace); font-size: 0.8125rem; resize: vertical; }
 .query-save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+.go-back { align-self: flex-start; margin: 0.35rem 0 0; font-size: 0.8125rem; }
+.stage-scroll > .go-back { display: block; margin: 0 auto 1rem; }
+.go-back-confirm { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.5rem 0 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); }
+.go-back-confirm p { margin: 0; font-size: 0.875rem; }
