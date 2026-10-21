@@ -5,11 +5,14 @@ export default function ProtocolDocument({
   version,
   text,
   note,
+  onAddSuggestion,
 }: {
   title: string;
   version: number;
   text: string;
   note?: string;
+  /** Given while the draft awaits review: adds one suggestion as the person's new version. */
+  onAddSuggestion?: (id: string) => void;
 }) {
   const protocol = title === "Protocol" ? readProtocol(text) : null;
   return (
@@ -20,7 +23,7 @@ export default function ProtocolDocument({
         </h2>
         {note && <p className="doc-note">{note}</p>}
       </header>
-      {protocol ? <Readable protocol={protocol} /> : <div className="prose">{text}</div>}
+      {protocol ? <Readable protocol={protocol} onAddSuggestion={onAddSuggestion} /> : <div className="prose">{text}</div>}
       <details className="source">
         <summary>{protocol ? "YAML source" : "Source"}</summary>
         <pre data-testid="draft">{text}</pre>
@@ -29,7 +32,7 @@ export default function ProtocolDocument({
   );
 }
 
-function Readable({ protocol }: { protocol: ProtocolView }) {
+function Readable({ protocol, onAddSuggestion }: { protocol: ProtocolView; onAddSuggestion?: (id: string) => void }) {
   return (
     <div className="readable">
       <section className="rq">
@@ -75,6 +78,36 @@ function Readable({ protocol }: { protocol: ProtocolView }) {
           </p>
         </section>
       )}
+      {protocol.suggestions.length > 0 && (
+        <section className="suggestions" aria-label="Suggested additions">
+          <h3>Suggested additions</h3>
+          <p className="hint">
+            Not in the protocol unless you add them.{onAddSuggestion ? "" : " They can be added while the draft awaits your review."}
+          </p>
+          <ul>
+            {protocol.suggestions.map((s) => (
+              <li key={s.id}>
+                <span className="chip">{SUGGESTION_KIND[s.kind] ?? s.kind}</span>
+                {s.kind === "question" && <span className="chip">{answerLabel(s.answerType)}</span>}
+                <span className="suggestion-text">
+                  {s.text}
+                  {s.categories.length > 0 && <span className="categories"> ({s.categories.join(" · ")})</span>}
+                </span>
+                {onAddSuggestion && (
+                  <button
+                    type="button"
+                    className="secondary small"
+                    aria-label={`Add: ${s.text}`}
+                    onClick={() => onAddSuggestion(s.id)}
+                  >
+                    + Add
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {protocol.clarifying.length > 0 && (
         <section className="clarify">
           <h3>Still to clarify</h3>
@@ -89,6 +122,8 @@ function Readable({ protocol }: { protocol: ProtocolView }) {
     </div>
   );
 }
+
+const SUGGESTION_KIND: Record<string, string> = { question: "Question", inclusion: "Include", exclusion: "Exclude" };
 
 function CriterionList({
   title,

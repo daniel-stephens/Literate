@@ -14,6 +14,14 @@ export interface QuestionView extends CriterionView {
   duplicateOf: string | null;
 }
 
+export interface SuggestionView {
+  id: string;
+  kind: string;
+  text: string;
+  answerType: string;
+  categories: string[];
+}
+
 export interface ProtocolView {
   reviewQuestion: string;
   questions: QuestionView[];
@@ -21,6 +29,7 @@ export interface ProtocolView {
   exclusion: CriterionView[];
   recommendation: { reviewType: string; reason: string } | null;
   clarifying: string[];
+  suggestions: SuggestionView[];
 }
 
 type Node = string | null | Node[] | { [key: string]: Node };
@@ -49,6 +58,12 @@ export function readProtocol(text: string): ProtocolView | null {
     clarifying: asList(data.clarifying_questions).flatMap((item) => {
       const value = asString(item);
       return value ? [value] : [];
+    }),
+    suggestions: asList(data.suggestions).flatMap((item) => {
+      const question = asQuestion(item);
+      if (!question || !isMap(item)) return [];
+      const kind = asString(item.kind) ?? "question";
+      return [{ id: question.id, kind, text: question.text, answerType: question.answerType, categories: question.categories }];
     }),
   };
 }

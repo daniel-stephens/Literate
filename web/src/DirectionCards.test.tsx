@@ -1,0 +1,96 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import DirectionCards from "./DirectionCards";
+import type { Directions } from "./api";
+
+const FOUND: Directions = {
+  version: 1,
+  request: "something about chatbots and students",
+  notes: null,
+  directions: [
+    {
+      id: "D1",
+      title: "Academic performance",
+      review_question: "How do chatbots affect grades?",
+      finds: "Effects on grades.",
+      helps: "Teachers.",
+      scope: "medium",
+      query: "chatbot AND grades",
+      pilot: {
+        database: "openalex",
+        total: 48929,
+        reason: null,
+        examples: [{ id: "openalex-W1", title: "A chatbot study", year: 2023, venue: null, doi: null, url: null, abstract: "About grades." }],
+      },
+    },
+    {
+      id: "D2",
+      title: "Wellbeing",
+      review_question: "How do chatbots affect wellbeing?",
+      finds: "Effects on wellbeing.",
+      helps: "Counsellors.",
+      scope: "broad",
+      query: "chatbot AND wellbeing",
+      pilot: { database: "openalex", total: null, reason: "openalex: HTTP 503", examples: [] },
+    },
+  ],
+};
+
+function stub(found: Directions | { version: null; directions: [] }) {
+  const calls: { url: string; body: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url === "/api/projects/demo/checkpoints/scoping/directions") return new Response(JSON.stringify(found), { status: 200 });
+      return new Response(JSON.stringify({ job_id: "job-1" }), { status: 202 });
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+const props = { slug: "demo", person: "dana", revision: 0, canDraft: true, folded: false, onStarted: vi.fn(), onError: vi.fn() };
+
+describe("DirectionCards", () => {
+  it("shows each direction with its pilot count and examples", async () => {
+    stub(FOUND);
+    render(<DirectionCards {...props} />);
+    expect(await screen.findByText("How do chatbots affect grades?")).toBeInTheDocument();
+    expect(screen.getByText("~48,929")).toBeInTheDocument();
+    expect(screen.getByText("Quick search not run: openalex: HTTP 503")).toBeInTheDocument();
+    expect(screen.getByText("You asked: “something about chatbots and students”")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "A chatbot study" }));
+    expect(screen.getByRole("dialog", { name: "A chatbot study" })).toBeInTheDocument();
+    expect(screen.getByText("About grades.")).toBeInTheDocument();
+  });
+
+  it("drafts the chosen direction", async () => {
+    const calls = stub(FOUND);
+    const onStarted = vi.fn();
+    render(<DirectionCards {...props} onStarted={onStarted} />);
+    const card = (await screen.findByText("Wellbeing")).closest("li")!;
+    await userEvent.click(within(card).getByRole("button", { name: "Draft this" }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith('Drafting the protocol for "Wellbeing".'));
+    expect(calls.some((c) => c.url === "/api/projects/demo/checkpoints/scoping/directions/D2/draft")).toBe(true);
+  });
+
+  it("cannot draft while a draft awaits review, and folds away under a draft", async () => {
+    stub(FOUND);
+    const { rerender } = render(<DirectionCards {...props} canDraft={false} />);
+    expect((await screen.findAllByRole("button", { name: "Draft this" }))[0]).toBeDisabled();
+    rerender(<DirectionCards {...props} canDraft={false} folded />);
+    expect(await screen.findByText("Directions explored (v1)")).toBeInTheDocument();
+  });
+
+  it("invites exploring when there are no directions yet", async () => {
+    const calls = stub({ version: null, directions: [] });
+    const onStarted = vi.fn();
+    render(<DirectionCards {...props} onStarted={onStarted} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Explore directions" }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalled());
+    expect(calls.find((c) => c.url.endsWith("/scoping/explore"))?.body).toEqual({ request: "" });
+  });
+});

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
+import DirectionCards from "./DirectionCards";
 import GatherPage from "./GatherPage";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
@@ -205,7 +206,21 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               onChanged={() => setRevision((n) => n + 1)}
               onConfigure={() => setView("project")}
             />
-          ) : showingCurrent ? (
+          ) : null}
+
+          {viewing === "scoping" && currentStage === "scoping" && (
+            <DirectionCards
+              slug={slug}
+              person={person}
+              revision={revision}
+              canDraft={status.status !== "awaiting_review" && status.status !== "approved" && status.status !== "drafting"}
+              folded={draft?.version != null || status.status === "drafting"}
+              onStarted={(message) => setNotice(message)}
+              onError={(message) => setError(message)}
+            />
+          )}
+
+          {viewing === "gather" ? null : showingCurrent ? (
             currentStage === "scoping" && status.status === "drafting" ? (
               <div className="skeleton tall" aria-hidden="true">
                 <span />
@@ -214,7 +229,18 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                 <span />
               </div>
             ) : (
-              <DraftPanel draft={draft} />
+              <DraftPanel
+                draft={draft}
+                onAddSuggestion={
+                  checkpoint === "scoping" && awaiting && named && !busy
+                    ? (id) =>
+                        void act(
+                          () => api.acceptSuggestion(slug, id, person.trim()),
+                          (saved) => setNotice(`Added. Saved as protocol v${saved.protocol_version}.`),
+                        )
+                    : undefined
+                }
+              />
             )
           ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
             <DraftPanel draft={past.draft} />
@@ -477,7 +503,7 @@ function settingValue(key: string, value: unknown): string {
   return String(value).replaceAll("_", " ");
 }
 
-function DraftPanel({ draft }: { draft: Draft | null }) {
+function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSuggestion?: (id: string) => void }) {
   if (draft === null) return null;
   if (draft.settings) {
     return (
@@ -504,7 +530,15 @@ function DraftPanel({ draft }: { draft: Draft | null }) {
   }
   if (draft.version != null && draft.text != null) {
     const title = DOCUMENT_LABELS[draft.document ?? "brief"] ?? "Draft";
-    return <ProtocolDocument title={title} version={draft.version} text={draft.text} note={draft.note} />;
+    return (
+      <ProtocolDocument
+        title={title}
+        version={draft.version}
+        text={draft.text}
+        note={draft.note}
+        onAddSuggestion={onAddSuggestion}
+      />
+    );
   }
   const facts = Object.fromEntries(Object.entries(draft).filter(([key]) => !BASE_KEYS.has(key)));
   if (Object.keys(facts).length > 0) {
