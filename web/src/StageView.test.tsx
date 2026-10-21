@@ -136,7 +136,7 @@ describe("StageView", () => {
   it("shows what the agent understood only while no protocol is drafted", async () => {
     const understood = { understanding: [{ label: "Years", value: "2020 to date" }], ready: false };
     const current = { status: status({ status: "not_started" }), version: null as number | null };
-    mockApi((method, path) => {
+    mockApi((_method, path) => {
       if (path === "/projects/demo") return [200, current.status];
       if (path.endsWith("/scoping/understanding")) return [200, understood];
       if (path === "/projects/demo/checkpoints/scoping") {
