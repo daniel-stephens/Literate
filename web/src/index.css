@@ -889,7 +889,6 @@ table.data tr:last-child td { border-bottom: none; }
 .understanding h2 { font-size: 1.25rem; margin: 0; }
 .understanding-next { margin: 0.6rem 0 0; color: var(--ink-soft); font-size: 0.9375rem; }
 .understanding-next.ready { color: var(--ok); font-weight: 600; }
-.use-library { margin: 0.75rem 0 0; }
 /* Gather: the steps, and the library beside them; one column when the page is narrow */
 .gather-page { container-type: inline-size; }
 .gather-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 1rem; align-items: start; }

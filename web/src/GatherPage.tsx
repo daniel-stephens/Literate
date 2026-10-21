@@ -253,14 +253,7 @@ function UploadStep({ status }: StepProps) {
 }
 
 /** Under the steps, bottom right: approve the library as the person and start the query agent. */
-function NextToSearch({
-  slug,
-  person,
-  status,
-  start,
-  onChanged,
-  setError,
-}: StepProps) {
+function NextToSearch({ slug, person, status, start, onChanged, setError }: StepProps) {
   const papers = status.papers;
   const awaiting = status.status === "awaiting_review";
   const [advancing, setAdvancing] = useState(false);
@@ -284,15 +277,10 @@ function NextToSearch({
   return (
     <div className="gather-next">
       <span className="quiet">
-        Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`}{" "}
-        with your name, and the agent drafts and tests a query for each
-        database.
+        Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name, and the agent drafts and
+        tests a query for each database.
       </span>
-      <button
-        type="button"
-        disabled={!named || advancing}
-        onClick={() => void next()}
-      >
+      <button type="button" disabled={!named || advancing} onClick={() => void next()}>
         Next: search the databases <span aria-hidden="true">→</span>
       </button>
     </div>

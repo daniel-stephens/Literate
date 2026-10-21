@@ -152,6 +152,8 @@ describe("Gather page", () => {
     expect(row).toHaveTextContent("2023");
     expect(row).toHaveAccessibleName("First paper, new, 2023, PDF");
     expect(within(panel).getByText("1 paper")).toBeInTheDocument();
+    // the library's count (from the status) brings up Next
+    expect(await screen.findByText(/Approves the library of 1 paper/)).toBeInTheDocument();
   });
 
   it("goes on to the database searches from the papers uploaded before Gather", async () => {
