@@ -59,6 +59,8 @@ function stub(
         return options.configStatus ? json({ detail: "config.yaml cannot be read: bad" }, options.configStatus) : json(saved);
       }
       if (url === "/api/config/connectors/check") {
+        const asked = JSON.parse(String(init?.body ?? "{}")).names as string[] | undefined;
+        if (asked) return json({ connectors: [{ name: asked[0], status: "ok", reason: null, total: 7, ms: 50 }] });
         return json({
           connectors: [
             { name: "arxiv", status: "ok", reason: null, total: 1655796, ms: 420 },
@@ -135,10 +137,19 @@ describe("ProjectConfig", () => {
     expect(screen.getByText("Not tested: IEEE_API_KEY is not set")).toBeInTheDocument();
     expect(screen.getByText("1 of 2 databases in use connected")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Test arXiv" }));
+    await waitFor(() => expect(screen.getByText(/Last tested/)).toBeInTheDocument());
+    expect(screen.getByText("Failed: openalex: HTTP 503")).toBeInTheDocument(); // the earlier answer stays
     const bodies = fetchMock.mock.calls
       .filter(([url]) => url === "/api/config/connectors/check")
       .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
     expect(bodies).toEqual([{}, { names: ["arxiv"] }]);
+  });
+
+  it("counts only tested databases when some are not tested yet", async () => {
+    stub(CONFIG);
+    render(<ProjectConfig slug="demo" spent={0} person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Test arXiv" }));
+    expect(await screen.findByText("1 of 1 tested connected · 1 not tested yet")).toBeInTheDocument();
   });
 
   it("tests without a name; changing what is used needs one", async () => {

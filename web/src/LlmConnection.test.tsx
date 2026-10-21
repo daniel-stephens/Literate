@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LlmConnection, { LlmPill } from "./LlmConnection";
@@ -106,8 +106,7 @@ describe("LlmConnection", () => {
     expect(model).toHaveValue("llama3.1:8b"); // the first listed model is picked
     const suggestions = [...document.querySelectorAll("#llm-model-options option")].map((o) => o.getAttribute("value"));
     expect(suggestions).toEqual(["llama3.1:8b", "qwen2.5:7b"]);
-    await userEvent.clear(model);
-    await userEvent.type(model, "qwen2.5:7b"); // a listed name: tested at once
+    fireEvent.change(model, { target: { value: "qwen2.5:7b" } }); // a suggestion picked: tested at once
     await waitFor(() => expect(checks.at(-1)).toEqual({ runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -140,29 +139,29 @@ describe("LlmConnection", () => {
       vi.fn(async (url: string) => {
         const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
         if (url === "/api/config") return json(SERVER);
-        if (url === "/api/projects/demo/config") return json({ ...DEFAULT_CONFIG, runtime: "local", model: "a" });
+        if (url === "/api/projects/demo/config") return json({ ...DEFAULT_CONFIG, runtime: "local", model: "aa" });
         checks += 1;
-        if (checks === 1) return json(answer({ runtime: "local", model: "a", models: ["a", "b"], tools: true })); // the bar
+        if (checks === 1) return json(answer({ runtime: "local", model: "a", models: ["aa", "bb"], tools: true })); // the bar
         return new Promise<Response>((resolve) => pending.push((value) => resolve(json(value))));
       }),
     );
-    const done = (model: string, tools: boolean) => answer({ runtime: "local", model, models: ["a", "b"], tools });
+    const done = (model: string, tools: boolean) => answer({ runtime: "local", model, models: ["aa", "bb"], tools });
     render(<LlmConnection slug="demo" person="dana" />);
     await screen.findByText("LLM connection: Active");
     await userEvent.click(screen.getByRole("button", { name: "Change…" }));
     const dialog = screen.getByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
     await waitFor(() => expect(pending).toHaveLength(1));
-    pending[0](done("a", true));
+    pending[0](done("aa", true));
     const model = await within(dialog).findByRole("combobox", { name: "Model" });
     await within(dialog).findByText(/2 models listed/);
-    await userEvent.clear(model);
-    await userEvent.type(model, "b"); // a listed name: tests b
-    await userEvent.clear(model);
-    await userEvent.type(model, "a"); // then a, before b answers
+    fireEvent.change(model, { target: { value: "" } });
+    fireEvent.change(model, { target: { value: "bb" } }); // picks "bb": tests it
+    fireEvent.change(model, { target: { value: "" } });
+    fireEvent.change(model, { target: { value: "aa" } }); // then "aa", before "bb" answers
     await waitFor(() => expect(pending).toHaveLength(3));
-    pending[2](done("a", true));
-    pending[1](done("b", false)); // the stale answer arrives last
+    pending[2](done("aa", true));
+    pending[1](done("bb", false)); // the stale answer arrives last
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeEnabled());
     expect(within(dialog).queryByText(/cannot call tools/)).not.toBeInTheDocument();
   });
@@ -191,6 +190,28 @@ describe("LlmConnection", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeEnabled());
     expect(within(dialog).queryByText(/Connected in/)).not.toBeInTheDocument();
     expect(within(dialog).getByText("Test the connection before saving.")).toBeInTheDocument();
+  });
+
+  it("does not test while a name is being typed, and offers only the server's models", async () => {
+    const { checks } = stub(DEFAULT_CONFIG, (body) =>
+      answer({ runtime: body.runtime, model: body.model, models: ["llama3.1", "llama3.1:8b"], tools: true }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Provider/ }), "local");
+    expect(within(dialog).queryByText(/pick one of the suggestions/)).not.toBeInTheDocument(); // none yet
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
+    await within(dialog).findByText(/2 models listed/);
+    const before = checks.length;
+    const model = within(dialog).getByRole("combobox", { name: "Model" });
+    await userEvent.clear(model);
+    await userEvent.type(model, "llama3.1:8b"); // passes through "llama3.1" while typing
+    expect(checks.length).toBe(before); // no test mid-typing
+    const suggestions = [...document.querySelectorAll("#llm-model-options option")].map((o) => o.getAttribute("value"));
+    expect(suggestions).toEqual(["llama3.1", "llama3.1:8b"]); // never the typed text itself
+    await userEvent.tab();
+    await waitFor(() => expect(checks.length).toBe(before + 1));
   });
 
   it("saves a model name typed by hand", async () => {

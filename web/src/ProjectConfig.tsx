@@ -275,8 +275,10 @@ function DatabaseStatus({
   onTestAll: () => void;
 }) {
   const tested = inUse.filter((name) => checks[name]);
+  const untested = inUse.length - tested.length;
   const connected = tested.filter((name) => checks[name].status === "ok").length;
-  const tone = tested.length === 0 ? "checking" : connected === inUse.length ? "on" : connected === 0 ? "off" : "warn";
+  const tone =
+    tested.length === 0 ? "checking" : connected < tested.length ? (connected === 0 ? "off" : "warn") : untested ? "checking" : "on";
   return (
     <div className={`db-status llm-bar ${tone}`} role="status">
       <span className="dot" aria-hidden="true" />
@@ -284,7 +286,9 @@ function DatabaseStatus({
         <strong>
           {tested.length === 0
             ? "Connections not tested yet"
-            : `${connected} of ${inUse.length} databases in use connected`}
+            : untested > 0
+              ? `${connected} of ${tested.length} tested connected · ${untested} not tested yet`
+              : `${connected} of ${inUse.length} databases in use connected`}
         </strong>
         <span className="hint">
           {testedAt ? `Last tested at ${testedAt.toLocaleTimeString()}` : "Each test is a one-record live search."}

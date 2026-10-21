@@ -134,6 +134,7 @@ function LlmModal({
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLSelectElement>(null);
   const latest = useRef(0); // only the newest test's answer is shown
+  const asked = useRef(""); // the model the newest test asked about
   const named = person.trim() !== "";
 
   useEffect(() => {
@@ -151,7 +152,6 @@ function LlmModal({
   // a local server's own list; for a cloud provider the priced chat models (its list has embeddings,
   // image and audio models too)
   const listed = local ? (check?.active ? check.models : []) : (info?.models ?? []).map((m) => m.id);
-  const options = model && !listed.includes(model) ? [model, ...listed] : listed;
 
   /** Drop the shown result, and any test still running for the old provider or address. */
   function forget() {
@@ -163,6 +163,7 @@ function LlmModal({
   /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
   async function test(chosen: string = model) {
     const ticket = ++latest.current;
+    asked.current = chosen.trim();
     setTesting(true);
     setError(null);
     const address = local ? baseUrl.trim() || null : null;
@@ -263,21 +264,26 @@ function LlmModal({
             value={model}
             placeholder={info?.default_model ?? (local ? "Type a model name, or test to list the server's models" : "the provider's default")}
             onChange={(e) => {
-              setModel(e.target.value);
-              // picked from the suggestions: say at once what this model can do
-              if (local && listed.includes(e.target.value)) void test(e.target.value);
+              const next = e.target.value;
+              // a suggestion picked arrives without a typing kind (or as a replacement); keystrokes
+              // say insertText / deleteContentBackward, and are tested on leaving the field instead
+              const kind = (e.nativeEvent as InputEvent).inputType;
+              const picked = listed.includes(next) && (!kind || kind === "insertReplacementText");
+              setModel(next);
+              if (local && picked) void test(next);
             }}
             onBlur={() => {
-              if (local && model.trim() && model.trim() !== check?.model) void test(model.trim()); // typed by hand
+              const typed = model.trim();
+              if (local && typed && typed !== asked.current) void test(typed); // typed by hand
             }}
           />
           <datalist id="llm-model-options">
-            {options.map((id) => (
+            {listed.map((id) => (
               <option key={id} value={id} />
             ))}
           </datalist>
           <span className="hint">
-            Type any model name{options.length > 0 ? ", or pick one of the suggestions" : ""}.
+            Type any model name{listed.length > 0 ? ", or pick one of the suggestions" : ""}.
             {info?.default_model ? ` Empty means ${info.default_model}.` : ""}
           </span>
           {!local && model.trim() && (info?.models?.length ?? 0) > 0 && !isPriced(model.trim(), info?.models ?? []) && (
