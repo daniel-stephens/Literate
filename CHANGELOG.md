@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-8b (#223): the scoping chat is a conversation: before a draft, **Send** is an interview turn and **Draft the protocol** starts the draft (it leads once the agent is ready); the Scoping page shows "What the agent understood so far"; at awaiting review, **Ask for changes** revises the draft (needs your name); the guidance says how.
 - H1-8a (#221): scoping as a conversation: `POST …/scoping/talk` is an interview turn (the agent asks one or two questions, confirms, keeps a summary, says when it can draft; no stage moves), `GET …/scoping/understanding`; a scoping run's first message carries the conversation and the summary; `POST …/scoping/revise` sends a draft awaiting review back with the person's message and drafts the next version.
 - H1-7b (#219): attach your own documents in the scoping chat: a paperclip button (PDF, Word, .txt, .md, several at once), the attached documents as chips with their size and a remove ×; refusals show the server's reason; attaching needs your name.
 - H1-7a (#217): scoping reads the person's own documents: attachments (PDF, .docx, .txt, .md, up to 20 MB) kept in `attachments/`, apart from the library; text extracted on upload (a file without text is refused); the scoping, chat and explore agents see it (40,000 characters in total). API: `PUT/DELETE …/attachments/{name}`, `GET …/attachments`; a removed attachment is withdrawn to `attachments/withdrawn/`, never deleted.

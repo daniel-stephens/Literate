@@ -147,7 +147,7 @@ describe("StageView", () => {
       return base(method, path, body);
     });
     const { unmount } = render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByText("Describe your review in the chat")).toBeInTheDocument();
+    expect(await screen.findByText("Talk your review through in the chat")).toBeInTheDocument();
     unmount();
     current.status = status();
     render(<StageView slug="demo" person="dana" />);

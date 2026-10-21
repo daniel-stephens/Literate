@@ -143,7 +143,7 @@ describe("ChatPanel", () => {
     expect(await screen.findByText("Recorded while the page was loading.")).toBeInTheDocument();
   });
 
-  it("drafts the protocol from a scoping message and then shows it is ready", async () => {
+  it("drafts the protocol on request and then offers to revise it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     checkpoint = "scoping";
     let polls = 0;
@@ -172,9 +172,9 @@ describe("ChatPanel", () => {
       return new Response(JSON.stringify({ messages: history }), { status: 200 });
     });
     render(<ChatPanel slug="demo" />);
-    await screen.findByPlaceholderText("Say what this review should cover");
+    await screen.findByPlaceholderText("Say what this review should cover, or answer the agent");
     await userEvent.type(screen.getByLabelText("Message"), "whole books");
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.click(screen.getByRole("button", { name: "Draft the protocol" }));
     expect(await screen.findByTestId("running")).toBeInTheDocument();
     expect(posted).toEqual([{ request: "whole books" }]);
     await act(async () => {
@@ -182,7 +182,7 @@ describe("ChatPanel", () => {
     });
     expect(await screen.findByText("Should multimodal documents count?")).toBeInTheDocument();
     expect(screen.queryByTestId("running")).not.toBeInTheDocument();
-    expect(screen.getByText("The protocol is ready for you to approve.")).toBeInTheDocument();
+    expect(screen.getByText(/Ask for changes and the agent revises the draft/)).toBeInTheDocument();
     vi.useRealTimers();
   });
 
@@ -265,7 +265,7 @@ describe("ChatPanel", () => {
     render(<ChatPanel slug="demo" viewing="gather" />);
     await openChat();
     expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("widget");
-    expect(screen.getByPlaceholderText("Say what this review should cover")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Say what this review should cover, or answer the agent")).toBeInTheDocument();
   });
 
   it("is a closed widget elsewhere that counts new messages and closes again", async () => {
@@ -372,5 +372,71 @@ describe("ChatPanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Remove notes.md" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("the project is busy with a run");
     expect(screen.getByRole("list", { name: "Attached documents" })).toHaveTextContent("notes.md");
+  });
+
+  it("interviews before the draft: Send talks, and Draft the protocol leads once the agent is ready", async () => {
+    checkpoint = "scoping";
+    const talked: unknown[] = [];
+    let ready = false;
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith("/scoping/understanding")) {
+        return new Response(JSON.stringify({ understanding: [], ready }), { status: 200 });
+      }
+      if (path.endsWith("/scoping/talk")) {
+        const body = JSON.parse(String(init?.body));
+        talked.push(body);
+        ready = true;
+        history = [...history, message("user", body.text), message("agent", "Shall I draft it now?")];
+        return new Response(
+          JSON.stringify({ ok: true, reply: "Shall I draft it now?", understanding: [], ready: true, stop_reason: "completed", reason: null, cost_usd: 0 }),
+          { status: 200 },
+        );
+      }
+      if (path.endsWith("/scoping/run")) throw new Error("must not draft");
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    expect(await screen.findByText(/It asks what it needs, then drafts the protocol when you say so/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Draft the protocol" })).toHaveClass("secondary");
+    await userEvent.type(screen.getByLabelText("Message"), "2020 to date, every dataset");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Shall I draft it now?")).toBeInTheDocument();
+    expect(talked).toEqual([{ text: "2020 to date, every dataset" }]);
+    expect(posted).toEqual([]); // the general chat was not used
+    await waitFor(() => expect(screen.getByRole("button", { name: "Draft the protocol" })).not.toHaveClass("secondary"));
+    expect(screen.getByRole("button", { name: "Send" })).toHaveClass("secondary");
+  });
+
+  it("revises a draft awaiting review from a message, with the person's name", async () => {
+    checkpoint = "scoping";
+    stageStatus = "awaiting_review";
+    const revised: unknown[] = [];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith("/scoping/revise")) {
+        revised.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ job_id: "job-0002" }), { status: 202 });
+      }
+      if (path.endsWith("/jobs/job-0002")) {
+        return new Response(JSON.stringify({ job_id: "job-0002", state: "running" }), { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="" />);
+    await userEvent.type(await screen.findByLabelText("Message"), "Add 2019");
+    expect(screen.getByRole("button", { name: "Ask for changes" })).toBeDisabled();
+    unmount();
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    expect(await screen.findByPlaceholderText("What should change in the draft?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Draft the protocol" })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Message"), "Add 2019");
+    await userEvent.click(screen.getByRole("button", { name: "Ask for changes" }));
+    expect(await screen.findByText("Revising the draft…")).toBeInTheDocument();
+    expect(revised).toEqual([{ by: "dana", text: "Add 2019" }]);
   });
 });

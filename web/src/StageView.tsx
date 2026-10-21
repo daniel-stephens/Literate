@@ -6,6 +6,7 @@ import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
 import DirectionCards from "./DirectionCards";
+import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
@@ -207,6 +208,11 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               onConfigure={() => setView("project")}
             />
           ) : null}
+
+          {viewing === "scoping" &&
+            currentStage === "scoping" &&
+            draft?.version == null &&
+            status.status !== "drafting" && <Understanding slug={slug} revision={revision} />}
 
           {viewing === "scoping" && currentStage === "scoping" && (
             <DirectionCards

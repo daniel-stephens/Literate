@@ -31,6 +31,8 @@ export default function ChatPanel({
   const [place, setPlace] = useState<{ checkpoint: string; status: Status } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [exploring, setExploring] = useState(false); // the job running is an explore, not a draft
+  const [revising, setRevising] = useState(false); // the job running revises a draft awaiting review
+  const [ready, setReady] = useState(false); // the interview says it has enough to draft
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0); // messages already read while the widget was open
   const list = useRef<HTMLOListElement>(null);
@@ -47,6 +49,8 @@ export default function ChatPanel({
   const docked = place !== null && shown === "scoping";
   const scoping =
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
+  // a draft awaiting review: a message asks for changes, and the agent drafts the next version
+  const revisable = place?.checkpoint === "scoping" && place.status === "awaiting_review";
 
   useEffect(() => {
     let current = true;
@@ -99,6 +103,7 @@ export default function ChatPanel({
           }
           setJobId(null);
           setExploring(false);
+          setRevising(false);
           const result = job.result;
           if (job.state === "failed") setError(job.error ?? "the run failed");
           else if (result && !result.ok)
@@ -149,6 +154,23 @@ export default function ChatPanel({
     };
   }, [slug, docked]);
 
+  // whether the interview has enough to draft, so Draft the protocol can lead
+  useEffect(() => {
+    if (!scoping) return;
+    let current = true;
+    api
+      .understanding(slug)
+      .then((data) => {
+        if (current) setReady(data?.ready === true);
+      })
+      .catch(() => {
+        if (current) setReady(false); // an older server without the interview: no hint
+      });
+    return () => {
+      current = false;
+    };
+  }, [slug, scoping, revision]);
+
   async function attach(files: File[]) {
     if (files.length === 0) return;
     setAttaching(true);
@@ -184,18 +206,28 @@ export default function ChatPanel({
   async function send(event?: React.FormEvent) {
     event?.preventDefault();
     if (sending || jobId !== null || text.trim() === "") return;
+    if (revisable && !named) {
+      setError("Enter your name above to ask for changes to the draft.");
+      return;
+    }
     const message = text;
     setSending(true);
     setProposed(null);
     setError(null);
     try {
       if (scoping) {
-        setMessages((current) => [
-          ...current,
-          { role: "user", text: message, stage: "scoping", time: "" },
-        ]);
+        // the interview: the agent asks what it needs and drafts only when asked
+        setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
         setText("");
-        setJobId((await api.runScoping(slug, message)).job_id);
+        const reply = await api.talk(slug, message);
+        setReady(reply.ok && reply.ready);
+        if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
+        setRevision((n) => n + 1);
+      } else if (revisable) {
+        setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
+        setText("");
+        setRevising(true);
+        setJobId((await api.revise(slug, person.trim(), message)).job_id);
       } else {
         const reply = await api.chat(slug, message);
         setText("");
@@ -203,6 +235,25 @@ export default function ChatPanel({
         setError(reply.ok ? null : `The chat agent could not answer: ${reply.reason}`);
         setRevision((n) => n + 1);
       }
+    } catch (err) {
+      setRevising(false);
+      setError((err as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /** Start the draft from the conversation so far; a message in the box goes with it. */
+  async function draft() {
+    if (sending || jobId !== null) return;
+    const message = text.trim();
+    setSending(true);
+    setProposed(null);
+    setError(null);
+    try {
+      if (message) setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
+      setText("");
+      setJobId((await api.runScoping(slug, message)).job_id);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -231,10 +282,12 @@ export default function ChatPanel({
   }
 
   const lead = scoping
-    ? "This conversation drafts the protocol."
-    : place?.checkpoint === "scoping"
-      ? "The protocol is ready for you to approve."
-      : "Ask anything. You run any suggestion.";
+    ? "Tell the agent about your review. It asks what it needs, then drafts the protocol when you say so."
+    : revisable
+      ? "Ask for changes and the agent revises the draft. Approve it on the left when it is right."
+      : place?.checkpoint === "scoping"
+        ? "The protocol is approved."
+        : "Ask anything. You run any suggestion.";
 
   if (place === null && error === null) return null; // docked or widget is not known yet
 
@@ -305,7 +358,7 @@ export default function ChatPanel({
             <p>{m.text}</p>
           </li>
         ))}
-        {jobId !== null && (
+        {(jobId !== null || (sending && scoping)) && (
           <li className="message agent typing">
             <span className="who">Literate</span>
             <p data-testid="running">
@@ -314,7 +367,13 @@ export default function ChatPanel({
                 <span />
                 <span />
               </span>
-              {exploring ? "Exploring directions…" : "Drafting the protocol…"}
+              {jobId === null
+                ? "Thinking…"
+                : exploring
+                  ? "Exploring directions…"
+                  : revising
+                    ? "Revising the draft…"
+                    : "Drafting the protocol…"}
             </p>
           </li>
         )}
@@ -344,8 +403,10 @@ export default function ChatPanel({
           className="message-input"
           placeholder={
             scoping
-              ? "Say what this review should cover"
-              : "Ask about the brief, the protocol, or what to do next"
+              ? "Say what this review should cover, or answer the agent"
+              : revisable
+                ? "What should change in the draft?"
+                : "Ask about the brief, the protocol, or what to do next"
           }
           value={text}
           autoFocus={!docked}
@@ -406,12 +467,28 @@ export default function ChatPanel({
                 {jobId !== null && exploring ? "Exploring…" : "Explore"}
               </button>
             )}
-            <button type="submit" disabled={sending || jobId !== null || text.trim() === ""}>
-              {(jobId !== null && !exploring) || (sending && scoping)
-                ? "Drafting the protocol…"
-                : sending
-                  ? "Waiting for the reply…"
-                  : "Send"}
+            {scoping && (
+              <button
+                type="button"
+                className={ready ? undefined : "secondary"}
+                disabled={sending || jobId !== null}
+                title={
+                  ready
+                    ? "The agent has what it needs: draft the protocol from this conversation"
+                    : "Draft now from what you have said so far; the agent can ask more later"
+                }
+                onClick={() => void draft()}
+              >
+                {jobId !== null && !exploring ? "Drafting…" : "Draft the protocol"}
+              </button>
+            )}
+            <button
+              type="submit"
+              className={scoping && ready ? "secondary" : undefined}
+              disabled={sending || jobId !== null || text.trim() === "" || (revisable && !named)}
+              title={revisable && !named ? "Enter your name above to ask for changes" : undefined}
+            >
+              {sending ? "Waiting for the reply…" : revisable ? (jobId !== null ? "Revising…" : "Ask for changes") : "Send"}
             </button>
           </span>
         </div>
