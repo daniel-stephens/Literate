@@ -240,13 +240,13 @@ function Instruction({
 function UploadStep({ slug, person, status, draft, start, onChanged, setError }: StepProps) {
   const papers = Array.isArray(draft?.papers) ? draft.papers.length : 0;
   const awaiting = status.status === "awaiting_review";
-  const [moving, setMoving] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
   const named = person.trim() !== "";
 
   /** Approve the library as the person and start the query agent on the Search step. */
   async function next() {
     setError(null);
-    setMoving(true);
+    setAdvancing(true);
     try {
       if (!awaiting) await api.submitLibrary(slug, person.trim());
       await api.approve(slug, "gather.upload", person.trim());
@@ -254,7 +254,7 @@ function UploadStep({ slug, person, status, draft, start, onChanged, setError }:
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setMoving(false);
+      setAdvancing(false);
       onChanged();
     }
   }
@@ -268,7 +268,7 @@ function UploadStep({ slug, person, status, draft, start, onChanged, setError }:
       </p>
       {papers > 0 && (
         <p className="use-library">
-          <button type="button" disabled={!named || moving} onClick={() => void next()}>
+          <button type="button" disabled={!named || advancing} onClick={() => void next()}>
             Next: search the databases
           </button>{" "}
           <span className="quiet">

@@ -195,6 +195,33 @@ describe("Gather page", () => {
     expect(posts.map((c) => c.path)).toEqual(["/projects/demo/checkpoints/gather.upload/approve"]);
   });
 
+  it("stops before approving when the library cannot be submitted", async () => {
+    const calls = server({
+      status: status("gather.upload", "not_started"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
+    });
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Next: search the databases" }));
+    expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.upload\/submit/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/")).map((c) => c.path)).toEqual([
+      "/projects/demo/checkpoints/gather.upload/submit",
+    ]);
+  });
+
+  it("shows why the query agent did not start once the library is approved", async () => {
+    const project = {
+      status: status("gather.upload", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] } as unknown,
+    };
+    server(project, { "POST /projects/demo/checkpoints/gather.upload/approve": { checkpoint: "gather.search", status: "not_started" } });
+    await openGather();
+    project.status = status("gather.search", "not_started");
+    project.draft = { slug: "demo", checkpoint: "gather.search" };
+    await userEvent.click(await screen.findByRole("button", { name: "Next: search the databases" }));
+    expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.search\/run/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Draft the queries" })).toBeInTheDocument();
+  });
+
   it("offers Next only with a name", async () => {
     server({
       status: status("gather.upload", "awaiting_review"),
