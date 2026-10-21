@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-2j (#207): the home page fits the window: the review list and the New review panel end on the same line, and only the list scrolls (the panel scrolls itself in a short window); one column on narrow screens scrolls the page as before.
 - H5-2k (#209): a long database failure reason wraps inside its row in Manage databases (clamped to three lines, full text on hover), so the Test button keeps its place.
 - H1-6b (#203): on the Scoping page, direction cards (question, what it finds, who it helps, scope, rough count and example papers that open in the viewer, **Draft this**) and an invitation to explore; **Explore** in the scoping chat sends the message as the request; a draft's suggested additions show apart from the protocol with **+ Add**.
 - H1-6a (#202): scoping can explore first: `explore_scoping` proposes 2 to 4 directions (review question, what it finds, who it helps, scope, query), each with a three-record pilot on the broadest database the review uses (total and example papers), saved as `protocol/directions.vNNN.yaml`; drafting a direction runs scoping with it; a draft carries up to ten `suggestions` (questions and criteria) and accepting one makes the person's next version. API: `POST …/scoping/explore`, `GET …/scoping/directions`, `POST …/scoping/directions/{id}/draft`, `POST …/scoping/suggestions/{id}/accept`.

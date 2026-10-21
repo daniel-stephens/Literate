@@ -177,25 +177,34 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 .home {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   width: 100%;
   max-width: 72rem;
   margin: 0 auto;
-  padding: 1.5rem 1.75rem 3rem;
+  padding: 1.5rem 1.75rem 1.75rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem);
+  /* the second row is as tall as the New review panel, never taller than the window */
+  grid-template-rows: auto minmax(0, max-content);
+  align-content: start;
   gap: 2rem;
-  align-items: start;
+  align-items: stretch;
 }
+/* the review list adds no height of its own (contain: size), so both columns end where the
+   panel does; only the list scrolls */
+.reviews { contain: size; min-height: 0; display: flex; flex-direction: column; }
 /* the heading spans both columns, so the review list and the New review panel start level */
 .home-head { grid-column: 1 / -1; margin-bottom: -0.5rem; }
 /* the panel starts level with the first review card: below the list's label (1rem + 0.6rem) */
-.home > .sheet { margin-top: 1.6rem; }
+.home > .sheet { margin-top: 1.6rem; min-height: 0; overflow: auto; }
 .home-head h1 { font-size: 1.85rem; margin-bottom: 0.3rem; }
 .lead { margin: 0; color: var(--ink-soft); font-size: 1.0625rem; }
 .reviews > h2 { margin: 0 0 0.6rem; line-height: 1rem; font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
 
 .project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+/* room inside the scroll box for the cards' shadow and hover lift, which it would clip */
+.reviews > .project-list, .reviews > .how { min-height: 0; overflow: auto; margin: -0.25rem -0.5rem 0; padding: 0.25rem 0.5rem 0.75rem; }
+.reviews > .project-list > li { flex-shrink: 0; }
 .project-card {
   width: 100%;
   text-align: left;
@@ -731,7 +740,11 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 @media (max-width: 960px) {
   .home { grid-template-columns: 1fr; }
   .sheet { position: static; }
-  .home > .sheet { margin-top: 0; }
+  .home > .sheet { margin-top: 0; overflow: visible; }
+  /* one column: the page scrolls, as before */
+  .home { overflow: auto; grid-template-rows: none; align-items: start; }
+  .reviews { contain: none; }
+  .reviews > .project-list, .reviews > .how { overflow: visible; }
 }
 
 @media (max-width: 880px) {
