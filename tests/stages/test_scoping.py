@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from literate.core.attachments import add_attachment
 from literate.core.brief import EMPTY_QUESTION, section
 from literate.core.flow import PROTOCOL_ADOPTED, PROTOCOL_FAILED, ProjectFlow
 from literate.core.machine import TransitionError
@@ -466,3 +467,11 @@ def test_a_placeholder_gets_a_correction_and_the_fix_is_written(
     (task,) = runtime.tasks
     assert task.output_rules is not None
     assert "leave it out and ask for the value in clarifying_questions" in task.system
+
+
+def test_the_draft_reads_the_persons_documents(flow: ProjectFlow, tracker: CostTracker) -> None:
+    add_attachment(flow.store, "proposal.md", b"We study tutoring chatbots in schools.", by="dana")
+    outcome, runtime = _run(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok
+    first = runtime.tasks[0].messages[0].content
+    assert "The person's own documents:\n\n## proposal.md\nWe study tutoring chatbots" in first

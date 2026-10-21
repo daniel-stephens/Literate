@@ -8,6 +8,7 @@ from typing import Any
 import jsonschema
 import pytest
 
+from literate.core.attachments import add_attachment
 from literate.core.brief import BriefMissingError
 from literate.core.flow import ProjectFlow
 from literate.core.store import ProjectStore
@@ -307,3 +308,11 @@ def test_agent_run_is_recorded_even_if_the_reply_cannot_be_written(
         _turn(flow, tracker, "hello", FakeTurn.final({"reply": "Hi."}))
     (run,) = _events(flow, AGENT_RUN)
     assert run.data["stop_reason"] == "completed"
+
+
+def test_the_chat_reads_the_persons_documents(flow: ProjectFlow, tracker: CostTracker) -> None:
+    add_attachment(flow.store, "notes.txt", b"Only studies after 2020.", by="dana")
+    _, runtime = _turn(flow, tracker, "What did I send?", FakeTurn.final({"reply": "Notes."}))
+    assert "# The person's own documents\n## notes.txt\nOnly studies after 2020." in (
+        runtime.tasks[0].system
+    )

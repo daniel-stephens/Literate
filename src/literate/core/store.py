@@ -715,6 +715,60 @@ class ProjectStore:
 
     # ---- report artefacts ------------------------------------------------------------------------
 
+    # ---- attachments (the person's own documents for scoping; never papers) ----------------------
+
+    def add_attachment(self, name: str, data: bytes, text: str) -> None:
+        """Store an attachment and its extracted text (replacing one of the same name)."""
+        name = validate_filename(name)
+        folder = self._path / "attachments"
+        (folder / "files").mkdir(parents=True, exist_ok=True)
+        (folder / "text").mkdir(parents=True, exist_ok=True)
+        _atomic_write(folder / "text" / f"{name}.txt", text.encode("utf-8"))
+        _atomic_write(folder / "files" / name, data)  # last: an attachment is listed by its file
+
+    def list_attachments(self) -> list[str]:
+        """Names of the attachments, sorted (none in a project made before they existed)."""
+        folder = self._path / "attachments" / "files"
+        if not folder.is_dir():
+            return []
+        return sorted(
+            p.name for p in folder.iterdir() if p.is_file() and not p.name.startswith(TEMP_PREFIX)
+        )
+
+    def read_attachment_text(self, name: str) -> str:
+        """The extracted text of an attachment.
+
+        Raises:
+            UnknownRecordError: No such attachment.
+        """
+        target = self._path / "attachments" / "text" / f"{validate_filename(name)}.txt"
+        if not target.is_file():
+            raise UnknownRecordError(f"no attachment {name!r}")
+        return _read_text(target, f"attachment {name}")
+
+    def withdraw_attachment(self, name: str) -> str:
+        """Stop listing an attachment: its file and text move to ``attachments/withdrawn/`` under
+        a new name (``<n>-<name>``), so the record of what the agents were given is kept.
+
+        Raises:
+            UnknownRecordError: No such attachment.
+        """
+        name = validate_filename(name)
+        folder = self._path / "attachments"
+        original = folder / "files" / name
+        if not original.is_file():
+            raise UnknownRecordError(f"no attachment {name!r}")
+        withdrawn = folder / "withdrawn"
+        withdrawn.mkdir(exist_ok=True)
+        number = 1 + sum(1 for p in withdrawn.iterdir() if not p.name.endswith(".txt"))
+        kept = f"{number:03d}-{name}"
+        text = folder / "text" / f"{name}.txt"
+        if text.is_file():
+            text.rename(withdrawn / f"{kept}.txt")
+        original.rename(withdrawn / kept)  # last: until it moves, the attachment is listed
+        _fsync_dir(withdrawn)
+        return kept
+
     def _artifact_file(self, name: str) -> Path:
         if name not in REPORT_ARTIFACTS:
             raise ValueError(

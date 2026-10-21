@@ -20,6 +20,7 @@ from literate.connectors.base import (
     ConnectorError,
     ConnectorUnavailableError,
 )
+from literate.core.attachments import attachments_text
 from literate.core.directions import (
     DIRECTIONS_OUTPUT_SCHEMA,
     MAX_ABSTRACT,
@@ -120,6 +121,9 @@ def explore_scoping(
     first = "Offer directions this review could take."
     if asked:
         first += f"\n\nThe person says:\n{asked}"
+    attached = attachments_text(store)
+    if attached:
+        first += f"\n\nThe person's own documents:\n\n{attached}"
     uploads = store.list_files()
     if uploads:
         first += "\n\nUploads (read them with the read tools if useful): " + ", ".join(uploads)

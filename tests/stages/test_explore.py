@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from literate.connectors.base import ConnectorError, ConnectorUnavailableError, SearchPage
+from literate.core.attachments import add_attachment
 from literate.core.directions import directions_from_yaml
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
@@ -267,3 +268,14 @@ def test_accepting_a_question_already_added_by_hand_is_refused(
     )
     with pytest.raises(ProtocolError, match="S1 repeats Q9"):
         accept_suggestion(flow, "S1", by=HUMAN)
+
+
+def test_explore_reads_the_persons_documents(flow: ProjectFlow, tracker: CostTracker) -> None:
+    add_attachment(
+        flow.store, "idea.md", b"Something about feedback in writing classes.", by="dana"
+    )
+    runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
+    outcome = explore_scoping(flow, runtime, tracker, provider=lambda name: Stub(name))  # type: ignore[arg-type]
+    assert outcome.ok
+    first = runtime.tasks[0].messages[0].content
+    assert "## idea.md\nSomething about feedback in writing" in first

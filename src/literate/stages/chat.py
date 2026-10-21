@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.attachments import attachments_text
 from literate.core.flow import ProjectFlow
 from literate.core.models import ChatMessage, Event
 from literate.runtime.base import AgentRuntime, Message
@@ -176,12 +177,15 @@ def chat_turn(
     checkpoint, status = flow.machine.current_checkpoint, flow.machine.status
     history = store.read("chat")[-HISTORY:]
     possible = ", ".join(allowed_actions(checkpoint, status)) or "none"
+    attached = attachments_text(store)
+    documents = f"\n# The person's own documents\n{attached}\n" if attached else ""
     task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CONTEXT,
         SYSTEM_PROMPT
         + f"\n\n# Where the project is\n{checkpoint} ({status})\n"
-        + f"\n# Actions possible now\n{possible}\n",
+        + f"\n# Actions possible now\n{possible}\n"
+        + documents,
         tracker,
         messages=[*(_as_message(m) for m in history), Message(role="user", content=text)],
         output_schema=chat_output_schema(checkpoint, status),

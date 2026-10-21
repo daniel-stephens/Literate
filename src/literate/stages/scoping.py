@@ -16,6 +16,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.attachments import attachments_text
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError, require_human
 from literate.core.models import ChatMessage
@@ -216,6 +217,9 @@ def _first_message(
         parts.append(
             f"The person's own questions (kept as they are; do not repeat them):\n{listed}"
         )
+    attached = attachments_text(store)
+    if attached:
+        parts.append(f"The person's own documents:\n\n{attached}")
     budget = MAX_UPLOAD_CHARS
     texts: list[str] = []
     others: list[str] = []

@@ -39,6 +39,13 @@ from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
 from literate.connectors.base import FACTORIES
 from literate.core.answers import AnswerError
+from literate.core.attachments import (
+    MAX_ATTACHMENT_BYTES,
+    AttachmentError,
+    add_attachment,
+    list_attachments,
+    remove_attachment,
+)
 from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
@@ -354,6 +361,7 @@ def create_app(
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
     for error in (
+        AttachmentError,
         DecisionError,
         AnswerError,
         UploadError,
@@ -770,6 +778,44 @@ def create_app(
             "checkpoint": project.machine.current_checkpoint,
             "status": project.machine.status,
         }
+
+    @app.get("/projects/{slug}/attachments")
+    def attachments(slug: str) -> dict[str, Any]:
+        """The person's own documents for scoping, with the size of their text."""
+        store = ProjectStore.open(root, slug)
+        return {"attachments": [a.model_dump() for a in list_attachments(store)]}
+
+    @app.put("/projects/{slug}/attachments/{name}")
+    async def attach(slug: str, name: str, by: str, request: Request) -> dict[str, Any]:
+        """Attach one document (the raw request body): PDF, .docx, .txt or .md. Its text is
+        extracted now; a file without text is refused. Never added to the library."""
+        too_big = f"{name} is larger than {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB"
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_ATTACHMENT_BYTES:
+            raise InputError(too_big)
+        buffer = bytearray()
+        async for chunk in request.stream():
+            buffer += chunk
+            if len(buffer) > MAX_ATTACHMENT_BYTES:
+                raise InputError(too_big)
+        data = bytes(buffer)
+
+        def save() -> dict[str, Any]:
+            with writing(slug):
+                return add_attachment(ProjectStore.open(root, slug), name, data, by=by).model_dump()
+
+        return await run_in_threadpool(save)
+
+    @app.delete("/projects/{slug}/attachments/{name}")
+    def detach(slug: str, name: str, by: str) -> dict[str, Any]:
+        """Remove an attachment; the agents no longer see it."""
+        with writing(slug):
+            store = ProjectStore.open(root, slug)
+            try:
+                remove_attachment(store, name, by=by)
+            except UnknownRecordError as exc:
+                raise RecordNotFoundError(str(exc)) from exc
+        return {"removed": name}
 
     @app.post("/projects/{slug}/decisions")
     def decide(slug: str, body: Decisions) -> dict[str, Any]:

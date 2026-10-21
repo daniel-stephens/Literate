@@ -1,0 +1,63 @@
+"""The attachment routes: attach, list and remove the person's own documents."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from literate.api.app import create_app
+from literate.core.attachments import MAX_ATTACHMENT_BYTES
+from tests.ingest.pdfgen import make_pdf
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> TestClient:
+    client = TestClient(create_app(tmp_path))
+    created = client.post(
+        "/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"}
+    )
+    assert created.status_code == 201
+    return client
+
+
+def test_attach_list_and_remove(client: TestClient, tmp_path: Path) -> None:
+    pdf = client.put(
+        "/projects/demo/attachments/proposal.pdf",
+        params={"by": "dana"},
+        content=make_pdf([["Tutoring chatbots in schools"]]),
+    )
+    assert pdf.status_code == 200 and pdf.json()["name"] == "proposal.pdf"
+    notes = client.put(
+        "/projects/demo/attachments/notes.md", params={"by": "dana"}, content=b"After 2020."
+    )
+    assert notes.json() == {"name": "notes.md", "chars": 11}
+    listed = client.get("/projects/demo/attachments").json()["attachments"]
+    assert [a["name"] for a in listed] == ["notes.md", "proposal.pdf"]
+    assert not any((tmp_path / "demo" / "files").iterdir())  # never the library
+    removed = client.delete("/projects/demo/attachments/notes.md", params={"by": "dana"})
+    assert removed.json() == {"removed": "notes.md"}
+    assert [a["name"] for a in client.get("/projects/demo/attachments").json()["attachments"]] == [
+        "proposal.pdf"
+    ]
+    gone = client.delete("/projects/demo/attachments/notes.md", params={"by": "dana"})
+    assert gone.status_code == 404
+
+
+def test_refusals(client: TestClient) -> None:
+    def put(name: str, data: bytes, by: str = "dana") -> tuple[int, str]:
+        response = client.put(f"/projects/demo/attachments/{name}", params={"by": by}, content=data)
+        return response.status_code, response.json()["detail"]
+
+    assert put("slides.pptx", b"x") == (
+        422,
+        "slides.pptx is not a type that can be attached; use .pdf, .docx, .txt, .md",
+    )
+    code, detail = put("scan.pdf", make_pdf([[]]))
+    assert code == 422 and "scanned PDF" in detail
+    code, _ = put("notes.md", b"x", by="agent")
+    assert code == 409
+    code, detail = put("big.txt", b"x" * (MAX_ATTACHMENT_BYTES + 1))
+    assert code == 422 and "larger than 20 MB" in detail
+    assert client.get("/projects/demo/attachments").json() == {"attachments": []}
