@@ -232,6 +232,7 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   `gather.upload` with the papers already there, without another upload.
 - H2-10 Gather library panel beside the steps; upload any time during Gather.
 - H2-11 A compact library panel: grouped by origin, clamped titles, an upload summary, a find box.
+- H2-12 A Next button from Upload: approve the library and start the query agent in one step.
 
 **H3 — Filter**
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).
