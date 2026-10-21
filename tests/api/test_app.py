@@ -181,6 +181,8 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/checkpoints/scoping/explore"),  # advice; never drafts (H1-6)
         ("POST", "/projects/{slug}/checkpoints/scoping/directions/{direction}/draft"),  # drafts
         ("POST", "/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept"),  # edit
+        ("PUT", "/projects/{slug}/attachments/{name}"),  # the person's documents (H1-7a)
+        ("DELETE", "/projects/{slug}/attachments/{name}"),  # withdrawn, never deleted
     }
 
 

@@ -212,6 +212,9 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   protocol from it. A draft offers suggested questions and criteria the person can add with one click.
   Agent, documents and API.
 - H1-6b The web side of H1-6a: direction cards, Explore in the scoping chat, + Add on suggestions.
+- H1-7a Scoping reads the person's own documents: attachments (PDF, .docx, .txt, .md) kept apart from the
+  library, their text given to the scoping, chat and explore agents; API to attach, list and remove.
+- H1-7b The web side of H1-7a: an attach button in the scoping chat, and the attached documents as chips.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.

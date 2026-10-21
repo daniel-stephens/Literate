@@ -51,6 +51,8 @@ META_FILE = "project.yaml"
 CONFIG_FILE = "config.yaml"
 """The review's runtime, model and databases (:mod:`literate.core.review_config`)."""
 TEMP_PREFIX = ".tmp-"
+_WITHDRAWN = re.compile(r"^(\d{3,})-")
+"""A withdrawn attachment's number, the prefix of its kept name."""
 FILE_MODE = 0o600
 """The mode of every file the store writes, whichever write path made it: owner-only, as
 ``mkstemp`` gives, since a project holds papers and the person's notes (the ``O_EXCL`` fallback
@@ -712,6 +714,73 @@ class ProjectStore:
             for p in (self._path / "files").iterdir()
             if p.is_file() and not p.name.startswith(TEMP_PREFIX)
         )
+
+    # ---- attachments (the person's own documents for scoping; never papers) ----------------------
+
+    def add_attachment(self, name: str, data: bytes, text: str) -> str:
+        """Store an attachment and its extracted text; returns its (normalised) name.
+
+        An attachment of the same name must be withdrawn first (:meth:`withdraw_attachment`), so
+        nothing the agents were given is ever overwritten.
+
+        Raises:
+            RecordExistsError: an attachment of that name is still listed.
+        """
+        name = validate_filename(name)
+        if name in self.list_attachments():
+            raise RecordExistsError(f"attachment {name!r} exists; withdraw it first")
+        folder = self._path / "attachments"
+        (folder / "files").mkdir(parents=True, exist_ok=True)
+        (folder / "text").mkdir(parents=True, exist_ok=True)
+        _atomic_write(folder / "text" / f"{name}.txt", text.encode("utf-8"))
+        _atomic_write(folder / "files" / name, data)  # last: an attachment is listed by its file
+        return name
+
+    def list_attachments(self) -> list[str]:
+        """Names of the attachments, sorted (none in a project made before they existed)."""
+        folder = self._path / "attachments" / "files"
+        if not folder.is_dir():
+            return []
+        return sorted(
+            p.name for p in folder.iterdir() if p.is_file() and not p.name.startswith(TEMP_PREFIX)
+        )
+
+    def read_attachment_text(self, name: str) -> str:
+        """The extracted text of an attachment.
+
+        Raises:
+            UnknownRecordError: No such attachment.
+        """
+        target = self._path / "attachments" / "text" / f"{validate_filename(name)}.txt"
+        if not target.is_file():
+            raise UnknownRecordError(f"no attachment {name!r}")
+        return _read_text(target, f"attachment {name}")
+
+    def withdraw_attachment(self, name: str) -> str:
+        """Stop listing an attachment: its file and text move to ``attachments/withdrawn/`` under
+        a new name (``<n>-<name>``), so the record of what the agents were given is kept.
+
+        Raises:
+            UnknownRecordError: No such attachment.
+        """
+        name = validate_filename(name)
+        folder = self._path / "attachments"
+        original = folder / "files" / name
+        if not original.is_file():
+            raise UnknownRecordError(f"no attachment {name!r}")
+        withdrawn = folder / "withdrawn"
+        withdrawn.mkdir(exist_ok=True)
+        numbers = [int(m.group(1)) for p in withdrawn.iterdir() if (m := _WITHDRAWN.match(p.name))]
+        number = max(numbers, default=0) + 1
+        while any(withdrawn.glob(f"{number:03d}-*")):  # never replace a withdrawn copy
+            number += 1
+        kept = f"{number:03d}-{name}"
+        text = folder / "text" / f"{name}.txt"
+        if text.is_file():
+            text.rename(withdrawn / f"{kept}.txt")
+        original.rename(withdrawn / kept)  # last: until it moves, the attachment is listed
+        _fsync_dir(withdrawn)
+        return kept
 
     # ---- report artefacts ------------------------------------------------------------------------
 

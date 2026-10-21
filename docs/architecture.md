@@ -1196,6 +1196,7 @@ lock (refused with 409 while a run job holds the project):
 | Route | CLI |
 |---|---|
 | `PUT /projects/{slug}/files/{name}?by=` (the PDF is the raw body, at most 50 MB) | `upload` |
+| `PUT /projects/{slug}/attachments/{name}?by=` (PDF, .docx, .txt or .md as the raw body, at most 20 MB; text extracted, never a paper), `GET /projects/{slug}/attachments`, `DELETE /projects/{slug}/attachments/{name}?by=` (withdrawn to `attachments/withdrawn/`, never deleted) | (web only) |
 | `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |
 | `POST /projects/{slug}/confirmations` `{by, papers?, only?}` | `confirm` |
 | `POST /projects/{slug}/checkpoints/{filter or review}/submit` `{by}` | `submit` |
