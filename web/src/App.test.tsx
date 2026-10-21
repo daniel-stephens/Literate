@@ -67,6 +67,27 @@ describe("App", () => {
 });
 
 describe("Projects", () => {
+  it("keeps the review list in its own column, under its heading, beside the New review panel", async () => {
+    stubFetch((_method, path) => (path === "/projects" ? [200, { projects: ["a", "b", "c"] }] : [404, {}]));
+    render(<App />);
+    const card = await screen.findByRole("button", { name: "c" });
+    // the list is the part that scrolls (index.css); the heading and the panel sit outside it
+    const list = card.closest("ul.project-list");
+    const column = list?.parentElement;
+    expect(column).toHaveClass("reviews");
+    expect(column?.firstElementChild).toHaveTextContent("All reviews");
+    expect(screen.getByRole("heading", { name: "New review" }).closest(".sheet")?.parentElement).toBe(
+      column?.parentElement,
+    );
+  });
+
+  it("shows the first-run steps inside the reviews column when there are no reviews", async () => {
+    stubFetch(() => [200, { projects: [] }]);
+    render(<App />);
+    const empty = await screen.findByText("No previous projects.");
+    expect(empty.closest(".how")?.parentElement).toHaveClass("reviews");
+  });
+
   it("opens a previous project and can start another", async () => {
     stubFetch((_method, path) => {
       if (path === "/projects") return [200, { projects: ["ui-preview", "demo"] }];
