@@ -41,7 +41,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
-from literate.core.review_config import load_config, resolve_agent, runtime_options
+from literate.core.review_config import load_config, resolve_agent, review_budget, runtime_options
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import ProjectStore, StoreError
@@ -524,7 +524,7 @@ def _runtime(
         config = load_config(store)
         runtime_name, model = resolve_agent(config, args.runtime, args.model)
         name = runtime_name or runtime_name_from_env()
-        tracker = CostTracker(store)
+        tracker = CostTracker(store, budget_usd=review_budget(config))
     except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD, bad config.yaml
         raise CliError(str(exc)) from exc
     try:

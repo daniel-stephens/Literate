@@ -1,4 +1,4 @@
-"""A review's own choices: the agent runtime and model, and the databases it searches.
+"""A review's own choices: the agent runtime and model, the databases it searches, its budget.
 
 Kept in ``config.yaml`` in the project folder, apart from ``project.yaml`` (the stage position),
 so a change of model never shares a write with an approval. Each change is an event, so the audit
@@ -24,6 +24,7 @@ from literate.connectors.base import (
 from literate.core.machine import require_human
 from literate.core.models import Event
 from literate.core.store import CONFIG_FILE, ProjectStore
+from literate.runtime.cost import BUDGET_ENV, budget_from_env
 from literate.runtime.select import RUNTIME_NAMES
 
 CONFIG_EVENT = "config.changed"
@@ -47,6 +48,9 @@ class ReviewConfig(BaseModel):
     """The ``local`` runtime's OpenAI-compatible address (else ``$LITERATE_LOCAL_BASE_URL``)."""
     databases: tuple[str, ...] | None = None
     """Databases searches and lookups may use; ``None`` is every one that can run here."""
+    budget_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """The review's spending cap in USD; ``None`` is ``$LITERATE_BUDGET_USD``, which is also the
+    most any review may have (:func:`review_budget`)."""
 
     @field_validator("runtime", "model", "base_url", mode="before")
     @classmethod
@@ -109,12 +113,27 @@ def load_config(store: ProjectStore) -> ReviewConfig:
         raise ReviewConfigError(f"{CONFIG_FILE} cannot be read: {exc}") from exc
 
 
+def review_budget(config: ReviewConfig) -> float:
+    """The review's budget in USD: its own, capped by the server's ``$LITERATE_BUDGET_USD``
+    (lowered after it was set, the server's value wins), else the server's.
+
+    Raises:
+        ValueError: ``$LITERATE_BUDGET_USD`` is not a non-negative number.
+    """
+    ceiling = budget_from_env()
+    return ceiling if config.budget_usd is None else min(config.budget_usd, ceiling)
+
+
 def save_config(store: ProjectStore, values: dict[str, Any], by: str) -> ReviewConfig:
     """Validate and write ``values`` as the whole config, and record who changed it.
 
+    A changed budget may not exceed the server's ``$LITERATE_BUDGET_USD`` nor fall below what the
+    review has spent; an unchanged one is not checked, so changing the model never fails on it.
+
     Raises:
         ApprovalError: ``by`` is not a person's id.
-        ReviewConfigError: an unknown runtime or database; nothing is written.
+        ReviewConfigError: an unknown runtime or database, or a budget out of bounds; nothing is
+            written.
     """
     require_human(by, "change the review's configuration")
     try:
@@ -123,10 +142,36 @@ def save_config(store: ProjectStore, values: dict[str, Any], by: str) -> ReviewC
         raise ReviewConfigError(
             "; ".join(str(error["msg"]).removeprefix("Value error, ") for error in exc.errors())
         ) from exc
+    _check_budget(store, config.budget_usd)
     data = config.model_dump(mode="json")
     store.write_config_text(yaml.safe_dump(data, sort_keys=False))
     store.append("events", Event(kind=CONFIG_EVENT, by=by, data=data))
     return config
+
+
+def _check_budget(store: ProjectStore, budget: float | None) -> None:
+    """Refuse a new ``budget`` above the server's ceiling or below the review's spending."""
+    if budget is None:
+        return
+    try:
+        if load_config(store).budget_usd == budget:
+            return
+    except ReviewConfigError:
+        pass  # an unreadable config.yaml is being replaced: check the budget as new
+    try:
+        ceiling = budget_from_env()
+    except ValueError as exc:
+        raise ReviewConfigError(str(exc)) from exc
+    if budget > ceiling:
+        raise ReviewConfigError(
+            f"the budget ${budget:.2f} is above this server's ceiling of ${ceiling:.2f} "
+            f"({BUDGET_ENV})"
+        )
+    spent = sum(record.usd for record in store.read("costs"))
+    if budget < spent:
+        raise ReviewConfigError(
+            f"the budget ${budget:.2f} is below the ${spent:.2f} this review has already spent"
+        )
 
 
 def runtime_options(config: ReviewConfig, runtime: str, model: str | None) -> dict[str, Any]:

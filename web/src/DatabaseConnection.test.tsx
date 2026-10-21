@@ -164,7 +164,7 @@ describe("DatabaseConnection", () => {
     await userEvent.click(within(dialog).getByRole("checkbox", { name: "Use OpenAlex" }));
     expect(within(dialog).getByRole("checkbox", { name: "Use arXiv" })).toBeDisabled(); // while saving
     release();
-    await waitFor(() => expect(puts).toEqual([{ by: "dana", runtime: null, model: null, base_url: null, databases: ["arxiv"] }]));
+    await waitFor(() => expect(puts).toEqual([{ by: "dana", runtime: null, model: null, base_url: null, databases: ["arxiv"], budget_usd: null }]));
     expect(await screen.findByText("Databases: 1 in use, not tested yet")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Use every ready database" }));
     await waitFor(() => expect(puts.at(-1)).toMatchObject({ databases: null }));

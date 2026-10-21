@@ -246,7 +246,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <DraftPanel draft={past.draft} />
           ) : null}
 
-          {viewing === "project" && <ProjectConfig spent={status.spent_usd} />}
+          {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
 
           {showingCurrent && editing !== null && (
             <section className="editor">

@@ -1,4 +1,4 @@
-"""A review's runtime, model and databases: config.yaml, its events, and how runs read it."""
+"""A review's runtime, model, databases and budget: config.yaml, its events, how runs read it."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import pytest
 
 from literate.connectors.base import ConnectorUnavailableError
 from literate.core.machine import ApprovalError
+from literate.core.models import CostRecord
 from literate.core.review_config import (
     CONFIG_EVENT,
     TURNED_OFF,
@@ -15,6 +16,7 @@ from literate.core.review_config import (
     ReviewConfigError,
     load_config,
     resolve_agent,
+    review_budget,
     review_connectors,
     runtime_options,
     save_config,
@@ -47,6 +49,7 @@ def test_save_writes_the_file_and_an_event(store: ProjectStore) -> None:
         "model": "gpt-4.1",
         "base_url": None,
         "databases": ["arxiv", "openalex"],
+        "budget_usd": None,
     }
 
 
@@ -154,3 +157,67 @@ def test_runtime_options() -> None:
     }
     assert runtime_options(ReviewConfig(), "local", None) == {"model": None}
     assert runtime_options(config, "openai", "gpt-4.1") == {}
+
+
+def _spend(store: ProjectStore, usd: float) -> None:
+    store.append(
+        "costs",
+        CostRecord(
+            runtime="openai", model="gpt-4.1", tokens_in=1, tokens_out=1, usd=usd, prompt_hash="h"
+        ),
+    )
+
+
+def test_the_review_budget_caps_runs_and_the_server_is_the_default(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "25")
+    assert review_budget(load_config(store)) == 25.0
+    saved = save_config(store, {"budget_usd": 5}, by="dana")
+    assert saved.budget_usd == 5.0 and review_budget(saved) == 5.0
+    assert store.read("events")[-1].data["budget_usd"] == 5.0
+    assert review_budget(save_config(store, {"budget_usd": None}, by="dana")) == 25.0
+
+
+def test_a_lowered_server_ceiling_wins(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "25")
+    saved = save_config(store, {"budget_usd": 20}, by="dana")
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "10")
+    assert review_budget(saved) == 10.0
+
+
+@pytest.mark.parametrize(
+    ("budget", "reason"),
+    [
+        (30, "above this server's ceiling of $25.00"),
+        (1, "below the $2.50 this review has already spent"),
+    ],
+)
+def test_a_budget_out_of_bounds_writes_nothing(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch, budget: float, reason: str
+) -> None:
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "25")
+    _spend(store, 2.5)
+    with pytest.raises(ReviewConfigError, match=reason.replace("$", r"\$")):
+        save_config(store, {"budget_usd": budget}, by="dana")
+    assert load_config(store).budget_usd is None
+    assert not any(e.kind == CONFIG_EVENT for e in store.read("events"))
+
+
+@pytest.mark.parametrize("bad", [-1, float("inf"), float("nan")])
+def test_a_budget_is_a_finite_non_negative_number(store: ProjectStore, bad: float) -> None:
+    with pytest.raises(ReviewConfigError):
+        save_config(store, {"budget_usd": bad}, by="dana")
+
+
+def test_an_unchanged_budget_never_blocks_another_change(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "25")
+    save_config(store, {"budget_usd": 3}, by="dana")
+    _spend(store, 4.0)  # spending can pass a budget set earlier (the last call's estimate was low)
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "2")
+    saved = save_config(store, {"budget_usd": 3, "model": "gpt-4.1"}, by="dana")
+    assert saved.model == "gpt-4.1" and saved.budget_usd == 3.0

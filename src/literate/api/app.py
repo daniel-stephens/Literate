@@ -53,6 +53,7 @@ from literate.core.review_config import (
     http_url,
     load_config,
     resolve_agent,
+    review_budget,
     runtime_options,
     save_config,
 )
@@ -208,6 +209,7 @@ class ConfigIn(HumanAction):
     model: str | None = Field(default=None, max_length=100)
     base_url: str | None = Field(default=None, max_length=300)
     databases: list[str] | None = Field(default=None, max_length=20)
+    budget_usd: float | None = None
 
 
 class ConnectorCheckIn(BaseModel):
@@ -410,7 +412,7 @@ def create_app(
             raise InputError(str(exc)) from exc
         try:
             chosen = name or runtime_name_from_env()
-            tracker = CostTracker(store)
+            tracker = CostTracker(store, budget_usd=review_budget(config))
         except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
             raise InputError(str(exc)) from exc
         try:
@@ -455,7 +457,7 @@ def create_app(
 
     @app.get("/projects/{slug}/config")
     def review_config(slug: str) -> dict[str, Any]:
-        """The review's runtime, model and databases (``null`` is the server's default)."""
+        """The review's runtime, model, databases and budget (``null`` is the server's default)."""
         try:
             return load_config(ProjectStore.open(root, slug)).model_dump(mode="json")
         except ReviewConfigError as exc:
@@ -463,7 +465,7 @@ def create_app(
 
     @app.put("/projects/{slug}/config")
     def set_review_config(slug: str, body: ConfigIn) -> dict[str, Any]:
-        """Replace the review's runtime, model and databases; recorded as an event."""
+        """Replace the review's runtime, model, databases and budget; recorded as an event."""
         values = body.model_dump(exclude={"by"})
         with writing(slug):
             try:

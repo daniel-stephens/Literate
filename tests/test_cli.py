@@ -475,6 +475,25 @@ def test_run_on_a_local_llm_passes_its_model_and_address(
     assert built == [("local", {"model": "qwen2.5:7b", "base_url": "http://box:11434/v1"})]
 
 
+def test_run_uses_the_review_budget(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _at_scoping(tmp_path, capsys)
+    budgets: list[float] = []
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        budgets.append(tracker.budget_usd)
+        return FakeRuntime([FakeTurn.final(SCOPING_OUTPUT)], tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "25")
+    save_config(store, {"budget_usd": 3}, by="dana")
+    code, _, err = run(tmp_path, "run", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert budgets == [3.0]
+
+
 def test_run_scoping_with_questions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

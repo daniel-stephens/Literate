@@ -844,6 +844,10 @@ table.data tr:last-child td { border-bottom: none; }
 .modal.wide { width: min(46rem, 100%); }
 .connections { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
 .connections .llm-bar { margin-bottom: 0; }
+.budget-foot { display: flex; gap: 1rem; align-items: flex-end; justify-content: space-between; }
+.budget-foot .hint { margin: 0; }
+.budget-amount { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 600; }
+.budget-amount input { max-width: 12rem; }
 
 /* scoping: directions and suggestions (H1-6) */
 .explore-invite { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem 1.15rem; margin-bottom: 1rem; background: var(--white); border: 1px dashed var(--line); border-radius: var(--radius); }
