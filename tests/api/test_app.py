@@ -177,6 +177,7 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/merges"),  # a person's retry; no stage moves
         ("PUT", "/projects/{slug}/config"),  # the review's model and databases
         ("POST", "/config/connectors/check"),  # a read of the databases; nothing is written
+        ("POST", "/config/llm/check"),  # a read of the LLM provider; nothing is written
     }
 
 

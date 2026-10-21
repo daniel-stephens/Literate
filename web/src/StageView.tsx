@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import GatherPage from "./GatherPage";
+import LlmConnection, { LlmPill } from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
 import ProtocolDocument from "./ProtocolDocument";
 import {
@@ -155,6 +156,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               {status.papers} {status.papers === 1 ? "paper" : "papers"}
             </span>
             <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
+            <LlmPill slug={slug} onOpen={() => setView("project")} />
           </p>
         </header>
         <div className="stage-scroll">
@@ -168,6 +170,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               {error}
             </p>
           )}
+
+          {viewing === "project" && <LlmConnection slug={slug} person={person} />}
 
           {showingCurrent ? (
             <NextStepNote step={step} />

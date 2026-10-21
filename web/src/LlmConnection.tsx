@@ -1,0 +1,332 @@
+// The review's LLM connection: a status bar on the Project page (active or not, which provider and
+// model, Test and Change) and a modal to change it, with a provider dropdown, the address of a
+// local server, a model dropdown filled from what the provider lists, and Test connection.
+// LlmPill is the same status, small, for the stage header.
+import { useEffect, useRef, useState } from "react";
+import { api, type ApiError, type LlmCheck, type ReviewConfig, type ServerConfig } from "./api";
+import { checkNow, useLlmStatus } from "./llmStatus";
+import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
+
+const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
+const OTHER = "__other__";
+const NO_TOOLS =
+  "this model cannot call tools, which every Literate agent needs; choose one that can (for example llama3.1, qwen2.5 or mistral-nemo)";
+
+function describe(config: ReviewConfig, server: ServerConfig | null): string {
+  const runtime = config.runtime ?? server?.default_runtime ?? null;
+  const info = server?.runtimes.find((r) => r.name === runtime);
+  const label = runtime ? (RUNTIME_LABEL[runtime] ?? runtime) : "Server default";
+  const model = config.model ?? info?.default_model ?? null;
+  const where = runtime === "local" ? (config.base_url ?? info?.base_url ?? null) : null;
+  return [config.runtime ? label : `${label} (server default)`, model, where].filter(Boolean).join(" · ");
+}
+
+/** Whether the cost tracker prices ``model``: an exact id, or one with a snapshot date added. */
+function isPriced(model: string, priced: { id: string }[]): boolean {
+  const base = model.replace(/-\d{4}-\d{2}-\d{2}$/, "").replace(/-\d{8}$/, "");
+  return priced.some((m) => m.id === model || m.id === base);
+}
+
+function stateOf(result: LlmCheck | null, checking: boolean, error: string | null = null): { tone: string; word: string } {
+  if (checking) return { tone: "checking", word: "Checking…" };
+  if (result === null) return error ? { tone: "off", word: "Check failed" } : { tone: "checking", word: "Checking…" };
+  if (!result.active) return { tone: "off", word: "Not connected" };
+  if (result.model_listed === false) return { tone: "warn", word: "Connected, model not found" };
+  if (result.tools === false) return { tone: "warn", word: "Connected, model cannot call tools" };
+  return { tone: "on", word: "Active" };
+}
+
+function useServerConfig(): ServerConfig | null {
+  const [server, setServer] = useState<ServerConfig | null>(null);
+  useEffect(() => {
+    let current = true;
+    api
+      .config()
+      .then((loaded) => {
+        if (current && Array.isArray(loaded?.runtimes)) setServer(loaded);
+      })
+      .catch(() => {}); // the bar still shows the review's own choice
+    return () => {
+      current = false;
+    };
+  }, []);
+  return server;
+}
+
+/** The small status for the stage header; clicking it opens the Project page. */
+export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void }) {
+  const { config } = useReviewConfig(slug);
+  const { result, checking, error } = useLlmStatus(config);
+  const { tone, word } = stateOf(result, checking, error);
+  const model = result?.model ?? config?.model ?? null;
+  return (
+    <button
+      type="button"
+      className={`llm-pill ${tone}`}
+      onClick={onOpen}
+      title={result?.reason ?? error ?? word}
+      aria-label={`LLM connection: ${word}${model ? `, ${model}` : ""}`}
+    >
+      <span className="dot" aria-hidden="true" />
+      LLM{model ? ` · ${model}` : ""}
+    </button>
+  );
+}
+
+/** The status bar for the Project page, with the modal that changes the connection. */
+export default function LlmConnection({ slug, person }: { slug: string; person: string }) {
+  const { config, error: configError } = useReviewConfig(slug);
+  const server = useServerConfig();
+  const { result, checking, error, recheck } = useLlmStatus(config);
+  const [open, setOpen] = useState(false);
+  if (configError) {
+    return (
+      <p className="error" role="alert">
+        This review's LLM settings cannot be read: {configError}
+      </p>
+    );
+  }
+  const { tone, word } = stateOf(result, checking, error);
+  return (
+    <section className={`llm-bar ${tone}`} aria-label="LLM connection">
+      <span className="dot" aria-hidden="true" />
+      <div className="llm-bar-text">
+        <strong>LLM connection: {word}</strong>
+        <span className="hint">
+          {config ? describe(config, server) : "Loading…"}
+          {result && !result.active && result.reason ? ` — ${result.reason}` : ""}
+          {result?.active && result.model_listed === false ? ` — the provider does not list ${result.model}` : ""}
+          {result?.active && result.tools === false ? ` — ${NO_TOOLS}` : ""}
+          {error ? ` — ${error}` : ""}
+        </span>
+      </div>
+      <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
+        {checking ? "Testing…" : "Test"}
+      </button>
+      <button type="button" className="small" disabled={config === null} onClick={() => setOpen(true)}>
+        Change…
+      </button>
+      {open && config && (
+        <LlmModal slug={slug} person={person} config={config} server={server} onClose={() => setOpen(false)} />
+      )}
+    </section>
+  );
+}
+
+function LlmModal({
+  slug,
+  person,
+  config,
+  server,
+  onClose,
+}: {
+  slug: string;
+  person: string;
+  config: ReviewConfig;
+  server: ServerConfig | null;
+  onClose: () => void;
+}) {
+  const [runtime, setRuntime] = useState(config.runtime ?? "");
+  const [baseUrl, setBaseUrl] = useState(config.base_url ?? "");
+  const [model, setModel] = useState(config.model ?? "");
+  const [custom, setCustom] = useState(false);
+  const [check, setCheck] = useState<LlmCheck | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const first = useRef<HTMLSelectElement>(null);
+  const latest = useRef(0); // only the newest test's answer is shown
+  const named = person.trim() !== "";
+
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const effective = runtime || server?.default_runtime || "";
+  const info = server?.runtimes.find((r) => r.name === effective);
+  const local = effective === "local";
+  // a local server's own list; for a cloud provider the priced chat models (its list has embeddings,
+  // image and audio models too)
+  const listed = local ? (check?.active ? check.models : []) : (info?.models ?? []).map((m) => m.id);
+  const options = model && !listed.includes(model) ? [model, ...listed] : listed;
+
+  /** Drop the shown result, and any test still running for the old provider or address. */
+  function forget() {
+    latest.current += 1;
+    setCheck(null);
+    setTesting(false);
+  }
+
+  /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
+  async function test(chosen: string = model) {
+    const ticket = ++latest.current;
+    setTesting(true);
+    setError(null);
+    const address = local ? baseUrl.trim() || null : null;
+    try {
+      let result = await checkNow(runtime || null, chosen.trim() || null, address);
+      if (ticket !== latest.current) return; // a newer test (another model) is under way
+      if (result.active && !chosen && result.models.length > 0 && local) {
+        setModel(result.models[0]);
+        result = await checkNow(runtime || null, result.models[0], address); // can it call tools?
+        if (ticket !== latest.current) return;
+      }
+      setCheck(result);
+    } catch (err) {
+      if (ticket === latest.current) setError((err as Error).message);
+    } finally {
+      if (ticket === latest.current) setTesting(false);
+    }
+  }
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    const next: ReviewConfig = {
+      ...DEFAULTS,
+      ...config,
+      runtime: runtime || null,
+      model: model.trim() || null,
+      base_url: local && runtime ? baseUrl.trim() || null : null,
+    };
+    try {
+      const stored = await api.saveReviewConfig(slug, person.trim(), next);
+      announceConfig(slug, stored);
+      onClose();
+    } catch (err) {
+      setError((err as ApiError).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const runtimes = (server?.runtimes ?? []).filter((r) => r.name !== "fake" || config.runtime === "fake");
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="llm-modal-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2 id="llm-modal-title">LLM connection</h2>
+        <p className="hint">
+          Every agent in this review uses it. API keys stay in the server's <code>.env</code>.
+        </p>
+        <label className="field">
+          Provider
+          <select
+            ref={first}
+            value={runtime}
+            onChange={(e) => {
+              setRuntime(e.target.value);
+              setModel("");
+              forget();
+            }}
+          >
+            <option value="">
+              Server default{server?.default_runtime ? `: ${RUNTIME_LABEL[server.default_runtime] ?? server.default_runtime}` : ""}
+            </option>
+            {runtimes.map((r) => (
+              <option key={r.name} value={r.name}>
+                {RUNTIME_LABEL[r.name] ?? r.name}
+                {r.ready ? "" : " (not available here)"}
+              </option>
+            ))}
+          </select>
+          {info && !info.ready && <span className="hint warn-text">{info.reason}</span>}
+          {local && <span className="hint">Any server with an OpenAI-compatible API, running where Literate's server can reach it.</span>}
+        </label>
+        {local && runtime && (
+          <label className="field">
+            Server address
+            <input
+              value={baseUrl}
+              placeholder={info?.base_url ?? "http://localhost:11434/v1"}
+              onChange={(e) => {
+                setBaseUrl(e.target.value);
+                forget();
+              }}
+            />
+            <span className="hint">{LOCAL_EXAMPLES}</span>
+          </label>
+        )}
+        <label className="field">
+          Model
+          {custom || options.length === 0 ? (
+            <input
+              aria-label="Model"
+              value={model}
+              placeholder={info?.default_model ?? (local ? "Test the connection to list the models" : "the provider's default")}
+              onChange={(e) => setModel(e.target.value)}
+            />
+          ) : (
+            <select
+              aria-label="Model"
+              value={model}
+              onChange={(e) => {
+                if (e.target.value === OTHER) return setCustom(true);
+                setModel(e.target.value);
+                if (local) void test(e.target.value); // the list is the server's own: say what this one can do
+              }}
+            >
+              <option value="">{info?.default_model ? `Default: ${info.default_model}` : "Choose a model"}</option>
+              {options.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+              <option value={OTHER}>Another model…</option>
+            </select>
+          )}
+          {!local && model.trim() && (info?.models?.length ?? 0) > 0 && !isPriced(model.trim(), info?.models ?? []) && (
+            <span className="hint warn-text">
+              This model has no price in the cost tracker, so it is charged at the most expensive rate
+              {server?.fallback_price ? ` ($${server.fallback_price.input_usd} in / $${server.fallback_price.output_usd} out per 1M tokens)` : ""}.
+            </span>
+          )}
+          {local && <span className="hint">A local model costs nothing; its tokens are still counted.</span>}
+        </label>
+        <div className={`llm-test ${check ? stateOf(check, false).tone : ""}`} role="status">
+          {check === null ? (
+            <span className="hint">Test the connection before saving.</span>
+          ) : check.active ? (
+            <span>
+              <span className="dot" aria-hidden="true" /> Connected in {check.ms} ms · {check.models.length} models listed
+              {check.model_listed === false ? ` · ${check.model} is not one of them` : ""}
+              {check.tools === false && <span className="warn-text"> · {NO_TOOLS}</span>}
+            </span>
+          ) : (
+            <span>
+              <span className="dot" aria-hidden="true" /> Not connected: {check.reason}
+            </span>
+          )}
+        </div>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {!named && <p className="error">Enter your name above to change the connection.</p>}
+        <div className="modal-actions">
+          <button type="button" className="secondary" disabled={testing} onClick={() => void test()}>
+            {testing ? "Testing…" : "Test connection"}
+          </button>
+          <span className="spacer" />
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" disabled={!named || saving || (local && !!runtime && !model.trim())} onClick={() => void save()}>
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

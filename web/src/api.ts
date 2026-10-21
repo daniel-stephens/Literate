@@ -207,6 +207,8 @@ export interface RuntimeInfo {
   reason: string | null;
   /** Models the cost tracker has prices for (USD per 1M tokens). */
   models?: PricedModel[];
+  /** The local runtime's default address. */
+  base_url?: string;
 }
 
 export interface ServerConfig {
@@ -226,7 +228,23 @@ export interface ServerConfig {
 export interface ReviewConfig {
   runtime: string | null;
   model: string | null;
+  /** The local runtime's OpenAI-compatible address; null is the server's default. */
+  base_url?: string | null;
   databases: string[] | null;
+}
+
+/** Whether an LLM provider answered, and which models it listed. */
+export interface LlmCheck {
+  runtime: string | null;
+  active: boolean;
+  reason: string | null;
+  model: string | null;
+  model_listed: boolean | null;
+  models: string[];
+  base_url: string | null;
+  ms: number;
+  /** Whether the model can call tools (Ollama says so); null when the server does not tell. */
+  tools?: boolean | null;
 }
 
 /** One database's answer to a one-record live search. */
@@ -306,6 +324,8 @@ export const api = {
   reviewConfig: (slug: string) => call<ReviewConfig>("GET", `/projects/${enc(slug)}/config`),
   saveReviewConfig: (slug: string, by: string, config: ReviewConfig) =>
     call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),
+  checkLlm: (runtime: string | null, model: string | null, baseUrl: string | null) =>
+    call<LlmCheck>("POST", "/config/llm/check", { runtime, model, base_url: baseUrl }),
   checkConnectors: () => call<{ connectors: ConnectorCheck[] }>("POST", "/config/connectors/check"),
   runScoping: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),

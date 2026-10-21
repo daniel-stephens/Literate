@@ -107,6 +107,7 @@ class CostTracker:
         if math.isnan(self._budget) or math.isinf(self._budget) or self._budget < 0:
             raise ValueError("budget must be a finite, non-negative number")
         self._prices = {**DEFAULT_PRICES, **(prices or {})}
+        self._free_runtimes: set[str] = set()
         self._spent = sum(record.usd for record in store.read("costs"))
 
     @property
@@ -144,6 +145,14 @@ class CostTracker:
         resolved = self.resolve_model(model)
         return self._prices[resolved] if resolved is not None else FALLBACK_PRICE
 
+    def charge_nothing_for(self, runtime: str) -> None:
+        """Calls by ``runtime`` cost nothing from now on: it runs on the person's own machine.
+
+        Keyed on the runtime, not the model name, so a cloud call with the same model id is still
+        priced; the record is zero whatever model name the server reports back.
+        """
+        self._free_runtimes.add(runtime)
+
     def is_known_model(self, model: str) -> bool:
         """Whether ``model`` resolves to an entry in the price table."""
         return self.resolve_model(model) is not None
@@ -153,12 +162,16 @@ class CostTracker:
         price_in, price_out = self.price_of(model)
         return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
 
-    def check(self, model: str, tokens_in: int, max_tokens_out: int) -> float:
+    def check(
+        self, model: str, tokens_in: int, max_tokens_out: int, runtime: str | None = None
+    ) -> float:
         """Refuse a call whose estimated cost would cross the budget; return the estimate otherwise.
 
         Raises:
             BudgetExceededError: ``spent + estimate > budget``. Nothing is recorded.
         """
+        if runtime in self._free_runtimes:
+            return 0.0
         estimate = self.cost_of(model, tokens_in, max_tokens_out)
         if self._spent + estimate > self._budget:
             raise BudgetExceededError(estimate, self._spent, self._budget)
@@ -182,7 +195,7 @@ class CostTracker:
         whole run); the larger of it and the price table's is charged, so the budget never
         under-counts.
         """
-        usd = self.cost_of(model, tokens_in, tokens_out)
+        usd = 0.0 if runtime in self._free_runtimes else self.cost_of(model, tokens_in, tokens_out)
         if reported_usd is not None:
             usd = max(usd, reported_usd)
         record = CostRecord(
@@ -194,7 +207,13 @@ class CostTracker:
             stage=stage,
             prompt_hash=prompt_hash,
             protocol_version=protocol_version,
-            price_source="table" if self.is_known_model(model) else "fallback",
+            price_source=(
+                "free"
+                if runtime in self._free_runtimes
+                else "table"
+                if self.is_known_model(model)
+                else "fallback"
+            ),
         )
         self._store.append("costs", record)
         self._spent += usd

@@ -5,7 +5,7 @@ import { api, type ApiError, type ReviewConfig } from "./api";
 
 const EVENT = "literate:review-config";
 
-export const DEFAULTS: ReviewConfig = { runtime: null, model: null, databases: null };
+export const DEFAULTS: ReviewConfig = { runtime: null, model: null, base_url: null, databases: null };
 
 /** Tell every view of this review that its config is now ``saved`` (the server's answer to a save). */
 export function announceConfig(slug: string, saved: ReviewConfig) {
@@ -80,6 +80,7 @@ export function useReviewConfig(slug: string): LoadedConfig {
 export const RUNTIME_LABEL: Record<string, string> = {
   openai: "OpenAI API",
   anthropic: "Anthropic API",
+  local: "Local LLM",
   claude_agent_sdk: "Claude Agent SDK",
   codex: "Codex CLI",
   fake: "Fake (tests)",

@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-7 (#186): local LLM connection. A `local` runtime (the OpenAI loop on any OpenAI-compatible server; no key needed; $0, `price_source: free`); `base_url` in the review config; `POST /config/llm/check` (the provider's model list, whether the model is there, and for Ollama whether it can call tools); the Project page shows the connection as a status bar with Test and a Change… modal (provider and model dropdowns, address, Test connection), replacing the runtime list; the stage header shows it as a pill.
 - H5-2e (#189): home page columns line up: the heading spans both, and the New review panel starts level with the first review card and stays in view.
 - H5-3a (#185): paper viewer. `GET /projects/{slug}/papers`, `/papers/{id}`, `/papers/{id}/pdf` (inline), `/papers/{id}/pages`, `/searches/{run_id}`; a drawer shows an uploaded PDF (page jump), its text by page, and any paper's details, abstract and DOI/source/open-access links; titles open it from the library, each search run's papers and the snowball candidates; a Library section on the Gather page.
 - H5-2d (#183): gather page styling (tables, plan and candidate lists, step spacing); the databases line says which can run and points to Test connections; PROGRESS rows for #178, #180, #181.

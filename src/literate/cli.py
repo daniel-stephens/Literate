@@ -41,7 +41,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
-from literate.core.review_config import load_config, resolve_agent
+from literate.core.review_config import load_config, resolve_agent, runtime_options
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import ProjectStore, StoreError
@@ -521,13 +521,14 @@ def _runtime(
     ``$LITERATE_RUNTIME`` and the runtime's default model.
     """
     try:
-        runtime_name, model = resolve_agent(load_config(store), args.runtime, args.model)
+        config = load_config(store)
+        runtime_name, model = resolve_agent(config, args.runtime, args.model)
         name = runtime_name or runtime_name_from_env()
         tracker = CostTracker(store)
     except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD, bad config.yaml
         raise CliError(str(exc)) from exc
     try:
-        return tracker, make_runtime(name, tracker), model
+        return tracker, make_runtime(name, tracker, **runtime_options(config, name, model)), model
     except (ValueError, RuntimeConfigError) as exc:  # unknown name, no API key; bugs propagate
         raise CliError(f"cannot start the {name} runtime: {exc}") from exc
 
