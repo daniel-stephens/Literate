@@ -4,6 +4,7 @@
 // that answers and may propose a command; it never runs it.
 import { useEffect, useRef, useState } from "react";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
+import { stageOf } from "./stages";
 import { api, type ChatMessage, type ProposedAction, type Status } from "./api";
 import { useProjectEvents } from "./events";
 
@@ -27,7 +28,9 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
   const loadedOnce = useRef(false);
   const showingNow = useRef(false);
 
-  const docked = place?.checkpoint === "scoping" && (viewing ?? "scoping") === "scoping";
+  // docked beside the Scoping page whenever it is shown: before, during and after scoping
+  const shown = viewing ?? (place ? stageOf(place.checkpoint) : null);
+  const docked = place !== null && shown === "scoping";
   const scoping =
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
 
