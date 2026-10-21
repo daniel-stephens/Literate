@@ -138,16 +138,19 @@ describe("Gather page", () => {
     project.library = [{ id: "p-1", title: "First paper", year: 2023, source: "upload", found_via: "upload", has_pdf: true }];
     const files = [new File(["%PDF-1"], "a.pdf", { type: "application/pdf" }), new File(["%PDF-1"], "b.pdf", { type: "application/pdf" })];
     await userEvent.upload(screen.getByLabelText("PDF files"), files);
-    const results = await screen.findByRole("list", { name: "Upload results" });
-    await waitFor(() => expect(within(results).getAllByRole("listitem")).toHaveLength(2));
-    expect(within(results).getByText(/a\.pdf · First paper/)).toBeInTheDocument();
-    expect(within(results).getByText(/b\.pdf · unexpected PUT/)).toBeInTheDocument();
+    expect(await screen.findByText("1 added · 1 failed")).toBeInTheDocument();
+    const problems = screen.getByRole("list", { name: "Upload problems" });
+    expect(within(problems).getByText(/unexpected PUT/)).toBeInTheDocument();
     const puts = calls.filter((c) => c.method === "PUT");
     expect(puts.map((c) => c.path)).toEqual(["/projects/demo/files/a.pdf?by=dana", "/projects/demo/files/b.pdf?by=dana"]);
     expect(puts[0].body).toBeInstanceOf(Blob);
+    // no second list of files: the added paper is marked New in the library itself
+    expect(screen.queryByRole("list", { name: "Upload results" })).not.toBeInTheDocument();
     const panel = screen.getByRole("region", { name: /^Library/ });
-    expect(await within(panel).findByRole("button", { name: "First paper" })).toBeInTheDocument();
-    expect(within(panel).getByText("2023 · Uploaded · PDF")).toBeInTheDocument();
+    const row = await within(panel).findByTitle("First paper");
+    expect(row).toHaveTextContent("New");
+    expect(row).toHaveTextContent("2023");
+    expect(row).toHaveAccessibleName("First paper, new, 2023, PDF");
     expect(within(panel).getByText("1 paper")).toBeInTheDocument();
   });
 
@@ -191,9 +194,9 @@ describe("Gather page", () => {
     project.status = { ...project.status, papers: 1 };
     project.library = [{ id: "p-1", title: "Early paper", year: 2024, source: "upload", found_via: "upload", has_pdf: true }];
     await userEvent.upload(screen.getByLabelText("PDF files"), [new File(["%PDF-1"], "early.pdf", { type: "application/pdf" })]);
-    expect(await screen.findByText(/early\.pdf · Early paper/)).toBeInTheDocument();
+    expect(await screen.findByText("1 added")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/projects/demo/files/early.pdf?by=dana"]);
-    expect(await screen.findByRole("button", { name: "Early paper" })).toBeInTheDocument();
+    expect(await screen.findByTitle("Early paper")).toHaveTextContent("New");
   });
 
   it("keeps the early upload card off the Project and Scoping pages once Gather has started", async () => {
@@ -448,11 +451,15 @@ describe("Gather page", () => {
       },
     );
     await openGather();
-    expect(await screen.findByRole("button", { name: "Searched one" })).toBeInTheDocument();
-    expect(screen.getByText("2025 · Uploaded · PDF")).toBeInTheDocument();
-    expect(screen.getByText("2023 · Snowball (OpenAlex)")).toBeInTheDocument();
+    expect(await screen.findByTitle("Searched one")).toBeInTheDocument();
+    // grouped by where each came from, with a count, instead of the origin on every row
+    expect(screen.getByRole("region", { name: "Uploaded: 1" })).toContainElement(screen.getByTitle("Uploaded one"));
+    expect(screen.getByRole("region", { name: "OpenAlex: 1" })).toContainElement(screen.getByTitle("Searched one"));
+    expect(screen.getByRole("region", { name: "Snowball (OpenAlex): 1" })).toContainElement(screen.getByTitle("Snowballed one"));
+    expect(screen.getByTitle("Uploaded one")).toHaveTextContent("PDF");
+    expect(screen.queryByLabelText("Find in the library")).not.toBeInTheDocument(); // only from 7 papers
     expect(screen.getByLabelText("PDF files")).toBeEnabled(); // more can be added at any gather step
-    await userEvent.click(screen.getByRole("button", { name: "Uploaded one" }));
+    await userEvent.click(screen.getByTitle("Uploaded one"));
     expect(await screen.findByTitle("PDF of Uploaded one")).toBeInTheDocument();
   });
 
@@ -467,8 +474,20 @@ describe("Gather page", () => {
     expect(await screen.findAllByText("Done", { selector: ".pill" })).toHaveLength(3);
     // past gather the library is listed, without an upload
     const panel = await screen.findByRole("region", { name: /^Library/ });
-    expect(await within(panel).findByRole("button", { name: "Kept paper" })).toBeInTheDocument();
+    expect(await within(panel).findByTitle("Kept paper")).toBeInTheDocument();
     expect(screen.queryByLabelText("PDF files")).not.toBeInTheDocument();
+  });
+
+  it("finds a paper by title in a long library", async () => {
+    const library = Array.from({ length: 8 }, (_, i) => ({ id: `p-${i}`, title: i === 5 ? "Who knew what: a benchmark" : `Paper ${i}`, source: "upload", found_via: "upload" }));
+    server({ status: { ...status("gather.search", "not_started"), papers: 8 }, draft: null, library });
+    await openGather();
+    const find = await screen.findByLabelText("Find in the library");
+    await userEvent.type(find, "WHO KNEW");
+    expect(screen.getByTitle("Who knew what: a benchmark")).toBeInTheDocument();
+    expect(screen.queryByTitle("Paper 1")).not.toBeInTheDocument();
+    await userEvent.type(find, "zzz");
+    expect(screen.getByText("No title matches.")).toBeInTheDocument();
   });
 
   it("keeps the upload while the library awaits review", async () => {

@@ -784,17 +784,12 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 .working { display: flex; align-items: center; gap: 0.5rem; margin: 0.4rem 0 0; color: var(--ink-soft); }
 .run-row { display: flex; gap: 0.5rem; }
 .run-row input { flex: 1; min-width: 0; }
-.file-drop { position: relative; display: flex; align-items: center; justify-content: center; padding: 1.1rem; border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--sheet); cursor: pointer; font-weight: 600; }
-.file-drop:focus-within { border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: 2px; }
-.file-drop.disabled { cursor: not-allowed; color: var(--ink-faint); }
-.file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
-.concepts, .queries, .candidates, .upload-results, .problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.concepts, .queries, .candidates, .problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .concepts li { color: var(--ink); }
 .queries > li, .candidates > li { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.65rem 0.85rem; background: var(--sheet); border: 1px solid var(--line); border-radius: 0.6rem; }
 .query-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; }
 code.query { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.45rem 0.6rem; background: var(--paper); border-radius: 0.4rem; font-size: 0.85rem; }
 .candidates .reason { margin: 0.2rem 0 0; color: var(--ink); }
-.upload-results .failed { color: var(--accent); }
 .problems li { color: var(--accent); font-size: 0.875rem; }
 
 table.data { width: 100%; border-collapse: collapse; font-size: 0.9rem; background: var(--white); border: 1px solid var(--line); border-radius: 0.6rem; overflow: hidden; }
@@ -907,9 +902,23 @@ table.data tr:last-child td { border-bottom: none; }
 .library-panel h2 { font-size: 1.125rem; margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
 .library-panel h2 .count { color: var(--ink-soft); font-size: 0.875rem; font-weight: 600; }
 .library-panel > p { margin: 0; }
-.library-list { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; border-top: 1px solid var(--line); }
-.library-list li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
-.library-list li:last-child { border-bottom: 0; }
-.library-list .paper-link { text-align: left; overflow-wrap: anywhere; }
-.library-list .meta { color: var(--ink-soft); font-size: 0.8125rem; }
 .paper-upload { margin: 1.5rem 0; }
+.add-pdfs { position: relative; display: flex; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.45rem 0.75rem; border: 1px dashed var(--line); border-radius: var(--radius); font-weight: 600; font-size: 0.875rem; cursor: pointer; }
+.add-pdfs:hover { border-color: var(--ink-soft); }
+.add-pdfs:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.add-pdfs.disabled { cursor: not-allowed; color: var(--ink-faint); }
+.add-pdfs input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.upload-summary p { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
+.upload-summary ul { margin: 0.25rem 0 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--accent); overflow-wrap: anywhere; }
+.library-find { width: 100%; padding: 0.35rem 0.6rem; font-size: 0.875rem; }
+.library-list { overflow: auto; min-height: 0; margin: 0 -0.5rem; }
+.library-group h3 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0.35rem 0.5rem; background: var(--white); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.library-group h3 span { font-weight: 600; color: var(--ink-faint); margin-left: 0.25rem; }
+.library-group ul { list-style: none; margin: 0 0 0.4rem; padding: 0; }
+.paper-row { display: flex; align-items: flex-start; gap: 0.5rem; width: 100%; min-height: 0; padding: 0.3rem 0.5rem; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-weight: 500; box-shadow: none; text-align: left; cursor: pointer; }
+.paper-row:hover:not(:disabled), .paper-row:focus-visible { background: var(--paper); }
+.paper-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.8125rem; line-height: 1.3; overflow-wrap: anywhere; }
+.paper-meta { flex: none; display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.paper-meta .pdf, .paper-meta .new { padding: 0 0.3rem; border-radius: 4px; font-size: 0.625rem; font-weight: 700; line-height: 1.5; }
+.paper-meta .pdf { border: 1px solid var(--line); }
+.paper-meta .new { background: var(--accent-soft); color: var(--accent); }

@@ -231,6 +231,7 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H2-9 Upload papers to the library from the start (Project and Scoping pages), and submit
   `gather.upload` with the papers already there, without another upload.
 - H2-10 Gather library panel beside the steps; upload any time during Gather.
+- H2-11 A compact library panel: grouped by origin, clamped titles, an upload summary, a find box.
 
 **H3 — Filter**
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).

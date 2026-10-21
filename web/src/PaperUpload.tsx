@@ -1,6 +1,6 @@
 // The person's own PDFs in the paper library (SPEC §3.8). Uploading works from the start of a
 // review, not only at Gather's Upload step: the Project and Scoping pages show this card, and the
-// Upload step uses the same control. Each file is uploaded and ingested on its own request.
+// Gather page shows it beside the steps. Each file is uploaded and ingested on its own request.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
@@ -15,16 +15,14 @@ interface UploadProps {
   setError: (message: string | null) => void;
 }
 
-/** Choose PDFs, upload them one at a time, and say what became of each. */
-export function UploadControl({ slug, person, onChanged, setError }: UploadProps) {
+/** Choose PDFs and upload them one at a time; ``onDone`` gets what became of each. */
+export function UploadControl({ slug, person, onChanged, setError, onDone }: UploadProps & { onDone: (items: Item[]) => void }) {
   const [progress, setProgress] = useState<string | null>(null);
-  const [results, setResults] = useState<Item[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const named = person.trim() !== "";
 
   async function upload(files: File[]) {
     setError(null);
-    setResults([]);
     const done: Item[] = [];
     try {
       for (const [index, file] of files.entries()) {
@@ -35,18 +33,18 @@ export function UploadControl({ slug, person, onChanged, setError }: UploadProps
         } catch (err) {
           done.push({ file: file.name, ok: false, paper_id: null, title: null, duplicate: false, error: (err as Error).message });
         }
-        setResults([...done]);
       }
     } finally {
       setProgress(null);
       if (input.current) input.current.value = "";
+      onDone(done);
       onChanged();
     }
   }
 
   return (
     <>
-      <label className={`file-drop${named && progress === null ? "" : " disabled"}`}>
+      <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`}>
         <input
           ref={input}
           type="file"
@@ -59,24 +57,36 @@ export function UploadControl({ slug, person, onChanged, setError }: UploadProps
             if (files.length > 0) void upload(files);
           }}
         />
-        <span>{named ? "Choose PDFs to upload" : "Enter your name above to upload"}</span>
+        <span aria-hidden="true">＋</span> {named ? "Add PDFs" : "Enter your name above to upload"}
       </label>
       {progress && <Working text={progress} />}
-      {results.length > 0 && (
-        <ul className="upload-results" aria-label="Upload results">
-          {results.map((item) => (
-            <li key={item.file} className={item.ok ? "ok" : "failed"}>
-              <span aria-hidden="true">{item.ok ? "✓" : "✗"}</span> {item.file}
-              {item.ok
-                ? item.duplicate
-                  ? ` · already in the library as ${item.paper_id}`
-                  : ` · ${item.title ?? item.paper_id}`
-                : ` · ${item.error}`}
+    </>
+  );
+}
+
+/** One line for an upload: "2 added · 1 already in the library · 1 failed". */
+function UploadSummary({ items }: { items: Item[] }) {
+  const added = items.filter((i) => i.ok && !i.duplicate).length;
+  const already = items.filter((i) => i.duplicate).length;
+  const failed = items.filter((i) => !i.ok);
+  const parts = [
+    added > 0 && `${added} added`,
+    already > 0 && `${already} already in the library`,
+    failed.length > 0 && `${failed.length} failed`,
+  ].filter(Boolean);
+  return (
+    <div className="upload-summary">
+      <p role="status">{parts.join(" · ")}</p>
+      {failed.length > 0 && (
+        <ul aria-label="Upload problems">
+          {failed.map((item) => (
+            <li key={item.file}>
+              <strong>{item.file}</strong>: {item.error}
             </li>
           ))}
         </ul>
       )}
-    </>
+    </div>
   );
 }
 
@@ -118,11 +128,18 @@ interface PanelProps extends Omit<UploadProps, "setError"> {
   children?: ReactNode;
 }
 
-/** The library with the upload control on top: every paper, where it came from, each opening the viewer. */
+/** From this many papers, a find box filters the list. */
+const FIND_FROM = 7;
+
+/** The library with the upload control on top: papers grouped by where they came from, one compact
+ * row each (the title clamped, the full title on hover), each opening the viewer. */
 export function LibraryPanel({ title, className, slug, person, papers: count, canUpload, onChanged, onOpen, children }: PanelProps) {
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // the last upload's summary and New marks stay until the next upload, on purpose
+  const [uploaded, setUploaded] = useState<Item[]>([]);
+  const [find, setFind] = useState("");
   useEffect(() => {
     let current = true;
     api
@@ -140,30 +157,80 @@ export function LibraryPanel({ title, className, slug, person, papers: count, ca
     };
   }, [slug, count]);
   const id = useId();
+  const fresh = new Set(uploaded.filter((i) => i.ok && !i.duplicate).map((i) => i.paper_id));
+  // the find box shows from FIND_FROM papers; below that a stale filter is ignored
+  const needle = papers !== null && papers.length >= FIND_FROM ? find.trim().toLowerCase() : "";
+  const shown = (papers ?? []).filter((p) => !needle || (p.title || p.id).toLowerCase().includes(needle));
+  const groups = new Map<string, Paper[]>();
+  for (const paper of shown) {
+    const from = origin(paper) ?? "Other";
+    groups.set(from, [...(groups.get(from) ?? []), paper]);
+  }
   return (
     <section className={`library-panel${className ? ` ${className}` : ""}`} aria-labelledby={id}>
       <h2 id={id}>
         {title} <span className="count">{count} {count === 1 ? "paper" : "papers"}</span>
       </h2>
       {children}
-      {canUpload && <UploadControl slug={slug} person={person} onChanged={onChanged} setError={setError} />}
+      {canUpload && (
+        <UploadControl slug={slug} person={person} onChanged={onChanged} setError={setError} onDone={setUploaded} />
+      )}
+      {uploaded.length > 0 && <UploadSummary items={uploaded} />}
       {error && <p className="error">{error}</p>}
       {loadError && <p className="error">{loadError}</p>}
+      {papers !== null && papers.length >= FIND_FROM && (
+        <input
+          type="search"
+          className="library-find"
+          aria-label="Find in the library"
+          placeholder="Find a paper"
+          value={find}
+          onChange={(e) => setFind(e.target.value)}
+        />
+      )}
       {papers === null ? (
         !loadError && <p className="quiet">Loading…</p>
       ) : papers.length === 0 ? (
         <p className="quiet">No papers in the library yet.</p>
+      ) : shown.length === 0 ? (
+        <p className="quiet">No title matches.</p>
       ) : (
-        <ul className="library-list" aria-label="Papers in the library">
-          {papers.map((paper) => (
-            <li key={paper.id}>
-              <PaperLink paper={paper} onOpen={() => onOpen(paper, true)} />
-              <span className="meta">
-                {[paper.year, origin(paper), paper.has_pdf ? "PDF" : null].filter((part) => part != null).join(" · ")}
-              </span>
-            </li>
+        <div className="library-list" aria-label="Papers in the library" role="group">
+          {[...groups].map(([from, group]) => (
+            <section key={from} className="library-group" aria-label={`${from}: ${group.length}`}>
+              <h3>
+                {from} <span>{group.length}</span>
+              </h3>
+              <ul>
+                {group.map((paper) => (
+                  <li key={paper.id}>
+                    <button
+                      type="button"
+                      className="paper-row"
+                      title={paper.title || paper.id}
+                      aria-label={[
+                        paper.title || paper.id,
+                        fresh.has(paper.id) ? "new" : null,
+                        paper.year,
+                        paper.has_pdf ? "PDF" : null,
+                      ]
+                        .filter((part) => part != null)
+                        .join(", ")}
+                      onClick={() => onOpen(paper, true)}
+                    >
+                      <span className="paper-title">{paper.title || paper.id}</span>
+                      <span className="paper-meta">
+                        {fresh.has(paper.id) && <span className="new">New</span>}
+                        {paper.year ?? ""}
+                        {paper.has_pdf && <span className="pdf">PDF</span>}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </section>
   );
