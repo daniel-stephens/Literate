@@ -129,7 +129,7 @@ export default function App() {
             view={viewing}
             onView={(stage) => setView({ slug, stage })}
           />
-          <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} />
+          <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} person={person} />
         </div>
       ) : (
         <Home projects={projects} statuses={statuses} person={person} onOpen={open} onCreated={open} />

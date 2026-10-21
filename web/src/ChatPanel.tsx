@@ -5,14 +5,23 @@
 import { useEffect, useRef, useState } from "react";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { stageOf } from "./stages";
-import { api, type ChatMessage, type ProposedAction, type Status } from "./api";
+import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "./api";
 import { useProjectEvents } from "./events";
 
 const POLL_MS = 1000;
 const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
 
-/** `viewing` is the stage shown beside the chat; null means the project's current stage. */
-export default function ChatPanel({ slug, viewing = null }: { slug: string; viewing?: string | null }) {
+/** `viewing` is the stage shown beside the chat; null means the project's current stage. `person`
+ * is who attaches documents (the chat itself needs no name). */
+export default function ChatPanel({
+  slug,
+  viewing = null,
+  person = "",
+}: {
+  slug: string;
+  viewing?: string | null;
+  person?: string;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState("");
   const [proposed, setProposed] = useState<ProposedAction | null>(null);
@@ -25,6 +34,10 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0); // messages already read while the widget was open
   const list = useRef<HTMLOListElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [attached, setAttached] = useState<Attachment[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const named = person.trim() !== "";
   const agent = useReviewConfig(slug).config;
   const loadedOnce = useRef(false);
   const showingNow = useRef(false);
@@ -117,6 +130,51 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
   }, [showing, messages.length, jobId]);
+
+  // the person's own documents, shown and attached where scoping happens
+  useEffect(() => {
+    if (!docked) return;
+    let current = true;
+    api
+      .attachments(slug)
+      .then((data) => {
+        if (current) setAttached(Array.isArray(data?.attachments) ? data.attachments : []);
+      })
+      .catch((err: ApiError) => {
+        // a server from before attachments has no such route: nothing is attached
+        if (current && err.status !== 404 && err.status !== 405) setError(err.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [slug, docked]);
+
+  async function attach(files: File[]) {
+    if (files.length === 0) return;
+    setAttaching(true);
+    setError(null);
+    const refused: string[] = [];
+    for (const file of files) {
+      try {
+        const added = await api.attach(slug, person.trim(), file);
+        setAttached((current) => [...current.filter((a) => a.name !== added.name), added].sort(byName));
+      } catch (err) {
+        refused.push((err as Error).message);
+      }
+    }
+    if (refused.length > 0) setError(`Not attached: ${refused.join("; ")}`);
+    setAttaching(false);
+  }
+
+  async function detach(name: string) {
+    setError(null);
+    try {
+      await api.detach(slug, person.trim(), name);
+      setAttached((current) => current.filter((a) => a.name !== name));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
 
   function close() {
     setOpen(false);
@@ -279,6 +337,7 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
           {error}
         </p>
       )}
+      {docked && <AttachedList attached={attached} named={named} onDetach={(name) => void detach(name)} />}
       <form onSubmit={(e) => void send(e)}>
         <textarea
           aria-label="Message"
@@ -305,6 +364,37 @@ export default function ChatPanel({ slug, viewing = null }: { slug: string; view
               : "Enter to send, Shift+Enter for a new line"}
           </span>
           <span className="send-buttons">
+            {docked && (
+              <>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  accept={ATTACH_TYPES}
+                  aria-label="Documents to attach"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = ""; // the same file can be chosen again
+                    void attach(files);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="secondary attach"
+                  aria-label="Attach documents"
+                  disabled={!named || attaching}
+                  title={
+                    named
+                      ? "Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
+                      : "Enter your name above to attach documents"
+                  }
+                  onClick={() => picker.current?.click()}
+                >
+                  {attaching ? "Attaching…" : <PaperclipIcon />}
+                </button>
+              </>
+            )}
             {place?.checkpoint === "scoping" && (
               <button
                 type="button"
@@ -345,3 +435,50 @@ const EXAMPLES = [
   "Interventions that reduce burnout in nurses, any country, since 2015.",
   "Methods for detecting misinformation on social media: map what exists.",
 ];
+
+const ATTACH_TYPES = ".pdf,.docx,.txt,.md";
+
+const byName = (a: Attachment, b: Attachment) => a.name.localeCompare(b.name);
+
+/** The attached documents as chips, each with its size and a remove button. */
+function AttachedList({
+  attached,
+  named,
+  onDetach,
+}: {
+  attached: Attachment[];
+  named: boolean;
+  onDetach: (name: string) => void;
+}) {
+  if (attached.length === 0) return null;
+  return (
+    <ul className="attached" aria-label="Attached documents">
+      {attached.map((a) => (
+        <li key={a.name} className="attachment">
+          <span className="attachment-name" title={`${a.name}: ${a.chars.toLocaleString()} characters the agent reads`}>
+            {a.name}
+          </span>
+          <span className="attachment-size">{a.chars >= 1000 ? `${Math.round(a.chars / 1000)}k chars` : `${a.chars} chars`}</span>
+          <button
+            type="button"
+            className="icon"
+            aria-label={`Remove ${a.name}`}
+            disabled={!named}
+            title={named ? "The agent stops reading it; a copy is kept in the review's record" : "Enter your name above"}
+            onClick={() => onDetach(a.name)}
+          >
+            ×
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PaperclipIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    </svg>
+  );
+}

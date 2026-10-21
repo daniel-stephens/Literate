@@ -10,6 +10,7 @@ function message(role: ChatMessage["role"], text: string): ChatMessage {
 }
 
 let history: ChatMessage[] = [];
+let attachments: { name: string; chars: number }[] = [];
 let posted: unknown[] = [];
 let checkpoint = "gather";
 let stageStatus = "not_started";
@@ -34,6 +35,9 @@ function stub(reply: (text: string) => [number, unknown]) {
       if (url === "/api/projects/demo/config") {
         return new Response(JSON.stringify(reviewConfig), { status: 200 });
       }
+      if (url === "/api/projects/demo/attachments") {
+        return new Response(JSON.stringify({ attachments }), { status: 200 });
+      }
       if ((init?.method ?? "GET") === "POST" && url.endsWith("/chat")) {
         const body = JSON.parse(String(init?.body));
         posted.push(body);
@@ -50,6 +54,7 @@ function stub(reply: (text: string) => [number, unknown]) {
 afterEach(() => {
   vi.unstubAllGlobals();
   history = [];
+  attachments = [];
   checkpoint = "gather";
   stageStatus = "not_started";
 });
@@ -300,5 +305,55 @@ describe("ChatPanel", () => {
     await openChat();
     await userEvent.type(screen.getByLabelText("Message"), "one{Shift>}{Enter}{/Shift}two{Enter}");
     await waitFor(() => expect(posted).toEqual([{ text: "one\ntwo" }]));
+  });
+
+  it("attaches documents in the scoping chat and removes one", async () => {
+    checkpoint = "scoping";
+    attachments = [{ name: "notes.md", chars: 420 }];
+    const sent: { method: string; url: string; body: unknown }[] = [];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      const method = init?.method ?? "GET";
+      if (path.includes("/attachments/")) {
+        sent.push({ method, url: path, body: init?.body });
+        if (path.includes("scan.pdf")) {
+          return new Response(JSON.stringify({ detail: "scan.pdf has no text to read" }), { status: 422 });
+        }
+        if (method === "DELETE") return new Response(JSON.stringify({ removed: "notes.md" }), { status: 200 });
+        return new Response(JSON.stringify({ name: "proposal.pdf", chars: 12345 }), { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    const list = await screen.findByRole("list", { name: "Attached documents" });
+    expect(list).toHaveTextContent("notes.md");
+    const proposal = new File(["%PDF"], "proposal.pdf", { type: "application/pdf" });
+    const scan = new File(["%PDF"], "scan.pdf", { type: "application/pdf" });
+    await userEvent.upload(screen.getByLabelText("Documents to attach"), [proposal, scan]);
+    expect(await screen.findByText("12k chars")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Not attached: scan.pdf has no text to read");
+    expect(sent[0]).toEqual({
+      method: "PUT",
+      url: "/api/projects/demo/attachments/proposal.pdf?by=dana",
+      body: proposal,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Remove notes.md" }));
+    await waitFor(() => expect(screen.getByRole("list", { name: "Attached documents" })).not.toHaveTextContent("notes.md"));
+    expect(sent.at(-1)).toMatchObject({ method: "DELETE", url: "/api/projects/demo/attachments/notes.md?by=dana" });
+  });
+
+  it("needs a name to attach, and offers it only beside the Scoping page", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person=" " />);
+    const button = await screen.findByRole("button", { name: "Attach documents" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Enter your name above to attach documents");
+    unmount();
+    render(<ChatPanel slug="demo" viewing="gather" person="dana" />);
+    await openChat();
+    expect(screen.queryByRole("button", { name: "Attach documents" })).not.toBeInTheDocument();
   });
 });
