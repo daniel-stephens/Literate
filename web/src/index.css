@@ -890,3 +890,9 @@ table.data tr:last-child td { border-bottom: none; }
 .attachment-size { color: var(--ink-faint); white-space: nowrap; }
 .attachment .icon { padding: 0 0.35rem; line-height: 1.2; }
 .send-buttons .attach { display: inline-flex; align-items: center; padding-inline: 0.6rem; }
+
+/* what the scoping agent understood in the interview */
+.understanding { margin-bottom: 1.5rem; }
+.understanding h2 { font-size: 1.25rem; margin: 0; }
+.understanding-next { margin: 0.6rem 0 0; color: var(--ink-soft); font-size: 0.9375rem; }
+.understanding-next.ready { color: var(--ok); font-weight: 600; }

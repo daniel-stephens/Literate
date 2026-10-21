@@ -254,6 +254,23 @@ export interface ServerConfig {
   problems: string[];
 }
 
+/** One line of what the scoping agent understood in the interview. */
+export interface Understood {
+  label: string;
+  value: string;
+}
+
+/** One interview turn before the draft (H1-8). */
+export interface TalkReply {
+  ok: boolean;
+  reply: string | null;
+  understanding: Understood[];
+  ready: boolean;
+  stop_reason: string;
+  reason: string | null;
+  cost_usd: number;
+}
+
 /** One of the person's own documents for scoping, with the size of its extracted text. */
 export interface Attachment {
   name: string;
@@ -392,6 +409,18 @@ export const api = {
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
+  /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */
+  talk: (slug: string, text: string) =>
+    call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, { text }),
+  /** What the scoping agent understood in the interview, and whether it can draft. */
+  understanding: (slug: string) =>
+    call<{ understanding: Understood[]; ready: boolean }>(
+      "GET",
+      `/projects/${enc(slug)}/checkpoints/scoping/understanding`,
+    ),
+  /** Revise the draft awaiting review from the person's message (sent back now, redrafted as a job). */
+  revise: (slug: string, by: string, text: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/revise`, { by, text }),
   /** Propose directions with pilot searches (a job); the stage does not move. */
   explore: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/explore`, { request }),

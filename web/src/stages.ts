@@ -117,7 +117,7 @@ export function nextStep(status: ProjectStatus): NextStep {
       case "awaiting_review":
         return {
           title: "Read the protocol, then decide",
-          body: "Approve it to move on to gathering papers. You can also edit it yourself, or send it back with a note saying what to change.",
+          body: "Approve it to move on to gathering papers. Not right yet? Answer the agent's questions or say what should change in the chat, and it drafts the next version. You can also edit it yourself.",
           tone: "you",
         };
       case "drafting":
@@ -129,19 +129,19 @@ export function nextStep(status: ProjectStatus): NextStep {
       case "sent_back":
         return {
           title: "Sent back to the agent",
-          body: "Add anything else in the chat and send it. The agent drafts again with your note.",
+          body: "Add anything else in the chat, then press Draft the protocol. The agent drafts again with your note.",
           tone: "info",
         };
       case "failed":
         return {
           title: "The last draft failed",
-          body: "Send a message in the chat to try again. The reason is in the chat and below.",
+          body: "Press Draft the protocol in the chat to try again. The reason is in the chat and below.",
           tone: "problem",
         };
       default:
         return {
-          title: "Describe your review in the chat",
-          body: "Say what it should cover: the question, the kinds of papers, and limits such as years or language. The agent drafts a protocol here for you to approve. Not sure yet? Press Explore in the chat for a few directions to choose from.",
+          title: "Talk your review through in the chat",
+          body: "Say what it should cover and why. The agent asks what it needs, one or two questions at a time, and keeps what it understood below. When it looks right, press Draft the protocol. Not sure yet? Press Explore for a few directions to choose from.",
           tone: "you",
         };
     }
