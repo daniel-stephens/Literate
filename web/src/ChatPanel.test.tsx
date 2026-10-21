@@ -430,6 +430,13 @@ describe("ChatPanel", () => {
     const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="" />);
     await userEvent.type(await screen.findByLabelText("Message"), "Add 2019");
     expect(screen.getByRole("button", { name: "Ask for changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask for changes" })).toHaveAttribute(
+      "title",
+      "Enter your name above to ask for changes",
+    );
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter your name above to ask for changes to the draft.");
+    expect(revised).toEqual([]);
     unmount();
     render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
     expect(await screen.findByPlaceholderText("What should change in the draft?")).toBeInTheDocument();
@@ -438,5 +445,23 @@ describe("ChatPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ask for changes" }));
     expect(await screen.findByText("Revising the draft…")).toBeInTheDocument();
     expect(revised).toEqual([{ by: "dana", text: "Add 2019" }]);
+  });
+
+  it("gives the text back when an interview turn is refused", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/scoping/talk")) {
+        return new Response(JSON.stringify({ detail: "the project is busy with a run" }), { status: 409 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Message"), "2020 to date");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the project is busy with a run");
+    expect(screen.getByLabelText("Message")).toHaveValue("2020 to date");
+    await waitFor(() => expect(screen.queryByText("2020 to date", { selector: "p" })).not.toBeInTheDocument());
   });
 });

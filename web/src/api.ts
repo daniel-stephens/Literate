@@ -409,16 +409,19 @@ export const api = {
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
-  /** Propose directions with pilot searches (a job); the stage does not move. */
+  /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */
   talk: (slug: string, text: string) =>
     call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, { text }),
+  /** What the scoping agent understood in the interview, and whether it can draft. */
   understanding: (slug: string) =>
     call<{ understanding: Understood[]; ready: boolean }>(
       "GET",
       `/projects/${enc(slug)}/checkpoints/scoping/understanding`,
     ),
+  /** Revise the draft awaiting review from the person's message (sent back now, redrafted as a job). */
   revise: (slug: string, by: string, text: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/revise`, { by, text }),
+  /** Propose directions with pilot searches (a job); the stage does not move. */
   explore: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/explore`, { request }),
   directions: (slug: string) => call<Directions>("GET", `/projects/${enc(slug)}/checkpoints/scoping/directions`),

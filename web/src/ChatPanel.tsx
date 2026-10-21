@@ -236,7 +236,10 @@ export default function ChatPanel({
         setRevision((n) => n + 1);
       }
     } catch (err) {
+      // nothing was recorded: give the text back and show the chat as the server has it
       setRevising(false);
+      setText(message);
+      setRevision((n) => n + 1);
       setError((err as Error).message);
     } finally {
       setSending(false);
@@ -467,7 +470,7 @@ export default function ChatPanel({
                 {jobId !== null && exploring ? "Exploring…" : "Explore"}
               </button>
             )}
-            {scoping && (
+            {scoping && !revising && (
               <button
                 type="button"
                 className={ready ? undefined : "secondary"}
@@ -488,7 +491,13 @@ export default function ChatPanel({
               disabled={sending || jobId !== null || text.trim() === "" || (revisable && !named)}
               title={revisable && !named ? "Enter your name above to ask for changes" : undefined}
             >
-              {sending ? "Waiting for the reply…" : revisable ? (jobId !== null ? "Revising…" : "Ask for changes") : "Send"}
+              {sending
+                ? "Waiting for the reply…"
+                : revising
+                  ? "Revising…"
+                  : revisable
+                    ? "Ask for changes"
+                    : "Send"}
             </button>
           </span>
         </div>

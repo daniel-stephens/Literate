@@ -133,6 +133,28 @@ describe("StageView", () => {
     expect(await screen.findByText("Two people, independently (not built yet)")).toBeInTheDocument();
   });
 
+  it("shows what the agent understood only while no protocol is drafted", async () => {
+    const understood = { understanding: [{ label: "Years", value: "2020 to date" }], ready: false };
+    const current = { status: status({ status: "not_started" }), version: null as number | null };
+    mockApi((method, path) => {
+      if (path === "/projects/demo") return [200, current.status];
+      if (path.endsWith("/scoping/understanding")) return [200, understood];
+      if (path === "/projects/demo/checkpoints/scoping") {
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: current.version, text: current.version ? PROTOCOL : null }];
+      }
+      return [200, { directions: [], version: null }];
+    });
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("heading", { name: "What the agent understood so far" })).toBeInTheDocument();
+    expect(screen.getByText("2020 to date")).toBeInTheDocument();
+    unmount();
+    current.status = status({ status: "awaiting_review" });
+    current.version = 1;
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText("Protocol v1")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "What the agent understood so far" })).not.toBeInTheDocument();
+  });
+
   it("says what to do next and confirms an approval", async () => {
     const current = { status: status({ status: "not_started" }) };
     const base = scopingAwaitingReview(current);
