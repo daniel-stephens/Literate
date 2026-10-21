@@ -219,7 +219,13 @@ function DatabaseModal({
                   />
                   <span>
                     <strong>{connectorLabel(connector.name)}</strong>
-                    <span className="hint">{connector.ready ? "Ready" : `Can't run here: ${connector.reason}`}</span>
+                    {connector.ready ? (
+                      <span className="hint">Ready</span>
+                    ) : (
+                      <span className="hint reason" title={`Can't run here: ${connector.reason}`}>
+                        {`Can't run here: ${connector.reason}`}
+                      </span>
+                    )}
                     {result && <CheckResult result={result} />}
                   </span>
                 </label>

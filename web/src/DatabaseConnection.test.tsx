@@ -104,7 +104,10 @@ describe("DatabaseConnection", () => {
     expect(within(dialog).getByText("Failed: openalex: HTTP 503")).toBeInTheDocument();
     // the full reason is on hover too, since a long one is clamped to three lines
     expect(within(dialog).getByText("Failed: openalex: HTTP 503")).toHaveAttribute("title", "Failed: openalex: HTTP 503");
-    expect(within(dialog).getByText("Not tested: IEEE_API_KEY is not set")).toBeInTheDocument();
+    expect(within(dialog).getByText("Not tested: IEEE_API_KEY is not set")).toHaveAttribute(
+      "title",
+      "Not tested: IEEE_API_KEY is not set",
+    );
   });
 
   it("tests one database from the modal and keeps the others' answers", async () => {
