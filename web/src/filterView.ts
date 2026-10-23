@@ -88,6 +88,9 @@ export interface Row {
   needsYou: boolean;
   /** The decision that stands: the person's, else the agent's. */
   final: DecisionValue | null;
+  /** The decision the page may show: ``final``, except none while the agent's verdict is hidden
+   * (an unlabelled calibration paper), so neither the chips nor the order give it away. */
+  shown: DecisionValue | null;
 }
 
 const ORDER: Record<string, number> = { unsure: 0, include: 1, exclude: 2 };
@@ -103,6 +106,8 @@ export function filterRows(papers: Paper[], facts: FilterFacts): Row[] {
     const p = person.get(paper.id) ?? null;
     const inSample = sample.has(paper.id);
     const isDue = due.has(paper.id);
+    const final = p?.decision ?? a?.decision ?? null;
+    const hidden = inSample && p === null && a !== null;
     return {
       paper,
       agent: a,
@@ -111,13 +116,14 @@ export function filterRows(papers: Paper[], facts: FilterFacts): Row[] {
       due: isDue,
       disagrees: a !== null && p !== null && a.decision !== p.decision,
       needsYou: (inSample && p === null) || isDue,
-      final: p?.decision ?? a?.decision ?? null,
+      final,
+      shown: hidden ? null : final,
     };
   });
   return rows.sort(
     (x, y) =>
       Number(y.needsYou) - Number(x.needsYou) ||
-      (ORDER[x.final ?? ""] ?? 3) - (ORDER[y.final ?? ""] ?? 3) ||
+      (ORDER[x.shown ?? ""] ?? 3) - (ORDER[y.shown ?? ""] ?? 3) ||
       x.paper.title.localeCompare(y.paper.title),
   );
 }
@@ -143,7 +149,7 @@ export function matches(row: Row, chip: Chip): boolean {
     case "all":
       return true;
     default:
-      return row.final === chip;
+      return row.shown === chip; // a hidden verdict is in no decision chip
   }
 }
 

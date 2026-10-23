@@ -73,7 +73,11 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(message);
+    setError(
+      message && message.includes("needs_labels")
+        ? `First label the calibration papers (shown under Calibration): ${message.replace(/^.*needs_labels: /, "")}`
+        : message,
+    );
     onChanged();
   });
 
@@ -327,7 +331,7 @@ function Controls({
   }
   if (status.status === "approved") return null;
   const needLabels = ready.unlabelled.length > 0 && !ready.allByPerson;
-  const resume = status.status === "drafting" && screened > 0;
+  const resume = (status.status === "drafting" || status.status === "failed") && screened > 0; // the server resumes
   return (
     <section className="screen-controls" aria-label="Screening">
       {needLabels ? (
@@ -480,8 +484,9 @@ function Screen({
   function choose(value: DecisionValue) {
     setDecision(value);
     const agentMet = (row.agent?.checks ?? []).filter((c) => c.verdict === "met").map((c) => c.id);
+    const exclusion = new Set(criteria.filter((c) => c.kind === "exclusion").map((c) => c.id));
     if (value === "include") setIds(criteria.filter((c) => c.kind === "inclusion").map((c) => c.id));
-    else if (value === "exclude") setIds(hidden ? [] : agentMet.filter((id) => id.startsWith("E")));
+    else if (value === "exclude") setIds(hidden ? [] : agentMet.filter((id) => exclusion.has(id)));
     else setIds([]);
     reasonField.current?.focus();
   }
@@ -511,6 +516,7 @@ function Screen({
 
   const paper = details ?? row.paper;
   const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
+  const excludes = (id: string) => criteria.find((c) => c.id === id)?.kind === "exclusion";
   const canSave = named && !busy && decision !== null && reason.trim() !== "";
 
   return (
@@ -581,10 +587,10 @@ function Screen({
                     <tr key={c.id}>
                       <th scope="row">
                         <span className="crit-id">{c.id}</span> {text(c.id)}
-                        <span className="hint">{c.id.startsWith("E") ? " Exclusion: met excludes." : ""}</span>
+                        <span className="hint">{excludes(c.id) ? " Exclusion: met excludes." : ""}</span>
                       </th>
                       <td>
-                        <span className={`check ${c.verdict}${c.id.startsWith("E") ? " excl" : ""}`}>{VERDICT_WORDS[c.verdict]}</span>
+                        <span className={`check ${c.verdict}${excludes(c.id) ? " excl" : ""}`}>{VERDICT_WORDS[c.verdict]}</span>
                       </td>
                       <td>{c.reason}</td>
                     </tr>

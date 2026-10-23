@@ -124,6 +124,9 @@ describe("Filter page", () => {
     expect(within(panel).queryByRole("button", { name: /Agree with the agent/ })).not.toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Show the agent's verdict" }));
     expect(within(panel).getByText("the agent's reason for p-cal")).toBeInTheDocument();
+    // the chips do not count it either: only the settled paper is an include
+    await userEvent.click(within(queue).getByRole("button", { name: "Include 1" }));
+    expect(within(queue).getAllByRole("listitem").map((li) => li.querySelector(".queue-title")?.textContent)).toEqual(["Settled paper"]);
   });
 
   it("records a decision with criteria and a reason, then opens the next paper that needs you", async () => {
@@ -219,10 +222,30 @@ describe("Filter page", () => {
     expect(await screen.findByText(/The agent is screening/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/filter/run")).toBe(true);
     unmount();
-    server("drafting", { ...labelled, decisions: [agent("p-cal", "include")] });
+    for (const state of ["drafting", "failed"] as const) {
+      server(state, { ...labelled, decisions: [agent("p-cal", "include")] });
+      const view = render(<StageView slug="demo" person="dana" />);
+      expect(await screen.findByRole("button", { name: "Resume the filter agent" })).toBeEnabled();
+      expect(screen.getByText(/screened 1 of 3 papers before it stopped/)).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("says which papers to label when a run stops for calibration labels", async () => {
+    const labelled = { ...SCREENED, decisions: [], checks_due: [], calibration: { ...SCREENED.calibration, labelled: ["p-cal", "p-done"], screened: [] }, human_decisions: ["p-cal", "p-done"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })) };
+    server("not_started", labelled, {
+      "POST /projects/demo/checkpoints/filter/run": { job_id: "job-2" },
+      "GET /projects/demo/jobs/job-2": {
+        job_id: "job-2",
+        state: "done",
+        result: { ok: false, stop_reason: "needs_labels", reason: "needs_labels: 1 of 3 calibration papers need a person's decision before the agent screens (p-new)" },
+      },
+    });
     render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByRole("button", { name: "Resume the filter agent" })).toBeEnabled();
-    expect(screen.getByText(/screened 1 of 3 papers before it stopped/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Run the filter agent" }));
+    expect(
+      await screen.findByText(/First label the calibration papers \(shown under Calibration\): 1 of 3 calibration papers need .*\(p-new\)/, {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
   });
 
   it("submits a screening done by people alone", async () => {
