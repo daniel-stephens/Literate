@@ -7,6 +7,7 @@ import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
 import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
+import ReviewPage from "./ReviewPage";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
 import GoBack from "./GoBack";
@@ -239,6 +240,16 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
+          {viewing === "review" && stageIndex(checkpoint) >= stageIndex("review") && (
+            <ReviewPage
+              slug={slug}
+              person={person}
+              status={status}
+              revision={revision}
+              onChanged={() => setRevision((n) => n + 1)}
+            />
+          )}
+
           {viewing === "scoping" &&
             currentStage === "scoping" &&
             draft?.version == null &&
@@ -435,10 +446,11 @@ const APPROVE_WHAT: Record<string, string> = {
   "gather.search": "the search results",
   "gather.snowball": "the selection",
   filter: "the screening",
+  review: "the review",
 };
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
-const OWN_PAGES = new Set(["gather", "filter"]);
+const OWN_PAGES = new Set(["gather", "filter", "review"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 

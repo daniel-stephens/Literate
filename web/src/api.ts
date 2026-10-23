@@ -420,6 +420,19 @@ export const api = {
   /** Submit filter or review done by people alone. */
   submit: (slug: string, checkpoint: "filter" | "review", by: string) =>
     call<{ summary: string; status: Status }>("POST", `/projects/${enc(slug)}/checkpoints/${checkpoint}/submit`, { by }),
+  /** Record a person's own answers (quote-checked on the server); found false is "not reported". */
+  answers: (
+    slug: string,
+    by: string,
+    rows: { paper: string; question: string; found: boolean; answer: string; quote: string | null; page: number | null }[],
+  ) => call<{ recorded: { quote_check: string | null }[] }>("POST", `/projects/${enc(slug)}/answers`, { by, rows }),
+  /** Verify the agent's current answer as the person's. */
+  verify: (slug: string, by: string, paper: string, question: string) =>
+    call<{ recorded: unknown }>("POST", `/projects/${enc(slug)}/answers/verify`, { by, paper, question }),
+  note: (slug: string, paper: string) =>
+    call<{ paper_id: string; text: string | null }>("GET", `/projects/${enc(slug)}/notes/${enc(paper)}`),
+  saveNote: (slug: string, by: string, paper: string, text: string) =>
+    call<{ paper_id: string }>("PUT", `/projects/${enc(slug)}/notes/${enc(paper)}`, { by, text }),
   papers: (slug: string) => call<{ papers: Paper[] }>("GET", `/projects/${enc(slug)}/papers`),
   paper: (slug: string, id: string) => call<Paper>("GET", `/projects/${enc(slug)}/papers/${enc(id)}`),
   pages: (slug: string, id: string) =>
