@@ -148,6 +148,7 @@ export function nextStep(status: ProjectStatus): NextStep {
   }
   if (stage === "gather") return gatherStep(status);
   if (stage === "filter") return filterStep(status);
+  if (stage === "review") return reviewStep(status);
   if (status.status === "awaiting_review") {
     return {
       title: "Waiting for your decision",
@@ -207,6 +208,36 @@ function filterStep(status: ProjectStatus): NextStep {
       return {
         title: "Screen the papers against your criteria",
         body: "First label a few calibration papers yourself, without seeing the agent's verdict. The agent is measured against you, then screens the rest, giving the criterion and the reason for each decision.",
+        tone: "you",
+      };
+  }
+}
+
+/** What to do at review; the Review page has the grid, the evidence and the run. */
+function reviewStep(status: ProjectStatus): NextStep {
+  switch (status.status) {
+    case "awaiting_review":
+      return {
+        title: "Check the answers, then decide",
+        body: "Open the answers that need you: each shows its quote in the paper. Verify or correct them, then approve the review.",
+        tone: "you",
+      };
+    case "drafting":
+      return {
+        title: "Review in progress",
+        body: "Check the calibration answers if any wait for you, then run or resume the review agent below.",
+        tone: "agent",
+      };
+    case "failed":
+      return {
+        title: "The last review run stopped",
+        body: "The reason is below. Answers made so far are kept; resume to answer the rest.",
+        tone: "problem",
+      };
+    default:
+      return {
+        title: "Answer the questions for each included paper",
+        body: "The agent answers every question with a quote and a page, and each quote is checked against the paper. It starts with a few calibration papers, which you check before it does the rest.",
         tone: "you",
       };
   }

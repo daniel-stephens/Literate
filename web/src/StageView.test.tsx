@@ -398,14 +398,14 @@ describe("StageView", () => {
 
   it("shows the facts of a view without a document", async () => {
     mockApi((method, path) => {
-      if (path === "/projects/demo") return [200, status({ checkpoint: "review" })];
-      if (path === "/projects/demo/checkpoints/review") {
-        return [200, { slug: "demo", checkpoint: "review", checks_due: ["p-1 Q1"], unanswered: ["p-2"] }];
+      if (path === "/projects/demo") return [200, status({ checkpoint: "synthesis" })];
+      if (path === "/projects/demo/checkpoints/synthesis") {
+        return [200, { slug: "demo", checkpoint: "synthesis", version: null, themes: 3 }];
       }
       return [404, { detail: `unexpected ${method} ${path}` }];
     });
     render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByTestId("facts")).toHaveTextContent('"checks_due"');
+    expect(await screen.findByTestId("facts")).toHaveTextContent('"themes"');
     expect(screen.queryByText("Nothing drafted yet.")).not.toBeInTheDocument();
   });
 });

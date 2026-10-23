@@ -149,3 +149,15 @@ agent**. On a calibration paper the agent's verdict stays hidden until you have 
 **Show the agent's verdict**), so the calibration measures the agent against your own judgement. The
 page shows the agreement and Cohen's κ, and says what still blocks approval. Keys: `j`/`k` next and
 previous, `i`/`e`/`u` decide, `a` agree.
+
+The Review page is the answer grid: a row per included paper, a column per question, each cell the
+answer that stands, its quote check (Exact, Close match, Wrong page, Not found) and who checked it.
+Cells that need you are outlined, and failed quote checks come first. Open a cell to see the
+evidence: the paper's own text at the cited page with the quote highlighted (or the page next to it,
+said so, or a note that it cannot be found), and the PDF at that page. **Verify** accepts the agent's
+answer; **Correct** takes your answer (from the listed categories, yes/no, a number or text), a
+quote and a page, and **Use selected text as the quote** fills them from what you select in the
+page; **Not reported** says the paper does not answer it. Each paper has a note. On a calibration
+paper the agent's answers stay hidden until you have answered (or press **Show the agent's
+answer**). Keys in the panel: `j`/`k` next and previous answer that needs you, `v` verify, `Esc`
+close.
