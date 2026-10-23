@@ -398,9 +398,9 @@ describe("StageView", () => {
 
   it("shows the facts of a view without a document", async () => {
     mockApi((method, path) => {
-      if (path === "/projects/demo") return [200, status({ checkpoint: "filter" })];
-      if (path === "/projects/demo/checkpoints/filter") {
-        return [200, { slug: "demo", checkpoint: "filter", checks_due: ["p-1"], final: { include: 1 } }];
+      if (path === "/projects/demo") return [200, status({ checkpoint: "review" })];
+      if (path === "/projects/demo/checkpoints/review") {
+        return [200, { slug: "demo", checkpoint: "review", checks_due: ["p-1 Q1"], unanswered: ["p-2"] }];
       }
       return [404, { detail: `unexpected ${method} ${path}` }];
     });

@@ -6,6 +6,7 @@ import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
 import DirectionCards from "./DirectionCards";
+import FilterPage from "./FilterPage";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
 import GoBack from "./GoBack";
@@ -228,6 +229,16 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           ) : null}
 
+          {viewing === "filter" && stageIndex(checkpoint) >= stageIndex("filter") && (
+            <FilterPage
+              slug={slug}
+              person={person}
+              status={status}
+              revision={revision}
+              onChanged={() => setRevision((n) => n + 1)}
+            />
+          )}
+
           {viewing === "scoping" &&
             currentStage === "scoping" &&
             draft?.version == null &&
@@ -245,7 +256,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
-          {viewing === "gather" ? null : showingCurrent ? (
+          {OWN_PAGES.has(viewing) ? null : showingCurrent ? (
             currentStage === "scoping" && status.status === "drafting" ? (
               <div className="skeleton tall" aria-hidden="true">
                 <span />
@@ -423,7 +434,11 @@ const APPROVE_WHAT: Record<string, string> = {
   "gather.upload": "the library",
   "gather.search": "the search results",
   "gather.snowball": "the selection",
+  filter: "the screening",
 };
+
+/** Stages whose page draws its own draft, so the generic draft panel stays out. */
+const OWN_PAGES = new Set(["gather", "filter"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 

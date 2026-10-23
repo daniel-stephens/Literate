@@ -51,6 +51,20 @@ describe("filterRows", () => {
     expect(b).toMatchObject({ inSample: true, needsYou: true });
     expect(blind(b)).toBe(true);
     expect(blind(a)).toBe(false);
+    expect(b).toMatchObject({ final: "include", shown: null }); // the hidden verdict is not shown
+    expect(matches(b, "include")).toBe(false);
+    expect(matches(b, "calibration") && matches(b, "needs") && matches(b, "all")).toBe(true);
+  });
+
+  it("orders a hidden verdict as if there were none, so its place does not give it away", () => {
+    const facts = filterFacts({
+      decisions: [agent("a", "exclude"), agent("b", "include"), agent("c", "unsure")],
+      calibration: { sample: ["a", "b"] },
+      checks_due: ["c"],
+    });
+    // c (unsure) first; then a and b by title, although the agent's include on b would sort it
+    // before a's exclude if the hidden verdicts counted
+    expect(filterRows(PAPERS, facts).slice(0, 3).map((r) => r.paper.id)).toEqual(["c", "a", "b"]);
   });
 
   it("reads a draft with missing facts as empty", () => {
@@ -107,7 +121,7 @@ describe("readiness", () => {
     const facts = filterFacts({
       decisions: [agent("a", "include")],
       human_decisions: ["a", "b"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "r", by: "dana" })),
-      calibration: { sample: ["a", "b"] },
+      calibration: { sample: ["a", "b"], labelled: ["a", "b"], screened: ["a"] },
     });
     expect(readiness(filterRows(PAPERS, facts), facts)).toMatchObject({ unlabelled: [], calibration: ["b"] });
   });

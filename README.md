@@ -139,3 +139,13 @@ and citing papers and approve the agent's selection.
 Click any paper title (in the library, a search run's papers or the snowball candidates) to open
 it: uploaded PDFs show in the page with their extracted text, and papers from a database show their
 abstract and links to the source, the DOI and any open-access copy.
+
+The Filter page is a screening workbench. The queue on the left lists every paper, what needs you
+first (calibration papers you have not labelled, and decisions the review type says you must check),
+then unsure, include and exclude; the chips narrow it. The panel shows one paper: its abstract, the
+agent's decision, confidence and reason, and its verdict on each criterion. You choose Include,
+Exclude or Unsure, tick the criteria the decision rests on and give a reason, or **Agree with the
+agent**. On a calibration paper the agent's verdict stays hidden until you have decided (or press
+**Show the agent's verdict**), so the calibration measures the agent against your own judgement. The
+page shows the agreement and Cohen's κ, and says what still blocks approval. Keys: `j`/`k` next and
+previous, `i`/`e`/`u` decide, `a` agree.
