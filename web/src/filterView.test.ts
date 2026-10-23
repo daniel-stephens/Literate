@@ -6,6 +6,7 @@ import {
   criterionValue,
   filterFacts,
   filterRows,
+  isConfirmation,
   kappaWords,
   matches,
   nextNeeding,
@@ -80,6 +81,8 @@ describe("chips and next", () => {
     expect(nextNeeding(rows, first)).toBe(second);
     expect(nextNeeding(rows, second)).toBe(first);
     expect(nextNeeding(rows.slice(0, 1), first)).toBeNull();
+    expect(nextNeeding(rows, null)).toBe(first); // nothing chosen: the first that needs you
+    expect(nextNeeding(rows, "gone")).toBe(first); // the saved paper left the filtered list
   });
 });
 
@@ -91,13 +94,33 @@ describe("readiness", () => {
       checks_due: ["a"],
     });
     const ready = readiness(filterRows(PAPERS, facts), facts);
-    expect(ready).toEqual({ unlabelled: ["a", "b"], undecided: ["b", "c", "d"], due: ["a"], allByPerson: false });
+    expect(ready).toEqual({
+      unlabelled: ["a", "b"],
+      calibration: ["a", "b"],
+      undecided: ["b", "c", "d"],
+      due: ["a"],
+      allByPerson: false,
+    });
+  });
+
+  it("a labelled calibration paper the agent never screened still blocks, as on the server", () => {
+    const facts = filterFacts({
+      decisions: [agent("a", "include")],
+      human_decisions: ["a", "b"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "r", by: "dana" })),
+      calibration: { sample: ["a", "b"] },
+    });
+    expect(readiness(filterRows(PAPERS, facts), facts)).toMatchObject({ unlabelled: [], calibration: ["b"] });
+  });
+
+  it("before the agent runs, unlabelled papers gate the run but not approval", () => {
+    const facts = filterFacts({ calibration: { sample: ["a"] } });
+    expect(readiness(filterRows(PAPERS, facts), facts)).toMatchObject({ unlabelled: ["a"], calibration: [] });
   });
 
   it("a screening by people alone needs no calibration", () => {
     const human = PAPERS.map((p) => ({ paper_id: p.id, decision: "include" as const, criterion: "manual", reason: "r", by: "dana" }));
     const facts = filterFacts({ human_decisions: human, calibration: { sample: ["a"] } });
-    expect(readiness(filterRows(PAPERS, facts), facts)).toMatchObject({ unlabelled: [], allByPerson: true });
+    expect(readiness(filterRows(PAPERS, facts), facts)).toMatchObject({ calibration: [], allByPerson: true });
   });
 });
 
@@ -119,5 +142,11 @@ describe("words and values", () => {
     expect(criterionValue(["I1", "E2"])).toBe("I1,E2");
     expect(criterionIds("I1, E2")).toEqual(["I1", "E2"]);
     expect(criterionIds("manual")).toEqual([]);
+  });
+
+  it("tells a confirmation by the prefix core/decisions.py gives it", () => {
+    const decision = { paper_id: "a", decision: "include" as const, criterion: "I1", by: "dana" };
+    expect(isConfirmation({ ...decision, reason: "confirmed: fits" })).toBe(true);
+    expect(isConfirmation({ ...decision, reason: "my own reason" })).toBe(false);
   });
 });

@@ -133,6 +133,7 @@ export const CHIPS: { id: Chip; label: string }[] = [
   { id: "all", label: "All" },
 ];
 
+/** Whether ``row`` shows under ``chip``. */
 export function matches(row: Row, chip: Chip): boolean {
   switch (chip) {
     case "needs":
@@ -153,7 +154,8 @@ export function blind(row: Row): boolean {
 
 /** The next row after ``current`` that needs the person, wrapping round; null when none does. */
 export function nextNeeding(rows: Row[], current: string | null, skip: string | null = current): string | null {
-  const start = Math.max(0, rows.findIndex((r) => r.paper.id === current));
+  const found = rows.findIndex((r) => r.paper.id === current);
+  const start = found < 0 ? rows.length - 1 : found; // not in the list: begin with the first row
   for (let step = 1; step <= rows.length; step += 1) {
     const row = rows[(start + step) % rows.length];
     if (row.needsYou && row.paper.id !== skip) return row.paper.id;
@@ -162,8 +164,10 @@ export function nextNeeding(rows: Row[], current: string | null, skip: string | 
 }
 
 export interface Readiness {
-  /** Calibration papers without the person's label. */
+  /** Calibration papers without the person's label (the agent runs only once there are none). */
   unlabelled: string[];
+  /** Calibration papers that block approval: missing the person's label or the agent's decision. */
+  calibration: string[];
   /** Papers with no decision from anyone. */
   undecided: string[];
   /** Agent decisions a person must still check. */
@@ -174,10 +178,13 @@ export interface Readiness {
 
 /** What still blocks approving the screening (mirrors ProjectFlow._check_filter). */
 export function readiness(rows: Row[], facts: FilterFacts): Readiness {
-  const agentScreened = facts.decisions.length > 0;
+  const agentScreened = facts.decisions.length > 0; // a screening by people alone needs no calibration
   const labelled = new Set(facts.human_decisions.map((d) => d.paper_id));
+  const screened = new Set(facts.decisions.map((d) => d.paper_id));
+  const sample = facts.calibration.sample;
   return {
-    unlabelled: agentScreened || !rows.every((r) => r.person) ? facts.calibration.sample.filter((p) => !labelled.has(p)) : [],
+    unlabelled: sample.filter((p) => !labelled.has(p)),
+    calibration: rows.length > 0 && agentScreened ? sample.filter((p) => !labelled.has(p) || !screened.has(p)) : [],
     undecided: rows.filter((r) => r.final === null).map((r) => r.paper.id),
     due: facts.checks_due,
     allByPerson: rows.length > 0 && rows.every((r) => r.person !== null),
