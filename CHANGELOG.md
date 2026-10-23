@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-3c (#251): the review view (`literate show --json`, `GET …/checkpoints/review`) carries the adopted `questions` (with answer types and categories) and the `included` papers; `GET /projects/{slug}/notes/{paper}` reads a paper's note; the web UI's review page model (`web/src/reviewView.ts`) builds the papers × questions grid, what needs the person, what blocks approval, and finds a quote in a page's text to highlight it.
 - H5-3a (#248): the filter view (`literate show --json`, `GET …/checkpoints/filter`) carries the adopted protocol's `criteria` (id, kind, text); the web UI's filter page model (`web/src/filterView.ts`) works out the queue rows, what needs the person, what still blocks approval, and the words for a kappa.
 - H2-15b (#246): **Go back to …** on a finished stage's page and on each finished Gather step: it asks once (with an optional reason), then the review returns there for your check.
 - H2-15a (#244): go back to an earlier checkpoint: a person returns the review to it (`POST /projects/{slug}/go-back` `{by, to, note}`, `literate go-back <slug> <checkpoint>`), where it awaits review again with what was approved there; approving it moves forward as usual and the later checkpoints are done again (their earlier records stay). Going back to gather.search or earlier voids the queries approval.

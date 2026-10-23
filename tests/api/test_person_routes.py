@@ -250,6 +250,10 @@ def test_answers_verify_note_and_export(
     assert verified.status_code == 200 and verified.json()["recorded"]["verified_by"] == HUMAN
     noted = client.put("/projects/rev/notes/p-two", json={"by": HUMAN, "text": "Check table 3"})
     assert noted.status_code == 200 and flow.store.read_note("p-two") == "Check table 3\n"
+    read = client.get("/projects/rev/notes/p-two")
+    assert read.json() == {"paper_id": "p-two", "text": "Check table 3\n"}
+    assert client.get("/projects/rev/notes/p-long").json() == {"paper_id": "p-long", "text": None}
+    assert client.get("/projects/rev/notes/p-nope").status_code == 404
     bad = client.put("/projects/rev/notes/p-nope", json={"by": HUMAN, "text": "x"})
     assert bad.status_code == 422
     exported = client.post("/projects/rev/export")

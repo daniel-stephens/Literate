@@ -989,6 +989,13 @@ def create_app(
             record = flow(slug).verify(body.paper, body.question, by=body.by)
         return {"recorded": record.model_dump(mode="json")}
 
+    @app.get("/projects/{slug}/notes/{paper}")
+    def read_note(slug: str, paper: str) -> dict[str, Any]:
+        """The person's note for ``paper`` (``text`` is null when there is none)."""
+        store = ProjectStore.open(root, slug)
+        paper_of(store, paper)  # 404 for a paper not in the library
+        return {"paper_id": paper, "text": store.read_note(paper)}
+
     @app.put("/projects/{slug}/notes/{paper}")
     def note(slug: str, paper: str, body: Note) -> dict[str, Any]:
         """Write the person's note for ``paper``, like ``literate note``."""
