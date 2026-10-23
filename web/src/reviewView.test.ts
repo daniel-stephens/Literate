@@ -118,8 +118,17 @@ describe("findQuote", () => {
   it("ignores spacing, case, ligatures and curly quotes", () => {
     const [[start, end]] = findQuote(page, 'a BENCHMARK for long-context files. Results "matter"');
     expect(page.slice(start, end)).toBe("a benchmark\nfor long-context ﬁles. Results “matter”");
-    expect(findQuote(page, "WeintroduceLongBench")).toEqual([]); // a line-break hyphen stays a hyphen
+  });
+
+  it("drops hyphens as the server's quote check does", () => {
+    // a word broken across a line, and a hyphen inside a word, are dropped (core/quotes.py)
+    const [[start, end]] = findQuote(page, "We introduce LongBench");
+    expect(page.slice(start, end)).toBe("We  intro-\nduce LongBench");
     expect(findQuote(page, "intro-duce LongBench")).toHaveLength(1);
+    expect(findQuote("an 8B-\nInstruct model", "8B-Instruct")).toHaveLength(1);
+    expect(findQuote("a multi-step task", "a multistep task")).toHaveLength(1);
+    expect(findQuote("pages 3-5", "pages 35")).toEqual([]); // before a digit a hyphen stays
+    expect(findQuote("soft\u00adhyphen", "softhyphen")).toHaveLength(1);
   });
 
   it("drops framing ellipses and finds an elided quote fragment by fragment", () => {

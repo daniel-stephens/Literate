@@ -26,7 +26,7 @@ from literate.core.decisions import (
 )
 from literate.core.flow import full_runs, queries_approval
 from literate.core.prisma import identification
-from literate.core.protocol import protocol_from_yaml
+from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import ProjectStore
@@ -308,13 +308,10 @@ def _show_filter(store: ProjectStore, out: View) -> None:
 _CHECK_ORDER = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3, None: 4}
 
 
-def _adopted_questions(store: ProjectStore) -> list[dict[str, Any]]:
-    """The adopted protocol's questions (id, text, answer type, categories); none before
-    scoping is approved."""
-    version = store.meta.protocol_version
-    if version < 1:
+def _questions(protocol: Protocol | None) -> list[dict[str, Any]]:
+    """The protocol's questions (id, text, answer type, categories); none without a protocol."""
+    if protocol is None:
         return []
-    protocol = protocol_from_yaml(store.read_version("protocol", version))
     return [
         {"id": q.id, "text": q.text, "answer_type": q.answer_type, "categories": list(q.categories)}
         for q in protocol.questions
@@ -325,7 +322,9 @@ def _show_review(store: ProjectStore, out: View) -> None:
     """The final answers, failed quote checks first (SPEC §3.8), with who gave each; notes."""
     final = final_answers(store)
     included = included_papers(store)
-    out.data("questions", _adopted_questions(store))
+    version = store.meta.protocol_version
+    adopted = protocol_from_yaml(store.read_version("protocol", version)) if version >= 1 else None
+    out.data("questions", _questions(adopted))
     out.data("included", list(included))
     rows = [(paper, item) for paper, by_question in final.items() for item in by_question.values()]
     rows.sort(key=lambda r: (_CHECK_ORDER[r[1].answer.quote_check], r[0], r[1].answer.question_id))
@@ -343,7 +342,6 @@ def _show_review(store: ProjectStore, out: View) -> None:
         )
         or "no answers yet (literate run … review)",
     )
-    version = store.meta.protocol_version
     questions = set(adopted_questions(store))
     done = {p for p, by_question in final.items() if questions <= by_question.keys()}
     unanswered = [p for p in included if p not in done]
@@ -351,10 +349,8 @@ def _show_review(store: ProjectStore, out: View) -> None:
         out.fact("unanswered", unanswered, f"unanswered: {', '.join(unanswered)}")
     if not any(item.source == "agent" for row in final.values() for item in row.values()):
         out.fact("calibration", None, "calibration: not needed (no agent answers)")
-    elif version >= 1:
-        report = review_calibration_report(
-            store, protocol_from_yaml(store.read_version("protocol", version))
-        )
+    elif adopted is not None:
+        report = review_calibration_report(store, adopted)
         agreement = "-" if report.agreement is None else f"{report.agreement:.2f}"
         checked = len(report.sample) - len(report.unchecked) - len(report.unanswered)
         out.fact(

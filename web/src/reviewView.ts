@@ -198,34 +198,54 @@ export const CHECK_HELP: Record<QuoteCheck, string> = {
 // ---- finding a quote in a page ------------------------------------------------------------------
 
 const FOLD: Record<string, string> = {
-  "‘": "'",
-  "’": "'",
-  "“": '"',
-  "”": '"',
-  "–": "-",
-  "—": "-",
-  "−": "-",
-  "ﬀ": "ff",
-  "ﬁ": "fi",
-  "ﬂ": "fl",
-  "ﬃ": "ffi",
-  "ﬄ": "ffl",
+  "\u2018": "'",
+  "\u2019": "'",
+  "\u201c": '"',
+  "\u201d": '"',
+  "\u201e": '"',
+  "\u201f": '"',
+  "\u2010": "-",
+  "\u2011": "-",
+  "\u2012": "-",
+  "\u2013": "-",
+  "\u2014": "-",
+  "\u2212": "-",
 };
+const WORD = /[\p{L}\p{N}_]/u;
+const LETTER = /\p{L}/u;
 
-/** ``text`` without whitespace or soft hyphens, lower case, ligatures and quotes folded, with the
- * original index of every character kept. */
+/** ``text`` in the quote check's comparison form (core/quotes.py `normalise` then `_squash`), with
+ * the original index of every character kept: NFKC (ligatures), curly quotes and dashes folded,
+ * soft hyphens and whitespace dropped, a hyphen joining a word broken across a line dropped, and a
+ * hyphen between a word character and a letter dropped (one before a digit stays: a sign, a
+ * range). Lower case too, which the server does not do; the highlight is only a display. */
 function squash(text: string): { chars: string; at: number[] } {
+  const kept: { ch: string; at: number; lineBreakAfter: boolean }[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const raw = text[i];
+    if (/\s/.test(raw)) {
+      if (raw === "\n" && kept.length > 0) kept[kept.length - 1].lineBreakAfter = true;
+      continue;
+    }
+    if (raw === "\u00ad") {
+      kept.push({ ch: "-", at: i, lineBreakAfter: false }); // a soft hyphen at a line break joins words
+      continue;
+    }
+    for (const ch of (FOLD[raw] ?? raw).normalize("NFKC").toLowerCase()) kept.push({ ch, at: i, lineBreakAfter: false });
+  }
   let chars = "";
   const at: number[] = [];
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (/\s/.test(ch) || ch === "­") continue;
-    const folded = (FOLD[ch] ?? ch).toLowerCase();
-    for (const part of folded) {
-      chars += part;
-      at.push(i);
+  kept.forEach((item, index) => {
+    if (item.ch === "-") {
+      const before = kept[index - 1]?.ch ?? "";
+      const after = kept[index + 1]?.ch ?? "";
+      const soft = text[item.at] === "\u00ad";
+      const joinsLine = item.lineBreakAfter && WORD.test(before) && WORD.test(after);
+      if (soft || joinsLine || (WORD.test(before) && LETTER.test(after))) return;
     }
-  }
+    chars += item.ch;
+    at.push(item.at);
+  });
   return { chars, at };
 }
 
