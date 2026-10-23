@@ -46,6 +46,7 @@ export default function EvidencePanel(props: Props) {
   const [editing, setEditing] = useState<AnswerInput | null>(null);
   const close = useRef<HTMLButtonElement>(null);
   const textPane = useRef<HTMLDivElement>(null);
+  const pressedOutside = useRef(false); // a selection dragged out of the panel must not close it
 
   useEffect(() => {
     close.current?.focus();
@@ -105,7 +106,15 @@ export default function EvidencePanel(props: Props) {
       page: answer?.page ?? shown,
     });
   return (
-    <div className="viewer-backdrop" onClick={onClose}>
+    <div
+      className="viewer-backdrop"
+      onMouseDown={(event) => {
+        pressedOutside.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (pressedOutside.current && event.target === event.currentTarget) onClose();
+      }}
+    >
       <aside
         className="viewer evidence"
         role="dialog"
@@ -205,6 +214,7 @@ export default function EvidencePanel(props: Props) {
               />
             )}
             {!named && editable && <p className="hint">Enter your name at the top to check answers.</p>}
+            {/* a note can be written at any checkpoint (ProjectFlow.write_note), also after approval */}
             <Note slug={slug} paper={paper.id} person={props.person} editable={named} />
           </section>
 

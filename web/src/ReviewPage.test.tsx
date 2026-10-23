@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
@@ -266,8 +266,26 @@ describe("Review page", () => {
     await userEvent.type(await within(panel).findByLabelText("Note on this paper"), "v j");
     expect(calls.some((c) => c.path.endsWith("/answers/verify"))).toBe(false);
     expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}"); // in the note: leaves the field, keeps the panel and the text
+    expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3v j");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("closes on a click on the backdrop, not when a selection ends outside the panel", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q1 for Second paper/);
+    const backdrop = panel.parentElement!;
+    const text = await within(panel).findByText("A second benchmark for retrieval.");
+    fireEvent.mouseDown(text);
+    fireEvent.mouseUp(backdrop);
+    fireEvent.click(backdrop); // the browser sends the click to the common ancestor
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("says what still blocks approval", async () => {

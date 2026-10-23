@@ -141,6 +141,10 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   useEffect(() => {
     if (open === null) return;
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && typing(event)) {
+        (event.target as HTMLElement).blur(); // leave the field; a second Esc closes the panel
+        return;
+      }
       if (event.key === "Escape") return keys.current.close();
       if (typing(event)) return;
       const key = event.key.toLowerCase();
