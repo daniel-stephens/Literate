@@ -147,6 +147,7 @@ export function nextStep(status: ProjectStatus): NextStep {
     }
   }
   if (stage === "gather") return gatherStep(status);
+  if (stage === "filter") return filterStep(status);
   if (status.status === "awaiting_review") {
     return {
       title: "Waiting for your decision",
@@ -179,6 +180,36 @@ export function aboutStage(stage: string, checkpoint: string): { title: string; 
   const there = STAGES.findIndex((s) => s.id === stage);
   if (there < here) return { title: DONE_TITLE[stage] ?? `${stageLabel(stage)} is done`, body: LATER[stage] ?? "" };
   return { title: `${stageLabel(stage)} comes later`, body: LATER[stage] ?? "" };
+}
+
+/** What to do at filter; the Filter page has the queue, the decisions and the run. */
+function filterStep(status: ProjectStatus): NextStep {
+  switch (status.status) {
+    case "awaiting_review":
+      return {
+        title: "Check the screening, then decide",
+        body: "Go through the papers that need you, then approve the screening. Excluded papers leave the review; included ones go on to the questions.",
+        tone: "you",
+      };
+    case "drafting":
+      return {
+        title: "Screening in progress",
+        body: "Label the calibration papers if any are left, then run or resume the filter agent below.",
+        tone: "agent",
+      };
+    case "failed":
+      return {
+        title: "The last screening run stopped",
+        body: "The reason is below. Decisions made so far are kept; resume to screen the rest.",
+        tone: "problem",
+      };
+    default:
+      return {
+        title: "Screen the papers against your criteria",
+        body: "First label a few calibration papers yourself, without seeing the agent's verdict. The agent is measured against you, then screens the rest, giving the criterion and the reason for each decision.",
+        tone: "you",
+      };
+  }
 }
 
 /** What to do at a gather step; the Gather page has the controls for each. */

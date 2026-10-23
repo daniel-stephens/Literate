@@ -1,0 +1,250 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import StageView from "./StageView";
+import type { ProjectStatus } from "./api";
+
+function status(state: ProjectStatus["status"]): ProjectStatus {
+  return {
+    slug: "demo",
+    name: "Demo review",
+    review_type: "scoping",
+    settings_bundle: "scoping",
+    protocol_version: 1,
+    checkpoint: "filter",
+    status: state,
+    done: false,
+    papers: 3,
+    decisions: 0,
+    answers: 0,
+    spent_usd: 0,
+    send_back_notes: [],
+  };
+}
+
+const CRITERIA = [
+  { id: "I1", kind: "inclusion", text: "Evaluates an LLM" },
+  { id: "E1", kind: "exclusion", text: "Not in English" },
+];
+
+const LIBRARY = [
+  { id: "p-cal", title: "Calibration paper" },
+  { id: "p-due", title: "Unsure paper" },
+  { id: "p-done", title: "Settled paper" },
+];
+
+const agent = (paper_id: string, decision: string) => ({
+  paper_id,
+  decision,
+  criterion: "I1",
+  confidence: 0.7,
+  reason: `the agent's reason for ${paper_id}`,
+  checks: [{ id: "I1", verdict: decision === "include" ? "met" : "unclear", reason: "checked I1" }],
+});
+
+/** The draft once the agent has screened: p-cal is an unlabelled calibration paper, p-due is due. */
+const SCREENED = {
+  slug: "demo",
+  checkpoint: "filter",
+  criteria: CRITERIA,
+  decisions: [agent("p-cal", "include"), agent("p-due", "unsure"), agent("p-done", "include")],
+  human_decisions: [{ paper_id: "p-done", decision: "include", criterion: "I1", reason: "fits", by: "dana" }],
+  calibration: { sample: ["p-cal", "p-done"], labelled: ["p-done"], screened: ["p-cal", "p-done"], n: 1, agreement: 1, kappa: 0.7, disagreements: [] },
+  final: { include: 2, exclude: 0, unsure: 1, by_people: 1 },
+  checks_due: ["p-due"],
+};
+
+type Call = { method: string; path: string; body: unknown };
+
+function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
+      if (method === "GET" && path === "/projects/demo") return json(status(state));
+      if (method === "GET" && path === "/projects/demo/checkpoints/filter") return json(draft);
+      if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
+      const paper = /^\/projects\/demo\/papers\/([^/]+)$/.exec(path);
+      if (method === "GET" && paper) return json({ ...LIBRARY.find((p) => p.id === paper[1]), abstract: `Abstract of ${paper[1]}` });
+      if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
+      if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
+      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
+      const key = `${method} ${path}`;
+      if (key in routes) return json(routes[key]);
+      return json({ detail: `unexpected ${key}` }, 404);
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function open(person = "dana") {
+  render(<StageView slug="demo" person={person} />);
+  return screen.findByRole("region", { name: "Papers" });
+}
+
+describe("Filter page", () => {
+  it("replaces the terminal commands with the queue, what needs you first", async () => {
+    server("awaiting_review", SCREENED);
+    const queue = await open();
+    expect(screen.queryByText(/Continue in the terminal/)).not.toBeInTheDocument();
+    expect(within(queue).getByRole("button", { name: "Needs you 2" })).toHaveAttribute("aria-pressed", "true");
+    const titles = within(queue).getAllByRole("listitem").map((li) => li.querySelector(".queue-title")?.textContent);
+    expect(titles).toEqual(["Unsure paper", "Calibration paper"]); // unsure first among what needs you
+    await userEvent.click(within(queue).getByRole("button", { name: "All 3" }));
+    expect(within(queue).getAllByRole("listitem")).toHaveLength(3);
+    await userEvent.click(within(queue).getByRole("button", { name: "Unsure 1" }));
+    expect(within(queue).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("shows the agent's checklist with each criterion's text", async () => {
+    server("awaiting_review", SCREENED);
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    expect(within(panel).getByText("the agent's reason for p-due")).toBeInTheDocument();
+    const checklist = within(panel).getByRole("table");
+    expect(within(checklist).getByRole("rowheader")).toHaveTextContent("I1 Evaluates an LLM");
+    expect(within(checklist).getByText("Unclear")).toBeInTheDocument();
+    expect(await within(panel).findByText("Abstract of p-due")).toBeInTheDocument();
+  });
+
+  it("hides the agent's verdict on a calibration paper until revealed, and from the totals", async () => {
+    server("awaiting_review", SCREENED);
+    const queue = await open();
+    await userEvent.click(within(queue).getByRole("button", { name: /Calibration paper/ }));
+    const panel = await screen.findByRole("region", { name: "Screening Calibration paper" });
+    expect(within(panel).queryByText("the agent's reason for p-cal")).not.toBeInTheDocument();
+    expect(within(queue).getByText("Agent: hidden")).toBeInTheDocument();
+    expect(screen.getByText("1 awaiting your calibration label")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /Agree with the agent/ })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Show the agent's verdict" }));
+    expect(within(panel).getByText("the agent's reason for p-cal")).toBeInTheDocument();
+  });
+
+  it("records a decision with criteria and a reason, then opens the next paper that needs you", async () => {
+    const calls = server("awaiting_review", SCREENED, { "POST /projects/demo/decisions": { recorded: [] } });
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
+    await userEvent.click(within(panel).getByRole("checkbox", { name: /E1 Not in English/ }));
+    const save = within(panel).getByRole("button", { name: "Save decision" });
+    expect(save).toBeDisabled(); // a reason is required
+    await userEvent.type(within(panel).getByLabelText("Reason"), "Written in German.");
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/projects/demo/decisions")?.body).toEqual({
+        by: "dana",
+        rows: [{ paper: "p-due", decision: "exclude", criterion: "E1", reason: "Written in German." }],
+      }),
+    );
+    expect(await screen.findByRole("region", { name: "Screening Calibration paper" })).toBeInTheDocument();
+  });
+
+  it("agrees with the agent from the keyboard, and keys are ignored while typing", async () => {
+    const calls = server("awaiting_review", SCREENED, { "POST /projects/demo/confirmations": { confirmed: [], skipped: [] } });
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.type(within(panel).getByLabelText("Reason"), "a j");
+    expect(calls.some((c) => c.path === "/projects/demo/confirmations")).toBe(false);
+    expect(screen.getByRole("region", { name: "Screening Unsure paper" })).toBeInTheDocument();
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("a");
+    await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/confirmations")?.body).toEqual({ by: "dana", papers: ["p-due"] }));
+  });
+
+  it("moves with j and k, and chooses a decision with i", async () => {
+    server("awaiting_review", SCREENED);
+    await open();
+    await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.keyboard("j");
+    const panel = await screen.findByRole("region", { name: "Screening Calibration paper" });
+    await userEvent.keyboard("i");
+    expect(within(panel).getByRole("radio", { name: /Include/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(panel).getByRole("checkbox", { name: /I1/ })).toBeChecked();
+    expect(within(panel).getByLabelText("Reason")).toHaveValue(""); // the key did not land in the field
+    await userEvent.keyboard("{Escape}");
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("k");
+    expect(await screen.findByRole("region", { name: "Screening Unsure paper" })).toBeInTheDocument();
+  });
+
+  it("says what still blocks approval, and reads the calibration", async () => {
+    server("awaiting_review", SCREENED);
+    await open();
+    const blockers = screen.getByRole("region", { name: "Before you approve" });
+    expect(blockers).toHaveTextContent("1 calibration paper needs your label");
+    expect(blockers).toHaveTextContent("1 decision needs your check");
+    expect(screen.getByLabelText("Calibration result")).toHaveTextContent("100% of 1 paper; Cohen's κ 0.70, substantial agreement");
+    expect(screen.getByRole("button", { name: "Approve the screening" })).toBeInTheDocument();
+  });
+
+  it("says when a labelled calibration paper still waits for the agent", async () => {
+    const partial = {
+      ...SCREENED,
+      decisions: [agent("p-done", "include")],
+      checks_due: [],
+      human_decisions: ["p-cal", "p-done", "p-due"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })),
+    };
+    server("awaiting_review", partial);
+    await open();
+    expect(screen.getByRole("region", { name: "Before you approve" })).toHaveTextContent(
+      "1 calibration paper not screened by the agent yet: resume the run",
+    );
+  });
+
+  it("asks for the calibration labels before the agent may run", async () => {
+    const draft = { ...SCREENED, decisions: [], human_decisions: [], checks_due: [], calibration: { ...SCREENED.calibration, labelled: [], screened: [], n: 0 } };
+    server("not_started", draft);
+    await open();
+    expect(screen.getByText(/First, label the 2 calibration papers/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run the filter agent" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Show them" }));
+    expect(screen.getByRole("button", { name: "Calibration 2" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("runs the agent once the sample is labelled, and resumes a stopped run", async () => {
+    const labelled = { ...SCREENED, decisions: [], checks_due: [], human_decisions: ["p-cal", "p-done"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })) };
+    const calls = server("not_started", labelled, {
+      "POST /projects/demo/checkpoints/filter/run": { job_id: "job-1" },
+      "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "running" },
+    });
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Run the filter agent" }));
+    expect(await screen.findByText(/The agent is screening/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/filter/run")).toBe(true);
+    unmount();
+    server("drafting", { ...labelled, decisions: [agent("p-cal", "include")] });
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("button", { name: "Resume the filter agent" })).toBeEnabled();
+    expect(screen.getByText(/screened 1 of 3 papers before it stopped/)).toBeInTheDocument();
+  });
+
+  it("submits a screening done by people alone", async () => {
+    const manual = {
+      ...SCREENED,
+      decisions: [],
+      checks_due: [],
+      human_decisions: LIBRARY.map((p) => ({ paper_id: p.id, decision: "include", criterion: "manual", reason: "read it", by: "dana" })),
+    };
+    const calls = server("not_started", manual, { "POST /projects/demo/checkpoints/filter/submit": { summary: "ok", status: "awaiting_review" } });
+    await open();
+    expect(screen.getByText("Not needed: people screened every paper")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Submit my screening" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/checkpoints/filter/submit")?.body).toEqual({ by: "dana" }));
+  });
+
+  it("records nothing without the person's name", async () => {
+    server("awaiting_review", SCREENED);
+    await open(" ");
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.click(within(panel).getByRole("radio", { name: /Include/ }));
+    await userEvent.type(within(panel).getByLabelText("Reason"), "fits");
+    expect(within(panel).getByRole("button", { name: "Save decision" })).toBeDisabled();
+    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+  });
+});

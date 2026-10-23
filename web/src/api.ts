@@ -411,6 +411,15 @@ export const api = {
   /** Submit gather.upload with the papers already in the library, uploading nothing. */
   submitLibrary: (slug: string, by: string) =>
     call<{ summary: string; status: Status }>("POST", `/projects/${enc(slug)}/checkpoints/gather.upload/submit`, { by }),
+  /** Record a person's screening decisions; ``criterion`` is criterion ids joined by commas, or "manual". */
+  decide: (slug: string, by: string, rows: { paper: string; decision: string; criterion: string; reason: string }[]) =>
+    call<{ recorded: unknown[] }>("POST", `/projects/${enc(slug)}/decisions`, { by, rows }),
+  /** Confirm the agent's current decisions on ``papers`` as the person's own. */
+  confirm: (slug: string, by: string, papers: string[]) =>
+    call<{ confirmed: unknown[]; skipped: string[] }>("POST", `/projects/${enc(slug)}/confirmations`, { by, papers }),
+  /** Submit filter or review done by people alone. */
+  submit: (slug: string, checkpoint: "filter" | "review", by: string) =>
+    call<{ summary: string; status: Status }>("POST", `/projects/${enc(slug)}/checkpoints/${checkpoint}/submit`, { by }),
   papers: (slug: string) => call<{ papers: Paper[] }>("GET", `/projects/${enc(slug)}/papers`),
   paper: (slug: string, id: string) => call<Paper>("GET", `/projects/${enc(slug)}/papers/${enc(id)}`),
   pages: (slug: string, id: string) =>
