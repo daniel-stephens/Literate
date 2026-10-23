@@ -179,8 +179,9 @@ export interface Readiness {
 /** What still blocks approving the screening (mirrors ProjectFlow._check_filter). */
 export function readiness(rows: Row[], facts: FilterFacts): Readiness {
   const agentScreened = facts.decisions.length > 0; // a screening by people alone needs no calibration
-  const labelled = new Set(facts.human_decisions.map((d) => d.paper_id));
-  const screened = new Set(facts.decisions.map((d) => d.paper_id));
+  // the server's own lists (calibration_report), so the page follows its definition
+  const labelled = new Set(facts.calibration.labelled);
+  const screened = new Set(facts.calibration.screened);
   const sample = facts.calibration.sample;
   return {
     unlabelled: sample.filter((p) => !labelled.has(p)),

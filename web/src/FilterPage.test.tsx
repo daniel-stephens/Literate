@@ -188,6 +188,7 @@ describe("Filter page", () => {
       ...SCREENED,
       decisions: [agent("p-done", "include")],
       checks_due: [],
+      calibration: { ...SCREENED.calibration, labelled: ["p-cal", "p-done"], screened: ["p-done"] },
       human_decisions: ["p-cal", "p-done", "p-due"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })),
     };
     server("awaiting_review", partial);
@@ -208,7 +209,7 @@ describe("Filter page", () => {
   });
 
   it("runs the agent once the sample is labelled, and resumes a stopped run", async () => {
-    const labelled = { ...SCREENED, decisions: [], checks_due: [], human_decisions: ["p-cal", "p-done"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })) };
+    const labelled = { ...SCREENED, decisions: [], checks_due: [], calibration: { ...SCREENED.calibration, labelled: ["p-cal", "p-done"], screened: [] }, human_decisions: ["p-cal", "p-done"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })) };
     const calls = server("not_started", labelled, {
       "POST /projects/demo/checkpoints/filter/run": { job_id: "job-1" },
       "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "running" },

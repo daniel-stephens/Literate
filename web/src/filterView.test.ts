@@ -107,7 +107,7 @@ describe("readiness", () => {
     const facts = filterFacts({
       decisions: [agent("a", "include")],
       human_decisions: ["a", "b"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "r", by: "dana" })),
-      calibration: { sample: ["a", "b"] },
+      calibration: { sample: ["a", "b"], labelled: ["a", "b"], screened: ["a"] },
     });
     expect(readiness(filterRows(PAPERS, facts), facts)).toMatchObject({ unlabelled: [], calibration: ["b"] });
   });
