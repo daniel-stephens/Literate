@@ -135,7 +135,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
       step,
       verify,
       close: () => setOpen(null),
-      canVerify: editable && named && !busy && openCell?.answer?.source === "agent",
+      canVerify: editable && named && !busy && openCell?.answer?.source === "agent" && !openCell.blind,
     };
   });
   useEffect(() => {
@@ -235,6 +235,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           answer={openCell.answer}
           needsYou={openCell.needsYou}
           inSample={openRow.inSample}
+          blind={openCell.blind}
           editable={editable}
           named={named}
           busy={busy}
@@ -406,6 +407,8 @@ function Grid({ rows, onOpen }: { rows: ReviewRow[]; onOpen: (cell: CellRef) => 
                     >
                       {a === null ? (
                         <span className="quiet">—</span>
+                      ) : cell.blind ? (
+                        <span className="cell-answer none">Hidden until you answer</span>
                       ) : (
                         <>
                           <span className={`cell-answer${a.found ? "" : " none"}`}>{a.found ? a.answer : "Not reported"}</span>

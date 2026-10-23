@@ -65,6 +65,8 @@ describe("reviewRows", () => {
   it("marks failed checks due and unchecked calibration answers as needing the person", () => {
     const flags = Object.fromEntries(rows.map((r) => [r.paper.id, r.cells.map((cell) => cell.needsYou)]));
     expect(flags).toEqual({ a: [true, true], b: [true, false], c: [false, false] });
+    const blind = Object.fromEntries(rows.map((r) => [r.paper.id, r.cells.map((cell) => cell.blind)]));
+    expect(blind).toEqual({ a: [true, true], b: [false, false], c: [false, false] }); // only a's calibration answers
     expect(rows.find((r) => r.paper.id === "c")!.failed).toBe(true); // a person's failed check still shows
   });
 

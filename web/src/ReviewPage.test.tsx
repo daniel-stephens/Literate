@@ -1,0 +1,312 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import StageView from "./StageView";
+import type { ProjectStatus } from "./api";
+
+function status(state: ProjectStatus["status"]): ProjectStatus {
+  return {
+    slug: "demo",
+    name: "Demo review",
+    review_type: "scoping",
+    settings_bundle: "scoping",
+    protocol_version: 1,
+    checkpoint: "review",
+    status: state,
+    done: false,
+    papers: 2,
+    decisions: 2,
+    answers: 0,
+    spent_usd: 0,
+    send_back_notes: [],
+  };
+}
+
+const QUESTIONS = [
+  { id: "Q1", text: "Which benchmark is used?", answer_type: "text", categories: [] },
+  { id: "Q2", text: "Which task family?", answer_type: "category", categories: ["QA", "Other"] },
+];
+
+const LIBRARY = [
+  { id: "p-long", title: "LongBench paper", has_pdf: true, has_text: true },
+  { id: "p-two", title: "Second paper", has_pdf: true, has_text: true },
+];
+
+const PAGES = {
+  "p-long": [
+    { page: 1, text: "We introduce LongBench, a benchmark\nfor long-context understanding." },
+    { page: 2, text: "Tasks include QA and summarisation." },
+  ],
+  "p-two": [{ page: 1, text: "A second benchmark for retrieval." }],
+};
+
+const answer = (paper_id: string, question_id: string, changes: Record<string, unknown> = {}) => ({
+  paper_id,
+  question_id,
+  answer: "LongBench",
+  found: true,
+  quote: "We introduce LongBench, a benchmark for long-context",
+  page: 1,
+  quote_check: "exact",
+  by: "review-agent",
+  verified_by: null,
+  protocol_version: 1,
+  source: "agent",
+  ...changes,
+});
+
+const ANSWERED = {
+  slug: "demo",
+  checkpoint: "review",
+  questions: QUESTIONS,
+  included: ["p-long", "p-two"],
+  answers: [
+    answer("p-long", "Q1"),
+    answer("p-long", "Q2", { answer: "QA", quote: "Tasks include QA", page: 3, quote_check: "wrong_page" }),
+    answer("p-two", "Q1", { answer: "made up", quote: "a claim of 99% accuracy", quote_check: "not_found" }),
+    answer("p-two", "Q2", { answer: "Other", found: true, quote: "for retrieval", quote_check: "exact", source: "person", by: "dana", verified_by: "dana" }),
+  ],
+  calibration: { sample: ["p-long"], unchecked: [], unanswered: [], compared: 2, agreement: 1 },
+  checks_due: ["p-long Q2", "p-two Q1"],
+  notes: [],
+};
+
+type Call = { method: string; path: string; body: unknown };
+
+function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
+      if (method === "GET" && path === "/projects/demo") return json(status(state));
+      if (method === "GET" && path === "/projects/demo/checkpoints/review") return json(draft);
+      if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
+      const pages = /^\/projects\/demo\/papers\/([^/]+)\/pages$/.exec(path);
+      if (pages) return json({ paper_id: pages[1], pages: PAGES[pages[1] as keyof typeof PAGES] });
+      const note = /^\/projects\/demo\/notes\/([^/]+)$/.exec(path);
+      if (method === "GET" && note) return json({ paper_id: note[1], text: note[1] === "p-long" ? "Check table 3\n" : null });
+      if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
+      if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
+      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
+      const key = `${method} ${path}`;
+      if (key in routes) return json(routes[key]);
+      return json({ detail: `unexpected ${key}` }, 404);
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function open(person = "dana") {
+  render(<StageView slug="demo" person={person} />);
+  return screen.findByRole("region", { name: "Answers" });
+}
+
+async function openCell(name: RegExp) {
+  await userEvent.click(screen.getByRole("button", { name }));
+  return screen.findByRole("dialog");
+}
+
+describe("Review page", () => {
+  it("replaces the terminal commands with the grid: a row per paper, a column per question", async () => {
+    server("awaiting_review", ANSWERED);
+    const grid = await open();
+    expect(screen.queryByText(/Continue in the terminal/)).not.toBeInTheDocument();
+    expect(within(grid).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Paper",
+      "Q1Which benchmark is used?",
+      "Q2Which task family?",
+    ]);
+    // both rows need you and both have a failed quote check, so they are in title order
+    expect(within(grid).getAllByRole("rowheader").map((h) => h.querySelector(".queue-title")?.textContent)).toEqual([
+      "LongBench paper",
+      "Second paper",
+    ]);
+    expect(within(grid).getByRole("button", { name: "Q1 for Second paper, needs your check" })).toHaveTextContent("Not found");
+    expect(within(grid).getByRole("button", { name: "Q2 for Second paper" })).toHaveTextContent("✓ dana");
+  });
+
+  it("filters rows with the chips", async () => {
+    server("awaiting_review", { ...ANSWERED, checks_due: ["p-two Q1"] });
+    const grid = await open();
+    expect(within(grid).getByRole("button", { name: "Needs you 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(grid).getAllByRole("rowheader")).toHaveLength(1);
+    await userEvent.click(within(grid).getByRole("button", { name: "Failed quote checks 2" }));
+    expect(within(grid).getAllByRole("rowheader")).toHaveLength(2);
+    await userEvent.click(within(grid).getByRole("button", { name: "Calibration 1" }));
+    expect(within(grid).getAllByRole("rowheader")).toHaveLength(1);
+  });
+
+  it("opens a cell at the cited page with the quote highlighted", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "All 2" }));
+    const panel = await openCell(/^Q1 for LongBench paper/);
+    expect(await within(panel).findByText("The quote is highlighted below.")).toBeInTheDocument();
+    const mark = panel.querySelector("mark");
+    expect(mark?.textContent).toBe("We introduce LongBench, a benchmark\nfor long-context");
+    expect(within(panel).getByText(/Page 1 of 2/)).toBeInTheDocument();
+    expect(within(panel).getByText("Exact")).toBeInTheDocument();
+  });
+
+  it("finds a quote on the page next to the cited one, and says when it finds none", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    let panel = await openCell(/^Q2 for LongBench paper/);
+    expect(await within(panel).findByText("Found on page 2, not the cited page 3.")).toBeInTheDocument();
+    expect(panel.querySelector("mark")?.textContent).toBe("Tasks include QA");
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    panel = await openCell(/^Q1 for Second paper/);
+    expect(await within(panel).findByText(/could not be found on page 1 or the pages next to it/)).toBeInTheDocument();
+    expect(panel.querySelector("mark")).toBeNull();
+  });
+
+  it("hides the agent's calibration answers until the person answers or asks to see them", async () => {
+    const calls = server("awaiting_review", { ...ANSWERED, calibration: { ...ANSWERED.calibration, unchecked: ["p-long"] } });
+    await open();
+    expect(screen.getByRole("button", { name: /^Q1 for LongBench paper/ })).toHaveTextContent("Hidden until you answer");
+    const panel = await openCell(/^Q1 for LongBench paper/);
+    await within(panel).findByText(/A second|We introduce/); // the page text loaded
+    expect(within(panel).queryByText("LongBench", { selector: ".answer-text" })).not.toBeInTheDocument();
+    expect(panel.querySelector("mark")).toBeNull(); // the highlight would give the quote away
+    expect(within(panel).queryByRole("button", { name: /Verify/ })).not.toBeInTheDocument();
+    await userEvent.keyboard("v");
+    expect(calls.some((c) => c.path.endsWith("/answers/verify"))).toBe(false);
+    await userEvent.click(within(panel).getByRole("button", { name: "Answer it yourself" }));
+    expect(within(panel).getByLabelText("Answer")).toHaveValue(""); // not the agent's
+    await userEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Show the agent's answer" }));
+    expect(within(panel).getByText("LongBench", { selector: ".answer-text" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /Verify/ })).toBeEnabled();
+  });
+
+  it("verifies with v, then opens the next answer that needs the person", async () => {
+    const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers/verify": { recorded: {} } });
+    await open();
+    await openCell(/^Q1 for Second paper/);
+    await userEvent.keyboard("v");
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/projects/demo/answers/verify")?.body).toEqual({ by: "dana", paper: "p-two", question: "Q1" }),
+    );
+    expect(await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+  });
+
+  it("corrects an answer with the listed categories, a quote and a page", async () => {
+    const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers": { recorded: [{ quote_check: "exact" }] } });
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Correct" }));
+    const form = within(panel).getByRole("form", { name: "Your answer" });
+    expect(within(form).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose…", "QA", "Other"]);
+    await userEvent.selectOptions(within(form).getByLabelText("Answer"), "Other");
+    await userEvent.clear(within(form).getByLabelText("Page"));
+    await userEvent.type(within(form).getByLabelText("Page"), "2");
+    await userEvent.click(within(form).getByRole("button", { name: "Save my answer" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/projects/demo/answers")?.body).toEqual({
+        by: "dana",
+        rows: [{ paper: "p-long", question: "Q2", found: true, answer: "Other", quote: "Tasks include QA", page: 2 }],
+      }),
+    );
+  });
+
+  it("takes the text selected in the page as the quote", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q1 for Second paper/);
+    const text = await within(panel).findByText("A second benchmark for retrieval.");
+    const range = document.createRange();
+    range.setStart(text.firstChild!, 2);
+    range.setEnd(text.firstChild!, 18);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await userEvent.click(within(panel).getByRole("button", { name: "Use selected text as the quote" }));
+    const form = within(panel).getByRole("form", { name: "Your answer" });
+    expect(within(form).getByLabelText("Quote")).toHaveValue("second benchmark");
+    expect(within(form).getByLabelText("Page")).toHaveValue(1);
+    expect(within(form).getByLabelText("Answer")).toHaveValue("made up");
+  });
+
+  it("records not reported", async () => {
+    const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers": { recorded: [{ quote_check: null }] } });
+    await open();
+    const panel = await openCell(/^Q1 for Second paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Not reported" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/projects/demo/answers")?.body).toEqual({
+        by: "dana",
+        rows: [{ paper: "p-two", question: "Q1", found: false, answer: "", quote: null, page: null }],
+      }),
+    );
+  });
+
+  it("reads and saves the paper's note", async () => {
+    const calls = server("awaiting_review", ANSWERED, { "PUT /projects/demo/notes/p-long": { paper_id: "p-long" } });
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    const note = await within(panel).findByLabelText("Note on this paper");
+    expect(note).toHaveValue("Check table 3");
+    await userEvent.type(note, " and 4");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save note" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ by: "dana", text: "Check table 3 and 4" }),
+    );
+    expect(await within(panel).findByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("ignores keys while typing, and Escape closes the panel", async () => {
+    const calls = server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.type(await within(panel).findByLabelText("Note on this paper"), "v j");
+    expect(calls.some((c) => c.path.endsWith("/answers/verify"))).toBe(false);
+    expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("says what still blocks approval", async () => {
+    server("awaiting_review", { ...ANSWERED, calibration: { ...ANSWERED.calibration, unchecked: ["p-long"] }, included: ["p-long", "p-two", "p-new"] });
+    await open();
+    const blockers = screen.getByRole("region", { name: "Before you approve" });
+    expect(blockers).toHaveTextContent("1 paper without an answer to every question");
+    expect(blockers).toHaveTextContent("1 calibration paper not answered by the agent or not checked by you");
+    expect(blockers).toHaveTextContent("2 answers need your check");
+    expect(screen.getByRole("button", { name: "Approve the review" })).toBeInTheDocument();
+  });
+
+  it("runs the agent, says to check the calibration answers when it stops for them, and resumes", async () => {
+    const calls = server("not_started", { ...ANSWERED, answers: [], checks_due: [], calibration: null }, {
+      "POST /projects/demo/checkpoints/review/run": { job_id: "job-1" },
+      "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "done", result: { ok: false, stop_reason: "needs_verification", reason: "needs_verification: p-long" } },
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Run the review agent" }));
+    expect(await screen.findByText(/The agent answered the calibration papers. Check every answer on them/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/projects/demo/checkpoints/review/run")).toBe(true);
+  });
+
+  it("submits a review answered by people alone", async () => {
+    const people = ANSWERED.answers.map((a) => ({ ...a, source: "person", by: "dana", verified_by: "dana" }));
+    const calls = server("not_started", { ...ANSWERED, answers: people, checks_due: [] }, {
+      "POST /projects/demo/checkpoints/review/submit": { summary: "ok", status: "awaiting_review" },
+    });
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Submit my review" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/checkpoints/review/submit")?.body).toEqual({ by: "dana" }));
+  });
+
+  it("checks nothing without the person's name", async () => {
+    server("awaiting_review", ANSWERED);
+    await open(" ");
+    const panel = await openCell(/^Q1 for Second paper/);
+    expect(within(panel).getByRole("button", { name: /Verify/ })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Correct" })).toBeDisabled();
+    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+  });
+});

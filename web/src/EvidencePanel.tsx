@@ -21,6 +21,8 @@ interface Props {
   answer: AnswerFact | null;
   needsYou: boolean;
   inSample: boolean;
+  /** An unchecked calibration answer: hidden until the person answers or asks to see it. */
+  blind: boolean;
   editable: boolean;
   named: boolean;
   busy: boolean;
@@ -34,7 +36,10 @@ interface Props {
 type Pane = "text" | "pdf";
 
 export default function EvidencePanel(props: Props) {
-  const { slug, paper, question, answer, needsYou, inSample, editable, named, busy, onClose, onVerify, onAnswer, onStep } = props;
+  const { slug, paper, question, answer: given, needsYou, inSample, blind, editable, named, busy, onClose, onVerify, onAnswer, onStep } = props;
+  const [revealed, setRevealed] = useState(false);
+  const hidden = blind && !revealed;
+  const answer = hidden ? null : given; // nothing of a hidden answer is used: not its text, quote or page
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const [pagesError, setPagesError] = useState<string | null>(null);
   const [pane, setPane] = useState<Pane>("text");
@@ -66,7 +71,7 @@ export default function EvidencePanel(props: Props) {
     [pages, answer],
   );
   const [page, setPage] = useState<number | null>(null);
-  const shown = page ?? located?.page ?? answer?.page ?? pages?.[0]?.page ?? 1;
+  const shown = page ?? located?.page ?? answer?.page ?? pages?.[0]?.page ?? 1; // a hidden answer's page stays hidden too
   const shownText = pages?.find((p) => p.page === shown)?.text ?? null;
   const ranges = located && located.page === shown ? located.ranges : [];
   const fragments = answer?.quote ? quoteFragments(answer.quote).length : 0;
@@ -92,6 +97,13 @@ export default function EvidencePanel(props: Props) {
   }
 
   const canVerify = editable && answer !== null && answer.source === "agent";
+  const startAnswer = () =>
+    setEditing({
+      found: true,
+      answer: answer?.found ? answer.answer : "",
+      quote: answer?.quote ?? "",
+      page: answer?.page ?? shown,
+    });
   return (
     <div className="viewer-backdrop" onClick={onClose}>
       <aside
@@ -128,7 +140,17 @@ export default function EvidencePanel(props: Props) {
                 {needsYou && <span className="chip warn">Needs your check</span>}
               </p>
             )}
-            {answer === null ? (
+            {hidden ? (
+              <div className="blind">
+                <p>
+                  The agent's answer is hidden until you answer. This is a calibration paper: your own answer is what the
+                  agent is measured against. Find the passage in the text, select it, and use it as your quote.
+                </p>
+                <button type="button" className="secondary small" onClick={() => setRevealed(true)}>
+                  Show the agent's answer
+                </button>
+              </div>
+            ) : answer === null ? (
               <p className="quiet">No answer yet. Run the review agent, or answer it yourself.</p>
             ) : (
               <>
@@ -158,20 +180,8 @@ export default function EvidencePanel(props: Props) {
                     Verify <kbd aria-hidden="true">v</kbd>
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!named || busy}
-                  onClick={() =>
-                    setEditing({
-                      found: true,
-                      answer: answer?.found ? answer.answer : "",
-                      quote: answer?.quote ?? "",
-                      page: answer?.page ?? shown,
-                    })
-                  }
-                >
-                  Correct
+                <button type="button" className={hidden ? "" : "secondary"} disabled={!named || busy} onClick={startAnswer}>
+                  {hidden || answer === null ? "Answer it yourself" : "Correct"}
                 </button>
                 <button
                   type="button"

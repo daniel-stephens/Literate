@@ -78,6 +78,9 @@ export interface Cell {
   /** The person must check this answer: a failed quote check, the bundle's rule, or calibration. */
   needsYou: boolean;
   failed: boolean;
+  /** A calibration answer of the agent's no person has checked: the page hides it until the person
+   * has answered (or asks to see it), so the calibration compares two independent answers. */
+  blind: boolean;
 }
 
 export interface ReviewRow {
@@ -103,7 +106,7 @@ export function reviewRows(papers: Paper[], facts: ReviewFacts): ReviewRow[] {
       const answer = answers.get(key) ?? null;
       const failed = answer !== null && FAILED.has(answer.quote_check ?? "");
       const calibrating = unchecked.has(id) && answer?.source === "agent";
-      return { question, answer, failed, needsYou: due.has(key) || calibrating };
+      return { question, answer, failed, needsYou: due.has(key) || calibrating, blind: calibrating };
     });
     return {
       paper: byId.get(id) ?? { id, title: id },
@@ -218,7 +221,9 @@ const LETTER = /\p{L}/u;
  * the original index of every character kept: NFKC (ligatures), curly quotes and dashes folded,
  * soft hyphens and whitespace dropped, a hyphen joining a word broken across a line dropped, and a
  * hyphen between a word character and a letter dropped (one before a digit stays: a sign, a
- * range). Lower case too, which the server does not do; the highlight is only a display. */
+ * range). Lower case too, which the server does not do. It is also more lenient than the server
+ * around a spaced hyphen ("word - another") and a dash at a line end, since neighbours are looked
+ * at after whitespace goes; harmless, as the highlight is only a display (review of #252). */
 function squash(text: string): { chars: string; at: number[] } {
   const kept: { ch: string; at: number; lineBreakAfter: boolean }[] = [];
   for (let i = 0; i < text.length; i += 1) {
