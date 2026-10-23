@@ -207,8 +207,22 @@ def _show_snowball(store: ProjectStore, out: View) -> None:
 _FILTER_ORDER = {"unsure": 0, "include": 1, "exclude": 2}
 
 
+def _adopted_criteria(store: ProjectStore) -> list[dict[str, str]]:
+    """The adopted protocol's criteria (id, kind, text); none before scoping is approved."""
+    version = store.meta.protocol_version
+    if version < 1:
+        return []
+    protocol = protocol_from_yaml(store.read_version("protocol", version))
+    return [
+        {"id": c.id, "kind": kind, "text": c.text}
+        for kind, criteria in (("inclusion", protocol.inclusion), ("exclusion", protocol.exclusion))
+        for c in criteria
+    ]
+
+
 def _show_filter(store: ProjectStore, out: View) -> None:
     """Each paper's current agent decision, unsure first, then include, then exclude."""
+    out.data("criteria", _adopted_criteria(store))
     current = latest_agent_decisions(store)
     papers = store.list_papers()
     rows = sorted(
