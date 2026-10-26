@@ -266,6 +266,10 @@ export interface TalkReply {
   reply: string | null;
   understanding: Understood[];
   ready: boolean;
+  /** Questions asked so far; a check-in is not counted (H1-9a). */
+  questions_asked: number;
+  /** The most it may ask now: 10, or 15 after the check-in at 10. */
+  question_limit: number;
   stop_reason: string;
   reason: string | null;
   cost_usd: number;
@@ -445,7 +449,12 @@ export const api = {
     call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, { text }),
   /** What the scoping agent understood in the interview, and whether it can draft. */
   understanding: (slug: string) =>
-    call<{ understanding: Understood[]; ready: boolean }>(
+    call<{
+      understanding: Understood[];
+      ready: boolean;
+      questions_asked: number;
+      question_limit: number;
+    }>(
       "GET",
       `/projects/${enc(slug)}/checkpoints/scoping/understanding`,
     ),

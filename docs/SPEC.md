@@ -219,6 +219,12 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   summary, `ready`), the draft built from the conversation, and revising a draft by talking.
 - H1-8b The web side of H1-8a: the scoping chat interviews, a **Draft the protocol** button, the summary
   on the Scoping page, and messages to a draft awaiting review revise it.
+- H1-9a The interview aims at the research questions, what to extract from each paper and the gaps to
+  find; one question a turn; at most 10, then a check-in ("enough to draft?"); after a no, at most 5
+  more; the bound enforced in code and the count in the API.
+- H1-9b Research questions in the protocol: several research questions (`RQ1…`); each protocol question
+  names the research questions it serves and is `extract` (answered per paper) or `gap` (answered
+  across papers in synthesis); the drafting prompt, review and synthesis use them.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.
