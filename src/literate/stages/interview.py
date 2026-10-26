@@ -33,13 +33,15 @@ CHECKPOINT = "scoping"
 AGENT_ID = "scoping-agent"
 UNDERSTOOD = "scoping.understood"
 """The event holding the interview's latest summary."""
-HISTORY = 40
+HISTORY = 50
 """How many scoping chat messages the interview and the drafting agent see: room for a full
-interview (15 questions, their answers and the check-ins)."""
+interview (15 questions, their answers and the check-ins) with a margin for system messages."""
 QUESTION_LIMIT = 10
 """Questions the interview may ask before it must ask whether it has enough to draft."""
 EXTRA_QUESTIONS = 5
 """Further questions allowed once the person has answered that check-in."""
+CHECK_IN_QUESTION = "Do I have enough to draft the protocol now?"
+"""The question a turn that must check in asks, whatever the agent wrote, so it cannot ask more."""
 MAX_ITEMS = 12
 _UNSET = re.compile(
     r"^\s*(not\s+(yet\s+)?(set|specified|given|known|stated)(\s+yet)?|unknown|n/a|tbd|none\s+yet)"
@@ -182,8 +184,9 @@ def scoping_interview(
     summary = latest_understanding(store)
     if summary:
         system += "\n\n# What you have understood so far\n" + _lines(summary)
-    check_in = must_check_in(store)
-    system += "\n\n# Questions so far\n" + _count_text(store, check_in)
+    turns = _turns_asked(store)
+    check_in = _must_check_in(turns)
+    system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
     task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CHECKPOINT,
@@ -212,13 +215,15 @@ def scoping_interview(
             )
             return InterviewReply(
                 ok=False,
-                questions_asked=questions_asked(store),
-                question_limit=question_limit(store),
+                questions_asked=sum(turns),
+                question_limit=_question_limit(turns),
                 stop_reason=result.stop_reason,
                 reason=reason,
                 cost_usd=result.cost_usd,
             )
-        question = str(result.output["question"]).strip()
+        # a turn that must check in asks the fixed question: ready alone would let a model word a
+        # further question as a check-in
+        question = CHECK_IN_QUESTION if check_in else str(result.output["question"]).strip()
         reply = "\n\n".join([str(result.output["confirm"]).strip(), question])
         items = tuple(
             UnderstoodItem(**item)
@@ -245,8 +250,8 @@ def scoping_interview(
             reply=reply,
             understanding=items,
             ready=ready,
-            questions_asked=questions_asked(store),
-            question_limit=question_limit(store),
+            questions_asked=sum(turns) + (not ready),
+            question_limit=_question_limit([*turns, not ready]),
             stop_reason="completed",
             cost_usd=result.cost_usd,
         )
@@ -296,22 +301,28 @@ def _checked_in_after_limit(turns: list[bool]) -> bool:
 def question_limit(store: ProjectStore) -> int:
     """The most questions the interview may ask now: :data:`QUESTION_LIMIT`, and
     :data:`EXTRA_QUESTIONS` more once it has checked in after reaching that limit."""
-    extra = EXTRA_QUESTIONS if _checked_in_after_limit(_turns_asked(store)) else 0
-    return QUESTION_LIMIT + extra
+    return _question_limit(_turns_asked(store))
+
+
+def _question_limit(turns: list[bool]) -> int:
+    return QUESTION_LIMIT + (EXTRA_QUESTIONS if _checked_in_after_limit(turns) else 0)
 
 
 def must_check_in(store: ProjectStore) -> bool:
     """Whether the next interview turn must ask whether to draft rather than ask a question: the
     limit is reached and either no check-in has followed it or the extra questions are used up."""
-    turns = _turns_asked(store)
+    return _must_check_in(_turns_asked(store))
+
+
+def _must_check_in(turns: list[bool]) -> bool:
     asked = sum(turns)
     if asked >= QUESTION_LIMIT + EXTRA_QUESTIONS:
         return True
     return asked >= QUESTION_LIMIT and not _checked_in_after_limit(turns)
 
 
-def _count_text(store: ProjectStore, check_in: bool) -> str:
-    asked, limit = questions_asked(store), question_limit(store)
+def _count_text(turns: list[bool], check_in: bool) -> str:
+    asked, limit = sum(turns), _question_limit(turns)
     said = f"You have asked {asked} of at most {limit} questions."
     if asked >= QUESTION_LIMIT + EXTRA_QUESTIONS:
         return (

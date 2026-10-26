@@ -186,18 +186,18 @@ def test_the_interview_is_refused_elsewhere(tmp_path: Path, tracker: CostTracker
     assert early.store.read("chat") == []
 
 
-def test_the_agents_see_the_last_forty_scoping_messages(
+def test_the_agents_see_the_last_fifty_scoping_messages(
     flow: ProjectFlow, tracker: CostTracker
 ) -> None:
-    for n in range(50):
+    for n in range(60):
         flow.store.append("chat", ChatMessage(role="user", text=f"m{n}", stage="scoping"))
     flow.store.append("chat", ChatMessage(role="user", text="elsewhere", stage="gather"))
     _, runtime = _talk(flow, tracker, "latest", _said("ok?"))
     contents = [m.content for m in runtime.tasks[0].messages]
-    assert contents[0] == "m10" and contents[-1] == "latest" and len(contents) == 41
+    assert contents[0] == "m10" and contents[-1] == "latest" and len(contents) == 51
     assert "elsewhere" not in contents
     text = conversation_text(flow.store)
-    # after the turn, the last 40 are m12..m49, the message and the reply
+    # after the turn, the last 50 are m12..m59, the message and the reply
     assert text is not None and "Person: m11\n" not in text and "Person: m12\n" in text
 
 
@@ -258,7 +258,8 @@ def test_after_ten_questions_the_next_turn_must_check_in(
         [_said("Question 11?"), _said("Do I have enough to draft now?", ready=True)], tracker
     )
     reply = scoping_interview(flow, runtime, tracker, "answer 9")
-    assert reply.ok and reply.ready and reply.reply == "Noted.\n\nDo I have enough to draft now?"
+    assert reply.ok and reply.ready
+    assert reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
     assert "You must now ask whether you have enough to draft" in runtime.tasks[0].system
     assert (reply.questions_asked, reply.question_limit) == (10, 15)
 
@@ -314,3 +315,19 @@ def test_turns_recorded_before_the_count_count_by_ready(flow: ProjectFlow) -> No
             ),
         )
     assert questions_asked(flow.store) == 2
+
+
+def test_a_forced_check_in_asks_the_fixed_question(
+    flow: ProjectFlow, tracker: CostTracker, tmp_path: Path
+) -> None:
+    _ask(flow, tracker, 10)
+    # ready, but worded as an 11th question: the person sees the check-in, not the question
+    reply, _ = _talk(flow, tracker, "answer 9", _said("Which databases?", ready=True))
+    assert reply.ok and reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert flow.store.read("chat")[-1].text == reply.reply
+    # a check-in the agent chooses before the limit keeps its own words
+    early_flow = ProjectFlow.create(tmp_path / "early", "early", "Early", "scoping")
+    early_flow.approve("project", by=HUMAN)
+    early_tracker = CostTracker(early_flow.store, budget_usd=5.0)
+    early, _ = _talk(early_flow, early_tracker, "hi", _said("Shall I draft?", ready=True))
+    assert early.reply == "Noted.\n\nShall I draft?"
