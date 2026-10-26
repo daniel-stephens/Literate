@@ -575,7 +575,9 @@ lock, so a store object opened earlier never writes stale fields back.
 truth, so events recorded by the CLI or an agent appear too): every line as a message with `id` = its
 line number, `event` = its `kind` and `data` = the line, then new lines as they are appended (polled
 every 0.5 s, as bytes, so a line without its newline yet waits, even mid-character). `after=N` or `Last-Event-ID: N` resumes after line
-N; `follow=false` ends after the existing lines.
+N; `follow=false` ends after the existing lines. A followed stream with no new line for
+`HEARTBEAT_SECONDS` (15 s) sends `event: ping` with no `id`, so a client can tell a live stream from
+a dead one without moving its `Last-Event-ID` (#256).
 
 ### Running scoping and the chat through the API (H1-4b)
 
@@ -618,10 +620,15 @@ approved; it polls `GET .../jobs/{id}` every second and reloads when the job is 
 showing a failed run's reason. The job route reports `running` until the project accepts writes again,
 so the buttons are usable as soon as the run is reported done.
 
-`events.ts` opens one `EventSource` per component on `/api/projects/{slug}/events?new_only=true` (only
-events recorded from then on; a browser reconnect still resumes from `Last-Event-ID`) and re-reads
-through the API when a stage, protocol, brief, job or agent-run event arrives; the stream is closed
-when the project changes. Tests drive a stand-in `EventSource` (`web/src/setupTests.ts`).
+`events.ts` opens one `EventSource` per project per tab, shared by every component that watches it,
+on `/api/projects/{slug}/events?new_only=true` (only events recorded from then on; a browser
+reconnect still resumes from `Last-Event-ID`) and re-reads through the API when a stage, protocol,
+brief, job or agent-run event arrives, and when a stream opens. A browser allows six HTTP/1.1
+connections per host and each open stream holds one, so (#256): a hidden tab holds no stream (it
+reopens, and re-reads, when shown); a stream with no message or ping for 45 s is replaced, since a
+stream whose server went away behind the dev proxy otherwise hangs and queues every later request;
+and a stream the browser gave up on (`readyState` CLOSED) is reopened after 2 s, doubling to 30 s.
+The stream closes with its last listener. Tests drive a stand-in `EventSource` (`web/src/setupTests.ts`).
 ## Connectors (`literate.connectors`, H2-2)
 
 A `Connector` (`literate.connectors.base`) has a `name`, `search(query, limit)` and `get(source_id)`,

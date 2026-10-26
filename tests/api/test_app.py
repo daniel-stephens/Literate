@@ -262,6 +262,37 @@ def test_event_stream_follows_new_lines(tmp_path: Path, monkeypatch: pytest.Monk
     assert got[1].startswith("id: 2\n")
 
 
+def test_quiet_stream_sends_a_ping_without_an_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A followed stream with nothing new pings, so the UI can tell live from dead."""
+    monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("literate.api.app.HEARTBEAT_SECONDS", 0.03)
+    path = tmp_path / "events.jsonl"
+    path.write_text('{"kind": "a"}\n')
+
+    async def collect() -> list[str]:
+        stream = _event_stream(path, 0, follow=True)
+        out = [await anext(stream), await anext(stream)]
+        with path.open("a") as handle:
+            handle.write('{"kind": "b"}\n')
+        out.append(await anext(stream))
+        await stream.aclose()
+        return out
+
+    first, ping, after = asyncio.run(collect())
+    assert first.startswith("id: 1\nevent: a\n")
+    assert ping == "event: ping\ndata: \n\n"  # no id line: Last-Event-ID stays at the last record
+    assert after.startswith("id: 2\nevent: b\n")
+    assert not asyncio.run(_drain(_event_stream(path, 0, follow=False)))[-1].startswith(
+        "event: ping"
+    )
+
+
+async def _drain(stream: Any) -> list[str]:
+    return [chunk async for chunk in stream]
+
+
 def test_concurrent_approvals_are_decided_one_at_a_time(client: TestClient, tmp_path: Path) -> None:
     _new(client)
     barrier = threading.Barrier(4)
