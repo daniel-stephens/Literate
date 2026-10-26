@@ -284,9 +284,8 @@ def test_quiet_stream_sends_a_ping_without_an_id(
     assert first.startswith("id: 1\nevent: a\n")
     assert ping == "event: ping\ndata: \n\n"  # no id line: Last-Event-ID stays at the last record
     assert after.startswith("id: 2\nevent: b\n")
-    assert not asyncio.run(_drain(_event_stream(path, 0, follow=False)))[-1].startswith(
-        "event: ping"
-    )
+    replay = asyncio.run(_drain(_event_stream(path, 0, follow=False)))
+    assert not any(chunk.startswith("event: ping") for chunk in replay)
 
 
 async def _drain(stream: Any) -> list[str]:

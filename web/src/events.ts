@@ -51,10 +51,10 @@ export function subscribe(slug: string, listener: Listener): () => void {
   if (hub.listeners.size === 1) document.addEventListener("visibilitychange", onVisibility);
   sync(slug, hub);
   return () => {
-    hub.listeners.delete(listener);
-    if (hub.listeners.size > 0) return;
+    // a second call, or one after a new hub replaced this one, must not touch the new hub
+    if (!hub.listeners.delete(listener) || hub.listeners.size > 0) return;
     close(hub);
-    hubs.delete(slug);
+    if (hubs.get(slug) === hub) hubs.delete(slug);
     if (hubs.size === 0) document.removeEventListener("visibilitychange", onVisibility);
   };
 }
