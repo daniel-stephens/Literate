@@ -1,8 +1,32 @@
 // Live updates: the API streams events.jsonl as server-sent events (one message per record, the
 // event name is the record's `kind`). Components re-read through the API when a kind they show
 // changes, so the UI never depends on the store's formats.
+//
+// A browser allows six HTTP/1.1 connections per host, and a stream holds one for as long as it is
+// open. So a tab opens one stream per project however many components watch it, holds none while
+// it is hidden, and replaces a stream that has gone quiet: the API pings every 15 s, and a stream
+// whose server went away behind the dev proxy otherwise just hangs, queueing every later request
+// behind it (#256).
 import { useEffect, useRef } from "react";
 import { api } from "./api";
+
+/** No message or ping for this long: the stream is dead though not closed, so it is replaced. */
+export const STALE_MS = 45_000;
+/** First wait before reopening a stream the browser gave up on; doubles up to RETRY_MAX_MS. */
+export const RETRY_MS = 2_000;
+export const RETRY_MAX_MS = 30_000;
+
+type Listener = (kind: string) => void;
+
+interface Hub {
+  listeners: Set<Listener>;
+  source: EventSource | null;
+  stale: ReturnType<typeof setTimeout> | null;
+  retry: ReturnType<typeof setTimeout> | null;
+  wait: number;
+}
+
+const hubs = new Map<string, Hub>();
 
 export function useProjectEvents(slug: string, onEvent: (kind: string) => void): void {
   const handler = useRef(onEvent);
@@ -11,16 +35,98 @@ export function useProjectEvents(slug: string, onEvent: (kind: string) => void):
   });
 
   useEffect(() => {
-    // Only events recorded from now on: the components load the current state themselves.
-    const source = new EventSource(`${api.eventsUrl(slug)}?new_only=true`);
-    // Something may have been recorded between the components' first load and the stream's
-    // start: re-read once the stream is open, then on every watched event.
-    source.onopen = () => handler.current("open");
-    source.onmessage = (event) => handler.current(event.type);
-    const listener = (event: Event) => handler.current(event.type);
-    for (const kind of WATCHED) source.addEventListener(kind, listener);
-    return () => source.close();
+    const listener: Listener = (kind) => handler.current(kind);
+    return subscribe(slug, listener);
   }, [slug]);
+}
+
+/** Watch `slug`'s events; returns the unsubscribe. The stream closes with the last listener. */
+export function subscribe(slug: string, listener: Listener): () => void {
+  let hub = hubs.get(slug);
+  if (!hub) {
+    hub = { listeners: new Set(), source: null, stale: null, retry: null, wait: RETRY_MS };
+    hubs.set(slug, hub);
+  }
+  hub.listeners.add(listener);
+  if (hub.listeners.size === 1) document.addEventListener("visibilitychange", onVisibility);
+  sync(slug, hub);
+  return () => {
+    // a second call, or one after a new hub replaced this one, must not touch the new hub
+    if (!hub.listeners.delete(listener) || hub.listeners.size > 0) return;
+    close(hub);
+    if (hubs.get(slug) === hub) hubs.delete(slug);
+    if (hubs.size === 0) document.removeEventListener("visibilitychange", onVisibility);
+  };
+}
+
+function onVisibility() {
+  for (const [slug, hub] of hubs) sync(slug, hub);
+}
+
+/** Open the stream when someone watches a visible tab; close it otherwise. */
+function sync(slug: string, hub: Hub) {
+  const wanted = hub.listeners.size > 0 && document.visibilityState !== "hidden";
+  if (wanted && !hub.source && !hub.retry) open(slug, hub);
+  if (!wanted) close(hub);
+}
+
+function open(slug: string, hub: Hub) {
+  // Only events recorded from now on: the components load the current state themselves.
+  const source = new EventSource(`${api.eventsUrl(slug)}?new_only=true`);
+  hub.source = source;
+  const tell = (kind: string) => {
+    for (const listener of [...hub.listeners]) listener(kind);
+  };
+  // Something may have been recorded while the stream was closed (a hidden tab, a reconnect):
+  // re-read once it is open, then on every watched event.
+  source.onopen = () => {
+    hub.wait = RETRY_MS;
+    alive(slug, hub);
+    tell("open");
+  };
+  source.onmessage = (event) => {
+    alive(slug, hub);
+    tell(event.type);
+  };
+  source.onerror = () => {
+    // CONNECTING: the browser is retrying by itself. CLOSED: it gave up (a proxy's 502, say).
+    if (source.readyState === EventSource.CLOSED) reopenLater(slug, hub);
+  };
+  const named = (event: Event) => {
+    alive(slug, hub);
+    tell(event.type);
+  };
+  for (const kind of WATCHED) source.addEventListener(kind, named);
+  source.addEventListener("ping", () => alive(slug, hub));
+  alive(slug, hub);
+}
+
+/** The stream showed a sign of life: restart the countdown to replacing it. */
+function alive(slug: string, hub: Hub) {
+  if (hub.stale) clearTimeout(hub.stale);
+  hub.stale = setTimeout(() => {
+    close(hub);
+    sync(slug, hub);
+  }, STALE_MS);
+}
+
+function reopenLater(slug: string, hub: Hub) {
+  close(hub);
+  const wait = hub.wait;
+  hub.wait = Math.min(wait * 2, RETRY_MAX_MS);
+  hub.retry = setTimeout(() => {
+    hub.retry = null;
+    sync(slug, hub);
+  }, wait);
+}
+
+function close(hub: Hub) {
+  hub.source?.close();
+  hub.source = null;
+  if (hub.stale) clearTimeout(hub.stale);
+  if (hub.retry) clearTimeout(hub.retry);
+  hub.stale = null;
+  hub.retry = null;
 }
 
 // SSE delivers named events only to listeners for that name.

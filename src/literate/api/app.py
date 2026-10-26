@@ -114,6 +114,10 @@ API_ACTOR = "literate-api"
 """The ``by`` on the project-creation transitions the API makes itself (never approvals)."""
 POLL_SECONDS = 0.5
 """How often the event stream looks for new lines in ``events.jsonl``."""
+HEARTBEAT_SECONDS = 15.0
+"""Quiet time after which a followed stream sends a ``ping``, so a client can tell it is alive."""
+PING = "event: ping\ndata: \n\n"
+"""The heartbeat: a named event without an id, so the browser's ``Last-Event-ID`` is unchanged."""
 
 
 class NewProject(BaseModel):
@@ -1234,11 +1238,12 @@ async def _event_stream(path: Path, after: int, follow: bool) -> AsyncIterator[s
     The file is read as bytes and only complete lines are decoded, so a poll that lands in the
     middle of a write (even inside a multi-byte character) just waits for the rest. Blank lines
     keep their number but are not sent. With ``follow`` false the stream ends after the lines
-    already there.
+    already there; with it, a ``ping`` goes out after ``HEARTBEAT_SECONDS`` without a line.
     """
     line_number = 0
     offset = 0
     pending = b""
+    quiet = 0.0
     while True:
         if path.exists():
             with path.open("rb") as handle:
@@ -1250,7 +1255,12 @@ async def _event_stream(path: Path, after: int, follow: bool) -> AsyncIterator[s
                 line_number += 1
                 line = raw.decode("utf-8", errors="replace")
                 if line_number > after and line.strip():
+                    quiet = 0.0
                     yield _sse(line_number, line)
         if not follow:
             return
+        if quiet >= HEARTBEAT_SECONDS:
+            quiet = 0.0
+            yield PING
         await asyncio.sleep(POLL_SECONDS)
+        quiet += POLL_SECONDS
