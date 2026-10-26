@@ -83,7 +83,13 @@ from literate.runtime.select import make_runtime, runtime_name_from_env
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.explore import explore_scoping
 from literate.stages.filter import run_filter
-from literate.stages.interview import interview_ready, latest_understanding, scoping_interview
+from literate.stages.interview import (
+    interview_ready,
+    latest_understanding,
+    question_limit,
+    questions_asked,
+    scoping_interview,
+)
 from literate.stages.review import run_review
 from literate.stages.scoping import (
     accept_suggestion,
@@ -668,11 +674,14 @@ def create_app(
 
     @app.get("/projects/{slug}/checkpoints/scoping/understanding")
     def understanding(slug: str) -> dict[str, Any]:
-        """What the scoping agent has understood in the interview, and whether it can draft."""
+        """What the scoping agent has understood in the interview, whether it can draft, and how
+        many questions it has asked of how many it may ask now."""
         store = ProjectStore.open(root, slug)
         return {
             "understanding": [i.model_dump() for i in latest_understanding(store)],
             "ready": interview_ready(store),
+            "questions_asked": questions_asked(store),
+            "question_limit": question_limit(store),
         }
 
     @app.post("/projects/{slug}/checkpoints/scoping/revise", status_code=202)

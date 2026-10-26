@@ -35,12 +35,14 @@ def test_talk_then_draft_then_revise(client: TestClient, factory: Factory) -> No
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json() == {
         "understanding": [],
         "ready": False,
+        "questions_asked": 0,
+        "question_limit": 10,
     }
     factory.turns = [
         FakeTurn.final(
             {
                 "confirm": "Noted.",
-                "questions": ["Which years?"],
+                "question": "Which years?",
                 "understanding": [{"label": "Topic", "value": "Multi-party QA"}],
                 "ready": False,
             }
@@ -49,9 +51,12 @@ def test_talk_then_draft_then_revise(client: TestClient, factory: Factory) -> No
     talked = client.post("/projects/demo/checkpoints/scoping/talk", json={"text": "Benchmarks."})
     assert talked.status_code == 200
     assert talked.json()["reply"] == "Noted.\n\nWhich years?" and talked.json()["ready"] is False
+    assert talked.json()["questions_asked"] == 1 and talked.json()["question_limit"] == 10
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json() == {
         "understanding": [{"label": "Topic", "value": "Multi-party QA"}],
         "ready": False,
+        "questions_asked": 1,
+        "question_limit": 10,
     }
     assert client.get("/projects/demo").json()["status"] == "not_started"
 

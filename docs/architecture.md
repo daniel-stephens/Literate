@@ -1204,7 +1204,7 @@ lock (refused with 409 while a run job holds the project):
 |---|---|
 | `PUT /projects/{slug}/files/{name}?by=` (the PDF is the raw body, at most 50 MB) | `upload` |
 | `PUT /projects/{slug}/attachments/{name}?by=` (PDF, .docx, .txt or .md as the raw body, at most 20 MB; text extracted, never a paper), `GET /projects/{slug}/attachments`, `DELETE /projects/{slug}/attachments/{name}?by=` (withdrawn to `attachments/withdrawn/`, never deleted) | (web only) |
-| `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves), `GET …/scoping/understanding`, `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
+| `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves), `GET …/scoping/understanding` (the summary, `ready`, `questions_asked`, `question_limit`), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
 | `POST /projects/{slug}/go-back` `{by, to, note}` (a person returns the review to an earlier checkpoint, at awaiting review) | `go-back` |
 | `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query}]}` (a job: re-checks the queries, writes a new plan version; the plan stays awaiting review) | (web only) |
 | `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |

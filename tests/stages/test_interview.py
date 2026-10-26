@@ -10,7 +10,7 @@ import pytest
 from literate.core.attachments import add_attachment
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
-from literate.core.models import ChatMessage
+from literate.core.models import ChatMessage, Event
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.interview import (
@@ -18,6 +18,9 @@ from literate.stages.interview import (
     conversation_text,
     interview_ready,
     latest_understanding,
+    must_check_in,
+    question_limit,
+    questions_asked,
     scoping_interview,
 )
 from literate.stages.scoping import revise_scoping, run_scoping, start_revision
@@ -42,7 +45,7 @@ def _said(question: str, ready: bool = False, **understood: str) -> FakeTurn:
     """An interview reply: "Noted." then ``question``; ``understood`` becomes the summary."""
     items = [{"label": k.replace("_", " ").capitalize(), "value": v} for k, v in understood.items()]
     return FakeTurn.final(
-        {"confirm": "Noted.", "questions": [question], "understanding": items, "ready": ready}
+        {"confirm": "Noted.", "question": question, "understanding": items, "ready": ready}
     )
 
 
@@ -183,18 +186,18 @@ def test_the_interview_is_refused_elsewhere(tmp_path: Path, tracker: CostTracker
     assert early.store.read("chat") == []
 
 
-def test_the_agents_see_the_last_thirty_scoping_messages(
+def test_the_agents_see_the_last_fifty_scoping_messages(
     flow: ProjectFlow, tracker: CostTracker
 ) -> None:
-    for n in range(40):
+    for n in range(60):
         flow.store.append("chat", ChatMessage(role="user", text=f"m{n}", stage="scoping"))
     flow.store.append("chat", ChatMessage(role="user", text="elsewhere", stage="gather"))
     _, runtime = _talk(flow, tracker, "latest", _said("ok?"))
     contents = [m.content for m in runtime.tasks[0].messages]
-    assert contents[0] == "m10" and contents[-1] == "latest" and len(contents) == 31
+    assert contents[0] == "m10" and contents[-1] == "latest" and len(contents) == 51
     assert "elsewhere" not in contents
     text = conversation_text(flow.store)
-    # after the turn, the last 30 are m12..m39, the message and the reply
+    # after the turn, the last 50 are m12..m59, the message and the reply
     assert text is not None and "Person: m11\n" not in text and "Person: m12\n" in text
 
 
@@ -206,3 +209,125 @@ def test_a_revised_draft_says_so_in_the_chat(flow: ProjectFlow, tracker: CostTra
     texts = [m.text for m in flow.store.read("chat")]
     assert "Draft v2 of the protocol is ready for you to read." in texts
     assert "Draft v1 of the protocol is ready for you to read." not in texts
+
+
+# ---- H1-9a: research questions, one question a turn, 10 then up to 5 more ------------------------
+
+
+def _ask(flow: ProjectFlow, tracker: CostTracker, times: int) -> None:
+    for n in range(times):
+        reply, _ = _talk(flow, tracker, f"answer {n}", _said(f"Question {n}?"))
+        assert reply.ok and not reply.ready
+
+
+def _check_in(flow: ProjectFlow, tracker: CostTracker, text: str = "No, not yet.") -> Any:
+    reply, runtime = _talk(flow, tracker, text, _said("Do I have enough to draft now?", ready=True))
+    assert reply.ok and reply.ready
+    return reply, runtime
+
+
+def test_the_prompt_aims_at_research_questions_extraction_and_gaps(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _, runtime = _talk(flow, tracker, "Benchmarks.", _said("What will you use the review for?"))
+    system = runtime.tasks[0].system
+    words = " ".join(system.split())  # the prompt is wrapped
+    for asked_for in ("the research questions", "what to extract from each paper", "the gaps"):
+        assert asked_for in words
+    assert "Ask exactly one short question per turn" in words
+    assert "at most 10 questions" in words and "at most 5 more" in words
+    assert "# Questions so far\nYou have asked 0 of at most 10 questions." in system
+
+
+def test_each_turn_records_whether_it_asked(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _ask(flow, tracker, 2)
+    reply, _ = _check_in(flow, tracker, "That is all.")
+    assert (reply.questions_asked, reply.question_limit) == (2, 10)  # a check-in is not counted
+    asked = [e.data["asked"] for e in flow.store.read("events") if e.kind == UNDERSTOOD]
+    assert asked == [True, True, False]
+    assert questions_asked(flow.store) == 2 and not must_check_in(flow.store)
+
+
+def test_after_ten_questions_the_next_turn_must_check_in(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _ask(flow, tracker, 10)
+    assert questions_asked(flow.store) == 10 and must_check_in(flow.store)
+    # an 11th question first is corrected; the check-in that follows is accepted
+    runtime = FakeRuntime(
+        [_said("Question 11?"), _said("Do I have enough to draft now?", ready=True)], tracker
+    )
+    reply = scoping_interview(flow, runtime, tracker, "answer 9")
+    assert reply.ok and reply.ready
+    assert reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert "You must now ask whether you have enough to draft" in runtime.tasks[0].system
+    assert (reply.questions_asked, reply.question_limit) == (10, 15)
+
+
+def test_a_question_instead_of_the_check_in_fails_the_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _ask(flow, tracker, 10)
+    runtime = FakeRuntime([_said(f"Question {n}?") for n in range(11, 20)], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "answer 9")
+    assert not reply.ok and reply.stop_reason == "invalid_output"
+    assert (reply.questions_asked, reply.question_limit) == (10, 10)
+    assert flow.store.read("chat")[-1].role == "system"  # the reason, in the chat
+    assert must_check_in(flow.store)  # still owed
+
+
+def test_five_more_after_the_check_in_then_only_check_ins(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _ask(flow, tracker, 10)
+    _check_in(flow, tracker)
+    assert not must_check_in(flow.store) and question_limit(flow.store) == 15
+    _, runtime = _talk(flow, tracker, "No, ask more.", _said("Question 11?"))
+    assert "you may ask 5 more, then you must offer to draft" in runtime.tasks[0].system
+    _ask(flow, tracker, 4)
+    assert questions_asked(flow.store) == 15 and must_check_in(flow.store)
+    reply, runtime = _check_in(flow, tracker, "answer 15")
+    assert "You may not ask more" in runtime.tasks[0].system
+    assert must_check_in(flow.store)  # and every turn after it, whatever the person says
+    refused = scoping_interview(
+        flow, FakeRuntime([_said("Question 16?")] * 9, tracker), tracker, "No."
+    )
+    assert not refused.ok and questions_asked(flow.store) == 15
+
+
+def test_an_early_check_in_does_not_add_questions(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _ask(flow, tracker, 3)
+    _check_in(flow, tracker)  # before the limit: the person says no, the interview goes on
+    _ask(flow, tracker, 7)
+    assert questions_asked(flow.store) == 10 and question_limit(flow.store) == 10
+    assert must_check_in(flow.store)
+
+
+def test_turns_recorded_before_the_count_count_by_ready(flow: ProjectFlow) -> None:
+    for ready in (False, False, True):
+        flow.store.append(
+            "events",
+            Event(
+                kind=UNDERSTOOD,
+                stage="scoping",
+                by="scoping-agent",
+                data={"understanding": [], "ready": ready},
+            ),
+        )
+    assert questions_asked(flow.store) == 2
+
+
+def test_a_forced_check_in_asks_the_fixed_question(
+    flow: ProjectFlow, tracker: CostTracker, tmp_path: Path
+) -> None:
+    _ask(flow, tracker, 10)
+    # ready, but worded as an 11th question: the person sees the check-in, not the question
+    reply, _ = _talk(flow, tracker, "answer 9", _said("Which databases?", ready=True))
+    assert reply.ok and reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert flow.store.read("chat")[-1].text == reply.reply
+    # a check-in the agent chooses before the limit keeps its own words
+    early_flow = ProjectFlow.create(tmp_path / "early", "early", "Early", "scoping")
+    early_flow.approve("project", by=HUMAN)
+    early_tracker = CostTracker(early_flow.store, budget_usd=5.0)
+    early, _ = _talk(early_flow, early_tracker, "hi", _said("Shall I draft?", ready=True))
+    assert early.reply == "Noted.\n\nShall I draft?"

@@ -1,11 +1,16 @@
 """Scoping as a conversation: the agent interviews the person before it drafts (SPEC §3.8, H1-8).
 
 One :func:`scoping_interview` call is one message from the person and one reply from the scoping
-agent in interview mode. The agent asks one or two questions at a time, confirms what it has
-understood, and keeps a running summary of it (label/value pairs) that is recorded as a
+agent in interview mode. The agent asks one question at a time, aimed at the person's research
+questions, what to extract from each paper and the gaps to find (H1-9a); it confirms what it has
+understood and keeps a running summary of it (label/value pairs) that is recorded as a
 ``scoping.understood`` event. It says when it has enough to draft (``ready``); it never writes a
 protocol here and no stage moves. :func:`conversation_text` gives the drafting agent the same
 conversation and the latest summary, so the draft is built from all of it.
+
+The interview is bounded: at most :data:`QUESTION_LIMIT` questions, then a check-in (``ready``:
+"do I have enough to draft?"); if the person says no, at most :data:`EXTRA_QUESTIONS` more, after
+which every turn checks in. The bound is enforced in code (:func:`must_check_in`), not only asked.
 """
 
 from __future__ import annotations
@@ -28,8 +33,15 @@ CHECKPOINT = "scoping"
 AGENT_ID = "scoping-agent"
 UNDERSTOOD = "scoping.understood"
 """The event holding the interview's latest summary."""
-HISTORY = 30
-"""How many scoping chat messages the interview and the drafting agent see."""
+HISTORY = 50
+"""How many scoping chat messages the interview and the drafting agent see: room for a full
+interview (15 questions, their answers and the check-ins) with a margin for system messages."""
+QUESTION_LIMIT = 10
+"""Questions the interview may ask before it must ask whether it has enough to draft."""
+EXTRA_QUESTIONS = 5
+"""Further questions allowed once the person has answered that check-in."""
+CHECK_IN_QUESTION = "Do I have enough to draft the protocol now?"
+"""The question a turn that must check in asks, whatever the agent wrote, so it cannot ask more."""
 MAX_ITEMS = 12
 _UNSET = re.compile(
     r"^\s*(not\s+(yet\s+)?(set|specified|given|known|stated)(\s+yet)?|unknown|n/a|tbd|none\s+yet)"
@@ -43,12 +55,7 @@ INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "confirm": {"type": "string", "minLength": 1, "maxLength": MAX_REPLY, "pattern": r"\S"},
-        "questions": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 2,
-            "items": {"type": "string", "minLength": 1, "maxLength": 600, "pattern": r"\S"},
-        },
+        "question": {"type": "string", "minLength": 1, "maxLength": 600, "pattern": r"\S"},
         "understanding": {
             "type": "array",
             "maxItems": MAX_ITEMS,
@@ -64,35 +71,53 @@ INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
         },
         "ready": {"type": "boolean"},
     },
-    "required": ["confirm", "questions", "understanding", "ready"],
+    "required": ["confirm", "question", "understanding", "ready"],
     "additionalProperties": False,
 }
 
-INTERVIEW_PROMPT = """You are the scoping agent of LITERATE, a literature review assistant, in an
+INTERVIEW_PROMPT = f"""You are the scoping agent of LITERATE, a literature review assistant, in an
 interview with the person before any protocol is drafted.
 
-Your job is to understand the review well enough to draft a protocol the person will accept. Go
-back and forth: ask one or two short questions at a time, the ones that matter most now, and
-confirm what you have understood in your own words before moving on. Cover, as needed: the review
-question and why the person is doing the review (what they will use it for); the topic's limits
-(years, languages, populations, settings); the kinds of work that count (datasets, benchmarks,
-empirical studies, surveys); where to search; what must be extracted from each paper; and what
-should be excluded. Do not ask what the person already said or what their documents answer. Never
-invent a value the person has not given.
+Your job is to find out what the person expects from this review, well enough to draft a protocol
+they will accept. Above all, establish:
+- the research questions: the questions the review as a whole must answer (usually one to four),
+  in the person's own terms, and what they will use the answers for;
+- what to extract from each paper to answer them: the facts, measures, methods or categories a
+  reader would pull from every included paper;
+- the gaps they want the review to find: what they suspect is missing, understudied, contested or
+  out of date in the literature.
+Then, as needed: the review's limits (years, languages, populations, settings), the kinds of work
+that count (datasets, benchmarks, empirical studies, surveys) and what to exclude.
+
+Ask exactly one short question per turn: the one that matters most now, built on the person's last
+answer. Turn a vague aim into a research question the review can answer, and a research question
+into things that can be found in a paper. Do not ask what the person already said or what their
+documents answer. Never invent a value the person has not given.
+
+You may ask at most {QUESTION_LIMIT} questions. After the {QUESTION_LIMIT}th is answered, ask
+whether you have enough to draft the protocol. If the person says no, you may ask at most
+{EXTRA_QUESTIONS} more, then you must stop asking and offer to draft. "# Questions so far" below
+says how many you have asked and what you may do now.
 
 "confirm" is one or two sentences, in your own words, saying what you took from the person's last
-message. "questions" holds your next one or two questions, each a single short question; when
-"ready" is true, the one question is whether to draft the protocol now. The person sees "confirm",
-then the questions; do not paste the summary into either, as the person sees "understanding"
-beside the chat.
+message. "question" is your next question, a single short question; when "ready" is true, it is
+whether you have enough to draft the protocol now. The person sees "confirm", then the question;
+do not paste the summary into either, as the person sees "understanding" beside the chat.
 
 Keep "understanding" as the full, current summary of what the person has told you so far, as short
-label/value pairs ("Review question", "Purpose", "Years", "Sources", "Include", "Exclude", ...);
-leave a label out until the person has given it (never "not set" or "unknown"), and revise it as
-answers come in. Set "ready" to true only when you know at least the review question, its
-purpose, the years, the kinds of work that count and what to extract; then your one question is
-whether to draft now. You do not draft here: the person starts the draft. Submit with
-submit_output."""
+label/value pairs ("Research questions", "Purpose", "Extract", "Gaps", "Years", "Include",
+"Exclude", ...); leave a label out until the person has given it (never "not set" or "unknown"),
+and revise it as answers come in. Set "ready" to true when you know at least the research
+questions, their purpose, what to extract and the years, or when "# Questions so far" says you must
+check in; then your question is whether to draft now. If the person answers that with no, set
+"ready" to false and ask what is missing, within the limit. You do not draft here: the person
+starts the draft. Submit with submit_output."""
+
+_CHECK_IN_RULES: dict[str, Any] = {
+    "type": "object",
+    "properties": {"ready": {"const": True}},
+}
+"""``output_rules`` for a turn that must check in: a question instead gets a correction turn."""
 
 
 class UnderstoodItem(BaseModel):
@@ -113,6 +138,11 @@ class InterviewReply(BaseModel):
     reply: str | None = None
     understanding: tuple[UnderstoodItem, ...] = ()
     ready: bool = False
+    questions_asked: int = 0
+    """Questions the interview has asked so far, this turn's included."""
+    question_limit: int = QUESTION_LIMIT
+    """The most it may ask now: :data:`QUESTION_LIMIT`, plus :data:`EXTRA_QUESTIONS` once the
+    check-in after the limit has happened."""
     stop_reason: str
     reason: str | None = None
     """Why the turn failed, when it did."""
@@ -154,6 +184,9 @@ def scoping_interview(
     summary = latest_understanding(store)
     if summary:
         system += "\n\n# What you have understood so far\n" + _lines(summary)
+    turns = _turns_asked(store)
+    check_in = _must_check_in(turns)
+    system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
     task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CHECKPOINT,
@@ -161,6 +194,7 @@ def scoping_interview(
         tracker,
         messages=[*(_as_message(m) for m in history), Message(role="user", content=text)],
         output_schema=INTERVIEW_OUTPUT_SCHEMA,
+        output_rules=_CHECK_IN_RULES if check_in else None,
         model=model,
         max_turns=max_turns,
         seed=seed,
@@ -180,10 +214,17 @@ def scoping_interview(
                 ),
             )
             return InterviewReply(
-                ok=False, stop_reason=result.stop_reason, reason=reason, cost_usd=result.cost_usd
+                ok=False,
+                questions_asked=sum(turns),
+                question_limit=_question_limit(turns),
+                stop_reason=result.stop_reason,
+                reason=reason,
+                cost_usd=result.cost_usd,
             )
-        asked = [str(q).strip() for q in result.output["questions"]]
-        reply = "\n\n".join([str(result.output["confirm"]).strip(), *asked])
+        # a turn that must check in asks the fixed question: ready alone would let a model word a
+        # further question as a check-in
+        question = CHECK_IN_QUESTION if check_in else str(result.output["question"]).strip()
+        reply = "\n\n".join([str(result.output["confirm"]).strip(), question])
         items = tuple(
             UnderstoodItem(**item)
             for item in result.output["understanding"]
@@ -197,7 +238,11 @@ def scoping_interview(
                 kind=UNDERSTOOD,
                 stage=CHECKPOINT,
                 by=AGENT_ID,
-                data={"understanding": [i.model_dump() for i in items], "ready": ready},
+                data={
+                    "understanding": [i.model_dump() for i in items],
+                    "ready": ready,
+                    "asked": not ready,  # a check-in is not one of the questions counted
+                },
             ),
         )
         return InterviewReply(
@@ -205,6 +250,8 @@ def scoping_interview(
             reply=reply,
             understanding=items,
             ready=ready,
+            questions_asked=sum(turns) + (not ready),
+            question_limit=_question_limit([*turns, not ready]),
             stop_reason="completed",
             cost_usd=result.cost_usd,
         )
@@ -226,6 +273,73 @@ def interview_ready(store: ProjectStore) -> bool:
         if event.kind == UNDERSTOOD:
             return bool(event.data.get("ready", False))
     return False
+
+
+def _turns_asked(store: ProjectStore) -> list[bool]:
+    """Per interview turn, oldest first: whether it asked a question (``False``: a check-in)."""
+    return [
+        bool(e.data.get("asked", not e.data.get("ready", False)))  # events before H1-9a
+        for e in store.read("events")
+        if e.kind == UNDERSTOOD
+    ]
+
+
+def questions_asked(store: ProjectStore) -> int:
+    """How many questions the interview has asked; check-ins are not counted."""
+    return sum(_turns_asked(store))
+
+
+def _checked_in_after_limit(turns: list[bool]) -> bool:
+    asked = 0
+    for turn in turns:
+        if asked >= QUESTION_LIMIT and not turn:
+            return True
+        asked += turn
+    return False
+
+
+def question_limit(store: ProjectStore) -> int:
+    """The most questions the interview may ask now: :data:`QUESTION_LIMIT`, and
+    :data:`EXTRA_QUESTIONS` more once it has checked in after reaching that limit."""
+    return _question_limit(_turns_asked(store))
+
+
+def _question_limit(turns: list[bool]) -> int:
+    return QUESTION_LIMIT + (EXTRA_QUESTIONS if _checked_in_after_limit(turns) else 0)
+
+
+def must_check_in(store: ProjectStore) -> bool:
+    """Whether the next interview turn must ask whether to draft rather than ask a question: the
+    limit is reached and either no check-in has followed it or the extra questions are used up."""
+    return _must_check_in(_turns_asked(store))
+
+
+def _must_check_in(turns: list[bool]) -> bool:
+    asked = sum(turns)
+    if asked >= QUESTION_LIMIT + EXTRA_QUESTIONS:
+        return True
+    return asked >= QUESTION_LIMIT and not _checked_in_after_limit(turns)
+
+
+def _count_text(turns: list[bool], check_in: bool) -> str:
+    asked, limit = sum(turns), _question_limit(turns)
+    said = f"You have asked {asked} of at most {limit} questions."
+    if asked >= QUESTION_LIMIT + EXTRA_QUESTIONS:
+        return (
+            f"{said} You may not ask more: set ready to true, confirm what you have and offer to "
+            "draft the protocol now."
+        )
+    if check_in:
+        return (
+            f"{said} You must now ask whether you have enough to draft the protocol (ready: "
+            "true); do not ask another question this turn."
+        )
+    if limit > QUESTION_LIMIT:
+        return (
+            f"{said} The person said you did not have enough yet: you may ask {limit - asked} "
+            "more, then you must offer to draft."
+        )
+    return f"{said} You may ask {limit - asked} more before you check in."
 
 
 def conversation_text(store: ProjectStore) -> str | None:
