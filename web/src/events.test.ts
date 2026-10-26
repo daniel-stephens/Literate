@@ -41,8 +41,11 @@ describe("project event stream (#256)", () => {
     stopB(); // a second call is harmless: it must not close the next stream for this project
     const again = subscribe("demo", vi.fn());
     stopB();
+    const more = subscribe("demo", vi.fn()); // joins the same hub: no second stream
     expect(FakeEventSource.live()).toHaveLength(1);
     again();
+    more();
+    expect(FakeEventSource.live()).toHaveLength(0);
 
     const other = subscribe("other", vi.fn());
     expect(FakeEventSource.live().map((s) => s.url)).toEqual(["/api/projects/other/events?new_only=true"]);
