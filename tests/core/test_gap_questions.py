@@ -12,19 +12,23 @@ from literate.core.answers import (
     AnswerError,
     adopted_questions,
     answered_papers,
+    review_calibration_report,
+    review_calibration_sample,
     review_output_rules,
 )
-from literate.core.flow import PROTOCOL_ADOPTED, ProjectFlow
+from literate.core.flow import PROTOCOL_ADOPTED, PROTOCOL_AMENDED, ProjectFlow
+from literate.core.machine import TransitionError
 from literate.core.models import Event
 from literate.core.protocol import Protocol, protocol_to_yaml
 from literate.core.synthesis import SynthesisError, render_report, synthesis_from_output
+from literate.core.versions import review_base, review_versions
 from literate.core.views import checkpoint_view
 from literate.export.citations import citation_keys
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.review import paper_message
 from literate.stages.synthesis import run_synthesis, synthesis_message
-from tests.stages.test_review import HUMAN, PAGES, PAPERS, PROTOCOL, _to_review
+from tests.stages.test_review import HUMAN, PAGES, PAPERS, PROTOCOL, _to_review, verify_all
 
 GAP_TEXT = "Which document lengths are never tested?"
 RQ_PROTOCOL = Protocol.model_validate(
@@ -271,3 +275,77 @@ def test_turning_an_extract_question_into_a_gap_goes_back_to_review(flow: Projec
     data["questions"][0] = {**data["questions"][0], "kind": "gap"}
     text = protocol_to_yaml(Protocol.model_validate(data))
     assert amend_protocol(flow, text, "across", HUMAN).went_back_to == "review"
+
+
+def _to_synthesis_awaiting(flow: ProjectFlow) -> None:
+    flow.submit_manual_review(by=HUMAN)
+    flow.approve("review", by=HUMAN)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    assert run_synthesis(flow, FakeRuntime([FakeTurn.final(_synthesis())], tracker), tracker).ok
+    assert flow.machine.status == "awaiting_review"
+
+
+def test_amending_while_the_report_awaits_sign_off_sends_it_back(flow: ProjectFlow) -> None:
+    _to_synthesis_awaiting(flow)
+    amendment = amend_protocol(
+        flow, _amended(text="Which inputs are never tested?"), "wider", HUMAN
+    )
+    assert amendment.went_back_to == "synthesis"
+    assert flow.machine.current_checkpoint == "synthesis"
+    assert flow.machine.status == "sent_back"
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final(_synthesis())], tracker)
+    assert run_synthesis(flow, runtime, tracker).ok  # the new report, under the amended protocol
+    assert "Which inputs are never tested?" in runtime.tasks[0].messages[0].content
+    flow.approve("synthesis", by=HUMAN)
+    assert flow.machine.current_checkpoint == "done"
+
+
+def test_a_report_drafted_under_an_older_protocol_is_never_submitted(flow: ProjectFlow) -> None:
+    flow.submit_manual_review(by=HUMAN)
+    flow.approve("review", by=HUMAN)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+
+    def amend_mid_run(messages: list[Any]) -> FakeTurn:  # a person amends while the agent runs
+        amend_protocol(flow, _amended(text="Which inputs are never tested?"), "wider", HUMAN)
+        return FakeTurn.final(_synthesis())
+
+    outcome = run_synthesis(flow, FakeRuntime(amend_mid_run, tracker), tracker)
+    assert not outcome.ok and outcome.stop_reason == "protocol_amended"
+    assert "while synthesis ran on v2" in (outcome.reason or "")
+    assert flow.machine.status == "failed" and flow.store.read_latest("report") is None
+
+
+def test_the_gate_refuses_a_report_submitted_before_an_amendment(flow: ProjectFlow) -> None:
+    _to_synthesis_awaiting(flow)
+    flow.store.append(  # an amendment recorded without its send-back (the belt and the braces)
+        "events", Event(kind=PROTOCOL_AMENDED, stage="synthesis", by=HUMAN, data={})
+    )
+    with pytest.raises(TransitionError, match="amended after this report was written"):
+        flow.approve("synthesis", by=HUMAN)
+
+
+def test_the_review_calibration_needs_only_extract_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.stages import test_review_gates as gates
+
+    monkeypatch.setattr(gates, "PROTOCOL", RQ_PROTOCOL)
+    flow = gates._flow(tmp_path)
+    sample = review_calibration_sample(flow.store)
+    outcome, _ = gates._run(flow)  # the agent answers Q1 to Q3 on the sample
+    assert outcome.stop_reason == "needs_verification"
+    verify_all(flow)  # a person checks Q1 to Q3; nobody answers the gap question Q4
+    report = review_calibration_report(flow.store, RQ_PROTOCOL)
+    assert report.complete and report.compared == 3 * len(sample)
+    assert gates._run(flow)[0].ok
+
+
+def test_a_gap_question_change_keeps_the_review_calibration(flow: ProjectFlow) -> None:
+    before = review_versions(flow.store)
+    data = RQ_PROTOCOL.model_dump(mode="json")
+    data["questions"][3] = {**data["questions"][3], "text": "Which inputs are never tested?"}
+    data["questions"].append({"id": "Q5", "text": "Which domains are missing?", "kind": "gap"})
+    _adopt(flow, Protocol.model_validate(data))
+    assert review_versions(flow.store) == before | {flow.store.meta.protocol_version}
+    assert review_base(flow.store) == min(before)

@@ -23,7 +23,7 @@ from literate.core.answers import final_answers
 from literate.core.decisions import final_decisions, included_papers
 from literate.core.models import PaperRecord
 from literate.core.prisma import identification
-from literate.core.protocol import Protocol
+from literate.core.protocol import MAX_RESEARCH_QUESTIONS, Protocol
 from literate.core.store import ProjectStore
 from literate.export.citations import citation_keys
 
@@ -143,7 +143,7 @@ SYNTHESIS_OUTPUT_SCHEMA: dict[str, Any] = {
         },
         "research_questions": {
             "type": "array",
-            "maxItems": 10,
+            "maxItems": MAX_RESEARCH_QUESTIONS,
             "items": {
                 "type": "object",
                 "properties": {

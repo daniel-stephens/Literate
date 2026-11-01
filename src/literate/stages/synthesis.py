@@ -141,6 +141,12 @@ def run_synthesis(
     record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
     if not result.ok:
         return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
+    if store.meta.protocol_version != version:  # amended while the agent ran: the output is stale
+        reason = (
+            f"protocol_amended: the protocol became v{store.meta.protocol_version} while synthesis "
+            f"ran on v{version}; run synthesis again"
+        )
+        return _fail(flow, "protocol_amended", reason, result)
     try:
         synthesis = synthesis_from_output(result.output, protocol, set(included))
     except SynthesisError as exc:
