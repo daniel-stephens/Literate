@@ -18,6 +18,7 @@ from literate.core.models import Decision
 from literate.core.protocol import Protocol
 from literate.core.review_types import DECISION_VALUES
 from literate.core.store import ProjectStore
+from literate.core.versions import screening_versions
 
 FILTER = "filter"
 FILTER_AGENT = "filter-agent"
@@ -37,7 +38,7 @@ def latest_agent_decisions(store: ProjectStore) -> dict[str, Decision]:
     Current means by :data:`FILTER_AGENT`, for the adopted protocol version, and recorded after
     the latest send-back of ``filter`` (a send-back asks for a new screening). The newest one wins.
     """
-    version = store.meta.protocol_version
+    versions = screening_versions(store)
     sent_back = [
         e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == FILTER
     ]
@@ -47,7 +48,7 @@ def latest_agent_decisions(store: ProjectStore) -> dict[str, Decision]:
         if (
             decision.stage == FILTER
             and decision.by == FILTER_AGENT
-            and decision.protocol_version == version
+            and decision.protocol_version in versions
             and (since is None or decision.time > since)
         ):
             current[decision.paper_id] = decision
@@ -59,12 +60,12 @@ def latest_human_decisions(store: ProjectStore) -> dict[str, Decision]:
 
     A send-back does not void them: it asks the agent, not the person, to look again.
     """
-    version = store.meta.protocol_version
+    versions = screening_versions(store)
     current: dict[str, Decision] = {}
     for decision in store.read("decisions"):
         if (
             decision.stage == FILTER
-            and decision.protocol_version == version
+            and decision.protocol_version in versions
             and is_person(decision.by)
         ):
             current[decision.paper_id] = decision

@@ -230,13 +230,17 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   how to ask (one gap at a time, options when the person is unsure, operational definitions,
   boundaries, feasibility), how to draft, and the framework for the project's review type (PCC for
   scoping, PICO or PECO for systematic, narrowed PICO for rapid).
-- H1-11a Amend the adopted protocol (owner request: "edit the protocols even after they are
-  created"): after scoping is approved, a person edits the protocol in force, with a reason; it becomes
-  the next adopted version (`protocol.amended`: from, to, reason, what changed), the brief shows it,
-  and screening and answers made under the earlier version for what changed are no longer current.
-  Core, CLI and API.
-- H1-11b The web side of H1-11a: edit the adopted protocol from the Scoping page at any later stage,
-  with a reason, and see its amendments.
+- H1-11 Amend the adopted protocol (owner request: "edit the protocols even after they are
+  created"). Split:
+  - H1-11a Records carry over: a screening decision counts under every adopted version with the same
+    criteria, an answer under every adopted version with the same question; seeded samples use the
+    earliest such version. Going back to scoping and approving an unchanged part keeps its records.
+  - H1-11b Amend: after scoping is approved, a person edits the protocol in force, with a reason; it
+    becomes the next adopted version (`protocol.amended`: from, to, reason, what changed), the brief
+    shows it, and a change to an approved stage's criteria or questions returns the review there.
+    Core, CLI and API.
+  - H1-11c The web side of H1-11b: amend the adopted protocol from the Scoping page at any later
+    stage, with a reason, and see its amendments.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.

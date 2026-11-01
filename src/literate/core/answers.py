@@ -21,6 +21,7 @@ from literate.core.models import Answer, Event, PageText, utcnow
 from literate.core.protocol import MAX_QUESTIONS, Protocol, Question, protocol_from_yaml
 from literate.core.quotes import check_quote
 from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.versions import question_versions, review_base, review_versions
 
 REVIEW = "review"
 REVIEW_AGENT = "review-agent"
@@ -229,7 +230,7 @@ def latest_agent_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
     Current means by :data:`REVIEW_AGENT`, for the adopted protocol version, and recorded after the
     latest send-back of ``review`` (a send-back asks for new answers). The newest one wins.
     """
-    version = store.meta.protocol_version
+    versions = question_versions(store)
     sent_back = [
         e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == REVIEW
     ]
@@ -238,7 +239,7 @@ def latest_agent_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
     for answer in store.read("answers"):
         if (
             answer.by == REVIEW_AGENT
-            and answer.protocol_version == version
+            and answer.protocol_version in versions.get(answer.question_id, ())
             and (since is None or answer.time > since)
         ):
             current.setdefault(answer.paper_id, {})[answer.question_id] = answer
@@ -267,10 +268,10 @@ def latest_human_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
 
     For the adopted protocol version; a send-back of ``review`` does not void them.
     """
-    version = store.meta.protocol_version
+    versions = question_versions(store)
     current: dict[str, dict[str, Answer]] = {}
     for answer in store.read("answers"):
-        if answer.protocol_version == version and is_person(answer.by):
+        if answer.protocol_version in versions.get(answer.question_id, ()) and is_person(answer.by):
             current.setdefault(answer.paper_id, {})[answer.question_id] = answer
     return current
 
@@ -403,7 +404,7 @@ FAILED_CHECKS = ("not_found", "wrong_page")
 def review_calibration_sample(store: ProjectStore) -> list[str]:
     """The first ``max(1, calibration_size // 4)`` included papers with page text, in a seeded
     per-paper order (the agent cannot be calibrated on a paper it cannot read)."""
-    seed = f"{store.slug}:review-v{store.meta.protocol_version}"
+    seed = f"{store.slug}:review-v{review_base(store)}"
     size = max(1, store.settings.calibration_size // 4)
     ordered = sorted(
         included_papers(store), key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest()
@@ -476,6 +477,7 @@ def record_review_calibration(store: ProjectStore, protocol: Protocol) -> Review
     if not report.complete:
         return report
     version = store.meta.protocol_version
+    versions = review_versions(store)
     sent_back = [
         e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == REVIEW
     ]
@@ -483,7 +485,7 @@ def record_review_calibration(store: ProjectStore, protocol: Protocol) -> Review
     for event in store.read("events"):
         if (
             event.kind == REVIEW_CALIBRATION_DONE
-            and event.data.get("protocol_version") == version
+            and event.data.get("protocol_version") in versions
             and (since is None or event.time > since)
         ):
             return report
