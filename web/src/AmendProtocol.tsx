@@ -34,10 +34,13 @@ export function amendedMessage(a: Amendment): string {
 
 export default function AmendProtocol({ slug, person, text, revision, onDone }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
+  /** The adopted protocol the open edit started from: another amendment changes ``text``. */
+  const [base, setBase] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<Amendment[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const named = person.trim() !== "";
 
   useEffect(() => {
@@ -45,21 +48,36 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
     api
       .amendments(slug)
       .then((loaded) => {
-        if (current) setHistory(loaded.amendments);
+        if (!current) return;
+        setHistory(loaded.amendments);
+        setLoadError(null);
       })
-      .catch(() => {}); // the list is a record to read; the form works without it
+      .catch((err: Error) => {
+        if (current) setLoadError(err.message); // "none" and "could not load" must look different
+      });
     return () => {
       current = false;
     };
   }, [slug, revision]);
 
+  // the protocol was amended elsewhere (another tab, the CLI) while this edit was open: saving
+  // the old text would quietly undo that amendment
+  const stale = editing !== null && base !== null && base !== text;
+
+  function open() {
+    setEditing(text);
+    setBase(text);
+    setError(null);
+  }
+
   async function save() {
-    if (editing === null) return;
+    if (editing === null || stale) return;
     setBusy(true);
     setError(null);
     try {
       const amendment = await api.amend(slug, person.trim(), editing, reason.trim());
       setEditing(null);
+      setBase(null);
       setReason("");
       onDone(amendedMessage(amendment));
     } catch (err) {
@@ -82,7 +100,7 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
             className="secondary"
             disabled={!named}
             title={named ? undefined : "Enter your name above first"}
-            onClick={() => setEditing(text)}
+            onClick={open}
           >
             Amend the protocol
           </button>
@@ -106,6 +124,15 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
+          {stale && (
+            <p className="error" role="alert">
+              The protocol was amended while you were editing. Start again from the current version so that amendment
+              is not undone.{" "}
+              <button type="button" className="link" onClick={open}>
+                Start again
+              </button>
+            </p>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}
@@ -114,7 +141,7 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
           <div className="actions">
             <button
               type="button"
-              disabled={busy || !named || reason.trim() === "" || editing === text}
+              disabled={busy || !named || stale || reason.trim() === "" || editing === base}
               onClick={() => void save()}
             >
               Save amendment
@@ -124,6 +151,7 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
               className="secondary"
               onClick={() => {
                 setEditing(null);
+                setBase(null);
                 setError(null);
               }}
             >
@@ -132,6 +160,7 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
           </div>
         </div>
       )}
+      {loadError && <p className="hint">Could not load the amendments: {loadError}</p>}
       {history.length > 0 && (
         <div className="amendments">
           <h3>Amendments</h3>
@@ -141,7 +170,8 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
                 <strong>
                   v{a.from_version} → v{a.version}
                 </strong>{" "}
-                by {a.by}: {a.reason} <span className="hint">({changeWords(a)})</span>
+                by {a.by}: {a.reason}
+                {changeWords(a) && <span className="hint"> ({changeWords(a)})</span>}
               </li>
             ))}
           </ol>

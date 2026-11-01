@@ -69,6 +69,28 @@ describe("AmendProtocol", () => {
     expect(screen.getByLabelText("Amended protocol YAML")).toHaveValue(`${TEXT}# a comment\n`);
   });
 
+  it("will not save an edit started before another amendment", async () => {
+    const posts = stub([]);
+    const view = render(<AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
+    await userEvent.type(screen.getByLabelText("Amended protocol YAML"), "# mine\n");
+    await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Why");
+    const amended = `${TEXT}exclusion:\n- {{id: E1, text: Not in English}\n`.replace("{{", "{");
+    view.rerender(<AmendProtocol slug="demo" person="dana" text={amended} revision={1} onDone={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("amended while you were editing");
+    expect(screen.getByRole("button", { name: "Save amendment" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Start again" }));
+    expect(screen.getByLabelText("Amended protocol YAML")).toHaveValue(amended);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it("says when the amendments cannot be loaded", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "disk error" }), { status: 500 })));
+    render(<AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={() => {}} />);
+    expect(await screen.findByText(/Could not load the amendments: disk error/)).toBeInTheDocument();
+  });
+
   it("needs the person's name", () => {
     stub([]);
     render(<AmendProtocol slug="demo" person=" " text={TEXT} revision={0} onDone={() => {}} />);

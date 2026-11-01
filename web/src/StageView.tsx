@@ -2,6 +2,7 @@
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
 import { useEffect, useState } from "react";
+import AmendProtocol from "./AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
@@ -14,7 +15,6 @@ import GoBack from "./GoBack";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import PaperUpload from "./PaperUpload";
 import ProjectConfig from "./ProjectConfig";
-import AmendProtocol from "./AmendProtocol";
 import ProtocolDocument from "./ProtocolDocument";
 import {
   GATHER_STEPS,
