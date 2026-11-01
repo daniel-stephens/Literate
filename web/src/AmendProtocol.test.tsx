@@ -75,7 +75,7 @@ describe("AmendProtocol", () => {
     await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
     await userEvent.type(screen.getByLabelText("Amended protocol YAML"), "# mine\n");
     await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Why");
-    const amended = `${TEXT}exclusion:\n- {{id: E1, text: Not in English}\n`.replace("{{", "{");
+    const amended = `${TEXT}exclusion:\n- {id: E1, text: Not in English}\n`;
     view.rerender(<AmendProtocol slug="demo" person="dana" text={amended} revision={1} onDone={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("amended while you were editing");
     expect(screen.getByRole("button", { name: "Save amendment" })).toBeDisabled();

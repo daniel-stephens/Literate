@@ -127,7 +127,7 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
           {stale && (
             <p className="error" role="alert">
               The protocol was amended while you were editing. Start again from the current version so that amendment
-              is not undone.{" "}
+              is not undone; this replaces your edits, so copy anything you want to keep first.{" "}
               <button type="button" className="link" onClick={open}>
                 Start again
               </button>
