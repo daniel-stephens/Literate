@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field, field_validator
 from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
 from literate.connectors.base import FACTORIES
+from literate.core.amend import AmendError, amend_protocol, amendments
 from literate.core.answers import AnswerError
 from literate.core.attachments import (
     MAX_ATTACHMENT_BYTES,
@@ -171,6 +172,13 @@ class ProtocolEdit(HumanAction):
     """Body of the scoping edit: the person's id and the edited protocol (YAML)."""
 
     text: str = Field(min_length=1)
+
+
+class ProtocolAmend(HumanAction):
+    """Body of an amendment: the person's id, the amended protocol (YAML) and why."""
+
+    text: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
 
 
 class TalkIn(BaseModel):
@@ -430,6 +438,7 @@ def create_app(
         ProtocolError,
         QueryPlanError,
         InputError,
+        AmendError,
     ):
 
         @app.exception_handler(error)
@@ -608,6 +617,24 @@ def create_app(
             "protocol_version": version,
             "status": project.machine.status,
         }
+
+    @app.post("/projects/{slug}/protocol/amendments")
+    def amend(slug: str, body: ProtocolAmend) -> dict[str, Any]:
+        """Amend the adopted protocol after scoping is approved (like ``literate amend``)."""
+        with writing(slug):
+            project = flow(slug)
+            amendment = amend_protocol(project, body.text, body.reason, by=body.by)
+        return {
+            **amendment.model_dump(mode="json"),
+            "checkpoint": project.machine.current_checkpoint,
+            "status": project.machine.status,
+        }
+
+    @app.get("/projects/{slug}/protocol/amendments")
+    def list_amendments(slug: str) -> dict[str, Any]:
+        """Every amendment of the protocol, oldest first."""
+        project = flow(slug)
+        return {"amendments": [a.model_dump(mode="json") for a in amendments(project.store)]}
 
     def start_job(
         slug: str, project: ProjectFlow, name: str, job: Any, *, stage: str

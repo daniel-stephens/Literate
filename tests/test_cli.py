@@ -1596,3 +1596,41 @@ def test_merge_retries_a_failed_merge_and_status_shows_it(
     assert "failed_merges: none" in out
     code, out, _ = run(tmp_path, "merge", "demo", "--by", "dana", capsys=capsys)
     assert code == EXIT_OK and "no failed merges to retry" in out
+
+
+def test_amend_the_adopted_protocol(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tests.core.test_amend import _text
+    from tests.stages.test_review import _to_review
+
+    _to_review(ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping"))
+    amended = tmp_path / "amended.yaml"
+    amended.write_text(_text(review_question="How are LLMs tested on long inputs?"))
+    code, out, err = run(
+        tmp_path,
+        "--json",
+        "amend",
+        "demo",
+        str(amended),
+        "--reason",
+        "Wording.",
+        "--by",
+        "dana",
+        capsys=capsys,
+    )
+    assert code == EXIT_OK, err
+    facts = json.loads(out)
+    assert facts["amended"] == "v1 -> v2" and facts["went_back_to"] is None
+    assert facts["changes"]["review_question"] is True and facts["checkpoint"] == "review"
+    code, _, err = run(
+        tmp_path,
+        "amend",
+        "demo",
+        str(amended),
+        "--reason",
+        "Again.",
+        "--by",
+        "dana",
+        capsys=capsys,
+    )
+    assert code == EXIT_USER_ERROR and "changes nothing" in err
+    assert ProjectStore.open(tmp_path, "demo").meta.protocol_version == 2
