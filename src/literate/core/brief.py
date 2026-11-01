@@ -130,11 +130,18 @@ _HEADING_LINE = re.compile(r"^## ", re.MULTILINE)
 
 
 def review_question_body(version: int, protocol: Protocol) -> str:
-    """The ``Review question`` section for an approved protocol: question, questions, criteria."""
-    lines = [f"{_one_line(protocol.review_question)} (protocol v{version})", "", "Questions:"]
+    """The ``Review question`` section for an approved protocol: the review question, research
+    questions, questions (each with its kind, answer type and the research questions it serves)
+    and criteria."""
+    lines = [f"{_one_line(protocol.review_question)} (protocol v{version})"]
+    if protocol.research_questions:
+        lines += ["", "Research questions:"]
+        lines += [f"- {r.id} {_one_line(r.text)}" for r in protocol.research_questions]
+    lines += ["", "Questions:"]
     for q in protocol.questions:
-        kind = q.answer_type + (f": {_one_line(', '.join(q.categories))}" if q.categories else "")
-        lines.append(f"- {q.id} ({kind}) {_one_line(q.text)}")
+        shape = q.answer_type + (f": {_one_line(', '.join(q.categories))}" if q.categories else "")
+        serves = f"; serves {', '.join(q.serves)}" if q.serves else ""
+        lines.append(f"- {q.id} ({q.kind}, {shape}{serves}) {_one_line(q.text)}")
     for title, items in (("Inclusion", protocol.inclusion), ("Exclusion", protocol.exclusion)):
         if items:
             lines += ["", f"{title}:"] + [f"- {c.id} {_one_line(c.text)}" for c in items]

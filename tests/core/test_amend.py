@@ -177,3 +177,30 @@ def test_no_amendment_before_scoping_is_approved(tmp_path: Path) -> None:
     flow.approve("project", by=HUMAN)
     with pytest.raises(TransitionError, match="edit the draft instead"):
         amend_protocol(flow, _text(), "Why", HUMAN)
+
+
+def test_research_question_changes_are_listed_and_a_mapping_is_other() -> None:
+    research = ({"id": "RQ1", "text": "Which benchmarks?"},)
+    mapped = Protocol.model_validate(
+        {
+            **PROTOCOL.model_dump(),
+            "research_questions": research,
+            "questions": _questions(serves=["RQ1"]),
+        }
+    )
+    changes = protocol_changes(PROTOCOL, mapped)
+    assert changes.research_questions == (ItemChange(id="RQ1", change="added"),)
+    assert changes.questions == () and changes.other and changes.any  # no record depends on it
+    reworded = Protocol.model_validate(
+        {**mapped.model_dump(), "research_questions": [{"id": "RQ1", "text": "Which tests?"}]}
+    )
+    changes = protocol_changes(mapped, reworded)
+    assert changes.research_questions == (ItemChange(id="RQ1", change="changed"),)
+    assert not changes.other and changes.questions == ()
+
+
+def test_a_change_of_kind_is_a_question_change(flow: ProjectFlow) -> None:
+    amendment = amend_protocol(
+        flow, _text(questions=_questions(answer_type="text", kind="gap")), "Q2 is a gap", HUMAN
+    )
+    assert amendment.changes.questions == (ItemChange(id="Q2", change="changed"),)

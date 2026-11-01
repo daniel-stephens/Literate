@@ -3,8 +3,9 @@
 The scoping stage drafts it (SPEC §3.8) and the store keeps every version as
 ``protocol/questions.vNNN.yaml`` (§3.1). This module defines the typed document, its YAML form, the
 JSON schema the scoping agent's output must satisfy, and importing a user's question list, which
-is merged with the agent's draft rather than replacing it (see DECISIONS). Ids (``Q1``, ``I1``,
-``E1``) are assigned here, never by the agent, so they are unique and stable within a version.
+is merged with the agent's draft rather than replacing it (see DECISIONS). Ids (``RQ1``, ``Q1``,
+``I1``, ``E1``) are assigned here, never by the agent, so they are unique and stable within a
+version.
 """
 
 from __future__ import annotations
@@ -30,12 +31,17 @@ from literate.core.review_types import REVIEW_TYPES, ReviewType
 
 AnswerType = Literal["text", "yes_no", "number", "category"]
 ANSWER_TYPES: tuple[str, ...] = get_args(AnswerType)
+QuestionKind = Literal["extract", "gap"]
+"""``extract``: answered for every included paper (review). ``gap``: answered across the papers
+in synthesis, as text."""
+QUESTION_KINDS: tuple[str, ...] = get_args(QuestionKind)
 
 MAX_TEXT = 1000
 """Longest review question, question, criterion, reason or clarifying question, in characters."""
 MAX_QUESTIONS = 50
 """Most questions the agent may draft, and most a user's list may hold."""
 MAX_CRITERIA = 20
+MAX_RESEARCH_QUESTIONS = 10
 MAX_CATEGORIES = 20
 MAX_CATEGORY = 200
 """Longest category label, in characters."""
@@ -63,26 +69,56 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+_RQ_ID = r"^RQ[1-9]\d*$"
+
+
+class ResearchQuestion(_Frozen):
+    """One question the review as a whole answers (``RQ1…``); protocol questions serve it."""
+
+    id: str = Field(pattern=_RQ_ID)
+    text: Text
+
+
 class Question(_Frozen):
-    """One question the review answers for every included paper."""
+    """One protocol question: answered for every included paper (``extract``) or across the papers
+    in synthesis (``gap``)."""
 
     id: str = Field(pattern=r"^Q[1-9]\d*$")
     text: Text
     answer_type: AnswerType = "text"
     categories: tuple[Category, ...] = Field(default=(), max_length=MAX_CATEGORIES)
+    kind: QuestionKind = "extract"
+    serves: tuple[Annotated[str, StringConstraints(pattern=_RQ_ID)], ...] = Field(
+        default=(), max_length=MAX_RESEARCH_QUESTIONS
+    )
+    """The research questions this question helps answer; empty when not yet mapped (a protocol
+    from before research questions, a person's imported question, an accepted suggestion)."""
     source: Literal["agent", "user"] = "agent"
     duplicate_of: str | None = Field(default=None, pattern=r"^Q[1-9]\d*$")
     """The user question this agent question repeats, when the merge found one."""
 
     @model_validator(mode="after")
     def _categories_match_type(self) -> Question:
-        # the same rule as the two shapes in _QUESTION_SHAPES below; change both together
+        # the same rules as the shapes in _QUESTION_SHAPES below; change both together
         if self.answer_type == "category":
             if len(set(self.categories)) < 2 or len(set(self.categories)) != len(self.categories):
                 raise ValueError("a category question needs at least two distinct categories")
         elif self.categories:
             raise ValueError(f"a {self.answer_type} question takes no categories")
+        if self.kind == "gap" and self.answer_type != "text":
+            raise ValueError("a gap question is answered across papers as text")
+        if len(set(self.serves)) != len(self.serves):
+            raise ValueError(f"{self.id} names a research question twice in serves")
         return self
+
+    @property
+    def record_key(self) -> tuple[str, str, tuple[str, ...], str]:
+        """What answers to this question depend on: text, answer type, categories and kind.
+
+        Two versions with the same key for a question id share its answers (H1-11a). ``serves``,
+        ``source`` and ``duplicate_of`` are not part of it: changing them voids no answer.
+        """
+        return (self.text, self.answer_type, self.categories, self.kind)
 
 
 class Criterion(_Frozen):
@@ -127,6 +163,9 @@ class Protocol(_Frozen):
     """A whole protocol version: what ``questions.vNNN.yaml`` holds."""
 
     review_question: Text
+    research_questions: tuple[ResearchQuestion, ...] = Field(
+        default=(), max_length=MAX_RESEARCH_QUESTIONS
+    )
     questions: tuple[Question, ...] = Field(min_length=1, max_length=2 * MAX_QUESTIONS)
     inclusion: tuple[Criterion, ...] = Field(default=(), max_length=MAX_CRITERIA)
     exclusion: tuple[Criterion, ...] = Field(default=(), max_length=MAX_CRITERIA)
@@ -142,6 +181,13 @@ class Protocol(_Frozen):
         question_ids = [q.id for q in self.questions]
         if len(set(question_ids)) != len(question_ids):
             raise ValueError("question ids must be unique")
+        rq_ids = [r.id for r in self.research_questions]
+        if len(set(rq_ids)) != len(rq_ids):
+            raise ValueError("research question ids must be unique")
+        for q in self.questions:
+            unknown = [r for r in q.serves if r not in rq_ids]
+            if unknown:
+                raise ValueError(f"{q.id} serves unknown research question {unknown[0]}")
         for q in self.questions:
             if q.duplicate_of is not None and (
                 q.duplicate_of == q.id or q.duplicate_of not in question_ids
@@ -203,8 +249,8 @@ _TEXT: dict[str, Any] = {
     "pattern": _NOT_BLANK,
 }
 
-# A question is one of two shapes, so a schema-valid output is always a valid Question: a category
-# question with at least two distinct categories, or another type with no categories at all.
+# A suggested question is one of two shapes, so a schema-valid output is always a valid Question: a
+# category question with at least two distinct categories, or another type with no categories.
 _QUESTION_SHAPES: list[dict[str, Any]] = [
     {
         "type": "object",
@@ -238,15 +284,59 @@ _QUESTION_SHAPES: list[dict[str, Any]] = [
     },
 ]
 
+_SERVES: dict[str, Any] = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": MAX_RESEARCH_QUESTIONS,
+    "uniqueItems": True,
+    "items": {"type": "string", "enum": [f"RQ{n}" for n in range(1, MAX_RESEARCH_QUESTIONS + 1)]},
+}
+
+
+def _drafted(shape: dict[str, Any], kinds: list[str]) -> dict[str, Any]:
+    """``shape`` as a drafted question: it also names its kind and the research questions it
+    serves."""
+    return {
+        **shape,
+        "properties": {
+            **shape["properties"],
+            "kind": {"type": "string", "enum": kinds},
+            "serves": _SERVES,
+        },
+        "required": [*shape["required"], "kind", "serves"],
+    }
+
+
+# A drafted question: a category or other-typed question to extract, or a text question for a gap.
+_DRAFTED_SHAPES: list[dict[str, Any]] = [
+    _drafted(_QUESTION_SHAPES[0], ["extract"]),
+    _drafted(_QUESTION_SHAPES[1], ["extract"]),
+    _drafted(
+        {
+            "type": "object",
+            "properties": {"text": _TEXT, "answer_type": {"type": "string", "enum": ["text"]}},
+            "required": ["text", "answer_type"],
+            "additionalProperties": False,
+        },
+        ["gap"],
+    ),
+]
+
 SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "review_question": _TEXT,
+        "research_questions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": MAX_RESEARCH_QUESTIONS,
+            "items": _TEXT,
+        },
         "questions": {
             "type": "array",
             "minItems": 1,
             "maxItems": MAX_QUESTIONS,
-            "items": {"anyOf": _QUESTION_SHAPES},
+            "items": {"anyOf": _DRAFTED_SHAPES},
         },
         "inclusion": {"type": "array", "maxItems": MAX_CRITERIA, "items": _TEXT},
         "exclusion": {"type": "array", "maxItems": MAX_CRITERIA, "items": _TEXT},
@@ -274,10 +364,18 @@ SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
             "additionalProperties": False,
         },
     },
-    "required": ["review_question", "questions", "inclusion", "exclusion", "recommendation"],
+    "required": [
+        "review_question",
+        "research_questions",
+        "questions",
+        "inclusion",
+        "exclusion",
+        "recommendation",
+    ],
     "additionalProperties": False,
 }
-"""What the scoping agent submits: texts only; :func:`protocol_from_output` assigns the ids."""
+"""What the scoping agent submits: texts only; :func:`protocol_from_output` assigns the ids. A
+drafted question's ``serves`` names research questions by position (``RQ1`` is the first)."""
 
 
 PLACEHOLDER = (
@@ -323,12 +421,18 @@ def protocol_from_output(output: Any) -> Protocol:
             "text": q["text"],
             "answer_type": q["answer_type"],
             "categories": q.get("categories", []),
+            "kind": q["kind"],
+            "serves": q["serves"],
         }
         for n, q in enumerate(output["questions"], start=1)
     ]
     return _validate(
         {
             "review_question": output["review_question"],
+            "research_questions": [
+                {"id": f"RQ{n}", "text": t}
+                for n, t in enumerate(output["research_questions"], start=1)
+            ],
             "questions": questions,
             "inclusion": _criteria("I", output["inclusion"]),
             "exclusion": _criteria("E", output["exclusion"]),
@@ -431,10 +535,10 @@ _BULLET = re.compile(r"^(?:[-*•+]|\(?\d+[.)]|Q\d+[.:)])\s+", re.IGNORECASE)
 def parse_question_list(data: bytes | str, filename: str) -> tuple[Question, ...]:
     """Read a user's question list as ``source: user`` questions numbered ``Q1…``.
 
-    ``.yaml``/``.yml`` files hold a list of strings, a list of ``{text, answer_type, categories}``
-    or a mapping with that list under ``questions``. Anything else is plain text: one question per
-    line, with bullets and numbering (``-``, ``1.``, ``Q3:``) stripped and blank lines and ``#``
-    headings skipped.
+    ``.yaml``/``.yml`` files hold a list of strings, a list of ``{text, answer_type, categories,
+    kind}`` or a mapping with that list under ``questions``. Anything else is plain text: one
+    question per line, with bullets and numbering (``-``, ``1.``, ``Q3:``) stripped and blank lines
+    and ``#`` headings skipped.
 
     Raises:
         ProtocolError: undecodable, malformed, empty, more than :data:`MAX_QUESTIONS`, or an entry
@@ -489,12 +593,12 @@ def _yaml_entries(text: str, filename: str) -> list[dict[str, Any]]:
     for item in data:
         if isinstance(item, str):
             entries.append({"text": item.strip()})
-        elif isinstance(item, dict) and set(item) <= {"text", "answer_type", "categories"}:
+        elif isinstance(item, dict) and set(item) <= {"text", "answer_type", "categories", "kind"}:
             entries.append(dict(item))
         else:
             raise ProtocolError(
                 f"{filename}: each question is a string or a mapping with text, answer_type, "
-                "categories"
+                "categories, kind"
             )
     return entries
 

@@ -39,6 +39,8 @@ export interface Amendment {
   reason: string;
   changes: {
     review_question: boolean;
+    /** Absent in amendments recorded before research questions (H1-9b). */
+    research_questions?: ItemChange[];
     criteria: ItemChange[];
     questions: ItemChange[];
     other: boolean;

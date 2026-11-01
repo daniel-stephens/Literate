@@ -260,8 +260,8 @@ def test_accepting_a_question_already_added_by_hand_is_refused(
     text = flow.store.read_latest("protocol")[1]  # type: ignore[index]
     flow.edit_protocol(
         text.replace(
-            "questions:\n",
-            "questions:\n- id: Q9\n  text: Is compute cost reported?\n  answer_type: yes_no\n",
+            "\nquestions:\n",
+            "\nquestions:\n- id: Q9\n  text: Is compute cost reported?\n  answer_type: yes_no\n",
             1,
         ),
         by=HUMAN,

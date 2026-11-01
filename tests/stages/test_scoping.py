@@ -24,12 +24,17 @@ from literate.tools.allowlists import allowed_tools
 HUMAN = "dana"
 
 
+EXTRACT: dict[str, Any] = {"kind": "extract", "serves": ["RQ1"]}
+"""What a drafted question adds: its kind and the research questions it serves."""
+
+
 def _output(**changes: Any) -> dict[str, Any]:
     output: dict[str, Any] = {
         "review_question": "How are LLMs evaluated on long-document reasoning?",
+        "research_questions": ["Which benchmarks are used, and are they open?"],
         "questions": [
-            {"text": "Which benchmark is used?", "answer_type": "text"},
-            {"text": "Is the benchmark released?", "answer_type": "yes_no"},
+            {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+            {"text": "Is the benchmark released?", "answer_type": "yes_no", **EXTRACT},
         ],
         "inclusion": ["Evaluates an LLM"],
         "exclusion": ["Not in English"],
@@ -164,8 +169,8 @@ def test_sent_back_path(flow: ProjectFlow, tracker: CostTracker) -> None:
     flow.send_back("scoping", "add a question on input length", by=HUMAN)
     second = _output(
         questions=[
-            {"text": "Which benchmark is used?", "answer_type": "text"},
-            {"text": "How long are the inputs?", "answer_type": "number"},
+            {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+            {"text": "How long are the inputs?", "answer_type": "number", **EXTRACT},
         ]
     )
     outcome, runtime = _run(flow, tracker, FakeTurn.final(second))
@@ -309,7 +314,8 @@ def test_approval_adopts_the_protocol(flow: ProjectFlow, tracker: CostTracker) -
     body = section(latest[1], "Review question")
     assert body is not None
     assert body.startswith("How are LLMs evaluated on long-document reasoning? (protocol v1)")
-    assert "- Q2 (yes_no) Is the benchmark released?" in body
+    assert "Research questions:\n- RQ1 Which benchmarks are used, and are they open?" in body
+    assert "- Q2 (extract, yes_no; serves RQ1) Is the benchmark released?" in body
     assert "- I1 Evaluates an LLM" in body and "- E1 Not in English" in body
     assert "Recommended review type: scoping" in body
     log = section(latest[1], "Stage log")
@@ -488,3 +494,27 @@ def test_the_draft_and_a_revision_follow_the_method(
     outcome = revise_scoping(flow, revision, tracker, "Only 2020 onwards.", HUMAN)
     assert outcome.ok and method in revision.tasks[0].system
     assert "## Framework: PCC" in revision.tasks[0].system
+
+
+def test_the_draft_maps_questions_to_research_questions(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    gap = {"text": "Which document types are never tested?", "answer_type": "text"}
+    output = _output(
+        research_questions=["Which benchmarks are used?", "What is missing?"],
+        questions=[
+            {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+            {**gap, "kind": "gap", "serves": ["RQ2"]},
+        ],
+    )
+    outcome, runtime = _run(flow, tracker, FakeTurn.final(output))
+    assert outcome.ok
+    system = runtime.tasks[0].system
+    assert "research_questions:" in system and '"gap"' in system and "serves" in system
+    assert 'An "extract" question' in system  # the drafting guide says how to choose
+    protocol = protocol_from_yaml(flow.store.read_latest("protocol")[1])  # type: ignore[index]
+    assert [r.id for r in protocol.research_questions] == ["RQ1", "RQ2"]
+    assert [(q.id, q.kind, q.serves) for q in protocol.questions] == [
+        ("Q1", "extract", ("RQ1",)),
+        ("Q2", "gap", ("RQ2",)),
+    ]

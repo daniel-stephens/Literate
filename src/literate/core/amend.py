@@ -14,6 +14,7 @@ go-back, since its approval gates refuse a paper without a current decision or a
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -58,15 +59,22 @@ class ProtocolChanges(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     review_question: bool = False
+    research_questions: tuple[ItemChange, ...] = ()
+    """Research questions added, removed or reworded; no record depends on them."""
     criteria: tuple[ItemChange, ...] = ()
     questions: tuple[ItemChange, ...] = ()
     other: bool = False
-    """The recommendation, clarifying questions or suggestions changed."""
+    """The recommendation, clarifying questions, suggestions, or which research questions a
+    question serves changed."""
 
     @property
     def any(self) -> bool:
         """Whether anything changed at all."""
-        return self.review_question or bool(self.criteria or self.questions) or self.other
+        return (
+            self.review_question
+            or bool(self.research_questions or self.criteria or self.questions)
+            or self.other
+        )
 
 
 class Amendment(BaseModel):
@@ -91,28 +99,37 @@ def _diff(old: dict[str, object], new: dict[str, object]) -> tuple[ItemChange, .
         if old.get(i) != new[i]
     ]
     order = {"I": 0, "E": 1}  # the protocol's own order: inclusion, then exclusion
-    return tuple(sorted(out, key=lambda c: (order.get(c.id[0], 0), int(c.id[1:]))))
+    number = re.compile(r"\d+$")
+    return tuple(sorted(out, key=lambda c: (order.get(c.id[0], 0), int(number.findall(c.id)[0]))))
 
 
 def protocol_changes(old: Protocol, new: Protocol) -> ProtocolChanges:
-    """What differs between ``old`` and ``new``: criteria by id and text, questions by id, text,
-    answer type and categories (the parts records depend on), and the recommendation, clarifying
-    questions or suggestions as ``other``. A question's ``source`` and ``duplicate_of`` are
-    bookkeeping from the merge of a person's list, so a change to them alone is no change."""
+    """What differs between ``old`` and ``new``: research questions by id and text, criteria by id
+    and text, questions by :attr:`Question.record_key` (the parts answers depend on), and the
+    recommendation, clarifying questions, suggestions or a question's ``serves`` as ``other``. A
+    question's ``source`` and ``duplicate_of`` are bookkeeping from the merge of a person's list,
+    so a change to them alone is no change."""
+    research = _diff(
+        {r.id: r.text for r in old.research_questions},
+        {r.id: r.text for r in new.research_questions},
+    )
     criteria = _diff(
         {c.id: c.text for c in (*old.inclusion, *old.exclusion)},
         {c.id: c.text for c in (*new.inclusion, *new.exclusion)},
     )
     questions = _diff(
-        {q.id: (q.text, q.answer_type, q.categories) for q in old.questions},
-        {q.id: (q.text, q.answer_type, q.categories) for q in new.questions},
+        {q.id: q.record_key for q in old.questions},
+        {q.id: q.record_key for q in new.questions},
     )
     rest = {"recommendation", "clarifying_questions", "suggestions"}
+    before = {q.id: q.serves for q in old.questions}
+    serves = any(q.id in before and before[q.id] != q.serves for q in new.questions)
     return ProtocolChanges(
         review_question=old.review_question != new.review_question,
+        research_questions=research,
         criteria=criteria,
         questions=questions,
-        other=old.model_dump(include=rest) != new.model_dump(include=rest),
+        other=serves or old.model_dump(include=rest) != new.model_dump(include=rest),
     )
 
 

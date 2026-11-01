@@ -29,7 +29,7 @@ ADOPTION_EVENTS = ("protocol.adopted", "protocol.amended")
 
 
 CriteriaKey: TypeAlias = tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]
-QuestionKey: TypeAlias = tuple[str, str, tuple[str, ...]] | None
+QuestionKey: TypeAlias = tuple[str, str, tuple[str, ...], str] | None
 
 
 def adopted_versions(store: ProjectStore) -> list[int]:
@@ -74,7 +74,7 @@ def _criteria(protocol: Protocol) -> CriteriaKey:
 def _question_key(protocol: Protocol, question_id: str) -> QuestionKey:
     for q in protocol.questions:
         if q.id == question_id:
-            return (q.text, q.answer_type, q.categories)
+            return q.record_key
     return None
 
 

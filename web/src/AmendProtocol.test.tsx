@@ -11,7 +11,13 @@ const AMENDMENT: Amendment = {
   version: 2,
   by: "dana",
   reason: "Large models only.",
-  changes: { review_question: false, criteria: [{ id: "I1", change: "changed" }], questions: [], other: false },
+  changes: {
+    review_question: false,
+    research_questions: [{ id: "RQ2", change: "added" }],
+    criteria: [{ id: "I1", change: "changed" }],
+    questions: [],
+    other: false,
+  },
   went_back_to: "filter",
 };
 
@@ -101,7 +107,7 @@ describe("AmendProtocol", () => {
     stub([AMENDMENT]);
     render(<AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={() => {}} />);
     const item = await screen.findByText(/Large models only\./);
-    expect(item.closest("li")).toHaveTextContent("v1 → v2 by dana: Large models only. (I1 changed)");
+    expect(item.closest("li")).toHaveTextContent("v1 → v2 by dana: Large models only. (RQ2 added, I1 changed)");
   });
 
   it("words where the review is after saving", () => {
