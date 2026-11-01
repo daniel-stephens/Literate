@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tomllib
 from importlib import resources
+from pathlib import Path
 
 import pytest
 
@@ -42,5 +44,6 @@ def test_the_guides_are_package_data() -> None:
     files = {f.name for f in resources.files("literate.skills").iterdir() if f.name.endswith(".md")}
     expected = {f"{use}.md" for use in USES} | {f"framework-{t}.md" for t in REVIEW_TYPES}
     assert expected <= files
-    with open("pyproject.toml", encoding="utf-8") as config:
-        assert '"literate.skills" = ["*.md"]' in config.read()
+    root = Path(__file__).resolve().parents[2]
+    config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "*.md" in config["tool"]["setuptools"]["package-data"]["literate.skills"]

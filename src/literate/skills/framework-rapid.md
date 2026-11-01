@@ -6,7 +6,7 @@ a systematic review. Build the question from **Population**, **Intervention** (o
 its deadline, the years, the languages, the study designs (often the strongest designs only), and
 the outcomes that matter most. Ask which simplifications the person accepts, since they limit
 what the review can claim.
-Summary labels to use: "Research questions", "Decision", "Population", "Intervention",
+Summary labels to use: "Research questions", "Purpose", "Decision", "Population", "Intervention",
 "Comparison", "Outcome", "Study designs", "Extract", "Years", "Exclude".
-You have enough to draft when you know the research questions, the decision, population,
+You have enough to draft when you know the research questions, their purpose, the decision, population,
 intervention, comparison, outcome, study designs and the years.
