@@ -151,7 +151,7 @@ def run_synthesis(
         synthesis = synthesis_from_output(result.output, protocol, set(included))
     except SynthesisError as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
-    return _write_and_submit(flow, protocol, synthesis, result.stop_reason, result)
+    return _write_and_submit(flow, protocol, synthesis, result.stop_reason, result, version)
 
 
 def synthesis_message(store: ProjectStore, protocol: Protocol, request: str = "") -> str:
@@ -241,7 +241,9 @@ def _write_and_submit(
     synthesis: Synthesis,
     stop_reason: str,
     result: AgentResult | None,
+    version: int | None = None,
 ) -> SynthesisOutcome:
+    adopted = flow.store.meta.protocol_version if version is None else version
     cost = result.cost_usd if result is not None else 0.0
     counts = {
         "questions": len(synthesis.questions),
@@ -253,6 +255,14 @@ def _write_and_submit(
     written: int | None = None
     try:
         written = flow.store.write_version("report", render_report(synthesis, flow.store, protocol))
+        if flow.store.meta.protocol_version != adopted:  # amended while the report was written
+            return _fail(
+                flow,
+                "protocol_amended",
+                f"protocol_amended: report v{written} was written for protocol v{adopted}, which "
+                f"was amended to v{flow.store.meta.protocol_version}; run synthesis again",
+                result,
+            )
         summary = (
             f"synthesis v{written}: {counts['questions']} questions, {counts['themes']} themes, "
             f"{counts['gaps']} gaps, {counts['contradictions']} contradictions, "

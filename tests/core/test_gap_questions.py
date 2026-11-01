@@ -349,3 +349,24 @@ def test_a_gap_question_change_keeps_the_review_calibration(flow: ProjectFlow) -
     _adopt(flow, Protocol.model_validate(data))
     assert review_versions(flow.store) == before | {flow.store.meta.protocol_version}
     assert review_base(flow.store) == min(before)
+
+
+def test_an_amendment_while_the_report_is_written_fails_the_run(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.stages import synthesis as stage
+
+    flow.submit_manual_review(by=HUMAN)
+    flow.approve("review", by=HUMAN)
+    real = stage.render_report
+
+    def amend_then_render(*args: Any) -> str:  # after the run's own check, before the submit
+        amend_protocol(flow, _amended(text="Which inputs are never tested?"), "wider", HUMAN)
+        return real(*args)
+
+    monkeypatch.setattr(stage, "render_report", amend_then_render)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    outcome = run_synthesis(flow, FakeRuntime([FakeTurn.final(_synthesis())], tracker), tracker)
+    assert not outcome.ok and outcome.stop_reason == "protocol_amended"
+    assert "report v1 was written for protocol v2" in (outcome.reason or "")
+    assert flow.machine.status == "failed"
