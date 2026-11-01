@@ -187,10 +187,15 @@ def test_the_review_sample_stays_while_any_question_is_unchanged(flow: ProjectFl
     _library(flow)
     sample = review_calibration_sample(flow.store)
     assert len(sample) == 5
-    _adopt(flow, _changed(questions=_reworded("Q2")))
+    _adopt(flow, _changed(questions=_reworded("Q2")))  # v2: Q2'
     assert review_calibration_sample(flow.store) == sample
+    v3 = [  # Q1 and Q3 reworded, v2's Q2' kept: shares only with v2, whose base is v1
+        q if q["id"] == "Q2" else {**q, "text": f"{q['text']} (v3)"} for q in _reworded("Q2")
+    ]
+    _adopt(flow, _changed(questions=v3))
+    assert review_base(flow.store) == 1 and review_calibration_sample(flow.store) == sample
     _adopt(flow, _changed(questions=_reworded("Q1", "Q2", "Q3", how="new")))  # none shared
-    assert review_base(flow.store) == 3 and review_calibration_sample(flow.store) != sample
+    assert review_base(flow.store) == 4 and review_calibration_sample(flow.store) != sample
 
 
 def test_agent_answers_carry_over_per_question(flow: ProjectFlow) -> None:

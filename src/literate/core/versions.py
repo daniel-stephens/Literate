@@ -10,11 +10,11 @@ amendment), a record still counts if what it depends on did not change:
   id has the same text, answer type and categories.
 
 Seeded samples use an earlier version where that keeps a calibration blind: the screening samples
-the earliest version with the same criteria, and the review sample the earliest version that shares
-any question with the adopted one. A person's carried-over answers on papers outside the old sample
-were mostly given after seeing the agent's, so a new review sample could pick them up and inflate
-the agreement; keeping the sample means a changed question is answered afresh on papers already
-calibrated blind.
+the earliest version with the same criteria, and the review sample the base of a chain of adopted
+versions that each share a question with an earlier one (:func:`review_base`). A person's carried-
+over answers on papers outside the old sample were mostly given after seeing the agent's, so a new
+review sample could pick them up and inflate the agreement; keeping the sample means a changed
+question is answered afresh on papers already calibrated blind.
 """
 
 from __future__ import annotations
@@ -121,8 +121,30 @@ def screening_base(store: ProjectStore) -> int:
 
 
 def review_base(store: ProjectStore) -> int:
-    """The seed of the review sample: the earliest adopted version that shares at least one
-    question with the current one (the current one when none does), so the sample stays the papers
-    calibrated blind while any of their answers still count."""
-    shared = frozenset().union(*question_versions(store).values())
-    return min(shared or {store.meta.protocol_version})
+    """The seed of the review sample, kept along a chain of amendments.
+
+    Walking the adopted versions in order, a version that shares at least one question (same id,
+    text, answer type and categories) with an earlier one takes the earliest base among those
+    versions; one that shares none is its own base. So the sample stays the papers calibrated blind
+    for as long as any answer carried over from them still counts.
+    """
+    current = store.meta.protocol_version
+    protocols = _protocols(store)
+    if current not in protocols:
+        return current
+    base: dict[int, int] = {}
+    for version in sorted(protocols):
+        keys = {
+            (q.id, _question_key(protocols[version], q.id)) for q in protocols[version].questions
+        }
+        shared = [
+            base[earlier]
+            for earlier in base
+            if keys
+            & {
+                (q.id, _question_key(protocols[earlier], q.id))
+                for q in protocols[earlier].questions
+            }
+        ]
+        base[version] = min(shared, default=version)
+    return base[current]
