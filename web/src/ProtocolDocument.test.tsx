@@ -80,6 +80,15 @@ describe("ProtocolDocument research questions", () => {
     expect(items[2]).toHaveTextContent("No question answers this yet");
   });
 
+  it("names a question without an id by its text", () => {
+    const text = MAPPED.replace("- id: Q2\n  text: Which document lengths", "- text: Which document lengths");
+    render(<ProtocolDocument title="Protocol" version={2} text={text} />);
+    const research = screen.getByRole("region", { name: "Research questions" });
+    expect(within(research).getAllByRole("listitem")[1]).toHaveTextContent(
+      "Answered by Q1, Which document lengths are never tested?",
+    );
+  });
+
   it("lists extract and gap questions apart, each with what it serves", () => {
     render(<ProtocolDocument title="Protocol" version={2} text={MAPPED} />);
     const extract = screen.getByRole("region", { name: "Questions to answer from each paper" });
