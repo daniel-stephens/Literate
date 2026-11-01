@@ -90,12 +90,15 @@ def _diff(old: dict[str, object], new: dict[str, object]) -> tuple[ItemChange, .
         for i in new
         if old.get(i) != new[i]
     ]
-    return tuple(sorted(out, key=lambda c: (c.id[0], int(c.id[1:]))))
+    order = {"I": 0, "E": 1}  # the protocol's own order: inclusion, then exclusion
+    return tuple(sorted(out, key=lambda c: (order.get(c.id[0], 0), int(c.id[1:]))))
 
 
 def protocol_changes(old: Protocol, new: Protocol) -> ProtocolChanges:
     """What differs between ``old`` and ``new``: criteria by id and text, questions by id, text,
-    answer type and categories (the parts records depend on), and anything else as ``other``."""
+    answer type and categories (the parts records depend on), and the recommendation, clarifying
+    questions or suggestions as ``other``. A question's ``source`` and ``duplicate_of`` are
+    bookkeeping from the merge of a person's list, so a change to them alone is no change."""
     criteria = _diff(
         {c.id: c.text for c in (*old.inclusion, *old.exclusion)},
         {c.id: c.text for c in (*new.inclusion, *new.exclusion)},

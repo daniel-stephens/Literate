@@ -1634,3 +1634,18 @@ def test_amend_the_adopted_protocol(tmp_path: Path, capsys: pytest.CaptureFixtur
     )
     assert code == EXIT_USER_ERROR and "changes nothing" in err
     assert ProjectStore.open(tmp_path, "demo").meta.protocol_version == 2
+    code, out, _ = run(tmp_path, "show", "demo", "scoping", capsys=capsys)
+    assert code == EXIT_OK and "amended v1 -> v2 by dana: Wording." in out
+    new(tmp_path, capsys, slug="early")  # not even at scoping yet
+    code, _, err = run(
+        tmp_path,
+        "amend",
+        "early",
+        str(amended),
+        "--reason",
+        "Why.",
+        "--by",
+        "dana",
+        capsys=capsys,
+    )
+    assert code == EXIT_USER_ERROR and "edit the draft instead" in err
