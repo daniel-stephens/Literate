@@ -46,7 +46,9 @@ function Readable({ protocol, onAddSuggestion }: { protocol: ProtocolView; onAdd
           </h3>
           <ol className="questions">
             {protocol.researchQuestions.map((rq) => {
-              const answeredBy = protocol.questions.filter((q) => q.serves.includes(rq.id)).map((q) => q.id);
+              const answeredBy = protocol.questions
+                .filter((q) => q.serves.includes(rq.id))
+                .map((q) => q.id || q.text);
               return (
                 <li key={rq.id || rq.text}>
                   <div className="q-top">{rq.id && <span className="qid">{rq.id}</span>}</div>
