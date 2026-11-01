@@ -16,11 +16,13 @@ from literate.core.store import ProjectStore
 from literate.runtime.base import AgentResult, AgentTask, RuntimeConfigError, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.stages.test_scoping import EXTRACT
 
 HUMAN = "dana"
 OUTPUT: dict[str, Any] = {
     "review_question": "How are LLMs evaluated on long documents?",
-    "questions": [{"text": "Which benchmark is used?", "answer_type": "text"}],
+    "research_questions": ["Which benchmarks are used?"],
+    "questions": [{"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT}],
     "inclusion": ["Evaluates an LLM"],
     "exclusion": ["Not in English"],
     "recommendation": {"review_type": "scoping", "reason": "Mapping question."},

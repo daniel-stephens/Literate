@@ -257,3 +257,20 @@ def test_an_adoption_without_its_event_is_known_from_its_records(flow: ProjectFl
     _adopt(flow, _changed(review_question="How are LLMs evaluated on long inputs?"))  # v3
     assert adopted_versions(store) == [1, 3]  # v2 left no event and no record
     assert len(latest_human_decisions(store)) == 4  # made under v1, known from its decisions
+
+
+def test_a_change_of_kind_needs_new_answers_but_a_mapping_change_does_not(
+    flow: ProjectFlow,
+) -> None:
+    flow.start_drafting("review", by="review-agent")
+    flow.answer([_row()], HUMAN)  # Q1 answered under v1
+    research = [{"id": "RQ1", "text": "Which benchmarks?"}]
+    questions = [q.model_dump() for q in REVIEW_PROTOCOL.questions]
+    questions[0] = {**questions[0], "serves": ["RQ1"]}  # mapped to a research question
+    _adopt(flow, _changed(research_questions=research, questions=questions))
+    assert question_versions(flow.store)["Q1"] == {1, 2}
+    assert set(latest_human_answers(flow.store)["p-long"]) == {"Q1"}  # still counts
+    questions[0] = {**questions[0], "kind": "gap"}  # now answered across papers instead
+    _adopt(flow, _changed(research_questions=research, questions=questions))
+    assert question_versions(flow.store)["Q1"] == {3}
+    assert latest_human_answers(flow.store) == {}

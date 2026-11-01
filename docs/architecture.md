@@ -415,16 +415,19 @@ calling a model without the shared memory.
 ## Protocol document (`literate.core.protocol`, H1-2a)
 
 A protocol version (`protocol/questions.vNNN.yaml`) is a `Protocol`: the `review_question`, the
-`questions` (`Q1…`, each with an `answer_type` of `text`, `yes_no`, `number` or `category`, the
-categories for a category question, a `source` of `agent` or `user`, and `duplicate_of` when a merge
-found a twin), the `inclusion` (`I1…`) and `exclusion` (`E1…`) criteria, the agent's
+`research_questions` (`RQ1…`, H1-9b; none in a protocol from before them), the `questions` (`Q1…`,
+each with an `answer_type` of `text`, `yes_no`, `number` or `category`, the categories for a
+category question, a `kind` of `extract` (answered per paper) or `gap` (answered across papers in
+synthesis, always `text`), `serves` (the research questions it helps answer; may be empty), a
+`source` of `agent` or `user`, and `duplicate_of` when a merge found a twin), the `inclusion` (`I1…`) and `exclusion` (`E1…`) criteria, the agent's
 `recommendation` (review type and reason) and its `clarifying_questions`. Models are frozen;
 `protocol_to_yaml` and `protocol_from_yaml` convert to and from the file, and every read error is a
 `ProtocolError` with a short reason.
 
 The scoping agent submits `SCOPING_OUTPUT_SCHEMA` (texts only; every array and string bounded, no
-blank text; a question is either a category question with two or more distinct categories or another
-type with none, so a schema-valid output is always a valid protocol);
+blank text; a drafted question is a category question with two or more distinct categories, another
+type with none, or a `text` gap question, and names its `kind` and at least one research question it
+`serves` by position, `RQ1` first; at least one research question is required);
 `protocol_from_output` validates it and assigns the ids. `parse_question_list(data, filename)` reads
 a user's list (YAML, or plain text one per line) as `source: user` questions, and
 `merge_questions(user, agent)` puts the user's questions first and the agent's after them, flagging

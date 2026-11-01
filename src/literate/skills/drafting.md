@@ -5,7 +5,14 @@
   abstract, mapped to one framework element (population, concept, context, study design, years,
   language). Each exclusion criterion names one kind of paper that would otherwise slip in, not
   just the negation of an inclusion criterion.
-- Each question can be answered from one paper, with a quote. Use "category" when the answers fall
+- Write each research question the person gave as one answerable question, in their words; keep
+  them few and distinct. Then write the protocol questions that answer them: every protocol
+  question serves at least one research question, and every research question is served.
+- An "extract" question is answered from one paper, with a quote. A "gap" question can only be
+  answered by looking across all the papers (which populations are missing, which outcomes are
+  never measured, where findings disagree); make it a "gap" question, never an extract question
+  that asks a single paper about the field.
+- Each extract question can be answered from one paper, with a quote. Use "category" when the answers fall
   into a known set (always add "Other" when the set may be incomplete), "yes_no" for presence or
   absence, "number" for a count or measure, "text" only when the answer is genuinely open.
 - Cover what the person said to extract; then add the questions a reader needs to compare papers

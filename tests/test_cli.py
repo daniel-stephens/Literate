@@ -25,6 +25,7 @@ from literate.runtime.base import RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from tests.ingest.pdfgen import make_pdf
+from tests.stages.test_scoping import EXTRACT
 
 
 @pytest.fixture(autouse=True)
@@ -391,9 +392,10 @@ def test_unknown_project(
 
 SCOPING_OUTPUT: dict[str, Any] = {
     "review_question": "How are LLMs evaluated on long documents?",
+    "research_questions": ["Which benchmarks are used?"],
     "questions": [
-        {"text": "Which benchmark is used?", "answer_type": "text"},
-        {"text": "Is it released?", "answer_type": "yes_no"},
+        {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+        {"text": "Is it released?", "answer_type": "yes_no", **EXTRACT},
     ],
     "inclusion": ["Evaluates an LLM"],
     "exclusion": ["Not in English"],

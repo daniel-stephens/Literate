@@ -19,7 +19,7 @@ interface Props {
 function changeWords(a: Amendment): string {
   const parts: string[] = [];
   if (a.changes.review_question) parts.push("review question");
-  const items = [...a.changes.criteria, ...a.changes.questions];
+  const items = [...(a.changes.research_questions ?? []), ...a.changes.criteria, ...a.changes.questions];
   if (items.length > 0) parts.push(items.map((c) => `${c.id} ${c.change}`).join(", "));
   if (a.changes.other) parts.push("other details");
   return parts.join("; ");

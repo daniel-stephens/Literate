@@ -224,7 +224,13 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   more; the bound enforced in code and the count in the API.
 - H1-9b Research questions in the protocol: several research questions (`RQ1…`); each protocol question
   names the research questions it serves and is `extract` (answered per paper) or `gap` (answered
-  across papers in synthesis); the drafting prompt, review and synthesis use them.
+  across papers in synthesis); the drafting prompt, review and synthesis use them. Split:
+  - H1-9b1 The protocol model, YAML and scoping output schema; the drafting prompt and guide; the
+    brief; `kind` in the carry-over key; amendments list research question changes.
+  - H1-9b2 Review answers only `extract` questions; synthesis answers `gap` questions across the
+    papers and groups its findings by research question.
+  - H1-9b3 The web Scoping page shows the research questions and, per question, its kind and the
+    research questions it serves.
 - H1-10 Scoping skills (owner request: "the agents should have the skills to ask the right
   questions"): method guides in `src/literate/skills/` that the interview and drafting prompts read:
   how to ask (one gap at a time, options when the person is unsure, operational definitions,

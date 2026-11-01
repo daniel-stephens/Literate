@@ -56,9 +56,14 @@ person decides. You cannot approve anything.
 
 Draft:
 - review_question: one clear question the review answers.
-- questions: the questions to answer for every included paper (usually 4 to 10). Each has an
-  answer_type: "text", "yes_no", "number" or "category" (a category question lists at least two
-  categories).
+- research_questions: the questions the review as a whole must answer (usually one to four),
+  taken from the conversation; the first is RQ1, the next RQ2, and so on.
+- questions: the protocol questions (usually 4 to 10). Each names the research questions it
+  serves ("serves": ["RQ1"]) and its kind: "extract" for a fact answered from every included
+  paper, or "gap" for something answered across the papers in synthesis (what is missing,
+  understudied or contradictory). Each has an answer_type: "text", "yes_no", "number" or
+  "category" (a category question lists at least two categories); a gap question is "text".
+  Every research question needs at least one question serving it.
 - inclusion and exclusion: short, checkable criteria a screener can apply to a title and abstract.
   Each must be usable as written: if one needs a value the person has not given (a year, a
   language), leave it out and ask for the value in clarifying_questions.

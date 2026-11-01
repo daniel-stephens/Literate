@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from literate.core.protocol import (
     MAX_QUESTIONS,
+    MAX_RESEARCH_QUESTIONS,
     SCOPING_OUTPUT_SCHEMA,
     Criterion,
     Protocol,
@@ -24,18 +25,22 @@ from literate.core.protocol import (
     protocol_from_yaml,
     protocol_to_yaml,
 )
+from tests.stages.test_scoping import EXTRACT
 
 
 def _output(**changes: Any) -> dict[str, Any]:
     output: dict[str, Any] = {
         "review_question": "How are LLMs evaluated on long-document reasoning?",
+        "research_questions": ["Which benchmarks are used?", "Which documents are tested?"],
         "questions": [
-            {"text": "Which benchmark is used?", "answer_type": "text"},
-            {"text": "Is the benchmark released?", "answer_type": "yes_no"},
+            {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+            {"text": "Is the benchmark released?", "answer_type": "yes_no", **EXTRACT},
             {
                 "text": "What kind of document?",
                 "answer_type": "category",
                 "categories": ["narrative", "technical", "legal"],
+                "kind": "extract",
+                "serves": ["RQ2"],
             },
         ],
         "inclusion": ["Evaluates an LLM", "Inputs over 10k tokens"],
@@ -377,7 +382,8 @@ def test_at_most_ten_suggestions_and_ids_unique() -> None:
 
     output = {
         "review_question": "Q?",
-        "questions": [{"text": "A?", "answer_type": "text"}],
+        "research_questions": ["R?"],
+        "questions": [{"text": "A?", "answer_type": "text", **EXTRACT}],
         "inclusion": [],
         "exclusion": [],
         "recommendation": {"review_type": "scoping", "reason": "r"},
@@ -396,7 +402,8 @@ def test_accept_into_an_empty_criteria_list() -> None:
 
     output = {
         "review_question": "Q?",
-        "questions": [{"text": "A?", "answer_type": "text"}],
+        "research_questions": ["R?"],
+        "questions": [{"text": "A?", "answer_type": "text", **EXTRACT}],
         "inclusion": [],
         "exclusion": [],
         "recommendation": {"review_type": "scoping", "reason": "r"},
@@ -405,3 +412,145 @@ def test_accept_into_an_empty_criteria_list() -> None:
     accepted = accept_suggestion(protocol_from_output(output), "S1")
     assert [(c.id, c.text) for c in accepted.inclusion] == [("I1", "Peer reviewed")]
     assert accepted.suggestions == ()
+
+
+# ---- research questions (H1-9b) ------------------------------------------------------------------
+
+
+def _with_rqs(**changes: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "review_question": "How are LLMs evaluated on long documents?",
+        "research_questions": [
+            {"id": "RQ1", "text": "Which benchmarks are used?"},
+            {"id": "RQ2", "text": "What is missing from them?"},
+        ],
+        "questions": [
+            {"id": "Q1", "text": "Which benchmark is used?", "serves": ["RQ1"]},
+            {"id": "Q2", "text": "Which tasks are never tested?", "kind": "gap", "serves": ["RQ2"]},
+        ],
+    }
+    data.update(changes)
+    return data
+
+
+def test_research_questions_round_trip_and_old_protocols_still_load() -> None:
+    protocol = Protocol.model_validate(_with_rqs())
+    assert [r.id for r in protocol.research_questions] == ["RQ1", "RQ2"]
+    assert protocol.questions[1].kind == "gap" and protocol.questions[1].serves == ("RQ2",)
+    assert protocol_from_yaml(protocol_to_yaml(protocol)) == protocol
+    old = protocol_from_yaml(
+        "review_question: How?\nquestions:\n- id: Q1\n  text: Which benchmark?\n"
+    )  # a protocol from before research questions
+    assert old.research_questions == ()
+    assert old.questions[0].kind == "extract" and old.questions[0].serves == ()
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"research_questions": [{"id": "RQ1", "text": "a"}, {"id": "RQ1", "text": "b"}]},
+            "research question ids must be unique",
+        ),
+        ({"research_questions": [{"id": "R1", "text": "a"}]}, "RQ"),
+        (
+            {"questions": [{"id": "Q1", "text": "Which?", "serves": ["RQ3"]}]},
+            "serves unknown research question RQ3",
+        ),
+        (
+            {"questions": [{"id": "Q1", "text": "Which?", "serves": ["RQ1", "RQ1"]}]},
+            "twice",
+        ),
+        (
+            {"questions": [{"id": "Q1", "text": "Any?", "answer_type": "yes_no", "kind": "gap"}]},
+            "gap question is answered across papers as text",
+        ),
+        (
+            {
+                "research_questions": [
+                    {"id": f"RQ{n}", "text": "a"} for n in range(1, MAX_RESEARCH_QUESTIONS + 2)
+                ]
+            },
+            "at most",
+        ),
+    ],
+)
+def test_research_question_rules(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        Protocol.model_validate(_with_rqs(**changes))
+
+
+def test_output_numbers_research_questions_and_maps_questions() -> None:
+    output = _output(
+        questions=[
+            {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+            {
+                "text": "Which document types are never tested?",
+                "answer_type": "text",
+                "kind": "gap",
+                "serves": ["RQ1", "RQ2"],
+            },
+        ]
+    )
+    protocol = protocol_from_output(output)
+    assert [(r.id, r.text) for r in protocol.research_questions] == [
+        ("RQ1", "Which benchmarks are used?"),
+        ("RQ2", "Which documents are tested?"),
+    ]
+    assert [(q.kind, q.serves) for q in protocol.questions] == [
+        ("extract", ("RQ1",)),
+        ("gap", ("RQ1", "RQ2")),
+    ]
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        _output(research_questions=[]),
+        {k: v for k, v in _output().items() if k != "research_questions"},
+        _output(questions=[{"text": "Which?", "answer_type": "text"}]),  # no kind or serves
+        _output(
+            questions=[{"text": "Which?", "answer_type": "text", "kind": "extract", "serves": []}]
+        ),
+        _output(
+            questions=[{"text": "Any?", "answer_type": "yes_no", "kind": "gap", "serves": ["RQ1"]}]
+        ),
+        _output(
+            questions=[
+                {
+                    "text": "Which?",
+                    "answer_type": "category",
+                    "categories": ["a", "b"],
+                    "kind": "gap",
+                    "serves": ["RQ1"],
+                }
+            ]
+        ),
+    ],
+)
+def test_output_must_map_every_question(output: dict[str, Any]) -> None:
+    with pytest.raises(ProtocolError, match="scoping output"):
+        protocol_from_output(output)
+
+
+def test_output_refuses_a_research_question_that_does_not_exist() -> None:
+    output = _output(
+        questions=[{"text": "Which?", "answer_type": "text", "kind": "extract", "serves": ["RQ3"]}]
+    )  # two research questions drafted
+    with pytest.raises(ProtocolError, match="unknown research question RQ3"):
+        protocol_from_output(output)
+
+
+def test_a_persons_yaml_list_may_set_the_kind() -> None:
+    (gap,) = parse_question_list(
+        "- text: Which populations are missing?\n  kind: gap\n", "mine.yaml"
+    )
+    assert gap.kind == "gap" and gap.serves == () and gap.source == "user"
+
+
+def test_output_refuses_a_research_question_no_question_serves() -> None:
+    output = _output(  # RQ2 is drafted but nothing serves it
+        questions=[{"text": "Which?", "answer_type": "text", "kind": "extract", "serves": ["RQ1"]}]
+    )
+    with pytest.raises(ProtocolError, match="no question serves RQ2"):
+        protocol_from_output(output)
