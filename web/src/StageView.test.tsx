@@ -306,6 +306,23 @@ describe("StageView", () => {
     expect(screen.getByText("Protocol v1")).toBeInTheDocument();
   });
 
+  it("offers to amend the adopted protocol once scoping is approved", async () => {
+    const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
+    mockApi((method, path) => {
+      if (method === "GET" && path === "/projects/demo") return [200, later];
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping")
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL }];
+      if (method === "GET" && path === "/projects/demo/protocol/amendments") return [200, { amendments: [] }];
+      if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
+        return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Amend the protocol" }));
+    expect(screen.getByLabelText("Amended protocol YAML")).toHaveValue(PROTOCOL);
+    expect(screen.getByText("Protocol v1")).toBeInTheDocument(); // the adopted protocol stays readable
+  });
+
   it("offers no separate run control; approval is the decision", async () => {
     const current = { status: status() };
     mockApi(scopingAwaitingReview(current));

@@ -14,6 +14,7 @@ import GoBack from "./GoBack";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import PaperUpload from "./PaperUpload";
 import ProjectConfig from "./ProjectConfig";
+import AmendProtocol from "./AmendProtocol";
 import ProtocolDocument from "./ProtocolDocument";
 import {
   GATHER_STEPS,
@@ -290,7 +291,21 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               />
             )
           ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
-            <DraftPanel draft={past.draft} />
+            <>
+              {viewing === "scoping" && typeof past.draft?.text === "string" && (
+                <AmendProtocol
+                  slug={slug}
+                  person={person}
+                  text={past.draft.text}
+                  revision={revision}
+                  onDone={(message) => {
+                    setNotice(message);
+                    setRevision((n) => n + 1);
+                  }}
+                />
+              )}
+              <DraftPanel draft={past.draft} />
+            </>
           ) : null}
 
           {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
