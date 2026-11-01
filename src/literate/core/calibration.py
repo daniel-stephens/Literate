@@ -27,6 +27,7 @@ from literate.core.decisions import (
 )
 from literate.core.models import DecisionValue, Event
 from literate.core.store import ProjectStore
+from literate.core.versions import screening_base, screening_versions
 
 
 class Disagreement(BaseModel):
@@ -70,7 +71,7 @@ def calibration_sample(store: ProjectStore) -> list[str]:
     Each paper's place is ``sha256(<slug>:protocol-v<N>:<paper id>)``, so it does not depend on
     the other papers: adding a paper changes at most one place in the sample.
     """
-    seed = f"{store.slug}:protocol-v{store.meta.protocol_version}"
+    seed = f"{store.slug}:protocol-v{screening_base(store)}"
     papers = sorted(store.list_papers(), key=lambda p: _rank(seed, p))
     return papers[: store.settings.calibration_size]
 
@@ -150,11 +151,12 @@ def record_calibration(store: ProjectStore) -> CalibrationReport | None:
     if not report.complete:
         return None
     version = store.meta.protocol_version
+    versions = screening_versions(store)
     since = _since_send_back(store)
     for event in store.read("events"):
         if (
             event.kind == CALIBRATION_DONE
-            and event.data.get("protocol_version") == version
+            and event.data.get("protocol_version") in versions
             and (since is None or event.time > since)
         ):
             return report
@@ -179,7 +181,7 @@ def record_calibration(store: ProjectStore) -> CalibrationReport | None:
 
 def spot_check_sample(store: ProjectStore, papers: Sequence[str], fraction: float) -> list[str]:
     """``ceil(fraction * len(papers))`` of ``papers`` in a shuffle seeded by slug and protocol."""
-    seed = f"{store.slug}:spot-check-v{store.meta.protocol_version}"
+    seed = f"{store.slug}:spot-check-v{screening_base(store)}"
     ordered = sorted(papers, key=lambda p: _rank(seed, p))
     return ordered[: math.ceil(fraction * len(ordered))]
 
