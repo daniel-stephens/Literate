@@ -2,6 +2,7 @@
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
 import { useEffect, useState } from "react";
+import AmendProtocol from "./AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
@@ -290,7 +291,21 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               />
             )
           ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
-            <DraftPanel draft={past.draft} />
+            <>
+              {viewing === "scoping" && typeof past.draft?.text === "string" && (
+                <AmendProtocol
+                  slug={slug}
+                  person={person}
+                  text={past.draft.text}
+                  revision={revision}
+                  onDone={(message) => {
+                    setNotice(message);
+                    setRevision((n) => n + 1);
+                  }}
+                />
+              )}
+              <DraftPanel draft={past.draft} />
+            </>
           ) : null}
 
           {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}

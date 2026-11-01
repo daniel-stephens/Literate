@@ -25,6 +25,28 @@ export interface ProjectStatus {
   send_back_notes: string[];
 }
 
+/** One criterion or question an amendment added, removed or changed. */
+export interface ItemChange {
+  id: string;
+  change: "added" | "removed" | "changed";
+}
+
+/** A recorded amendment of the adopted protocol (H1-11b). */
+export interface Amendment {
+  from_version: number;
+  version: number;
+  by: string;
+  reason: string;
+  changes: {
+    review_question: boolean;
+    criteria: ItemChange[];
+    questions: ItemChange[];
+    other: boolean;
+  };
+  /** The approved stage the review went back to, when the change touched one. */
+  went_back_to: string | null;
+}
+
 export interface Draft {
   slug: string;
   checkpoint: string;
@@ -491,4 +513,13 @@ export const api = {
       `/projects/${enc(slug)}/checkpoints/scoping/protocol`,
       { by, text },
     ),
+  /** Amend the adopted protocol after scoping is approved: the next version, adopted at once. */
+  amend: (slug: string, by: string, text: string, reason: string) =>
+    call<Amendment & { checkpoint: string; status: Status }>(
+      "POST",
+      `/projects/${enc(slug)}/protocol/amendments`,
+      { by, text, reason },
+    ),
+  amendments: (slug: string) =>
+    call<{ amendments: Amendment[] }>("GET", `/projects/${enc(slug)}/protocol/amendments`),
 };
