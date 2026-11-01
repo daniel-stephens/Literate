@@ -123,7 +123,7 @@ def run_synthesis(
                 for r in protocol.research_questions
             ),
         )
-        return _write_and_submit(flow, protocol, empty, "no_papers", None)
+        return _write_and_submit(flow, protocol, empty, "no_papers", None, version)
     task, tools = build_task(
         store,
         CHECKPOINT,
