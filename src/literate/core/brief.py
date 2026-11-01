@@ -114,6 +114,18 @@ def append_stage_section(text: str, update: BriefUpdate) -> str:
     return replace_section(text, heading, body)
 
 
+def append_decision(text: str, line: str, time: datetime | None = None) -> str:
+    """``text`` with one dated line added to the ``Decisions so far`` section (the placeholder shown
+    before the first decision is removed); everything else is unchanged."""
+    heading = HEADINGS[2]
+    current = section(text, heading)
+    if current is None:
+        raise ValueError(f"the brief has no section {heading!r}")
+    entry = f"- {_stamp(time or utcnow())} — {' '.join(line.split())}"
+    body = entry if current.strip() in ("", EMPTY_DECISIONS) else f"{current}\n{entry}"
+    return replace_section(text, heading, body)
+
+
 _HEADING_LINE = re.compile(r"^## ", re.MULTILINE)
 
 

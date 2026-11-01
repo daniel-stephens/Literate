@@ -187,6 +187,8 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("DELETE", "/projects/{slug}/attachments/{name}"),  # withdrawn, never deleted
         ("POST", "/projects/{slug}/checkpoints/scoping/talk"),  # interview; no stage moves
         ("POST", "/projects/{slug}/checkpoints/scoping/revise"),  # send-back, then a draft
+        # a person's new protocol version; may move back to an approved stage, never forward
+        ("POST", "/projects/{slug}/protocol/amendments"),
     }
 
 

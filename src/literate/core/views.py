@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
+from literate.core.amend import amendments
 from literate.core.answers import (
     adopted_questions,
     answer_checks_due,
@@ -121,6 +122,15 @@ def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
     version, text = latest
     out.fact("document", "protocol")
     out.fact("version", version)
+    made = amendments(store)
+    if made:  # after scoping: who amended the adopted protocol, and why (H1-11b)
+        out.fact(
+            "amendments",
+            [a.model_dump(mode="json") for a in made],
+            "\n".join(
+                f"amended v{a.from_version} -> v{a.version} by {a.by}: {a.reason}" for a in made
+            ),
+        )
     out.text(text)
 
 

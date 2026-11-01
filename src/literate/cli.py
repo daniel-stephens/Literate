@@ -29,6 +29,7 @@ from typing import Any, TextIO, cast
 import yaml
 
 from literate import __version__
+from literate.core.amend import AmendError, amend_protocol
 from literate.core.answers import (
     AnswerError,
 )
@@ -604,6 +605,25 @@ def cmd_edit(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_amend(args: argparse.Namespace, out: Output) -> int:
+    """Amend the adopted protocol with the person's edited file and a reason (after scoping)."""
+    by = _human(args)
+    path = Path(args.file)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CliError(f"cannot read {path}: {exc}") from exc
+    flow = ProjectFlow(_open(args))
+    amendment = amend_protocol(flow, text, args.reason, by=by)
+    out.fact("amended", f"v{amendment.from_version} -> v{amendment.version}")
+    out.fact("protocol_version", amendment.version)
+    out.fact("changes", amendment.changes.model_dump(mode="json"))
+    out.fact("went_back_to", amendment.went_back_to)
+    out.fact("checkpoint", flow.machine.current_checkpoint)
+    out.fact("status", flow.machine.status)
+    return EXIT_OK
+
+
 def cmd_decide(args: argparse.Namespace, out: Output) -> int:
     """Record a person's screening decision on one paper, or every row of a labels file."""
     by = _human(args)
@@ -1093,6 +1113,15 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("--by", default=None, help="your id (default: $USER)")
     edit.set_defaults(func=cmd_edit)
 
+    amend = sub.add_parser(
+        "amend", help="amend the adopted protocol after scoping is approved, with a reason"
+    )
+    amend.add_argument("slug")
+    amend.add_argument("file", help="the amended protocol (YAML, as printed by `show … scoping`)")
+    amend.add_argument("--reason", required=True, help="why the protocol changes (recorded)")
+    amend.add_argument("--by", default=None, help="your id (default: $USER)")
+    amend.set_defaults(func=cmd_amend)
+
     evaluation = sub.add_parser("eval", help="run the evaluation on the benchmark papers")
     evaluation.add_argument("--papers", required=True, help="folder of benchmark PDFs")
     evaluation.add_argument("--labels", required=True, help="provisional filter labels (YAML)")
@@ -1151,6 +1180,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         BriefMissingError,
         DecisionError,
         AnswerError,
+        AmendError,
     ) as exc:
         sys.stderr.write(f"literate: {exc}\n")
         return EXIT_USER_ERROR

@@ -1206,6 +1206,7 @@ lock (refused with 409 while a run job holds the project):
 | `PUT /projects/{slug}/attachments/{name}?by=` (PDF, .docx, .txt or .md as the raw body, at most 20 MB; text extracted, never a paper), `GET /projects/{slug}/attachments`, `DELETE /projects/{slug}/attachments/{name}?by=` (withdrawn to `attachments/withdrawn/`, never deleted) | (web only) |
 | `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves), `GET …/scoping/understanding` (the summary, `ready`, `questions_asked`, `question_limit`), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
 | `POST /projects/{slug}/go-back` `{by, to, note}` (a person returns the review to an earlier checkpoint, at awaiting review) | `go-back` |
+| `POST /projects/{slug}/protocol/amendments` `{by, text, reason}` (after scoping is approved: the edited protocol becomes the adopted next version; a change to an approved stage's criteria or questions returns the review there), `GET /projects/{slug}/protocol/amendments` | `amend` |
 | `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query}]}` (a job: re-checks the queries, writes a new plan version; the plan stays awaiting review) | (web only) |
 | `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |
 | `POST /projects/{slug}/confirmations` `{by, papers?, only?}` | `confirm` |
@@ -1284,3 +1285,19 @@ in `codex_argv`; they follow Codex's documented `exec` interface and have not be
 installed CLI. The process runner is injectable, so the tests start no process.
 `LITERATE_RUNTIME=codex` selects it.
 
+## Amending the adopted protocol (H1-11)
+
+`literate.core.versions` decides which adopted protocol versions a record counts under: a screening
+decision under every adopted version with the same criteria (ids and texts, as a whole), an answer
+under every adopted version with the same question (id, text, answer type, categories). Records keep
+the version they were made under; the calibration and spot-check samples are seeded by the earliest
+equivalent version, so a change elsewhere draws no new sample.
+
+`literate.core.amend.amend_protocol(flow, text, reason, by)` amends after scoping is approved: a
+person's id and a reason are required, the text must parse and change something
+(`protocol_changes`), and nothing is written otherwise. It writes the next protocol version, adopts it
+(`project.yaml`), records `protocol.amended` (`from_version`, `version`, `reason`, `changes`,
+`went_back_to`), goes back to `filter` if the criteria changed after filter was approved (else to
+`review` if the questions changed after review was approved), and records the amendment in the
+brief (*Review question* and a line under *Decisions so far*; a failure there is a `brief.failed`
+event and the amendment stands).

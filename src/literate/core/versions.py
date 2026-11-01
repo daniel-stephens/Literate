@@ -24,7 +24,7 @@ from typing import TypeAlias
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
 from literate.core.store import ProjectStore, StoreError
 
-ADOPTION_EVENTS = ("protocol.adopted",)
+ADOPTION_EVENTS = ("protocol.adopted", "protocol.amended")
 """Events whose ``data.version`` is a protocol version the project adopted."""
 
 
