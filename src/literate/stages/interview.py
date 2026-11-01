@@ -11,6 +11,8 @@ conversation and the latest summary, so the draft is built from all of it.
 The interview is bounded: at most :data:`QUESTION_LIMIT` questions, then a check-in (``ready``:
 "do I have enough to draft?"); if the person says no, at most :data:`EXTRA_QUESTIONS` more, after
 which every turn checks in. The bound is enforced in code (:func:`must_check_in`), not only asked.
+How to ask, and the framework for the project's review type, come from :mod:`literate.skills`
+(H1-10).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from literate.core.models import ChatMessage, Event
 from literate.core.store import ProjectStore
 from literate.runtime.base import AgentRuntime, Message
 from literate.runtime.cost import CostTracker
+from literate.skills import method_for
 from literate.stages.base import build_task, record_agent_run, run_agent
 
 CHECKPOINT = "scoping"
@@ -90,9 +93,9 @@ Then, as needed: the review's limits (years, languages, populations, settings), 
 that count (datasets, benchmarks, empirical studies, surveys) and what to exclude.
 
 Ask exactly one short question per turn: the one that matters most now, built on the person's last
-answer. Turn a vague aim into a research question the review can answer, and a research question
-into things that can be found in a paper. Do not ask what the person already said or what their
-documents answer. Never invent a value the person has not given.
+answer, following "# Method" below. Turn a vague aim into a research question the review can
+answer, and a research question into things that can be found in a paper. Do not ask what the
+person already said or what their documents answer. Never invent a value the person has not given.
 
 You may ask at most {QUESTION_LIMIT} questions. After the {QUESTION_LIMIT}th is answered, ask
 whether you have enough to draft the protocol. If the person says no, you may ask at most
@@ -105,10 +108,9 @@ whether you have enough to draft the protocol now. The person sees "confirm", th
 do not paste the summary into either, as the person sees "understanding" beside the chat.
 
 Keep "understanding" as the full, current summary of what the person has told you so far, as short
-label/value pairs ("Research questions", "Purpose", "Extract", "Gaps", "Years", "Include",
-"Exclude", ...); leave a label out until the person has given it (never "not set" or "unknown"),
-and revise it as answers come in. Set "ready" to true when you know at least the research
-questions, their purpose, what to extract and the years, or when "# Questions so far" says you must
+label/value pairs, using the summary labels "# Method" names; leave a label out until the person
+has given it (never "not set" or "unknown"), and revise it as answers come in. Set "ready" to true
+when you know what "# Method" says is enough to draft, or when "# Questions so far" says you must
 check in; then your question is whether to draft now. If the person answers that with no, set
 "ready" to false and ask what is missing, within the limit. You do not draft here: the person
 starts the draft. Submit with submit_output."""
@@ -178,7 +180,7 @@ def scoping_interview(
     store = flow.store
     history = _scoping_chat(store)
     documents = attachments_text(store)
-    system = INTERVIEW_PROMPT
+    system = INTERVIEW_PROMPT + "\n\n# Method\n" + method_for(store.meta.review_type, "interview")
     if documents:
         system += f"\n\n# The person's own documents\n{documents}"
     summary = latest_understanding(store)

@@ -225,6 +225,18 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H1-9b Research questions in the protocol: several research questions (`RQ1…`); each protocol question
   names the research questions it serves and is `extract` (answered per paper) or `gap` (answered
   across papers in synthesis); the drafting prompt, review and synthesis use them.
+- H1-10 Scoping skills (owner request: "the agents should have the skills to ask the right
+  questions"): method guides in `src/literate/skills/` that the interview and drafting prompts read:
+  how to ask (one gap at a time, options when the person is unsure, operational definitions,
+  boundaries, feasibility), how to draft, and the framework for the project's review type (PCC for
+  scoping, PICO or PECO for systematic, narrowed PICO for rapid).
+- H1-11a Amend the adopted protocol (owner request: "edit the protocols even after they are
+  created"): after scoping is approved, a person edits the protocol in force, with a reason; it becomes
+  the next adopted version (`protocol.amended`: from, to, reason, what changed), the brief shows it,
+  and screening and answers made under the earlier version for what changed are no longer current.
+  Core, CLI and API.
+- H1-11b The web side of H1-11a: edit the adopted protocol from the Scoping page at any later stage,
+  with a reason, and see its amendments.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.
