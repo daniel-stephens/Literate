@@ -6,11 +6,19 @@ from pathlib import Path
 
 import pytest
 
-from literate.core.answers import latest_human_answers
-from literate.core.calibration import calibration_sample
+from literate.core.answers import (
+    REVIEW_AGENT,
+    REVIEW_CALIBRATION_DONE,
+    answered_papers,
+    latest_agent_answers,
+    latest_human_answers,
+    record_review_calibration,
+    review_calibration_sample,
+)
+from literate.core.calibration import CALIBRATION_DONE, calibration_sample, record_calibration
 from literate.core.decisions import FILTER_AGENT, latest_agent_decisions, latest_human_decisions
 from literate.core.flow import PROTOCOL_ADOPTED, ProjectFlow
-from literate.core.models import Decision, Event
+from literate.core.models import Answer, Decision, Event, PaperRecord
 from literate.core.protocol import Protocol, protocol_to_yaml
 from literate.core.versions import (
     adopted_versions,
@@ -20,8 +28,8 @@ from literate.core.versions import (
     screening_base,
     screening_versions,
 )
+from tests.stages.test_review import PAGES, _to_review
 from tests.stages.test_review import PROTOCOL as REVIEW_PROTOCOL
-from tests.stages.test_review import _to_review
 from tests.stages.test_review_people import _row
 
 HUMAN = "dana"
@@ -90,7 +98,8 @@ def test_answers_carry_over_per_unchanged_question(flow: ProjectFlow) -> None:
     _adopt(flow, _changed(questions=questions))
     assert question_versions(flow.store) == {"Q1": {1, 2}, "Q2": {2}, "Q3": {1, 2}}
     assert set(latest_human_answers(flow.store)["p-long"]) == {"Q1"}  # Q2 needs a new answer
-    assert review_versions(flow.store) == {2} and review_base(flow.store) == 2  # a new sample
+    assert review_versions(flow.store) == {2}  # the review calibration is checked again
+    assert review_base(flow.store) == 1  # on the same, blind sample (Q1 and Q3 still count)
 
 
 def test_a_removed_question_answer_no_longer_counts(flow: ProjectFlow) -> None:
@@ -98,7 +107,7 @@ def test_a_removed_question_answer_no_longer_counts(flow: ProjectFlow) -> None:
     flow.answer([_row(question="Q3", answer="QA", quote="We introduce LongBench", page=1)], HUMAN)
     _adopt(flow, _changed(questions=[REVIEW_PROTOCOL.questions[0].model_dump()]))
     assert latest_human_answers(flow.store) == {}
-    assert review_versions(flow.store) == {2}
+    assert review_versions(flow.store) == {2} and review_base(flow.store) == 1  # Q1 is shared
 
 
 def test_an_unchanged_reapproval_keeps_everything(flow: ProjectFlow) -> None:
@@ -144,3 +153,102 @@ def test_agent_decisions_follow_the_criteria_too(flow: ProjectFlow) -> None:
     assert set(latest_agent_decisions(flow.store)) == {"p-long"}
     _adopt(flow, _changed(inclusion=[{"id": "I1", "text": "Evaluates a language model"}]))
     assert latest_agent_decisions(flow.store) == {}
+
+
+def _answer(paper: str, question: str, by: str, version: int = 1) -> Answer:
+    return Answer(
+        paper_id=paper,
+        question_id=question,
+        answer="yes",
+        quote="We introduce LongBench",
+        page=1,
+        by=by,
+        protocol_version=version,
+    )
+
+
+def _library(flow: ProjectFlow, n: int = 10) -> None:
+    """``n`` more included papers with text, so the review sample (5) is a real choice."""
+    for i in range(n):
+        flow.store.write_paper(PaperRecord(id=f"p{i}", title=f"Paper {i}", source="upload"))
+        flow.store.write_pages(f"p{i}", PAGES)
+    flow.machine.go_back("filter", "more papers", by=HUMAN)
+    flow.decide([(f"p{i}", "include", "I1", "fits") for i in range(n)], by=HUMAN)
+
+
+def _reworded(*ids: str, how: str = "reworded") -> list[dict[str, object]]:
+    return [
+        {**q.model_dump(), "text": f"{q.text} ({how})"} if q.id in ids else q.model_dump()
+        for q in REVIEW_PROTOCOL.questions
+    ]
+
+
+def test_the_review_sample_stays_while_any_question_is_unchanged(flow: ProjectFlow) -> None:
+    _library(flow)
+    sample = review_calibration_sample(flow.store)
+    assert len(sample) == 5
+    _adopt(flow, _changed(questions=_reworded("Q2")))
+    assert review_calibration_sample(flow.store) == sample
+    _adopt(flow, _changed(questions=_reworded("Q1", "Q2", "Q3", how="new")))  # none shared
+    assert review_base(flow.store) == 3 and review_calibration_sample(flow.store) != sample
+
+
+def test_agent_answers_carry_over_per_question(flow: ProjectFlow) -> None:
+    for q in ("Q1", "Q2", "Q3"):
+        flow.store.append("answers", _answer("p-long", q, REVIEW_AGENT))
+    _adopt(flow, _changed(questions=_reworded("Q2")))
+    assert set(latest_agent_answers(flow.store)["p-long"]) == {"Q1", "Q3"}
+    assert answered_papers(flow.store, _changed(questions=_reworded("Q2"))) == set()
+
+
+def test_a_recorded_calibration_counts_while_the_criteria_are_unchanged(
+    flow: ProjectFlow,
+) -> None:
+    for paper in calibration_sample(flow.store):  # the agent screens the whole sample
+        flow.store.append(
+            "decisions",
+            Decision(
+                paper_id=paper,
+                stage="filter",
+                decision="include",
+                criterion="I1",
+                reason="agent",
+                confidence=0.8,
+                by=FILTER_AGENT,
+                protocol_version=1,
+            ),
+        )
+    assert record_calibration(flow.store) is not None
+    done = [e for e in flow.store.read("events") if e.kind == CALIBRATION_DONE]
+    _adopt(flow, _changed(review_question="How are LLMs evaluated on long inputs?"))
+    assert record_calibration(flow.store) is not None
+    assert [e for e in flow.store.read("events") if e.kind == CALIBRATION_DONE] == done  # once
+
+
+def test_a_recorded_review_calibration_counts_while_the_questions_are_unchanged(
+    flow: ProjectFlow,
+) -> None:
+    for paper in review_calibration_sample(flow.store):
+        for q in ("Q1", "Q2", "Q3"):
+            flow.store.append("answers", _answer(paper, q, REVIEW_AGENT))
+            flow.store.append("answers", _answer(paper, q, HUMAN))
+    assert record_review_calibration(flow.store, REVIEW_PROTOCOL).complete
+
+    def recorded() -> int:
+        return sum(e.kind == REVIEW_CALIBRATION_DONE for e in flow.store.read("events"))
+
+    _adopt(flow, _changed(review_question="How are LLMs evaluated on long inputs?"))
+    record_review_calibration(flow.store, REVIEW_PROTOCOL)
+    assert recorded() == 1  # the same questions: already recorded
+    _adopt(flow, _changed(questions=_reworded("Q2")))
+    assert not record_review_calibration(flow.store, _changed(questions=_reworded("Q2"))).complete
+    assert recorded() == 1
+
+
+def test_an_adoption_without_its_event_is_known_from_its_records(flow: ProjectFlow) -> None:
+    store = flow.store
+    store.write_version("protocol", protocol_to_yaml(REVIEW_PROTOCOL))  # v2, adopted silently
+    store.update_meta(protocol_version=2)
+    _adopt(flow, _changed(review_question="How are LLMs evaluated on long inputs?"))  # v3
+    assert adopted_versions(store) == [1, 3]  # v2 left no event and no record
+    assert len(latest_human_decisions(store)) == 4  # made under v1, known from its decisions
