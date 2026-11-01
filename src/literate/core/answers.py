@@ -95,7 +95,7 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
             },
         }
     ]
-    for question in protocol.questions:
+    for question in protocol.extract_questions:
         answer = _answer_rule(question)
         if answer is None:
             continue
@@ -111,7 +111,7 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
                 "then": {"properties": {"answer": answer}},
             }
         )
-    count = len(protocol.questions)
+    count = len(protocol.extract_questions)
     return {
         "type": "object",
         "properties": {
@@ -120,7 +120,9 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
                 "minItems": count,
                 "maxItems": count,
                 "items": {
-                    "properties": {"question_id": {"enum": [q.id for q in protocol.questions]}},
+                    "properties": {
+                        "question_id": {"enum": [q.id for q in protocol.extract_questions]}
+                    },
                     "allOf": rules,
                 },
             },
@@ -160,7 +162,7 @@ def answers_from_output(output: Any, protocol: Protocol) -> list[DraftAnswer]:
         jsonschema.validate(output, REVIEW_OUTPUT_SCHEMA)
     except jsonschema.ValidationError as exc:
         raise AnswerError(f"invalid review output: {_short(exc)}") from exc
-    questions = {q.id: q for q in protocol.questions}
+    questions = {q.id: q for q in protocol.extract_questions}
     given = [a["question_id"] for a in output["answers"]]
     problems = []
     repeated = sorted({i for i in given if given.count(i) > 1})
@@ -259,7 +261,7 @@ def current_answers(store: ProjectStore) -> list[Answer]:
 
 def answered_papers(store: ProjectStore, protocol: Protocol) -> set[str]:
     """Papers whose current agent answers cover every question of ``protocol``."""
-    wanted = {q.id for q in protocol.questions}
+    wanted = {q.id for q in protocol.extract_questions}
     return {p for p, answers in latest_agent_answers(store).items() if wanted <= answers.keys()}
 
 
@@ -307,9 +309,10 @@ def final_answers(store: ProjectStore) -> dict[str, dict[str, FinalAnswer]]:
 
 
 def adopted_questions(store: ProjectStore) -> list[str]:
-    """The question ids of the adopted protocol, in order; none before scoping is approved."""
+    """The ids of the adopted protocol's extract questions (the ones answered per paper), in
+    order; none before scoping is approved."""
     version = store.meta.protocol_version
-    return [q.id for q in _protocol(store, version).questions] if version >= 1 else []
+    return [q.id for q in _protocol(store, version).extract_questions] if version >= 1 else []
 
 
 def human_answer(
@@ -334,7 +337,11 @@ def human_answer(
     require_person(by)
     if paper_id not in included_papers(store):
         raise AnswerError(f"{paper_id} is not an included paper")
-    questions = {q.id: q for q in protocol.questions}
+    questions = {q.id: q for q in protocol.extract_questions}
+    if any(q.id == question_id for q in protocol.gap_questions):
+        raise AnswerError(
+            f"{question_id} is a gap question: synthesis answers it across the papers"
+        )
     if question_id not in questions:
         raise AnswerError(
             f"{question_id} is not a question of protocol v{store.meta.protocol_version}"
@@ -451,7 +458,7 @@ def review_calibration_report(store: ProjectStore, protocol: Protocol) -> Review
     sample = review_calibration_sample(store)
     agent = latest_agent_answers(store)
     human = latest_human_answers(store)
-    questions = [q.id for q in protocol.questions]
+    questions = [q.id for q in protocol.extract_questions]
     unanswered = [p for p in sample if not set(questions) <= agent.get(p, {}).keys()]
     unchecked = [
         p for p in sample if p not in unanswered and not set(questions) <= human.get(p, {}).keys()

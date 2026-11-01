@@ -319,12 +319,13 @@ _CHECK_ORDER = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3, None: 4
 
 
 def _questions(protocol: Protocol | None) -> list[dict[str, Any]]:
-    """The protocol's questions (id, text, answer type, categories); none without a protocol."""
+    """The protocol's extract questions, the ones answered per paper (id, text, answer type,
+    categories); none without a protocol."""
     if protocol is None:
         return []
     return [
         {"id": q.id, "text": q.text, "answer_type": q.answer_type, "categories": list(q.categories)}
-        for q in protocol.questions
+        for q in protocol.extract_questions
     ]
 
 

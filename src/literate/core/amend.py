@@ -8,8 +8,12 @@ count where what they depend on is unchanged (:mod:`literate.core.versions`).
 
 If the change touches a stage already approved, the review goes back to it (as
 :meth:`~literate.core.flow.ProjectFlow.go_back`), so that stage is checked again: changed criteria
-go back to ``filter``, changed questions to ``review``. A change to the stage in progress needs no
-go-back, since its approval gates refuse a paper without a current decision or answer.
+go back to ``filter``; a changed question that is ``extract`` before or after the change goes back
+to ``review``; a changed ``gap`` question, research question or ``serves`` mapping goes back to
+``synthesis`` (H1-9b2). A change to the stage in progress needs no go-back: filter and review's
+approval gates refuse a paper without a current decision or answer. A report awaiting sign-off at
+``synthesis`` is sent back by any amendment, and synthesis's approval gate refuses a report
+submitted before the latest amendment (a run in progress when the amendment landed).
 """
 
 from __future__ import annotations
@@ -27,14 +31,20 @@ from literate.core.brief import (
     review_question_body,
 )
 from literate.core.decisions import is_person
-from literate.core.flow import BRIEF_FAILED, BRIEF_UPDATED, PROTOCOL_CHECKPOINT, ProjectFlow
+from literate.core.flow import (
+    BRIEF_FAILED,
+    BRIEF_UPDATED,
+    PROTOCOL_AMENDED,
+    PROTOCOL_CHECKPOINT,
+    SYNTHESIS,
+    ProjectFlow,
+)
 from literate.core.machine import ApprovalError, TransitionError, require_human
 from literate.core.models import Event
 from literate.core.protocol import Protocol, protocol_from_yaml, protocol_to_yaml
 from literate.core.stages import CHECKPOINTS
 from literate.core.store import ProjectStore
 
-PROTOCOL_AMENDED = "protocol.amended"
 MAX_REASON = 1000
 
 Change = Literal["added", "removed", "changed"]
@@ -142,9 +152,23 @@ def protocol_changes(old: Protocol, new: Protocol) -> ProtocolChanges:
     )
 
 
-def _go_back_to(current: str, changes: ProtocolChanges) -> str | None:
-    """The earliest approved checkpoint the change touches, if the review has passed it."""
-    for stage, touched in (("filter", changes.criteria), ("review", changes.questions)):
+def _go_back_to(current: str, changes: ProtocolChanges, old: Protocol, new: Protocol) -> str | None:
+    """The earliest approved checkpoint the change touches, if the review has passed it.
+
+    Criteria touch ``filter``. A question that is ``extract`` before or after the change touches
+    ``review`` (its per-paper answers); one that is ``gap`` on both sides, a research question, or
+    which research questions a question serves, touches only ``synthesis``.
+    """
+    extract = {q.id for q in (*old.questions, *new.questions) if q.kind == "extract"}
+    per_paper = [c for c in changes.questions if c.id in extract]
+    across = [c for c in changes.questions if c.id not in extract]
+    before = {q.id: q.serves for q in old.questions}
+    remapped = any(q.id in before and before[q.id] != q.serves for q in new.questions)
+    for stage, touched in (
+        ("filter", bool(changes.criteria)),
+        ("review", bool(per_paper)),
+        ("synthesis", bool(across or changes.research_questions or remapped)),
+    ):
         if touched and CHECKPOINTS.index(current) > CHECKPOINTS.index(stage):
             return stage
     return None
@@ -181,7 +205,9 @@ def amend_protocol(flow: ProjectFlow, text: str, reason: str, by: str) -> Amendm
     changes = protocol_changes(old, new)
     if not changes.any:
         raise AmendError(f"the amendment changes nothing in protocol v{adopted}")
-    back = _go_back_to(current, changes)
+    back = _go_back_to(current, changes, old, new)
+    if back is None and current == SYNTHESIS and machine.status == "awaiting_review":
+        back = SYNTHESIS  # the report awaiting sign-off predates the change: send it back
     version = store.write_version("protocol", protocol_to_yaml(new))
     store.update_meta(protocol_version=version)
     amendment = Amendment(
@@ -201,8 +227,11 @@ def amend_protocol(flow: ProjectFlow, text: str, reason: str, by: str) -> Amendm
             data=amendment.model_dump(mode="json", exclude={"by"}),
         ),
     )
-    if back is not None:
-        flow.go_back(back, f"Protocol amended (v{adopted} → v{version}): {why}", by=by)
+    note = f"Protocol amended (v{adopted} → v{version}): {why}"
+    if back == current:
+        flow.send_back(back, note, by=by)
+    elif back is not None:
+        flow.go_back(back, note, by=by)
     _update_brief(store, amendment, new)
     return amendment
 

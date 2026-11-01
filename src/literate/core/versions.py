@@ -104,15 +104,21 @@ def _question_versions(current: int, protocols: dict[int, Protocol]) -> dict[str
 
 
 def review_versions(store: ProjectStore) -> frozenset[int]:
-    """Adopted versions whose questions are all the same as the current one's."""
+    """Adopted versions whose extract questions (the ones the review calibration compares) are all
+    the same as the current one's; gap questions have no per-paper answers and do not count."""
     current = store.meta.protocol_version
     protocols = _protocols(store)
-    by_question = _question_versions(current, protocols)
-    if not by_question:
+    if current not in protocols:
         return frozenset({current})
+    extract = {q.id for q in protocols[current].extract_questions}
+    by_question = {
+        q: versions
+        for q, versions in _question_versions(current, protocols).items()
+        if q in extract
+    }
     common = frozenset.intersection(*by_question.values())
-    count = len(protocols[current].questions)
-    return frozenset(v for v in common if len(protocols[v].questions) == count)
+    count = len(extract)
+    return frozenset(v for v in common if len(protocols[v].extract_questions) == count)
 
 
 def screening_base(store: ProjectStore) -> int:
@@ -123,10 +129,10 @@ def screening_base(store: ProjectStore) -> int:
 def review_base(store: ProjectStore) -> int:
     """The seed of the review sample, kept along a chain of amendments.
 
-    Walking the adopted versions in order, a version that shares at least one question (same id,
-    text, answer type and categories) with an earlier one takes the earliest base among those
-    versions; one that shares none is its own base. So the sample stays the papers calibrated blind
-    for as long as any answer carried over from them still counts.
+    Walking the adopted versions in order, a version that shares at least one extract question
+    (same id, text, answer type, categories and kind) with an earlier one takes the earliest base
+    among those versions; one that shares none is its own base. So the sample stays the papers
+    calibrated blind for as long as any answer carried over from them still counts.
     """
     current = store.meta.protocol_version
     protocols = _protocols(store)
@@ -135,7 +141,8 @@ def review_base(store: ProjectStore) -> int:
     base: dict[int, int] = {}
     for version in sorted(protocols):
         keys = {
-            (q.id, _question_key(protocols[version], q.id)) for q in protocols[version].questions
+            (q.id, _question_key(protocols[version], q.id))
+            for q in protocols[version].extract_questions
         }
         shared = [
             base[earlier]
@@ -143,7 +150,7 @@ def review_base(store: ProjectStore) -> int:
             if keys
             & {
                 (q.id, _question_key(protocols[earlier], q.id))
-                for q in protocols[earlier].questions
+                for q in protocols[earlier].extract_questions
             }
         ]
         base[version] = min(shared, default=version)

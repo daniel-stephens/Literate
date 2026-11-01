@@ -67,6 +67,8 @@ FLOW_ACTOR = "literate-flow"
 BRIEF_UPDATED = "brief.updated"
 BRIEF_FAILED = "brief.failed"
 PROTOCOL_ADOPTED = "protocol.adopted"
+PROTOCOL_AMENDED = "protocol.amended"
+"""A person amended the adopted protocol after scoping (:mod:`literate.core.amend`)."""
 PROTOCOL_FAILED = "protocol.failed"
 PROTOCOL_EDITED = "protocol.edited"
 PROTOCOL_CHECKPOINT = "scoping"
@@ -282,6 +284,7 @@ class ProjectFlow:
         self._check_filter(checkpoint)
         self._check_review(checkpoint, by)
         self._check_review_answers(checkpoint)
+        self._check_synthesis(checkpoint)
         self._machine.approve(checkpoint, by=by)
         if checkpoint == REVIEW:  # note a calibration completed since the last run, once
             protocol = protocol_from_yaml(
@@ -824,6 +827,27 @@ class ProjectFlow:
                 f"that were not found ({_first(not_found)}); a person must check them"
             )
 
+    def _check_synthesis(self, checkpoint: str) -> None:
+        """Refuse approving ``synthesis`` when the protocol was amended after the report was
+        submitted: the report would miss the changed questions or research questions (H1-9b2)."""
+        machine = self._machine
+        if (
+            checkpoint != SYNTHESIS
+            or machine.current_checkpoint != checkpoint
+            or machine.status != "awaiting_review"
+        ):
+            return
+        events = self._store.read("events")
+        submitted = max(
+            (n for n, e in enumerate(events) if e.kind == "stage.submit" and e.stage == SYNTHESIS),
+            default=-1,
+        )
+        if any(e.kind == PROTOCOL_AMENDED for e in events[submitted + 1 :]):
+            raise TransitionError(
+                "synthesis cannot be approved: the protocol was amended after this report was "
+                "written; send it back and run synthesis again"
+            )
+
     def _check_review_answers(self, checkpoint: str) -> None:
         """Refuse approving ``review`` until all is answered, calibrated and the checks are done."""
         machine = self._machine
@@ -835,7 +859,7 @@ class ProjectFlow:
             return
         store = self._store
         protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
-        questions = {q.id for q in protocol.questions}
+        questions = {q.id for q in protocol.extract_questions}
         final = final_answers(store)
         open_ = [p for p in included_papers(store) if not questions <= final.get(p, {}).keys()]
         if open_:
@@ -876,7 +900,7 @@ class ProjectFlow:
             raise TransitionError(f"cannot submit review: it is {machine.status}")
         store = self._store
         protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
-        questions = {q.id for q in protocol.questions}
+        questions = {q.id for q in protocol.extract_questions}
         human = latest_human_answers(store)
         papers = included_papers(store)
         open_ = [p for p in papers if not questions <= human.get(p, {}).keys()]
