@@ -44,6 +44,8 @@ describe("readProtocol", () => {
         text: "Which benchmark is used?",
         answerType: "text",
         categories: [],
+        kind: "extract",
+        serves: [],
         source: "agent",
         duplicateOf: null,
       },
@@ -52,10 +54,13 @@ describe("readProtocol", () => {
         text: "What kind of score?",
         answerType: "category",
         categories: ["accuracy", "human"],
+        kind: "extract",
+        serves: [],
         source: "user",
         duplicateOf: "Q1",
       },
     ]);
+    expect(protocol?.researchQuestions).toEqual([]); // a protocol from before research questions
     expect(protocol?.inclusion).toEqual([{ id: "I1", text: "Evaluates an LLM" }]);
     expect(protocol?.exclusion).toEqual([{ id: "E1", text: "Not in English" }]);
     expect(protocol?.recommendation).toEqual({ reviewType: "scoping", reason: "A mapping question." });
@@ -113,5 +118,30 @@ describe("suggestions", () => {
       { id: "S1", kind: "question", text: "Is cost reported?", answerType: "yes_no", categories: [] },
       { id: "S2", kind: "exclusion", text: "Only a model card", answerType: "text", categories: [] },
     ]);
+  });
+});
+
+describe("research questions", () => {
+  it("reads the research questions and each question's kind and serves", () => {
+    const protocol = readProtocol(
+      [
+        "review_question: Why?",
+        "research_questions:",
+        "- id: RQ1",
+        "  text: Which benchmarks?",
+        "questions:",
+        "- id: Q1",
+        "  text: Which gaps?",
+        "  answer_type: text",
+        "  categories: []",
+        "  kind: gap",
+        "  serves:",
+        "  - RQ1",
+        "  source: agent",
+        "  duplicate_of: null",
+      ].join("\n"),
+    );
+    expect(protocol?.researchQuestions).toEqual([{ id: "RQ1", text: "Which benchmarks?" }]);
+    expect(protocol?.questions[0]).toMatchObject({ kind: "gap", serves: ["RQ1"], source: "agent" });
   });
 });

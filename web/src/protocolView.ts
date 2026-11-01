@@ -10,6 +10,10 @@ export interface CriterionView {
 export interface QuestionView extends CriterionView {
   answerType: string;
   categories: string[];
+  /** "extract": answered from each paper; "gap": answered across the papers in synthesis. */
+  kind: string;
+  /** The research questions (RQ…) this question helps answer. */
+  serves: string[];
   source: string;
   duplicateOf: string | null;
 }
@@ -24,6 +28,7 @@ export interface SuggestionView {
 
 export interface ProtocolView {
   reviewQuestion: string;
+  researchQuestions: CriterionView[];
   questions: QuestionView[];
   inclusion: CriterionView[];
   exclusion: CriterionView[];
@@ -51,6 +56,7 @@ export function readProtocol(text: string): ProtocolView | null {
   });
   return {
     reviewQuestion,
+    researchQuestions: asCriteria(data.research_questions),
     questions,
     inclusion: asCriteria(data.inclusion),
     exclusion: asCriteria(data.exclusion),
@@ -85,18 +91,24 @@ function asQuestion(node: Node): QuestionView | null {
   const text = asString(node.text);
   if (text === null) return null;
   const id = asString(node.id) ?? "";
-  const categories = asList(node.categories).flatMap((item) => {
-    const value = asString(item);
-    return value ? [value] : [];
-  });
+  const categories = strings(node.categories);
   return {
     id,
     text,
     answerType: asString(node.answer_type) ?? "text",
     categories,
+    kind: asString(node.kind) ?? "extract",
+    serves: strings(node.serves),
     source: asString(node.source) ?? "",
     duplicateOf: asString(node.duplicate_of),
   };
+}
+
+function strings(node: Node | undefined): string[] {
+  return asList(node).flatMap((item) => {
+    const value = asString(item);
+    return value ? [value] : [];
+  });
 }
 
 function asCriteria(node: Node | undefined): CriterionView[] {

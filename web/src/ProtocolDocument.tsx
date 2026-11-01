@@ -1,4 +1,4 @@
-import { answerLabel, readProtocol, type ProtocolView } from "./protocolView";
+import { answerLabel, readProtocol, type ProtocolView, type QuestionView } from "./protocolView";
 
 export default function ProtocolDocument({
   title,
@@ -39,29 +39,36 @@ function Readable({ protocol, onAddSuggestion }: { protocol: ProtocolView; onAdd
         <h3>Review question</h3>
         <p className="question">{protocol.reviewQuestion}</p>
       </section>
-      {protocol.questions.length > 0 && (
-        <section>
+      {protocol.researchQuestions.length > 0 && (
+        <section className="research" aria-label="Research questions">
           <h3>
-            Questions to answer from each paper <span className="count">{protocol.questions.length}</span>
+            Research questions <span className="count">{protocol.researchQuestions.length}</span>
           </h3>
           <ol className="questions">
-            {protocol.questions.map((question) => (
-              <li key={question.id || question.text}>
-                <div className="q-top">
-                  {question.id && <span className="qid">{question.id}</span>}
-                  <span className="chip">{answerLabel(question.answerType)}</span>
-                  {question.source === "user" && <span className="chip">From you</span>}
-                  {question.duplicateOf && <span className="chip warn">Same as {question.duplicateOf}</span>}
-                </div>
-                <p>{question.text}</p>
-                {question.categories.length > 0 && (
-                  <p className="categories">{question.categories.join(" · ")}</p>
-                )}
-              </li>
-            ))}
+            {protocol.researchQuestions.map((rq) => {
+              const answeredBy = protocol.questions.filter((q) => q.serves.includes(rq.id)).map((q) => q.id);
+              return (
+                <li key={rq.id || rq.text}>
+                  <div className="q-top">{rq.id && <span className="qid">{rq.id}</span>}</div>
+                  <p>{rq.text}</p>
+                  <p className={answeredBy.length > 0 ? "hint" : "hint warn"}>
+                    {answeredBy.length > 0 ? `Answered by ${answeredBy.join(", ")}` : "No question answers this yet"}
+                  </p>
+                </li>
+              );
+            })}
           </ol>
         </section>
       )}
+      <QuestionList
+        title="Questions to answer from each paper"
+        questions={protocol.questions.filter((q) => q.kind !== "gap")}
+      />
+      <QuestionList
+        title="Gap questions, answered across the papers"
+        hint="Synthesis answers these by looking across all the included papers."
+        questions={protocol.questions.filter((q) => q.kind === "gap")}
+      />
       {(protocol.inclusion.length > 0 || protocol.exclusion.length > 0) && (
         <div className="criteria">
           <CriterionList title="Include" kind="include" items={protocol.inclusion} />
@@ -120,6 +127,33 @@ function Readable({ protocol, onAddSuggestion }: { protocol: ProtocolView; onAdd
         </section>
       )}
     </div>
+  );
+}
+
+function QuestionList({ title, hint, questions }: { title: string; hint?: string; questions: QuestionView[] }) {
+  if (questions.length === 0) return null;
+  return (
+    <section aria-label={title}>
+      <h3>
+        {title} <span className="count">{questions.length}</span>
+      </h3>
+      {hint && <p className="hint">{hint}</p>}
+      <ol className="questions">
+        {questions.map((question) => (
+          <li key={question.id || question.text}>
+            <div className="q-top">
+              {question.id && <span className="qid">{question.id}</span>}
+              <span className="chip">{answerLabel(question.answerType)}</span>
+              {question.serves.length > 0 && <span className="chip">Serves {question.serves.join(", ")}</span>}
+              {question.source === "user" && <span className="chip">From you</span>}
+              {question.duplicateOf && <span className="chip warn">Same as {question.duplicateOf}</span>}
+            </div>
+            <p>{question.text}</p>
+            {question.categories.length > 0 && <p className="categories">{question.categories.join(" · ")}</p>}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
