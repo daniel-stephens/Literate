@@ -483,6 +483,7 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 .clarify { padding: 0.9rem 1.1rem; background: var(--warn-soft); border-radius: 0.7rem; }
 .clarify h3 { color: var(--warn); }
 .clarify .hint { margin: 0 0 0.4rem; }
+.hint.warn { color: var(--warn); }
 .clarify ul { margin: 0; padding-left: 1.2rem; }
 
 .prose { white-space: pre-wrap; line-height: 1.6; }
