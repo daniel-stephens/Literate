@@ -415,7 +415,9 @@ calling a model without the shared memory.
 ## Protocol document (`literate.core.protocol`, H1-2a)
 
 A protocol version (`protocol/questions.vNNN.yaml`) is a `Protocol`: the `review_question`, the
-`research_questions` (`RQ1…`, H1-9b; none in a protocol from before them), the `questions` (`Q1…`,
+`research_questions` (`RQ1…`, H1-9b; none in a protocol from before them), the `questions` (`Q1…`, at
+least one `extract`; `extract_questions` and `gap_questions` select them; review uses only the
+extract questions, synthesis answers the gap questions and each research question;
 each with an `answer_type` of `text`, `yes_no`, `number` or `category`, the categories for a
 category question, a `kind` of `extract` (answered per paper) or `gap` (answered across papers in
 synthesis, always `text`), `serves` (the research questions it helps answer; may be empty), a
@@ -1108,6 +1110,14 @@ papers. Keys come from `export.citations.citation_keys` over the library in stor
 keys `export_library` writes to `references.bib`. Paper and agent text is put on one line, `&`, `<` and
 `>` become entities (no raw HTML renders), and a leading Markdown marker is escaped, so it cannot
 open a heading or a block. The output is deterministic.
+
+With research questions (H1-9b2), the output also carries `research_questions`
+(`{research_question_id, answer}`), one per research question of the protocol (missing, unknown or
+repeated ones are refused), and the report has a section per research question: its answer, then
+the findings of each question whose first `serves` entry it is (marked "Also serves …" when it
+serves more), with gap questions marked "(across the papers)"; questions serving none come under
+*Other questions*. The evidence appendix lists extract questions only. Without research questions
+the report is as before.
 
 ## The synthesis run (`literate.stages.synthesis`, H4-3b)
 

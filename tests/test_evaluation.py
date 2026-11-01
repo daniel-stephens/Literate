@@ -75,6 +75,10 @@ def _script(made_up: str | None = None) -> Any:
                         },
                         {"question_id": "Q2", "summary": "Unknown."},
                     ],
+                    "research_questions": [
+                        {"research_question_id": r, "answer": "Benchmarks with long inputs."}
+                        for r in re.findall(r"^- (RQ\d+): ", first, flags=re.M)
+                    ],
                 }
             )
         if "Questions:\n" in first:  # review

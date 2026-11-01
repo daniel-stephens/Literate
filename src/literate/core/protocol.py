@@ -181,6 +181,8 @@ class Protocol(_Frozen):
         question_ids = [q.id for q in self.questions]
         if len(set(question_ids)) != len(question_ids):
             raise ValueError("question ids must be unique")
+        if not any(q.kind == "extract" for q in self.questions):
+            raise ValueError("a protocol needs at least one extract question for the review")
         rq_ids = [r.id for r in self.research_questions]
         if len(set(rq_ids)) != len(rq_ids):
             raise ValueError("research question ids must be unique")
@@ -203,6 +205,16 @@ class Protocol(_Frozen):
             if len(set(ids)) != len(ids) or any(not i.startswith(prefix) for i in ids):
                 raise ValueError(f"{name} criteria need unique ids starting with {prefix}")
         return self
+
+    @property
+    def extract_questions(self) -> tuple[Question, ...]:
+        """The questions the review answers for every included paper, in order."""
+        return tuple(q for q in self.questions if q.kind == "extract")
+
+    @property
+    def gap_questions(self) -> tuple[Question, ...]:
+        """The questions synthesis answers across the papers, in order."""
+        return tuple(q for q in self.questions if q.kind == "gap")
 
 
 # ---- file form -----------------------------------------------------------------------------------

@@ -1,12 +1,14 @@
 """The synthesis document and the report it renders (SPEC §3.8 synthesis, rule 2).
 
-The synthesis agent submits :data:`SYNTHESIS_OUTPUT_SCHEMA`: an overview and, per protocol
-question, a summary, themes (each citing the papers it rests on), gaps, and contradictions (each
-citing at least two papers). :func:`synthesis_from_output` checks every question and every cited
-paper against the protocol and the included papers. :func:`render_report` turns a
-:class:`Synthesis` into ``reports/report.vNNN.md``: the review question, a methods line with
-counts from the log, the findings with ``[key]`` citations (the keys of ``references.bib``), an
-evidence appendix with each cited paper's answers, quotes and pages, and the references.
+The synthesis agent submits :data:`SYNTHESIS_OUTPUT_SCHEMA`: an overview; per protocol question
+(``extract`` and ``gap`` alike), a summary, themes (each citing the papers it rests on), gaps, and
+contradictions (each citing at least two papers); and an answer to each research question (H1-9b).
+:func:`synthesis_from_output` checks every question, research question and cited paper against the
+protocol and the included papers. :func:`render_report` turns a :class:`Synthesis` into
+``reports/report.vNNN.md``: the review question, a methods line with counts from the log, the
+findings with ``[key]`` citations (the keys of ``references.bib``), grouped by research question
+when the protocol has them, an evidence appendix with each cited paper's answers to the extract
+questions, quotes and pages, and the references.
 """
 
 from __future__ import annotations
@@ -71,11 +73,20 @@ class QuestionSynthesis(_Frozen):
         return list(dict.fromkeys(ids))
 
 
+class ResearchAnswer(_Frozen):
+    """The synthesis's answer to one research question, drawn from its questions' findings."""
+
+    research_question_id: str = Field(pattern=r"^RQ[1-9]\d*$")
+    answer: Text
+
+
 class Synthesis(_Frozen):
-    """A whole synthesis: an overview and one entry per protocol question."""
+    """A whole synthesis: an overview, one entry per protocol question and one answer per research
+    question (none when the protocol has no research questions)."""
 
     overview: Text
     questions: tuple[QuestionSynthesis, ...] = Field(min_length=1)
+    research_questions: tuple[ResearchAnswer, ...] = ()
 
     def cited(self) -> list[str]:
         """Every paper id cited anywhere, in order of first citation."""
@@ -130,19 +141,33 @@ SYNTHESIS_OUTPUT_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "research_questions": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "research_question_id": {"type": "string", "pattern": r"^RQ[1-9]\d*$"},
+                    "answer": _TEXT,
+                },
+                "required": ["research_question_id", "answer"],
+                "additionalProperties": False,
+            },
+        },
     },
     "required": ["overview", "questions"],
     "additionalProperties": False,
 }
-"""What the synthesis agent submits."""
+"""What the synthesis agent submits; ``research_questions`` is checked against the protocol by
+:func:`synthesis_from_output` (required there when the protocol has research questions)."""
 
 
 def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -> Synthesis:
     """The agent's output as a :class:`Synthesis`, questions in protocol order.
 
     Raises:
-        SynthesisError: the output breaks the schema; a question is missing, unknown or repeated;
-            or a cited paper is not one of ``included``.
+        SynthesisError: the output breaks the schema; a question or research question is missing,
+            unknown or repeated; or a cited paper is not one of ``included``.
     """
     try:
         jsonschema.validate(output, SYNTHESIS_OUTPUT_SCHEMA)
@@ -161,14 +186,31 @@ def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -
     missing = [i for i in wanted if i not in given]
     if missing:
         problems.append(f"not synthesised: {', '.join(missing)}")
+    rq_wanted = [r.id for r in protocol.research_questions]
+    rq_given = [r.research_question_id for r in synthesis.research_questions]
+    rq_repeated = sorted({i for i in rq_given if rq_given.count(i) > 1})
+    if rq_repeated:
+        problems.append(f"research questions answered more than once: {', '.join(rq_repeated)}")
+    rq_unknown = [i for i in rq_given if i not in rq_wanted]
+    if rq_unknown:
+        problems.append(f"research questions not in the protocol: {', '.join(rq_unknown)}")
+    rq_missing = [i for i in rq_wanted if i not in rq_given]
+    if rq_missing:
+        problems.append(f"research questions not answered: {', '.join(rq_missing)}")
     strangers = [p for p in synthesis.cited() if p not in included]
     if strangers:
         problems.append(f"cites papers that are not included: {', '.join(strangers[:5])}")
     if problems:
         raise SynthesisError("invalid synthesis: " + "; ".join(problems))
     order = {qid: n for n, qid in enumerate(wanted)}
+    rq_order = {rid: n for n, rid in enumerate(rq_wanted)}
     return synthesis.model_copy(
-        update={"questions": tuple(sorted(synthesis.questions, key=lambda q: order[q.question_id]))}
+        update={
+            "questions": tuple(sorted(synthesis.questions, key=lambda q: order[q.question_id])),
+            "research_questions": tuple(
+                sorted(synthesis.research_questions, key=lambda r: rq_order[r.research_question_id])
+            ),
+        }
     )
 
 
@@ -204,26 +246,54 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
         "",
         _plain(synthesis.overview),
     ]
-    for item in synthesis.questions:
+    findings = {item.question_id: item for item in synthesis.questions}
+
+    def findings_of(item: QuestionSynthesis, level: str, note: str = "") -> list[str]:
         question = questions[item.question_id]
-        lines += ["", f"## {item.question_id}. {_plain(question.text)}", "", _plain(item.summary)]
-        if item.themes:
-            lines += ["", "### Themes", ""]
-            lines += [
-                f"- **{_plain(t.name)}**: {_plain(t.description)} {cite(t.papers)}"
-                for t in item.themes
-            ]
-        if item.gaps:
-            lines += ["", "### Gaps", ""]
-            lines += [f"- {_plain(g)}" for g in item.gaps]
-        if item.contradictions:
-            lines += ["", "### Contradictions", ""]
-            lines += [f"- {_plain(c.description)} {cite(c.papers)}" for c in item.contradictions]
+        gap = " (across the papers)" if question.kind == "gap" else ""
+        out = ["", f"{level} {item.question_id}. {_plain(question.text)}{gap}", ""]
+        out += [f"*{note}*", ""] if note else []
+        out.append(_plain(item.summary))
+        for title, rows in (
+            (
+                "Themes",
+                [
+                    f"- **{_plain(t.name)}**: {_plain(t.description)} {cite(t.papers)}"
+                    for t in item.themes
+                ],
+            ),
+            ("Gaps", [f"- {_plain(g)}" for g in item.gaps]),
+            (
+                "Contradictions",
+                [f"- {_plain(c.description)} {cite(c.papers)}" for c in item.contradictions],
+            ),
+        ):
+            if rows:
+                out += ["", f"{level}# {title}", "", *rows]
+        return out
+
+    if not protocol.research_questions:
+        for item in synthesis.questions:
+            lines += findings_of(item, "##")
+    else:
+        answered = {r.research_question_id: r.answer for r in synthesis.research_questions}
+        for rq in protocol.research_questions:
+            lines += ["", f"## {rq.id}. {_plain(rq.text)}", ""]
+            lines.append(_plain(answered[rq.id]))
+            for q in protocol.questions:
+                if q.serves and q.serves[0] == rq.id:
+                    also = f"Also serves {', '.join(q.serves[1:])}." if len(q.serves) > 1 else ""
+                    lines += findings_of(findings[q.id], "###", also)
+        unmapped = [q for q in protocol.questions if not q.serves]
+        if unmapped:
+            lines += ["", "## Other questions"]
+            for q in unmapped:
+                lines += findings_of(findings[q.id], "###")
     cited = sorted(synthesis.cited(), key=lambda p: keys[p])
     lines += ["", "## Evidence", ""]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
-        for question in protocol.questions:
+        for question in protocol.extract_questions:
             qid = question.id
             final = answers.get(pid, {}).get(qid)
             if final is None:

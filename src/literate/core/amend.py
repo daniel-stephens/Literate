@@ -142,9 +142,23 @@ def protocol_changes(old: Protocol, new: Protocol) -> ProtocolChanges:
     )
 
 
-def _go_back_to(current: str, changes: ProtocolChanges) -> str | None:
-    """The earliest approved checkpoint the change touches, if the review has passed it."""
-    for stage, touched in (("filter", changes.criteria), ("review", changes.questions)):
+def _go_back_to(current: str, changes: ProtocolChanges, old: Protocol, new: Protocol) -> str | None:
+    """The earliest approved checkpoint the change touches, if the review has passed it.
+
+    Criteria touch ``filter``. A question that is ``extract`` before or after the change touches
+    ``review`` (its per-paper answers); one that is ``gap`` on both sides, a research question, or
+    which research questions a question serves, touches only ``synthesis``.
+    """
+    extract = {q.id for q in (*old.questions, *new.questions) if q.kind == "extract"}
+    per_paper = [c for c in changes.questions if c.id in extract]
+    across = [c for c in changes.questions if c.id not in extract]
+    before = {q.id: q.serves for q in old.questions}
+    remapped = any(q.id in before and before[q.id] != q.serves for q in new.questions)
+    for stage, touched in (
+        ("filter", bool(changes.criteria)),
+        ("review", bool(per_paper)),
+        ("synthesis", bool(across or changes.research_questions or remapped)),
+    ):
         if touched and CHECKPOINTS.index(current) > CHECKPOINTS.index(stage):
             return stage
     return None
@@ -181,7 +195,7 @@ def amend_protocol(flow: ProjectFlow, text: str, reason: str, by: str) -> Amendm
     changes = protocol_changes(old, new)
     if not changes.any:
         raise AmendError(f"the amendment changes nothing in protocol v{adopted}")
-    back = _go_back_to(current, changes)
+    back = _go_back_to(current, changes, old, new)
     version = store.write_version("protocol", protocol_to_yaml(new))
     store.update_meta(protocol_version=version)
     amendment = Amendment(

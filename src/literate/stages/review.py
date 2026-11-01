@@ -205,7 +205,7 @@ def paper_message(
 ) -> str:
     """The agent's first message: the request if any, the questions and the paper's text."""
     lines = []
-    for q in protocol.questions:
+    for q in protocol.extract_questions:
         kind = str(q.answer_type)
         if q.categories:
             other = next((c for c in q.categories if c.casefold() == "other"), None)

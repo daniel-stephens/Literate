@@ -554,3 +554,14 @@ def test_output_refuses_a_research_question_no_question_serves() -> None:
     )
     with pytest.raises(ProtocolError, match="no question serves RQ2"):
         protocol_from_output(output)
+
+
+def test_a_protocol_needs_an_extract_question() -> None:
+    data = _with_rqs(
+        questions=[{"id": "Q1", "text": "Which tasks are never tested?", "kind": "gap"}]
+    )
+    with pytest.raises(ValidationError, match="at least one extract question"):
+        Protocol.model_validate(data)
+    both = Protocol.model_validate(_with_rqs())
+    assert [q.id for q in both.extract_questions] == ["Q1"]
+    assert [q.id for q in both.gap_questions] == ["Q2"]

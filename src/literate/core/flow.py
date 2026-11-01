@@ -835,7 +835,7 @@ class ProjectFlow:
             return
         store = self._store
         protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
-        questions = {q.id for q in protocol.questions}
+        questions = {q.id for q in protocol.extract_questions}
         final = final_answers(store)
         open_ = [p for p in included_papers(store) if not questions <= final.get(p, {}).keys()]
         if open_:
@@ -876,7 +876,7 @@ class ProjectFlow:
             raise TransitionError(f"cannot submit review: it is {machine.status}")
         store = self._store
         protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
-        questions = {q.id for q in protocol.questions}
+        questions = {q.id for q in protocol.extract_questions}
         human = latest_human_answers(store)
         papers = included_papers(store)
         open_ = [p for p in papers if not questions <= human.get(p, {}).keys()]
