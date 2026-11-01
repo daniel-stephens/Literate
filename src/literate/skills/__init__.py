@@ -2,7 +2,8 @@
 
 The guides are Markdown files in this package so the method can be edited without touching code.
 :func:`method_for` returns the guide for one use (``interview`` or ``drafting``) followed by the
-framework for the project's review type (PCC for scoping, PICO or PECO for systematic and rapid).
+framework for the project's review type (PCC for scoping, PICO or PECO for systematic, narrowed
+PICO for rapid).
 """
 
 from __future__ import annotations
