@@ -98,9 +98,18 @@ def _diff(old: dict[str, object], new: dict[str, object]) -> tuple[ItemChange, .
         for i in new
         if old.get(i) != new[i]
     ]
-    order = {"I": 0, "E": 1}  # the protocol's own order: inclusion, then exclusion
-    number = re.compile(r"\d+$")
-    return tuple(sorted(out, key=lambda c: (order.get(c.id[0], 0), int(number.findall(c.id)[0]))))
+    # the protocol's own order: inclusion before exclusion; research questions and questions are
+    # diffed in lists of their own, so only the number orders them
+    order = {"I": 0, "E": 1}
+    return tuple(sorted(out, key=lambda c: (order.get(c.id[0], 0), _number(c.id))))
+
+
+def _number(item_id: str) -> int:
+    """The number at the end of an id (``RQ12`` → 12)."""
+    found = re.search(r"\d+$", item_id)
+    if found is None:
+        raise ValueError(f"an id without a number: {item_id!r}")
+    return int(found.group())
 
 
 def protocol_changes(old: Protocol, new: Protocol) -> ProtocolChanges:

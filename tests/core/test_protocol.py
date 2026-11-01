@@ -546,3 +546,11 @@ def test_a_persons_yaml_list_may_set_the_kind() -> None:
         "- text: Which populations are missing?\n  kind: gap\n", "mine.yaml"
     )
     assert gap.kind == "gap" and gap.serves == () and gap.source == "user"
+
+
+def test_output_refuses_a_research_question_no_question_serves() -> None:
+    output = _output(  # RQ2 is drafted but nothing serves it
+        questions=[{"text": "Which?", "answer_type": "text", "kind": "extract", "serves": ["RQ1"]}]
+    )
+    with pytest.raises(ProtocolError, match="no question serves RQ2"):
+        protocol_from_output(output)

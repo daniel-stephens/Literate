@@ -409,7 +409,8 @@ def protocol_from_output(output: Any) -> Protocol:
 
     Raises:
         ProtocolError: the output does not satisfy :data:`SCOPING_OUTPUT_SCHEMA` or the model
-            (for example a category question with fewer than two categories).
+            (for example a category question with fewer than two categories), or a research
+            question that no question serves.
     """
     try:
         jsonschema.validate(output, SCOPING_OUTPUT_SCHEMA)
@@ -426,7 +427,7 @@ def protocol_from_output(output: Any) -> Protocol:
         }
         for n, q in enumerate(output["questions"], start=1)
     ]
-    return _validate(
+    protocol = _validate(
         {
             "review_question": output["review_question"],
             "research_questions": [
@@ -442,6 +443,11 @@ def protocol_from_output(output: Any) -> Protocol:
         },
         "scoping output",
     )
+    served = {r for q in protocol.questions for r in q.serves}
+    unserved = [r.id for r in protocol.research_questions if r.id not in served]
+    if unserved:  # the agent's draft is strict; the model is not (old protocols, imports)
+        raise ProtocolError(f"invalid scoping output: no question serves {unserved[0]}")
+    return protocol
 
 
 def _suggestions(
