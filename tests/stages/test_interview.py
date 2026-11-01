@@ -13,6 +13,7 @@ from literate.core.machine import ApprovalError, TransitionError
 from literate.core.models import ChatMessage, Event
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.skills import method_for
 from literate.stages.interview import (
     UNDERSTOOD,
     conversation_text,
@@ -331,3 +332,16 @@ def test_a_forced_check_in_asks_the_fixed_question(
     early_tracker = CostTracker(early_flow.store, budget_usd=5.0)
     early, _ = _talk(early_flow, early_tracker, "hi", _said("Shall I draft?", ready=True))
     assert early.reply == "Noted.\n\nShall I draft?"
+
+
+@pytest.mark.parametrize(("review_type", "framework"), [("scoping", "PCC"), ("systematic", "PICO")])
+def test_the_interview_follows_the_method_for_the_review_type(
+    tmp_path: Path, review_type: str, framework: str
+) -> None:
+    flow = ProjectFlow.create(tmp_path, "typed", "Typed review", review_type)
+    flow.approve("project", by=HUMAN)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    _, runtime = _talk(flow, tracker, "Tutoring chatbots.", _said("Which learners?"))
+    system = runtime.tasks[0].system
+    assert "# Method\n" + method_for(review_type, "interview") in system
+    assert f"## Framework: {framework}" in system

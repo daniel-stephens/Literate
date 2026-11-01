@@ -38,6 +38,7 @@ from literate.core.protocol import (
 )
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
+from literate.skills import method_for
 from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.stages.interview import conversation_text
 
@@ -72,11 +73,11 @@ Draft:
   never repeat what is in the draft.
 
 Ground everything in the project brief, the conversation with the person and the uploads
-below. Draft what the person told you; do not ask again what they already answered. If the
-person supplied questions, they are kept as they are: do not repeat them; add only what is
-missing. If notes from the reviewer are present, the previous draft was sent back: address every
-note. You may read the previous draft with read_protocol. Submit the protocol with
-submit_output."""
+below, and follow "# Method" below. Draft what the person told you; do not ask again what they
+already answered. If the person supplied questions, they are kept as they are: do not repeat
+them; add only what is missing. If notes from the reviewer are present, the previous draft was
+sent back: address every note. You may read the previous draft with read_protocol. Submit the
+protocol with submit_output."""
 
 
 class ScopingOutcome(BaseModel):
@@ -146,7 +147,7 @@ def run_scoping(
     task, tools = build_task(
         flow.store,
         CHECKPOINT,
-        SYSTEM_PROMPT,
+        SYSTEM_PROMPT + "\n\n# Method\n" + method_for(flow.store.meta.review_type, "drafting"),
         tracker,
         messages=[Message(role="user", content=first)],
         output_schema=SCOPING_OUTPUT_SCHEMA,

@@ -16,8 +16,9 @@ from literate.core.protocol import ProtocolError, protocol_from_yaml
 from literate.runtime.base import AgentResult, AgentTask, Message, ToolCall, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.skills import method_for
 from literate.stages.base import AGENT_RUN, NOTES_HEADING
-from literate.stages.scoping import AGENT_ID, MAX_UPLOAD_CHARS, run_scoping
+from literate.stages.scoping import AGENT_ID, MAX_UPLOAD_CHARS, revise_scoping, run_scoping
 from literate.tools.allowlists import allowed_tools
 
 HUMAN = "dana"
@@ -475,3 +476,15 @@ def test_the_draft_reads_the_persons_documents(flow: ProjectFlow, tracker: CostT
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
     assert "The person's own documents:\n\n## proposal.md\nWe study tutoring chatbots" in first
+
+
+def test_the_draft_and_a_revision_follow_the_method(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    method = "# Method\n" + method_for("scoping", "drafting")
+    _, runtime = _run(flow, tracker, FakeTurn.final(_output()))
+    assert method in runtime.tasks[0].system
+    revision = FakeRuntime([FakeTurn.final(_output())], tracker)
+    outcome = revise_scoping(flow, revision, tracker, "Only 2020 onwards.", HUMAN)
+    assert outcome.ok and method in revision.tasks[0].system
+    assert "## Framework: PCC" in revision.tasks[0].system
