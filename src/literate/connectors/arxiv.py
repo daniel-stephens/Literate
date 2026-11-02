@@ -30,6 +30,11 @@ NS = {
     "opensearch": "http://a9.com/-/spec/opensearch/1.1/",
 }
 _VERSION = re.compile(r"v\d+$")
+MIN_INTERVAL = 3.0
+"""Seconds arXiv asks clients to leave between requests (its API terms of use)."""
+RETRIES = 4
+BACKOFF = 3.0
+"""A 429 is retried after 3, 6, 12 and 24 s (``Retry-After`` wins when longer) before failing."""
 
 
 class ArxivConnector:
@@ -39,7 +44,13 @@ class ArxivConnector:
 
     def __init__(self, transport: httpx2.BaseTransport | None = None) -> None:
         """``transport`` replaces the network (tests replay recorded answers through it)."""
-        self._http = HttpClient(self.name, transport=transport)
+        self._http = HttpClient(
+            self.name,
+            transport=transport,
+            retries=RETRIES,
+            backoff=BACKOFF,
+            min_interval=MIN_INTERVAL,
+        )
 
     def close(self) -> None:
         """Release the connection pool."""

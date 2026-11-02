@@ -286,3 +286,81 @@ def test_connectors_close_their_client(connector_class: type) -> None:
 def test_record_ids_are_safe() -> None:
     assert record_id("arxiv", "hep-th/9901001v1") == "arxiv-hep-th_9901001v1"
     assert validate_id(record_id("x", "a" * 300))
+
+
+class _Clock:
+    """A fake monotonic clock that only moves when the client sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def _paced(connector: str, clock: _Clock, seen: list[httpx2.Request]) -> HttpClient:
+    return HttpClient(
+        connector,
+        transport=_transport(lambda r: httpx2.Response(200, text="ok"), seen),
+        sleep=clock.sleep,
+        clock=clock,
+        min_interval=3.0,
+    )
+
+
+def test_requests_to_one_connector_are_spaced_across_its_clients() -> None:
+    clock = _Clock()
+    seen: list[httpx2.Request] = []
+    first, second = _paced("paced-a", clock, seen), _paced("paced-a", clock, seen)
+    first.get("https://example.test/1")
+    clock.now += 1.0  # one second of other work
+    second.get("https://example.test/2")
+    assert len(seen) == 2 and clock.sleeps == [2.0]
+    clock.now += 10.0  # long enough: no wait
+    first.get("https://example.test/3")
+    assert clock.sleeps == [2.0]
+
+
+def test_pacing_is_per_connector() -> None:
+    clock = _Clock()
+    seen: list[httpx2.Request] = []
+    _paced("paced-b", clock, seen).get("https://example.test/1")
+    _paced("paced-c", clock, seen).get("https://example.test/2")
+    assert len(seen) == 2 and clock.sleeps == []
+
+
+def test_retries_are_paced_and_retry_after_wins_when_longer() -> None:
+    clock = _Clock()
+    seen: list[httpx2.Request] = []
+    answers = [
+        httpx2.Response(429),
+        httpx2.Response(429, headers={"Retry-After": "20"}),
+        httpx2.Response(200, text="ok"),
+    ]
+    client = HttpClient(
+        "paced-d",
+        transport=_transport(lambda r: answers[len(seen) - 1], seen),
+        sleep=clock.sleep,
+        clock=clock,
+        backoff=3.0,
+        min_interval=5.0,
+    )
+    assert client.get("https://example.test/x").text == "ok"
+    # backoff 3 s, then pacing tops it up to 5 s; then Retry-After 20 s beats the 6 s backoff
+    assert clock.sleeps == [3.0, 2.0, 20.0]
+
+
+def test_arxiv_is_paced_and_retried_patiently(monkeypatch: pytest.MonkeyPatch) -> None:
+    from literate.connectors import arxiv
+
+    monkeypatch.undo()  # the shared fixture turns pacing off for replayed answers
+    seen: list[httpx2.Request] = []
+    connector = ArxivConnector(transport=_transport(lambda r: httpx2.Response(200), seen))
+    http = connector._http
+    assert (arxiv.MIN_INTERVAL, arxiv.RETRIES, arxiv.BACKOFF) == (3.0, 4, 3.0)
+    assert (http._min_interval, http._retries, http._backoff) == (3.0, 4, 3.0)

@@ -330,3 +330,5 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
   extraction placed inside the paragraph matches when its pieces are verbatim, in order, on the
   cited page (a gapped exact match with a minimum piece length).
 - H6-16 Re-run `make eval` with both models after H6-14 and H6-15.
+- H6-17 arXiv pacing: found on the owner's review, a plan's full arXiv run failed on a 429 after
+  7 s. Requests are spaced by 3 s and a 429 is retried for about 45 s.

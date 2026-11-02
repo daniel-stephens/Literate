@@ -642,12 +642,14 @@ outside `[A-Za-z0-9_-]` as `_`), `source` the connector, `found_via` `search` (H
 `external_ids` with the database's ids, `url` and, where the source gives one, `pdf_url`. `check_query`
 refuses an empty query or a limit outside 1–100 before any request. `HttpClient` wraps `httpx2` with a
 30 s timeout, follows redirects, retries 429, 5xx and transport errors with exponential backoff
-(1 s, 2 s, 4 s), raises `ConnectorError` naming the connector for anything else, and takes a
+(1 s, 2 s, 4 s), can space a connector's requests by a `min_interval` shared by all its clients in
+the process (retries included), raises `ConnectorError` naming the connector for anything else, and takes a
 `transport` so tests replay recorded answers (`tests/connectors/fixtures/`).
 
 `ArxivConnector` (ported from the prototype's `arxiv_client.py`) queries
 `https://export.arxiv.org/api/query` and parses the Atom feed (version suffix dropped from the id,
-whitespace collapsed, arXiv's "Error" entries skipped). `PubmedConnector` (ported from
+whitespace collapsed, arXiv's "Error" entries skipped); it leaves 3 s between requests, as arXiv
+asks, and retries a 429 four times after 3, 6, 12 and 24 s (H6-17). `PubmedConnector` (ported from
 `pubmed_client.py`) runs ESearch (JSON) then EFetch (XML): labelled abstract sections are kept as
 `LABEL: text`, the DOI and PMC id come from the article id list, `PUBMED_API_KEY` is sent when set.
 `available_connectors(env)` builds every connector in `base.FACTORIES` that can run and reports the
