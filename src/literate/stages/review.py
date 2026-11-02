@@ -50,6 +50,9 @@ AGENT_ID = REVIEW_AGENT
 """The ``by`` on the review agent's answers, tool calls and events."""
 REVIEW_FAILED = "review.failed"
 """The event a run that recorded no answers leaves, with the paper and the reason."""
+REVIEW_REPAIRED = "review.repaired"
+"""The event of a quote repair run (H6-18): per question, the first quote and check, and whether
+the repair replaced it (and with what check, ``None`` for ``found: false``)."""
 MAX_TEXT_CHARS = 60_000
 """Characters of page text put in the agent's first message; the read tools reach the rest."""
 
@@ -77,7 +80,8 @@ REPAIRABLE: tuple[QuoteCheck, ...] = ("not_found", "wrong_page")
 """Quote checks that get the agent one repair run (H6-18)."""
 _RANK = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3}
 REPAIR_TURNS = 4
-"""Turns of the repair run: a search of the paper's text or two, then the submission."""
+"""Turns of the repair run: a search of the paper's text or two, then the submission; a
+correction turn after a submission the output rules reject uses one of them too."""
 
 REPAIR_PROMPT = """Some quotes you gave for this paper were not found where you cited them. The
 check compares a quote with the page text verbatim (only spaces and hyphens at line breaks are
@@ -198,14 +202,35 @@ def answer_paper(
             flow, runtime, tracker, protocol, paper, pages, failing, model=model, seed=seed
         )
         cost += repair_cost
+        log: list[dict[str, object]] = []
         for index, (draft, check) in enumerate(checked):
-            fix = fixes.get(draft.question_id)
-            if fix is None or check is None:
+            if check not in REPAIRABLE:
                 continue
-            fixed = _check(fix, pages)
-            if fixed is None or _RANK[fixed] > _RANK[check]:
+            fix = fixes.get(draft.question_id)
+            fixed = None if fix is None else _check(fix, pages)
+            kept = fix is None or (fixed is not None and _RANK[fixed] <= _RANK[check])
+            if not kept and fix is not None:
                 checked[index] = (fix, fixed)
                 repaired += 1
+            log.append(
+                {
+                    "question_id": draft.question_id,
+                    "quote": draft.quote,
+                    "page": draft.page,
+                    "check": check,
+                    "replaced": not kept,
+                    "new_check": None if kept else fixed,
+                }
+            )
+        store.append(
+            "events",
+            Event(
+                kind=REVIEW_REPAIRED,
+                stage=CHECKPOINT,
+                by=AGENT_ID,
+                data={"paper_id": paper_id, "repaired": repaired, "questions": log},
+            ),
+        )
     checks = {"exact": 0, "fuzzy": 0, "wrong_page": 0, "not_found": 0}
     answers = []
     for draft, check in checked:
@@ -307,8 +332,8 @@ def repair_message(
             else "found on another page, not the one cited"
         )
         lines.append(f"- {question.id} [{_kind(question)}]: {question.text}")
-        lines.append(f"  your answer: {draft.answer}")
-        lines.append(f'  your quote (page {draft.page}, {where}): "{draft.quote}"')
+        lines.append(data_text(f"  your answer: {draft.answer}"))
+        lines.append(data_text(f'  your quote (page {draft.page}, {where}): "{draft.quote}"'))
         if draft.page is not None:
             shown |= {draft.page - 1, draft.page, draft.page + 1}
     text = "\n".join(

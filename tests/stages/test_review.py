@@ -21,6 +21,7 @@ from literate.stages.review import (
     AGENT_ID,
     MAX_TEXT_CHARS,
     REVIEW_FAILED,
+    REVIEW_REPAIRED,
     SYSTEM_PROMPT,
     answer_paper,
     paper_message,
@@ -477,6 +478,22 @@ def test_a_quote_not_found_is_repaired_once(flow: ProjectFlow, tracker: CostTrac
     q1 = flow.store.read("answers")[0]
     assert (q1.quote, q1.page, q1.quote_check) == (FIXED["quote"], 1, "exact")
     assert len(runtime.tasks) == 2 and len(_events(flow, AGENT_RUN)) == 2
+    (event,) = _events(flow, REVIEW_REPAIRED)
+    assert event.by == AGENT_ID and event.stage == "review"
+    assert event.data == {
+        "paper_id": "p-long",
+        "repaired": 1,
+        "questions": [
+            {
+                "question_id": "Q1",
+                "quote": MADE_UP["quote"],
+                "page": 1,
+                "check": "not_found",
+                "replaced": True,
+                "new_check": "exact",
+            }
+        ],
+    }
     message = runtime.tasks[1].messages[0].content
     assert "Some quotes you gave for this paper were not found" in message
     assert "- Q1 [text]: Which benchmark is used?\n  your answer: LongBench\n" in message
@@ -517,6 +534,9 @@ def test_a_repair_that_is_no_better_keeps_the_first_answer(
     assert outcome.ok and outcome.repaired == 0 and outcome.answers == 3
     q1 = flow.store.read("answers")[0]
     assert (q1.quote, q1.quote_check) == (MADE_UP["quote"], "not_found")
+    (event,) = _events(flow, REVIEW_REPAIRED)
+    assert event.data["repaired"] == 0
+    assert event.data["questions"][0]["replaced"] is False
 
 
 def test_a_repair_touches_only_the_failing_questions(
@@ -557,6 +577,28 @@ def test_found_false_from_a_repair_is_kept_for_that_question_only(
 def test_no_repair_run_when_every_quote_checks(flow: ProjectFlow, tracker: CostTracker) -> None:
     outcome, runtime = _answer(flow, tracker, FakeTurn.final(_output()))
     assert outcome.ok and outcome.repaired == 0 and len(runtime.tasks) == 1
+    assert _events(flow, REVIEW_REPAIRED) == []
+
+
+def test_a_review_run_records_the_repaired_answers(tmp_path: Path) -> None:
+    from literate.stages.review import run_review
+
+    fresh = ProjectFlow.create(tmp_path, "rep", "Repair", "scoping")
+    _to_review(fresh, start=False, blank=False)
+    tracker = CostTracker(fresh.store, budget_usd=5.0)
+    runtime = FakeRuntime(
+        _scripted(
+            FakeTurn.final(_output(Q1=MADE_UP)),  # p-long, then its repair
+            FakeTurn.final(_repair(Q1=FIXED)),
+            FakeTurn.final(_output()),  # p-two
+        ),
+        tracker,
+    )
+    outcome = run_review(fresh, runtime, tracker)
+    assert outcome.ok and outcome.answered == 2
+    assert outcome.quote_checks == {"exact": 2, "fuzzy": 2, "wrong_page": 0, "not_found": 0}
+    assert fresh.machine.status == "awaiting_review"
+    assert len(_events(fresh, REVIEW_REPAIRED)) == 1
 
 
 def test_the_repair_costs_are_counted(flow: ProjectFlow, tracker: CostTracker) -> None:
