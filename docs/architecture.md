@@ -1031,7 +1031,16 @@ Most of those rules also reach the runtime as the task's `output_rules`
 found answer a non-blank answer, quote and page, a category from the list (exact case), yes or no,
 or a plain number. A breach therefore gets a correction turn with the reason, instead of failing the
 paper after the run; `answers_from_output` stays the final check (a repeated id passes the rules and
-is refused there). Each found answer gets `check_quote`'s result. One `Answer` per question is
+is refused there). Each found answer gets `check_quote`'s result. When any is `not_found` or
+`wrong_page`, one repair run follows (H6-18, `REPAIR_TURNS` turns): its message (`repair_message`)
+says which quotes failed and how, with each question, answer and quote, and shows the cited pages
+and their neighbours; its schema and rules are the review's for just those questions, so it cannot
+touch the others. A repaired answer replaces the first only when its check ranks higher
+(`not_found` < `wrong_page` < `fuzzy` < `exact`) or it is `found: false`; a failed or invalid repair
+keeps the first answers. Both runs are recorded and their cost is the paper's; `ReviewOutcome.repaired`
+counts the answers changed, and a `review.repaired` event lists, per failing question, the first
+quote, page and check, whether it was replaced, and what the repair gave (`repair_found`,
+`repair_check`; `None` when it gave nothing valid). One `Answer` per question is
 appended by `review-agent` (not reported: `found: false`, answer `not reported`, no quote, page or
 check). A failure appends no answer, records `review.failed`, and leaves the checkpoint drafting.
 `Answer` now enforces rule 2: a found answer needs a quote and a page, a not-reported one has
