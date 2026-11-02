@@ -9,7 +9,9 @@ lists on failure.
 from __future__ import annotations
 
 import re
+import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 
 import httpx2
 
@@ -42,14 +44,23 @@ class ArxivConnector:
 
     name = "arxiv"
 
-    def __init__(self, transport: httpx2.BaseTransport | None = None) -> None:
-        """``transport`` replaces the network (tests replay recorded answers through it)."""
+    def __init__(
+        self,
+        transport: httpx2.BaseTransport | None = None,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """``transport`` replaces the network (tests replay recorded answers through it);
+        ``sleep`` and ``clock`` replace real waiting (tests check the pacing with a fake clock)."""
         self._http = HttpClient(
             self.name,
             transport=transport,
             retries=RETRIES,
             backoff=BACKOFF,
             min_interval=MIN_INTERVAL,
+            sleep=sleep,
+            clock=clock,
         )
 
     def close(self) -> None:

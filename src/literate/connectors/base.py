@@ -33,8 +33,10 @@ RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 MAX_RETRY_AFTER = 60.0
 """Longest ``Retry-After`` (seconds) the client honours; a longer one is capped to this."""
 _LAST_REQUEST: dict[str, float] = {}
-"""Per connector, when this process last sent it a request (``clock`` time)."""
-_LAST_REQUEST_LOCK = threading.Lock()
+"""Per connector, when this process last sent it a request (``clock`` time, at the send)."""
+_PACING_LOCKS: dict[str, threading.Lock] = {}
+"""One lock per paced connector, held while its next request waits its turn."""
+_PACING_LOCKS_GUARD = threading.Lock()
 USER_AGENT = "literate/0.0.1 (literature review harness)"
 _ID_UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -241,10 +243,17 @@ class HttpClient:
         )
 
     def _wait_turn(self) -> None:
-        """Sleep until ``min_interval`` has passed since this connector's last request."""
+        """Sleep until ``min_interval`` has passed since this connector's last request was sent.
+
+        The interval runs from send to send, so a slow answer counts toward it. The connector's
+        own lock is held while sleeping, so its requests from several threads go in turn; other
+        connectors are never held up.
+        """
         if not self._min_interval:
             return
-        with _LAST_REQUEST_LOCK:  # held while sleeping, so requests from threads queue in turn
+        with _PACING_LOCKS_GUARD:
+            lock = _PACING_LOCKS.setdefault(self._connector, threading.Lock())
+        with lock:
             last = _LAST_REQUEST.get(self._connector)
             if last is not None:
                 wait = last + self._min_interval - self._clock()

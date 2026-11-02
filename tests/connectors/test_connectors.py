@@ -355,12 +355,20 @@ def test_retries_are_paced_and_retry_after_wins_when_longer() -> None:
     assert clock.sleeps == [3.0, 2.0, 20.0]
 
 
-def test_arxiv_is_paced_and_retried_patiently(monkeypatch: pytest.MonkeyPatch) -> None:
-    from literate.connectors import arxiv
-
-    monkeypatch.undo()  # the shared fixture turns pacing off for replayed answers
+@pytest.mark.arxiv_pacing
+def test_arxiv_is_paced_and_retries_a_429_patiently() -> None:
+    clock = _Clock()
     seen: list[httpx2.Request] = []
-    connector = ArxivConnector(transport=_transport(lambda r: httpx2.Response(200), seen))
-    http = connector._http
-    assert (arxiv.MIN_INTERVAL, arxiv.RETRIES, arxiv.BACKOFF) == (3.0, 4, 3.0)
-    assert (http._min_interval, http._retries, http._backoff) == (3.0, 4, 3.0)
+    connector = ArxivConnector(
+        transport=_transport(lambda r: httpx2.Response(429), seen),
+        sleep=clock.sleep,
+        clock=clock,
+    )
+    with pytest.raises(ConnectorError, match="arxiv: HTTP 429 .* after 5 attempts"):
+        connector.search("all:x", 1)
+    # 3, 6, 12 and 24 s of backoff; each is longer than the 3 s pacing, so pacing adds nothing
+    assert len(seen) == 5 and clock.sleeps == [3.0, 6.0, 12.0, 24.0]
+    clock.now += 1.0  # the next search waits out the rest of the 3 s since the last request
+    with pytest.raises(ConnectorError):
+        connector.search("all:x", 1)
+    assert clock.sleeps[4] == 2.0

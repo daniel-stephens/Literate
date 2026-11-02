@@ -194,8 +194,10 @@ def check_all(
 
     The whole check answers within ``timeout`` seconds: a database still retrying then (a rate
     limit with a long ``Retry-After``) is reported as failed, and its thread finishes on its own,
-    bounded by the connector's own timeout and retries (about 70 s at most); a person clicking the
-    check again meanwhile starts a new set of threads.
+    bounded by the connector's own timeout and retries (about 70 s at most; arXiv, which retries
+    a 429 for longer, up to about 6 minutes in the worst case); a person clicking the check again
+    meanwhile starts a new set of threads. Leftover arXiv checks take their turn in arXiv's 3 s
+    pacing, so they can delay an arXiv search in the same process by a few seconds each.
     """
     chosen = [name for name in FACTORIES if names is None or name in names]
     pool = ThreadPoolExecutor(max_workers=max(1, len(chosen)))
