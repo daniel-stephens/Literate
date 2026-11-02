@@ -789,7 +789,7 @@ def _label_rows(path: Path) -> list[tuple[str, str, str, str]]:
 
 
 def cmd_export(args: argparse.Namespace, out: Output) -> int:
-    """Write the PRISMA counts and diagram, BibTeX and CSV under ``reports/``."""
+    """Write the PRISMA counts and diagram, BibTeX and the CSV tables under ``reports/``."""
     store = _open(args)
     try:
         files, counts = export_all(store)
@@ -1138,7 +1138,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evaluation.set_defaults(func=cmd_eval)
 
-    export = sub.add_parser("export", help="write PRISMA counts and diagram, BibTeX and CSV")
+    export = sub.add_parser(
+        "export",
+        help="write PRISMA counts and diagram, BibTeX, and the library, screening, charting CSVs",
+    )
     export.add_argument("slug")
     export.set_defaults(func=cmd_export)
 

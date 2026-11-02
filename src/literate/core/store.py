@@ -88,7 +88,9 @@ def _version_regex(pattern: str) -> re.Pattern[str]:
 
 _VERSION_RES = {kind: _version_regex(pattern) for kind, (_, pattern) in VERSIONED.items()}
 
-REPORT_ARTIFACTS = frozenset({"prisma.json", "prisma.md", "references.bib", "papers.csv"})
+REPORT_ARTIFACTS = frozenset(
+    {"prisma.json", "prisma.md", "references.bib", "papers.csv", "screening.csv", "charting.csv"}
+)
 
 # errno values meaning "this file system cannot hard-link"; any other OSError from os.link is real
 _NO_HARDLINK_ERRNOS = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV})

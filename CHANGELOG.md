@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H4-6 (#281): the export writes the screening record (`reports/screening.csv`: every paper's final decision, criterion and its text, reason, and who decided) and the charting table (`reports/charting.csv`: every included paper's final answer to each extract question with its quote, page, quote check and whether a person or the agent gave it), with `literate export`, `POST /projects/{slug}/export` and the synthesis sign-off.
 - H6-18 (#279): when a review answer's quote is not found or is on another page, the review agent gets one repair run for those questions only, with the cited pages shown; a better-checked quote (or `found: false`) replaces the first answer, anything else keeps it. The quote check and the auto-approval gate are unchanged.
 - H6-17 (#277): arXiv requests are spaced by 3 s, as arXiv asks, and a 429 is retried four times over about 45 s before the search fails; a busy arXiv no longer fails a plan's full run after 7 s.
 - H1-9b3 (#275): the Scoping page shows the protocol's research questions, each with the questions that answer it (or that none does yet); the questions answered from each paper and the gap questions answered across the papers are listed apart, each with the research questions it serves.

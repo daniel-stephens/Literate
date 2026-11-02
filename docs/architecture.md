@@ -1161,8 +1161,16 @@ decisions left standing, and papers people decided with no agent decision. So `c
 are counted as checks, not as an independent screening. Inclusion: `included_papers`, those without
 page text ("reports not retrieved"), and those with a final answer to every question.
 `render_prisma` draws the flow as a Mermaid flowchart in Markdown; the numbers equal `prisma`.
-`export_all(store)` writes `reports/prisma.json`, `reports/prisma.md`, `reports/references.bib` and
-`reports/papers.csv` through the store. `literate export <slug>` runs it at any checkpoint.
+`export_all(store)` writes `reports/prisma.json`, `reports/prisma.md`, `reports/references.bib`,
+`reports/papers.csv`, and (H4-6, `export/tables.py`) `reports/screening.csv` and
+`reports/charting.csv` through the store. `screening.csv` has every library paper in library order
+with its final decision (`final_decisions`: a person's over the agent's), the criterion ids and
+their texts in the adopted protocol (joined by `; `; an id an amendment dropped reads
+`[I3: not in the adopted protocol]`, `manual` has none), the reason, confidence, who decided and whether as `person` or
+`agent`; an unscreened paper's decision cells are empty. `charting.csv` has every included paper
+with its citation key and, per extract question, `Qn: <question>` (the final answer, or `not
+reported`) and `Qn evidence` (`p. N: "quote" (check; person|agent)`); gap questions have no column.
+Cells are escaped like `papers.csv` (`csv_cell`). `literate export <slug>` runs it at any checkpoint.
 Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
 `export.failed` (the error); the sign-off stands either way.
 

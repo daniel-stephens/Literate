@@ -45,8 +45,9 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
 7. **review**: `run` answers the calibration sample first; check it with `answer … --verify` or
    `--answer … --quote … --page N`; `run` again for the rest; check failed quotes; `approve`.
 8. **synthesis**: `run` drafts the report; `show`; `approve` signs off and writes the exports.
-9. `literate export my-review` writes `reports/prisma.json`, `prisma.md`, `references.bib` and
-   `papers.csv` at any time.
+9. `literate export my-review` writes `reports/prisma.json`, `prisma.md`, `references.bib`,
+   `papers.csv`, the screening record `screening.csv` and the charting table `charting.csv` at any
+   time.
 
 `literate serve` exposes the same operations over HTTP (`docs/architecture.md`, API sections).
 
@@ -90,7 +91,7 @@ literate approve my-review review --by alex                      # needs the cal
 literate run my-review synthesis                                 # themes, gaps, contradictions: the report
 literate show my-review synthesis                                # the latest report
 literate approve my-review synthesis --by alex                   # sign off: the review is done
-literate export my-review                                        # prisma.json, prisma.md, references.bib, papers.csv
+literate export my-review                                        # prisma, references.bib, papers/screening/charting.csv
 literate merge my-review --by alex                               # retry a library merge that failed after an approval
 make eval                                                        # the live evaluation (SPEC §6), budget-capped
 literate serve                                                   # the HTTP API on 127.0.0.1:8000

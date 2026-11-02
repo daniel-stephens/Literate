@@ -243,25 +243,25 @@ def _braces_balanced(text: str) -> bool:
 
 def _csv_row(paper: PaperRecord) -> list[str]:
     return [
-        _csv_cell(paper.id),
-        _csv_cell(paper.title),
-        _csv_cell("; ".join(_authors(paper))),
-        _csv_cell("" if paper.year is None else str(paper.year)),
-        _csv_cell(paper.venue or ""),
-        _csv_cell(paper.doi or ""),
-        _csv_cell(paper.url or ""),
-        _csv_cell(paper.pdf_url or ""),
-        _csv_cell(_external(paper, "isbn") or ""),
-        _csv_cell(_external(paper, "pmid") or ""),
-        _csv_cell(_external(paper, "arxiv", "arxiv_id") or ""),
-        _csv_cell(paper.abstract or ""),
-        _csv_cell(paper.source),
-        _csv_cell(paper.found_via),
-        _csv_cell(paper.file or ""),
+        csv_cell(paper.id),
+        csv_cell(paper.title),
+        csv_cell("; ".join(_authors(paper))),
+        csv_cell("" if paper.year is None else str(paper.year)),
+        csv_cell(paper.venue or ""),
+        csv_cell(paper.doi or ""),
+        csv_cell(paper.url or ""),
+        csv_cell(paper.pdf_url or ""),
+        csv_cell(_external(paper, "isbn") or ""),
+        csv_cell(_external(paper, "pmid") or ""),
+        csv_cell(_external(paper, "arxiv", "arxiv_id") or ""),
+        csv_cell(paper.abstract or ""),
+        csv_cell(paper.source),
+        csv_cell(paper.found_via),
+        csv_cell(paper.file or ""),
     ]
 
 
-def _csv_cell(value: str) -> str:
+def csv_cell(value: str) -> str:
     """Prefix a formula-like cell so a spreadsheet stores it as text."""
     if value.startswith(("=", "+", "-", "@", "\t", "\r")):
         return "'" + value

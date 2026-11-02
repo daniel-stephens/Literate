@@ -85,9 +85,19 @@ def test_the_diagram_shows_the_counts(flow: ProjectFlow) -> None:
     assert len(numbers) == 9
 
 
-def test_export_all_writes_the_four_files(flow: ProjectFlow) -> None:
+EXPORTS = [
+    "prisma.json",
+    "prisma.md",
+    "references.bib",
+    "papers.csv",
+    "screening.csv",
+    "charting.csv",
+]
+
+
+def test_export_all_writes_every_file(flow: ProjectFlow) -> None:
     files, counts = export_all(flow.store)
-    assert files == ["prisma.json", "prisma.md", "references.bib", "papers.csv"]
+    assert files == EXPORTS
     data = json.loads(flow.store.read_report_artifact("prisma.json"))
     assert data == counts.model_dump(mode="json")
     assert data["screening"]["screened"] == 6
@@ -110,7 +120,7 @@ def test_signing_off_writes_the_exports(flow: ProjectFlow) -> None:
     assert flow.machine.is_done
     (done,) = [e for e in flow.store.read("events") if e.kind == EXPORT_DONE]
     assert done.by == HUMAN and done.stage == "synthesis"
-    assert done.data["files"] == ["prisma.json", "prisma.md", "references.bib", "papers.csv"]
+    assert done.data["files"] == EXPORTS
     assert json.loads(flow.store.read_report_artifact("prisma.json"))["inclusion"]["included"] == 3
 
 
