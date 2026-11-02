@@ -100,12 +100,12 @@ def test_a_send_back_shows_the_report_and_the_notes(flow: ProjectFlow) -> None:
         (
             [FakeTurn.final({**_output(), "questions": _output()["questions"][:1]})],
             "invalid_output",
-            "not synthesised",
+            "has 1 items, needs at least 3",  # the rules' reason, never corrected
         ),
         ([FakeTurn.failure("HTTP 500")], "error", "HTTP 500"),
         ([FakeTurn.final(_output())], "budget", "budget"),
         (
-            [FakeTurn.calls(ToolCall(id=f"c{n}", name="read_brief")) for n in range(5)],
+            [FakeTurn.calls(ToolCall(id=f"c{n}", name="read_brief")) for n in range(7)],
             "max_turns",
             "max_turns",
         ),
@@ -193,3 +193,76 @@ def test_a_failed_submit_names_the_report_left_behind(
     outcome, _ = _run(flow, FakeTurn.final(_output()))
     assert not outcome.ok and outcome.reason is not None
     assert outcome.reason.startswith("error: report v1 was written but not submitted;")
+
+
+# ---- the protocol's schema and rules (H6-19) -----------------------------------------------------
+
+
+def test_without_research_questions_the_schema_has_none() -> None:
+    from literate.core.synthesis import (
+        SynthesisError,
+        synthesis_from_output,
+        synthesis_output_schema,
+    )
+
+    schema = synthesis_output_schema(PROTOCOL)
+    assert "research_questions" not in schema["properties"]
+    assert "research_questions" not in schema["required"]
+    with pytest.raises(SynthesisError, match="research_questions"):
+        synthesis_from_output({**_output(), "research_questions": []}, PROTOCOL, {"p-long"})
+
+
+def test_with_research_questions_the_schema_requires_them() -> None:
+    from literate.core.synthesis import synthesis_output_rules, synthesis_output_schema
+    from tests.core.test_gap_questions import RQ_PROTOCOL
+
+    schema = synthesis_output_schema(RQ_PROTOCOL)
+    assert "research_questions" in schema["required"]
+    rules = synthesis_output_rules(RQ_PROTOCOL, ["p-two", "p-long"])["properties"]
+    assert rules["research_questions"]["minItems"] == rules["research_questions"]["maxItems"] == 2
+    items = rules["questions"]["items"]["properties"]
+    assert items["question_id"] == {"enum": ["Q1", "Q2", "Q3", "Q4"]}
+    assert items["themes"]["items"]["properties"]["papers"] == {
+        "items": {"enum": ["p-long", "p-two"]}
+    }
+
+
+@pytest.mark.parametrize(
+    ("wrong", "reason"),
+    [
+        ({"questions": _output()["questions"][:2]}, "has 2 items, needs at least 3"),
+        (
+            {"questions": [*_output()["questions"][:2], {"question_id": "Q9", "summary": "x"}]},
+            "has no entry for Q3; synthesise each one exactly once",
+        ),
+        (
+            {
+                "questions": [
+                    {
+                        **_output()["questions"][0],
+                        "themes": [{"name": "T", "description": "D", "papers": ["p-out"]}],
+                    },
+                    *_output()["questions"][1:],
+                ]
+            },
+            "'p-out' is not one of",
+        ),
+    ],
+)
+def test_a_mismatch_gets_a_correction_turn(
+    flow: ProjectFlow, wrong: dict[str, Any], reason: str
+) -> None:
+    seen: list[str] = []
+    turns = [FakeTurn.final({**_output(), **wrong}), FakeTurn.final(_output())]
+
+    def script(messages: list[Any]) -> FakeTurn | None:
+        seen.extend(str(m.model_dump()) for m in messages[1:])  # what came back to the agent
+        return turns.pop(0) if turns else None
+
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(script, tracker)
+    outcome = run_synthesis(flow, runtime, tracker)
+    assert outcome.ok and flow.machine.status == "awaiting_review"
+    (task,) = runtime.tasks
+    assert task.max_turns == 6 and task.output_rules is not None
+    assert any(reason in text for text in seen)  # the rejection named the problem

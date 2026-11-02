@@ -1,8 +1,10 @@
 """The synthesis document and the report it renders (SPEC §3.8 synthesis, rule 2).
 
-The synthesis agent submits :data:`SYNTHESIS_OUTPUT_SCHEMA`: an overview; per protocol question
-(``extract`` and ``gap`` alike), a summary, themes (each citing the papers it rests on), gaps, and
-contradictions (each citing at least two papers); and an answer to each research question (H1-9b).
+The synthesis agent submits :func:`synthesis_output_schema` (the protocol's form of
+:data:`SYNTHESIS_OUTPUT_SCHEMA`), checked during the run by :func:`synthesis_output_rules`: an
+overview; per protocol question (``extract`` and ``gap`` alike), a summary, themes (each citing
+the papers it rests on), gaps, and contradictions (each citing at least two papers); and an answer
+to each research question (H1-9b).
 :func:`synthesis_from_output` checks every question, research question and cited paper against the
 protocol and the included papers. :func:`render_report` turns a :class:`Synthesis` into
 ``reports/report.vNNN.md``: the review question, a methods line with counts from the log, the
@@ -13,7 +15,9 @@ questions, quotes and pages, and the references.
 
 from __future__ import annotations
 
+import copy
 import re
+from collections.abc import Collection
 from typing import Annotated, Any
 
 import jsonschema
@@ -158,8 +162,64 @@ SYNTHESIS_OUTPUT_SCHEMA: dict[str, Any] = {
     "required": ["overview", "questions"],
     "additionalProperties": False,
 }
-"""What the synthesis agent submits; ``research_questions`` is checked against the protocol by
-:func:`synthesis_from_output` (required there when the protocol has research questions)."""
+"""The general shape of what the synthesis agent submits; a run uses
+:func:`synthesis_output_schema` (with or without ``research_questions``, as the protocol has them)
+and :func:`synthesis_output_rules`."""
+
+
+def synthesis_output_schema(protocol: Protocol) -> dict[str, Any]:
+    """:data:`SYNTHESIS_OUTPUT_SCHEMA` for ``protocol``: ``research_questions`` is required when it
+    has research questions and absent (so refused) when it has none (H6-19)."""
+    schema = copy.deepcopy(SYNTHESIS_OUTPUT_SCHEMA)
+    if protocol.research_questions:
+        schema["required"] = [*schema["required"], "research_questions"]
+    else:
+        del schema["properties"]["research_questions"]
+    return schema
+
+
+def synthesis_output_rules(protocol: Protocol, included: Collection[str]) -> dict[str, Any]:
+    """The protocol's rules for a synthesis, as a JSON schema the runtime checks after the output
+    schema (``output_rules``), so a breach gets a correction turn instead of failing the stage:
+    one entry per protocol question and per research question, by their ids, and citations of
+    included papers only. :func:`synthesis_from_output` stays the final check."""
+    cited: dict[str, Any] = {"items": {"enum": sorted(included)}}
+    question_items: dict[str, Any] = {
+        "properties": {
+            "question_id": {"enum": [q.id for q in protocol.questions]},
+            "themes": {"items": {"properties": {"papers": cited}}},
+            "contradictions": {"items": {"properties": {"papers": cited}}},
+        }
+    }
+    properties: dict[str, Any] = {
+        "questions": _one_each(
+            [q.id for q in protocol.questions], "question_id", question_items, "synthesise"
+        )
+    }
+    if protocol.research_questions:
+        ids = [r.id for r in protocol.research_questions]
+        items = {"properties": {"research_question_id": {"enum": ids}}}
+        properties["research_questions"] = _one_each(ids, "research_question_id", items, "answer")
+    return {"type": "object", "properties": properties}
+
+
+def _one_each(ids: list[str], key: str, items: dict[str, Any], verb: str) -> dict[str, Any]:
+    """An array rule: exactly one item per id in ``ids`` (by ``key``), each matching ``items``."""
+    return {
+        "minItems": len(ids),
+        "maxItems": len(ids),
+        "items": items,
+        "allOf": [
+            {
+                "contains": {
+                    "$comment": f"has no entry for {i}; {verb} each one exactly once",
+                    "properties": {key: {"const": i}},
+                    "required": [key],
+                }
+            }
+            for i in ids
+        ],
+    }
 
 
 def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -> Synthesis:
@@ -170,7 +230,7 @@ def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -
             unknown or repeated; or a cited paper is not one of ``included``.
     """
     try:
-        jsonschema.validate(output, SYNTHESIS_OUTPUT_SCHEMA)
+        jsonschema.validate(output, synthesis_output_schema(protocol))
         synthesis = Synthesis.model_validate(output)
     except (jsonschema.ValidationError, ValidationError) as exc:
         raise SynthesisError(f"invalid synthesis output: {_short(exc)}") from exc
