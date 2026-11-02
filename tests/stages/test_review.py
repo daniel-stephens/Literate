@@ -21,6 +21,7 @@ from literate.stages.review import (
     AGENT_ID,
     MAX_TEXT_CHARS,
     REVIEW_FAILED,
+    REVIEW_REPAIRED,
     SYSTEM_PROMPT,
     answer_paper,
     paper_message,
@@ -425,7 +426,9 @@ def test_auto_cannot_approve_a_quote_not_found(
     from literate.core.machine import AUTO_APPROVE_ENV
 
     made_up = {**_output()["answers"][0], "quote": "Nothing like this is in the paper at all"}
-    assert _review(fresh, FakeTurn.final(_output(Q1=made_up)), FakeTurn.final(_output()))[0].ok
+    repair_fails = FakeTurn.failure("the API is down")  # the quote stays not_found
+    turns = (FakeTurn.final(_output(Q1=made_up)), repair_fails, FakeTurn.final(_output()))
+    assert _review(fresh, *turns)[0].ok
     verify_all(fresh)  # the person's copy keeps the not_found check
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
     events = len(fresh.store.read("events"))
@@ -446,3 +449,169 @@ def test_auto_approves_when_every_quote_was_found(
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
     fresh.approve("review", by="auto")
     assert fresh.machine.current_checkpoint == "synthesis"
+
+
+# ---- quote repair (H6-18) ---------------------------------------------------------------------
+
+
+def _scripted(*turns: FakeTurn) -> Any:
+    """A script played in order across every agent run of a call (first run, then the repair)."""
+    queue = list(turns)
+    return lambda messages: queue.pop(0) if queue else None
+
+
+def _repair(**answers: dict[str, Any]) -> dict[str, Any]:
+    return {"answers": list(answers.values())}
+
+
+MADE_UP = {**_output()["answers"][0], "quote": "We evaluate GPT-5 on a million tokens"}
+FIXED = {**_output()["answers"][0], "quote": "a benchmark for long-context understanding"}
+
+
+def test_a_quote_not_found_is_repaired_once(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runtime = FakeRuntime(
+        _scripted(FakeTurn.final(_output(Q1=MADE_UP)), FakeTurn.final(_repair(Q1=FIXED))), tracker
+    )
+    outcome = answer_paper(flow, runtime, tracker, "p-long")
+    assert outcome.ok and outcome.repaired == 1
+    assert outcome.quote_checks == {"exact": 1, "fuzzy": 1, "wrong_page": 0, "not_found": 0}
+    q1 = flow.store.read("answers")[0]
+    assert (q1.quote, q1.page, q1.quote_check) == (FIXED["quote"], 1, "exact")
+    assert len(runtime.tasks) == 2 and len(_events(flow, AGENT_RUN)) == 2
+    (event,) = _events(flow, REVIEW_REPAIRED)
+    assert event.by == AGENT_ID and event.stage == "review"
+    assert event.data == {
+        "paper_id": "p-long",
+        "repaired": 1,
+        "questions": [
+            {
+                "question_id": "Q1",
+                "quote": MADE_UP["quote"],
+                "page": 1,
+                "check": "not_found",
+                "replaced": True,
+                "repair_found": True,
+                "repair_check": "exact",
+            }
+        ],
+    }
+    message = runtime.tasks[1].messages[0].content
+    assert "Some quotes you gave for this paper were not found" in message
+    assert "- Q1 [text]: Which benchmark is used?\n  your answer: LongBench\n" in message
+    assert '  your quote (page 1, not found on any page): "We evaluate GPT-5' in message
+    assert "[page 1]\nWe introduce LongBench" in message and "[page 2]\nAll code" in message
+    assert "[page 3]" not in message  # only the cited page and its neighbours
+    assert "Q2 [" not in message  # questions whose quotes checked are not asked again
+    rules = runtime.tasks[1].output_rules
+    assert rules["properties"]["answers"]["minItems"] == 1
+    assert rules["properties"]["answers"]["items"]["properties"]["question_id"] == {"enum": ["Q1"]}
+
+
+def test_a_wrong_page_quote_is_repaired_too(flow: ProjectFlow, tracker: CostTracker) -> None:
+    far = {**_output()["answers"][0], "page": 3}  # on page 1, cited two pages off: wrong_page
+    right = {**far, "page": 1}
+    runtime = FakeRuntime(
+        _scripted(FakeTurn.final(_output(Q1=far)), FakeTurn.final(_repair(Q1=right))), tracker
+    )
+    outcome = answer_paper(flow, runtime, tracker, "p-long")
+    assert outcome.repaired == 1 and flow.store.read("answers")[0].quote_check == "exact"
+    assert "found on another page, not the one cited" in runtime.tasks[1].messages[0].content
+
+
+@pytest.mark.parametrize(
+    "repair",
+    [
+        FakeTurn.final(_repair(Q1=MADE_UP)),  # no better
+        FakeTurn.final(_repair(Q1={**MADE_UP, "quote": "Still not in the paper anywhere"})),
+        FakeTurn.failure("the API is down"),
+        FakeTurn.final({"answers": [{**FIXED, "question_id": "Q9"}]}),  # never corrected
+    ],
+)
+def test_a_repair_that_is_no_better_keeps_the_first_answer(
+    flow: ProjectFlow, tracker: CostTracker, repair: FakeTurn
+) -> None:
+    runtime = FakeRuntime(_scripted(FakeTurn.final(_output(Q1=MADE_UP)), repair), tracker)
+    outcome = answer_paper(flow, runtime, tracker, "p-long")
+    assert outcome.ok and outcome.repaired == 0 and outcome.answers == 3
+    q1 = flow.store.read("answers")[0]
+    assert (q1.quote, q1.quote_check) == (MADE_UP["quote"], "not_found")
+    (event,) = _events(flow, REVIEW_REPAIRED)
+    assert event.data["repaired"] == 0
+    assert event.data["questions"][0]["replaced"] is False
+
+
+def test_a_repair_touches_only_the_failing_questions(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    sneaky = {"question_id": "Q2", "found": False, "answer": ""}
+    runtime = FakeRuntime(
+        _scripted(
+            FakeTurn.final(_output(Q1=MADE_UP)),
+            FakeTurn.final(_repair(Q1=FIXED, Q2=sneaky)),  # rejected: Q2 is not asked
+            FakeTurn.final(_repair(Q1=FIXED)),  # the correction
+        ),
+        tracker,
+    )
+    outcome = answer_paper(flow, runtime, tracker, "p-long")
+    assert outcome.repaired == 1
+    by_question = {a.question_id: a for a in flow.store.read("answers")}
+    assert by_question["Q2"].found and by_question["Q2"].answer == "yes"
+
+
+def test_found_false_from_a_repair_is_kept_for_that_question_only(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    gone = {"question_id": "Q1", "found": False, "answer": ""}
+    runtime = FakeRuntime(
+        _scripted(FakeTurn.final(_output(Q1=MADE_UP)), FakeTurn.final(_repair(Q1=gone))), tracker
+    )
+    outcome = answer_paper(flow, runtime, tracker, "p-long")
+    assert outcome.repaired == 1 and outcome.found == 1
+    answers = flow.store.read("answers")
+    assert [(a.question_id, a.found, a.quote_check) for a in answers] == [
+        ("Q1", False, None),
+        ("Q2", True, "fuzzy"),
+        ("Q3", False, None),
+    ]
+
+
+def test_no_repair_run_when_every_quote_checks(flow: ProjectFlow, tracker: CostTracker) -> None:
+    outcome, runtime = _answer(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok and outcome.repaired == 0 and len(runtime.tasks) == 1
+    assert _events(flow, REVIEW_REPAIRED) == []
+
+
+def test_a_review_run_records_the_repaired_answers(tmp_path: Path) -> None:
+    from literate.stages.review import run_review
+
+    fresh = ProjectFlow.create(tmp_path, "rep", "Repair", "scoping")
+    _to_review(fresh, start=False, blank=False)
+    tracker = CostTracker(fresh.store, budget_usd=5.0)
+    runtime = FakeRuntime(
+        _scripted(
+            FakeTurn.final(_output(Q1=MADE_UP)),  # p-long, then its repair
+            FakeTurn.final(_repair(Q1=FIXED)),
+            FakeTurn.final(_output()),  # p-two
+        ),
+        tracker,
+    )
+    outcome = run_review(fresh, runtime, tracker)
+    assert outcome.ok and outcome.answered == 2
+    assert outcome.quote_checks == {"exact": 2, "fuzzy": 2, "wrong_page": 0, "not_found": 0}
+    assert fresh.machine.status == "awaiting_review"
+    assert len(_events(fresh, REVIEW_REPAIRED)) == 1
+
+
+def test_the_repair_costs_are_counted(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runtime = FakeRuntime(
+        _scripted(
+            FakeTurn.final(_output(Q1=MADE_UP), tokens_in=1000, tokens_out=100),
+            FakeTurn.final(_repair(Q1=FIXED), tokens_in=1000, tokens_out=100),
+        ),
+        tracker,
+        model="gpt-4o-mini",  # a priced model, so both runs cost something
+    )
+    outcome = answer_paper(flow, runtime, tracker, "p-long")
+    runs = _events(flow, AGENT_RUN)
+    assert len(runs) == 2 and all(r.data["cost_usd"] > 0 for r in runs)
+    assert outcome.cost_usd == pytest.approx(sum(r.data["cost_usd"] for r in runs))

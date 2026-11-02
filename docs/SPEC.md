@@ -335,3 +335,7 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
 - H6-16 Re-run `make eval` with both models after H6-14 and H6-15.
 - H6-17 arXiv pacing: found on the owner's review, a plan's full arXiv run failed on a 429 after
   7 s. Requests are spaced by 3 s and a 429 is retried for about 45 s.
+- H6-18 Quote repair: a `not_found` or `wrong_page` quote gets the review agent one repair run for
+  those questions (cited pages shown); a better-checked quote replaces it. The 2026-11-02 eval
+  stopped at the review gate on 3 such quotes, each a real passage reworded or with its citation
+  markers dropped.

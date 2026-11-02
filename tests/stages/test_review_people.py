@@ -138,7 +138,8 @@ def test_an_excluded_papers_stale_quote_does_not_block_auto(
     _to_review(flow, start=False, blank=False)
     made_up = {**_output()["answers"][0], "quote": "Nothing like this is in the paper at all"}
     tracker = CostTracker(flow.store, budget_usd=5.0)
-    turns = [FakeTurn.final(_output(Q1=made_up)), FakeTurn.final(_output())]
+    repair_fails = FakeTurn.failure("the API is down")  # the quote stays not_found
+    turns = [FakeTurn.final(_output(Q1=made_up)), repair_fails, FakeTurn.final(_output())]
     runtime = FakeRuntime(lambda messages: turns.pop(0) if turns else None, tracker)
     assert run_review(flow, runtime, tracker).ok
     flow.store.append(  # the inclusion of p-long is overturned after it was answered
