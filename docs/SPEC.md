@@ -277,6 +277,9 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H4-4 Exports: PRISMA counts (`prisma.json` + rendered diagram), BibTeX, CSV; port from the prototype's
   `citation_export.py`, `document_export.py`, `report_generator.py`.
 - H4-5 `make eval` on the benchmark papers (§6), results written to `eval/results/`.
+- H4-6 Exports for the paper: the screening record (`screening.csv`) and the charting table
+  (`charting.csv`, final answers with their evidence). Then a search-strategy appendix (H4-7) and a
+  PRISMA-ScR checklist (H4-8).
 
 **H5 — Interfaces and runtimes**
 - H5-1 FastAPI app + SSE events for all CLI operations (extends H1-4).

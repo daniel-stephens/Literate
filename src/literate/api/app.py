@@ -1045,7 +1045,7 @@ def create_app(
 
     @app.post("/projects/{slug}/export")
     def export(slug: str) -> dict[str, Any]:
-        """Write the PRISMA counts and diagram, BibTeX and CSV, like ``literate export``."""
+        """Write the PRISMA counts and diagram, BibTeX and CSV tables (``literate export``)."""
         with writing(slug):
             files, counts = export_all(ProjectStore.open(root, slug))
         return {"files": [f"reports/{f}" for f in files], "prisma": counts.model_dump(mode="json")}

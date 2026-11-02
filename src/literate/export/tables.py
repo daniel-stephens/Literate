@@ -1,0 +1,148 @@
+"""The screening record and the charting table as CSV (SPEC §3.8 synthesis output, H4-6).
+
+A scoping review reports what was decided about each paper and what was charted from each included
+one (PRISMA-ScR items 9 to 11 and 17). :func:`screening_csv` gives every library paper's final
+screening decision (a person's over the agent's, :func:`~literate.core.decisions.final_decisions`)
+with the criterion's text; :func:`charting_csv` gives every included paper's final answer to each
+extract question of the adopted protocol (:func:`~literate.core.answers.final_answers`) with its
+evidence. Gap questions are answered across the papers in the report, so they have no column.
+Citation keys are those of ``references.bib`` and the report. Cells are escaped as in
+``papers.csv`` (:func:`~literate.export.citations.csv_cell`).
+"""
+
+from __future__ import annotations
+
+import csv
+from io import StringIO
+
+from literate.core.answers import FinalAnswer, final_answers
+from literate.core.decisions import final_decisions, included_papers
+from literate.core.protocol import Protocol, protocol_from_yaml
+from literate.core.store import ProjectStore
+from literate.export.citations import citation_keys, csv_cell
+
+SCREENING_ARTIFACT = "screening.csv"
+CHARTING_ARTIFACT = "charting.csv"
+SCREENING_COLUMNS = (
+    "id",
+    "citation_key",
+    "title",
+    "year",
+    "source",
+    "found_via",
+    "decision",
+    "criterion",
+    "criterion_text",
+    "reason",
+    "confidence",
+    "decided_by",
+    "decided_as",
+    "protocol_version",
+)
+CHARTING_FIXED = ("id", "citation_key", "title", "year")
+"""The charting table's first columns; two per extract question follow."""
+
+
+def screening_csv(store: ProjectStore) -> str:
+    """Every library paper (library order) with its final screening decision, if any.
+
+    ``decided_as`` is ``person`` or ``agent``; ``criterion_text`` is the criterion's text in the
+    adopted protocol (empty for ``manual`` or a criterion it no longer has). An unscreened paper's
+    decision cells are empty.
+    """
+    papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+    keys = citation_keys(papers)
+    decided = final_decisions(store)
+    criteria = _criteria(_adopted(store))
+    rows = []
+    for paper in papers:
+        row = [
+            paper.id,
+            keys[paper.id],
+            paper.title,
+            "" if paper.year is None else str(paper.year),
+            paper.source,
+            paper.found_via,
+        ]
+        final = decided.get(paper.id)
+        if final is None:
+            row += [""] * (len(SCREENING_COLUMNS) - len(row))
+        else:
+            d = final.decision
+            row += [
+                d.decision,
+                d.criterion,
+                criteria.get(d.criterion, ""),
+                d.reason,
+                f"{d.confidence:g}",
+                d.by,
+                final.source,
+                str(d.protocol_version),
+            ]
+        rows.append(row)
+    return _table(SCREENING_COLUMNS, rows)
+
+
+def charting_csv(store: ProjectStore) -> str:
+    """Every included paper (library order) with its final answer to each extract question.
+
+    Each question has two columns, ``Qn: <question>`` (the answer, or ``not reported``) and
+    ``Qn evidence`` (``p. N: "quote" (check; person|agent)``); a question with no answer leaves
+    both empty. Before scoping is approved there are no questions and no rows.
+    """
+    protocol = _adopted(store)
+    questions = protocol.extract_questions if protocol is not None else ()
+    header = list(CHARTING_FIXED)
+    for q in questions:
+        header += [f"{q.id}: {q.text}", f"{q.id} evidence"]
+    if protocol is None:
+        return _table(header, [])
+    papers = {paper_id: store.read_paper(paper_id) for paper_id in store.list_papers()}
+    keys = citation_keys(list(papers.values()))
+    answers = final_answers(store)
+    rows = []
+    for paper_id in included_papers(store):
+        paper = papers[paper_id]
+        row = [paper.id, keys[paper.id], paper.title, "" if paper.year is None else str(paper.year)]
+        for q in questions:
+            final = answers.get(paper_id, {}).get(q.id)
+            row += ["", ""] if final is None else [final.answer.answer, _evidence(final)]
+        rows.append(row)
+    return _table(header, rows)
+
+
+def export_tables(store: ProjectStore) -> list[str]:
+    """Write ``screening.csv`` and ``charting.csv`` under ``reports/``; returns their names."""
+    store.write_report_artifact(SCREENING_ARTIFACT, screening_csv(store))
+    store.write_report_artifact(CHARTING_ARTIFACT, charting_csv(store))
+    return [SCREENING_ARTIFACT, CHARTING_ARTIFACT]
+
+
+def _evidence(final: FinalAnswer) -> str:
+    answer = final.answer
+    if not answer.found:
+        return ""
+    check = answer.quote_check or "unchecked"
+    return f'p. {answer.page}: "{answer.quote}" ({check}; {final.source})'
+
+
+def _adopted(store: ProjectStore) -> Protocol | None:
+    version = store.meta.protocol_version
+    if version < 1:
+        return None
+    return protocol_from_yaml(store.read_version("protocol", version))
+
+
+def _criteria(protocol: Protocol | None) -> dict[str, str]:
+    if protocol is None:
+        return {}
+    return {c.id: c.text for c in (*protocol.inclusion, *protocol.exclusion)}
+
+
+def _table(header: tuple[str, ...] | list[str], rows: list[list[str]]) -> str:
+    buffer = StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow([csv_cell(h) for h in header])
+    for row in rows:
+        writer.writerow([csv_cell(cell) for cell in row])
+    return buffer.getvalue()
