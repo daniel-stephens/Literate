@@ -26,7 +26,8 @@ EXPORT_FILES = (
     CHARTING_ARTIFACT,
 )
 """Every file :func:`export_all` writes under ``reports/``, in the order it writes them; the same
-set as the store's ``REPORT_ARTIFACTS`` (a test holds the three lists together)."""
+set as the store's ``REPORT_ARTIFACTS``; ``tests/core/test_prisma_flow.py::
+test_export_all_writes_every_file`` holds them and what :func:`export_all` returns together."""
 
 
 def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
