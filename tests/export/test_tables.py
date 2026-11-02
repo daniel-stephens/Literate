@@ -28,7 +28,10 @@ PROTOCOL = Protocol.model_validate(
             {"id": "Q2", "text": "Is the code released?", "answer_type": "yes_no"},
             {"id": "Q3", "text": "What is left untested?", "kind": "gap", "serves": ["RQ1"]},
         ],
-        "inclusion": [{"id": "I1", "text": "Evaluates an LLM"}],
+        "inclusion": [
+            {"id": "I1", "text": "Evaluates an LLM"},
+            {"id": "I2", "text": "Uses long documents"},
+        ],
         "exclusion": [{"id": "E1", "text": "Not in English"}],
     }
 )
@@ -89,7 +92,7 @@ def _rows(text: str) -> list[list[str]]:
 
 
 def _screened(flow: ProjectFlow) -> None:
-    _decide(flow, "p-a", "include", "I1", "filter-agent")
+    _decide(flow, "p-a", "include", "I1,I2", "filter-agent")  # an agent include names every one
     _decide(flow, "p-b", "exclude", "E1", "filter-agent")
     _decide(flow, "p-b", "include", "manual", HUMAN)  # a person overturns the agent
     _decide(flow, "p-c", "exclude", "E1", "filter-agent")
@@ -107,8 +110,8 @@ def test_screening_lists_every_paper_with_its_final_decision(tmp_path: Path) -> 
     assert (a["citation_key"], a["decision"], a["criterion"], a["criterion_text"]) == (
         keys["p-a"],
         "include",
-        "I1",
-        "Evaluates an LLM",
+        "I1,I2",
+        "Evaluates an LLM; Uses long documents",
     )
     assert (a["decided_by"], a["decided_as"], a["confidence"], a["year"]) == (
         "filter-agent",
@@ -123,6 +126,16 @@ def test_screening_lists_every_paper_with_its_final_decision(tmp_path: Path) -> 
     assert by_id["p-c"]["criterion_text"] == "Not in English"
     d = by_id["p-d"]
     assert d["title"] == "Not screened" and all(d[c] == "" for c in SCREENING_COLUMNS[6:])
+
+
+def test_several_and_dropped_criteria_are_spelled_out(tmp_path: Path) -> None:
+    flow = _flow(tmp_path)
+    _decide(flow, "p-a", "exclude", "I2,E1", "filter-agent")
+    _decide(flow, "p-b", "exclude", "E1, E9", HUMAN)  # E9 was dropped by an amendment
+    header, *rows = _rows(screening_csv(flow.store))
+    text = {row[0]: dict(zip(header, row, strict=True))["criterion_text"] for row in rows}
+    assert text["p-a"] == "Uses long documents; Not in English"
+    assert text["p-b"] == "Not in English; [E9: not in the adopted protocol]"
 
 
 def test_charting_has_two_columns_per_extract_question(tmp_path: Path) -> None:

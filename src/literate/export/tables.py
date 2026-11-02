@@ -16,7 +16,7 @@ import csv
 from io import StringIO
 
 from literate.core.answers import FinalAnswer, final_answers
-from literate.core.decisions import final_decisions, included_papers
+from literate.core.decisions import MANUAL, final_decisions, included_papers
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore
 from literate.export.citations import citation_keys, csv_cell
@@ -46,9 +46,12 @@ CHARTING_FIXED = ("id", "citation_key", "title", "year")
 def screening_csv(store: ProjectStore) -> str:
     """Every library paper (library order) with its final screening decision, if any.
 
-    ``decided_as`` is ``person`` or ``agent``; ``criterion_text`` is the criterion's text in the
-    adopted protocol (empty for ``manual`` or a criterion it no longer has). An unscreened paper's
-    decision cells are empty.
+    ``decided_as`` is ``person`` or ``agent``. ``criterion`` holds one or more criterion ids joined
+    by commas (an agent's ``include`` names every inclusion criterion); ``criterion_text`` gives
+    each id's text in the adopted protocol, joined by ``"; "``, with an id the adopted protocol no
+    longer has (dropped by an amendment) shown as ``[I3: not in the adopted protocol]``. ``manual``
+    (a person's reason outside the criteria) has no text. An unscreened paper's decision cells are
+    empty.
     """
     papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
     keys = citation_keys(papers)
@@ -72,7 +75,7 @@ def screening_csv(store: ProjectStore) -> str:
             row += [
                 d.decision,
                 d.criterion,
-                criteria.get(d.criterion, ""),
+                _criterion_text(d.criterion, criteria),
                 d.reason,
                 f"{d.confidence:g}",
                 d.by,
@@ -131,6 +134,15 @@ def _adopted(store: ProjectStore) -> Protocol | None:
     if version < 1:
         return None
     return protocol_from_yaml(store.read_version("protocol", version))
+
+
+def _criterion_text(criterion: str, criteria: dict[str, str]) -> str:
+    texts = []
+    for cid in (part.strip() for part in criterion.split(",")):
+        if not cid or cid == MANUAL:
+            continue
+        texts.append(criteria.get(cid, f"[{cid}: not in the adopted protocol]"))
+    return "; ".join(texts)
 
 
 def _criteria(protocol: Protocol | None) -> dict[str, str]:
