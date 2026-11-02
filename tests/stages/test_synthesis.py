@@ -9,11 +9,18 @@ import pytest
 
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
+from literate.core.synthesis import (
+    SynthesisError,
+    synthesis_from_output,
+    synthesis_output_rules,
+    synthesis_output_schema,
+)
 from literate.runtime.base import ToolCall
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN
 from literate.stages.synthesis import AGENT_ID, run_synthesis
+from tests.core.test_gap_questions import RQ_PROTOCOL
 from tests.core.test_synthesis import _output
 from tests.stages.test_review import HUMAN, PROTOCOL, _to_review
 
@@ -200,8 +207,6 @@ def test_a_failed_submit_names_the_report_left_behind(
 
 def test_without_research_questions_the_schema_has_none() -> None:
     from literate.core.synthesis import (
-        SynthesisError,
-        synthesis_from_output,
         synthesis_output_schema,
     )
 
@@ -213,9 +218,6 @@ def test_without_research_questions_the_schema_has_none() -> None:
 
 
 def test_with_research_questions_the_schema_requires_them() -> None:
-    from literate.core.synthesis import synthesis_output_rules, synthesis_output_schema
-    from tests.core.test_gap_questions import RQ_PROTOCOL
-
     schema = synthesis_output_schema(RQ_PROTOCOL)
     assert "research_questions" in schema["required"]
     rules = synthesis_output_rules(RQ_PROTOCOL, ["p-two", "p-long"])["properties"]

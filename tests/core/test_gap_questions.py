@@ -184,6 +184,50 @@ def test_every_research_question_is_answered_once(changes: dict[str, Any], messa
         synthesis_from_output(_synthesis(**changes), RQ_PROTOCOL, {"p-long", "p-two"})
 
 
+@pytest.mark.parametrize(
+    ("research_questions", "reason"),
+    [
+        (
+            [
+                {"research_question_id": "RQ1", "answer": "LongBench."},
+                {"research_question_id": "RQ9", "answer": "Invented."},
+            ],
+            "has no entry for RQ2; answer each one exactly once",  # RQ9 takes RQ2's place
+        ),
+        (
+            [{"research_question_id": "RQ1", "answer": "LongBench."}],
+            "has 1 items, needs at least 2",
+        ),
+        (
+            [
+                {"research_question_id": "RQ1", "answer": "LongBench."},
+                {"research_question_id": "RQ1", "answer": "Again."},
+            ],
+            "has no entry for RQ2; answer each one exactly once",
+        ),
+    ],
+)
+def test_a_research_question_mismatch_gets_a_correction_turn(
+    flow: ProjectFlow, research_questions: list[dict[str, str]], reason: str
+) -> None:
+    flow.submit_manual_review(by=HUMAN)
+    flow.approve("review", by=HUMAN)
+    seen: list[str] = []
+    turns = [
+        FakeTurn.final(_synthesis(research_questions=research_questions)),
+        FakeTurn.final(_synthesis()),
+    ]
+
+    def script(messages: list[Any]) -> FakeTurn | None:
+        seen.extend(str(m.model_dump()) for m in messages[1:])
+        return turns.pop(0) if turns else None
+
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    outcome = run_synthesis(flow, FakeRuntime(script, tracker), tracker)
+    assert outcome.ok, outcome.reason
+    assert any(reason in text for text in seen)  # the rejection named the problem
+
+
 def test_a_gap_question_must_be_synthesised(flow: ProjectFlow) -> None:
     output = _synthesis()
     output["questions"] = output["questions"][:3]

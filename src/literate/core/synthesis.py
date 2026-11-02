@@ -204,7 +204,10 @@ def synthesis_output_rules(protocol: Protocol, included: Collection[str]) -> dic
 
 
 def _one_each(ids: list[str], key: str, items: dict[str, Any], verb: str) -> dict[str, Any]:
-    """An array rule: exactly one item per id in ``ids`` (by ``key``), each matching ``items``."""
+    """An array rule: exactly one item per id in ``ids`` (by ``key``), each matching ``items``.
+
+    Each id has its own ``contains``, so a rejection names one missing id per correction turn
+    (the one the validator reports first)."""
     return {
         "minItems": len(ids),
         "maxItems": len(ids),
