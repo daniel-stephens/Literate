@@ -275,6 +275,22 @@ class Note(HumanAction):
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 """Largest PDF one upload request may carry."""
+REPORT_FILE = "report.md"
+"""The name the latest synthesis report version is listed and downloaded under."""
+REPORT_MEDIA_TYPES = {
+    "json": "application/json; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+    "bib": "application/x-bibtex; charset=utf-8",
+    "csv": "text/csv; charset=utf-8",
+}
+
+
+def _report_path(store: ProjectStore, name: str) -> Path | None:
+    """Where a report file is (the latest report version for :data:`REPORT_FILE`), or ``None``."""
+    if name == REPORT_FILE:
+        versions = store.list_versions("report")
+        return store.version_path("report", versions[-1]) if versions else None
+    return store.report_artifact_path(name)
 
 
 class ConfigIn(HumanAction):
@@ -1340,21 +1356,3 @@ async def _event_stream(path: Path, after: int, follow: bool) -> AsyncIterator[s
             yield PING
         await asyncio.sleep(POLL_SECONDS)
         quiet += POLL_SECONDS
-
-
-REPORT_FILE = "report.md"
-"""The name the latest synthesis report version is listed and downloaded under."""
-REPORT_MEDIA_TYPES = {
-    "json": "application/json; charset=utf-8",
-    "md": "text/markdown; charset=utf-8",
-    "bib": "application/x-bibtex; charset=utf-8",
-    "csv": "text/csv; charset=utf-8",
-}
-
-
-def _report_path(store: ProjectStore, name: str) -> Path | None:
-    """Where a report file is (the latest report version for :data:`REPORT_FILE`), or ``None``."""
-    if name == REPORT_FILE:
-        versions = store.list_versions("report")
-        return store.version_path("report", versions[-1]) if versions else None
-    return store.report_artifact_path(name)

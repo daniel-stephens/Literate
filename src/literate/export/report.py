@@ -25,7 +25,8 @@ EXPORT_FILES = (
     SCREENING_ARTIFACT,
     CHARTING_ARTIFACT,
 )
-"""Every file :func:`export_all` writes under ``reports/``, in the order it writes them."""
+"""Every file :func:`export_all` writes under ``reports/``, in the order it writes them; the same
+set as the store's ``REPORT_ARTIFACTS`` (a test holds the three lists together)."""
 
 
 def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
@@ -36,5 +37,5 @@ def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
     )
     store.write_report_artifact(PRISMA_DIAGRAM, render_prisma(counts))
     export_library(store)
-    export_tables(store)
-    return list(EXPORT_FILES), counts
+    tables = export_tables(store)
+    return [PRISMA_JSON, PRISMA_DIAGRAM, BIBTEX_ARTIFACT, CSV_ARTIFACT, *tables], counts

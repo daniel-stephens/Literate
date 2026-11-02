@@ -800,8 +800,9 @@ class ProjectStore:
         return self._path / "reports" / name
 
     def write_report_artifact(self, name: str, content: str | bytes) -> Path:
-        """Atomically replace ``reports/<name>`` (one of ``prisma.json``, ``prisma.md``,
-        ``references.bib``, ``papers.csv``).
+        """Atomically replace ``reports/<name>``, one of :data:`REPORT_ARTIFACTS` (the files the
+        export writes: ``prisma.json``, ``prisma.md``, ``references.bib``, ``papers.csv``,
+        ``screening.csv``, ``charting.csv``).
 
         These are regenerated outputs, so they are replaced rather than versioned; the report text
         itself is versioned through :meth:`write_version`.
