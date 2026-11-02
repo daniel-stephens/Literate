@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H5-7 (#285): the Synthesis view has a **Reports** panel: **Export now** writes the PRISMA counts and diagram, references, and the library, screening and charting tables, and every written file (and the latest synthesis report) has a download link. API: `GET /projects/{slug}/reports` and `GET /projects/{slug}/reports/{name}`.
 - H6-19 (#283): the synthesis agent is given the protocol's own output schema (no `research_questions` when the protocol has none) and rules that give it a correction turn when it misses or repeats a question or research question, or cites a paper that is not included; it has 6 turns instead of 4.
 - H4-6 (#281): the export writes the screening record (`reports/screening.csv`: every paper's final decision, criterion and its text, reason, and who decided) and the charting table (`reports/charting.csv`: every included paper's final answer to each extract question with its quote, page, quote check and whether a person or the agent gave it), with `literate export`, `POST /projects/{slug}/export` and the synthesis sign-off.
 - H6-18 (#279): when a review answer's quote is not found or is on another page, the review agent gets one repair run for those questions only, with the cited pages shown; a better-checked quote (or `found: false`) replaces the first answer, anything else keeps it. The quote check and the auto-approval gate are unchanged.

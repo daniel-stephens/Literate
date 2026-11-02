@@ -1,0 +1,88 @@
+"""Listing and downloading the exports and the report (issue H5-7)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from literate.api.app import create_app
+from literate.core.flow import ProjectFlow
+from literate.export.report import EXPORT_FILES
+
+HUMAN = "dana"
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> TestClient:
+    return TestClient(create_app(tmp_path), raise_server_exceptions=False)
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    from tests.stages.test_review import _to_review
+
+    flow = ProjectFlow.create(tmp_path, "rev", "Review", "scoping")
+    _to_review(flow, start=False, blank=False)
+    return flow
+
+
+def test_nothing_is_written_before_an_export(client: TestClient, flow: ProjectFlow) -> None:
+    listed = client.get("/projects/rev/reports")
+    assert listed.status_code == 200
+    body = listed.json()
+    assert [f["name"] for f in body["files"]] == [*EXPORT_FILES, "report.md"]
+    assert all(
+        f == {"name": f["name"], "exists": False, "bytes": None, "modified": None}
+        for f in body["files"]
+    )
+    assert body["report_version"] is None
+    missing = client.get("/projects/rev/reports/charting.csv")
+    assert missing.status_code == 404 and "export first" in missing.json()["detail"]
+    assert client.get("/projects/rev/reports/report.md").status_code == 404
+
+
+def test_an_export_is_listed_and_each_file_downloads(client: TestClient, flow: ProjectFlow) -> None:
+    assert client.post("/projects/rev/export").status_code == 200
+    files = {f["name"]: f for f in client.get("/projects/rev/reports").json()["files"]}
+    assert all(files[name]["exists"] and files[name]["bytes"] > 0 for name in EXPORT_FILES)
+    assert files["screening.csv"]["modified"].endswith("+00:00")
+    assert not files["report.md"]["exists"]
+    got = client.get("/projects/rev/reports/screening.csv")
+    assert got.status_code == 200
+    assert got.headers["content-type"] == "text/csv; charset=utf-8"
+    assert got.headers["content-disposition"] == 'attachment; filename="rev-screening.csv"'
+    assert got.text == flow.store.read_report_artifact("screening.csv")
+    kinds = {
+        "prisma.json": "application/json",
+        "prisma.md": "text/markdown",
+        "references.bib": "application/x-bibtex",
+        "charting.csv": "text/csv",
+    }
+    for name, kind in kinds.items():
+        assert client.get(f"/projects/rev/reports/{name}").headers["content-type"].startswith(kind)
+
+
+def test_report_md_is_the_latest_report_version(client: TestClient, flow: ProjectFlow) -> None:
+    flow.store.write_version("report", "# First\n")
+    flow.store.write_version("report", "# Second\n")
+    listed = client.get("/projects/rev/reports").json()
+    assert listed["report_version"] == 2
+    got = client.get("/projects/rev/reports/report.md")
+    assert got.status_code == 200 and got.text == "# Second\n"
+    assert got.headers["content-disposition"] == 'attachment; filename="rev-report.md"'
+
+
+@pytest.mark.parametrize(
+    "name", ["events.jsonl", "report.v001.md", "papers.csv.bak", "project.yaml"]
+)
+def test_only_known_files_can_be_downloaded(
+    client: TestClient, flow: ProjectFlow, name: str
+) -> None:
+    assert client.get(f"/projects/rev/reports/{name}").status_code == 404
+
+
+def test_an_unknown_project_is_a_404(client: TestClient) -> None:
+    assert client.get("/projects/nope/reports").status_code == 404
+    assert client.get("/projects/nope/reports/prisma.json").status_code == 404

@@ -1,0 +1,103 @@
+// The review's outputs (SPEC §3.8 synthesis output, H5-7): the PRISMA counts and diagram, the
+// references, the library, screening and charting tables, and the latest synthesis report, each a
+// download. "Export now" writes the export files from the review as it stands; it never moves a stage.
+import { useEffect, useState } from "react";
+import { api, type ReportFile } from "./api";
+
+interface Props {
+  slug: string;
+  /** Bumped when the project changes, so the list reloads. */
+  revision: number;
+}
+
+const ABOUT: Record<string, string> = {
+  "prisma.json": "PRISMA flow counts (JSON)",
+  "prisma.md": "PRISMA flow diagram (Mermaid)",
+  "references.bib": "References (BibTeX)",
+  "papers.csv": "The library (CSV)",
+  "screening.csv": "Screening record: every paper's decision and why (CSV)",
+  "charting.csv": "Charting table: each included paper's answers with quotes (CSV)",
+  "report.md": "Synthesis report (Markdown)",
+};
+
+/** A list of the review's report files with a download link each, and an Export now button. */
+export default function ReportsPanel({ slug, revision }: Props) {
+  const [files, setFiles] = useState<ReportFile[] | null>(null);
+  const [version, setVersion] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loads, setLoads] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    api
+      .reports(slug)
+      .then((loaded) => {
+        if (!current) return;
+        setFiles(loaded.files);
+        setVersion(loaded.report_version);
+      })
+      .catch((err: Error) => current && setError(err.message));
+    return () => {
+      current = false;
+    };
+  }, [slug, revision, loads]);
+
+  async function exportNow() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.exportAll(slug);
+      setLoads((n) => n + 1);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="reports" aria-label="Reports">
+      <div className="reports-head">
+        <h2>Reports</h2>
+        <button type="button" disabled={busy} onClick={() => void exportNow()}>
+          {busy ? "Exporting…" : "Export now"}
+        </button>
+      </div>
+      <p className="hint">
+        Export writes the files from the review as it stands; signing off the synthesis writes them too.
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {files && (
+        <ul className="report-files">
+          {files.map((file) => (
+            <li key={file.name}>
+              {file.exists ? (
+                <a href={api.reportUrl(slug, file.name)} download>
+                  {file.name}
+                </a>
+              ) : (
+                <span className="missing">{file.name}</span>
+              )}
+              <span className="about">
+                {ABOUT[file.name] ?? file.name}
+                {file.name === "report.md" && version !== null ? ` · v${version}` : ""}
+              </span>
+              <span className="when">{file.exists ? written(file) : "not written yet"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function written(file: ReportFile): string {
+  const when = file.modified ? new Date(file.modified).toLocaleString() : "";
+  const size = file.bytes === null ? "" : file.bytes < 1024 ? `${file.bytes} B` : `${Math.round(file.bytes / 1024)} KB`;
+  return [when, size].filter(Boolean).join(" · ");
+}

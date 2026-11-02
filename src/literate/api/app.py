@@ -27,12 +27,13 @@ import json
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from literate import __version__
@@ -76,7 +77,7 @@ from literate.core.store import (
     UnknownRecordError,
 )
 from literate.core.views import checkpoint_view
-from literate.export.report import export_all
+from literate.export.report import EXPORT_FILES, export_all
 from literate.ingest.upload import UploadError, library_summary, submit_library, upload_data
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
@@ -274,6 +275,22 @@ class Note(HumanAction):
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 """Largest PDF one upload request may carry."""
+REPORT_FILE = "report.md"
+"""The name the latest synthesis report version is listed and downloaded under."""
+REPORT_MEDIA_TYPES = {
+    "json": "application/json; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+    "bib": "application/x-bibtex; charset=utf-8",
+    "csv": "text/csv; charset=utf-8",
+}
+
+
+def _report_path(store: ProjectStore, name: str) -> Path | None:
+    """Where a report file is (the latest report version for :data:`REPORT_FILE`), or ``None``."""
+    if name == REPORT_FILE:
+        versions = store.list_versions("report")
+        return store.version_path("report", versions[-1]) if versions else None
+    return store.report_artifact_path(name)
 
 
 class ConfigIn(HumanAction):
@@ -1049,6 +1066,45 @@ def create_app(
         with writing(slug):
             files, counts = export_all(ProjectStore.open(root, slug))
         return {"files": [f"reports/{f}" for f in files], "prisma": counts.model_dump(mode="json")}
+
+    @app.get("/projects/{slug}/reports")
+    def list_reports(slug: str) -> dict[str, Any]:
+        """The export files and the latest synthesis report (``report.md``), each with whether it
+        has been written, its size and when."""
+        store = ProjectStore.open(root, slug)
+        files = []
+        for name in (*EXPORT_FILES, REPORT_FILE):
+            path = _report_path(store, name)
+            stat = path.stat() if path is not None else None
+            files.append(
+                {
+                    "name": name,
+                    "exists": stat is not None,
+                    "bytes": stat.st_size if stat is not None else None,
+                    "modified": (
+                        datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
+                        if stat is not None
+                        else None
+                    ),
+                }
+            )
+        latest = store.list_versions("report")
+        return {"files": files, "report_version": latest[-1] if latest else None}
+
+    @app.get("/projects/{slug}/reports/{name}")
+    def download_report(slug: str, name: str) -> Response:
+        """One export file, or ``report.md`` (the latest synthesis report), as a download."""
+        if name not in (*EXPORT_FILES, REPORT_FILE):
+            raise RecordNotFoundError(f"no report file {name!r}")
+        path = _report_path(ProjectStore.open(root, slug), name)
+        if path is None:
+            raise RecordNotFoundError(f"{name} has not been written yet; export first")
+        filename = f"{slug}-{name}"
+        return Response(
+            content=path.read_bytes(),
+            media_type=REPORT_MEDIA_TYPES[name.rsplit(".", 1)[-1]],
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.post("/projects/{slug}/merges")
     def retry_merges(slug: str, body: HumanAction) -> dict[str, Any]:
