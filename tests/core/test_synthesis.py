@@ -220,7 +220,8 @@ def test_ids_in_theme_and_contradiction_text_are_cited_too(flow: ProjectFlow) ->
 
 def test_bracketed_ids_and_a_stray_bracket(flow: ProjectFlow) -> None:
     output = {
-        "overview": "See [p-long, p-two] and [p-two]; a stray [sic then p-long; p-two(2024).",
+        "overview": "See [p-long, p-two] and [p-two]; a stray [sic then p-long; p-two(2024). "
+        "(p-long)(2023)",
         "questions": [{"question_id": q, "summary": "x"} for q in ("Q1", "Q2", "Q3")],
     }
     synthesis = synthesis_from_output(output, PROTOCOL, INCLUDED)
@@ -228,7 +229,8 @@ def test_bracketed_ids_and_a_stray_bracket(flow: ProjectFlow) -> None:
     keys = citation_keys([flow.store.read_paper(p) for p in flow.store.list_papers()])
     long, two = keys["p-long"], keys["p-two"]
     assert (
-        f"See [{long}; {two}] and [{two}]; a stray [sic then [{long}]; [{two}] (2024)." in report
+        f"See [{long}; {two}] and [{two}]; a stray [sic then [{long}]; [{two}] (2024). "
+        f"[{long}] (2023)" in report
     )  # "[K](2024)" would render as a link, so a space keeps it text
     assert cited_papers(synthesis, ["p-long", "p-two"]) == ["p-long", "p-two"]
 

@@ -408,7 +408,9 @@ def _cite_prose(
     def as_group(match: re.Match[str]) -> str:
         members = ids.findall(match.group(1))
         found.extend(members)
-        return "[" + "; ".join(keys[m] for m in members) + "]"
+        after = text[match.end() : match.end() + 1]
+        space = " " if after in ("(", "[") else ""  # "[K](…" would render as a link
+        return "[" + "; ".join(keys[m] for m in members) + "]" + space
 
     def as_one(match: re.Match[str]) -> str:
         found.append(match.group(0))
@@ -422,7 +424,11 @@ def _cite_prose(
 
 def prose_citations(synthesis: Synthesis, included: list[str]) -> list[str]:
     """The included papers the synthesis names by id in its prose (overview, summaries, gaps,
-    theme and contradiction text, research question answers), in order, once each."""
+    theme and contradiction text, research question answers), in order, once each.
+
+    It reads the raw text while :func:`render_report` cites after :func:`_plain`; the two agree
+    because ``_plain`` changes only whitespace, ``&<>`` (to entities ending in ``;``) and a
+    leading marker, never a word character or hyphen beside an id. Keep it so."""
     ids = _citable(included)
     if ids is None:
         return []
