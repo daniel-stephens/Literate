@@ -8,6 +8,7 @@ import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
 import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
+import ReportsPanel from "./ReportsPanel";
 import ReviewPage from "./ReviewPage";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
@@ -250,6 +251,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               onChanged={() => setRevision((n) => n + 1)}
             />
           )}
+
+          {viewing === "synthesis" && <ReportsPanel slug={slug} revision={revision} />}
 
           {viewing === "scoping" &&
             currentStage === "scoping" &&

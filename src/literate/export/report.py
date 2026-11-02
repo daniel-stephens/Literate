@@ -13,10 +13,19 @@ import json
 from literate.core.prisma import Prisma, prisma, render_prisma
 from literate.core.store import ProjectStore
 from literate.export.citations import BIBTEX_ARTIFACT, CSV_ARTIFACT, export_library
-from literate.export.tables import export_tables
+from literate.export.tables import CHARTING_ARTIFACT, SCREENING_ARTIFACT, export_tables
 
 PRISMA_JSON = "prisma.json"
 PRISMA_DIAGRAM = "prisma.md"
+EXPORT_FILES = (
+    PRISMA_JSON,
+    PRISMA_DIAGRAM,
+    BIBTEX_ARTIFACT,
+    CSV_ARTIFACT,
+    SCREENING_ARTIFACT,
+    CHARTING_ARTIFACT,
+)
+"""Every file :func:`export_all` writes under ``reports/``, in the order it writes them."""
 
 
 def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
@@ -27,5 +36,5 @@ def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
     )
     store.write_report_artifact(PRISMA_DIAGRAM, render_prisma(counts))
     export_library(store)
-    tables = export_tables(store)
-    return [PRISMA_JSON, PRISMA_DIAGRAM, BIBTEX_ARTIFACT, CSV_ARTIFACT, *tables], counts
+    export_tables(store)
+    return list(EXPORT_FILES), counts

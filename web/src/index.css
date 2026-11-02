@@ -1087,3 +1087,22 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .page-text mark { background: #fde68a; color: inherit; border-radius: 0.15rem; padding: 0 0.05rem; }
 .select-hint { margin: 0; padding: 0.5rem 1.15rem; border-top: 1px solid var(--line); }
 .evidence-source .viewer-pdf { flex: 1; }
+
+/* Reports panel (H5-7) */
+.reports { margin-top: 1.5rem; }
+.reports-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.report-files { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.report-files li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) 1fr auto;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--line);
+  align-items: baseline;
+}
+.report-files .missing { color: var(--ink-faint); }
+.report-files .about { color: var(--ink-soft); }
+.report-files .when { color: var(--ink-faint); font-size: 0.85em; white-space: nowrap; }
+@media (max-width: 640px) {
+  .report-files li { grid-template-columns: 1fr; gap: 0.1rem; }
+}

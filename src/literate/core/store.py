@@ -470,6 +470,12 @@ class ProjectStore:
         _atomic_create(target, text.encode("utf-8"))
         return number
 
+    def version_path(self, kind: DocumentKind, number: int) -> Path | None:
+        """Where one version of ``kind`` is, or ``None`` if it does not exist."""
+        folder, pattern = self._version_dir(kind)
+        target = folder / pattern.format(n=number)
+        return target if target.is_file() else None
+
     def read_version(self, kind: DocumentKind, number: int) -> str:
         """Text of one version of ``kind``.
 
@@ -804,6 +810,15 @@ class ProjectStore:
         data = content.encode("utf-8") if isinstance(content, str) else content
         _atomic_write(target, data)
         return target
+
+    def report_artifact_path(self, name: str) -> Path | None:
+        """Where a report artefact is, or ``None`` if it has not been generated.
+
+        Raises:
+            ValueError: ``name`` is not a report artefact.
+        """
+        target = self._artifact_file(name)
+        return target if target.is_file() else None
 
     def read_report_artifact(self, name: str) -> str:
         """Text of a report artefact.

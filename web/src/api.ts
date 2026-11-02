@@ -339,6 +339,19 @@ export interface ConnectorCheck {
   ms: number;
 }
 
+export interface ReportFile {
+  name: string;
+  exists: boolean;
+  bytes: number | null;
+  /** ISO time it was written, or null. */
+  modified: string | null;
+}
+
+export interface Reports {
+  files: ReportFile[];
+  report_version: number | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -466,6 +479,11 @@ export const api = {
   pages: (slug: string, id: string) =>
     call<{ pages: { page: number; text: string }[] }>("GET", `/projects/${enc(slug)}/papers/${enc(id)}/pages`),
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
+  /** The export files and the latest report, with whether each has been written. */
+  reports: (slug: string) => call<Reports>("GET", `/projects/${enc(slug)}/reports`),
+  /** Write every export file now (PRISMA, BibTeX and the CSV tables). */
+  exportAll: (slug: string) => call<{ files: string[] }>("POST", `/projects/${enc(slug)}/export`),
+  reportUrl: (slug: string, name: string) => `/api/projects/${enc(slug)}/reports/${enc(name)}`,
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
   /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */

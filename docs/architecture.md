@@ -1247,6 +1247,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
 | `POST /projects/{slug}/export` | `export` |
+| `GET /projects/{slug}/reports` (each export file in `EXPORT_FILES` order and `report.md`, the latest report version, with `exists`, `bytes`, `modified`; and `report_version`), `GET /projects/{slug}/reports/{name}` (that file as an attachment named `<slug>-<name>`, with its media type; an unknown name or a file not written yet is 404) | (web only; H5-7) |
 | `POST /projects/{slug}/merges` | `merge` |
 
 A bad row, an id that is not a person's, or a bad upload is 422 (`DecisionError`, `AnswerError`,
