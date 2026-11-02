@@ -1,0 +1,43 @@
+{
+  "slug": "eval-benchmarks-20261102-synth",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "review",
+  "stopped": "review: TransitionError: review cannot be auto-approved: answers in 1 paper cite quotes that were not found (p-060c8184f32c); a person must check them",
+  "quote_check_rate": 0.9361702127659575,
+  "quote_checks": {
+    "exact": 20,
+    "fuzzy": 24,
+    "wrong_page": 2,
+    "not_found": 1
+  },
+  "filter_agreement": 1.0,
+  "filter_kappa": 1.0,
+  "filter_compared": 9,
+  "answers_filled": 0.9791666666666666,
+  "cost_by_stage": {
+    "scoping": 0.002036,
+    "filter": 0.013021,
+    "review": 0.101643
+  },
+  "total_cost_usd": 0.1167,
+  "wall_seconds": {
+    "scoping": 12.426,
+    "gather.upload": 11.71,
+    "gather.search": 0.003,
+    "gather.snowball": 0.003,
+    "filter": 55.424,
+    "review": 122.67
+  },
+  "total_wall_seconds": 202.236,
+  "stand_in": "eval-provisional",
+  "protocol": "fixed:eval/protocol.yaml (provisional)",
+  "drafted_criteria": [
+    "I1: Studies examining the evaluation of large language models on multi-step reasoning or long documents.",
+    "I2: Empirical studies and benchmarks focused on language models.",
+    "E1: Studies not related to language models.",
+    "E2: Literature reviews without empirical data."
+  ]
+}
