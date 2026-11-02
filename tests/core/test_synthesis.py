@@ -10,7 +10,12 @@ import pytest
 
 from literate.core.flow import ProjectFlow
 from literate.core.models import PaperRecord
-from literate.core.synthesis import SynthesisError, render_report, synthesis_from_output
+from literate.core.synthesis import (
+    SynthesisError,
+    cited_papers,
+    render_report,
+    synthesis_from_output,
+)
 from literate.export.citations import citation_keys, papers_to_bibtex
 from tests.stages.test_review import HUMAN, PROTOCOL, _to_review
 
@@ -211,6 +216,39 @@ def test_ids_in_theme_and_contradiction_text_are_cited_too(flow: ProjectFlow) ->
     long, two = keys["p-long"], keys["p-two"]
     assert f"- **Shared**: As [{two}] says. [{long}]" in report
     assert f"- [{long}] vs [{two}]. [{long}; {two}]" in report
+
+
+def test_bracketed_ids_and_a_stray_bracket(flow: ProjectFlow) -> None:
+    output = {
+        "overview": "See [p-long, p-two] and [p-two]; a stray [sic then p-long; p-two(2024).",
+        "questions": [{"question_id": q, "summary": "x"} for q in ("Q1", "Q2", "Q3")],
+    }
+    synthesis = synthesis_from_output(output, PROTOCOL, INCLUDED)
+    report = render_report(synthesis, flow.store, PROTOCOL)
+    keys = citation_keys([flow.store.read_paper(p) for p in flow.store.list_papers()])
+    long, two = keys["p-long"], keys["p-two"]
+    assert (
+        f"See [{long}; {two}] and [{two}]; a stray [sic then [{long}]; [{two}] (2024)." in report
+    )  # "[K](2024)" would render as a link, so a space keeps it text
+    assert cited_papers(synthesis, ["p-long", "p-two"]) == ["p-long", "p-two"]
+
+
+def test_research_question_answers_cite_papers(flow: ProjectFlow) -> None:
+    from tests.core.test_gap_questions import RQ_PROTOCOL, _synthesis
+
+    answer = {"research_question_id": "RQ1", "answer": "LongBench, released (p-long, p-two)."}
+    output = _synthesis(
+        research_questions=[answer, {"research_question_id": "RQ2", "answer": "Long inputs."}]
+    )
+    output["questions"][0]["themes"] = []  # no theme cites anything
+    synthesis = synthesis_from_output(output, RQ_PROTOCOL, INCLUDED)
+    assert synthesis.cited() == []
+    report = render_report(synthesis, flow.store, RQ_PROTOCOL)
+    keys = citation_keys([flow.store.read_paper(p) for p in flow.store.list_papers()])
+    long, two = keys["p-long"], keys["p-two"]
+    assert f"## RQ1. Which benchmarks are used?\n\nLongBench, released [{long}; {two}]." in report
+    evidence = report.split("## Evidence", 1)[1]
+    assert f"### [{long}] LongBench" in evidence and f"### [{two}] A second benchmark" in evidence
 
 
 def test_keys_match_the_bibtex_export(flow: ProjectFlow) -> None:

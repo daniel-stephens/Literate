@@ -291,14 +291,11 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
     def cite(ids: tuple[str, ...]) -> str:
         return "[" + "; ".join(keys[p] for p in ids) + "]"
 
-    in_prose: list[str] = []
     citable = _citable(included_ids)
 
     def prose(text: str) -> str:
         """``text`` as plain text with each included paper's id turned into its ``[key]``."""
-        cited_text, found = _cite_prose(_plain(text), keys, citable)
-        in_prose.extend(found)
-        return cited_text
+        return _cite_prose(_plain(text), keys, citable)[0]
 
     lines = [
         f"# {_plain(store.meta.name)}: literature review report",
@@ -362,7 +359,7 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
             lines += ["", "## Other questions"]
             for q in unmapped:
                 lines += findings_of(findings[q.id], "###")
-    cited = sorted({*synthesis.cited(), *in_prose}, key=lambda p: keys[p])
+    cited = sorted(cited_papers(synthesis, included_ids), key=lambda p: keys[p])
     lines += ["", "## Evidence", ""]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
@@ -399,40 +396,49 @@ def _citable(ids: list[str]) -> re.Pattern[str] | None:
 def _cite_prose(
     text: str, keys: dict[str, str], ids: re.Pattern[str] | None
 ) -> tuple[str, list[str]]:
-    """``text`` with included paper ids as citations: a parenthesised list of ids only
-    (``(p-a, p-b)``) becomes ``[Ka; Kb]``, any other id ``[Ka]``; and the ids found, in order."""
+    """``text`` with included paper ids as citations: a list made only of ids, in parentheses or
+    brackets (``(p-a, p-b)``, ``[p-a]``), becomes ``[Ka; Kb]``, and any other id ``[Ka]``; and the
+    ids found, in order. Keys are alphanumeric, so a key put in never matches an id again."""
     if ids is None:
         return text, []
     found: list[str] = []
     one = ids.pattern
-    group = re.compile(rf"\(\s*({one}(?:\s*[,;]\s*{one})*)\s*\)")
+    group = re.compile(rf"[(\[]\s*({one}(?:\s*[,;]\s*{one})*)\s*[)\]]")
 
     def as_group(match: re.Match[str]) -> str:
         members = ids.findall(match.group(1))
         found.extend(members)
         return "[" + "; ".join(keys[m] for m in members) + "]"
 
-    text = group.sub(as_group, text)
-    return _replace_bare(text, ids, keys, found), found
-
-
-def _replace_bare(text: str, ids: re.Pattern[str], keys: dict[str, str], found: list[str]) -> str:
-    """Each id not already inside a ``[...]`` citation becomes ``[key]``."""
-    out: list[str] = []
-    last = 0
-    for match in ids.finditer(text):
-        if _inside_brackets(text, match.start()):
-            continue
-        out.append(text[last : match.start()])
-        out.append(f"[{keys[match.group(0)]}]")
+    def as_one(match: re.Match[str]) -> str:
         found.append(match.group(0))
-        last = match.end()
-    out.append(text[last:])
-    return "".join(out)
+        after = text_now[match.end() : match.end() + 1]
+        space = " " if after in ("(", "[") else ""  # "[K](…" would render as a link
+        return f"[{keys[match.group(0)]}]{space}"
+
+    text_now = group.sub(as_group, text)
+    return ids.sub(as_one, text_now), found
 
 
-def _inside_brackets(text: str, at: int) -> bool:
-    return text.rfind("[", 0, at) > text.rfind("]", 0, at)
+def prose_citations(synthesis: Synthesis, included: list[str]) -> list[str]:
+    """The included papers the synthesis names by id in its prose (overview, summaries, gaps,
+    theme and contradiction text, research question answers), in order, once each."""
+    ids = _citable(included)
+    if ids is None:
+        return []
+    texts = [synthesis.overview]
+    for item in synthesis.questions:
+        texts += [item.summary, *item.gaps]
+        texts += [t.description for t in item.themes]
+        texts += [c.description for c in item.contradictions]
+    texts += [r.answer for r in synthesis.research_questions]
+    return list(dict.fromkeys(m for text in texts for m in ids.findall(text)))
+
+
+def cited_papers(synthesis: Synthesis, included: list[str]) -> list[str]:
+    """Every paper the report cites: theme and contradiction citations, then papers named in
+    the prose (:func:`prose_citations`), once each. Evidence and References list these."""
+    return list(dict.fromkeys([*synthesis.cited(), *prose_citations(synthesis, included)]))
 
 
 def _reference(paper: PaperRecord) -> str:

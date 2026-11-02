@@ -276,3 +276,18 @@ def test_the_prompt_asks_for_themes_and_ids() -> None:
     prompt = " ".join(SYSTEM_PROMPT.split())
     assert "Every question that papers answer needs at least one theme." in prompt
     assert "Whenever you mention a paper in any text, write its id" in prompt
+
+
+def test_papers_named_in_the_prose_count_as_cited(flow: ProjectFlow) -> None:
+    output = {
+        "overview": "Two papers.",
+        "questions": [
+            {"question_id": "Q1", "summary": "LongBench (p-long, p-two)."},
+            {"question_id": "Q2", "summary": "Code is released."},
+            {"question_id": "Q3", "summary": "Mostly QA."},
+        ],
+    }
+    outcome, _ = _run(flow, FakeTurn.final(output))
+    assert outcome.ok and outcome.cited == 2
+    (submit,) = [e for e in _events(flow, "stage.submit") if e.stage == "synthesis"]
+    assert "2 papers cited" in submit.data["summary"]

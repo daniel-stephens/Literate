@@ -29,6 +29,7 @@ from literate.core.synthesis import (
     ResearchAnswer,
     Synthesis,
     SynthesisError,
+    cited_papers,
     render_report,
     synthesis_from_output,
     synthesis_output_rules,
@@ -255,7 +256,7 @@ def _write_and_submit(
         "themes": sum(len(q.themes) for q in synthesis.questions),
         "gaps": sum(len(q.gaps) for q in synthesis.questions),
         "contradictions": sum(len(q.contradictions) for q in synthesis.questions),
-        "cited": len(synthesis.cited()),
+        "cited": len(cited_papers(synthesis, included_papers(flow.store))),
     }
     written: int | None = None
     try:

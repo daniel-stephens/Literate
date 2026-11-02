@@ -1146,8 +1146,9 @@ only, so a breach gets a correction turn with the reason; the run has 6 turns.
 that papers answer and for a paper's id wherever a paper is named. A valid synthesis is rendered with
 `render_report` (which turns each included paper's id written in the prose, overview, summaries,
 gaps, theme and contradiction descriptions and research question answers, into its `[key]`, a
-parenthesised list of ids into one `[k1; k2]`, and counts those papers as cited in Evidence and
-References, H6-20), written as the next `report` version and submitted with `synthesis vN: Q
+list of ids in parentheses or brackets into one `[k1; k2]`, and lists those papers in Evidence and
+References; `cited_papers` gives that set, which the submit summary's "papers cited" counts too,
+H6-20), written as the next `report` version and submitted with `synthesis vN: Q
 questions, T themes, G gaps, C contradictions, P papers cited`. With no included papers the agent
 is not called, and the report says so for every question. Invalid output, runtime errors and the
 budget fail the checkpoint with the reason and write no report. Approving `synthesis` (the
