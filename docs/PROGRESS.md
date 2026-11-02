@@ -27,7 +27,7 @@ export was written.
 - #286 H5-7: the web UI's Reports panel exports and downloads every report file
 - #288 H6-20: paper ids in the report's prose become citations and count as cited
 
-**Eval (SPEC §6), gpt-4o-mini, fixed protocol.** 3 live runs today, $0.41; **$7.05** of the $25 cap.
+**Eval (SPEC §6), gpt-4o-mini, fixed protocol.** 3 live runs and one synthesis re-run today, $0.41; **$7.05** of the $25 cap.
 
 | Metric | Before H6-18 (e2e) | After H6-18 (repair) | After H6-19 (synth) |
 |---|---|---|---|
