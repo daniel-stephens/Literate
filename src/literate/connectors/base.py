@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -31,6 +32,11 @@ MAX_LIMIT = 100
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 MAX_RETRY_AFTER = 60.0
 """Longest ``Retry-After`` (seconds) the client honours; a longer one is capped to this."""
+_LAST_REQUEST: dict[str, float] = {}
+"""Per connector, when this process last sent it a request (``clock`` time, at the send)."""
+_PACING_LOCKS: dict[str, threading.Lock] = {}
+"""One lock per paced connector, held while its next request waits its turn."""
+_PACING_LOCKS_GUARD = threading.Lock()
 USER_AGENT = "literate/0.0.1 (literature review harness)"
 _ID_UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -165,8 +171,15 @@ class HttpClient:
         backoff: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
         secrets: tuple[str, ...] = (),
+        min_interval: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """``secrets`` (API keys) are replaced by ``***`` in every error message."""
+        """``secrets`` (API keys) are replaced by ``***`` in every error message.
+
+        ``min_interval`` is the least time, in seconds, between two requests to this connector
+        from any of its clients in the process (retries included), for APIs that ask clients to
+        space their requests (arXiv asks for 3 s).
+        """
         self._connector = connector
         # the key as given and as it appears in a URL (percent- or plus-encoded)
         self._secrets = tuple(
@@ -183,6 +196,8 @@ class HttpClient:
         self._retries = max(0, retries)
         self._backoff = backoff
         self._sleep = sleep
+        self._min_interval = max(0.0, min_interval)
+        self._clock = clock
 
     def get(
         self,
@@ -204,6 +219,7 @@ class HttpClient:
         for attempt in range(self._retries + 1):
             if attempt:
                 self._sleep(max(self._backoff * 2 ** (attempt - 1), wait_at_least))
+            self._wait_turn()
             try:
                 response = self._client.get(url, params=params, headers=headers)
             except httpx2.HTTPError as exc:  # timeouts and connection errors
@@ -225,6 +241,25 @@ class HttpClient:
                 f"{self._connector}: {problem} from {url} after {self._retries + 1} attempts"
             )
         )
+
+    def _wait_turn(self) -> None:
+        """Sleep until ``min_interval`` has passed since this connector's last request was sent.
+
+        The interval runs from send to send, so a slow answer counts toward it. The connector's
+        own lock is held while sleeping, so its requests from several threads go in turn; other
+        connectors are never held up.
+        """
+        if not self._min_interval:
+            return
+        with _PACING_LOCKS_GUARD:
+            lock = _PACING_LOCKS.setdefault(self._connector, threading.Lock())
+        with lock:
+            last = _LAST_REQUEST.get(self._connector)
+            if last is not None:
+                wait = last + self._min_interval - self._clock()
+                if wait > 0:
+                    self._sleep(wait)
+            _LAST_REQUEST[self._connector] = self._clock()
 
     def _redact(self, text: str) -> str:
         for secret in self._secrets:
