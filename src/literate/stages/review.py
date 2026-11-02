@@ -51,8 +51,9 @@ AGENT_ID = REVIEW_AGENT
 REVIEW_FAILED = "review.failed"
 """The event a run that recorded no answers leaves, with the paper and the reason."""
 REVIEW_REPAIRED = "review.repaired"
-"""The event of a quote repair run (H6-18): per question, the first quote and check, and whether
-the repair replaced it (and with what check, ``None`` for ``found: false``)."""
+"""The event of a quote repair run (H6-18): per question, the first quote and check, whether the
+repair replaced it, and what the repair gave (``repair_found``, ``None`` when it gave nothing
+valid; ``repair_check``, its quote's check, ``None`` when not found or nothing given)."""
 MAX_TEXT_CHARS = 60_000
 """Characters of page text put in the agent's first message; the read tools reach the rest."""
 
@@ -219,7 +220,8 @@ def answer_paper(
                     "page": draft.page,
                     "check": check,
                     "replaced": not kept,
-                    "new_check": None if kept else fixed,
+                    "repair_found": None if fix is None else fix.found,
+                    "repair_check": fixed,
                 }
             )
         store.append(

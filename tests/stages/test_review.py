@@ -490,7 +490,8 @@ def test_a_quote_not_found_is_repaired_once(flow: ProjectFlow, tracker: CostTrac
                 "page": 1,
                 "check": "not_found",
                 "replaced": True,
-                "new_check": "exact",
+                "repair_found": True,
+                "repair_check": "exact",
             }
         ],
     }

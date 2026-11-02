@@ -1039,7 +1039,8 @@ touch the others. A repaired answer replaces the first only when its check ranks
 (`not_found` < `wrong_page` < `fuzzy` < `exact`) or it is `found: false`; a failed or invalid repair
 keeps the first answers. Both runs are recorded and their cost is the paper's; `ReviewOutcome.repaired`
 counts the answers changed, and a `review.repaired` event lists, per failing question, the first
-quote, page and check, whether it was replaced and the new check (`None` for `found: false`). One `Answer` per question is
+quote, page and check, whether it was replaced, and what the repair gave (`repair_found`,
+`repair_check`; `None` when it gave nothing valid). One `Answer` per question is
 appended by `review-agent` (not reported: `found: false`, answer `not reported`, no quote, page or
 check). A failure appends no answer, records `review.failed`, and leaves the checkpoint drafting.
 `Answer` now enforces rule 2: a found answer needs a quote and a page, a not-reported one has
