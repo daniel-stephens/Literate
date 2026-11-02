@@ -3,7 +3,8 @@
 One :func:`run_synthesis` call drafts ``synthesis``. The agent reads the protocol's research
 questions and gap questions, and for each extract question every included paper's final answer
 (person or agent) with its quote and page, plus the people's notes; after a send-back, the latest
-report too. It submits :data:`~literate.core.synthesis.SYNTHESIS_OUTPUT_SCHEMA`. Code checks it
+report too. It submits :func:`~literate.core.synthesis.synthesis_output_schema` (rules from
+:func:`~literate.core.synthesis.synthesis_output_rules` give it correction turns). Code checks it
 (:func:`~literate.core.synthesis.synthesis_from_output`), renders the report
 (:func:`~literate.core.synthesis.render_report`), writes it as the next ``reports/report.vNNN.md``
 and submits the checkpoint. With no included papers the agent is not called. Any failure fails the
@@ -24,13 +25,14 @@ from literate.core.machine import TransitionError
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore
 from literate.core.synthesis import (
-    SYNTHESIS_OUTPUT_SCHEMA,
     QuestionSynthesis,
     ResearchAnswer,
     Synthesis,
     SynthesisError,
     render_report,
     synthesis_from_output,
+    synthesis_output_rules,
+    synthesis_output_schema,
 )
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
@@ -89,7 +91,7 @@ def run_synthesis(
     *,
     request: str = "",
     model: str | None = None,
-    max_turns: int = 4,
+    max_turns: int = 6,
     seed: int | None = None,
 ) -> SynthesisOutcome:
     """Have the agent synthesise the final answers, write the report and submit ``synthesis``.
@@ -130,7 +132,8 @@ def run_synthesis(
         SYSTEM_PROMPT,
         tracker,
         messages=[Message(role="user", content=synthesis_message(store, protocol, request))],
-        output_schema=SYNTHESIS_OUTPUT_SCHEMA,
+        output_schema=synthesis_output_schema(protocol),
+        output_rules=synthesis_output_rules(protocol, included),
         model=model,
         max_turns=max_turns,
         max_output_tokens=8192,

@@ -1137,7 +1137,12 @@ project is not at `synthesis`, when `synthesis` awaits review or is approved, or
 protocol. The agent's first message holds the review question and, inside `<papers>` tags, each
 question with every included paper's final answer (id, year, title, answer with quote and page, or
 not reported) and the people's notes, cut at 80,000 characters. After a send-back it also holds the
-latest report. The agent submits `SYNTHESIS_OUTPUT_SCHEMA`. A valid synthesis is rendered with
+latest report. The agent submits `synthesis_output_schema(protocol)`: `SYNTHESIS_OUTPUT_SCHEMA`
+with `research_questions` required when the protocol has research questions and absent when it has
+none (H6-19). The task's `output_rules` (`synthesis_output_rules(protocol, included)`) ask for
+exactly one entry per question and per research question, by id, and citations of included papers
+only, so a breach gets a correction turn with the reason; the run has 6 turns.
+`synthesis_from_output` stays the final check. A valid synthesis is rendered with
 `render_report`, written as the next `report` version and submitted with `synthesis vN: Q
 questions, T themes, G gaps, C contradictions, P papers cited`. With no included papers the agent
 is not called, and the report says so for every question. Invalid output, runtime errors and the

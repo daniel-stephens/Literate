@@ -62,25 +62,24 @@ def _script(made_up: str | None = None) -> Any:
         first = messages[0].content
         if "<papers>" in first:  # synthesis
             ids = re.findall(r"^- (p-[0-9a-f]{12}) \(", first, flags=re.M)
-            return FakeTurn.final(
-                {
-                    "overview": "Two benchmarks.",
-                    "questions": [
-                        {
-                            "question_id": "Q1",
-                            "summary": "Long inputs.",
-                            "themes": [
-                                {"name": "Length", "description": "Long.", "papers": ids[:1]}
-                            ],
-                        },
-                        {"question_id": "Q2", "summary": "Unknown."},
-                    ],
-                    "research_questions": [
-                        {"research_question_id": r, "answer": "Benchmarks with long inputs."}
-                        for r in re.findall(r"^- (RQ\d+): ", first, flags=re.M)
-                    ],
-                }
-            )
+            rqs = re.findall(r"^- (RQ\d+): ", first, flags=re.M)
+            output: dict[str, Any] = {
+                "overview": "Two benchmarks.",
+                "questions": [
+                    {
+                        "question_id": "Q1",
+                        "summary": "Long inputs.",
+                        "themes": [{"name": "Length", "description": "Long.", "papers": ids[:1]}],
+                    },
+                    {"question_id": "Q2", "summary": "Unknown."},
+                ],
+            }
+            if rqs:  # only a protocol with research questions takes answers to them
+                output["research_questions"] = [
+                    {"research_question_id": r, "answer": "Benchmarks with long inputs."}
+                    for r in rqs
+                ]
+            return FakeTurn.final(output)
         if "Questions:\n" in first:  # review
             paper = first.split("Paper id: ", 1)[1].split("\n", 1)[0]
             quote = next(s for s in SENTENCES.values() if s in first)

@@ -341,3 +341,6 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
   those questions (cited pages shown); a better-checked quote replaces it. The 2026-11-02 eval
   stopped at the review gate on 3 such quotes, each a real passage reworded or with its citation
   markers dropped.
+- H6-19 Synthesis output rules: the schema follows the protocol (no `research_questions` when it
+  has none) and the protocol checks become output rules with correction turns; 6 turns. The
+  2026-11-02 eval after H6-18 reached synthesis and failed there on a broken `research_questions` item.
