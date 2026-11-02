@@ -3,6 +3,55 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 3 (2026-11-02, with the owner)
+
+**What the owner asked.** "Start the app with ui-preview. Then let's continue with building … At
+least complete the scoping end to end. No databases at the moment, everything is stored on disc.
+Use my corpus generation as sample", then "keep going". The owner's *Corpus Generation* review is
+at `~/Literate-projects/corpus-generation` (rescued on 2026-10-26; a backup of it was taken on
+2026-11-02 at `~/Literate-projects/_backup-corpus-generation-2026-11-02.tgz`). The app serves that
+folder (`LITERATE_PROJECTS_DIR=~/Literate-projects make web`).
+
+**What walking it end to end found.** Filter waits for the owner: the 20-paper calibration needs a
+person's labels before the agent screens (by design, rule 5). Its library is mostly off-topic:
+the plan's full arXiv run failed on a 429 and 100 of its 111 papers are PubMed results on
+microbial contamination and narrative neuroscience. The live eval then went further than ever:
+for the first time a run passed the review gate, then synthesis ran, was signed off and every
+export was written.
+
+**Merged this session: 6 PRs.**
+- #278 H6-17: arXiv requests spaced by 3 s, a 429 retried for about 45 s
+- #280 H6-18: one repair run for a quote that was not found or on the wrong page
+- #282 H4-6: the screening record and the charting table as CSV
+- #284 H6-19: the synthesis schema follows the protocol; its checks give correction turns; 6 turns
+- #286 H5-7: the web UI's Reports panel exports and downloads every report file
+- #288 H6-20: paper ids in the report's prose become citations and count as cited
+
+**Eval (SPEC §6), gpt-4o-mini, fixed protocol.** 3 live runs today, $0.41; **$7.05** of the $25 cap.
+
+| Metric | Before H6-18 (e2e) | After H6-18 (repair) | After H6-19 (synth) |
+|---|---|---|---|
+| Reached | review (`not_found`, 3 papers) | synthesis (failed: `research_questions` item) | review (`not_found`, 1 paper) |
+| Quote-check rate (≥ 0.9) | 0.85 (21/20/4/3) | **1.00** (25/21/0/0) | **0.94** (20/24/2/1) |
+| Filter agreement / kappa | 0.89 / 0.61 | 0.89 / 0.61 | 1.00 / 1.00 |
+| Answers filled | 1.00 | 0.96 | 0.98 |
+| Cost | $0.14 | $0.15 | $0.12 |
+
+The "repair" project's synthesis was then run again after H6-19 (`literate run … synthesis`): it
+submitted, was signed off as `auto` (as the eval approves), and the six exports and the report were
+written, the whole pipeline live. That report cited papers only as raw ids in its prose, which
+H6-20 fixed.
+
+**Left for a person.**
+- *Corpus Generation*: label the 20 calibration papers on the Filter page; or, since most of the
+  library is off-topic, go back to Gather and run the searches again (arXiv now gets past a 429).
+  The protocol predates research questions and has odd criteria (I2 "do not include a
+  who-was-told ledger"); amending it is the owner's call.
+- `.run/STOP` still holds the 2026-10-20 reason.
+
+**Next three items.** H4-7 a search-strategy appendix (queries, databases, dates, counts); H4-8 a
+PRISMA-ScR checklist; then the open tech debt (#263, #268, #260 and older).
+
 ## Run summary, session 2 (2026-10-20 12:21Z to 2026-10-20 16:38Z)
 
 **Why the run stops.** Every backlog item in SPEC §7 is merged except H5-2 and H5-3 (the web UI
@@ -165,12 +214,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-10-20 16:06Z | #161 TD-8 filter prompt and test tidy-ups | #169 | 1 | The `not_met` bullet says what it means for an exclusion; a test import tidied. Approved in round 1 with a taste nit, declined. | 4.54 |
-| 2026-10-20 16:17Z | #168 TD-9 footnote numbers in gapped quotes | #170 | 2 | Round 1 approved, but showed that "a footnote-number gap must end a sentence" still let a whole dropped "3 Models failed …" sentence through; a footnote number now never starts a float (captions and symbols only). Round 2 clean. The squash commit kept the first title ("must end a sentence"); the PR body describes the merged rule. Lesson: when a rule keeps leaking, take the safe side instead of patching it again. | 4.54 |
-| 2026-10-20 18:38Z | #175 H5-2a web UI redesign and read-only `GET /config` | #178 | 2 | The owner's UI work, landed whole (size exception in DECISIONS). Round 1 found that a broken connector factory made `GET /config` a 500; it is now a listed problem. | 6.64 |
-| 2026-10-20 18:59Z | #176 H5-2b per-review LLM and database config, live connection check | #180 | 2 | `config.yaml` per review, read by the API, the CLI, search and snowball; turned-off databases become skipped runs with the reason. Round 1 caught a false budget warning (unpriced models are charged the top rate, not left out) and quick clicks overwriting each other. | 6.64 |
-| 2026-10-20 19:47Z | #177 H5-2c gather page | #181 | 2 | Upload, search and snowball run from the web. Round 1 (changes requested) found a spinner with no way out after a crash or reload; drafting with no tracked job now offers Resume. A live check showed arXiv retrying for 70 s, so the connection check is capped at 20 s. | 6.64 |
-| 2026-10-23 | #248 H5-3a the filter view's criteria and the Filter page model | #250 | 2 | Split from the Filter page (#249) for size. Round 1 approved with three minors, all fixed: the next paper skipped one when the current paper had left the filtered list, and the page's readiness did not match the server's calibration gate (a labelled sample paper the agent never screened still blocks). Round 2 approved with a nit, deferred to #249. Lesson: a page that predicts a server refusal must read the server's own lists, not rebuild them. | 6.64 |
 | 2026-10-23 | #251 H5-3c the review view's questions and included papers, notes, and the Review page model | #252 | 2 | Split from the Review page (#253) for size. Round 1 approved with a minor that mattered: the page's quote finder kept a line-break hyphen the server's quote check drops, so a quote the server records `exact` would have shown as not found; it now follows core/quotes.py. Round 2 approved with two nits (one comment deferred to #253, one declined). Lesson: a display that re-implements a server check must follow the server's normalisation, or it contradicts the record. | 6.64 |
 | 2026-10-23 | #249 H5-3b the Filter page, a screening workbench | #254 | 2 | Round 1 (changes requested, major): the verdict hidden on a calibration paper still leaked through the Include/Exclude chip counts and the queue order; a blind row now has no shown decision. Also: resume after a failed run, a plain `needs_labels` message, exclusion from the criterion's kind. Round 2 approved with a nit, declined. Lesson: hiding a value means every count, filter and ordering derived from it too. | 6.64 |
 | 2026-10-31 | #261 H1-10 scoping skills: method guides for asking the right questions | #262 | 2 | The owner asked that the agents "have the skills to ask the right questions": Markdown guides (how to ask, how to draft, PCC / PICO by review type) join the interview and drafting prompts under `# Method`. Round 1 approved with two minors and two nits (a weak packaging test, rapid's labels, SPEC wording fixed; an unknown `review_type` in a hand-edited `project.yaml` deferred to #263). Round 2 approved with a docstring nit, fixed. No live eval yet. | 6.64 |
@@ -180,6 +223,12 @@ Older rows: `docs/progress-archive.md`.
 | 2026-11-01 | #271 H1-9b1 research questions in the protocol | #272 | 2 | Research questions (`RQ1…`); each question names the ones it `serves` and is `extract` or `gap`; the drafting prompt and guide map them; `kind` joins the carry-over key, `serves` does not. Round 1 approved with a minor: the prompt's "every research question is served" was not checked; the agent's draft is now refused when one is unserved. Round 2 clean. Lesson: a rule stated to the agent is a rule the code should check. | 6.64 |
 | 2026-11-01 | #273 H1-9b2 review answers extract questions; synthesis answers gap and research questions | #274 | 3 | Review, its gates and calibration use extract questions; synthesis answers gap questions and each research question, and the report is grouped by research question. Round 1 (changes requested, major): amending a gap question while the report awaited sign-off left a stale report approvable; now the amendment sends it back, a run amended mid-way fails, and approval refuses a report older than the latest amendment. Round 2 found a smaller window between writing and submitting the report; closed. Round 3 approved with a nit, fixed. Lesson: a record that can change under a running agent must be re-checked at every point the agent's output is committed. | 6.64 |
 | 2026-11-01 | #275 H1-9b3 the Scoping page shows research questions | #276 | 2 | Research questions listed with the questions that answer them (or a warning that none does); extract and gap questions listed apart with what they serve. Round 1: an empty id in "Answered by" fixed; a nit declined (the model refuses unknown `serves`). Round 2: a test added for a nit. | 6.64 |
+| 2026-11-02 | #277 H6-17 arXiv pacing | #278 | 2 | Found on the owner's review: the full arXiv run failed on a 429 after 7 s. `HttpClient(min_interval=)` spaces a connector's requests per process; arXiv: 3 s, 4 retries from 3 s. Round 1 (approved): one lock per connector, a behavioural arXiv test, the `check_all` bound. Round 2: pacing state reset per test. | 6.78 |
+| 2026-11-02 | #279 H6-18 quote repair | #280 | 2 | A `not_found`/`wrong_page` quote gets one repair run for those questions, cited pages shown; kept only if its check ranks higher. Round 1 (approved): a `review.repaired` audit event and a `run_review` test. Live: quote-check rate 0.85 → 1.00, the first run past the review gate. | 6.93 |
+| 2026-11-02 | #281 H4-6 screening and charting CSV | #282 | 2 | `screening.csv` (final decisions with criterion text) and `charting.csv` (final answers with evidence). Round 1 blocker: a decision's criterion is a comma list (`I1,I2`), so most texts were empty; now each is spelled out and a dropped id is marked. | 6.93 |
+| 2026-11-02 | #283 H6-19 synthesis output rules | #284 | 2 | Live synthesis failed on a `research_questions` item the protocol never had. The schema now follows the protocol, and the protocol checks are output rules with correction turns; 6 turns. Round 1 major: a research-question correction test. | 7.04 |
+| 2026-11-02 | #285 H5-7 Reports panel | #286 | 2 | `GET /reports`, `GET /reports/{name}` and a Reports panel on the Synthesis view (Export now, download links). Round 1 (approved): the export file lists are held together by a test. | 7.04 |
+| 2026-11-02 | #287 H6-20 prose citations | #288 | 2 | The live report cited papers only as raw ids in its prose, so Evidence and References were empty. Ids become `[key]`s, lists in `()` or `[]` become one citation, and `cited_papers` feeds the report and the submit summary. Round 1: two majors (the summary count, an RQ-answer test) and the bracket guard removed. | 7.05 |
 
 ## Lead notes
 
