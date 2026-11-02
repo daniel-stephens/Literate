@@ -285,10 +285,20 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
     answers = final_answers(store)
     counts = identification(store)
     screened = len(final_decisions(store))
-    included = len(included_papers(store))
+    included_ids = included_papers(store)
+    included = len(included_ids)
 
     def cite(ids: tuple[str, ...]) -> str:
         return "[" + "; ".join(keys[p] for p in ids) + "]"
+
+    in_prose: list[str] = []
+    citable = _citable(included_ids)
+
+    def prose(text: str) -> str:
+        """``text`` as plain text with each included paper's id turned into its ``[key]``."""
+        cited_text, found = _cite_prose(_plain(text), keys, citable)
+        in_prose.extend(found)
+        return cited_text
 
     lines = [
         f"# {_plain(store.meta.name)}: literature review report",
@@ -307,7 +317,7 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
         "",
         "## Overview",
         "",
-        _plain(synthesis.overview),
+        prose(synthesis.overview),
     ]
     findings = {item.question_id: item for item in synthesis.questions}
 
@@ -316,19 +326,19 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
         gap = " (across the papers)" if question.kind == "gap" else ""
         out = ["", f"{level} {item.question_id}. {_plain(question.text)}{gap}", ""]
         out += [f"*{note}*", ""] if note else []
-        out.append(_plain(item.summary))
+        out.append(prose(item.summary))
         for title, rows in (
             (
                 "Themes",
                 [
-                    f"- **{_plain(t.name)}**: {_plain(t.description)} {cite(t.papers)}"
+                    f"- **{_plain(t.name)}**: {prose(t.description)} {cite(t.papers)}"
                     for t in item.themes
                 ],
             ),
-            ("Gaps", [f"- {_plain(g)}" for g in item.gaps]),
+            ("Gaps", [f"- {prose(g)}" for g in item.gaps]),
             (
                 "Contradictions",
-                [f"- {_plain(c.description)} {cite(c.papers)}" for c in item.contradictions],
+                [f"- {prose(c.description)} {cite(c.papers)}" for c in item.contradictions],
             ),
         ):
             if rows:
@@ -342,7 +352,7 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
         answered = {r.research_question_id: r.answer for r in synthesis.research_questions}
         for rq in protocol.research_questions:
             lines += ["", f"## {rq.id}. {_plain(rq.text)}", ""]
-            lines.append(_plain(answered[rq.id]))
+            lines.append(prose(answered[rq.id]))
             for q in protocol.questions:
                 if q.serves and q.serves[0] == rq.id:
                     also = f"Also serves {', '.join(q.serves[1:])}." if len(q.serves) > 1 else ""
@@ -352,7 +362,7 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
             lines += ["", "## Other questions"]
             for q in unmapped:
                 lines += findings_of(findings[q.id], "###")
-    cited = sorted(synthesis.cited(), key=lambda p: keys[p])
+    cited = sorted({*synthesis.cited(), *in_prose}, key=lambda p: keys[p])
     lines += ["", "## Evidence", ""]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
@@ -375,6 +385,54 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
     lines += ["## References", ""]
     lines += [f"- [{keys[pid]}] {_reference(papers[pid])}" for pid in cited]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _citable(ids: list[str]) -> re.Pattern[str] | None:
+    """A pattern matching any of ``ids`` as a whole token (no word character or hyphen beside it),
+    longest first; ``None`` when there are none."""
+    if not ids:
+        return None
+    alternatives = "|".join(re.escape(i) for i in sorted(ids, key=len, reverse=True))
+    return re.compile(rf"(?<![\w-])(?:{alternatives})(?![\w-])")
+
+
+def _cite_prose(
+    text: str, keys: dict[str, str], ids: re.Pattern[str] | None
+) -> tuple[str, list[str]]:
+    """``text`` with included paper ids as citations: a parenthesised list of ids only
+    (``(p-a, p-b)``) becomes ``[Ka; Kb]``, any other id ``[Ka]``; and the ids found, in order."""
+    if ids is None:
+        return text, []
+    found: list[str] = []
+    one = ids.pattern
+    group = re.compile(rf"\(\s*({one}(?:\s*[,;]\s*{one})*)\s*\)")
+
+    def as_group(match: re.Match[str]) -> str:
+        members = ids.findall(match.group(1))
+        found.extend(members)
+        return "[" + "; ".join(keys[m] for m in members) + "]"
+
+    text = group.sub(as_group, text)
+    return _replace_bare(text, ids, keys, found), found
+
+
+def _replace_bare(text: str, ids: re.Pattern[str], keys: dict[str, str], found: list[str]) -> str:
+    """Each id not already inside a ``[...]`` citation becomes ``[key]``."""
+    out: list[str] = []
+    last = 0
+    for match in ids.finditer(text):
+        if _inside_brackets(text, match.start()):
+            continue
+        out.append(text[last : match.start()])
+        out.append(f"[{keys[match.group(0)]}]")
+        found.append(match.group(0))
+        last = match.end()
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _inside_brackets(text: str, at: int) -> bool:
+    return text.rfind("[", 0, at) > text.rfind("]", 0, at)
 
 
 def _reference(paper: PaperRecord) -> str:

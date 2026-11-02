@@ -268,3 +268,11 @@ def test_a_mismatch_gets_a_correction_turn(
     (task,) = runtime.tasks
     assert task.max_turns == 6 and task.output_rules is not None
     assert any(reason in text for text in seen)  # the rejection named the problem
+
+
+def test_the_prompt_asks_for_themes_and_ids() -> None:
+    from literate.stages.synthesis import SYSTEM_PROMPT
+
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert "Every question that papers answer needs at least one theme." in prompt
+    assert "Whenever you mention a paper in any text, write its id" in prompt

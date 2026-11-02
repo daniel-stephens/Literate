@@ -56,7 +56,9 @@ You cannot approve anything.
 
 Write a short overview, then for every question listed below, by its id: a summary of what the
 papers say; themes (patterns shared by papers, each naming the papers by id); gaps (what the papers
-do not address); and contradictions (where papers disagree, each naming at least two papers). A
+do not address); and contradictions (where papers disagree, each naming at least two papers). Every
+question that papers answer needs at least one theme. Whenever you mention a paper in any text,
+write its id (for example "(p-1a2b3c4d5e6f)"); the report turns ids into citations. A
 gap question has no per-paper answers: answer it by looking across all the papers' answers (what
 is missing, understudied or disputed). If research questions are listed, answer each one by its
 id in research_questions, drawing on the findings of the questions that serve it. Base every

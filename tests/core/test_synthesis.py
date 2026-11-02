@@ -170,6 +170,49 @@ def test_the_report(flow: ProjectFlow) -> None:
     assert render_report(synthesis, flow.store, PROTOCOL) == report  # deterministic
 
 
+def test_paper_ids_in_the_prose_become_citations(flow: ProjectFlow) -> None:
+    output = {
+        "overview": "Two papers (p-long, p-two); p-out was excluded and p-long2 is no paper.",
+        "questions": [
+            {
+                "question_id": "Q1",
+                "summary": "LongBench (p-long) and a second one (p-two).",
+                "gaps": ["Nothing past 128k tokens, as p-two notes."],
+            },
+            {"question_id": "Q2", "summary": "Code is released (p-long)."},
+            {"question_id": "Q3", "summary": "Mostly QA."},
+        ],
+    }
+    synthesis = synthesis_from_output(output, PROTOCOL, INCLUDED)
+    assert synthesis.cited() == []  # no theme or contradiction cites anything
+    report = render_report(synthesis, flow.store, PROTOCOL)
+    keys = citation_keys([flow.store.read_paper(p) for p in flow.store.list_papers()])
+    long, two = keys["p-long"], keys["p-two"]
+    assert f"Two papers [{long}; {two}]; p-out was excluded and p-long2 is no paper." in report
+    assert f"LongBench [{long}] and a second one [{two}]." in report
+    assert f"- Nothing past 128k tokens, as [{two}] notes." in report
+    assert f"Code is released [{long}]." in report
+    evidence, references = report.split("## Evidence", 1)[1].split("## References", 1)
+    assert f"### [{long}] LongBench" in evidence and f"### [{two}] A second benchmark" in evidence
+    assert f"- [{long}] " in references and f"- [{two}] " in references
+    assert "p-out" not in references
+
+
+def test_ids_in_theme_and_contradiction_text_are_cited_too(flow: ProjectFlow) -> None:
+    q1 = {
+        "question_id": "Q1",
+        "summary": "One benchmark.",
+        "themes": [{"name": "Shared", "description": "As p-two says.", "papers": ["p-long"]}],
+        "contradictions": [{"description": "p-long vs p-two.", "papers": ["p-long", "p-two"]}],
+    }
+    synthesis = synthesis_from_output(_output(Q1=q1), PROTOCOL, INCLUDED)
+    report = render_report(synthesis, flow.store, PROTOCOL)
+    keys = citation_keys([flow.store.read_paper(p) for p in flow.store.list_papers()])
+    long, two = keys["p-long"], keys["p-two"]
+    assert f"- **Shared**: As [{two}] says. [{long}]" in report
+    assert f"- [{long}] vs [{two}]. [{long}; {two}]" in report
+
+
 def test_keys_match_the_bibtex_export(flow: ProjectFlow) -> None:
     papers = [flow.store.read_paper(p) for p in flow.store.list_papers()]
     bib_keys = re.findall(r"^@\w+\{([^,]+),", papers_to_bibtex(papers), flags=re.M)
