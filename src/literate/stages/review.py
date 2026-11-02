@@ -7,11 +7,17 @@ verbatim quote and its page, or ``found: false``
 (:data:`~literate.core.answers.REVIEW_OUTPUT_SCHEMA`). Code checks the answers
 (:func:`~literate.core.answers.answers_from_output`), runs the quote check on each found one
 (:func:`~literate.core.quotes.check_quote`) and appends them to ``answers.jsonl`` as drafts by
-:data:`AGENT_ID`. A failure appends no answer and records ``review.failed``; the checkpoint stays
-drafting. Nothing the agent records is final: a person verifies it (H4-2).
+:data:`AGENT_ID`. When a quote is ``not_found`` or ``wrong_page``, the agent gets one repair run
+(H6-18): it is told which quotes failed and shown the cited pages, and may give a verbatim quote
+or ``found: false`` for those questions only; a repaired answer is kept only when its check is
+better (or it is ``found: false``), so the quote check and its gates are unchanged. A failure
+appends no answer and records ``review.failed``; the checkpoint stays drafting. Nothing the agent
+records is final: a person verifies it (H4-2).
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict
 
@@ -19,6 +25,7 @@ from literate.core.answers import (
     REVIEW_AGENT,
     REVIEW_OUTPUT_SCHEMA,
     AnswerError,
+    DraftAnswer,
     answered_papers,
     answers_from_output,
     current_answers,
@@ -29,8 +36,8 @@ from literate.core.answers import (
 from literate.core.decisions import included_papers
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
-from literate.core.models import Answer, Event, PageText, PaperRecord
-from literate.core.protocol import Protocol, protocol_from_yaml
+from literate.core.models import Answer, Event, PageText, PaperRecord, QuoteCheck
+from literate.core.protocol import Protocol, Question, protocol_from_yaml
 from literate.core.quotes import check_quote
 from literate.core.store import ProjectStore, UnknownRecordError
 from literate.runtime.base import AgentResult, AgentRuntime, Message
@@ -66,6 +73,19 @@ to read more. Submit with submit_output."""
 
 
 QUOTE_CHECKS = ("exact", "fuzzy", "wrong_page", "not_found")
+REPAIRABLE: tuple[QuoteCheck, ...] = ("not_found", "wrong_page")
+"""Quote checks that get the agent one repair run (H6-18)."""
+_RANK = {"not_found": 0, "wrong_page": 1, "fuzzy": 2, "exact": 3}
+REPAIR_TURNS = 4
+"""Turns of the repair run: a search of the paper's text or two, then the submission."""
+
+REPAIR_PROMPT = """Some quotes you gave for this paper were not found where you cited them. The
+check compares a quote with the page text verbatim (only spaces and hyphens at line breaks are
+ignored), so a quote must be copied character for character from the [page N] text, citation
+markers such as [12] and the paper's own wording included, from one continuous passage. For each
+question listed, give the answer with a quote copied exactly from the page it is on and that page's
+number, or found: false if the paper does not support the answer. Use search_paper_text to find
+the passage when it is not on the pages shown. Answer only the questions listed."""
 
 
 class ReviewRunOutcome(BaseModel):
@@ -104,6 +124,8 @@ class ReviewOutcome(BaseModel):
     found: int = 0
     quote_checks: dict[str, int] = {}
     """Found answers by quote-check result (``exact``, ``fuzzy``, ``wrong_page``, ``not_found``)."""
+    repaired: int = 0
+    """Answers the repair run changed (a better quote, or ``found: false``)."""
     reason: str | None = None
     cost_usd: float = 0.0
 
@@ -167,12 +189,27 @@ def answer_paper(
         drafts = answers_from_output(result.output, protocol)
     except AnswerError as exc:
         return _failed(store, paper_id, "invalid_output", f"invalid_output: {exc}", result)
+    checked = [(draft, _check(draft, pages)) for draft in drafts]
+    cost = result.cost_usd
+    repaired = 0
+    failing = [(draft, check) for draft, check in checked if check in REPAIRABLE]
+    if failing:
+        fixes, repair_cost = _repair_quotes(
+            flow, runtime, tracker, protocol, paper, pages, failing, model=model, seed=seed
+        )
+        cost += repair_cost
+        for index, (draft, check) in enumerate(checked):
+            fix = fixes.get(draft.question_id)
+            if fix is None or check is None:
+                continue
+            fixed = _check(fix, pages)
+            if fixed is None or _RANK[fixed] > _RANK[check]:
+                checked[index] = (fix, fixed)
+                repaired += 1
     checks = {"exact": 0, "fuzzy": 0, "wrong_page": 0, "not_found": 0}
     answers = []
-    for draft in drafts:
-        check = None
-        if draft.found and draft.quote is not None and draft.page is not None:
-            check = check_quote(draft.quote, pages, draft.page).check
+    for draft, check in checked:
+        if check is not None:
             checks[check] += 1
         answers.append(
             Answer(
@@ -196,22 +233,111 @@ def answer_paper(
         answers=len(answers),
         found=sum(a.found for a in answers),
         quote_checks=checks,
-        cost_usd=result.cost_usd,
+        repaired=repaired,
+        cost_usd=cost,
     )
+
+
+def _check(draft: DraftAnswer, pages: list[PageText]) -> QuoteCheck | None:
+    """The quote check of a found answer; ``None`` for one the paper does not report."""
+    if draft.found and draft.quote is not None and draft.page is not None:
+        return check_quote(draft.quote, pages, draft.page).check
+    return None
+
+
+def _repair_quotes(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    protocol: Protocol,
+    paper: PaperRecord,
+    pages: list[PageText],
+    failing: Sequence[tuple[DraftAnswer, QuoteCheck | None]],
+    *,
+    model: str | None,
+    seed: int | None,
+) -> tuple[dict[str, DraftAnswer], float]:
+    """One repair run for the answers in ``failing``: the agent's new drafts by question id (only
+    those questions), and the run's cost. A run that fails or submits invalid output repairs
+    nothing; it is recorded like any agent run."""
+    store = flow.store
+    ids = {draft.question_id for draft, _ in failing}
+    questions = tuple(q for q in protocol.extract_questions if q.id in ids)
+    subset = protocol.model_copy(update={"questions": questions})
+    task, tools = build_task(
+        store,
+        CHECKPOINT,
+        SYSTEM_PROMPT,
+        tracker,
+        messages=[Message(role="user", content=repair_message(subset, paper, pages, failing))],
+        output_schema=REVIEW_OUTPUT_SCHEMA,
+        output_rules=review_output_rules(subset),
+        model=model,
+        max_turns=REPAIR_TURNS,
+        max_output_tokens=4096,
+        seed=seed,
+        by=AGENT_ID,
+    )
+    result, usage_known = run_agent(runtime, task, tools, tracker)
+    record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
+    if not result.ok:
+        return {}, result.cost_usd
+    try:
+        drafts = answers_from_output(result.output, subset)
+    except AnswerError:
+        return {}, result.cost_usd
+    return {d.question_id: d for d in drafts}, result.cost_usd
+
+
+def repair_message(
+    protocol: Protocol,
+    paper: PaperRecord,
+    pages: list[PageText],
+    failing: Sequence[tuple[DraftAnswer, QuoteCheck | None]],
+) -> str:
+    """The repair run's message: what failed, then the cited pages and their neighbours."""
+    by_id = {q.id: q for q in protocol.extract_questions}
+    lines = []
+    shown: set[int] = set()
+    for draft, check in failing:
+        question = by_id[draft.question_id]
+        where = (
+            "not found on any page"
+            if check == "not_found"
+            else "found on another page, not the one cited"
+        )
+        lines.append(f"- {question.id} [{_kind(question)}]: {question.text}")
+        lines.append(f"  your answer: {draft.answer}")
+        lines.append(f'  your quote (page {draft.page}, {where}): "{draft.quote}"')
+        if draft.page is not None:
+            shown |= {draft.page - 1, draft.page, draft.page + 1}
+    text = "\n".join(
+        f"[page {p.page}]\n{p.text.strip()}" for p in pages if p.page in shown and p.text.strip()
+    )
+    text = data_text(text)
+    if len(text) > MAX_TEXT_CHARS:
+        text = text[:MAX_TEXT_CHARS] + "\n[… cut: read the rest with read_paper_pages]"
+    head = data_text(f"Paper id: {paper.id}\nTitle: {paper.title}")
+    return (
+        f"{REPAIR_PROMPT}\n\nQuestions:\n" + "\n".join(lines)
+    ) + f"\n\n<paper>\n{head}\n{text}\n</paper>"
+
+
+def _kind(question: Question) -> str:
+    """A question's answer type as the agent's messages list it, with its categories."""
+    kind = str(question.answer_type)
+    if question.categories:
+        other = next((c for c in question.categories if c.casefold() == "other"), None)
+        hint = f"; {other} if none fits" if other else ""
+        kind = f"{kind} ({', '.join(question.categories)}{hint})"
+    return kind
 
 
 def paper_message(
     protocol: Protocol, paper: PaperRecord, pages: list[PageText], request: str = ""
 ) -> str:
     """The agent's first message: the request if any, the questions and the paper's text."""
-    lines = []
-    for q in protocol.extract_questions:
-        kind = str(q.answer_type)
-        if q.categories:
-            other = next((c for c in q.categories if c.casefold() == "other"), None)
-            hint = f"; {other} if none fits" if other else ""
-            kind = f"{kind} ({', '.join(q.categories)}{hint})"
-        lines.append(f"- {q.id} [{kind}]: {q.text}")
+    lines = [f"- {q.id} [{_kind(q)}]: {q.text}" for q in protocol.extract_questions]
     text = "\n".join(f"[page {p.page}]\n{p.text.strip()}" for p in pages if p.text.strip())
     text = data_text(text)
     if len(text) > MAX_TEXT_CHARS:
