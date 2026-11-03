@@ -1106,3 +1106,34 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 @media (max-width: 640px) {
   .report-files li { grid-template-columns: 1fr; gap: 0.1rem; }
 }
+
+/* the protocol form (H1-12b): write, edit or amend the protocol without YAML */
+.protocol-form { display: flex; flex-direction: column; gap: 0.9rem; }
+.protocol-form .form-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.protocol-form .form-head h2 { margin: 0; }
+.protocol-form p { margin: 0; }
+.protocol-form .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.875rem; color: var(--ink-soft); }
+.protocol-form .field textarea,
+.protocol-form .form-question textarea { min-height: 0; font-family: var(--sans); font-size: 0.95rem; color: var(--ink); }
+.form-list { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6rem 0.8rem 0.8rem; margin: 0; background: var(--white); display: flex; flex-direction: column; gap: 0.5rem; }
+.form-list legend { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); padding: 0 0.3rem; }
+.form-list > .hint { font-size: 0.8125rem; color: var(--ink-faint); }
+.form-list > button { align-self: flex-start; }
+.form-item { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) auto; gap: 0.5rem; align-items: start; padding: 0.4rem 0; border-top: 1px solid var(--line); }
+.form-item:first-of-type { border-top: 0; }
+.form-item input:not([type="checkbox"]) { width: 100%; }
+.form-id { font-family: var(--mono); font-size: 0.8125rem; color: var(--ink-soft); padding-top: 0.45rem; }
+.form-question { display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; }
+.form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; font-size: 0.8125rem; color: var(--ink-soft); }
+.form-row label { display: flex; align-items: center; gap: 0.35rem; }
+.form-serves { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; font-size: 0.8125rem; color: var(--ink-soft); }
+.form-serves label { display: inline-flex; gap: 0.25rem; align-items: center; font-family: var(--mono); }
+.form-buttons { display: flex; gap: 0.25rem; padding-top: 0.3rem; white-space: nowrap; }
+.form-buttons button:disabled { opacity: 0.35; }
+.form-problems { margin: 0; padding: 0.5rem 0.8rem 0.5rem 1.8rem; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); font-size: 0.875rem; }
+.write-own { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 0.5rem 0 1rem; padding: 0.75rem 0.9rem; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--sheet); }
+.write-own p { margin: 0; font-size: 0.875rem; color: var(--ink-soft); flex: 1 1 16rem; }
+@media (max-width: 560px) {
+  .form-item { grid-template-columns: minmax(0, 1fr); }
+  .form-id { padding-top: 0; }
+}
