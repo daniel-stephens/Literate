@@ -42,12 +42,60 @@ describe("ProtocolForm", () => {
     await userEvent.type(screen.getByLabelText("Q1 categories"), "open{Enter}closed");
     await userEvent.click(screen.getByRole("checkbox", { name: "Q1 serves RQ1" }));
     expect(screen.getByLabelText("Q2 answer type")).toBeDisabled(); // a gap question is text
+    await userEvent.selectOptions(screen.getByLabelText("Q2 kind"), "extract");
+    expect(screen.getByLabelText("Q2 answer type")).toBeEnabled();
     await userEvent.click(save);
     expect(saved(onSave).questions[0]).toMatchObject({
       answer_type: "category",
       categories: ["open", "closed"],
       serves: ["RQ1"],
     });
+    expect(saved(onSave).questions[1]).toMatchObject({ kind: "extract" });
+  });
+
+  it("makes a category question a gap question answered as text", async () => {
+    const onSave = renderForm();
+    await userEvent.selectOptions(screen.getByLabelText("Q1 answer type"), "category");
+    await userEvent.type(screen.getByLabelText("Q1 categories"), "open{Enter}closed");
+    await userEvent.selectOptions(screen.getByLabelText("Q1 kind"), "gap");
+    expect(screen.queryByLabelText("Q1 categories")).toBeNull();
+    // the form keeps an extract question (problems() needs one): Q2 becomes one
+    await userEvent.selectOptions(screen.getByLabelText("Q2 kind"), "extract");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(saved(onSave).questions[0]).toMatchObject({ kind: "gap", answer_type: "text", categories: [] });
+  });
+
+  it("reads hand-written JSON with missing fields back into the form", async () => {
+    const onSave = renderForm();
+    await userEvent.click(screen.getByRole("button", { name: "Edit as text" }));
+    const area = screen.getByLabelText("Protocol text");
+    const json = JSON.stringify({ ...START, questions: [...START.questions, { id: "Q3", text: "Added by hand" }] });
+    await userEvent.clear(area);
+    await userEvent.click(area);
+    await userEvent.paste(json);
+    await userEvent.click(screen.getByRole("button", { name: "Edit with the form" }));
+    expect(screen.getByLabelText("Q3 text")).toHaveValue("Added by hand");
+    expect(screen.getByRole("checkbox", { name: "Q3 serves RQ1" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(saved(onSave).questions[2]).toMatchObject({ id: "Q3", kind: "extract", answer_type: "text", serves: [] });
+  });
+
+  it("opened as text, the form stays closed until the text is JSON", async () => {
+    render(
+      <ProtocolForm
+        initial={START}
+        initialText={"review_question: [unreadable\n"}
+        startAsText
+        title="Edit"
+        saveLabel="Save"
+        disabled={false}
+        onSave={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Edit with the form" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Save this text as it is");
+    expect(screen.getByLabelText("Protocol text")).toHaveValue("review_question: [unreadable\n");
   });
 
   it("reorders and removes, keeping ids", async () => {
@@ -88,11 +136,21 @@ describe("ProtocolForm", () => {
     expect(saved(onSave).questions.map((q) => q.id)).toEqual(["Q1", "Q3"]);
   });
 
-  it("needs a change when asked to", async () => {
+  it("needs a change when asked to, in the form and as text", async () => {
     renderForm(vi.fn(), { needsChange: true });
-    const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Edit as text" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled(); // the stored text, untouched
+    await userEvent.type(screen.getByLabelText("Protocol text"), "# note");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" })); // (the caller closes the form)
+  });
+
+  it("a form change carried to text can be saved", async () => {
+    renderForm(vi.fn(), { needsChange: true });
     await userEvent.type(screen.getByLabelText("RQ1 text"), "!");
-    expect(save).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Edit as text" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(); // the form's JSON, changed
   });
 });

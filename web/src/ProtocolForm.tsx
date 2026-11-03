@@ -7,6 +7,7 @@ import {
   ANSWER_TYPES,
   addItem,
   allIds,
+  fromDraft,
   moveItem,
   parseCategories,
   problems,
@@ -70,23 +71,24 @@ export default function ProtocolForm({
 
   function showForm() {
     if (text === null) return;
-    if (text === (!changed && initialText ? initialText : toText(protocol))) {
-      setTextMode(null); // unchanged: back to the form as it was
+    // unchanged text goes back to the form as it was, unless the form never held this protocol
+    // (opened as text because the stored file could not be read: `initial` is not that file)
+    if (!startAsText && text === (!changed && initialText ? initialText : toText(protocol))) {
+      setTextMode(null);
       return;
     }
+    let parsed: ProtocolData | null = null;
     try {
-      const parsed = JSON.parse(text) as ProtocolData;
-      if (typeof parsed.review_question !== "string" || !Array.isArray(parsed.questions)) throw new Error();
-      setProtocol({
-        ...parsed,
-        research_questions: parsed.research_questions ?? [],
-        inclusion: parsed.inclusion ?? [],
-        exclusion: parsed.exclusion ?? [],
-      });
-      setTextMode(null);
+      parsed = fromDraft(JSON.parse(text)); // fills in what hand-written JSON leaves out
     } catch {
-      setTextError("The form opens text in the JSON form it saves. Save this text as it is, or cancel.");
+      parsed = null;
     }
+    if (parsed === null) {
+      setTextError("The form opens text in the JSON form it saves. Save this text as it is, or cancel.");
+      return;
+    }
+    setProtocol(parsed);
+    setTextMode(null);
   }
 
   const update = (next: ProtocolData) => setProtocol(next);
