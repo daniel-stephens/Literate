@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-12b1 (#293): the scoping view's JSON carries the protocol as `protocol` (absent when the file cannot be read), and the web app gains the protocol form's edit logic (`protocolEdits.ts`): ids are kept, new items take the next free id, removed research questions and questions leave the references to them.
 - H1-12a (#290): a person can write the scoping protocol without the agent: `literate edit <slug> scoping FILE` and `PUT /projects/{slug}/checkpoints/scoping/protocol` also work before any draft and after a send back or a failure; the protocol is submitted in the person's name and awaits review (`protocol.edited` with `written: true`).
 - H6-20 (#287): the report turns paper ids that the synthesis writes in its prose into citation keys (`(p-a, p-b)` becomes `[Ka; Kb]`) and lists those papers under Evidence and References; the synthesis prompt asks for at least one theme per answered question and for ids whenever papers are named.
 - H5-7 (#285): the Synthesis view has a **Reports** panel: **Export now** writes the PRISMA counts and diagram, references, and the library, screening and charting tables, and every written file (and the latest synthesis report) has a download link. API: `GET /projects/{slug}/reports` and `GET /projects/{slug}/reports/{name}`.
