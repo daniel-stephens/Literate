@@ -77,12 +77,7 @@ export default function ProtocolForm({
       setTextMode(null);
       return;
     }
-    let parsed: ProtocolData | null = null;
-    try {
-      parsed = fromDraft(JSON.parse(text)); // fills in what hand-written JSON leaves out
-    } catch {
-      parsed = null;
-    }
+    const parsed = readJson(text);
     if (parsed === null) {
       setTextError("The form opens text in the JSON form it saves. Save this text as it is, or cancel.");
       return;
@@ -195,8 +190,8 @@ export default function ProtocolForm({
       {children}
       {issues.length > 0 && (
         <ul className="form-problems" aria-label="Before saving">
-          {issues.map((issue) => (
-            <li key={issue}>{issue}</li>
+          {issues.map((issue, at) => (
+            <li key={at}>{issue}</li>
           ))}
         </ul>
       )}
@@ -214,6 +209,15 @@ export default function ProtocolForm({
       </div>
     </section>
   );
+}
+
+/** The text as a protocol, with what hand-written JSON leaves out filled in; null if it is not one. */
+function readJson(text: string): ProtocolData | null {
+  try {
+    return fromDraft(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
 
 interface ListProps {

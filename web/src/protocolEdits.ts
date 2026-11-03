@@ -194,7 +194,7 @@ export function problems(p: ProtocolData): string[] {
     const seen = new Set<string>();
     for (const item of p[list]) {
       if (item.text.trim() === "") out.push(`${item.id || "An item"} is empty.`);
-      if (seen.has(item.id)) out.push(`${item.id} is used twice.`); // only text edited by hand
+      if (seen.has(item.id)) out.push(`${item.id || "An item without an id"} is used twice.`); // hand-edited text
       seen.add(item.id);
     }
   }
