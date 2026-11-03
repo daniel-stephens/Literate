@@ -191,8 +191,11 @@ export function problems(p: ProtocolData): string[] {
     out.push("At least one question must be answered from each paper.");
   }
   for (const list of ["research_questions", "questions", "inclusion", "exclusion"] as ListName[]) {
+    const seen = new Set<string>();
     for (const item of p[list]) {
-      if (item.text.trim() === "") out.push(`${item.id} is empty.`);
+      if (item.text.trim() === "") out.push(`${item.id || "An item"} is empty.`);
+      if (seen.has(item.id)) out.push(`${item.id || "An item without an id"} is used twice.`); // hand-edited text
+      seen.add(item.id);
     }
   }
   for (const q of p.questions) {

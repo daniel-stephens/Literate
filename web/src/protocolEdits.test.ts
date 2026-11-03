@@ -99,5 +99,7 @@ describe("protocolEdits", () => {
     const twice = setQuestion(BASE, "Q1", { answer_type: "category", categories: ["a", "b", "a"] });
     expect(problems(twice)).toEqual(["Q1 lists a category twice."]);
     expect(problems({ ...BASE, questions: [] })).toEqual(["Add at least one question."]);
+    const twiceId = { ...BASE, inclusion: [...BASE.inclusion, { id: "I1", text: "Again" }] };
+    expect(problems(twiceId)).toEqual(["I1 is used twice."]);
   });
 });
