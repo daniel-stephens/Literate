@@ -589,9 +589,7 @@ def test_edit_scoping(
     _at_scoping(tmp_path, capsys)
     edited = tmp_path / "edited.yaml"
     edited.write_text("review_question: Mine\nquestions:\n- {id: Q1, text: Only this}\n")
-    # nothing to edit before a draft awaits review
-    code, _, err = run(tmp_path, "edit", "demo", "scoping", str(edited), capsys=capsys)
-    assert code == EXIT_USER_ERROR and "awaits review" in err
+    # before a draft the person may write it (H1-12a, tests/core/test_write_protocol.py)
     _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
     assert run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)[0] == 0
     store = ProjectStore.open(tmp_path, "demo")
@@ -616,7 +614,7 @@ def test_edit_scoping(
     store = ProjectStore.open(tmp_path, "demo")
     edit_event = store.read("events")[-1]
     assert edit_event.kind == "protocol.edited" and edit_event.by == "dana"
-    assert edit_event.data == {"version": 2}
+    assert edit_event.data == {"version": 2, "written": False}
     assert run(tmp_path, "approve", "demo", "scoping", capsys=capsys)[0] == EXIT_OK
     store = ProjectStore.open(tmp_path, "demo")
     assert store.meta.protocol_version == 2

@@ -625,7 +625,7 @@ def create_app(
 
     @app.put("/projects/{slug}/checkpoints/scoping/protocol")
     def edit_protocol(slug: str, body: ProtocolEdit) -> dict[str, Any]:
-        """Replace the scoping draft with the person's edited protocol (like ``edit``)."""
+        """Write the scoping protocol, or replace its draft, with the person's (like ``edit``)."""
         with writing(slug):
             project = flow(slug)
             version = project.edit_protocol(body.text, by=body.by)

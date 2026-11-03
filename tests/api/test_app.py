@@ -147,6 +147,21 @@ def test_approve_send_back_edit(client: TestClient, tmp_path: Path) -> None:
     assert ProjectStore.open(tmp_path, "demo").list_versions("protocol") == [1, 2]
 
 
+def test_the_person_writes_the_protocol_without_the_agent(client: TestClient) -> None:
+    _new(client)
+    client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+    written = client.put(
+        "/projects/demo/checkpoints/scoping/protocol", json={"by": HUMAN, "text": PROTOCOL}
+    )
+    assert written.json() == {
+        "edited": "scoping",
+        "protocol_version": 1,
+        "status": "awaiting_review",
+    }
+    draft = client.get("/projects/demo/checkpoints/scoping").json()
+    assert draft["version"] == 1 and "review_question: Why" in draft["text"]
+
+
 def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
     """Only approve moves a stage; every other route is a read, a send-back or an edit."""
     routes = {

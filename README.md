@@ -60,7 +60,7 @@ literate approve my-review project --by alex                     # the first app
 literate status my-review                                        # checkpoint, counts, spend
 literate run my-review scoping --questions my-questions.txt     # the scoping agent drafts the protocol
 literate show my-review scoping                                  # the draft protocol (YAML)
-literate edit my-review scoping edited.yaml --by alex            # replace the draft with your edit
+literate edit my-review scoping edited.yaml --by alex            # write the protocol, or replace the draft
 literate approve my-review scoping --by alex                     # adopt the protocol
 literate amend my-review amended.yaml --reason "why" --by alex # later: amend the adopted protocol
 literate chat my-review "what is still missing?"                 # ask; it may propose a command
