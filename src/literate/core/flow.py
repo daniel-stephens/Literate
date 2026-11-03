@@ -73,6 +73,8 @@ PROTOCOL_FAILED = "protocol.failed"
 PROTOCOL_EDITED = "protocol.edited"
 PROTOCOL_CHECKPOINT = "scoping"
 """Approving this checkpoint adopts the latest protocol version for the project."""
+WRITABLE_STATUSES = ("not_started", "sent_back", "failed")
+"""Scoping statuses at which a person may write the protocol without the agent (H1-12a)."""
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
 NOTE_WRITTEN = "note.written"
@@ -358,32 +360,54 @@ class ProjectFlow:
         return version
 
     def edit_protocol(self, text: str, by: str) -> int:
-        """Replace the scoping draft with a person's edited protocol; returns the new version.
+        """Replace the scoping draft with a person's protocol; returns the new version.
 
-        Only while ``scoping`` awaits review: the person edits, then approves or sends back. The
+        While ``scoping`` awaits review the person edits the draft, then approves or sends back.
+        Before any draft (``not_started``), or after ``sent_back`` or ``failed``, the person writes
+        the protocol themselves, without the agent (H1-12a): drafting starts and the version is
+        submitted in their name, so scoping then awaits review as after an agent's draft. The
         text must parse as a :class:`Protocol`; it is stored in canonical form (YAML comments are
-        not kept) and a ``protocol.edited`` event records who edited it.
+        not kept) and a ``protocol.edited`` event records who edited it (``written: true`` when
+        the person wrote it rather than edited a draft).
 
         Raises:
             ApprovalError: ``by`` is not a human id.
-            TransitionError: ``scoping`` is not awaiting review.
+            TransitionError: the project is not at ``scoping``, or the agent is drafting.
             ProtocolError: the text is not a valid protocol. Nothing is written in any case.
         """
         require_human(by, "edit")
         machine = self._machine
-        if machine.current_checkpoint != PROTOCOL_CHECKPOINT or machine.status != "awaiting_review":
+        if machine.current_checkpoint != PROTOCOL_CHECKPOINT:
             raise TransitionError(
-                f"the protocol can be edited only while {PROTOCOL_CHECKPOINT} awaits review; "
+                f"the protocol can be written or edited only at {PROTOCOL_CHECKPOINT}; "
                 f"the project is at {machine.current_checkpoint} ({machine.status})"
             )
+        written = machine.status in WRITABLE_STATUSES
+        if not written and machine.status != "awaiting_review":
+            raise TransitionError(
+                f"the scoping agent is drafting the protocol ({machine.status}); "
+                "wait for its draft, then edit it"
+            )
         protocol = protocol_from_yaml(text)
-        version = self._store.write_version("protocol", protocol_to_yaml(protocol))
-        self._store.append(
-            "events",
-            Event(
-                kind=PROTOCOL_EDITED, stage=PROTOCOL_CHECKPOINT, by=by, data={"version": version}
-            ),
-        )
+        if written:
+            machine.start_drafting(PROTOCOL_CHECKPOINT, by=by)
+        try:
+            version = self._store.write_version("protocol", protocol_to_yaml(protocol))
+            self._store.append(
+                "events",
+                Event(
+                    kind=PROTOCOL_EDITED,
+                    stage=PROTOCOL_CHECKPOINT,
+                    by=by,
+                    data={"version": version, "written": written},
+                ),
+            )
+        except Exception as exc:
+            if written:  # not left drafting in the person's name, which only an agent run ends
+                machine.fail(PROTOCOL_CHECKPOINT, f"writing the protocol failed: {exc}", by=by)
+            raise
+        if written:
+            machine.submit(PROTOCOL_CHECKPOINT, summary=f"protocol written by {by}", by=by)
         return version
 
     def decide(self, rows: list[tuple[str, str, str, str]], by: str) -> list[Decision]:

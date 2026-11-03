@@ -379,9 +379,12 @@ agent-only flags there, and otherwise runs the query agent.
 `approve-queries <slug> [--by]` calls `ProjectFlow.approve_queries`; `show <slug> gather.search`
 prints the latest plan, who approved its queries, and its full runs. `run` for a later checkpoint
 exits 3 naming its backlog item. `edit <slug> scoping FILE [--by]` replaces the
-draft with the person's edited protocol through `ProjectFlow.edit_protocol`: only while `scoping`
-awaits review, only by a human id, only if the file parses as a `Protocol`; it is stored as the next
-version (canonical YAML) with a `protocol.edited` event, and approval then adopts it.
+draft with the person's edited protocol through `ProjectFlow.edit_protocol`: only at `scoping`
+while no agent is drafting, only by a human id, only if the file parses as a `Protocol`; it is stored
+as the next version (canonical YAML) with a `protocol.edited` event, and approval then adopts it.
+Before any draft (`not_started`), or after `sent_back` or `failed`, the person writes the protocol
+without the agent (H1-12a): drafting starts and the version is submitted in their name, and the
+event says `written: true`.
 
 Output is `key: value` lines, or one JSON object with `--json` (the same facts). Errors from the
 store, the names module, the bundles, the protocol and the machine are printed as `literate: <message>`

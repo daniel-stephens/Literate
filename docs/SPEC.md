@@ -247,6 +247,13 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
     Core, CLI and API.
   - H1-11c The web side of H1-11b: amend the adopted protocol from the Scoping page at any later
     stage, with a reason, and see its amendments.
+- H1-12 Write and edit the protocol without the chat (owner request: "the chat should not be the
+  only way to generate questions"). Split:
+  - H1-12a A person writes the scoping protocol without the agent: before any draft, or after a send
+    back or a failure, their protocol is submitted in their name and awaits review. Core, CLI, API.
+  - H1-12b The web side: a form to write and edit the protocol (research questions, questions with
+    kind, answer type, categories and what they serve, inclusion and exclusion criteria), used to
+    write it from scratch, to edit a draft and to amend; raw YAML stays available.
 
 **H2 — Gather**
 - H2-1 Ingestion with page maps, ported from the prototype; background job.

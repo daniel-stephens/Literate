@@ -585,7 +585,7 @@ def cmd_chat(args: argparse.Namespace, out: Output) -> int:
 
 
 def cmd_edit(args: argparse.Namespace, out: Output) -> int:
-    """Replace the scoping draft with the person's edited protocol file."""
+    """Write the scoping protocol, or replace its draft, from the person's file (H1-12a)."""
     checkpoint = _checkpoint(args.checkpoint)
     if checkpoint != "scoping":
         raise CliError(
@@ -1106,7 +1106,9 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("--model", default=None, help="model name for this turn")
     chat.set_defaults(func=cmd_chat)
 
-    edit = sub.add_parser("edit", help="replace the scoping draft with your edited protocol")
+    edit = sub.add_parser(
+        "edit", help="write the scoping protocol, or replace its draft with your edit"
+    )
     edit.add_argument("slug")
     edit.add_argument("checkpoint", help="scoping")
     edit.add_argument("file", help="the edited protocol (YAML, as printed by `show`)")

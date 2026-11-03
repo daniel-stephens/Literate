@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- H1-12a (#290): a person can write the scoping protocol without the agent: `literate edit <slug> scoping FILE` and `PUT /projects/{slug}/checkpoints/scoping/protocol` also work before any draft and after a send back or a failure; the protocol is submitted in the person's name and awaits review (`protocol.edited` with `written: true`).
 - H6-20 (#287): the report turns paper ids that the synthesis writes in its prose into citation keys (`(p-a, p-b)` becomes `[Ka; Kb]`) and lists those papers under Evidence and References; the synthesis prompt asks for at least one theme per answered question and for ids whenever papers are named.
 - H5-7 (#285): the Synthesis view has a **Reports** panel: **Export now** writes the PRISMA counts and diagram, references, and the library, screening and charting tables, and every written file (and the latest synthesis report) has a download link. API: `GET /projects/{slug}/reports` and `GET /projects/{slug}/reports/{name}`.
 - H6-19 (#283): the synthesis agent is given the protocol's own output schema (no `research_questions` when the protocol has none) and rules that give it a correction turn when it misses or repeats a question or research question, or cites a paper that is not included; it has 6 turns instead of 4.
