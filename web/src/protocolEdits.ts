@@ -94,17 +94,19 @@ function toQuestion(value: unknown): QuestionData {
   };
 }
 
-/** The next free id for a list: one more than the highest number used (`Q3` after `Q1, Q2`). */
-export function nextId(list: ListName, items: ItemData[]): string {
+/** The next free id for a list: one more than the highest number used (`Q3` after `Q1, Q2`).
+ * `taken` adds ids that are no longer in the list but must not come back: those of the version
+ * being edited, so a removed `Q4` is not reused for a different question. */
+export function nextId(list: ListName, items: ItemData[], taken: readonly string[] = []): string {
   const prefix = PREFIX[list];
   const pattern = new RegExp(`^${prefix}(\\d+)$`);
-  const used = items.map((item) => Number(pattern.exec(item.id)?.[1] ?? 0));
+  const used = [...items.map((item) => item.id), ...taken].map((id) => Number(pattern.exec(id)?.[1] ?? 0));
   return `${prefix}${Math.max(0, ...used) + 1}`;
 }
 
-function newQuestion(items: ItemData[]): QuestionData {
+function newQuestion(items: ItemData[], taken: readonly string[] = []): QuestionData {
   return {
-    id: nextId("questions", items),
+    id: nextId("questions", items, taken),
     text: "",
     answer_type: "text",
     categories: [],
@@ -114,10 +116,16 @@ function newQuestion(items: ItemData[]): QuestionData {
   };
 }
 
-/** Add an empty item at the end of a list, with the next free id. */
-export function addItem(p: ProtocolData, list: ListName): ProtocolData {
+/** Every id in a protocol: pass the version being edited as `taken` to {@link addItem}. */
+export function allIds(p: ProtocolData): string[] {
+  return [...p.research_questions, ...p.questions, ...p.inclusion, ...p.exclusion].map((item) => item.id);
+}
+
+/** Add an empty item at the end of a list, with the next free id (never one in `taken`). */
+export function addItem(p: ProtocolData, list: ListName, taken: readonly string[] = []): ProtocolData {
   const items = p[list];
-  const added = list === "questions" ? newQuestion(items) : { id: nextId(list, items), text: "" };
+  const added =
+    list === "questions" ? newQuestion(items, taken) : { id: nextId(list, items, taken), text: "" };
   return { ...p, [list]: [...items, added] };
 }
 
@@ -151,7 +159,11 @@ export function setText(p: ProtocolData, list: ListName, id: string, text: strin
 
 /** Change a question's other fields. A gap question is answered as text across the papers, and
  * only a category question keeps categories. */
-export function setQuestion(p: ProtocolData, id: string, change: Partial<QuestionData>): ProtocolData {
+export function setQuestion(
+  p: ProtocolData,
+  id: string,
+  change: Partial<Omit<QuestionData, "id" | "text">>,
+): ProtocolData {
   return {
     ...p,
     questions: p.questions.map((q) => {

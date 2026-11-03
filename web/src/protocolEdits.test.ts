@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addItem,
+  allIds,
   emptyProtocol,
   fromDraft,
   moveItem,
@@ -57,6 +58,11 @@ describe("protocolEdits", () => {
     const removed = removeItem(BASE, "questions", "Q1");
     expect(removed.questions.map((x) => x.id)).toEqual(["Q2", "Q4"]);
     expect(addItem(removed, "questions").questions.at(-1)).toMatchObject({ id: "Q5", source: "user", text: "" });
+    // a removed last item's id is not reused when the edited version's ids are passed as taken
+    const noQ4 = removeItem(BASE, "questions", "Q4");
+    expect(addItem(noQ4, "questions").questions.at(-1)?.id).toBe("Q3"); // without: the list alone
+    expect(addItem(noQ4, "questions", allIds(BASE)).questions.at(-1)?.id).toBe("Q5");
+    expect(allIds(BASE)).toEqual(["RQ1", "RQ2", "Q1", "Q2", "Q4", "I1"]);
   });
 
   it("drops a removed research question from serves and a removed question from duplicate_of", () => {
