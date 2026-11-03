@@ -377,28 +377,35 @@ class ProjectFlow:
         """
         require_human(by, "edit")
         machine = self._machine
-        written = machine.status in WRITABLE_STATUSES
-        if machine.current_checkpoint != PROTOCOL_CHECKPOINT or not (
-            written or machine.status == "awaiting_review"
-        ):
+        if machine.current_checkpoint != PROTOCOL_CHECKPOINT:
             raise TransitionError(
-                f"the protocol can be written or edited only at {PROTOCOL_CHECKPOINT} while no "
-                f"agent is drafting it; the project is at {machine.current_checkpoint} "
-                f"({machine.status})"
+                f"the protocol can be written or edited only at {PROTOCOL_CHECKPOINT}; "
+                f"the project is at {machine.current_checkpoint} ({machine.status})"
+            )
+        written = machine.status in WRITABLE_STATUSES
+        if not written and machine.status != "awaiting_review":
+            raise TransitionError(
+                f"the scoping agent is drafting the protocol ({machine.status}); "
+                "wait for its draft, then edit it"
             )
         protocol = protocol_from_yaml(text)
         if written:
             machine.start_drafting(PROTOCOL_CHECKPOINT, by=by)
-        version = self._store.write_version("protocol", protocol_to_yaml(protocol))
-        self._store.append(
-            "events",
-            Event(
-                kind=PROTOCOL_EDITED,
-                stage=PROTOCOL_CHECKPOINT,
-                by=by,
-                data={"version": version, "written": written},
-            ),
-        )
+        try:
+            version = self._store.write_version("protocol", protocol_to_yaml(protocol))
+            self._store.append(
+                "events",
+                Event(
+                    kind=PROTOCOL_EDITED,
+                    stage=PROTOCOL_CHECKPOINT,
+                    by=by,
+                    data={"version": version, "written": written},
+                ),
+            )
+        except Exception as exc:
+            if written:  # not left drafting in the person's name, which only an agent run ends
+                machine.fail(PROTOCOL_CHECKPOINT, f"writing the protocol failed: {exc}", by=by)
+            raise
         if written:
             machine.submit(PROTOCOL_CHECKPOINT, summary=f"protocol written by {by}", by=by)
         return version

@@ -589,7 +589,12 @@ def test_edit_scoping(
     _at_scoping(tmp_path, capsys)
     edited = tmp_path / "edited.yaml"
     edited.write_text("review_question: Mine\nquestions:\n- {id: Q1, text: Only this}\n")
-    # before a draft the person may write it (H1-12a, tests/core/test_write_protocol.py)
+    # before a draft the person may write it (H1-12a): shown on a second project
+    new(tmp_path, capsys, slug="own")
+    assert run(tmp_path, "approve", "own", "project", capsys=capsys)[0] == EXIT_OK
+    code, out, err = run(tmp_path, "edit", "own", "scoping", str(edited), capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "protocol_version: 1" in out and "status: awaiting_review" in out
     _fake(monkeypatch, FakeTurn.final(SCOPING_OUTPUT))
     assert run(tmp_path, "run", "demo", "scoping", "--runtime", "fake", capsys=capsys)[0] == 0
     store = ProjectStore.open(tmp_path, "demo")

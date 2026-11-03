@@ -81,11 +81,28 @@ def test_refused_while_the_agent_drafts_or_for_bad_input(tmp_path: Path) -> None
     assert flow.machine.status == "not_started"  # nothing started, nothing written
     assert flow.store.list_versions("protocol") == [] and _edits(flow) == []
     flow.start_drafting("scoping", by="scoping-agent")
-    with pytest.raises(TransitionError, match="no agent is drafting"):
+    with pytest.raises(TransitionError, match="agent is drafting"):
         flow.edit_protocol(MINE, by=HUMAN)
 
 
 def test_not_at_scoping(tmp_path: Path) -> None:
     flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
-    with pytest.raises(TransitionError, match="the project is at project"):
+    with pytest.raises(TransitionError, match="only at scoping; the project is at project"):
         flow.edit_protocol(MINE, by=HUMAN)
+
+
+def test_a_failed_write_leaves_scoping_failed_not_drafting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flow = _at_scoping(tmp_path)
+
+    def full_disk(*_: object, **__: object) -> int:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(flow.store, "write_version", full_disk)
+    with pytest.raises(OSError, match="No space"):
+        flow.edit_protocol(MINE, by=HUMAN)
+    assert flow.machine.status == "failed"
+    monkeypatch.undo()
+    assert flow.edit_protocol(MINE, by=HUMAN) == 1  # the person can simply try again
+    assert flow.machine.status == "awaiting_review"
