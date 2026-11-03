@@ -27,7 +27,7 @@ from literate.core.decisions import (
 )
 from literate.core.flow import full_runs, queries_approval
 from literate.core.prisma import identification
-from literate.core.protocol import Protocol, protocol_from_yaml
+from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import ProjectStore
@@ -122,6 +122,9 @@ def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
     version, text = latest
     out.fact("document", "protocol")
     out.fact("version", version)
+    # the structured protocol, for the web form (H1-12b); a file it cannot read has none
+    with contextlib.suppress(ProtocolError):
+        out.data("protocol", protocol_from_yaml(text).model_dump(mode="json"))
     made = amendments(store)
     if made:  # after scoping: who amended the adopted protocol, and why (H1-11b)
         out.fact(
