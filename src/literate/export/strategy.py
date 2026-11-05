@@ -11,8 +11,11 @@ A scoping review reports its information sources and full search strategy (PRISM
 - the upload and deduplication counts are :func:`~literate.core.prisma.identification`'s, so they
   match ``prisma.json``.
 
-:func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has the same
-facts as one row per database search, per citation source and direction, and one for uploads.
+:func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has its
+searches by row: one per database search, one per plan whose file is missing or has no run, one per
+snowball round (papers added, and why its draft or runs could not be read), one per citation source
+and direction, and one for uploads. Concepts, the seed check, candidates and the deduplication
+counts stay in the Markdown only.
 """
 
 from __future__ import annotations
@@ -57,7 +60,8 @@ STRATEGY_COLUMNS = (
     "run_id",
     "approved_by",
 )
-"""The CSV's columns. ``source`` is ``database``, ``references`` or ``citations`` (citation
+"""The CSV's columns. ``source`` is ``database``, ``plan`` (a plan whose file is missing or has no
+run), ``snowball`` (a round: papers added in ``records``), ``references`` or ``citations`` (citation
 searching) or ``upload``; ``version`` is the plan's or the snowball round's."""
 NOT_RUN = "not run"
 
@@ -510,7 +514,9 @@ def _rounds_note(rounds: int) -> str | None:
 
 
 def _n(count: int | None, noun: str) -> str:
-    """``1 record``, ``3 records``; a count not recorded stays as the plural."""
+    """``1 record``, ``3 records``; ``None`` is "an unrecorded number of records"."""
+    if count is None:
+        return f"an unrecorded number of {noun}s"
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
 
@@ -523,6 +529,26 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
     each round, and one for uploads (its count is ``prisma.json``'s)."""
     rows: list[list[str]] = []
     for plan in strategy.plans:
+        if plan.plan_missing or not plan.searches:
+            missing = f"plan file missing ({plan.plan_missing})" if plan.plan_missing else ""
+            none = "" if plan.searches else "no full run of this plan was found"
+            rows.append(
+                [
+                    "plan",
+                    str(plan.plan_version),
+                    _num(plan.protocol_version),
+                    "",
+                    "",
+                    "",
+                    "not recorded" if plan.plan_missing else "ok",
+                    "; ".join(x for x in (missing, none) if x),
+                    "",
+                    "",
+                    "",
+                    "",
+                    plan.queries_approved_by or "",
+                ]
+            )
         for s in plan.searches:
             rows.append(
                 [
@@ -542,6 +568,28 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
                 ]
             )
     for found in strategy.citation_searches:
+        why: list[str] = []
+        if found.draft_missing:
+            why.append(f"draft could not be read ({found.draft_missing})")
+        if found.unreadable_runs:
+            why.append(f"{found.unreadable_runs} lookup run(s) could not be read and are left out")
+        rows.append(
+            [
+                "snowball",
+                str(found.snowball_version),
+                _num(found.protocol_version),
+                "",
+                "",
+                "",
+                "not recorded" if found.draft_missing else "merged",
+                "; ".join(why),
+                str(found.added),
+                "",
+                "",
+                "",
+                found.approved_by or "",
+            ]
+        )
         for lk in found.lookups:
             rows.append(
                 [
@@ -561,7 +609,7 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
                 ]
             )
     uploads = strategy.identification.records_from_uploads
-    rows.append(["upload", "", "", "", "", "", "ok", "", str(uploads), "", "", "", ""])
+    rows.append(["upload", "", "", "", "", "", "", "", str(uploads), "", "", "", ""])
     return table(STRATEGY_COLUMNS, rows)
 
 

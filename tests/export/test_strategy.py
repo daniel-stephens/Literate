@@ -203,12 +203,28 @@ def test_a_missing_snowball_draft_or_lookup_run_does_not_stop_the_export(tmp_pat
     assert "1 lookup run could not be read and is left out." in search_strategy_md(
         search_strategy(flow.store)
     )
+    (row,) = [
+        r
+        for r in _rows(search_strategy_csv(search_strategy(flow.store)))
+        if r["source"] == "snowball"
+    ]
+    assert (row["status"], row["records"]) == ("merged", str(found.added))
+    assert row["reason"] == "1 lookup run(s) could not be read and are left out"
     (searches / "snowball.v001.yaml").unlink()
     (gone,) = search_strategy(flow.store).citation_searches
     assert gone.draft_missing == "no snowball version 1" and gone.added == found.added
     md = search_strategy_md(search_strategy(flow.store))
     assert "### Snowball v1 (protocol not recorded)" in md
     assert "The snowball draft could not be read (no snowball version 1)" in md
+    rows = _rows(search_strategy_csv(search_strategy(flow.store)))
+    (row,) = [r for r in rows if r["source"] == "snowball"]  # the round is not left out
+    assert (row["version"], row["status"], row["records"]) == (
+        "1",
+        "not recorded",
+        str(found.added),
+    )
+    assert row["reason"] == "draft could not be read (no snowball version 1)"
+    assert not [r for r in rows if r["source"] in ("references", "citations")]
     files, _ = export_all(flow.store)
     assert "search_strategy.md" in files
 
@@ -279,6 +295,11 @@ def test_a_missing_plan_file_still_lists_the_runs(tmp_path: Path) -> None:
     }
     md = search_strategy_md(strategy)
     assert "The plan file could not be read (no query_plan version 1)" in md
+    rows = _rows(search_strategy_csv(strategy))
+    (row,) = [r for r in rows if r["source"] == "plan"]
+    assert (row["version"], row["status"]) == ("1", "not recorded")
+    assert row["reason"] == "plan file missing (no query_plan version 1)"
+    assert len([r for r in rows if r["source"] == "database"]) == len(plan.searches)
     assert f"| Retrieved from databases | {strategy.identification.records_from_databases} |" in md
     files, _ = export_all(flow.store)  # Export now works on such a project
     assert "search_strategy.md" in files
@@ -295,6 +316,12 @@ def test_a_plan_with_no_file_and_no_runs_left_says_so(tmp_path: Path) -> None:
     md = search_strategy_md(search_strategy(flow.store))
     assert "### Query plan v1 (protocol not recorded)" in md
     assert "No full run of this plan was found." in md
+    (row,) = [
+        r for r in _rows(search_strategy_csv(search_strategy(flow.store))) if r["source"] == "plan"
+    ]
+    assert row["reason"] == (
+        "plan file missing (no query_plan version 1); no full run of this plan was found"
+    )
 
 
 def test_a_plan_without_known_papers_says_no_seed_check_was_possible(tmp_path: Path) -> None:
@@ -320,6 +347,7 @@ def test_csv_has_a_row_per_database_search_with_its_query_time_and_counts(
     runs = {r.database: r for r in plan_runs(flow.store, 1)}
     db = [r for r in rows if r["source"] == "database"]
     assert [r["database"] for r in db] == ["openalex", "arxiv"]
+    assert not [r for r in rows if r["source"] == "plan"]  # its file was read and it ran
     for r in db:
         run = runs[r["database"]]
         assert r["query"] == run.query and r["searched_at"] == run.time.isoformat()
@@ -378,6 +406,10 @@ def test_csv_citation_rows_give_counts_reasons_and_limits_and_uploads(tmp_path: 
         if lk.database == "semantic_scholar":
             assert r["reason"] == f"SEMANTIC_SCHOLAR_API_KEY is not set ({lk.skipped})"
     (upload,) = [r for r in rows if r["source"] == "upload"]
+    assert upload["status"] == ""  # no upload run has a status
+    (round_row,) = [r for r in rows if r["source"] == "snowball"]
+    assert (round_row["status"], round_row["records"]) == ("merged", str(found.added))
+    assert round_row["reason"] == ""
     export_all(flow.store)
     ident = json.loads(flow.store.read_report_artifact("prisma.json"))["identification"]
     assert upload["records"] == "1" == str(ident["records_from_uploads"])

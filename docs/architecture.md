@@ -1210,8 +1210,10 @@ each distinct reason. Each merged snowball round gives its lookups by source
 and direction (ok, failed, skipped, records, limits), the seed papers looked up from, candidates,
 selection and papers added. Uploads and deduplication are `identification`'s, so they match
 `prisma.json`. `search_strategy.md` is the appendix for the paper (queries in code fences longer
-than any backtick run in them); `search_strategy.csv` has the same facts as one row per database
-search, per citation source and direction, and one for uploads, escaped with `csv_cell` through
+than any backtick run in them); `search_strategy.csv` has its searches by row (one per database
+search, per plan whose file is missing or has no run, per snowball round with the papers it added
+and why its draft or runs could not be read, per citation source and direction, and one for uploads;
+concepts, the seed check, candidates and deduplication counts stay in the Markdown), escaped with `csv_cell` through
 `tables.table`. `literate export <slug>` runs it at any checkpoint.
 Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
 `export.failed` (the error); the sign-off stands either way.
