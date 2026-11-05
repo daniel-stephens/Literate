@@ -73,7 +73,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
     setJobId(null);
     setError(
       message && message.includes("needs_verification")
-        ? "The agent answered the calibration papers. Check every answer on them (marked Calibration), then run the agent again for the rest."
+        ? "The agent answered the calibration papers. Check every answer on them, or give it again where asked (marked Calibration), then run the agent again for the rest."
         : message,
     );
     onChanged();
@@ -349,7 +349,7 @@ function Controls({
     <section className="screen-controls" aria-label="Reviewing">
       <p>
         {waiting
-          ? "The agent answered the calibration papers first. Check every answer on them (marked Calibration), then run it again for the rest."
+          ? "The agent answered the calibration papers first. Check every answer on them, or give it again where asked (marked Calibration), then run it again for the rest."
           : resume
             ? `The agent answered ${answered} of ${count(papers, "paper")} before it stopped. Resume to answer the rest.`
             : "The agent answers every question for each included paper, with a quote and a page, and each quote is checked against the paper."}
