@@ -11,7 +11,8 @@ A scoping review reports its information sources and full search strategy (PRISM
 - the upload and deduplication counts are :func:`~literate.core.prisma.identification`'s, so they
   match ``prisma.json``.
 
-:func:`search_strategy_md` is the appendix for the paper.
+:func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has the same
+facts as one row per database search, per citation source and direction, and one for uploads.
 """
 
 from __future__ import annotations
@@ -37,8 +38,27 @@ from literate.core.prisma import Identification, identification
 from literate.core.queryplan import plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
+from literate.export.tables import table
 
 STRATEGY_MD = "search_strategy.md"
+STRATEGY_CSV = "search_strategy.csv"
+STRATEGY_COLUMNS = (
+    "source",
+    "version",
+    "protocol_version",
+    "database",
+    "query",
+    "searched_at",
+    "status",
+    "reason",
+    "records",
+    "database_total",
+    "limit",
+    "run_id",
+    "approved_by",
+)
+"""The CSV's columns. ``source`` is ``database``, ``references`` or ``citations`` (citation
+searching) or ``upload``; ``version`` is the plan's or the snowball round's."""
 NOT_RUN = "not run"
 
 
@@ -493,8 +513,64 @@ def _when(time: datetime | None) -> str:
     return time.strftime("%Y-%m-%d %H:%M") if time is not None else "at a time not recorded"
 
 
+def search_strategy_csv(strategy: SearchStrategy) -> str:
+    """The appendix as a table: one row per database search, per citation source and direction in
+    each round, and one for uploads (its count is ``prisma.json``'s)."""
+    rows: list[list[str]] = []
+    for plan in strategy.plans:
+        for s in plan.searches:
+            rows.append(
+                [
+                    "database",
+                    str(plan.plan_version),
+                    _num(plan.protocol_version),
+                    s.database,
+                    s.query,
+                    _iso(s.time),
+                    s.status,
+                    s.reason or "",
+                    _num(s.records),
+                    _num(s.total),
+                    _num(s.limit),
+                    s.run_id or "",
+                    plan.queries_approved_by or "",
+                ]
+            )
+    for found in strategy.citation_searches:
+        for lk in found.lookups:
+            rows.append(
+                [
+                    lk.direction,
+                    str(found.snowball_version),
+                    _num(found.protocol_version),
+                    lk.database,
+                    "",
+                    _iso(lk.first),
+                    f"ok {lk.ok}; failed {lk.failed}; skipped {lk.skipped}",
+                    "; ".join(f"{reason} ({n})" for reason, n in lk.reasons),
+                    str(lk.records),
+                    "",
+                    ", ".join(str(n) for n in lk.limits),
+                    "",
+                    found.approved_by or "",
+                ]
+            )
+    uploads = strategy.identification.records_from_uploads
+    rows.append(["upload", "", "", "", "", "", "ok", "", str(uploads), "", "", "", ""])
+    return table(STRATEGY_COLUMNS, rows)
+
+
+def _iso(time: datetime | None) -> str:
+    return time.isoformat() if time is not None else ""
+
+
+def _num(value: int | None) -> str:
+    return "" if value is None else str(value)
+
+
 def export_strategy(store: ProjectStore) -> list[str]:
-    """Write the appendix under ``reports/``; returns the file names."""
+    """Write the appendix (Markdown and CSV) under ``reports/``; returns the file names."""
     strategy = search_strategy(store)
     store.write_report_artifact(STRATEGY_MD, search_strategy_md(strategy))
-    return [STRATEGY_MD]
+    store.write_report_artifact(STRATEGY_CSV, search_strategy_csv(strategy))
+    return [STRATEGY_MD, STRATEGY_CSV]
