@@ -17,6 +17,8 @@ import LlmConnection, { LlmPill } from "./LlmConnection";
 import PaperUpload from "./PaperUpload";
 import ProjectConfig from "./ProjectConfig";
 import ProtocolDocument from "./ProtocolDocument";
+import ProtocolForm from "./ProtocolForm";
+import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
 import {
   GATHER_STEPS,
   STAGES,
@@ -28,6 +30,24 @@ import {
   stageTitle,
   type NextStep,
 } from "./stages";
+
+/** Scoping statuses at which the person may write the protocol without the agent (H1-12a). */
+const WRITABLE = ["not_started", "sent_back", "failed"] as const;
+
+/** The open protocol form: where it starts, and whether it writes a protocol or edits a draft. */
+interface Editing {
+  start: ProtocolData;
+  text?: string;
+  asText: boolean;
+  writing: boolean;
+}
+
+/** Open the form on the latest draft (when there is one), else on a blank protocol. */
+function openForm(draft: Draft | null, writing: boolean): Editing {
+  const parsed = fromDraft(draft?.protocol);
+  const text = draft?.version != null && typeof draft.text === "string" ? draft.text : undefined;
+  return { start: parsed ?? emptyProtocol(), text, asText: parsed === null && text !== undefined, writing };
+}
 
 interface Props {
   slug: string;
@@ -43,7 +63,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0); // bump to reload after an action
   const [ownView, setOwnView] = useState<string | null>(null);
@@ -63,9 +83,14 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
         setStatus(loaded);
         setDraft(shown);
         setError(null); // a load that works clears a load that failed; a run's failure stays
-        if (loaded.checkpoint !== "scoping" || loaded.status !== "awaiting_review") {
-          setEditing(null); // nothing left to edit: the draft is no longer under review
-        }
+        // nothing left to edit or write: the draft left review, an agent took over, scoping is over
+        setEditing((open) => {
+          if (open === null || loaded.checkpoint !== "scoping") return null;
+          const still = open.writing
+            ? (WRITABLE as readonly string[]).includes(loaded.status)
+            : loaded.status === "awaiting_review";
+          return still ? open : null;
+        });
       })
       .catch((err: Error) => {
         if (current) setError(err.message);
@@ -139,6 +164,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const named = person.trim() !== "";
   const canDecide = awaiting && named && !busy;
   const checkpoint = status.checkpoint;
+  // before any draft, or after a send back or a failure, the person may write the protocol (H1-12a)
+  const canWrite = checkpoint === "scoping" && (WRITABLE as readonly string[]).includes(status.status);
   const currentStage = stageOf(checkpoint);
   const viewing = view ?? currentStage;
   const showingCurrent = viewing === currentStage;
@@ -174,7 +201,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               {notice}
             </p>
           )}
-          {error && (
+          {/* with the protocol form open the error shows by its Save button, which may be far below */}
+          {error && !(editing !== null && showingCurrent) && (
             <p className="error" role="alert">
               {error}
             </p>
@@ -283,7 +311,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               <DraftPanel
                 draft={draft}
                 onAddSuggestion={
-                  checkpoint === "scoping" && awaiting && named && !busy
+                  checkpoint === "scoping" && awaiting && named && !busy && editing === null // the open form's save would drop it
                     ? (id) =>
                         void act(
                           () => api.acceptSuggestion(slug, id, person.trim()),
@@ -300,6 +328,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                   slug={slug}
                   person={person}
                   text={past.draft.text}
+                  protocol={past.draft.protocol}
                   revision={revision}
                   onDone={(message) => {
                     setNotice(message);
@@ -317,37 +346,59 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <PaperUpload slug={slug} person={person} papers={status.papers} onChanged={() => setRevision((n) => n + 1)} />
           )}
 
-          {showingCurrent && editing !== null && (
-            <section className="editor">
-              <h2>Edit the protocol</h2>
-              <p>Saving stores a new version. The previous one stays in the project.</p>
-              <textarea
-                aria-label="Protocol YAML"
-                value={editing}
-                spellCheck={false}
-                onChange={(e) => setEditing(e.target.value)}
-              />
-              <div className="actions">
-                <button
-                  type="button"
-                  disabled={!canDecide}
-                  onClick={() =>
-                    void act(
-                      () => api.editProtocol(slug, person.trim(), editing),
-                      (saved) => {
-                        setEditing(null);
-                        setNotice(`Saved as protocol v${saved.protocol_version}.`);
-                      },
-                    )
-                  }
-                >
-                  Save as new version
-                </button>
-                <button type="button" className="secondary" onClick={() => setEditing(null)}>
-                  Cancel
-                </button>
-              </div>
+          {showingCurrent && canWrite && editing === null && (
+            <section className="write-own" aria-label="Write the protocol yourself">
+              <p>
+                {status.status === "not_started"
+                  ? "Know your questions and criteria already? Write the protocol yourself instead of drafting it with the agent."
+                  : "You can also write the protocol yourself, starting from the last draft."}
+              </p>
+              <button
+                type="button"
+                className="secondary"
+                disabled={!named || busy}
+                title={named ? undefined : "Enter your name above first"}
+                onClick={() => setEditing(openForm(draft, true))}
+              >
+                Write the protocol yourself
+              </button>
             </section>
+          )}
+
+          {/* kept mounted while open, hidden on another stage: leaving and coming back keeps the work */}
+          {editing !== null && (
+            <div hidden={!showingCurrent}>
+            <ProtocolForm
+              key={editing.writing ? "write" : "edit"}
+              initial={editing.start}
+              initialText={editing.text}
+              startAsText={editing.asText}
+              title={editing.writing ? "Write the protocol" : "Edit the protocol"}
+              saveLabel={editing.writing ? "Save for review" : "Save as new version"}
+              disabled={!named || busy || !(editing.writing ? canWrite : awaiting)}
+              needsChange={!editing.writing}
+              onSave={(text) =>
+                void act(
+                  () => api.editProtocol(slug, person.trim(), text),
+                  (saved) => {
+                    setEditing(null);
+                    setNotice(
+                      editing.writing
+                        ? `Saved as protocol v${saved.protocol_version}. Check it, then approve it below.`
+                        : `Saved as protocol v${saved.protocol_version}.`,
+                    );
+                  },
+                )
+              }
+              onCancel={() => setEditing(null)}
+            >
+              {error && showingCurrent && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+            </ProtocolForm>
+            </div>
           )}
 
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
@@ -407,7 +458,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                       type="button"
                       className="secondary"
                       disabled={!canDecide}
-                      onClick={() => setEditing(draft?.text ?? "")}
+                      onClick={() => setEditing(openForm(draft, false))}
                     >
                       Edit protocol
                     </button>

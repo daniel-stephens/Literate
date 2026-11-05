@@ -3,6 +3,8 @@
 // question did not change carry over; a change to an approved stage returns the review there.
 import { useEffect, useState } from "react";
 import { api, type Amendment } from "./api";
+import ProtocolForm from "./ProtocolForm";
+import { emptyProtocol, fromDraft } from "./protocolEdits";
 import { stageLabel } from "./stages";
 
 interface Props {
@@ -10,6 +12,9 @@ interface Props {
   person: string;
   /** The adopted protocol's YAML, the starting point of the edit. */
   text: string;
+  /** The same protocol, structured (the view's `protocol` fact), for the form; absent when the
+   * file could not be read, and the edit then opens as text. */
+  protocol?: unknown;
   /** Bumped by the page when anything changed, to reload the amendments. */
   revision: number;
   /** The amendment is saved: reload and say what happened. */
@@ -32,8 +37,8 @@ export function amendedMessage(a: Amendment): string {
   return `${saved} The change touches ${stageLabel(a.went_back_to)}, so the review is back there for your check; unchanged work is kept.`;
 }
 
-export default function AmendProtocol({ slug, person, text, revision, onDone }: Props) {
-  const [editing, setEditing] = useState<string | null>(null);
+export default function AmendProtocol({ slug, person, text, protocol, revision, onDone }: Props) {
+  const [editing, setEditing] = useState(false);
   /** The adopted protocol the open edit started from: another amendment changes ``text``. */
   const [base, setBase] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -62,21 +67,25 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
 
   // the protocol was amended elsewhere (another tab, the CLI) while this edit was open: saving
   // the old text would quietly undo that amendment
-  const stale = editing !== null && base !== null && base !== text;
+  const stale = editing && base !== null && base !== text;
+  const start = fromDraft(protocol);
+  // a new key remounts the form, so "Start again" really starts from the current version
+  const [opened, setOpened] = useState(0);
 
   function open() {
-    setEditing(text);
+    setEditing(true);
     setBase(text);
     setError(null);
+    setOpened((n) => n + 1);
   }
 
-  async function save() {
-    if (editing === null || stale) return;
+  async function save(edited: string) {
+    if (!editing || stale) return;
     setBusy(true);
     setError(null);
     try {
-      const amendment = await api.amend(slug, person.trim(), editing, reason.trim());
-      setEditing(null);
+      const amendment = await api.amend(slug, person.trim(), edited, reason.trim());
+      setEditing(false);
       setBase(null);
       setReason("");
       onDone(amendedMessage(amendment));
@@ -89,7 +98,7 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
 
   return (
     <section className="amend" aria-label="Amend the protocol">
-      {editing === null ? (
+      {!editing ? (
         <div className="amend-head">
           <p>
             The protocol is adopted. You can still change it: an amendment, with your reason, becomes the next
@@ -106,18 +115,26 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
           </button>
         </div>
       ) : (
-        <div className="editor">
-          <h2>Amend the protocol</h2>
-          <p>
+        <ProtocolForm
+          key={opened}
+          initial={start ?? emptyProtocol()}
+          initialText={text}
+          startAsText={start === null}
+          title="Amend the protocol"
+          saveLabel="Save amendment"
+          disabled={busy || !named || stale || reason.trim() === ""}
+          needsChange
+          onSave={(edited) => void save(edited)}
+          onCancel={() => {
+            setEditing(false);
+            setBase(null);
+            setError(null);
+          }}
+        >
+          <p className="hint">
             Screening stays where the criteria are unchanged, and answers where their question is unchanged. If you
             change criteria after Filter, or questions after Review, the review goes back there for your check.
           </p>
-          <textarea
-            aria-label="Amended protocol YAML"
-            value={editing}
-            spellCheck={false}
-            onChange={(e) => setEditing(e.target.value)}
-          />
           <input
             aria-label="Reason for the amendment"
             placeholder="Why does the protocol change? (kept in the record)"
@@ -138,27 +155,7 @@ export default function AmendProtocol({ slug, person, text, revision, onDone }: 
               {error}
             </p>
           )}
-          <div className="actions">
-            <button
-              type="button"
-              disabled={busy || !named || stale || reason.trim() === "" || editing === base}
-              onClick={() => void save()}
-            >
-              Save amendment
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                setEditing(null);
-                setBase(null);
-                setError(null);
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        </ProtocolForm>
       )}
       {loadError && <p className="hint">Could not load the amendments: {loadError}</p>}
       {history.length > 0 && (

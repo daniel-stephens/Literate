@@ -614,6 +614,16 @@ notes, and, only while the checkpoint awaits review and a person's id is set, Ap
 note) and Edit protocol (saved as a new version; an invalid protocol keeps the text and shows the
 API's message). The UI has no "auto" approver; the API and the machine still decide.
 
+The protocol is written and edited with a form (H1-12b, `ProtocolForm.tsx`, logic in
+`protocolEdits.ts`): review question, research questions, questions (answered from each paper or
+across them, answer type, categories, research questions served) and the criteria, each list with add,
+remove and move. It starts from the scoping view's `protocol` fact (the protocol as JSON; absent when
+the file cannot be read, and the form then opens as text) and saves the protocol as JSON, which the
+server reads as YAML. Ids are never renumbered: a new item takes the next free id, so records follow
+unchanged items across versions (H1-11a). "Edit as text" shows the stored file for anything the form
+does not cover. The same form serves **Write the protocol yourself** (scoping before any draft, or
+after a send back or a failure; H1-12a), Edit protocol, and Amend the protocol (with its reason).
+
 Tests (Vitest, jsdom, Testing Library) stub `fetch`; none needs the API or the network.
 `make web-check` (part of `make check`) runs `npm run lint && npm run build && npm test`; `make setup`
 runs `npm ci`; CI installs Node 24.
