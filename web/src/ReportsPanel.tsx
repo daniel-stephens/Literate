@@ -1,6 +1,7 @@
 // The review's outputs (SPEC §3.8 synthesis output, H5-7): the PRISMA counts and diagram, the
-// references, the library, screening and charting tables, and the latest synthesis report, each a
-// download. "Export now" writes the export files from the review as it stands; it never moves a stage.
+// references, the library, screening and charting tables, the search-strategy appendix (H4-7), and
+// the latest synthesis report, each a download. "Export now" writes the export files from the review
+// as it stands; it never moves a stage.
 import { useEffect, useState } from "react";
 import { api, type ReportFile } from "./api";
 
@@ -17,6 +18,7 @@ const ABOUT: Record<string, string> = {
   "papers.csv": "The library (CSV)",
   "screening.csv": "Screening record: every paper's decision and why (CSV)",
   "charting.csv": "Charting table: each included paper's answers with quotes (CSV)",
+  "search_strategy.md": "Search strategy appendix: every query, database, date and count (Markdown)",
   "report.md": "Synthesis report (Markdown)",
 };
 

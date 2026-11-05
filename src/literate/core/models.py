@@ -103,6 +103,8 @@ class SearchRun(StoreModel):
     """The records a ``full`` or snowballing run returned, as the database gave them."""
     seed_paper: str | None = None
     """The library paper whose references or citations a snowballing run looked up."""
+    limit: int | None = Field(default=None, ge=1)
+    """The most records the run asked for; ``None`` on runs written before it was recorded."""
 
 
 DecisionValue = Literal["include", "exclude", "unsure"]

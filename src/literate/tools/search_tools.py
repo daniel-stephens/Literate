@@ -120,6 +120,7 @@ def run_search(
         kind=kind,
         by=by,
         plan_version=plan_version,
+        limit=limit,
     )
     records: list[PaperRecord] = []
     try:

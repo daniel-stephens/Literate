@@ -2,8 +2,9 @@
 
 :func:`export_all` writes ``reports/prisma.json``, ``reports/prisma.md``,
 ``reports/references.bib``, ``reports/papers.csv``, and the screening record and charting table
-(``reports/screening.csv``, ``reports/charting.csv``, H4-6) through the store, which is the only
-writer.
+(``reports/screening.csv``, ``reports/charting.csv``, H4-6), and the search-strategy appendix
+(``reports/search_strategy.md``, H4-7) through the store, which is
+the only writer.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import json
 from literate.core.prisma import Prisma, prisma, render_prisma
 from literate.core.store import ProjectStore
 from literate.export.citations import BIBTEX_ARTIFACT, CSV_ARTIFACT, export_library
+from literate.export.strategy import STRATEGY_MD, export_strategy
 from literate.export.tables import CHARTING_ARTIFACT, SCREENING_ARTIFACT, export_tables
 
 PRISMA_JSON = "prisma.json"
@@ -24,6 +26,7 @@ EXPORT_FILES = (
     CSV_ARTIFACT,
     SCREENING_ARTIFACT,
     CHARTING_ARTIFACT,
+    STRATEGY_MD,
 )
 """Every file :func:`export_all` writes under ``reports/``, in the order it writes them; the same
 set as the store's ``REPORT_ARTIFACTS``; ``tests/core/test_prisma_flow.py::
@@ -39,4 +42,5 @@ def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
     store.write_report_artifact(PRISMA_DIAGRAM, render_prisma(counts))
     export_library(store)
     tables = export_tables(store)
-    return [PRISMA_JSON, PRISMA_DIAGRAM, BIBTEX_ARTIFACT, CSV_ARTIFACT, *tables], counts
+    strategy = export_strategy(store)
+    return [PRISMA_JSON, PRISMA_DIAGRAM, BIBTEX_ARTIFACT, CSV_ARTIFACT, *tables, *strategy], counts

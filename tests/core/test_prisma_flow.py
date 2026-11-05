@@ -92,6 +92,7 @@ EXPORTS = [
     "papers.csv",
     "screening.csv",
     "charting.csv",
+    "search_strategy.md",
 ]
 
 
