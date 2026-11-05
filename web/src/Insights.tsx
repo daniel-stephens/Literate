@@ -19,10 +19,10 @@ interface Opened {
 
 type Open = (section: string, key: string) => void;
 
-/** The title and papers of an opened number, or null when the counts no longer have it. */
+/** The title and papers of an opened number, or null when the counts no longer have any. */
 function lookup(data: Data, { section, key }: Opened): { title: string; ids: readonly string[] } | null {
   const of = (bucket: InsightBucket | undefined, title = bucket?.label) =>
-    bucket && title ? { title, ids: bucket.paper_ids } : null;
+    bucket && title && bucket.count > 0 ? { title, ids: bucket.paper_ids } : null;
   const find = (buckets: InsightBucket[]) => buckets.find((b) => b.key === key);
   if (section === "flow") return key === "excluded" ? of(excludedBucket(data)) : of(data.flow[key as keyof Data["flow"]]);
   if (section === "reasons") {
@@ -44,7 +44,7 @@ function lookup(data: Data, { section, key }: Opened): { title: string; ids: rea
 function excludedBucket({ flow }: Data): InsightBucket {
   const kept = new Set(flow.after_person.paper_ids);
   const ids = flow.library.paper_ids.filter((id) => !kept.has(id));
-  return { key: "excluded", label: "Excluded", count: ids.length, paper_ids: ids };
+  return { key: "excluded", label: "Excluded in total", count: ids.length, paper_ids: ids };
 }
 
 function yearLabel(year: string): string {
@@ -235,13 +235,14 @@ function FlowDiagram({ data, open }: { data: Data; open: Open }) {
       </div>
       <div className="flow-row">
         <div className="flow-main">{box(flow.after_person)}</div>
+        {/* beside, not below: what is left splits into the row below, and these two make the total */}
+        <div className="flow-side flow-side-level">{box(excludedBucket(data), "out")}</div>
       </div>
       <div className="flow-row">
         <div className="flow-main flow-link" />
       </div>
       <div className="flow-result">
         {box(flow.included, "kept")}
-        {box(excludedBucket(data), "out")}
         {box(flow.unsure)}
         {box(flow.undecided)}
       </div>

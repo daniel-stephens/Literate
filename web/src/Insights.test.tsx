@@ -84,7 +84,7 @@ describe("Insights", () => {
       ["Put back by a person", "0"],
       ["Left after a person", "2"],
       ["Included", "1"],
-      ["Excluded", "2"],
+      ["Excluded in total", "2"],
       ["Unsure", "0"],
       ["Not decided yet", "1"],
     ]) {
@@ -172,8 +172,8 @@ describe("Insights", () => {
     stub(data());
     const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
-    await user.click(await screen.findByRole("button", { name: "Excluded: 2" }));
-    const excluded = screen.getByRole("region", { name: "Papers: Excluded" });
+    await user.click(await screen.findByRole("button", { name: "Excluded in total: 2" }));
+    const excluded = screen.getByRole("region", { name: "Papers: Excluded in total" });
     expect(within(excluded).getByText("Paper b")).toBeInTheDocument();
     expect(within(excluded).getByText("Paper c")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Screened by the agent: 3" }));
@@ -203,6 +203,32 @@ describe("Insights", () => {
     rerender(<Insights slug="demo" revision={2} />);
     await screen.findByText("No paper has been excluded yet.");
     expect(screen.queryByRole("region", { name: "Papers: E1: Not in English" })).toBeNull();
+  });
+
+  it("closes an open list when its number falls to zero", async () => {
+    const base = data();
+    stub(base);
+    const user = userEvent.setup();
+    const { rerender } = render(<Insights slug="demo" revision={0} />);
+    await user.click(await screen.findByRole("button", { name: "The agent alone: 1" }));
+    stub(data({ deciders: base.deciders.map((b) => (b.key === "agent" ? bucket(b.key, b.label, []) : b)) }));
+    rerender(<Insights slug="demo" revision={1} />);
+    await screen.findByRole("button", { name: "The agent alone: 0" });
+    expect(screen.queryByRole("region", { name: "Papers: The agent alone" })).toBeNull();
+  });
+
+  it("makes each box's parts add up: what is left splits below, and the excluded sit beside it", async () => {
+    stub(data());
+    render(<Insights slug="demo" revision={0} />);
+    const left = await screen.findByRole("button", { name: "Left after a person: 2" });
+    const row = left.closest(".flow-row") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Excluded in total: 2" })).toBeInTheDocument();
+    const result = document.querySelector(".flow-result") as HTMLElement;
+    expect(within(result).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Included: 1",
+      "Unsure: 0",
+      "Not decided yet: 1",
+    ]);
   });
 
   it("does not call an unchecked quote checked", async () => {
