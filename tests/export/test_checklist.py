@@ -9,6 +9,7 @@ from typing import Any
 from literate.connectors.base import ConnectorError, ConnectorUnavailableError
 from literate.core.amend import amend_protocol
 from literate.core.flow import ProjectFlow, plan_runs
+from literate.core.snowball import draft_from_yaml
 from literate.export.checklist import (
     CHECKLIST_COLUMNS,
     ITEMS,
@@ -42,7 +43,7 @@ def test_a_searched_project_cites_its_data_and_files(tmp_path: Path) -> None:
     items = _items(flow)
     assert len(items) == 22
     assert items[4].status == "reported" and "Review question:" in items[4].recorded
-    assert items[4].where == ("questions.v001.yaml",)
+    assert items[4].where == ("protocol/questions.v001.yaml",)
     assert items[6].status == "reported" and "I1:" in items[6].recorded
     sources = items[7]
     assert sources.status == "reported" and sources.where[0] == "search_strategy.md"
@@ -85,7 +86,7 @@ def test_amendments_are_listed_with_their_reasons(tmp_path: Path) -> None:
     text = _text(inclusion=[{"id": "I1", "text": "Evaluates a large language model"}])
     amend_protocol(flow, text, "Narrow to large models.", by=HUMAN)
     item = _items(flow)[5]
-    assert item.status == "partly" and item.where == ("questions.v002.yaml",)
+    assert item.status == "partly" and item.where == ("protocol/questions.v002.yaml",)
     assert "Protocol v2 is the adopted version." in item.recorded
     assert f"v1 to v2 by {HUMAN}: Narrow to large models." in item.recorded
     assert "Registration is not recorded" in item.recorded
@@ -299,3 +300,42 @@ def test_a_backslash_before_a_pipe_cannot_split_a_cell() -> None:
     checklist = Checklist(name="PRISMA-ScR", review_type="scoping", items=(item,))
     (row,) = [line for line in checklist_md(checklist).splitlines() if line.startswith("| 1 |")]
     assert "a\\\\\\|b" in row and row.count(" | ") == 5
+
+
+def test_a_merged_plan_with_no_file_and_no_runs_is_not_called_unsearched(tmp_path: Path) -> None:
+    flow = _searched(tmp_path, snowball=False)
+    searches = tmp_path / "demo" / "searches"
+    for path in searches.glob("full-*.json"):
+        path.unlink()
+    (searches / "plan.v001.yaml").unlink()
+    items = _items(flow)
+    lost = "Query plan v1's results were merged, but its file and runs could not be read."
+    assert items[7].status == "partly" and lost in items[7].recorded
+    assert (items[8].status, items[8].recorded) == ("partly", lost)
+    assert "query plan v1 file is missing" in items[20].recorded
+
+
+def test_an_unreadable_lookup_run_is_a_limitation(tmp_path: Path) -> None:
+    flow = _searched(tmp_path)
+    draft = draft_from_yaml(flow.store.read_version("snowball", 1))
+    (tmp_path / "demo" / "searches" / f"{draft.lookups[0]}.json").unlink()
+    assert "1 lookup run(s) of snowball v1 could not be read" in _items(flow)[20].recorded
+
+
+def test_missing_full_texts_and_unchecked_decisions_are_limitations(tmp_path: Path) -> None:
+    flow = _flow(tmp_path)
+    _screened(flow)  # p-a and p-c by the agent alone; p-a and p-b included, neither has pages
+    limits = _items(flow)[20].recorded
+    assert "2 included papers have no full text" in limits
+    assert "2 papers were screened by the agent with no person's check" in limits
+
+
+def test_nothing_merged_yet_is_said_as_such(tmp_path: Path) -> None:
+    items = _items(ProjectFlow.create(tmp_path, "new", "New review", "scoping"))
+    assert items[7].recorded == (
+        "Not recorded by the project: no search results have been approved and merged, and no "
+        "paper was uploaded."
+    )
+    assert items[8].recorded == (
+        "Not recorded by the project: no search results have been approved and merged yet."
+    )
