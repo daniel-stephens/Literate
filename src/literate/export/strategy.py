@@ -292,8 +292,9 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         "",
         "- No date, language or publication-type filter is applied by the tool; any such limit "
         "is part of the query text shown above.",
-        "- Each query retrieves at most its limit; the database total shows how many records "
-        "matched. A limit shown as not recorded comes from a run made before limits were logged.",
+        "- Each query retrieves at most its limit, the first records in the database's own "
+        "ranking (arXiv: by relevance); the database total shows how many records matched. A "
+        "limit shown as not recorded comes from a run made before limits were logged.",
         "- Citation searching is one round: the references and citations of the papers in the "
         "library at the time, not of the papers it added.",
         "",
