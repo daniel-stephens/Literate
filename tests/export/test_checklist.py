@@ -312,6 +312,7 @@ def test_a_merged_plan_with_no_file_and_no_runs_is_not_called_unsearched(tmp_pat
     lost = "Query plan v1's results were merged, but its file and runs could not be read."
     assert items[7].status == "partly" and lost in items[7].recorded
     assert (items[8].status, items[8].recorded) == ("partly", lost)
+    assert items[8].where == ("search_strategy.md", "search_strategy.csv")
     assert "query plan v1 file is missing" in items[20].recorded
 
 
@@ -339,3 +340,21 @@ def test_nothing_merged_yet_is_said_as_such(tmp_path: Path) -> None:
     assert items[8].recorded == (
         "Not recorded by the project: no search results have been approved and merged yet."
     )
+
+
+def test_a_lost_plan_beside_one_that_ran_is_named_in_both_items(tmp_path: Path) -> None:
+    from literate.export.checklist import _facts, _search, _sources
+
+    flow = _searched(tmp_path, snowball=False)
+    facts = _facts(flow.store)
+    (ran,) = facts.strategy.plans
+    lost = ran.model_copy(
+        update={"plan_version": 2, "plan_missing": "no query_plan version 2", "searches": ()}
+    )
+    both = facts.model_copy(
+        update={"strategy": facts.strategy.model_copy(update={"plans": (ran, lost)})}
+    )
+    sentence = "Query plan v2's results were merged, but its file and runs could not be read."
+    for status, text, _ in (_sources(both), _search(both)):
+        assert status == "partly" and sentence in text
+    assert "(2 ran)" in _search(both)[1]

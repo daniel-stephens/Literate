@@ -277,15 +277,16 @@ def _sources(f: _Facts) -> _Filled:
 def _search(f: _Facts) -> _Filled:
     searches = [s for plan in f.strategy.plans for s in plan.searches]
     ran = [s for s in searches if s.status == "ok"]
+    lost = _lost(f)
+    files = ["search_strategy.md", "search_strategy.csv"]
     if not ran:
-        lost = _lost(f)
         if lost:
-            return "partly", " ".join(lost), ["search_strategy.md"]
+            return "partly", " ".join(lost), files
         return _yours("no search results have been approved and merged yet.")
-    status: Status = "reported" if len(ran) == len(searches) else "partly"
+    status: Status = "reported" if len(ran) == len(searches) and not lost else "partly"
     text = f"The exact query for each of {len(searches)} planned database searches"
     text += f" ({len(ran)} ran), with dates, limits and counts."
-    return status, text, ["search_strategy.md", "search_strategy.csv"]
+    return status, " ".join([text, *lost]), files
 
 
 def _selection(f: _Facts) -> _Filled:
