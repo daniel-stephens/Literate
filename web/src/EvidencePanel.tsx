@@ -23,6 +23,8 @@ interface Props {
   inSample: boolean;
   /** An unchecked calibration answer: hidden until the person answers or asks to see it. */
   blind: boolean;
+  /** The hidden answer is the person's own, given under another line of versions (#268). */
+  again?: boolean;
   editable: boolean;
   named: boolean;
   busy: boolean;
@@ -36,7 +38,7 @@ interface Props {
 type Pane = "text" | "pdf";
 
 export default function EvidencePanel(props: Props) {
-  const { slug, paper, question, answer: given, needsYou, inSample, blind, editable, named, busy, onClose, onVerify, onAnswer, onStep } = props;
+  const { slug, paper, question, answer: given, needsYou, inSample, blind, again = false, editable, named, busy, onClose, onVerify, onAnswer, onStep } = props;
   const [revealed, setRevealed] = useState(false);
   const hidden = blind && !revealed;
   const answer = hidden ? null : given; // nothing of a hidden answer is used: not its text, quote or page
@@ -151,12 +153,19 @@ export default function EvidencePanel(props: Props) {
             )}
             {hidden ? (
               <div className="blind">
-                <p>
-                  The agent's answer is hidden until you answer. This is a calibration paper: your own answer is what the
-                  agent is measured against. Find the passage in the text, select it, and use it as your quote.
-                </p>
+                {again ? (
+                  <p>
+                    Answer this again. Your earlier answer was given under another version of the protocol, not on this
+                    calibration paper, so it is hidden and does not count toward the calibration until you give it here.
+                  </p>
+                ) : (
+                  <p>
+                    The agent's answer is hidden until you answer. This is a calibration paper: your own answer is what
+                    the agent is measured against. Find the passage in the text, select it, and use it as your quote.
+                  </p>
+                )}
                 <button type="button" className="secondary small" onClick={() => setRevealed(true)}>
-                  Show the agent's answer
+                  {again ? "Show your earlier answer" : "Show the agent's answer"}
                 </button>
               </div>
             ) : answer === null ? (

@@ -94,6 +94,20 @@ describe("reviewRows", () => {
     expect(reviewReadiness(rows, facts)).toEqual({ unanswered: ["c"], calibration: ["a"], due: ["b Q1"], allByPerson: false });
   });
 
+  it("asks again for a person's answer from another line of versions, hidden like a blind one", () => {
+    const merged = reviewFacts({
+      questions: QUESTIONS,
+      included: ["a"],
+      answers: [answer("a", "Q1"), answer("a", "Q2", { source: "person", by: "dana" })],
+      calibration: { sample: ["a"], unchecked: ["a"], unanswered: [], compared: 0, agreement: null, again: ["a Q2"] },
+    });
+    const [row] = reviewRows(PAPERS, merged);
+    const q2 = row.cells[1];
+    expect([q2.needsYou, q2.blind, q2.again]).toEqual([true, true, true]); // looked finished before #268
+    expect(row.cells[0].again).toBe(false);
+    expect(nextCell(reviewRows(PAPERS, merged), null)).not.toBeNull();
+  });
+
   it("needs no calibration when every answer is a person's", () => {
     const manual = reviewFacts({
       questions: QUESTIONS.slice(0, 1),

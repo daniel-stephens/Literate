@@ -185,6 +185,27 @@ describe("Review page", () => {
     expect(within(panel).getByRole("button", { name: /Verify/ })).toBeEnabled();
   });
 
+  it("asks again for a person's answer given under another line of versions", async () => {
+    const earlier = answer("p-long", "Q1", { answer: "Earlier", source: "person", by: "dana", verified_by: null, protocol_version: 2 });
+    const draft = {
+      ...ANSWERED,
+      answers: [earlier, ...ANSWERED.answers.slice(1)],
+      calibration: { ...ANSWERED.calibration, unchecked: ["p-long"], again: ["p-long Q1"] },
+    };
+    server("awaiting_review", draft);
+    await open();
+    const cell = screen.getByRole("button", { name: /^Q1 for LongBench paper, needs your check/ });
+    expect(cell).toHaveTextContent("Hidden until you answer"); // not "✓ dana", which looked finished
+    const panel = await openCell(/^Q1 for LongBench paper/);
+    expect(within(panel).getByText(/Answer this again\. Your earlier answer was given under another version/)).toBeInTheDocument();
+    expect(within(panel).queryByText("Earlier", { selector: ".answer-text" })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Answer it yourself" }));
+    expect(within(panel).getByLabelText("Answer")).toHaveValue(""); // a fresh answer, not the carried one
+    await userEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Show your earlier answer" }));
+    expect(within(panel).getByText("Earlier", { selector: ".answer-text" })).toBeInTheDocument();
+  });
+
   it("verifies with v, then opens the next answer that needs the person", async () => {
     const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers/verify": { recorded: {} } });
     await open();
