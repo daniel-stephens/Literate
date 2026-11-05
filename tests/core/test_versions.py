@@ -13,6 +13,7 @@ from literate.core.answers import (
     latest_agent_answers,
     latest_human_answers,
     record_review_calibration,
+    review_calibration_report,
     review_calibration_sample,
 )
 from literate.core.calibration import CALIBRATION_DONE, calibration_sample, record_calibration
@@ -24,6 +25,7 @@ from literate.core.versions import (
     adopted_versions,
     question_versions,
     review_base,
+    review_bases,
     review_versions,
     screening_base,
     screening_versions,
@@ -196,6 +198,35 @@ def test_the_review_sample_stays_while_any_question_is_unchanged(flow: ProjectFl
     assert review_base(flow.store) == 1 and review_calibration_sample(flow.store) == sample
     _adopt(flow, _changed(questions=_reworded("Q1", "Q2", "Q3", how="new")))  # none shared
     assert review_base(flow.store) == 4 and review_calibration_sample(flow.store) != sample
+
+
+def test_answers_from_a_line_that_merged_in_must_be_given_again_on_the_sample(
+    flow: ProjectFlow,
+) -> None:
+    _library(flow)
+    sample = review_calibration_sample(flow.store)  # v1's blind sample
+    new = _reworded("Q1", "Q2", "Q3", how="new")
+    _adopt(flow, _changed(questions=new))  # v2: every question replaced, its own sample
+    for paper in sample:  # answered under v2, outside v2's sample, after seeing the agent's
+        for q in ("Q2", "Q3"):
+            flow.store.append("answers", _answer(paper, q, HUMAN, version=2))
+    merged = [REVIEW_PROTOCOL.questions[0].model_dump(), *new[1:]]  # v1's Q1 with v2's Q2, Q3
+    v3 = _changed(questions=merged)
+    _adopt(flow, v3)
+    assert review_bases(flow.store) == {1: 1, 2: 2, 3: 1}
+    assert review_base(flow.store) == 1 and review_calibration_sample(flow.store) == sample
+    for paper in sample:
+        flow.store.append("answers", _answer(paper, "Q1", HUMAN, version=1))
+        for q in ("Q1", "Q2", "Q3"):
+            flow.store.append("answers", _answer(paper, q, REVIEW_AGENT, version=3))
+    assert {"Q2", "Q3"} <= set(latest_human_answers(flow.store)[sample[0]])  # they carry over
+    report = review_calibration_report(flow.store, v3)
+    assert report.unchecked == tuple(sample) and not report.complete  # but not into calibration
+    for paper in sample:
+        for q in ("Q2", "Q3"):
+            flow.store.append("answers", _answer(paper, q, HUMAN, version=3))
+    report = review_calibration_report(flow.store, v3)
+    assert report.complete and report.compared == 3 * len(sample)
 
 
 def test_agent_answers_carry_over_per_question(flow: ProjectFlow) -> None:

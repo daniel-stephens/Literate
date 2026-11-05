@@ -21,7 +21,7 @@ from literate.core.models import Answer, Event, PageText, utcnow
 from literate.core.protocol import MAX_QUESTIONS, Protocol, Question, protocol_from_yaml
 from literate.core.quotes import check_quote
 from literate.core.store import ProjectStore, UnknownRecordError
-from literate.core.versions import question_versions, review_base, review_versions
+from literate.core.versions import question_versions, review_base, review_bases, review_versions
 
 REVIEW = "review"
 REVIEW_AGENT = "review-agent"
@@ -457,7 +457,18 @@ def review_calibration_report(store: ProjectStore, protocol: Protocol) -> Review
     """Pair the agent's current answers on the sample with the people's latest answers."""
     sample = review_calibration_sample(store)
     agent = latest_agent_answers(store)
-    human = latest_human_answers(store)
+    bases = review_bases(store)
+    base = bases.get(store.meta.protocol_version, store.meta.protocol_version)
+    # only answers given on this sample count: one recorded under a version with another base
+    # (a line of versions that merged into this one) was not blind here, so it must be given again
+    human = {
+        paper: {
+            q: a
+            for q, a in row.items()
+            if bases.get(a.protocol_version, a.protocol_version) == base
+        }
+        for paper, row in latest_human_answers(store).items()
+    }
     questions = [q.id for q in protocol.extract_questions]
     unanswered = [p for p in sample if not set(questions) <= agent.get(p, {}).keys()]
     unchecked = [

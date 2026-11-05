@@ -135,23 +135,23 @@ def review_base(store: ProjectStore) -> int:
     calibrated blind for as long as any answer carried over from them still counts.
     """
     current = store.meta.protocol_version
+    return review_bases(store).get(current, current)
+
+
+def review_bases(store: ProjectStore) -> dict[int, int]:
+    """:func:`review_base` of every adopted version, by version.
+
+    Two lines of versions can merge: v1 {Q1} and v2 {Q2} have their own samples, and v3 {Q1, Q2}
+    takes base 1. A person's answers recorded under v2 were not given blind on v1's sample, so the
+    review calibration counts only answers recorded under a version with the current base (#268).
+    """
     protocols = _protocols(store)
-    if current not in protocols:
-        return current
+    keys = {
+        version: {(q.id, _question_key(p, q.id)) for q in p.extract_questions}
+        for version, p in protocols.items()
+    }
     base: dict[int, int] = {}
     for version in sorted(protocols):
-        keys = {
-            (q.id, _question_key(protocols[version], q.id))
-            for q in protocols[version].extract_questions
-        }
-        shared = [
-            base[earlier]
-            for earlier in base
-            if keys
-            & {
-                (q.id, _question_key(protocols[earlier], q.id))
-                for q in protocols[earlier].extract_questions
-            }
-        ]
+        shared = [base[earlier] for earlier in base if keys[version] & keys[earlier]]
         base[version] = min(shared, default=version)
-    return base[current]
+    return base

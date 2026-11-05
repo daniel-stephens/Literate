@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- #268: when two lines of protocol versions merge (every question replaced, then an old one brought back), the review calibration counts a person's answer only if it was recorded under a version on the current sample's line. An answer given under the other line was not blind on this sample, so it must be given again. `review_bases` computes every version's base in one pass.
 - #263: a `project.yaml` that names an unknown review type (a hand edit) is refused when the project opens, with a message naming the type and the allowed ones. Before, it failed later, inside an agent turn, with no recorded event.
 - #300: an open **Amend the protocol** form stays mounted while the person looks at another stage, so its edits and reason survive. **Edit protocol** refuses to save over a draft that was saved elsewhere (another tab, the CLI) while it was open, and offers Start again from the new version. The web UI now reloads on `protocol.amended`, so an amendment that does not send the review back reaches other open tabs.
 - #320: checklist follow-ups. Protocol items cite `protocol/questions.vNNN.yaml`. A merged plan whose file and runs are both gone is named in items 7 and 8 (`partly`) instead of reading as "nothing merged". Item 20's other notes are now tested.
