@@ -34,28 +34,29 @@ export default function PaperReview({
   const row = rows.find((r) => r.paper.id === chosen) ?? rows[0]; // a paper no longer included
   if (!row) return null;
   const index = rows.indexOf(row);
+  const held = locked || actions.busy; // a refused save must find its answer still on screen
   const go = (next: number) => setChosen(rows[next].paper.id);
   return (
-    <div className="workspace">
+    <div className="paper-workspace">
       <nav className="workspace-nav" aria-label="Papers">
-        <button type="button" className="secondary small" disabled={locked || index === 0} onClick={() => go(index - 1)}>
+        <button type="button" className="secondary small" disabled={held || index === 0} onClick={() => go(index - 1)}>
           ← Previous
         </button>
         <label>
           <span className="hint">
             Paper {index + 1} of {rows.length}
           </span>
-          <select aria-label="Paper" value={row.paper.id} disabled={locked} onChange={(e) => setChosen(e.target.value)}>
+          <select aria-label="Paper" value={row.paper.id} disabled={held} onChange={(e) => setChosen(e.target.value)}>
             {rows.map((r) => (
               <option key={r.paper.id} value={r.paper.id}>
                 {r.needsYou ? "● " : ""}
-                {r.failed ? "⚠ " : ""}
+                {r.cells.some((c) => c.failed && !c.blind) ? "⚠ " : ""}
                 {r.paper.title}
               </option>
             ))}
           </select>
         </label>
-        <button type="button" className="secondary small" disabled={locked || index === rows.length - 1} onClick={() => go(index + 1)}>
+        <button type="button" className="secondary small" disabled={held || index === rows.length - 1} onClick={() => go(index + 1)}>
           Next →
         </button>
         {locked && <span className="hint">Save or cancel your edit to change paper.</span>}
@@ -75,12 +76,12 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
   const { paper, cells } = row;
   const [focus, setFocus] = useState<string>(cells[0]?.question.id ?? "");
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
-  const [editing, setEditingState] = useState<Editing | null>(null);
-  const setEditing = (next: Editing | null) => {
-    setEditingState(next);
-    onEditing(next !== null);
-  };
-  useEffect(() => () => onEditing(false), [onEditing]); // an edit does not outlive its paper
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const open = editing !== null && editable; // approved elsewhere: nothing is left to save or cancel
+  useEffect(() => {
+    onEditing(open);
+    return () => onEditing(false); // an edit does not outlive its paper
+  }, [open, onEditing]);
   /** What may be shown of an answer: nothing of a hidden one, not even to start an edit. */
   const shownAnswer = (cell: Cell) => (cell.blind && !revealed.has(cell.question.id) ? null : cell.answer);
   const focused = cells.find((c) => c.question.id === focus) ?? null;

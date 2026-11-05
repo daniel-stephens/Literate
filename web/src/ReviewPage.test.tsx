@@ -474,6 +474,8 @@ describe("Review page, paper by paper", () => {
     expect(within(paperFirst).getByText(/Page 1/)).toBeInTheDocument(); // the hidden answer's page does not show
     await userEvent.click(screen.getByRole("button", { name: /Which benchmark/ }));
     const answer = await row("LongBench", /Which benchmark/);
+    // its hidden answer failed a quote check, which must not show either
+    expect(within(screen.getByRole("combobox", { name: "Paper" })).getAllByRole("option")[0].textContent).toBe("● LongBench paper");
     expect(within(answer).queryByText("LongBench")).toBeNull();
     expect(within(answer).queryByRole("button", { name: "Accept" })).toBeNull();
     const paper = await screen.findByRole("region", { name: "The paper" });
@@ -516,15 +518,20 @@ describe("Review page, paper by paper", () => {
   });
 
   it("keeps a page turned by hand when another answer has not been chosen", async () => {
-    const calls = server("awaiting_review", ANSWERED, { [VERIFY]: { recorded: {} } });
+    const draft: Omit<typeof ANSWERED, "answers"> & { answers: Record<string, unknown>[] } = { ...ANSWERED };
+    server("awaiting_review", draft, { [VERIFY]: { recorded: {} } });
     await open();
     const answer = await row("LongBench", /Which benchmark/);
     const paper = await screen.findByRole("region", { name: "The paper" });
     await within(paper).findByText(/We introduce/);
     await userEvent.click(within(paper).getByRole("button", { name: "Next page" }));
     expect(within(paper).getByText(/Page 2/)).toBeInTheDocument();
-    await userEvent.click(within(answer).getByRole("button", { name: "Accept" })); // reloads the answers
-    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/checkpoints/review")).length).toBeGreaterThan(1));
+    // the next load brings new objects with the same quote and page, now checked by a person
+    draft.answers = draft.answers.map((a) =>
+      a.paper_id === "p-long" && a.question_id === "Q1" ? { ...a, source: "person", verified_by: "dana" } : { ...a },
+    );
+    await userEvent.click(within(answer).getByRole("button", { name: "Accept" }));
+    await within(answer).findByText("✓ Checked by dana");
     expect(within(paper).getByText(/Page 2/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Which task family/ }));
     await waitFor(() => expect(paper.querySelector("mark")).toHaveTextContent("Tasks include QA"));

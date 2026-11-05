@@ -1,6 +1,6 @@
 // The Review stage (SPEC §3.8, §3.9 screen 4): the workspace, one paper beside its answers
-// (PaperReview.tsx), and the answer grid, papers × questions. Each cell is the answer that stands, its quote check and who checked it; what needs the person and failed
-// quote checks come first. A cell opens the evidence panel: the quote highlighted in the paper's
+// (PaperReview.tsx), and the answer grid, papers × questions. Each cell is the answer that stands,
+// its quote check and who checked it; what needs the person and failed quote checks come first. A cell opens the evidence panel: the quote highlighted in the paper's
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
 import { useEffect, useMemo, useRef, useState } from "react";
