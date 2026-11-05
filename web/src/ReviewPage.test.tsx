@@ -197,12 +197,12 @@ describe("Review page", () => {
     const cell = screen.getByRole("button", { name: /^Q1 for LongBench paper, needs your check/ });
     expect(cell).toHaveTextContent("Hidden until you answer"); // not "✓ dana", which looked finished
     const panel = await openCell(/^Q1 for LongBench paper/);
-    expect(within(panel).getByText(/Answer this again\. Your earlier answer was given under another version/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Answer this again\. The earlier answer was given under another version/)).toBeInTheDocument();
     expect(within(panel).queryByText("Earlier", { selector: ".answer-text" })).not.toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Answer it yourself" }));
     expect(within(panel).getByLabelText("Answer")).toHaveValue(""); // a fresh answer, not the carried one
     await userEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
-    await userEvent.click(within(panel).getByRole("button", { name: "Show your earlier answer" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Show the earlier answer" }));
     expect(within(panel).getByText("Earlier", { selector: ".answer-text" })).toBeInTheDocument();
   });
 
@@ -326,7 +326,7 @@ describe("Review page", () => {
     });
     render(<StageView slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Run the review agent" }));
-    expect(await screen.findByText(/The agent answered the calibration papers. Check every answer on them/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText(/The agent answered the calibration papers. Check every answer on the calibration papers \(marked Calibration\), or give it again where asked/, {}, { timeout: 3000 })).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/projects/demo/checkpoints/review/run")).toBe(true);
   });
 

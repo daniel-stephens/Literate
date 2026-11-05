@@ -155,7 +155,7 @@ export default function EvidencePanel(props: Props) {
               <div className="blind">
                 {again ? (
                   <p>
-                    Answer this again. Your earlier answer was given under another version of the protocol, not on this
+                    Answer this again. The earlier answer was given under another version of the protocol, not on this
                     calibration paper, so it is hidden and does not count toward the calibration until you give it here.
                   </p>
                 ) : (
@@ -165,7 +165,7 @@ export default function EvidencePanel(props: Props) {
                   </p>
                 )}
                 <button type="button" className="secondary small" onClick={() => setRevealed(true)}>
-                  {again ? "Show your earlier answer" : "Show the agent's answer"}
+                  {again ? "Show the earlier answer" : "Show the agent's answer"}
                 </button>
               </div>
             ) : answer === null ? (

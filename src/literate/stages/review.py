@@ -472,7 +472,7 @@ def run_review(
                     quote_checks=_tally(store)[2],
                     missing=report.unchecked,
                     reason=(
-                        f"needs_verification: a person must check every answer of "
+                        f"needs_verification: a person must check, or give again, every answer of "
                         f"{len(report.unchecked)} of {len(sample)} calibration papers "
                         f"({_first(list(report.unchecked))}) before the rest are answered"
                     ),

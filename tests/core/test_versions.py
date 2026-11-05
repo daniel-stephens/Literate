@@ -17,7 +17,12 @@ from literate.core.answers import (
     review_calibration_sample,
 )
 from literate.core.calibration import CALIBRATION_DONE, calibration_sample, record_calibration
-from literate.core.decisions import FILTER_AGENT, latest_agent_decisions, latest_human_decisions
+from literate.core.decisions import (
+    FILTER_AGENT,
+    included_papers,
+    latest_agent_decisions,
+    latest_human_decisions,
+)
 from literate.core.flow import PROTOCOL_ADOPTED, ProjectFlow
 from literate.core.models import Answer, Decision, Event, PaperRecord
 from literate.core.protocol import Protocol, protocol_to_yaml
@@ -30,6 +35,7 @@ from literate.core.versions import (
     screening_base,
     screening_versions,
 )
+from literate.core.views import checkpoint_view
 from tests.stages.test_review import PAGES, _to_review
 from tests.stages.test_review import PROTOCOL as REVIEW_PROTOCOL
 from tests.stages.test_review_people import _row
@@ -223,11 +229,31 @@ def test_answers_from_a_line_that_merged_in_must_be_given_again_on_the_sample(
     report = review_calibration_report(flow.store, v3)
     assert report.unchecked == tuple(sample) and not report.complete  # but not into calibration
     assert report.again == tuple(f"{p} {q}" for p in sample for q in ("Q2", "Q3"))
+    other = next(p for p in included_papers(flow.store) if p not in sample)
+    flow.store.append("answers", _answer(other, "Q1", REVIEW_AGENT, version=3))  # an agent's final
+    lines = checkpoint_view(flow.store, "review").lines
+    (calibration,) = [line for line in lines if line.startswith("calibration:")]
+    assert f"; to give again: {sample[0]} Q2, {sample[0]} Q3" in calibration  # the CLI names them
     for paper in sample:
         for q in ("Q2", "Q3"):
             flow.store.append("answers", _answer(paper, q, HUMAN, version=3))
     report = review_calibration_report(flow.store, v3)
     assert report.complete and report.compared == 3 * len(sample) and report.again == ()
+
+
+def test_a_verified_answer_from_another_line_counts_for_the_calibration(
+    flow: ProjectFlow,
+) -> None:
+    new = _reworded("Q1", "Q2", "Q3", how="new")
+    _adopt(flow, _changed(questions=new))  # v2, its own line
+    paper = review_calibration_sample(flow.store)[0]
+    flow.store.append("answers", _answer(paper, "Q2", REVIEW_AGENT, version=2))  # the agent's
+    v3 = _changed(questions=[REVIEW_PROTOCOL.questions[0].model_dump(), *new[1:]])
+    _adopt(flow, v3)  # base 1: v2's agent answer still stands under v3
+    assert flow.machine.current_checkpoint == "review"
+    record = flow.verify(paper, "Q2", by=HUMAN)  # the path the page and the CLI take
+    assert (record.protocol_version, record.verified_by) == (3, HUMAN)
+    assert f"{paper} Q2" not in review_calibration_report(flow.store, v3).again  # it counts
 
 
 def test_agent_answers_carry_over_per_question(flow: ProjectFlow) -> None:

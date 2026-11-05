@@ -376,8 +376,10 @@ def human_answer(
     )
 
 
-def verification(answer: Answer, by: str) -> Answer:
-    """A person's answer confirming the agent's ``answer`` as it is.
+def verification(answer: Answer, by: str, version: int) -> Answer:
+    """A person's answer confirming the agent's ``answer`` as it is, recorded under ``version``
+    (the protocol in force): the agent's answer may carry over from an earlier version, but the
+    person checked it now, so the check belongs to this version's line (#327).
 
     Raises:
         DecisionError: ``by`` is not a person's id.
@@ -388,7 +390,9 @@ def verification(answer: Answer, by: str) -> Answer:
         raise AnswerError(
             f"{answer.paper_id} {answer.question_id}: only the agent's answer is verified"
         )
-    return answer.model_copy(update={"by": by, "verified_by": by, "time": utcnow()})
+    return answer.model_copy(
+        update={"by": by, "verified_by": by, "time": utcnow(), "protocol_version": version}
+    )
 
 
 def _protocol(store: ProjectStore, version: int) -> Protocol:

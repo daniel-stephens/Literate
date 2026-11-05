@@ -105,7 +105,7 @@ describe("reviewRows", () => {
     const q2 = row.cells[1];
     expect([q2.needsYou, q2.blind, q2.again]).toEqual([true, true, true]); // looked finished before #268
     expect(row.cells[0].again).toBe(false);
-    expect(nextCell(reviewRows(PAPERS, merged), null)).not.toBeNull();
+    expect(nextCell(reviewRows(PAPERS, merged), { paper: "a", question: "Q1" })).toEqual({ paper: "a", question: "Q2" });
   });
 
   it("needs no calibration when every answer is a person's", () => {

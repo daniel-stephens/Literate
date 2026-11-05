@@ -574,7 +574,7 @@ class ProjectFlow:
             raise AnswerError(
                 f"no current agent answer to verify for {paper_id} {question_id}; run review first"
             )
-        record = verification(current, by)
+        record = verification(current, by, self._store.meta.protocol_version)
         self._store.append("answers", record)
         return record
 

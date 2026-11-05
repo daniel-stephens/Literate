@@ -364,6 +364,7 @@ def test_a_paper_without_text_fails_the_run_with_its_reason(tmp_path: Path) -> N
     _to_review(flow, start=False)
     outcome, runtime = _review(flow, FakeTurn.final(_output()), FakeTurn.final(_output()))
     assert outcome.stop_reason == "needs_verification" and len(runtime.tasks) == 2
+    assert "check, or give again, every answer" in (outcome.reason or "")
     assert "p-blank" not in outcome.missing  # a paper without text is not in the sample
     verify_all(flow)
     outcome, runtime = _review(flow)
