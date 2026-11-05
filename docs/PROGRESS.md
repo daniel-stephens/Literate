@@ -10,7 +10,7 @@ the search-strategy appendix (H4-7) and the PRISMA-ScR checklist (H4-8). Also: "
 checkbox, it should automatically appear at the text input before save decision" (#301).
 
 **Merged by this session: 14 PRs** (#292, #296, #297, #298, #302, #312, #318, #319, #321, and the five below). A
-parallel session merged #304 (H5-8) and #310 (H5-9) on 2026-11-05; all ten have rows below.
+parallel session merged #304 (H5-8) and #310 (H5-9) on 2026-11-05. All of these but the progress PR #321 have rows below.
 
 **Needs a person.** The owner's Corpus Generation project is missing `searches/plan.v001.yaml`; the
 appendix and the PRISMA counts fall back to the recorded runs, but the plan's concepts and seed check
@@ -245,7 +245,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-11-05 19:25Z | #311 H4-7b the appendix as CSV | #318 | 2 | `search_strategy.csv`. Round 1 major: rows that could not be read were left out silently; plans and snowball rounds now have their own rows. Round 2 approved; three doc minors folded into #319. | 7.05 |
 | 2026-11-05 19:56Z | #317 H4-8 the PRISMA-ScR checklist | #319 | 3 | `prisma_scr_checklist.md`/`.csv`: 22 items, each with what the project recorded and the file with the detail. Round 1 blocker: items 9 and 10 said an agent screened and answered on a project done by hand; they now state the settings, then what the data shows. Round 2: a review log had been committed by `git add -A`. Round 3 approved; four minors in #320. Lesson: a method sentence for a paper must come from the records, never from the settings. | 7.05 |
 | 2026-11-05 20:27Z | #320 checklist follow-ups from #319 | #322 | 2 | Protocol items cite `protocol/questions.vNNN.yaml`; a merged plan whose file and runs are gone is named in items 7 and 8; item 20's notes tested. Round 1: a lost plan beside one that ran was missing from item 8. | 7.05 |
-| 2026-11-05 20:45Z | #300 protocol forms across stages and tabs | #323 | 2 | An open Amend form stays mounted across stages; Edit refuses to save over a draft saved elsewhere. Round 1 found the web UI never listened for `protocol.amended`, so other tabs missed an amendment that did not send the review back. #324 for a failed re-read. | 7.05 |
+| 2026-11-05 20:45Z | #300 protocol forms across stages and tabs | #323 | 2 | An open Amend form stays mounted across stages; Edit refuses to save over a draft saved elsewhere. While fixing round 1, the Builder found that the web UI never listened for `protocol.amended`, so other tabs missed an amendment that did not send the review back. #324 for a failed re-read. | 7.05 |
 | 2026-11-05 20:55Z | #263 an unknown review type in project.yaml | #325 | 1 | Refused when the project opens, with a message naming the type, instead of an unrecorded failure inside an agent turn. | 7.05 |
 | 2026-11-05 21:15Z | #268 review sample when version lines merge | #326 | 2 | The review calibration counts a person's answer only if it was recorded on the current sample's version line. Round 1 major: such answers looked finished on the Review page; those cells are now marked, hidden and started empty. Lesson: a server rule that changes what counts needs a matching state in the UI. | 7.05 |
 | 2026-11-05 21:34Z | #327 verify and wording for answers given again | #328 | 2 | A Verify is recorded under the protocol in force, so it counts for the calibration; the CLI names the answers to give again. Round 1 major: the test called the helper with the version, not `flow.verify`, so it could not catch the bug. | 7.05 |
