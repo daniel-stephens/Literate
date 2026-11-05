@@ -1131,6 +1131,8 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .form-buttons { display: flex; gap: 0.25rem; padding-top: 0.3rem; white-space: nowrap; }
 .form-buttons button:disabled { opacity: 0.35; }
 .form-problems { margin: 0; padding: 0.5rem 0.8rem 0.5rem 1.8rem; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); font-size: 0.875rem; }
+.write-own { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 0.5rem 0 1rem; padding: 0.75rem 0.9rem; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--sheet); }
+.write-own p { margin: 0; font-size: 0.875rem; color: var(--ink-soft); flex: 1 1 16rem; }
 @media (max-width: 560px) {
   .form-item { grid-template-columns: minmax(0, 1fr); }
   .form-id { padding-top: 0; }

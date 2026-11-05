@@ -6,6 +6,29 @@ import type { Amendment } from "./api";
 
 const TEXT = "review_question: How?\nquestions:\n- {id: Q1, text: Which benchmark?}\n";
 
+/** The same protocol as the view's structured `protocol` fact. */
+const PROTOCOL = {
+  review_question: "How?",
+  research_questions: [],
+  questions: [
+    {
+      id: "Q1",
+      text: "Which benchmark?",
+      answer_type: "text",
+      categories: [],
+      kind: "extract",
+      serves: [],
+      source: "agent",
+      duplicate_of: null,
+    },
+  ],
+  inclusion: [],
+  exclusion: [],
+  recommendation: null,
+  clarifying_questions: [],
+  suggestions: [],
+};
+
 const AMENDMENT: Amendment = {
   from_version: 1,
   version: 2,
@@ -46,47 +69,53 @@ describe("AmendProtocol", () => {
   it("saves the edited protocol with the reason and says where the review is", async () => {
     const posts = stub([]);
     const onDone = vi.fn();
-    render(<AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={onDone} />);
+    render(<AmendProtocol slug="demo" person="dana" text={TEXT} protocol={PROTOCOL} revision={0} onDone={onDone} />);
     await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
     const save = screen.getByRole("button", { name: "Save amendment" });
     expect(save).toBeDisabled(); // nothing changed and no reason yet
-    const editor = screen.getByLabelText("Amended protocol YAML");
-    await userEvent.type(editor, "inclusion:\n- {{id: I1, text: Evaluates a large model}\n");
+    await userEvent.click(screen.getByRole("button", { name: "Add an inclusion criterion" }));
+    await userEvent.type(screen.getByLabelText("I1 text"), "Evaluates a large model");
     expect(save).toBeDisabled(); // still no reason
     await userEvent.type(screen.getByLabelText("Reason for the amendment"), "  Large models only. ");
     await userEvent.click(save);
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(amendedMessage(AMENDMENT)));
-    expect(posts).toEqual([
-      { by: "dana", text: `${TEXT}inclusion:\n- {id: I1, text: Evaluates a large model}\n`, reason: "Large models only." },
-    ]);
-    expect(screen.queryByLabelText("Amended protocol YAML")).toBeNull(); // closed after saving
+    expect(posts).toHaveLength(1);
+    const sent = posts[0] as { by: string; text: string; reason: string };
+    expect([sent.by, sent.reason]).toEqual(["dana", "Large models only."]);
+    expect(JSON.parse(sent.text)).toEqual({ ...PROTOCOL, inclusion: [{ id: "I1", text: "Evaluates a large model" }] });
+    expect(screen.queryByRole("button", { name: "Save amendment" })).toBeNull(); // closed after saving
   });
 
-  it("shows the server's refusal and keeps the edit", async () => {
+  it("opens as text when the protocol could not be read, and keeps the edit on a refusal", async () => {
     stub([], { status: 422, body: { detail: "the amendment changes nothing in protocol v1" } });
     const onDone = vi.fn();
     render(<AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={onDone} />);
     await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
-    await userEvent.type(screen.getByLabelText("Amended protocol YAML"), "# a comment\n");
+    await userEvent.type(screen.getByLabelText("Protocol text"), "# a comment\n");
     await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Why");
     await userEvent.click(screen.getByRole("button", { name: "Save amendment" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("changes nothing");
     expect(onDone).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Amended protocol YAML")).toHaveValue(`${TEXT}# a comment\n`);
+    expect(screen.getByLabelText("Protocol text")).toHaveValue(`${TEXT}# a comment\n`);
   });
 
   it("will not save an edit started before another amendment", async () => {
     const posts = stub([]);
-    const view = render(<AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={() => {}} />);
+    const view = render(
+      <AmendProtocol slug="demo" person="dana" text={TEXT} protocol={PROTOCOL} revision={0} onDone={() => {}} />,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
-    await userEvent.type(screen.getByLabelText("Amended protocol YAML"), "# mine\n");
+    await userEvent.type(screen.getByLabelText("Q1 text"), " Mine");
     await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Why");
-    const amended = `${TEXT}exclusion:\n- {id: E1, text: Not in English}\n`;
-    view.rerender(<AmendProtocol slug="demo" person="dana" text={amended} revision={1} onDone={() => {}} />);
+    const amended = { ...PROTOCOL, exclusion: [{ id: "E1", text: "Not in English" }] };
+    view.rerender(
+      <AmendProtocol slug="demo" person="dana" text={`${TEXT}# v2\n`} protocol={amended} revision={1} onDone={() => {}} />,
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent("amended while you were editing");
     expect(screen.getByRole("button", { name: "Save amendment" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Start again" }));
-    expect(screen.getByLabelText("Amended protocol YAML")).toHaveValue(amended);
+    expect(screen.getByLabelText("Q1 text")).toHaveValue("Which benchmark?"); // the current version
+    expect(screen.getByLabelText("E1 text")).toHaveValue("Not in English");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(posts).toEqual([]);
   });

@@ -6,6 +6,19 @@ import type { ProjectStatus } from "./api";
 import { FakeEventSource } from "./setupTests";
 
 const PROTOCOL = "review_question: Why\nquestions:\n- id: Q1\n  text: How\n";
+/** The same protocol as the view's structured `protocol` fact (H1-12b). */
+const STRUCTURED = {
+  review_question: "Why",
+  research_questions: [],
+  questions: [
+    { id: "Q1", text: "How", answer_type: "text", categories: [], kind: "extract", serves: [], source: "agent", duplicate_of: null },
+  ],
+  inclusion: [],
+  exclusion: [],
+  recommendation: null,
+  clarifying_questions: [],
+  suggestions: [],
+};
 
 function status(overrides: Partial<ProjectStatus> = {}): ProjectStatus {
   return {
@@ -272,17 +285,73 @@ describe("StageView", () => {
     });
     render(<StageView slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Edit protocol" }));
-    const area = screen.getByLabelText("Protocol YAML");
+    const area = screen.getByLabelText("Protocol text"); // no structured protocol: opens as text
     expect(area).toHaveValue(PROTOCOL);
     await userEvent.clear(area);
     await userEvent.type(area, "review_question: x");
     await userEvent.click(screen.getByRole("button", { name: "Save as new version" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("invalid protocol");
-    expect(screen.getByLabelText("Protocol YAML")).toHaveValue("review_question: x");
+    expect(screen.getByLabelText("Protocol text")).toHaveValue("review_question: x");
     await userEvent.click(screen.getByRole("button", { name: "Save as new version" }));
-    await waitFor(() => expect(screen.queryByLabelText("Protocol YAML")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByLabelText("Protocol text")).not.toBeInTheDocument());
     const put = calls.filter((c) => c.method === "PUT").at(-1);
     expect(put?.body).toEqual({ by: "dana", text: "review_question: x" });
+  });
+
+  it("edits the draft with the form and saves it as JSON", async () => {
+    const current = { status: status() };
+    const base = scopingAwaitingReview(current);
+    mockApi((method, path, body) => {
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping") {
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED }];
+      }
+      if (method === "PUT") return [200, { edited: "scoping", protocol_version: 2, status: "awaiting_review" }];
+      return base(method, path, body);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit protocol" }));
+    const save = screen.getByRole("button", { name: "Save as new version" });
+    expect(save).toBeDisabled(); // nothing changed yet
+    await userEvent.click(screen.getByRole("button", { name: "Add an exclusion criterion" }));
+    await userEvent.type(screen.getByLabelText("E1 text"), "Not in English");
+    await userEvent.click(save);
+    expect(await screen.findByText("Saved as protocol v2.")).toBeInTheDocument();
+    const put = calls.find((c) => c.method === "PUT");
+    const sent = put?.body as { by: string; text: string };
+    expect(sent.by).toBe("dana");
+    expect(JSON.parse(sent.text).exclusion).toEqual([{ id: "E1", text: "Not in English" }]);
+  });
+
+  it("lets the person write the protocol without the agent", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    mockApi((method, path, body) => {
+      if (method === "GET" && path === "/projects/demo") return [200, current.status];
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping")
+        return [200, { slug: "demo", checkpoint: "scoping", version: null }];
+      if (method === "PUT") {
+        current.status = status({ status: "awaiting_review" });
+        return [200, { edited: "scoping", protocol_version: 1, status: "awaiting_review" }];
+      }
+      if (method === "GET") return [200, {}]; // the interview and direction panels: nothing yet
+      return [404, { detail: `unexpected ${method} ${path} ${JSON.stringify(body)}` }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Write the protocol yourself" }));
+    const save = screen.getByRole("button", { name: "Save for review" });
+    expect(save).toBeDisabled(); // blank: no review question, Q1 empty
+    expect(screen.getByLabelText("Before saving")).toHaveTextContent("Write the review question.");
+    await userEvent.type(screen.getByLabelText("Review question"), "How is synthetic text evaluated?");
+    await userEvent.type(screen.getByLabelText("Q1 text"), "Which generator?");
+    await userEvent.click(screen.getByRole("button", { name: "Add an inclusion criterion" }));
+    await userEvent.type(screen.getByLabelText("I1 text"), "Generates text");
+    await userEvent.click(save);
+    expect(await screen.findByText(/Saved as protocol v1\. Check it, then approve it below\./)).toBeInTheDocument();
+    const sent = JSON.parse((calls.find((c) => c.method === "PUT")?.body as { text: string }).text);
+    expect(sent.review_question).toBe("How is synthetic text evaluated?");
+    expect(sent.questions).toEqual([
+      { id: "Q1", text: "Which generator?", answer_type: "text", categories: [], kind: "extract", serves: [], source: "user" },
+    ]);
+    expect(sent.inclusion).toEqual([{ id: "I1", text: "Generates text" }]);
   });
 
   it("shows an error when the project cannot be loaded", async () => {
@@ -319,7 +388,7 @@ describe("StageView", () => {
     });
     render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: "Amend the protocol" }));
-    expect(screen.getByLabelText("Amended protocol YAML")).toHaveValue(PROTOCOL);
+    expect(screen.getByLabelText("Protocol text")).toHaveValue(PROTOCOL); // no structured protocol
     expect(screen.getByText("Protocol v1")).toBeInTheDocument(); // the adopted protocol stays readable
   });
 
@@ -379,10 +448,10 @@ describe("StageView", () => {
     });
     render(<StageView slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Edit protocol" }));
-    expect(screen.getByLabelText("Protocol YAML")).toBeInTheDocument();
+    expect(screen.getByLabelText("Protocol text")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Note for the agent"), "add cost");
     await userEvent.click(screen.getByRole("button", { name: "Send back" }));
-    await waitFor(() => expect(screen.queryByLabelText("Protocol YAML")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByLabelText("Protocol text")).not.toBeInTheDocument());
   });
 
   it("clears a load error when a later load works", async () => {
