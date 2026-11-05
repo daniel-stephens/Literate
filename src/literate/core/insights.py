@@ -2,7 +2,8 @@
 
 Every number comes from the log and the decision record (SPEC §2 rule 3); nothing is typed or asked
 of a model. Each :class:`Bucket` names the papers behind its count, so a person can open what a bar
-or a box in the diagram is made of (rule 2).
+or a box in the diagram is made of (rule 2). The identification counts are the exception: they count
+records, such as duplicates, that have no paper to open.
 """
 
 from __future__ import annotations
@@ -11,24 +12,22 @@ from collections.abc import Iterable
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.answers import final_answers
+from literate.core.answers import NOT_REPORTED, FinalAnswer, final_answers
 from literate.core.decisions import (
     MANUAL,
     FinalDecision,
     final_decisions,
     latest_agent_decisions,
 )
-from literate.core.models import PaperRecord
+from literate.core.models import Decision, PaperRecord
 from literate.core.prisma import Identification, identification
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore
 
-NOT_REPORTED = "not reported"
-"""The bucket of a question whose paper does not report it (``found: false``)."""
 UNKNOWN_YEAR = "unknown"
 QUOTE_CHECKS = {
     "exact": "Exact match on the cited page",
-    "fuzzy": "Close match on the cited page",
+    "fuzzy": "Close match on or next to the cited page",
     "wrong_page": "Found on another page",
     "not_found": "Not found in the paper",
     "unchecked": "Not checked",
@@ -125,9 +124,9 @@ def _adopted(store: ProjectStore) -> Protocol | None:
     return protocol_from_yaml(store.read_version("protocol", version)) if version >= 1 else None
 
 
-def _flow(store: ProjectStore, final: dict[str, FinalDecision]) -> PaperFlow:
-    library = store.list_papers()
-    agent = latest_agent_decisions(store)
+def _flow(
+    library: list[str], agent: dict[str, Decision], final: dict[str, FinalDecision]
+) -> PaperFlow:
     value = {paper: item.decision.decision for paper, item in final.items()}
     agent_removed = [p for p in library if p in agent and agent[p].decision == "exclude"]
     removed = set(agent_removed)
@@ -136,7 +135,9 @@ def _flow(store: ProjectStore, final: dict[str, FinalDecision]) -> PaperFlow:
     restored = [p for p in agent_removed if value.get(p) != "exclude"]
     return PaperFlow(
         library=_bucket("library", "Papers in the library", library),
-        agent_screened=_bucket("agent_screened", "Screened by the agent", agent),
+        agent_screened=_bucket(
+            "agent_screened", "Screened by the agent", [p for p in library if p in agent]
+        ),
         agent_removed=_bucket("agent_removed", "Removed by the agent", agent_removed),
         after_agent=_bucket("after_agent", "Left after the agent", after_agent),
         person_removed=_bucket("person_removed", "Taken off by a person", person_removed),
@@ -165,8 +166,7 @@ def _exclusion_reasons(
     return tuple(_bucket(c, labels.get(c, c), ids) for c, ids in ordered)
 
 
-def _deciders(store: ProjectStore, final: dict[str, FinalDecision]) -> tuple[Bucket, ...]:
-    agent = latest_agent_decisions(store)
+def _deciders(agent: dict[str, Decision], final: dict[str, FinalDecision]) -> tuple[Bucket, ...]:
     groups: dict[str, list[str]] = {"agent": [], "agreed": [], "changed": [], "person": []}
     for paper, item in final.items():
         if item.source == "agent":
@@ -221,10 +221,11 @@ def _sources(papers: list[PaperRecord]) -> tuple[Bucket, ...]:
     return tuple(_bucket(key, labels[key], groups[key]) for key in ordered)
 
 
-def _answer_charts(store: ProjectStore, protocol: Protocol | None) -> tuple[QuestionChart, ...]:
+def _answer_charts(
+    answers: dict[str, dict[str, FinalAnswer]], protocol: Protocol | None
+) -> tuple[QuestionChart, ...]:
     if protocol is None:
         return ()
-    answers = final_answers(store)
     charts = []
     for question in protocol.extract_questions:
         if question.answer_type == "category":
@@ -250,10 +251,10 @@ def _answer_charts(store: ProjectStore, protocol: Protocol | None) -> tuple[Ques
     return tuple(charts)
 
 
-def _quote_checks(store: ProjectStore) -> tuple[Bucket, ...]:
+def _quote_checks(answers: dict[str, dict[str, FinalAnswer]]) -> tuple[Bucket, ...]:
     counts = dict.fromkeys(QUOTE_CHECKS, 0)
     papers: dict[str, dict[str, None]] = {key: {} for key in QUOTE_CHECKS}
-    for paper, row in final_answers(store).items():
+    for paper, row in answers.items():
         for item in row.values():
             if item.answer.found:
                 key = item.answer.quote_check or "unchecked"
@@ -269,16 +270,19 @@ def insights(store: ProjectStore) -> Insights:
     """The flow and chart data of ``store``'s review as it stands."""
     final = final_decisions(store)
     protocol = _adopted(store)
-    papers = [store.read_paper(paper) for paper in store.list_papers()]
-    flow = _flow(store, final)
+    library = store.list_papers()
+    papers = [store.read_paper(paper) for paper in library]
+    agent = latest_agent_decisions(store)
+    answers = final_answers(store)
+    flow = _flow(library, agent, final)
     return Insights(
         protocol_version=store.meta.protocol_version,
         identification=identification(store),
         flow=flow,
         exclusion_reasons=_exclusion_reasons(final, protocol),
-        deciders=_deciders(store, final),
+        deciders=_deciders(agent, final),
         years=_years(papers, set(flow.included.paper_ids)),
         sources=_sources(papers),
-        answers=_answer_charts(store, protocol),
-        quote_checks=_quote_checks(store),
+        answers=_answer_charts(answers, protocol),
+        quote_checks=_quote_checks(answers),
     )

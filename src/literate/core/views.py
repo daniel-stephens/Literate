@@ -182,13 +182,18 @@ def _show_search(store: ProjectStore, out: View) -> None:
             or "runs: none yet",
         )
     counts = identification(store)
-    if counts.databases:
+    if counts.databases or counts.missing_plans:
+        missing = (
+            f"; plan file missing for version {plain(list(counts.missing_plans))}"
+            if counts.missing_plans
+            else ""
+        )
         out.fact(
             "identification",
             counts.model_dump(mode="json"),
             f"identified: {counts.records_from_databases} from databases, "
             f"{counts.records_from_uploads} uploaded; {counts.duplicates_removed} duplicates "
-            f"removed; {counts.records_after_duplicates_removed} after duplicates removed",
+            f"removed; {counts.records_after_duplicates_removed} after duplicates removed{missing}",
         )
 
 

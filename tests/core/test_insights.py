@@ -10,9 +10,11 @@ from fastapi.testclient import TestClient
 from literate.api.app import create_app
 from literate.core.flow import PAPERS_MERGED, ProjectFlow
 from literate.core.insights import insights
-from literate.core.models import Answer, Event, PaperRecord
+from literate.core.models import Answer, Event, PaperRecord, SearchRun
 from literate.core.prisma import identification, prisma, render_prisma
 from literate.core.protocol import Criterion, Protocol, Question
+from literate.core.queryplan import Concept, PlannedQuery, QueryPlan, plan_to_yaml
+from literate.core.views import checkpoint_view
 from literate.export.report import export_all
 from tests.core.test_prisma_flow import _agent
 from tests.stages.test_filter import HUMAN, _to_filter
@@ -173,14 +175,14 @@ def test_quote_checks_count_answers_of_included_papers(flow: ProjectFlow) -> Non
     assert checks["not_found"].count == 0  # p-4 is excluded; a not-reported answer has no quote
 
 
-def _merge_without_plan(flow: ProjectFlow) -> None:
+def _merge_without_plan(flow: ProjectFlow, version: int = 1) -> None:
     flow.store.append(
         "events",
         Event(
             kind=PAPERS_MERGED,
             stage="gather.search",
             by=HUMAN,
-            data={"plan_version": 1, "added": 7, "duplicates": 2, "identified": 9},
+            data={"plan_version": version, "added": 7, "duplicates": 2, "identified": 9},
         ),
     )
 
@@ -210,3 +212,102 @@ def test_the_route_returns_the_counts_and_404s_for_an_unknown_project(
     assert body["flow"]["library"]["count"] == 8
     assert body["flow"]["person_restored"]["paper_ids"] == ["p-3"]
     assert client.get("/projects/nope/insights").status_code == 404
+
+
+def test_papers_before_a_protocol_fill_years_and_sources_only(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
+    flow.store.write_paper(PAPERS[0])
+    result = insights(flow.store)
+    assert result.protocol_version == 0 and result.answers == ()
+    assert result.flow.library.count == 1 and result.flow.undecided.paper_ids == ("p-0",)
+    assert [y.year for y in result.years] == ["2024"] and result.sources[0].key == "upload"
+
+
+def test_a_quote_check_counts_answers_and_lists_each_paper_once(tmp_path: Path) -> None:
+    protocol = Protocol(
+        review_question="How?",
+        questions=(Question(id="Q1", text="A?"), Question(id="Q2", text="B?")),
+        inclusion=(Criterion(id="I1", text="Evaluates an LLM"),),
+        exclusion=(Criterion(id="E1", text="Not in English"),),
+    )
+    flow2 = ProjectFlow.create(tmp_path, "two", "Two", "scoping")
+    _to_filter(flow2, protocol, start=False, papers=PAPERS[:1])
+    flow2.decide([("p-0", "include", "I1", "fits")], by=HUMAN)
+    _answers(flow2, "Q1", {"p-0": "x"}, "exact")
+    _answers(flow2, "Q2", {"p-0": "y"}, "exact")
+    checks = {b.key: b for b in insights(flow2.store).quote_checks}
+    assert checks["exact"].count == 2 and checks["exact"].paper_ids == ("p-0",)
+
+
+def test_an_unchecked_quote_has_its_own_bucket(flow: ProjectFlow) -> None:
+    flow.store.append(
+        "answers",
+        Answer(
+            paper_id="p-0",
+            question_id="Q1",
+            answer="x",
+            quote="a quote",
+            page=1,
+            by=HUMAN,
+            protocol_version=1,
+        ),
+    )
+    checks = {b.key: b for b in insights(flow.store).quote_checks}
+    assert checks["unchecked"].paper_ids == ("p-0",)
+
+
+def _plan() -> QueryPlan:
+    return QueryPlan(
+        protocol_version=1,
+        concepts=(Concept(name="LLM", terms=("LLM",)),),
+        queries=(PlannedQuery(database="arxiv", query="LLM"),),
+    )
+
+
+def _plan_with_one_record(flow: ProjectFlow) -> None:
+    """Plan v1 on disk, its full arXiv run with one record, and the merge that used it."""
+    flow.store.write_version("query_plan", plan_to_yaml(_plan()))
+    flow.store.write_search_run(
+        SearchRun(
+            run_id="full-1",
+            database="arxiv",
+            query="LLM",
+            kind="full",
+            plan_version=1,
+            hits=1,
+            records=[PAPERS[1]],
+        )
+    )
+    flow.store.append(
+        "events",
+        Event(
+            kind=PAPERS_MERGED,
+            stage="gather.search",
+            by=HUMAN,
+            data={"plan_version": 1, "added": 1, "duplicates": 0, "identified": 1},
+        ),
+    )
+
+
+def test_the_gather_view_names_a_missing_plan_when_no_merged_plan_is_left(
+    flow: ProjectFlow,
+) -> None:
+    flow.store.write_version("query_plan", plan_to_yaml(_plan()))  # a later plan, not merged
+    _merge_without_plan(flow, version=9)
+    out = checkpoint_view(flow.store, "gather.search")
+    assert out.facts["identification"]["missing_plans"] == [9]
+    assert any("plan file missing for version 9" in line for line in out.lines)
+
+
+def test_a_present_plan_and_a_missing_plan_add_up(flow: ProjectFlow) -> None:
+    _plan_with_one_record(flow)
+    _merge_without_plan(flow, version=2)
+    ident = identification(flow.store)
+    assert ident.missing_plans == (2,)
+    assert ident.records_from_databases == 1 + 9
+    assert [d.database for d in ident.databases] == ["arxiv"]
+
+
+def test_screened_papers_outside_the_library_are_not_counted(flow: ProjectFlow) -> None:
+    _agent(flow, "p-gone", "include", "I1")
+    assert "p-gone" not in insights(flow.store).flow.agent_screened.paper_ids
