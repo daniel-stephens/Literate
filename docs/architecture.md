@@ -1081,7 +1081,9 @@ and paper fields inside `<paper>` tags go through `data_text`, which neutralises
 
 At `review`, in any status, a person can verify, correct or give answers, and write notes.
 `ProjectFlow.verify(paper, question, by)` copies the agent's current answer (answer, quote, page,
-quote check) as the person's, with `verified_by` set. `ProjectFlow.answer(rows, by)` records the
+quote check) as the person's, with `verified_by` set. The verification is recorded under the protocol
+in force, not the agent's version: the person checked it now, so on a merge of version lines it
+counts toward that line's calibration (#327). `ProjectFlow.answer(rows, by)` records the
 person's own answers, checked like the agent's (`human_answer`: an included paper, a protocol
 question, the type rules, a quote and page when found) and quote-checked against the pages, so a
 person's `not_found` shows too. Every row is checked first. `latest_human_answers` gives each

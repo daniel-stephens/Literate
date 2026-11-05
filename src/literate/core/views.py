@@ -377,7 +377,12 @@ def _show_review(store: ProjectStore, out: View) -> None:
             report.model_dump(mode="json"),
             f"calibration: {checked} of {len(report.sample)} sample papers checked, "
             f"{report.compared} answers compared, agreement {agreement}"
-            + (f"; to give again: {', '.join(report.again)}" if report.again else ""),
+            + (
+                f"; to give again: {', '.join(report.again[:10])}"
+                + (", …" if len(report.again) > 10 else "")
+                if report.again
+                else ""
+            ),
         )
     due = [f"{p} {q}" for p, q in answer_checks_due(store)]
     shown = ", ".join(due[:10]) + (", …" if len(due) > 10 else "")

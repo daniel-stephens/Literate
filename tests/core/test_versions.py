@@ -15,7 +15,6 @@ from literate.core.answers import (
     record_review_calibration,
     review_calibration_report,
     review_calibration_sample,
-    verification,
 )
 from literate.core.calibration import CALIBRATION_DONE, calibration_sample, record_calibration
 from literate.core.decisions import (
@@ -245,18 +244,15 @@ def test_answers_from_a_line_that_merged_in_must_be_given_again_on_the_sample(
 def test_a_verified_answer_from_another_line_counts_for_the_calibration(
     flow: ProjectFlow,
 ) -> None:
-    _library(flow)
-    sample = review_calibration_sample(flow.store)
     new = _reworded("Q1", "Q2", "Q3", how="new")
     _adopt(flow, _changed(questions=new))  # v2, its own line
-    paper = sample[0]
-    carried = _answer(paper, "Q2", REVIEW_AGENT, version=2)  # the agent's, under v2
-    flow.store.append("answers", carried)
+    paper = review_calibration_sample(flow.store)[0]
+    flow.store.append("answers", _answer(paper, "Q2", REVIEW_AGENT, version=2))  # the agent's
     v3 = _changed(questions=[REVIEW_PROTOCOL.questions[0].model_dump(), *new[1:]])
     _adopt(flow, v3)  # base 1: v2's agent answer still stands under v3
-    record = verification(carried, HUMAN, flow.store.meta.protocol_version)
+    assert flow.machine.current_checkpoint == "review"
+    record = flow.verify(paper, "Q2", by=HUMAN)  # the path the page and the CLI take
     assert (record.protocol_version, record.verified_by) == (3, HUMAN)
-    flow.store.append("answers", record)
     assert f"{paper} Q2" not in review_calibration_report(flow.store, v3).again  # it counts
 
 

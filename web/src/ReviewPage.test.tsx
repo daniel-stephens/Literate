@@ -326,7 +326,7 @@ describe("Review page", () => {
     });
     render(<StageView slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Run the review agent" }));
-    expect(await screen.findByText(/The agent answered the calibration papers. Check every answer on them/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText(/The agent answered the calibration papers. Check every answer on the calibration papers \(marked Calibration\), or give it again where asked/, {}, { timeout: 3000 })).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/projects/demo/checkpoints/review/run")).toBe(true);
   });
 
