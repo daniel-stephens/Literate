@@ -3,9 +3,10 @@
 // PDF at that page. The person verifies the agent's answer, corrects it (text selected in the page
 // can become the quote) or marks it not reported. The highlight is display only: the badge shows
 // the server's quote check, which is the record.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Paper } from "./api";
-import { CHECK_HELP, CHECK_WORDS, locateQuote, pieces, quoteFragments, type AnswerFact, type Question } from "./reviewView";
+import PaperSource from "./PaperSource";
+import { CHECK_HELP, CHECK_WORDS, type AnswerFact, type Question } from "./reviewView";
 
 export interface AnswerInput {
   found: boolean;
@@ -33,69 +34,19 @@ interface Props {
   onStep: (step: 1 | -1) => void;
 }
 
-type Pane = "text" | "pdf";
-
 export default function EvidencePanel(props: Props) {
   const { slug, paper, question, answer: given, needsYou, inSample, blind, editable, named, busy, onClose, onVerify, onAnswer, onStep } = props;
   const [revealed, setRevealed] = useState(false);
   const hidden = blind && !revealed;
   const answer = hidden ? null : given; // nothing of a hidden answer is used: not its text, quote or page
-  const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
-  const [pagesError, setPagesError] = useState<string | null>(null);
-  const [pane, setPane] = useState<Pane>("text");
+  const [shownPage, setShownPage] = useState(1);
   const [editing, setEditing] = useState<AnswerInput | null>(null);
   const close = useRef<HTMLButtonElement>(null);
-  const textPane = useRef<HTMLDivElement>(null);
   const pressedOutside = useRef(false); // a selection dragged out of the panel must not close it
 
   useEffect(() => {
     close.current?.focus();
   }, []);
-
-  useEffect(() => {
-    let live = true;
-    api
-      .pages(slug, paper.id)
-      .then((loaded) => {
-        if (live) setPages(loaded.pages);
-      })
-      .catch((err: Error) => {
-        if (live) setPagesError(err.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [slug, paper.id]);
-
-  const located = useMemo(
-    () => (pages && answer?.found && answer.quote && answer.page ? locateQuote(pages, answer.quote, answer.page) : null),
-    [pages, answer],
-  );
-  const [page, setPage] = useState<number | null>(null);
-  const shown = page ?? located?.page ?? answer?.page ?? pages?.[0]?.page ?? 1; // a hidden answer's page stays hidden too
-  const shownText = pages?.find((p) => p.page === shown)?.text ?? null;
-  const ranges = located && located.page === shown ? located.ranges : [];
-  const fragments = answer?.quote ? quoteFragments(answer.quote).length : 0;
-  const partly = located !== null && located.ranges.length < fragments;
-  const last = pages && pages.length > 0 ? pages[pages.length - 1].page : shown;
-
-  useEffect(() => {
-    const mark = textPane.current?.querySelector("mark");
-    if (mark && typeof mark.scrollIntoView === "function") mark.scrollIntoView({ block: "center" });
-  }, [shown, ranges.length, pane]);
-
-  /** The text selected in the page pane becomes the quote, on the page shown. */
-  function takeSelection() {
-    const selection = window.getSelection();
-    const text = selection?.toString().trim() ?? "";
-    if (!text || !textPane.current || !selection?.anchorNode || !textPane.current.contains(selection.anchorNode)) return;
-    setEditing((now) => ({
-      found: true,
-      answer: now?.answer ?? (answer?.found ? answer.answer : ""),
-      quote: text,
-      page: shown,
-    }));
-  }
 
   const canVerify = editable && answer !== null && answer.source === "agent";
   const startAnswer = () =>
@@ -103,7 +54,7 @@ export default function EvidencePanel(props: Props) {
       found: true,
       answer: answer?.found ? answer.answer : "",
       quote: answer?.quote ?? "",
-      page: answer?.page ?? shown,
+      page: answer?.page ?? shownPage,
     });
   return (
     <div
@@ -218,73 +169,30 @@ export default function EvidencePanel(props: Props) {
             <Note slug={slug} paper={paper.id} person={props.person} editable={named} />
           </section>
 
-          <section className="evidence-source" aria-label="The paper">
-            <nav className="viewer-tabs" role="tablist" aria-label="View">
-              <button type="button" role="tab" aria-selected={pane === "text"} className={pane === "text" ? "chosen" : undefined} onClick={() => setPane("text")}>
-                Text
-              </button>
-              {paper.has_pdf !== false && (
-                <button type="button" role="tab" aria-selected={pane === "pdf"} className={pane === "pdf" ? "chosen" : undefined} onClick={() => setPane("pdf")}>
-                  PDF
-                </button>
-              )}
-              <span className="page-steps">
-                <button type="button" className="secondary small" aria-label="Previous page" disabled={shown <= 1} onClick={() => setPage(shown - 1)}>
-                  ‹
-                </button>
-                <span>
-                  Page {shown}
-                  {pages ? ` of ${last}` : ""}
-                </span>
-                <button type="button" className="secondary small" aria-label="Next page" disabled={shown >= last} onClick={() => setPage(shown + 1)}>
-                  ›
-                </button>
-              </span>
-            </nav>
-            {answer?.found && pages !== null && (
-              <p className={`locate${located ? "" : " missing"}`} role="status">
-                {located === null
-                  ? `The quote could not be found on page ${answer.page} or the pages next to it in the extracted text.`
-                  : located.page !== answer.page
-                    ? `Found on page ${located.page}, not the cited page ${answer.page}.`
-                    : located.page === shown
-                      ? partly
-                        ? `${located.ranges.length} of the quote's ${fragments} pieces are highlighted below; read around them.`
-                        : "The quote is highlighted below."
-                      : null}
-              </p>
-            )}
-            {pane === "pdf" ? (
-              <iframe key={shown} title={`PDF of ${paper.title}`} className="viewer-pdf" src={`${api.pdfUrl(slug, paper.id)}#page=${shown}`} />
-            ) : (
-              <div className="page-text" ref={textPane}>
-                {pagesError ? (
-                  <p className="error">{pagesError}</p>
-                ) : shownText === null ? (
-                  <p className="quiet">{pages === null ? "Loading the text…" : "No text for this page."}</p>
-                ) : (
-                  <p>
-                    {pieces(shownText, ranges).map((piece, i) => (piece.mark ? <mark key={i}>{piece.text}</mark> : <span key={i}>{piece.text}</span>))}
-                  </p>
-                )}
-              </div>
-            )}
-            {editable && pane === "text" && (
-              <p className="hint select-hint">
-                Select a passage in the text, then{" "}
-                <button type="button" className="secondary small" disabled={!named} onMouseDown={(e) => e.preventDefault()} onClick={takeSelection}>
-                  Use selected text as the quote
-                </button>
-              </p>
-            )}
-          </section>
+          <PaperSource
+            slug={slug}
+            paper={paper}
+            answer={answer}
+            canTake={editable}
+            named={named}
+            onShown={setShownPage}
+            onTake={(text, page) =>
+              setEditing((now) => ({
+                found: true,
+                answer: now?.answer ?? (answer?.found ? answer.answer : ""),
+                quote: text,
+                page,
+              }))
+            }
+          />
         </div>
       </aside>
     </div>
   );
 }
 
-function Correction({
+/** A person's answer: the control follows the question's type, and a quote and a page are required. */
+export function Correction({
   question,
   value,
   busy,
@@ -365,7 +273,8 @@ function Correction({
   );
 }
 
-function Note({ slug, paper, person, editable }: { slug: string; paper: string; person: string; editable: boolean }) {
+/** A person's note on a paper. */
+export function Note({ slug, paper, person, editable }: { slug: string; paper: string; person: string; editable: boolean }) {
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState<string>("");
   const [state, setState] = useState<string | null>(null);

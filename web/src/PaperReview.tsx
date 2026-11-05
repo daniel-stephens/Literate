@@ -1,0 +1,271 @@
+// The Review workspace (H5-10): one paper at a time, its own text on the left and the agent's
+// suggested answers on the right, each accepted, edited or marked not reported where it stands.
+// Choosing an answer finds its quote in the paper; text selected there can become a person's quote.
+// An agent answer on a calibration paper stays hidden until the person answers or asks to see it
+// (SPEC §2 rule 5).
+import { useState } from "react";
+import { Correction, Note, type AnswerInput } from "./EvidencePanel";
+import PaperSource from "./PaperSource";
+import { CHECK_HELP, CHECK_WORDS, type AnswerFact, type Cell, type CellRef, type ReviewRow } from "./reviewView";
+
+interface Actions {
+  slug: string;
+  person: string;
+  editable: boolean;
+  named: boolean;
+  busy: boolean;
+  /** Each resolves to the error to show beside the answer, or null when it was saved. */
+  onVerify: (cell: CellRef) => Promise<string | null>;
+  onSave: (cell: CellRef, input: AnswerInput) => Promise<string | null>;
+}
+
+/** The workspace over ``rows``, in the order given; the first paper that needs the person opens first. */
+export default function PaperReview({ rows, ...actions }: { rows: ReviewRow[] } & Actions) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false); // an open edit holds the paper in place
+  const start = rows.find((r) => r.needsYou) ?? rows[0];
+  const row = rows.find((r) => r.paper.id === chosen) ?? start;
+  if (!row) return null;
+  const index = rows.indexOf(row);
+  const go = (next: number) => setChosen(rows[next].paper.id);
+  return (
+    <div className="workspace">
+      <nav className="workspace-nav" aria-label="Papers">
+        <button type="button" className="secondary small" disabled={locked || index === 0} onClick={() => go(index - 1)}>
+          ← Previous
+        </button>
+        <label>
+          <span className="hint">
+            Paper {index + 1} of {rows.length}
+          </span>
+          <select aria-label="Paper" value={row.paper.id} disabled={locked} onChange={(e) => setChosen(e.target.value)}>
+            {rows.map((r) => (
+              <option key={r.paper.id} value={r.paper.id}>
+                {r.needsYou ? "● " : ""}
+                {r.paper.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="secondary small" disabled={locked || index === rows.length - 1} onClick={() => go(index + 1)}>
+          Next →
+        </button>
+        {locked && <span className="hint">Save or cancel your edit to change paper.</span>}
+      </nav>
+      <PaperPanes key={row.paper.id} row={row} onEditing={setLocked} {...actions} />
+    </div>
+  );
+}
+
+interface Editing {
+  question: string;
+  input: AnswerInput;
+}
+
+function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing: (open: boolean) => void } & Actions) {
+  const { slug, person, editable, named } = actions;
+  const { paper, cells } = row;
+  const [focus, setFocus] = useState<string>(cells[0]?.question.id ?? "");
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
+  const [editing, setEditingState] = useState<Editing | null>(null);
+  const setEditing = (next: Editing | null) => {
+    setEditingState(next);
+    onEditing(next !== null);
+  };
+  /** What may be shown of an answer: nothing of a hidden one, not even to start an edit. */
+  const shownAnswer = (cell: Cell) => (cell.blind && !revealed.has(cell.question.id) ? null : cell.answer);
+  const focused = cells.find((c) => c.question.id === focus) ?? null;
+  const checked = cells.filter((c) => c.answer?.source === "person").length;
+
+  return (
+    <div className="workspace-panes">
+      <div className="workspace-paper">
+        <PaperSource
+          slug={slug}
+          paper={paper}
+          answer={focused ? shownAnswer(focused) : null}
+          canTake={editable}
+          named={named}
+          onTake={(text, page) => {
+            const question = editing?.question ?? focus;
+            const cell = cells.find((c) => c.question.id === question);
+            const answer = cell ? shownAnswer(cell) : null;
+            const now = editing?.input.answer ?? (answer?.found ? answer.answer : "");
+            setEditing({ question, input: { found: true, answer: now, quote: text, page } });
+          }}
+        />
+      </div>
+      <section className="workspace-answers" aria-label={`Answers for ${paper.title}`}>
+        <header>
+          <h3>{paper.title}</h3>
+          <p className="queue-meta">
+            {paper.year && <span>{paper.year}</span>}
+            {paper.venue && <span>{paper.venue}</span>}
+            {row.inSample && <span className="chip">Calibration</span>}
+            {row.needsYou && <span className="chip warn">Needs your check</span>}
+            <span>
+              {checked} of {cells.length} checked
+            </span>
+          </p>
+        </header>
+        <ol className="paper-answers">
+          {cells.map((cell) => (
+            <AnswerRow
+              key={cell.question.id}
+              paper={paper.id}
+              cell={cell}
+              answer={shownAnswer(cell)}
+              focused={cell.question.id === focus}
+              editing={editing?.question === cell.question.id ? editing.input : null}
+              locked={editing !== null && editing.question !== cell.question.id}
+              onFocus={() => setFocus(cell.question.id)}
+              onReveal={() => setRevealed((now) => new Set(now).add(cell.question.id))}
+              onEdit={(input) => setEditing(input === null ? null : { question: cell.question.id, input })}
+              {...actions}
+            />
+          ))}
+        </ol>
+        {/* a note can be written at any checkpoint (ProjectFlow.write_note), also after approval */}
+        <Note slug={slug} paper={paper.id} person={person} editable={named} />
+      </section>
+    </div>
+  );
+}
+
+function AnswerRow({
+  paper,
+  cell,
+  answer,
+  focused,
+  editing,
+  locked,
+  onFocus,
+  onReveal,
+  onEdit,
+  editable,
+  named,
+  busy,
+  onVerify,
+  onSave,
+}: {
+  paper: string;
+  cell: Cell;
+  /** The answer as it may be shown: null while a calibration answer is hidden. */
+  answer: AnswerFact | null;
+  focused: boolean;
+  editing: AnswerInput | null;
+  /** Another answer is being edited. */
+  locked: boolean;
+  onFocus: () => void;
+  onReveal: () => void;
+  onEdit: (input: AnswerInput | null) => void;
+} & Actions) {
+  const { question } = cell;
+  const hidden = cell.answer !== null && answer === null;
+  const [error, setError] = useState<string | null>(null);
+  const ref: CellRef = { paper, question: question.id };
+  const can = named && !busy && !locked;
+
+  async function run(work: () => Promise<string | null>) {
+    setError(null);
+    const failed = await work();
+    setError(failed);
+    if (failed === null) onEdit(null);
+  }
+
+  return (
+    <li className={`paper-answer${cell.needsYou ? " needs" : ""}${focused ? " focused" : ""}`}>
+      <button type="button" className="paper-question" aria-pressed={focused} onClick={onFocus}>
+        <span className="crit-id">{question.id}</span> {question.text}
+      </button>
+      {hidden ? (
+        <p className="quiet">
+          The agent's answer is hidden until you answer: on a calibration paper your own answer is what the agent is
+          measured against.{" "}
+          <button type="button" className="secondary small" onClick={onReveal}>
+            Show the agent's answer
+          </button>
+        </p>
+      ) : answer === null ? (
+        <p className="quiet">No answer yet.</p>
+      ) : (
+        <>
+          <p className={`cell-answer${answer.found ? "" : " none"}`}>{answer.found ? answer.answer : "Not reported in the paper"}</p>
+          {answer.found && answer.quote && (
+            <blockquote className="quote">
+              “{answer.quote}”<span className="hint"> p. {answer.page}</span>
+            </blockquote>
+          )}
+          <p className="cell-meta">
+            {answer.quote_check && (
+              <span className={`qc ${answer.quote_check}`} title={CHECK_HELP[answer.quote_check]}>
+                {CHECK_WORDS[answer.quote_check]}
+              </span>
+            )}
+            {answer.source === "agent" ? (
+              <span className="hint">Suggested by the agent</span>
+            ) : (
+              <span className="checked">✓ Checked by {answer.verified_by ?? answer.by}</span>
+            )}
+          </p>
+        </>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {editing !== null ? (
+        <>
+          <Correction
+            question={question}
+            value={editing}
+            busy={busy}
+            named={named}
+            onChange={onEdit}
+            onCancel={() => {
+              setError(null);
+              onEdit(null);
+            }}
+            onSave={() => void run(() => onSave(ref, editing))}
+          />
+          <p className="hint">Select a passage in the paper on the left to use it as the quote.</p>
+        </>
+      ) : (
+        editable && (
+          <div className="actions">
+            {answer?.source === "agent" && (
+              <button type="button" className="approve small" disabled={!can} onClick={() => void run(() => onVerify(ref))}>
+                Accept
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary small"
+              disabled={!can}
+              onClick={() => {
+                onFocus();
+                onEdit({
+                  found: true,
+                  answer: answer?.found ? answer.answer : "",
+                  quote: answer?.quote ?? "",
+                  page: answer?.page ?? null,
+                });
+              }}
+            >
+              {answer === null ? "Answer it yourself" : "Edit"}
+            </button>
+            <button
+              type="button"
+              className="secondary small"
+              disabled={!can}
+              onClick={() => void run(() => onSave(ref, { found: false, answer: "", quote: null, page: null }))}
+            >
+              Not reported
+            </button>
+          </div>
+        )
+      )}
+    </li>
+  );
+}
