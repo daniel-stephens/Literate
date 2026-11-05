@@ -156,3 +156,9 @@ def test_cells_cannot_break_the_table_or_run_as_formulas(tmp_path: Path) -> None
     )
     one = checklist.model_copy(update={"items": (first,)})
     assert checklist_csv(one).splitlines()[1].split(",")[4] == "'=1+1"
+
+
+def test_an_unreadable_snowball_draft_is_a_limitation(tmp_path: Path) -> None:
+    flow = _searched(tmp_path)
+    (tmp_path / "demo" / "searches" / "snowball.v001.yaml").unlink()
+    assert "snowball v1 draft could not be read" in _items(flow)[20].recorded

@@ -382,6 +382,13 @@ def _limitations(f: _Facts) -> _Filled:
                 why = "" if s.status == NOT_RUN or not s.reason else f": {s.reason}"
                 notes.append(f"{s.database} search {s.status}{why}")
     for c in f.strategy.citation_searches:
+        if c.draft_missing:
+            notes.append(f"snowball v{c.snowball_version} draft could not be read")
+        if c.unreadable_runs:
+            notes.append(
+                f"{c.unreadable_runs} lookup run(s) of snowball v{c.snowball_version} could not "
+                "be read"
+            )
         for lk in c.lookups:
             if lk.failed or lk.skipped:
                 notes.append(
