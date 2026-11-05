@@ -24,7 +24,7 @@ export default function PaperSource({ slug, paper, answer, canTake, named, onSho
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const [pagesError, setPagesError] = useState<string | null>(null);
   const [pane, setPane] = useState<Pane>("text");
-  const [turned, setTurned] = useState<{ answer: AnswerFact | null; page: number } | null>(null);
+  const [turned, setTurned] = useState<{ answer: string; page: number } | null>(null);
   const textPane = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,9 +46,10 @@ export default function PaperSource({ slug, paper, answer, canTake, named, onSho
     () => (pages && answer?.found && answer.quote && answer.page ? locateQuote(pages, answer.quote, answer.page) : null),
     [pages, answer],
   );
-  // a page turned by hand holds until another answer is chosen
-  const page = turned !== null && turned.answer === answer ? turned.page : null;
-  const setPage = (next: number) => setTurned({ answer, page: next });
+  // a page turned by hand holds until another answer is chosen; a reload builds equal, new objects
+  const chosen = answer ? JSON.stringify([answer.paper_id, answer.question_id, answer.quote, answer.page]) : "";
+  const page = turned !== null && turned.answer === chosen ? turned.page : null;
+  const setPage = (next: number) => setTurned({ answer: chosen, page: next });
   const shown = page ?? located?.page ?? answer?.page ?? pages?.[0]?.page ?? 1; // a hidden answer's page stays hidden too
   const shownText = pages?.find((p) => p.page === shown)?.text ?? null;
   const ranges = located && located.page === shown ? located.ranges : [];

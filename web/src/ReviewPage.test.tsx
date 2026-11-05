@@ -352,7 +352,7 @@ describe("Review page, paper by paper", () => {
     server("awaiting_review", { ...ANSWERED, checks_due: ["p-two Q1"] });
     await open();
     const picker = screen.getByRole("combobox", { name: "Paper" });
-    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["LongBench paper", "● Second paper"]);
+    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["⚠ LongBench paper", "● ⚠ Second paper"]);
     expect(picker).toHaveValue("p-two");
     expect(screen.getByRole("button", { name: "Next →" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "← Previous" }));
@@ -365,10 +365,11 @@ describe("Review page, paper by paper", () => {
     await open();
     await row("LongBench", /Which benchmark/);
     const paper = await screen.findByRole("region", { name: "The paper" });
-    expect(await within(paper).findByText("We introduce LongBench, a benchmark for long-context", { selector: "mark" }).catch(() => paper.querySelector("mark"))).toBeTruthy();
+    await waitFor(() => expect(paper.querySelector("mark")).toHaveTextContent("We introduce LongBench"));
     expect(within(paper).getByText(/Page 1/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Which task family/ }));
     await waitFor(() => expect(within(paper).getByText(/Page 2/)).toBeInTheDocument()); // cited p. 3, found on p. 2
+    expect(paper.querySelector("mark")).toHaveTextContent("Tasks include QA");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -466,6 +467,12 @@ describe("Review page, paper by paper", () => {
   it("hides a calibration suggestion, also from the edit form and the paper, until asked", async () => {
     server("awaiting_review", { ...ANSWERED, calibration: { ...ANSWERED.calibration, unchecked: ["p-long"] } });
     await open();
+    await row("LongBench", /Which benchmark/);
+    await userEvent.click(screen.getByRole("button", { name: /Which task family/ })); // cited on page 3
+    const paperFirst = await screen.findByRole("region", { name: "The paper" });
+    await within(paperFirst).findByText(/We introduce/);
+    expect(within(paperFirst).getByText(/Page 1/)).toBeInTheDocument(); // the hidden answer's page does not show
+    await userEvent.click(screen.getByRole("button", { name: /Which benchmark/ }));
     const answer = await row("LongBench", /Which benchmark/);
     expect(within(answer).queryByText("LongBench")).toBeNull();
     expect(within(answer).queryByRole("button", { name: "Accept" })).toBeNull();
@@ -487,10 +494,86 @@ describe("Review page, paper by paper", () => {
     const nameless = within(await row("LongBench", /Which benchmark/));
     expect(nameless.getByRole("button", { name: "Accept" })).toBeDisabled();
     expect(nameless.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(nameless.getByRole("button", { name: "Not reported" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Use selected text as the quote" })).toBeDisabled();
     unmount();
     server("approved", ANSWERED);
     await open();
     expect(within(await row("LongBench", /Which benchmark/)).queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
+  it("stays on the paper when a save means it no longer needs the person", async () => {
+    const draft = { ...ANSWERED, checks_due: ["p-two Q1"] };
+    const calls = server("awaiting_review", draft, { [VERIFY]: { recorded: {} } });
+    await open();
+    const picker = screen.getByRole("combobox", { name: "Paper" });
+    expect(picker).toHaveValue("p-two");
+    draft.checks_due = []; // what the next load says
+    await userEvent.click(within(await row("Second", /Which benchmark/)).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/checkpoints/review")).length).toBeGreaterThan(1));
+    await waitFor(() => expect(within(picker).getAllByRole("option")[1].textContent).not.toContain("●"));
+    expect(picker).toHaveValue("p-two");
+  });
+
+  it("keeps a page turned by hand when another answer has not been chosen", async () => {
+    const calls = server("awaiting_review", ANSWERED, { [VERIFY]: { recorded: {} } });
+    await open();
+    const answer = await row("LongBench", /Which benchmark/);
+    const paper = await screen.findByRole("region", { name: "The paper" });
+    await within(paper).findByText(/We introduce/);
+    await userEvent.click(within(paper).getByRole("button", { name: "Next page" }));
+    expect(within(paper).getByText(/Page 2/)).toBeInTheDocument();
+    await userEvent.click(within(answer).getByRole("button", { name: "Accept" })); // reloads the answers
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/checkpoints/review")).length).toBeGreaterThan(1));
+    expect(within(paper).getByText(/Page 2/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Which task family/ }));
+    await waitFor(() => expect(paper.querySelector("mark")).toHaveTextContent("Tasks include QA"));
+  });
+
+  it("has no filter chips, and an open edit holds the view too", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    expect(screen.queryByRole("button", { name: /Needs you/ })).toBeNull();
+    const answer = await row("LongBench", /Which benchmark/);
+    await userEvent.click(within(answer).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Summary table" })).toBeDisabled();
+    await userEvent.click(within(answer).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Summary table" })).toBeEnabled();
+  });
+
+  it("marks and explains a failed quote check", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const options = within(screen.getByRole("combobox", { name: "Paper" })).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["● ⚠ LongBench paper", "● ⚠ Second paper"]);
+    const failed = await row("LongBench", /Which task family/);
+    expect(within(failed).getByText(/page/i, { selector: "p.hint" })).toBeInTheDocument();
+  });
+
+  it("offers selected text to the chosen answer, and ignores it with no question", async () => {
+    const select = (node: HTMLElement) => {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      selection?.addRange(range);
+    };
+    server("awaiting_review", ANSWERED);
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    await screen.findByRole("region", { name: "Answers" });
+    const answer = await row("LongBench", /Which benchmark/);
+    let paper = await screen.findByRole("region", { name: "The paper" });
+    select(await within(paper).findByText(/We introduce/));
+    fireEvent.click(within(paper).getByRole("button", { name: "Use selected text as the quote" }));
+    expect(within(answer).getByRole<HTMLTextAreaElement>("textbox", { name: "Quote" }).value).toContain("We introduce");
+    unmount();
+    server("awaiting_review", { ...ANSWERED, questions: [], answers: [], checks_due: [] });
+    render(<StageView slug="demo" person="dana" />);
+    paper = await screen.findByRole("region", { name: "The paper" });
+    select(await within(paper).findByText(/We introduce/));
+    fireEvent.click(within(paper).getByRole("button", { name: "Use selected text as the quote" }));
+    expect(screen.queryByRole("textbox", { name: "Quote" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Paper" })).toBeEnabled();
   });
 
   it("remembers a move to the summary table", async () => {

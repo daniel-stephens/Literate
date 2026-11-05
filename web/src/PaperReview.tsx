@@ -3,10 +3,10 @@
 // Choosing an answer finds its quote in the paper; text selected there can become a person's quote.
 // An agent answer on a calibration paper stays hidden until the person answers or asks to see it
 // (SPEC §2 rule 5).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
 import PaperSource from "./PaperSource";
-import { CHECK_HELP, CHECK_WORDS, type AnswerFact, type Cell, type CellRef, type ReviewRow } from "./reviewView";
+import { CHECK_HELP, CHECK_WORDS, FAILED, type AnswerFact, type Cell, type CellRef, type ReviewRow } from "./reviewView";
 
 interface Actions {
   slug: string;
@@ -20,11 +20,18 @@ interface Actions {
 }
 
 /** The workspace over ``rows``, in the order given; the first paper that needs the person opens first. */
-export default function PaperReview({ rows, ...actions }: { rows: ReviewRow[] } & Actions) {
-  const [chosen, setChosen] = useState<string | null>(null);
+export default function PaperReview({
+  rows,
+  onEditing,
+  ...actions
+}: { rows: ReviewRow[]; onEditing?: (open: boolean) => void } & Actions) {
+  // pinned once: a save must not move the person to whichever paper needs them next
+  const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place
-  const start = rows.find((r) => r.needsYou) ?? rows[0];
-  const row = rows.find((r) => r.paper.id === chosen) ?? start;
+  useEffect(() => {
+    onEditing?.(locked);
+  }, [locked, onEditing]);
+  const row = rows.find((r) => r.paper.id === chosen) ?? rows[0]; // a paper no longer included
   if (!row) return null;
   const index = rows.indexOf(row);
   const go = (next: number) => setChosen(rows[next].paper.id);
@@ -42,6 +49,7 @@ export default function PaperReview({ rows, ...actions }: { rows: ReviewRow[] } 
             {rows.map((r) => (
               <option key={r.paper.id} value={r.paper.id}>
                 {r.needsYou ? "● " : ""}
+                {r.failed ? "⚠ " : ""}
                 {r.paper.title}
               </option>
             ))}
@@ -72,6 +80,7 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
     setEditingState(next);
     onEditing(next !== null);
   };
+  useEffect(() => () => onEditing(false), [onEditing]); // an edit does not outlive its paper
   /** What may be shown of an answer: nothing of a hidden one, not even to start an edit. */
   const shownAnswer = (cell: Cell) => (cell.blind && !revealed.has(cell.question.id) ? null : cell.answer);
   const focused = cells.find((c) => c.question.id === focus) ?? null;
@@ -89,7 +98,8 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
           onTake={(text, page) => {
             const question = editing?.question ?? focus;
             const cell = cells.find((c) => c.question.id === question);
-            const answer = cell ? shownAnswer(cell) : null;
+            if (!cell) return;
+            const answer = shownAnswer(cell);
             const now = editing?.input.answer ?? (answer?.found ? answer.answer : "");
             setEditing({ question, input: { found: true, answer: now, quote: text, page } });
           }}
@@ -196,6 +206,7 @@ function AnswerRow({
               “{answer.quote}”<span className="hint"> p. {answer.page}</span>
             </blockquote>
           )}
+          {answer.quote_check && FAILED.has(answer.quote_check) && <p className="hint">{CHECK_HELP[answer.quote_check]}</p>}
           <p className="cell-meta">
             {answer.quote_check && (
               <span className={`qc ${answer.quote_check}`} title={CHECK_HELP[answer.quote_check]}>
@@ -215,7 +226,7 @@ function AnswerRow({
           {error}
         </p>
       )}
-      {editing !== null ? (
+      {editing !== null && editable ? (
         <>
           <Correction
             question={question}

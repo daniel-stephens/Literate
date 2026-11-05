@@ -1,5 +1,5 @@
-// The Review stage (SPEC §3.8, §3.9 screen 4): the answer grid, papers × questions. Each cell is
-// the answer that stands, its quote check and who checked it; what needs the person and failed
+// The Review stage (SPEC §3.8, §3.9 screen 4): the workspace, one paper beside its answers
+// (PaperReview.tsx), and the answer grid, papers × questions. Each cell is the answer that stands, its quote check and who checked it; what needs the person and failed
 // quote checks come first. A cell opens the evidence panel: the quote highlighted in the paper's
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
@@ -59,6 +59,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const [chip, setChip] = useState<ReviewChip | null>(null);
   const [open, setOpen] = useState<CellRef | null>(null);
   const [layout, setLayout] = useState<Layout>(savedLayout);
+  const [editOpen, setEditOpen] = useState(false); // an open edit in the workspace holds the view
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
@@ -101,10 +102,13 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
 
   const rows = useMemo(() => (facts && papers ? reviewRows(papers, facts) : []), [facts, papers]);
   const anyNeeds = rows.some((r) => r.needsYou);
-  // by paper shows every paper and keeps its place; the table starts at what waits for the person
-  const shownChip: ReviewChip = chip ?? (layout === "table" && anyNeeds ? "needs" : "all");
+  const shownChip: ReviewChip = chip ?? (anyNeeds ? "needs" : "all");
   const shown = rows.filter((r) => rowMatches(r, shownChip));
-  const byTitle = useMemo(() => [...shown].sort((x, y) => x.paper.title.localeCompare(y.paper.title)), [shown]);
+  // the workspace reaches every paper and keeps its place, whatever a save changes
+  const byTitle = useMemo(
+    () => [...rows].sort((x, y) => x.paper.title.localeCompare(y.paper.title) || x.paper.id.localeCompare(y.paper.id)),
+    [rows],
+  );
   const openRow = open ? rows.find((r) => r.paper.id === open.paper) ?? null : null;
   const openCell = openRow?.cells.find((c) => c.question.id === open?.question) ?? null;
 
@@ -259,21 +263,22 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
             <button type="button" className={`chip-button${layout === "papers" ? " chosen" : ""}`} aria-pressed={layout === "papers"} onClick={() => chooseLayout("papers")}>
               Paper by paper
             </button>
-            <button type="button" className={`chip-button${layout === "table" ? " chosen" : ""}`} aria-pressed={layout === "table"} onClick={() => chooseLayout("table")}>
+            <button type="button" className={`chip-button${layout === "table" ? " chosen" : ""}`} aria-pressed={layout === "table"} disabled={editOpen} onClick={() => chooseLayout("table")}>
               Summary table
             </button>
           </div>
-          <Chips
-            chips={REVIEW_CHIPS}
-            chosen={shownChip}
-            count={(id) => rows.filter((r) => rowMatches(r, id)).length}
-            onChoose={setChip}
-          />
-          {shown.length === 0 ? (
-            <p className="quiet">{shownChip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
-          ) : layout === "papers" ? (
+          {layout === "table" && (
+            <Chips
+              chips={REVIEW_CHIPS}
+              chosen={shownChip}
+              count={(id) => rows.filter((r) => rowMatches(r, id)).length}
+              onChoose={setChip}
+            />
+          )}
+          {layout === "papers" ? (
             <PaperReview
               rows={byTitle}
+              onEditing={setEditOpen}
               slug={slug}
               person={person}
               editable={editable}
@@ -287,6 +292,8 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
                 )
               }
             />
+          ) : shown.length === 0 ? (
+            <p className="quiet">{shownChip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
           ) : (
             <Grid rows={shown} onOpen={setOpen} />
           )}
