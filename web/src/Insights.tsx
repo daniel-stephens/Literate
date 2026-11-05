@@ -11,14 +11,45 @@ interface Props {
   revision: number;
 }
 
-/** The papers a person has opened: which number they came from, and where to show them. */
+/** The number a person has opened; its papers are read from the latest counts, so they never go stale. */
 interface Opened {
   section: string;
-  title: string;
-  ids: readonly string[];
+  key: string;
 }
 
-type Open = (section: string, title: string, bucket: InsightBucket) => void;
+type Open = (section: string, key: string) => void;
+
+/** The title and papers of an opened number, or null when the counts no longer have it. */
+function lookup(data: Data, { section, key }: Opened): { title: string; ids: readonly string[] } | null {
+  const of = (bucket: InsightBucket | undefined, title = bucket?.label) =>
+    bucket && title ? { title, ids: bucket.paper_ids } : null;
+  const find = (buckets: InsightBucket[]) => buckets.find((b) => b.key === key);
+  if (section === "flow") return key === "excluded" ? of(excludedBucket(data)) : of(data.flow[key as keyof Data["flow"]]);
+  if (section === "reasons") {
+    const bucket = find(data.exclusion_reasons);
+    return of(bucket, bucket && reasonLabel(bucket));
+  }
+  if (section === "deciders") return of(find(data.deciders));
+  if (section === "sources") return of(find(data.sources));
+  if (section === "quotes") return of(find(data.quote_checks));
+  if (section === "years") {
+    const [year, which] = key.split(":");
+    const row = data.years.find((y) => y.year === year);
+    return row ? of(which === "included" ? row.included : row.library, `${yearLabel(year)}, ${which === "included" ? "included" : "in the library"}`) : null;
+  }
+  return of(data.answers.find((q) => q.question_id === section)?.buckets.find((b) => b.key === key));
+}
+
+/** Every paper excluded in the end, by the agent or a person. */
+function excludedBucket({ flow }: Data): InsightBucket {
+  const kept = new Set(flow.after_person.paper_ids);
+  const ids = flow.library.paper_ids.filter((id) => !kept.has(id));
+  return { key: "excluded", label: "Excluded", count: ids.length, paper_ids: ids };
+}
+
+function yearLabel(year: string): string {
+  return year === "unknown" ? "Year unknown" : year;
+}
 
 export default function Insights({ slug, revision }: Props) {
   const [data, setData] = useState<Data | null>(null);
@@ -51,22 +82,21 @@ export default function Insights({ slug, revision }: Props) {
   }
   if (!data) return <p className="hint">Loading…</p>;
 
-  const open: Open = (section, title, bucket) =>
-    setOpened((was) =>
-      was?.section === section && was.title === title ? null : { section, title, ids: bucket.paper_ids },
-    );
-  const list = (section: string) =>
-    opened?.section === section && (
-      <PaperList opened={opened} papers={papers} onView={setViewing} onClose={() => setOpened(null)} />
-    );
+  const open: Open = (section, key) =>
+    setOpened((was) => (was?.section === section && was.key === key ? null : { section, key }));
+  const list = (section: string) => {
+    const shown = opened?.section === section ? lookup(data, opened) : null;
+    return shown && <PaperList {...shown} papers={papers} onView={setViewing} onClose={() => setOpened(null)} />;
+  };
 
   const { flow } = data;
   if (flow.library.count === 0) {
     return <p className="hint">Nothing to show yet: no papers are in the library.</p>;
   }
   const answered = data.answers.filter((q) => q.buckets.some((b) => b.count > 0));
-  const checked = data.quote_checks.reduce((sum, b) => sum + b.count, 0);
-  const excluded = flow.library.count - flow.after_person.count;
+  const quoted = data.quote_checks.reduce((sum, b) => sum + b.count, 0);
+  const checked = quoted - (data.quote_checks.find((b) => b.key === "unchecked")?.count ?? 0);
+  const excluded = excludedBucket(data).count;
 
   return (
     <div className="insights">
@@ -89,7 +119,7 @@ export default function Insights({ slug, revision }: Props) {
           note="A paper excluded under several criteria counts under each."
           empty="No paper has been excluded yet."
           buckets={data.exclusion_reasons}
-          withKey
+          labelled={reasonLabel}
           open={open}
           list={list}
         />
@@ -111,11 +141,11 @@ export default function Insights({ slug, revision }: Props) {
           open={open}
           list={list}
         />
-        {checked > 0 && (
+        {quoted > 0 && (
           <ChartCard
             id="quotes"
             title="Do the quotes hold up?"
-            note={`${checked} quoted answers, each checked against the paper's text. Opening a bar lists the papers with such an answer.`}
+            note={`${checked} of ${quoted} quoted answers checked against the paper's text. Opening a bar lists the papers with such an answer.`}
             empty=""
             buckets={data.quote_checks}
             open={open}
@@ -165,7 +195,7 @@ function FlowDiagram({ data, open }: { data: Data; open: Open }) {
   const { flow, identification: found } = data;
   const total = flow.library.count;
   const box = (bucket: InsightBucket, emphasis?: string) => (
-    <FlowBox bucket={bucket} total={total} emphasis={emphasis} onOpen={() => open("flow", bucket.label, bucket)} />
+    <FlowBox bucket={bucket} total={total} emphasis={emphasis} onOpen={() => open("flow", bucket.key)} />
   );
   return (
     <div className="flow">
@@ -187,7 +217,8 @@ function FlowDiagram({ data, open }: { data: Data; open: Open }) {
       <div className="flow-row">
         <div className="flow-main flow-link" />
         <div className="flow-side">
-          <span className="flow-step">First filter, by the agent ({flow.agent_screened.count} screened)</span>
+          <span className="flow-step">First filter, by the agent</span>
+          {box(flow.agent_screened)}
           {box(flow.agent_removed, "out")}
         </div>
       </div>
@@ -199,7 +230,7 @@ function FlowDiagram({ data, open }: { data: Data; open: Open }) {
         <div className="flow-side">
           <span className="flow-step">Checked by a person</span>
           {box(flow.person_removed, "out")}
-          {box(flow.person_restored, "back")}
+          {box(flow.person_restored)}
         </div>
       </div>
       <div className="flow-row">
@@ -210,6 +241,7 @@ function FlowDiagram({ data, open }: { data: Data; open: Open }) {
       </div>
       <div className="flow-result">
         {box(flow.included, "kept")}
+        {box(excludedBucket(data), "out")}
         {box(flow.unsure)}
         {box(flow.undecided)}
       </div>
@@ -265,7 +297,7 @@ function ChartCard({
   note,
   empty,
   buckets,
-  withKey,
+  labelled = (bucket) => bucket.label,
   open,
   list,
 }: {
@@ -274,8 +306,8 @@ function ChartCard({
   note?: string;
   empty: string;
   buckets: InsightBucket[];
-  /** Show the bucket's key before its label (a criterion's id). */
-  withKey?: boolean;
+  /** The words for a bucket, wherever it is named. */
+  labelled?: (bucket: InsightBucket) => string;
   open: Open;
   list: (section: string) => React.ReactNode;
 }) {
@@ -293,13 +325,10 @@ function ChartCard({
               <button
                 type="button"
                 disabled={bucket.count === 0}
-                aria-label={`${bucket.label}: ${bucket.count}`}
-                onClick={() => open(id, bucket.label, bucket)}
+                aria-label={`${labelled(bucket)}: ${bucket.count}`}
+                onClick={() => open(id, bucket.key)}
               >
-                <span className="bar-label">
-                  {withKey && criterionPrefix(bucket.key) && <b>{criterionPrefix(bucket.key)} </b>}
-                  {bucket.label}
-                </span>
+                <span className="bar-label">{labelled(bucket)}</span>
                 <span className="bar-track" aria-hidden="true">
                   <span style={{ width: `${share(bucket.count, max)}%` }} />
                 </span>
@@ -314,11 +343,11 @@ function ChartCard({
   );
 }
 
-/** Why a criterion's id excluded a paper: an inclusion criterion (I1) was not met, an exclusion one (E1) was. */
-function criterionPrefix(key: string): string | null {
-  if (/^I\d+$/.test(key)) return `Did not meet ${key}:`;
-  if (/^E\d+$/.test(key)) return `${key}:`;
-  return null;
+/** Why a criterion excluded a paper: an inclusion criterion (I1) was not met, an exclusion one (E1) was. */
+function reasonLabel({ key, label }: InsightBucket): string {
+  if (/^I\d+$/.test(key)) return `Did not meet ${key}: ${label}`;
+  if (/^E\d+$/.test(key)) return `${key}: ${label}`;
+  return label;
 }
 
 function YearsCard({ data, open, list }: { data: Data; open: Open; list: (section: string) => React.ReactNode }) {
@@ -335,10 +364,10 @@ function YearsCard({ data, open, list }: { data: Data; open: Open; list: (sectio
           <li key={row.year}>
             <button
               type="button"
-              aria-label={`${row.year}: ${row.library.count} in the library`}
-              onClick={() => open("years", `${row.year}, in the library`, row.library)}
+              aria-label={`${yearLabel(row.year)}: ${row.library.count} in the library`}
+              onClick={() => open("years", `${row.year}:library`)}
             >
-              <span className="bar-label">{row.year === "unknown" ? "Year unknown" : row.year}</span>
+              <span className="bar-label">{yearLabel(row.year)}</span>
               <span className="bar-track" aria-hidden="true">
                 <span style={{ width: `${share(row.library.count, max)}%` }} />
                 <span className="included" style={{ width: `${share(row.included.count, max)}%` }} />
@@ -349,8 +378,8 @@ function YearsCard({ data, open, list }: { data: Data; open: Open; list: (sectio
               type="button"
               className="year-included"
               disabled={row.included.count === 0}
-              aria-label={`${row.year}: ${row.included.count} included`}
-              onClick={() => open("years", `${row.year}, included`, row.included)}
+              aria-label={`${yearLabel(row.year)}: ${row.included.count} included`}
+              onClick={() => open("years", `${row.year}:included`)}
             >
               {row.included.count} incl.
             </button>
@@ -365,28 +394,30 @@ function YearsCard({ data, open, list }: { data: Data; open: Open; list: (sectio
 // ---- the papers behind a number ----------------------------------------------------------------
 
 function PaperList({
-  opened,
+  title,
+  ids,
   papers,
   onView,
   onClose,
 }: {
-  opened: Opened;
+  title: string;
+  ids: readonly string[];
   papers: Map<string, Paper>;
   onView: (paper: Paper) => void;
   onClose: () => void;
 }) {
   return (
-    <div className="insights-papers" role="region" aria-label={`Papers: ${opened.title}`}>
+    <div className="insights-papers" role="region" aria-label={`Papers: ${title}`}>
       <div className="insights-papers-head">
         <strong>
-          {opened.title} ({opened.ids.length})
+          {title} ({ids.length})
         </strong>
         <button type="button" className="secondary" onClick={onClose}>
           Close
         </button>
       </div>
       <ul>
-        {opened.ids.map((id) => {
+        {ids.map((id) => {
           const paper = papers.get(id);
           return (
             <li key={id}>

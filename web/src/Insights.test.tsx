@@ -77,12 +77,14 @@ describe("Insights", () => {
     const flow = await screen.findByRole("region", { name: "Flow of papers" });
     for (const [label, count] of [
       ["Papers in the library", "4"],
+      ["Screened by the agent", "3"],
       ["Removed by the agent", "1"],
       ["Left after the agent", "3"],
       ["Taken off by a person", "1"],
       ["Put back by a person", "0"],
       ["Left after a person", "2"],
       ["Included", "1"],
+      ["Excluded", "2"],
       ["Unsure", "0"],
       ["Not decided yet", "1"],
     ]) {
@@ -106,15 +108,15 @@ describe("Insights", () => {
     stub(data());
     const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
-    const bar = await screen.findByRole("button", { name: "Not in English: 2" });
+    const bar = await screen.findByRole("button", { name: "E1: Not in English: 2" });
     await user.click(bar);
-    const list = screen.getByRole("region", { name: "Papers: Not in English" });
+    const list = screen.getByRole("region", { name: "Papers: E1: Not in English" });
     expect(within(list).getByText("Paper c")).toBeInTheDocument();
     await user.click(bar);
-    expect(screen.queryByRole("region", { name: "Papers: Not in English" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Papers: E1: Not in English" })).toBeNull();
   });
 
-  it("says an inclusion criterion was not met and an exclusion criterion was", async () => {
+  it("says an inclusion criterion was not met and an exclusion criterion was, wherever it is named", async () => {
     stub(
       data({
         exclusion_reasons: [
@@ -124,10 +126,96 @@ describe("Insights", () => {
         ],
       }),
     );
+    const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
-    expect(await screen.findByText("Did not meet I1:")).toBeInTheDocument();
-    expect(screen.getByText("E1:")).toBeInTheDocument();
-    expect(screen.queryByText(/manual/)).toBeNull();
+    const bar = await screen.findByRole("button", { name: "Did not meet I1: Evaluates an LLM: 1" });
+    expect(screen.getByRole("button", { name: "E1: Not in English: 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Another reason, written by a person: 1" })).toBeInTheDocument();
+    await user.click(bar);
+    expect(screen.getByRole("region", { name: "Papers: Did not meet I1: Evaluates an LLM" })).toBeInTheDocument();
+  });
+
+  it("charts the years, and each year's library and included papers open apart", async () => {
+    const year = (name: string, library: string[], included: string[]) => ({
+      year: name,
+      library: bucket("library", "In the library", library),
+      included: bucket("included", "Included", included),
+    });
+    stub(data({ years: [year("2024", ["c"], []), year("2025", ["a", "b"], ["a"]), year("unknown", ["d"], [])] }));
+    const user = userEvent.setup();
+    render(<Insights slug="demo" revision={0} />);
+    const card = await screen.findByRole("region", { name: "Publication year" });
+    expect(within(card).getByRole("button", { name: "2024: 0 included" })).toBeDisabled();
+    expect(within(card).getByRole("button", { name: "Year unknown: 1 in the library" })).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "2025: 2 in the library" }));
+    const library = within(card).getByRole("region", { name: "Papers: 2025, in the library" });
+    expect(within(library).getByText("Paper b")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "2025: 1 included" }));
+    const included = within(card).getByRole("region", { name: "Papers: 2025, included" });
+    expect(within(included).getByText("Paper a")).toBeInTheDocument();
+    expect(within(included).queryByText("Paper b")).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Year unknown: 1 in the library" }));
+    expect(within(card).getByRole("region", { name: "Papers: Year unknown, in the library" })).toBeInTheDocument();
+  });
+
+  it("charts the sources and opens their papers", async () => {
+    stub(data({ sources: [bucket("search:pubmed", "Search: pubmed", ["a", "b"]), bucket("upload", "Uploaded", ["c"])] }));
+    const user = userEvent.setup();
+    render(<Insights slug="demo" revision={0} />);
+    const card = await screen.findByRole("region", { name: "Where papers came from" });
+    await user.click(within(card).getByRole("button", { name: "Search: pubmed: 2" }));
+    expect(within(card).getByRole("region", { name: "Papers: Search: pubmed" })).toHaveTextContent("Paper b");
+    expect(within(card).getByRole("button", { name: "Uploaded: 1" })).toBeEnabled();
+  });
+
+  it("opens every paper excluded in the end, and those the agent screened", async () => {
+    stub(data());
+    const user = userEvent.setup();
+    render(<Insights slug="demo" revision={0} />);
+    await user.click(await screen.findByRole("button", { name: "Excluded: 2" }));
+    const excluded = screen.getByRole("region", { name: "Papers: Excluded" });
+    expect(within(excluded).getByText("Paper b")).toBeInTheDocument();
+    expect(within(excluded).getByText("Paper c")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Screened by the agent: 3" }));
+    expect(screen.getByRole("region", { name: "Papers: Screened by the agent" })).toBeInTheDocument();
+  });
+
+  it("says when a chart has nothing yet, though the library has papers", async () => {
+    const base = data();
+    stub(data({ exclusion_reasons: [], deciders: base.deciders.map((b) => bucket(b.key, b.label, [])) }));
+    render(<Insights slug="demo" revision={0} />);
+    expect(await screen.findByText("No paper has been excluded yet.")).toBeInTheDocument();
+    expect(screen.getByText("No paper has been decided yet.")).toBeInTheDocument();
+  });
+
+  it("keeps an open list to the latest counts, and closes it when its number is gone", async () => {
+    const base = data();
+    stub(base);
+    const user = userEvent.setup();
+    const { rerender } = render(<Insights slug="demo" revision={0} />);
+    await user.click(await screen.findByRole("button", { name: "E1: Not in English: 2" }));
+    stub(data({ exclusion_reasons: [bucket("E1", "Not in English", ["b", "c", "d"])] }));
+    rerender(<Insights slug="demo" revision={1} />);
+    await screen.findByRole("button", { name: "E1: Not in English: 3" });
+    const list = screen.getByRole("region", { name: "Papers: E1: Not in English" });
+    expect(within(list).getByText("Paper d")).toBeInTheDocument();
+    stub(data({ exclusion_reasons: [] }));
+    rerender(<Insights slug="demo" revision={2} />);
+    await screen.findByText("No paper has been excluded yet.");
+    expect(screen.queryByRole("region", { name: "Papers: E1: Not in English" })).toBeNull();
+  });
+
+  it("does not call an unchecked quote checked", async () => {
+    stub(
+      data({
+        quote_checks: [
+          bucket("exact", "Exact match on the cited page", ["a"], 2),
+          bucket("unchecked", "Not checked", ["b"], 1),
+        ],
+      }),
+    );
+    render(<Insights slug="demo" revision={0} />);
+    expect(await screen.findByText(/2 of 3 quoted answers checked/)).toBeInTheDocument();
   });
 
   it("does not let a zero be opened", async () => {
