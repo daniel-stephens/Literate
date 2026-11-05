@@ -222,11 +222,12 @@ def test_answers_from_a_line_that_merged_in_must_be_given_again_on_the_sample(
     assert {"Q2", "Q3"} <= set(latest_human_answers(flow.store)[sample[0]])  # they carry over
     report = review_calibration_report(flow.store, v3)
     assert report.unchecked == tuple(sample) and not report.complete  # but not into calibration
+    assert report.again == tuple(f"{p} {q}" for p in sample for q in ("Q2", "Q3"))
     for paper in sample:
         for q in ("Q2", "Q3"):
             flow.store.append("answers", _answer(paper, q, HUMAN, version=3))
     report = review_calibration_report(flow.store, v3)
-    assert report.complete and report.compared == 3 * len(sample)
+    assert report.complete and report.compared == 3 * len(sample) and report.again == ()
 
 
 def test_agent_answers_carry_over_per_question(flow: ProjectFlow) -> None:

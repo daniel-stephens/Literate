@@ -29,12 +29,15 @@ export interface AnswerFact {
 
 export interface ReviewCalibration {
   sample: string[];
-  /** Sample papers with an agent answer no person has checked. */
+  /** Sample papers with an agent answer no person has answered on this sample's line of versions. */
   unchecked: string[];
   /** Sample papers the agent has not answered yet. */
   unanswered: string[];
   compared: number;
   agreement: number | null;
+  /** "paper question" pairs whose person's answer was given under another line of versions: it
+   * stands, but was not blind on this sample, so the person answers it again (#268). */
+  again: string[];
 }
 
 export interface ReviewFacts {
@@ -63,6 +66,7 @@ export function reviewFacts(draft: Record<string, unknown> | null): ReviewFacts 
           unanswered: list<string>(calibration.unanswered),
           compared: calibration.compared ?? 0,
           agreement: calibration.agreement ?? null,
+          again: list<string>(calibration.again),
         }
       : null,
     checks_due: list<string>(draft?.checks_due),
@@ -81,6 +85,8 @@ export interface Cell {
   /** A calibration answer of the agent's no person has checked: the page hides it until the person
    * has answered (or asks to see it), so the calibration compares two independent answers. */
   blind: boolean;
+  /** A person's earlier answer to give again on the calibration sample: hidden like a blind one. */
+  again: boolean;
 }
 
 export interface ReviewRow {
@@ -99,6 +105,7 @@ export function reviewRows(papers: Paper[], facts: ReviewFacts): ReviewRow[] {
   const due = new Set(facts.checks_due);
   const sample = new Set(facts.calibration?.sample ?? []);
   const unchecked = new Set(facts.calibration?.unchecked ?? []);
+  const again = new Set(facts.calibration?.again ?? []);
   const notes = new Set(facts.notes);
   const rows = facts.included.map((id): ReviewRow => {
     const cells = facts.questions.map((question): Cell => {
@@ -106,7 +113,15 @@ export function reviewRows(papers: Paper[], facts: ReviewFacts): ReviewRow[] {
       const answer = answers.get(key) ?? null;
       const failed = answer !== null && FAILED.has(answer.quote_check ?? "");
       const calibrating = unchecked.has(id) && answer?.source === "agent";
-      return { question, answer, failed, needsYou: due.has(key) || calibrating, blind: calibrating };
+      const redo = again.has(key);
+      return {
+        question,
+        answer,
+        failed,
+        needsYou: due.has(key) || calibrating || redo,
+        blind: calibrating || redo,
+        again: redo,
+      };
     });
     return {
       paper: byId.get(id) ?? { id, title: id },

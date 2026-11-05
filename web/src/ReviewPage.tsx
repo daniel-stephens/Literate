@@ -240,6 +240,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           needsYou={openCell.needsYou}
           inSample={openRow.inSample}
           blind={openCell.blind}
+          again={openCell.again}
           editable={editable}
           named={named}
           busy={busy}

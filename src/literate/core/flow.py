@@ -898,7 +898,7 @@ class ProjectFlow:
                 waiting = [*report.unanswered, *report.unchecked]
                 raise TransitionError(
                     f"review cannot be approved: the calibration is incomplete "
-                    f"({_first(waiting)} need every answer checked by a person)"
+                    f"({_first(waiting)} need every answer checked or given again by a person)"
                 )
         due = answer_checks_due(store)
         if due:

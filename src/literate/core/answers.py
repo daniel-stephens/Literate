@@ -432,11 +432,16 @@ class ReviewCalibration(BaseModel):
 
     sample: tuple[str, ...]
     unchecked: tuple[str, ...]
-    """Sample papers with a question the agent answered and no person has."""
+    """Sample papers with a question the agent answered and no person has answered on this
+    sample's line of versions (see :attr:`again`)."""
     unanswered: tuple[str, ...]
     """Sample papers the agent has not answered yet."""
     compared: int
     agreement: float | None
+    again: tuple[str, ...] = ()
+    """``"paper question"`` pairs on the sample whose person's answer was recorded under a version
+    on another line (#268): it still stands as the final answer, but was not given blind on this
+    sample, so the person answers it again for the calibration."""
 
     @property
     def complete(self) -> bool:
@@ -461,15 +466,22 @@ def review_calibration_report(store: ProjectStore, protocol: Protocol) -> Review
     base = bases.get(store.meta.protocol_version, store.meta.protocol_version)
     # only answers given on this sample count: one recorded under a version with another base
     # (a line of versions that merged into this one) was not blind here, so it must be given again
+    given = latest_human_answers(store)
     human = {
         paper: {
             q: a
             for q, a in row.items()
             if bases.get(a.protocol_version, a.protocol_version) == base
         }
-        for paper, row in latest_human_answers(store).items()
+        for paper, row in given.items()
     }
     questions = [q.id for q in protocol.extract_questions]
+    again = [
+        f"{p} {q}"
+        for p in sample
+        for q in questions
+        if q in given.get(p, {}) and q not in human.get(p, {})
+    ]
     unanswered = [p for p in sample if not set(questions) <= agent.get(p, {}).keys()]
     unchecked = [
         p for p in sample if p not in unanswered and not set(questions) <= human.get(p, {}).keys()
@@ -486,6 +498,7 @@ def review_calibration_report(store: ProjectStore, protocol: Protocol) -> Review
         unanswered=tuple(unanswered),
         compared=len(pairs),
         agreement=(sum(pairs) / len(pairs)) if pairs else None,
+        again=tuple(again),
     )
 
 
