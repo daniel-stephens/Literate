@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
+from typing import Any
 
+from literate.connectors.base import ConnectorError, ConnectorUnavailableError
 from literate.core.amend import amend_protocol
-from literate.core.flow import ProjectFlow
+from literate.core.flow import ProjectFlow, plan_runs
 from literate.export.checklist import (
     CHECKLIST_COLUMNS,
     ITEMS,
@@ -22,8 +24,11 @@ from literate.runtime.cost import CostTracker
 from literate.stages.search import run_searches
 from tests.core.test_amend import _text
 from tests.export.test_strategy import APPROVER, _searched
+from tests.export.test_tables import HUMAN as PERSON
+from tests.export.test_tables import _answer, _decide, _flow, _screened
 from tests.stages.test_review import _to_review
-from tests.stages.test_search import HUMAN, SEEDS, Provider, _planned, _to_gather_search
+from tests.stages.test_search import HUMAN, SEEDS, Provider, _Flaky, _planned, _to_gather_search
+from tests.stages.test_snowball import provider
 
 
 def _items(flow: ProjectFlow) -> dict[int, ChecklistItem]:
@@ -100,8 +105,6 @@ def test_failed_skipped_and_unrun_searches_are_limitations(tmp_path: Path) -> No
     flow.approve_queries(by=APPROVER)
     run_searches(flow, Provider())  # scopus has no key: skipped
     flow.approve("gather.search", by=HUMAN)
-    from literate.core.flow import plan_runs
-
     arxiv = next(r for r in plan_runs(flow.store, 1) if r.database == "arxiv")
     (tmp_path / "demo" / "searches" / f"{arxiv.run_id}.json").unlink()  # never ran, as recorded
 
@@ -116,11 +119,6 @@ def test_failed_skipped_and_unrun_searches_are_limitations(tmp_path: Path) -> No
 
 
 def test_skipped_citation_lookups_are_limitations(tmp_path: Path) -> None:
-    from typing import Any
-
-    from literate.connectors.base import ConnectorUnavailableError
-    from tests.stages.test_snowball import provider
-
     def no_s2(name: str) -> Any:
         if name == "semantic_scholar":
             raise ConnectorUnavailableError("SEMANTIC_SCHOLAR_API_KEY is not set")
@@ -179,9 +177,6 @@ def test_a_project_screened_by_people_does_not_claim_an_agent_did(tmp_path: Path
 
 
 def test_answers_report_and_calibration_fill_their_items(tmp_path: Path) -> None:
-    from tests.export.test_tables import HUMAN as PERSON
-    from tests.export.test_tables import _answer, _flow, _screened
-
     flow = _flow(tmp_path)
     _screened(flow)  # p-a by the agent, p-b overturned by a person, p-c excluded, p-d waiting
     for paper in ("p-a", "p-b"):
@@ -221,23 +216,41 @@ def test_answers_report_and_calibration_fill_their_items(tmp_path: Path) -> None
 
 
 def test_people_only_answers_say_so(tmp_path: Path) -> None:
-    from tests.export.test_tables import HUMAN as PERSON
-    from tests.export.test_tables import _answer, _flow, _screened
-
     flow = _flow(tmp_path)
     _screened(flow)
     _answer(flow, "p-a", "Q1", PERSON)
     ten = _items(flow)[10]
-    assert ten.recorded == "People answered the extract questions (1 final answers)."
+    assert ten.status == "partly"  # p-a is missing Q2 and p-b has no answers
+    assert ten.recorded.startswith("People answered the extract questions (1 final answers).")
+    assert "2 included papers are not fully charted yet." in ten.recorded
     assert "agent" not in ten.recorded
 
 
+def test_agent_only_answers_and_partial_charting(tmp_path: Path) -> None:
+    flow = _flow(tmp_path)
+    _screened(flow)
+    _answer(flow, "p-a", "Q1", "review-agent")
+    _answer(flow, "p-a", "Q2", "review-agent", answer="yes")
+    items = _items(flow)
+    for n in (10, 15, 17):
+        assert items[n].status == "partly", n
+    assert "1 of 2 included papers" in items[15].recorded
+    _answer(flow, "p-b", "Q1", "review-agent")
+    _answer(flow, "p-b", "Q2", "review-agent", answer="no")
+    items = _items(flow)
+    assert items[10].status == items[15].status == items[17].status == "reported"
+    assert "no person changed an answer (4 final answers)" in items[10].recorded
+
+
+def test_an_unlabelled_calibration_sample_says_so(tmp_path: Path) -> None:
+    flow = _flow(tmp_path)
+    for paper in ("p-a", "p-b", "p-c"):
+        _decide(flow, paper, "include", "I1,I2", "filter-agent")
+    selection = _items(flow)[9].recorded
+    assert "papers, not yet labelled." in selection and "3 by the agent alone" in selection
+
+
 def test_a_failed_search_and_failed_lookups_are_limitations(tmp_path: Path) -> None:
-    from typing import Any
-
-    from tests.stages.test_search import _Flaky
-    from tests.stages.test_snowball import provider
-
     flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
     _to_gather_search(flow, SEEDS)
     tracker = CostTracker(flow.store, budget_usd=5.0)
@@ -247,8 +260,6 @@ def test_a_failed_search_and_failed_lookups_are_limitations(tmp_path: Path) -> N
     flow.approve("gather.search", by=HUMAN)
     limits = _items(flow)[20].recorded
     assert "arxiv search failed: " in limits and "HTTP 404" in limits
-
-    from literate.connectors.base import ConnectorError
 
     def s2_down(name: str) -> Any:
         if name == "semantic_scholar":
@@ -267,6 +278,11 @@ def test_a_mismatched_type_and_settings_get_the_note(tmp_path: Path) -> None:
         checklist = prisma_scr_checklist(flow.store)
         assert checklist.items == () and checklist.note is not None
         assert f"This {review_type} review uses the {bundle} settings" in checklist.note
+        if bundle == "scoping":  # PRISMA-ScR is implemented; the type is what does not match
+            assert "not implemented" not in checklist.note
+            assert "change the review type or the settings" in checklist.note
+        else:
+            assert "That checklist is not implemented yet" in checklist.note
 
 
 def test_citation_searching_is_named_when_its_lookups_cannot_be_read(tmp_path: Path) -> None:

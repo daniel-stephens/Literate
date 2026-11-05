@@ -38,3 +38,4 @@ web/*.tsbuildinfo
 # local setup and check logs
 .run-setup.log
 .check.log
+.review-*.log

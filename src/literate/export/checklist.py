@@ -120,16 +120,26 @@ def prisma_scr_checklist(store: ProjectStore) -> Checklist:
         return Checklist(
             name=settings.reporting_checklist,
             review_type=meta.review_type,
-            note=(
-                f"This {meta.review_type} review uses the {meta.settings_bundle} settings, which "
-                f"report against {settings.reporting_checklist}. That checklist is not implemented "
-                "yet; the PRISMA-ScR checklist is only for a scoping review with scoping settings, "
-                "so no items are listed."
-            ),
+            note=_mismatch(meta.review_type, meta.settings_bundle, settings.reporting_checklist),
         )
     facts = _facts(store)
     rows = [_item(i, facts) for i in range(1, len(ITEMS) + 1)]
     return Checklist(name=SCOPING_CHECKLIST, review_type=meta.review_type, items=tuple(rows))
+
+
+def _mismatch(review_type: str, bundle: str, checklist: str) -> str:
+    said = (
+        f"This {review_type} review uses the {bundle} settings, which report against {checklist}."
+    )
+    if checklist == SCOPING_CHECKLIST:
+        return (
+            f"{said} Its items are filled only for a scoping review, and the paper will report a "
+            f"{review_type} review, so no items are listed: change the review type or the settings."
+        )
+    return (
+        f"{said} That checklist is not implemented yet; the PRISMA-ScR checklist is only for a "
+        "scoping review with scoping settings, so no items are listed."
+    )
 
 
 def _facts(store: ProjectStore) -> _Facts:
@@ -247,7 +257,7 @@ def _sources(f: _Facts) -> _Filled:
     if uploads:
         parts.append(f"Papers uploaded by hand: {uploads}.")
     if not parts:
-        return _yours("no database was searched and no paper was uploaded.")
+        return _yours("no search results have been approved and merged, and no paper was uploaded.")
     return "reported", " ".join(parts), ["search_strategy.md", "search_strategy.csv"]
 
 
@@ -255,7 +265,7 @@ def _search(f: _Facts) -> _Filled:
     searches = [s for plan in f.strategy.plans for s in plan.searches]
     ran = [s for s in searches if s.status == "ok"]
     if not ran:
-        return _yours("no database search ran.")
+        return _yours("no search results have been approved and merged yet.")
     status: Status = "reported" if len(ran) == len(searches) else "partly"
     text = f"The exact query for each of {len(searches)} planned database searches"
     text += f" ({len(ran)} ran), with dates, limits and counts."
@@ -328,6 +338,10 @@ def _charting(f: _Facts) -> _Filled:
             f"people answered or corrected some. Final answers: {people} from people, {agent} "
             "from the agent."
         )
+    inc = f.counts.inclusion
+    if inc.with_answers < inc.included:
+        text += f" {inc.included - inc.with_answers} included papers are not fully charted yet."
+        return "partly", text, ["charting.csv"]
     return "reported", text, ["charting.csv"]
 
 
@@ -392,8 +406,9 @@ def _characteristics(f: _Facts) -> _Filled:
     n = f.counts.inclusion.with_answers
     if not n:
         return _yours("no included paper has all its answers yet.")
-    text = f"The charted answers for {n} of {f.counts.inclusion.included} included papers."
-    return "reported", text, ["charting.csv"]
+    included = f.counts.inclusion.included
+    text = f"The charted answers for {n} of {included} included papers."
+    return ("reported" if n >= included else "partly"), text, ["charting.csv"]
 
 
 def _results(f: _Facts) -> _Filled:
