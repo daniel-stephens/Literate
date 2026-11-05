@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- Filter (#301): ticking a criterion while screening writes it into the Reason box at once (`E1: Not in English`), and unticking takes the line out again; the person's own words stay, and the criteria that Include or Exclude tick are written too (`reasonLines.ts`).
 - H1-12b3 (#295): the Scoping page uses the protocol form: **Write the protocol yourself** before any draft (or after a send back or a failure) saves it for review without the agent, so the chat is no longer the only way to a protocol; Edit protocol and Amend the protocol open the same form (as text when the stored file cannot be read).
 - H1-12b2 (#294): the protocol form component (`ProtocolForm.tsx`): the review question, research questions, questions (answered from each paper or across them, answer type, categories, research questions served) and the criteria, with add, remove and reorder; what stops a save is listed; "Edit as text" for anything else. It is put on the Scoping page in H1-12b3.
 - H1-12b1 (#293): the scoping view's JSON carries the protocol as `protocol` (absent when the file cannot be read), and the web app gains the protocol form's edit logic (`protocolEdits.ts`): ids are kept, new items take the next free id, removed research questions and questions leave the references to them.

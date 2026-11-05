@@ -134,15 +134,22 @@ describe("Filter page", () => {
     await open();
     const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
     await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
-    await userEvent.click(within(panel).getByRole("checkbox", { name: /E1 Not in English/ }));
     const save = within(panel).getByRole("button", { name: "Save decision" });
     expect(save).toBeDisabled(); // a reason is required
-    await userEvent.type(within(panel).getByLabelText("Reason"), "Written in German.");
+    const reason = within(panel).getByLabelText("Reason");
+    const e1 = within(panel).getByRole("checkbox", { name: /E1 Not in English/ });
+    await userEvent.click(e1); // the ticked criterion is written into the reason at once (#301)
+    expect(reason).toHaveValue("E1: Not in English");
+    await userEvent.click(e1);
+    expect(reason).toHaveValue("");
+    await userEvent.type(reason, "Written in German.");
+    await userEvent.click(e1);
+    expect(reason).toHaveValue("Written in German.\nE1: Not in English");
     await userEvent.click(save);
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/projects/demo/decisions")?.body).toEqual({
         by: "dana",
-        rows: [{ paper: "p-due", decision: "exclude", criterion: "E1", reason: "Written in German." }],
+        rows: [{ paper: "p-due", decision: "exclude", criterion: "E1", reason: "Written in German.\nE1: Not in English" }],
       }),
     );
     expect(await screen.findByRole("region", { name: "Screening Calibration paper" })).toBeInTheDocument();
@@ -169,7 +176,8 @@ describe("Filter page", () => {
     await userEvent.keyboard("i");
     expect(within(panel).getByRole("radio", { name: /Include/ })).toHaveAttribute("aria-checked", "true");
     expect(within(panel).getByRole("checkbox", { name: /I1/ })).toBeChecked();
-    expect(within(panel).getByLabelText("Reason")).toHaveValue(""); // the key did not land in the field
+    // the key did not land in the field; choosing Include wrote the inclusion criterion it ticked
+    expect(within(panel).getByLabelText("Reason")).toHaveValue("I1: Evaluates an LLM");
     await userEvent.keyboard("{Escape}");
     (document.activeElement as HTMLElement).blur();
     await userEvent.keyboard("k");
