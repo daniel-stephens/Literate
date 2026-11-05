@@ -358,9 +358,9 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         "- Each query retrieves at most its limit, the first records in the database's own "
         "ranking (arXiv: by relevance); the database total shows how many records matched. A "
         "limit shown as not recorded comes from a run made before limits were logged.",
-        _rounds_note(len(strategy.citation_searches)),
-        "",
     ]
+    note = _rounds_note(len(strategy.citation_searches))
+    out += [note, ""] if note else [""]
     return "\n".join(out)
 
 
@@ -385,6 +385,8 @@ def _plan_md(plan: PlanSearch) -> list[str]:
         found = f"recall {round(plan.recall * 100)}%" if plan.recall is not None else "not checked"
         missed = f"; missed: {', '.join(plan.missed_seeds)}" if plan.missed_seeds else ""
         out += [f"Seed check: {plan.seeds} known papers, {found}{missed}.", ""]
+    elif plan.plan_missing is None:
+        out += ["Seed check: no known papers were given.", ""]
     if not plan.searches:
         out += ["No full run of this plan was found.", ""]
     for search in plan.searches:
@@ -450,7 +452,13 @@ def _round_md(found: CitationSearch) -> list[str]:
         )
     out.append("")
     if found.unreadable_runs:
-        out += [f"{found.unreadable_runs} lookup runs could not be read and are left out.", ""]
+        one = found.unreadable_runs == 1
+        runs = (
+            "lookup run could not be read and is"
+            if one
+            else "lookup runs could not be read and are"
+        )
+        out += [f"{found.unreadable_runs} {runs} left out.", ""]
     why = [
         f"- {lk.database} {lk.direction}: {reason} ({n})"
         for lk in found.lookups
@@ -467,8 +475,10 @@ def _round_md(found: CitationSearch) -> list[str]:
     return out
 
 
-def _rounds_note(rounds: int) -> str:
-    if rounds <= 1:
+def _rounds_note(rounds: int) -> str | None:
+    if rounds == 0:
+        return None  # "No citation searching" is already said above
+    if rounds == 1:
         return (
             "- Citation searching is one round: the references and citations of the papers in "
             "the library at the time, not of the papers it added."

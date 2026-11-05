@@ -15,6 +15,7 @@ from literate.core.snowball import draft_from_yaml
 from literate.export.report import export_all
 from literate.export.strategy import (
     NOT_RUN,
+    _plan_md,
     _rounds_note,
     search_strategy,
     search_strategy_md,
@@ -195,7 +196,7 @@ def test_a_missing_snowball_draft_or_lookup_run_does_not_stop_the_export(tmp_pat
     (searches / f"{draft.lookups[0]}.json").unlink()
     (one_less,) = search_strategy(flow.store).citation_searches
     assert one_less.unreadable_runs == 1
-    assert "1 lookup runs could not be read and are left out." in search_strategy_md(
+    assert "1 lookup run could not be read and is left out." in search_strategy_md(
         search_strategy(flow.store)
     )
     (searches / "snowball.v001.yaml").unlink()
@@ -209,8 +210,10 @@ def test_a_missing_snowball_draft_or_lookup_run_does_not_stop_the_export(tmp_pat
 
 
 def test_rounds_note_follows_the_number_of_rounds() -> None:
-    assert "is one round" in _rounds_note(1)
-    assert "ran 2 rounds" in _rounds_note(2) and "earlier rounds added" in _rounds_note(2)
+    assert _rounds_note(0) is None
+    assert "is one round" in (_rounds_note(1) or "")
+    two = _rounds_note(2) or ""
+    assert "ran 2 rounds" in two and "earlier rounds added" in two
 
 
 def test_counts_match_prisma_json(tmp_path: Path) -> None:
@@ -232,6 +235,7 @@ def test_without_snowballing_or_any_search_it_says_so(tmp_path: Path) -> None:
     flow = _searched(tmp_path, snowball=False)
     md = search_strategy_md(search_strategy(flow.store))
     assert "No citation searching (snowballing) was added to the library." in md
+    assert "Citation searching is one round" not in md and "Citation searching ran" not in md
 
     fresh = ProjectFlow.create(tmp_path, "empty", "Empty", "scoping")
     strategy = search_strategy(fresh.store)
@@ -287,3 +291,12 @@ def test_a_plan_with_no_file_and_no_runs_left_says_so(tmp_path: Path) -> None:
     md = search_strategy_md(search_strategy(flow.store))
     assert "### Query plan v1 (protocol not recorded)" in md
     assert "No full run of this plan was found." in md
+
+
+def test_a_plan_without_known_papers_says_no_seed_check_was_possible(tmp_path: Path) -> None:
+    flow = _searched(tmp_path, snowball=False)
+    (plan,) = search_strategy(flow.store).plans
+    md = "\n".join(_plan_md(plan.model_copy(update={"seeds": 0, "missed_seeds": ()})))
+    assert "Seed check: no known papers were given." in md
+    missing = plan.model_copy(update={"seeds": 0, "plan_missing": "no query plan version 1"})
+    assert "no known papers were given" not in "\n".join(_plan_md(missing))

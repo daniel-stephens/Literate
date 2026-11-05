@@ -1203,7 +1203,7 @@ full run (`plan_runs`): exact query, time, status and reason, records, the datab
 run's `limit` (recorded on every `SearchRun` from H4-7; older runs say "not recorded"). A planned
 query without a run is listed as `not run`. When the plan file is missing (`missing_plans` in `identification`),
 the appendix lists the plan's recorded full runs and says its concepts and seed check could not be
-shown; a missing snowball draft is reported from its merge event, and unreadable lookup runs are
+shown; a missing snowball draft is reported from its merge event, and missing lookup runs are
 counted and left out. The approvers are those of the approval events before the first merge
 attempt, not whoever retried a failed merge. Lookups that failed or were skipped are listed with
 each distinct reason. Each merged snowball round gives its lookups by source
