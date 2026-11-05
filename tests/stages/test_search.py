@@ -958,3 +958,22 @@ def test_going_back_to_the_search_reopens_its_queries(
     run_searches(flow, Provider())
     flow.approve("gather.search", by=HUMAN)
     assert flow.machine.current_checkpoint == "gather.snowball"
+
+
+def test_counts_and_export_survive_a_missing_plan_file(
+    flow: ProjectFlow, tracker: CostTracker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """#307: a real project had its merge and runs but no plan.v001.yaml; Export now failed."""
+    from literate.core.prisma import identification
+    from literate.export.report import export_all
+
+    _approved_results(flow, tracker)
+    before = identification(flow.store)
+    (flow.store.path / "searches" / "plan.v001.yaml").unlink()
+    with caplog.at_level("WARNING", logger="literate.core.flow"):
+        after = identification(flow.store)
+    assert "query plan v1 cannot be read (no query_plan version 1)" in caplog.text
+    assert set(after.databases) == set(before.databases)  # in run order now, not plan order
+    assert after.model_copy(update={"databases": before.databases}) == before
+    files, _ = export_all(flow.store)
+    assert "prisma.json" in files

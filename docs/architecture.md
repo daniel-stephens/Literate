@@ -818,7 +818,8 @@ counts ("4 new after removing 2 duplicates").
 
 `identification(store)` derives the PRISMA identification box from the log alone. Per merged plan
 it lists the newest full run of each query in plan order (`DatabaseCount`: database, run id, status,
-records retrieved, the database's total, reason). Uploads are the distinct papers of `ingest.done`
+records retrieved, the database's total, reason); if the plan file is missing or unreadable
+(#307), `plan_runs` uses the plan's recorded runs in the order they ran and logs a warning. Uploads are the distinct papers of `ingest.done`
 events. Duplicates and records after deduplication come from `papers.merged`. `show <slug>
 gather.search` prints the counts once results are merged. Snowball merges (`papers.merged` with
 `snowball_version`, the first per version) are the "other methods" side:

@@ -57,7 +57,7 @@ from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, 
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.stages import CHECKPOINTS
-from literate.core.store import ProjectStore
+from literate.core.store import ProjectStore, UnknownRecordError
 
 _log = logging.getLogger(__name__)
 
@@ -137,9 +137,17 @@ def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
 
     A query whose run failed and was retried counts once, by its last run. Keyed by database
     because a plan has one query per database (:class:`~literate.core.queryplan.QueryPlan`).
+    When the plan file is missing or unreadable, the runs themselves stand for it, in the order
+    their databases first ran (a warning is logged): the counts never depend on that file.
     """
     newest = {run.database: run for run in full_runs(store, plan_version)}  # later ids win
-    plan = plan_from_yaml(store.read_version("query_plan", plan_version))
+    try:
+        plan = plan_from_yaml(store.read_version("query_plan", plan_version))
+    except (UnknownRecordError, QueryPlanError) as exc:
+        _log.warning(
+            "query plan v%d cannot be read (%s); using its recorded runs", plan_version, exc
+        )
+        return list(newest.values())
     return [newest[q.database] for q in plan.queries if q.database in newest]
 
 

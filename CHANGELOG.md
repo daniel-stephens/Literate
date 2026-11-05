@@ -3,6 +3,7 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- Fix (#307): the PRISMA counts and **Export now** no longer fail when a merged plan's `plan.vNNN.yaml` is missing or unreadable (found on a real project); `plan_runs` then uses the plan's recorded runs and logs a warning.
 - Filter (#301): ticking a criterion while screening writes it into the Reason box at once (`E1: Not in English.`), and unticking takes the line out again; the person's own words stay, and the criteria that Include or Exclude tick are written too (`reasonLines.ts`); Save is disabled with a hint when the reason passes 1000 characters.
 - H1-12b3 (#295): the Scoping page uses the protocol form: **Write the protocol yourself** before any draft (or after a send back or a failure) saves it for review without the agent, so the chat is no longer the only way to a protocol; Edit protocol and Amend the protocol open the same form (as text when the stored file cannot be read).
 - H1-12b2 (#294): the protocol form component (`ProtocolForm.tsx`): the review question, research questions, questions (answered from each paper or across them, answer type, categories, research questions served) and the criteria, with add, remove and reorder; what stops a save is listed; "Edit as text" for anything else. It is put on the Scoping page in H1-12b3.
