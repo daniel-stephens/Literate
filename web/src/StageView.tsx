@@ -41,13 +41,21 @@ interface Editing {
   text?: string;
   asText: boolean;
   writing: boolean;
+  /** The draft version the form opened from; another save (a tab, the CLI) moves ``draft.version``. */
+  version: number | null;
 }
 
 /** Open the form on the latest draft (when there is one), else on a blank protocol. */
 function openForm(draft: Draft | null, writing: boolean): Editing {
   const parsed = fromDraft(draft?.protocol);
   const text = draft?.version != null && typeof draft.text === "string" ? draft.text : undefined;
-  return { start: parsed ?? emptyProtocol(), text, asText: parsed === null && text !== undefined, writing };
+  return {
+    start: parsed ?? emptyProtocol(),
+    text,
+    asText: parsed === null && text !== undefined,
+    writing,
+    version: draft?.version ?? null,
+  };
 }
 
 interface Props {
@@ -106,13 +114,33 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const pastStage =
     status !== null && view !== null && PAST_DOCS.has(view) && view !== stageOf(status.checkpoint) ? view : null;
   const [past, setPast] = useState<{ stage: string; draft: Draft } | null>(null);
+  // the adopted protocol, kept once read so an open Amend form survives a look at another stage
+  const [adopted, setAdopted] = useState<Draft | null>(null);
+  const keepsAdopted = adopted !== null;
+  useEffect(() => {
+    // re-read it on every recorded event, on any stage: an amendment made elsewhere while the form
+    // was hidden must show as stale the moment the person comes back, not after a reload
+    if (!keepsAdopted) return;
+    let current = true;
+    api
+      .draft(slug, "scoping")
+      .then((loaded) => {
+        if (current) setAdopted(loaded);
+      })
+      .catch(() => {}); // the copy already held stays; the stage view reports a failing project
+    return () => {
+      current = false;
+    };
+  }, [slug, keepsAdopted, revision]);
   useEffect(() => {
     if (pastStage === null) return;
     let current = true;
     api
       .draft(slug, pastStage)
       .then((loaded) => {
-        if (current) setPast({ stage: pastStage, draft: loaded });
+        if (!current) return;
+        setPast({ stage: pastStage, draft: loaded });
+        if (pastStage === "scoping") setAdopted(loaded);
       })
       .catch(() => {}); // the note above still says what the stage was; nothing to read is fine
     return () => {
@@ -171,6 +199,9 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const currentStage = stageOf(checkpoint);
   const viewing = view ?? currentStage;
   const showingCurrent = viewing === currentStage;
+  // the draft moved on (another tab, the CLI) while the Edit form was open: saving would drop that version
+  const editStale =
+    editing !== null && !editing.writing && draft?.version != null && editing.version !== draft.version;
   const step = nextStep(status);
   // gather.search is reviewed twice: first its queries (approve-queries), then their results
   const queriesPending =
@@ -303,6 +334,25 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
+          {/* kept mounted once read, hidden on another stage: leaving and coming back keeps an open amendment */}
+          {adopted !== null &&
+            typeof adopted.text === "string" &&
+            stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === "scoping") && (
+              <div hidden={viewing !== "scoping"}>
+                <AmendProtocol
+                  slug={slug}
+                  person={person}
+                  text={adopted.text}
+                  protocol={adopted.protocol}
+                  revision={revision}
+                  onDone={(message) => {
+                    setNotice(message);
+                    setRevision((n) => n + 1);
+                  }}
+                />
+              </div>
+            )}
+
           {OWN_PAGES.has(viewing) ? null : showingCurrent ? (
             currentStage === "scoping" && status.status === "drafting" ? (
               <div className="skeleton tall" aria-hidden="true">
@@ -326,22 +376,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               />
             )
           ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
-            <>
-              {viewing === "scoping" && typeof past.draft?.text === "string" && (
-                <AmendProtocol
-                  slug={slug}
-                  person={person}
-                  text={past.draft.text}
-                  protocol={past.draft.protocol}
-                  revision={revision}
-                  onDone={(message) => {
-                    setNotice(message);
-                    setRevision((n) => n + 1);
-                  }}
-                />
-              )}
-              <DraftPanel draft={past.draft} />
-            </>
+            <DraftPanel draft={past.draft} />
           ) : null}
 
           {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
@@ -373,13 +408,13 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           {editing !== null && (
             <div hidden={!showingCurrent}>
             <ProtocolForm
-              key={editing.writing ? "write" : "edit"}
+              key={`${editing.writing ? "write" : "edit"}-${editing.version ?? "new"}`}
               initial={editing.start}
               initialText={editing.text}
               startAsText={editing.asText}
               title={editing.writing ? "Write the protocol" : "Edit the protocol"}
               saveLabel={editing.writing ? "Save for review" : "Save as new version"}
-              disabled={!named || busy || !(editing.writing ? canWrite : awaiting)}
+              disabled={!named || busy || editStale || !(editing.writing ? canWrite : awaiting)}
               needsChange={!editing.writing}
               onSave={(text) =>
                 void act(
@@ -396,6 +431,15 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               }
               onCancel={() => setEditing(null)}
             >
+              {editStale && (
+                <p className="error" role="alert">
+                  The draft was saved as v{draft?.version} while you were editing. Start again from it so that save is
+                  not undone; this replaces your edits, so copy anything you want to keep first.{" "}
+                  <button type="button" className="link" onClick={() => setEditing(openForm(draft, false))}>
+                    Start again
+                  </button>
+                </p>
+              )}
               {error && showingCurrent && (
                 <p className="error" role="alert">
                   {error}
