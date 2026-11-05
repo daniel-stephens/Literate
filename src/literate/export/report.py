@@ -3,7 +3,7 @@
 :func:`export_all` writes ``reports/prisma.json``, ``reports/prisma.md``,
 ``reports/references.bib``, ``reports/papers.csv``, and the screening record and charting table
 (``reports/screening.csv``, ``reports/charting.csv``, H4-6), and the search-strategy appendix
-(``reports/search_strategy.md``, ``reports/search_strategy.csv``, H4-7) through the store, which is
+(``reports/search_strategy.md``, H4-7) through the store, which is
 the only writer.
 """
 
@@ -14,7 +14,7 @@ import json
 from literate.core.prisma import Prisma, prisma, render_prisma
 from literate.core.store import ProjectStore
 from literate.export.citations import BIBTEX_ARTIFACT, CSV_ARTIFACT, export_library
-from literate.export.strategy import STRATEGY_CSV, STRATEGY_MD, export_strategy
+from literate.export.strategy import STRATEGY_MD, export_strategy
 from literate.export.tables import CHARTING_ARTIFACT, SCREENING_ARTIFACT, export_tables
 
 PRISMA_JSON = "prisma.json"
@@ -27,7 +27,6 @@ EXPORT_FILES = (
     SCREENING_ARTIFACT,
     CHARTING_ARTIFACT,
     STRATEGY_MD,
-    STRATEGY_CSV,
 )
 """Every file :func:`export_all` writes under ``reports/``, in the order it writes them; the same
 set as the store's ``REPORT_ARTIFACTS``; ``tests/core/test_prisma_flow.py::

@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import csv
 import json
-from io import StringIO
 from pathlib import Path
-
-import pytest
 
 from literate.core.flow import ProjectFlow, plan_runs
 from literate.export.report import export_all
 from literate.export.strategy import (
     NOT_RUN,
-    STRATEGY_COLUMNS,
     search_strategy,
-    search_strategy_csv,
     search_strategy_md,
 )
 from literate.runtime.cost import CostTracker
@@ -41,10 +35,6 @@ def _searched(tmp_path: Path, *, snowball: bool = True) -> ProjectFlow:
         assert run_snowball(flow, runtime, tracker, provider=provider, limit=3).ok
         flow.approve("gather.snowball", by=HUMAN)
     return flow
-
-
-def _rows(text: str) -> list[dict[str, str]]:
-    return list(csv.DictReader(StringIO(text)))
 
 
 def test_every_planned_database_with_its_query_date_counts_and_approvers(tmp_path: Path) -> None:
@@ -73,18 +63,6 @@ def test_every_planned_database_with_its_query_date_counts_and_approvers(tmp_pat
     when = runs["openalex"].time.strftime("%Y-%m-%d %H:%M")
     assert f"Searched {when}: 3 records retrieved of 287135 reported; limit 100" in md
     assert "Seed check: 3 known papers, recall 67%; missed: p-missed." in md
-
-    rows = _rows(search_strategy_csv(strategy))
-    assert list(rows[0]) == list(STRATEGY_COLUMNS)
-    openalex = next(r for r in rows if r["source"] == "database" and r["database"] == "openalex")
-    assert openalex["query"] == runs["openalex"].query
-    assert openalex["searched_at"] == runs["openalex"].time.isoformat()
-    assert (openalex["records"], openalex["database_total"], openalex["limit"]) == (
-        "3",
-        "287135",
-        "100",
-    )
-    assert (openalex["approved_by"], openalex["run_id"]) == (APPROVER, runs["openalex"].run_id)
 
 
 def test_failed_skipped_and_never_run_databases_are_listed_with_why(tmp_path: Path) -> None:
@@ -148,8 +126,6 @@ def test_citation_searching_and_uploads_are_reported(tmp_path: Path) -> None:
         f"Looked up from {found.seed_papers} library papers; selection approved by {HUMAN}." in md
     )
     assert "selected: 1; added after removing duplicates: 1." in md
-    rows = _rows(search_strategy_csv(strategy))
-    assert {r["source"] for r in rows} == {"database", "references", "citations", "upload"}
 
 
 def test_counts_match_prisma_json(tmp_path: Path) -> None:
@@ -164,12 +140,7 @@ def test_counts_match_prisma_json(tmp_path: Path) -> None:
         in md
     )
     assert f"| Added by citation searching | {ident['records_from_citation_searching']} |" in md
-    upload = next(
-        r
-        for r in _rows(flow.store.read_report_artifact("search_strategy.csv"))
-        if r["source"] == "upload"
-    )
-    assert upload["records"] == str(ident["records_from_uploads"])
+    assert f"| Uploaded by hand | {ident['records_from_uploads']} |" in md
 
 
 def test_without_snowballing_or_any_search_it_says_so(tmp_path: Path) -> None:
@@ -182,8 +153,6 @@ def test_without_snowballing_or_any_search_it_says_so(tmp_path: Path) -> None:
     assert strategy.plans == () and strategy.citation_searches == ()
     md = search_strategy_md(strategy)
     assert "No database search was run" in md and "Papers uploaded by hand: 0." in md
-    rows = _rows(search_strategy_csv(strategy))
-    assert [r["source"] for r in rows] == ["upload"]
 
 
 def test_a_run_written_before_limits_were_recorded_says_so(tmp_path: Path) -> None:
@@ -192,30 +161,6 @@ def test_a_run_written_before_limits_were_recorded_says_so(tmp_path: Path) -> No
         flow.store.write_search_run(run.model_copy(update={"limit": None}))
     md = search_strategy_md(search_strategy(flow.store))
     assert "limit not recorded" in md
-
-
-@pytest.mark.parametrize("query", ["=HYPERLINK(1)", "+llm"])
-def test_csv_cells_that_look_like_formulas_are_kept_as_text(tmp_path: Path, query: str) -> None:
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    _planned(
-        flow,
-        tracker,
-        queries=[
-            {"database": "openalex", "query": query, "rationale": "x"},
-            {"database": "arxiv", "query": "all:llm", "rationale": "x"},
-        ],
-    )
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())
-    flow.approve("gather.search", by=HUMAN)
-    row = next(
-        r
-        for r in _rows(search_strategy_csv(search_strategy(flow.store)))
-        if r["database"] == "openalex"
-    )
-    assert row["query"] == "'" + query
 
 
 def test_a_query_with_backticks_cannot_close_its_code_block() -> None:
@@ -227,22 +172,20 @@ def test_a_query_with_backticks_cannot_close_its_code_block() -> None:
     assert lines[4] == "````text" and lines[6] == "````"
 
 
-def test_a_missing_plan_file_still_gives_the_counts_and_the_runs(tmp_path: Path) -> None:
+def test_a_missing_plan_file_still_lists_the_runs(tmp_path: Path) -> None:
     """Found on a real project: the runs and the merge were recorded but plan.v001.yaml is gone."""
-    from literate.core.prisma import identification
-
     flow = _searched(tmp_path, snowball=False)
-    before = identification(flow.store)
     (tmp_path / "demo" / "searches" / "plan.v001.yaml").unlink()
-    after = identification(flow.store)  # the PRISMA counts do not need the plan file
-    assert set(after.databases) == set(before.databases)  # in run order now, not plan order
-    assert after.model_copy(update={"databases": before.databases}) == before
-    (plan,) = search_strategy(flow.store).plans
+    strategy = search_strategy(flow.store)
+    assert strategy.identification.missing_plans == (1,)  # #304's counts from the merge event
+    (plan,) = strategy.plans
     assert plan.plan_missing == "no query_plan version 1" and plan.concepts == ()
     assert {(s.database, s.status, s.records) for s in plan.searches} == {
         ("openalex", "ok", 3),
         ("arxiv", "ok", 3),
     }
-    md = search_strategy_md(search_strategy(flow.store))
+    md = search_strategy_md(strategy)
     assert "The plan file could not be read (no query_plan version 1)" in md
-    export_all(flow.store)  # Export now works on such a project
+    assert f"| Retrieved from databases | {strategy.identification.records_from_databases} |" in md
+    files, _ = export_all(flow.store)  # Export now works on such a project
+    assert "search_strategy.md" in files

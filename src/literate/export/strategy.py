@@ -11,8 +11,7 @@ A scoping review reports its information sources and full search strategy (PRISM
 - the upload and deduplication counts are :func:`~literate.core.prisma.identification`'s, so they
   match ``prisma.json``.
 
-:func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` is one row per
-database search, per citation source and direction, and for uploads.
+:func:`search_strategy_md` is the appendix for the paper.
 """
 
 from __future__ import annotations
@@ -23,31 +22,20 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.flow import PAPERS_MERGED, QUERIES_APPROVED, SEARCH_CHECKPOINT, plan_runs
+from literate.core.flow import (
+    PAPERS_MERGED,
+    QUERIES_APPROVED,
+    SEARCH_CHECKPOINT,
+    full_runs,
+    plan_runs,
+)
 from literate.core.models import Event, SearchRun
 from literate.core.prisma import Identification, identification
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import draft_from_yaml
 from literate.core.store import ProjectStore, UnknownRecordError
-from literate.export.tables import table
 
 STRATEGY_MD = "search_strategy.md"
-STRATEGY_CSV = "search_strategy.csv"
-STRATEGY_COLUMNS = (
-    "source",
-    "version",
-    "protocol_version",
-    "database",
-    "query",
-    "searched_at",
-    "status",
-    "reason",
-    "records",
-    "database_total",
-    "limit",
-    "run_id",
-    "approved_by",
-)
 NOT_RUN = "not run"
 
 
@@ -158,7 +146,6 @@ def _first_merges(events: Iterable[Event]) -> list[Event]:
 
 def _plan(store: ProjectStore, events: list[Event], merge: Event) -> PlanSearch:
     version = int(merge.data["plan_version"])
-    runs = {run.database: run for run in plan_runs(store, version)}
     approvers = [
         e.by
         for e in events
@@ -170,7 +157,9 @@ def _plan(store: ProjectStore, events: list[Event], merge: Event) -> PlanSearch:
     try:
         plan = plan_from_yaml(store.read_version("query_plan", version))
     except (UnknownRecordError, QueryPlanError) as exc:
-        # the runs still say what was searched; the plan's concepts and seed check are lost
+        # the runs still say what was searched (identification lists the plan in missing_plans);
+        # the plan's concepts and seed check are lost. Newest run per database, in run order.
+        runs = {run.database: run for run in full_runs(store, version)}
         first = next(iter(runs.values()), None)
         return PlanSearch(
             plan_version=version,
@@ -184,6 +173,7 @@ def _plan(store: ProjectStore, events: list[Event], merge: Event) -> PlanSearch:
             searches=tuple(_database_search(db, run.query, run) for db, run in runs.items()),
             plan_missing=str(exc),
         )
+    runs = {run.database: run for run in plan_runs(store, version)}
     searches = tuple(
         _database_search(q.database, q.query, runs.get(q.database)) for q in plan.queries
     )
@@ -391,68 +381,8 @@ def _when(time: datetime | None) -> str:
     return time.strftime("%Y-%m-%d %H:%M") if time is not None else "at a time not recorded"
 
 
-# ---- CSV -----------------------------------------------------------------------------------------
-
-
-def search_strategy_csv(strategy: SearchStrategy) -> str:
-    """One row per database search, per citation source and direction, and one for uploads."""
-    rows: list[list[str]] = []
-    for plan in strategy.plans:
-        for s in plan.searches:
-            rows.append(
-                [
-                    "database",
-                    str(plan.plan_version),
-                    str(plan.protocol_version),
-                    s.database,
-                    s.query,
-                    _iso(s.time),
-                    s.status,
-                    s.reason or "",
-                    _num(s.records),
-                    _num(s.total),
-                    _num(s.limit),
-                    s.run_id or "",
-                    plan.queries_approved_by or "",
-                ]
-            )
-    for found in strategy.citation_searches:
-        for lk in found.lookups:
-            rows.append(
-                [
-                    lk.direction,
-                    str(found.snowball_version),
-                    str(found.protocol_version),
-                    lk.database,
-                    "",
-                    _iso(lk.first),
-                    f"ok {lk.ok}; failed {lk.failed}; skipped {lk.skipped}",
-                    "",
-                    str(lk.records),
-                    "",
-                    ", ".join(str(n) for n in lk.limits),
-                    "",
-                    found.approved_by or "",
-                ]
-            )
-    ident = strategy.identification
-    rows.append(
-        ["upload", "", "", "", "", "", "ok", "", str(ident.records_from_uploads), "", "", "", ""]
-    )
-    return table(STRATEGY_COLUMNS, rows)
-
-
-def _iso(time: datetime | None) -> str:
-    return time.isoformat() if time is not None else ""
-
-
-def _num(value: int | None) -> str:
-    return "" if value is None else str(value)
-
-
 def export_strategy(store: ProjectStore) -> list[str]:
-    """Write both files under ``reports/``; returns their names."""
+    """Write the appendix under ``reports/``; returns the file names."""
     strategy = search_strategy(store)
     store.write_report_artifact(STRATEGY_MD, search_strategy_md(strategy))
-    store.write_report_artifact(STRATEGY_CSV, search_strategy_csv(strategy))
-    return [STRATEGY_MD, STRATEGY_CSV]
+    return [STRATEGY_MD]

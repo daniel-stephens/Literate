@@ -1201,14 +1201,13 @@ first `papers.merged` of a `plan_version`) with its concepts, seed check, who ap
 (`stage.reopen` with `queries_approved`) and the results, and for every planned query its newest
 full run (`plan_runs`): exact query, time, status and reason, records, the database's total and the
 run's `limit` (recorded on every `SearchRun` from H4-7; older runs say "not recorded"). A planned
-query without a run is listed as `not run`. When the plan file is missing or unreadable, `plan_runs` (and so
-`identification`) uses the plan's recorded runs, and the appendix says the plan's concepts and seed
+query without a run is listed as `not run`. When the plan file is missing or unreadable (`missing_plans` in
+`identification`), the appendix lists the plan's recorded full runs and says its concepts and seed
 check could not be shown. Each merged snowball round gives its lookups by source
 and direction (ok, failed, skipped, records, limits), the seed papers looked up from, candidates,
 selection and papers added. Uploads and deduplication are `identification`'s, so they match
 `prisma.json`. `search_strategy.md` is the appendix for the paper (queries in code fences longer
-than any backtick run in them); `search_strategy.csv` has one row per database search, per citation
-source and direction, and one for uploads. `literate export <slug>` runs it at any checkpoint.
+than any backtick run in them). `literate export <slug>` runs it at any checkpoint.
 Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
 `export.failed` (the error); the sign-off stands either way.
 

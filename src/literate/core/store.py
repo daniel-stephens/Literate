@@ -97,7 +97,6 @@ REPORT_ARTIFACTS = frozenset(
         "screening.csv",
         "charting.csv",
         "search_strategy.md",
-        "search_strategy.csv",
     }
 )
 

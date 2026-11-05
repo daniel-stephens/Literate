@@ -83,7 +83,7 @@ def screening_csv(store: ProjectStore) -> str:
                 str(d.protocol_version),
             ]
         rows.append(row)
-    return table(SCREENING_COLUMNS, rows)
+    return _table(SCREENING_COLUMNS, rows)
 
 
 def charting_csv(store: ProjectStore) -> str:
@@ -99,7 +99,7 @@ def charting_csv(store: ProjectStore) -> str:
     for q in questions:
         header += [f"{q.id}: {q.text}", f"{q.id} evidence"]
     if protocol is None:
-        return table(header, [])
+        return _table(header, [])
     papers = {paper_id: store.read_paper(paper_id) for paper_id in store.list_papers()}
     keys = citation_keys(list(papers.values()))
     answers = final_answers(store)
@@ -111,7 +111,7 @@ def charting_csv(store: ProjectStore) -> str:
             final = answers.get(paper_id, {}).get(q.id)
             row += ["", ""] if final is None else [final.answer.answer, _evidence(final)]
         rows.append(row)
-    return table(header, rows)
+    return _table(header, rows)
 
 
 def export_tables(store: ProjectStore) -> list[str]:
@@ -151,8 +151,7 @@ def _criteria(protocol: Protocol | None) -> dict[str, str]:
     return {c.id: c.text for c in (*protocol.inclusion, *protocol.exclusion)}
 
 
-def table(header: tuple[str, ...] | list[str], rows: list[list[str]]) -> str:
-    """``rows`` under ``header`` as CSV, each cell escaped (:func:`~.citations.csv_cell`)."""
+def _table(header: tuple[str, ...] | list[str], rows: list[list[str]]) -> str:
     buffer = StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow([csv_cell(h) for h in header])
