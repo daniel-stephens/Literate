@@ -8,6 +8,7 @@ import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
 import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
+import Insights from "./Insights";
 import ReportsPanel from "./ReportsPanel";
 import ReviewPage from "./ReviewPage";
 import Understanding from "./Understanding";
@@ -78,7 +79,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
     api
       .status(slug)
       .then(async (loaded) => {
-        const shown = await api.draft(slug, loaded.checkpoint);
+        // a finished review has no checkpoint to show (the API refuses "done")
+        const shown = loaded.checkpoint === "done" ? null : await api.draft(slug, loaded.checkpoint);
         if (!current) return;
         setStatus(loaded);
         setDraft(shown);
@@ -215,13 +217,15 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </div>
           )}
 
-          {showingCurrent ? (
+          {viewing === "insights" ? (
+            <Insights slug={slug} revision={revision} />
+          ) : showingCurrent ? (
             <NextStepNote step={step} />
           ) : (
             <AboutNote {...aboutStage(viewing, checkpoint)} />
           )}
 
-          {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
+          {!showingCurrent && viewing !== "gather" && viewing !== "insights" && stageIndex(viewing) < stageIndex(checkpoint) && (
             <GoBack
               slug={slug}
               person={person}
@@ -519,7 +523,7 @@ const APPROVE_WHAT: Record<string, string> = {
 };
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
-const OWN_PAGES = new Set(["gather", "filter", "review"]);
+const OWN_PAGES = new Set(["gather", "filter", "review", "insights"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 
@@ -612,6 +616,16 @@ function StageRail({
           );
         })}
       </ol>
+      {checkpoint !== "" && (
+        <button
+          type="button"
+          className={`rail-insights${viewing === "insights" ? " viewing" : ""}`}
+          aria-pressed={viewing === "insights"}
+          onClick={() => onSelect("insights")}
+        >
+          Insights
+        </button>
+      )}
     </nav>
   );
 }
