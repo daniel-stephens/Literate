@@ -20,6 +20,8 @@ const ABOUT: Record<string, string> = {
   "charting.csv": "Charting table: each included paper's answers with quotes (CSV)",
   "search_strategy.md": "Search strategy appendix: every query, database, date and count (Markdown)",
   "search_strategy.csv": "Search strategy appendix as a table, one row per search (CSV)",
+  "prisma_scr_checklist.md": "PRISMA-ScR checklist: what the project recorded for each item, and what is left to write (Markdown)",
+  "prisma_scr_checklist.csv": "PRISMA-ScR checklist as a table (CSV)",
   "report.md": "Synthesis report (Markdown)",
 };
 

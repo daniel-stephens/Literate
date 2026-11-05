@@ -98,6 +98,8 @@ REPORT_ARTIFACTS = frozenset(
         "charting.csv",
         "search_strategy.md",
         "search_strategy.csv",
+        "prisma_scr_checklist.md",
+        "prisma_scr_checklist.csv",
     }
 )
 
