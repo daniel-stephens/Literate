@@ -207,6 +207,10 @@ describe("StageView", () => {
       return [404, { detail: `unexpected ${method} ${path}` }];
     });
     render(<StageView slug="demo" person="dana" />);
+    // while the protocol is being edited, adding would be overwritten by the form's save
+    await userEvent.click(await screen.findByRole("button", { name: "Edit protocol" }));
+    expect(screen.queryByRole("button", { name: "Add: Is cost reported?" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.click(await screen.findByRole("button", { name: "Add: Is cost reported?" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Added. Saved as protocol v2.");
     expect(calls.find((c) => c.path.endsWith("/suggestions/S1/accept"))?.body).toEqual({ by: "dana" });
@@ -352,6 +356,64 @@ describe("StageView", () => {
       { id: "Q1", text: "Which generator?", answer_type: "text", categories: [], kind: "extract", serves: [], source: "user" },
     ]);
     expect(sent.inclusion).toEqual([{ id: "I1", text: "Generates text" }]);
+  });
+
+  /** Scoping at `current.status` with the given draft; PUT answers from `put`, then everything else is empty. */
+  function writing(current: { status: ProjectStatus }, shown: object, put: () => [number, unknown]): Handler {
+    return (method, path) => {
+      if (method === "GET" && path === "/projects/demo") return [200, current.status];
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping") return [200, shown];
+      if (method === "GET" && path === "/projects/demo/checkpoints/project")
+        return [200, { slug: "demo", checkpoint: "project", review_type: "scoping", settings: {} }];
+      if (method === "PUT") return put();
+      if (method === "GET") return [200, {}];
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    };
+  }
+
+  it("keeps the unsaved protocol when the person looks at another stage and comes back", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    mockApi(writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]));
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Write the protocol yourself" }));
+    await userEvent.type(screen.getByLabelText("Review question"), "Why so?");
+    await userEvent.click(screen.getByRole("button", { name: "Project" }));
+    expect(screen.queryByRole("button", { name: "Save for review" })).not.toBeInTheDocument(); // hidden, still mounted
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    expect(screen.getByLabelText("Review question")).toHaveValue("Why so?");
+    expect(screen.getByRole("button", { name: "Save for review" })).toBeVisible();
+  });
+
+  it("writes from the last draft after a send back, keeps it on a refusal, and closes when an agent drafts", async () => {
+    const current = { status: status({ status: "sent_back", protocol_version: 0 }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    mockApi(writing(current, shown, () => [422, { detail: "invalid protocol: no inclusion" }]));
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText(/starting from the last draft/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Write the protocol yourself" }));
+    expect(screen.getByLabelText("Q1 text")).toHaveValue("How"); // the draft, not a blank form
+    await userEvent.type(screen.getByLabelText("Q1 text"), " exactly");
+    await userEvent.click(screen.getByRole("button", { name: "Save for review" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no inclusion");
+    expect(screen.getByLabelText("Q1 text")).toHaveValue("How exactly");
+    act(() => FakeEventSource.emit("stage.send_back")); // a reload while writing is allowed keeps it open
+    await waitFor(() => expect(calls.filter((c) => c.path === "/projects/demo").length).toBeGreaterThan(1));
+    expect(screen.getByLabelText("Q1 text")).toHaveValue("How exactly");
+    current.status = status({ status: "drafting" });
+    act(() => FakeEventSource.emit("stage.start_drafting"));
+    await waitFor(() => expect(screen.queryByLabelText("Q1 text")).not.toBeInTheDocument());
+  });
+
+  it("writes as text after a failure when the last draft cannot be read into the form", async () => {
+    const current = { status: status({ status: "failed" }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL };
+    mockApi(writing(current, shown, () => [200, { edited: "scoping", protocol_version: 2, status: "awaiting_review" }]));
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Write the protocol yourself" }));
+    expect(screen.getByLabelText("Protocol text")).toHaveValue(PROTOCOL);
+    await userEvent.click(screen.getByRole("button", { name: "Save for review" }));
+    expect(await screen.findByText(/Saved as protocol v2\./)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ by: "dana", text: PROTOCOL });
   });
 
   it("shows an error when the project cannot be loaded", async () => {

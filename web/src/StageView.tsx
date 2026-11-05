@@ -45,8 +45,16 @@ interface Editing {
 /** Open the form on the latest draft (when there is one), else on a blank protocol. */
 function openForm(draft: Draft | null, writing: boolean): Editing {
   const parsed = fromDraft(draft?.protocol);
-  const text = draft?.version != null && typeof draft.text === "string" ? draft.text : undefined;
-  return { start: parsed ?? emptyProtocol(), text, asText: parsed === null && text !== undefined, writing };
+  const text =
+    draft?.version != null && typeof draft.text === "string"
+      ? draft.text
+      : undefined;
+  return {
+    start: parsed ?? emptyProtocol(),
+    text,
+    asText: parsed === null && text !== undefined,
+    writing,
+  };
 }
 
 interface Props {
@@ -57,7 +65,12 @@ interface Props {
   onView?: (stage: string) => void;
 }
 
-export default function StageView({ slug, person, view: shownView, onView }: Props) {
+export default function StageView({
+  slug,
+  person,
+  view: shownView,
+  onView,
+}: Props) {
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,8 +115,15 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
 
   // a finished stage that has a document (the settings, the approved protocol) can be read again
   const pastStage =
-    status !== null && view !== null && PAST_DOCS.has(view) && view !== stageOf(status.checkpoint) ? view : null;
-  const [past, setPast] = useState<{ stage: string; draft: Draft } | null>(null);
+    status !== null &&
+    view !== null &&
+    PAST_DOCS.has(view) &&
+    view !== stageOf(status.checkpoint)
+      ? view
+      : null;
+  const [past, setPast] = useState<{ stage: string; draft: Draft } | null>(
+    null,
+  );
   useEffect(() => {
     if (pastStage === null) return;
     let current = true;
@@ -165,14 +185,19 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const canDecide = awaiting && named && !busy;
   const checkpoint = status.checkpoint;
   // before any draft, or after a send back or a failure, the person may write the protocol (H1-12a)
-  const canWrite = checkpoint === "scoping" && (WRITABLE as readonly string[]).includes(status.status);
+  const canWrite =
+    checkpoint === "scoping" &&
+    (WRITABLE as readonly string[]).includes(status.status);
   const currentStage = stageOf(checkpoint);
   const viewing = view ?? currentStage;
   const showingCurrent = viewing === currentStage;
   const step = nextStep(status);
   // gather.search is reviewed twice: first its queries (approve-queries), then their results
   const queriesPending =
-    checkpoint === "gather.search" && awaiting && draft?.checkpoint === checkpoint && !draft.queries_approved_by;
+    checkpoint === "gather.search" &&
+    awaiting &&
+    draft?.checkpoint === checkpoint &&
+    !draft.queries_approved_by;
 
   return (
     <div className="stage">
@@ -184,14 +209,19 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <h1>{stageTitle(viewing)}</h1>
           </div>
           <p className="meta">
-            <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position">
+            <span
+              className={`pill ${awaiting ? "you" : status.status}`}
+              data-testid="position"
+            >
               {checkpoint} · {status.status.replaceAll("_", " ")}
             </span>
             <span>protocol v{status.protocol_version}</span>
             <span>
               {status.papers} {status.papers === 1 ? "paper" : "papers"}
             </span>
-            <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
+            <span title="Spent on agent calls so far">
+              ${status.spent_usd.toFixed(4)} spent
+            </span>
             <LlmPill slug={slug} onOpen={() => setView("project")} />
           </p>
         </header>
@@ -220,18 +250,20 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <AboutNote {...aboutStage(viewing, checkpoint)} />
           )}
 
-          {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
-            <GoBack
-              slug={slug}
-              person={person}
-              to={viewing}
-              label={stageLabel(viewing)}
-              onDone={(message) => {
-                setNotice(message);
-                setRevision((n) => n + 1);
-              }}
-            />
-          )}
+          {!showingCurrent &&
+            viewing !== "gather" &&
+            stageIndex(viewing) < stageIndex(checkpoint) && (
+              <GoBack
+                slug={slug}
+                person={person}
+                to={viewing}
+                label={stageLabel(viewing)}
+                onDone={(message) => {
+                  setNotice(message);
+                  setRevision((n) => n + 1);
+                }}
+              />
+            )}
 
           {showingCurrent && status.send_back_notes.length > 0 && (
             <section className="notes">
@@ -259,39 +291,48 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           ) : null}
 
-          {viewing === "filter" && stageIndex(checkpoint) >= stageIndex("filter") && (
-            <FilterPage
-              slug={slug}
-              person={person}
-              status={status}
-              revision={revision}
-              onChanged={() => setRevision((n) => n + 1)}
-            />
-          )}
+          {viewing === "filter" &&
+            stageIndex(checkpoint) >= stageIndex("filter") && (
+              <FilterPage
+                slug={slug}
+                person={person}
+                status={status}
+                revision={revision}
+                onChanged={() => setRevision((n) => n + 1)}
+              />
+            )}
 
-          {viewing === "review" && stageIndex(checkpoint) >= stageIndex("review") && (
-            <ReviewPage
-              slug={slug}
-              person={person}
-              status={status}
-              revision={revision}
-              onChanged={() => setRevision((n) => n + 1)}
-            />
-          )}
+          {viewing === "review" &&
+            stageIndex(checkpoint) >= stageIndex("review") && (
+              <ReviewPage
+                slug={slug}
+                person={person}
+                status={status}
+                revision={revision}
+                onChanged={() => setRevision((n) => n + 1)}
+              />
+            )}
 
-          {viewing === "synthesis" && <ReportsPanel slug={slug} revision={revision} />}
+          {viewing === "synthesis" && (
+            <ReportsPanel slug={slug} revision={revision} />
+          )}
 
           {viewing === "scoping" &&
             currentStage === "scoping" &&
             draft?.version == null &&
-            status.status !== "drafting" && <Understanding slug={slug} revision={revision} />}
+            status.status !== "drafting" && (
+              <Understanding slug={slug} revision={revision} />
+            )}
 
           {viewing === "scoping" && currentStage === "scoping" && (
             <DirectionCards
               slug={slug}
               person={person}
               revision={revision}
-              canDraft={status.status !== "awaiting_review" && status.status !== "approved"}
+              canDraft={
+                status.status !== "awaiting_review" &&
+                status.status !== "approved"
+              }
               folded={draft?.version != null || status.status === "drafting"}
               onStarted={(message) => setNotice(message)}
               onError={(message) => setError(message)}
@@ -310,43 +351,69 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               <DraftPanel
                 draft={draft}
                 onAddSuggestion={
-                  checkpoint === "scoping" && awaiting && named && !busy
+                  checkpoint === "scoping" &&
+                  awaiting &&
+                  named &&
+                  !busy &&
+                  editing === null // the open form's save would drop it
                     ? (id) =>
                         void act(
                           () => api.acceptSuggestion(slug, id, person.trim()),
-                          (saved) => setNotice(`Added. Saved as protocol v${saved.protocol_version}.`),
+                          (saved) =>
+                            setNotice(
+                              `Added. Saved as protocol v${saved.protocol_version}.`,
+                            ),
                         )
                     : undefined
                 }
               />
             )
-          ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
+          ) : past !== null &&
+            past.stage === viewing &&
+            stageIndex(checkpoint) >
+              STAGES.findIndex((s) => s.id === viewing) ? (
             <>
-              {viewing === "scoping" && typeof past.draft?.text === "string" && (
-                <AmendProtocol
-                  slug={slug}
-                  person={person}
-                  text={past.draft.text}
-                  protocol={past.draft.protocol}
-                  revision={revision}
-                  onDone={(message) => {
-                    setNotice(message);
-                    setRevision((n) => n + 1);
-                  }}
-                />
-              )}
+              {viewing === "scoping" &&
+                typeof past.draft?.text === "string" && (
+                  <AmendProtocol
+                    slug={slug}
+                    person={person}
+                    text={past.draft.text}
+                    protocol={past.draft.protocol}
+                    revision={revision}
+                    onDone={(message) => {
+                      setNotice(message);
+                      setRevision((n) => n + 1);
+                    }}
+                  />
+                )}
               <DraftPanel draft={past.draft} />
             </>
           ) : null}
 
-          {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
-
-          {(viewing === "project" || viewing === "scoping") && (currentStage === "project" || currentStage === "scoping") && (
-            <PaperUpload slug={slug} person={person} papers={status.papers} onChanged={() => setRevision((n) => n + 1)} />
+          {viewing === "project" && (
+            <ProjectConfig
+              slug={slug}
+              person={person}
+              spent={status.spent_usd}
+            />
           )}
 
+          {(viewing === "project" || viewing === "scoping") &&
+            (currentStage === "project" || currentStage === "scoping") && (
+              <PaperUpload
+                slug={slug}
+                person={person}
+                papers={status.papers}
+                onChanged={() => setRevision((n) => n + 1)}
+              />
+            )}
+
           {showingCurrent && canWrite && editing === null && (
-            <section className="write-own" aria-label="Write the protocol yourself">
+            <section
+              className="write-own"
+              aria-label="Write the protocol yourself"
+            >
               <p>
                 {status.status === "not_started"
                   ? "Know your questions and criteria already? Write the protocol yourself instead of drafting it with the agent."
@@ -364,31 +431,40 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </section>
           )}
 
-          {showingCurrent && editing !== null && (
-            <ProtocolForm
-              key={editing.writing ? "write" : "edit"}
-              initial={editing.start}
-              initialText={editing.text}
-              startAsText={editing.asText}
-              title={editing.writing ? "Write the protocol" : "Edit the protocol"}
-              saveLabel={editing.writing ? "Save for review" : "Save as new version"}
-              disabled={!named || busy || !(editing.writing ? canWrite : awaiting)}
-              needsChange={!editing.writing}
-              onSave={(text) =>
-                void act(
-                  () => api.editProtocol(slug, person.trim(), text),
-                  (saved) => {
-                    setEditing(null);
-                    setNotice(
-                      editing.writing
-                        ? `Saved as protocol v${saved.protocol_version}. Check it, then approve it below.`
-                        : `Saved as protocol v${saved.protocol_version}.`,
-                    );
-                  },
-                )
-              }
-              onCancel={() => setEditing(null)}
-            />
+          {/* kept mounted while open, hidden on another stage: leaving and coming back keeps the work */}
+          {editing !== null && (
+            <div hidden={!showingCurrent}>
+              <ProtocolForm
+                key={editing.writing ? "write" : "edit"}
+                initial={editing.start}
+                initialText={editing.text}
+                startAsText={editing.asText}
+                title={
+                  editing.writing ? "Write the protocol" : "Edit the protocol"
+                }
+                saveLabel={
+                  editing.writing ? "Save for review" : "Save as new version"
+                }
+                disabled={
+                  !named || busy || !(editing.writing ? canWrite : awaiting)
+                }
+                needsChange={!editing.writing}
+                onSave={(text) =>
+                  void act(
+                    () => api.editProtocol(slug, person.trim(), text),
+                    (saved) => {
+                      setEditing(null);
+                      setNotice(
+                        editing.writing
+                          ? `Saved as protocol v${saved.protocol_version}. Check it, then approve it below.`
+                          : `Saved as protocol v${saved.protocol_version}.`,
+                      );
+                    },
+                  )
+                }
+                onCancel={() => setEditing(null)}
+              />
+            </div>
           )}
 
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
@@ -400,7 +476,11 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                   {checkpoint === "project"
                     ? "Enter your name above to start the review."
                     : "Enter your name above to approve or send back."}{" "}
-                  <button type="button" className="link" onClick={() => document.getElementById("person")?.focus()}>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => document.getElementById("person")?.focus()}
+                  >
                     Add your name
                   </button>
                 </p>
@@ -415,7 +495,10 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                       onClick={() =>
                         void act(
                           () => api.approveQueries(slug, person.trim()),
-                          (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`),
+                          (done) =>
+                            setNotice(
+                              `Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`,
+                            ),
                         )
                       }
                     >
@@ -440,7 +523,9 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                         )
                       }
                     >
-                      {checkpoint === "project" ? "Start scoping" : `Approve ${APPROVE_WHAT[checkpoint] ?? checkpoint}`}
+                      {checkpoint === "project"
+                        ? "Start scoping"
+                        : `Approve ${APPROVE_WHAT[checkpoint] ?? checkpoint}`}
                     </button>
                   )}
                   {checkpoint === "scoping" && editing === null && (
@@ -478,7 +563,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                     disabled={!canDecide || note.trim() === ""}
                     onClick={() =>
                       void act(
-                        () => api.sendBack(slug, checkpoint, person.trim(), note),
+                        () =>
+                          api.sendBack(slug, checkpoint, person.trim(), note),
                         () => {
                           setNote("");
                           setNotice("Sent back. The agent has your note.");
@@ -517,12 +603,20 @@ function NextStepNote({ step }: { step: NextStep }) {
   return (
     <section className={`next ${step.tone}`} aria-label="Next step">
       <span className="next-mark" aria-hidden="true">
-        {step.tone === "agent" ? <span className="spinner" /> : step.tone === "problem" ? "!" : "→"}
+        {step.tone === "agent" ? (
+          <span className="spinner" />
+        ) : step.tone === "problem" ? (
+          "!"
+        ) : (
+          "→"
+        )}
       </span>
       <div>
         <h2>{step.title}</h2>
         <p>{step.body}</p>
-        {step.commands && step.commands.length > 0 && <Commands commands={step.commands} />}
+        {step.commands && step.commands.length > 0 && (
+          <Commands commands={step.commands} />
+        )}
       </div>
     </section>
   );
@@ -553,7 +647,9 @@ function Commands({ commands }: { commands: string[] }) {
             type="button"
             className="secondary small"
             onClick={() => {
-              void navigator.clipboard?.writeText(command).then(() => setCopied(command));
+              void navigator.clipboard
+                ?.writeText(command)
+                .then(() => setCopied(command));
             }}
           >
             {copied === command ? "Copied" : "Copy"}
@@ -578,11 +674,23 @@ function StageRail({
     <nav className="rail" aria-label="Review stages">
       <ol>
         {STAGES.map((stage, index) => {
-          const state = index < currentIndex ? "done" : index === currentIndex ? "current" : "ahead";
+          const state =
+            index < currentIndex
+              ? "done"
+              : index === currentIndex
+                ? "current"
+                : "ahead";
           const sub =
-            state === "done" ? "Done" : state === "current" ? (GATHER_STEPS[checkpoint] ?? "Now") : "";
+            state === "done"
+              ? "Done"
+              : state === "current"
+                ? (GATHER_STEPS[checkpoint] ?? "Now")
+                : "";
           return (
-            <li key={stage.id} className={`${state}${viewing === stage.id ? " viewing" : ""}`}>
+            <li
+              key={stage.id}
+              className={`${state}${viewing === stage.id ? " viewing" : ""}`}
+            >
               <button
                 type="button"
                 aria-label={stage.label}
@@ -618,30 +726,47 @@ const SETTING_LABEL: Record<string, string> = {
 
 function settingValue(key: string, value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
-  if (key === "reviewers") return value === 2 ? "Two people, independently (not built yet)" : "One person";
-  if (key === "agent_may_exclude_alone") return value ? "Yes" : "No. A person confirms every exclusion.";
+  if (key === "reviewers")
+    return value === 2
+      ? "Two people, independently (not built yet)"
+      : "One person";
+  if (key === "agent_may_exclude_alone")
+    return value ? "Yes" : "No. A person confirms every exclusion.";
   if (key === "quality_scoring") return value ? "On (not built yet)" : "Off";
-  if (key === "calibration_size") return `The agent is checked against your labels on ${String(value)} papers first`;
+  if (key === "calibration_size")
+    return `The agent is checked against your labels on ${String(value)} papers first`;
   if (key === "human_checks") {
     const text = String(value);
     if (text === "all") return "Every paper";
-    if (text === "unsure_and_includes") return "Papers the agent is unsure about, and every include";
+    if (text === "unsure_and_includes")
+      return "Papers the agent is unsure about, and every include";
     const spot = /^spot_check:([\d.]+)$/.exec(text);
     if (spot) return `A ${Math.round(Number(spot[1]) * 100)}% spot check`;
   }
   return String(value).replaceAll("_", " ");
 }
 
-function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSuggestion?: (id: string) => void }) {
+function DraftPanel({
+  draft,
+  onAddSuggestion,
+}: {
+  draft: Draft | null;
+  onAddSuggestion?: (id: string) => void;
+}) {
   if (draft === null) return null;
   if (draft.settings) {
     return (
       <details className="settings">
         <summary>
           <h2>
-            Rules for a <span className="capital">{draft.review_type ?? "this"}</span> review
+            Rules for a{" "}
+            <span className="capital">{draft.review_type ?? "this"}</span>{" "}
+            review
           </h2>
-          <span className="hint">Set by the review type. They decide what you check and what the agent may do.</span>
+          <span className="hint">
+            Set by the review type. They decide what you check and what the
+            agent may do.
+          </span>
         </summary>
         <dl>
           {Object.entries(draft.settings)
@@ -668,7 +793,9 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
       />
     );
   }
-  const facts = Object.fromEntries(Object.entries(draft).filter(([key]) => !BASE_KEYS.has(key)));
+  const facts = Object.fromEntries(
+    Object.entries(draft).filter(([key]) => !BASE_KEYS.has(key)),
+  );
   if (Object.keys(facts).length > 0) {
     return (
       <section className="facts">
@@ -695,13 +822,22 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
       {draft.note && <p>{draft.note}</p>}
       <p>
         Nothing drafted yet.{" "}
-        {draft.checkpoint === "scoping" ? "The protocol shows up here for you to approve." : ""}
+        {draft.checkpoint === "scoping"
+          ? "The protocol shows up here for you to approve."
+          : ""}
       </p>
     </section>
   );
 }
 
-const BASE_KEYS = new Set(["slug", "checkpoint", "note", "document", "version", "text"]);
+const BASE_KEYS = new Set([
+  "slug",
+  "checkpoint",
+  "note",
+  "document",
+  "version",
+  "text",
+]);
 
 const DOCUMENT_LABELS: Record<string, string> = {
   protocol: "Protocol",
