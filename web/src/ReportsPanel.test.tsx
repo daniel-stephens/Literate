@@ -53,7 +53,8 @@ describe("ReportsPanel", () => {
     expect(screen.getAllByRole("link")).toHaveLength(8);
     expect(screen.getAllByText("not written yet")).toHaveLength(1); // the report is not signed off
     expect(screen.getByText(/Charting table/)).toBeInTheDocument();
-    expect(screen.getByText(/Search strategy appendix/)).toBeInTheDocument();
+    expect(screen.getByText(/Search strategy appendix: every query/)).toBeInTheDocument();
+    expect(screen.getByText(/Search strategy appendix as a table/)).toBeInTheDocument();
     expect(calls).toEqual([
       "GET /api/projects/demo/reports",
       "POST /api/projects/demo/export",
