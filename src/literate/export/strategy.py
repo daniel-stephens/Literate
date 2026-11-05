@@ -17,23 +17,26 @@ A scoping review reports its information sources and full search strategy (PRISM
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import (
+    PAPERS_FAILED,
     PAPERS_MERGED,
     QUERIES_APPROVED,
     SEARCH_CHECKPOINT,
+    SNOWBALL_CHECKPOINT,
     full_runs,
     plan_runs,
 )
 from literate.core.models import Event, SearchRun
 from literate.core.prisma import Identification, identification
-from literate.core.queryplan import QueryPlanError, plan_from_yaml
-from literate.core.snowball import draft_from_yaml
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.queryplan import plan_from_yaml
+from literate.core.snowball import SnowballError, draft_from_yaml
+from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
 
 STRATEGY_MD = "search_strategy.md"
 NOT_RUN = "not run"
@@ -65,7 +68,8 @@ class PlanSearch(_Frozen):
     """A query plan version whose results were merged into the library."""
 
     plan_version: int
-    protocol_version: int
+    protocol_version: int | None
+    """``None`` when neither the plan file nor any of its runs is left."""
     queries_approved_by: str | None
     results_approved_by: str | None
     concepts: tuple[tuple[str, tuple[str, ...]], ...]
@@ -89,20 +93,28 @@ class CitationLookups(_Frozen):
     records: int
     first: datetime | None
     limits: tuple[int, ...]
+    reasons: tuple[tuple[str, int], ...] = ()
+    """Why lookups failed or were skipped: each distinct reason and how many runs gave it."""
 
 
 class CitationSearch(_Frozen):
     """A snowball round whose selection was merged into the library."""
 
     snowball_version: int
-    protocol_version: int
+    protocol_version: int | None
     approved_by: str | None
-    seed_papers: int
+    seed_papers: int | None
     lookups: tuple[CitationLookups, ...]
-    problems: tuple[str, ...]
-    candidates: int
-    selected: int
+    candidates: int | None
+    """Candidates found that were not in the library yet."""
+    shown: int | None
+    """Of those, how many the agent was shown (it selects only from these)."""
+    selected: int | None
     added: int
+    draft_missing: str | None = None
+    """Why the snowball draft could not be read; the round is then reported from its merge event."""
+    unreadable_runs: int = 0
+    """Lookup runs named by the draft that could not be read (left out of the table)."""
 
 
 class SearchStrategy(_Frozen):
@@ -122,7 +134,7 @@ def search_strategy(store: ProjectStore) -> SearchStrategy:
         if "plan_version" in merge.data:
             plans.append(_plan(store, events, merge))
         else:
-            rounds.append(_round(store, merge))
+            rounds.append(_round(store, events, merge))
     return SearchStrategy(
         plans=tuple(plans), citation_searches=tuple(rounds), identification=identification(store)
     )
@@ -144,28 +156,49 @@ def _first_merges(events: Iterable[Event]) -> list[Event]:
     return first
 
 
+def _first_attempt(events: list[Event], key: str, version: int) -> int:
+    """Index of the first merge attempt (merged or failed) of ``key`` ``version``."""
+    return next(
+        i
+        for i, e in enumerate(events)
+        if e.kind in (PAPERS_MERGED, PAPERS_FAILED) and e.data.get(key) == version
+    )
+
+
+def _last_by(events: list[Event], end: int, match: Callable[[Event], bool]) -> str | None:
+    """Who made the last event before ``end`` that ``match``es (a retry's ``by`` is not it)."""
+    return next((e.by for e in reversed(events[:end]) if match(e)), None)
+
+
+def _approved(stage: str) -> Callable[[Event], bool]:
+    return lambda e: e.kind == "stage.approve" and e.stage == stage
+
+
 def _plan(store: ProjectStore, events: list[Event], merge: Event) -> PlanSearch:
     version = int(merge.data["plan_version"])
-    approvers = [
-        e.by
-        for e in events
-        if e.kind == "stage.reopen"
-        and e.stage == SEARCH_CHECKPOINT
-        and e.data.get(QUERIES_APPROVED) == version
-    ]
-    queries_by = approvers[-1] if approvers else None
+    end = _first_attempt(events, "plan_version", version)
+    queries_by = _last_by(
+        events,
+        end,
+        lambda e: (
+            e.kind == "stage.reopen"
+            and e.stage == SEARCH_CHECKPOINT
+            and e.data.get(QUERIES_APPROVED) == version
+        ),
+    )
+    results_by = _last_by(events, end, _approved(merge.stage or SEARCH_CHECKPOINT))
     try:
         plan = plan_from_yaml(store.read_version("query_plan", version))
-    except (UnknownRecordError, QueryPlanError) as exc:
+    except UnknownRecordError as exc:
         # the runs still say what was searched (identification lists the plan in missing_plans);
         # the plan's concepts and seed check are lost. Newest run per database, in run order.
         runs = {run.database: run for run in full_runs(store, version)}
         first = next(iter(runs.values()), None)
         return PlanSearch(
             plan_version=version,
-            protocol_version=first.protocol_version if first else 0,
+            protocol_version=first.protocol_version if first else None,
             queries_approved_by=queries_by,
-            results_approved_by=merge.by,
+            results_approved_by=results_by,
             concepts=(),
             seeds=0,
             recall=None,
@@ -181,7 +214,7 @@ def _plan(store: ProjectStore, events: list[Event], merge: Event) -> PlanSearch:
         plan_version=version,
         protocol_version=plan.protocol_version,
         queries_approved_by=queries_by,
-        results_approved_by=merge.by,
+        results_approved_by=results_by,
         concepts=tuple((c.name, tuple(c.terms)) for c in plan.concepts),
         seeds=len(plan.seeds),
         recall=plan.recall,
@@ -211,10 +244,34 @@ def _database_search(database: str, query: str, run: SearchRun | None) -> Databa
     )
 
 
-def _round(store: ProjectStore, merge: Event) -> CitationSearch:
+def _round(store: ProjectStore, events: list[Event], merge: Event) -> CitationSearch:
     version = int(merge.data["snowball_version"])
-    draft = draft_from_yaml(store.read_version("snowball", version))
-    runs = [store.read_search_run(run_id) for run_id in draft.lookups]
+    end = _first_attempt(events, "snowball_version", version)
+    approved_by = _last_by(events, end, _approved(merge.stage or SNOWBALL_CHECKPOINT))
+    added = int(merge.data.get("added", 0))
+    try:
+        draft = draft_from_yaml(store.read_version("snowball", version))
+    except (UnknownRecordError, CorruptProjectError, SnowballError) as exc:
+        # the merge event still says what was added; what was looked up is lost
+        return CitationSearch(
+            snowball_version=version,
+            protocol_version=None,
+            approved_by=approved_by,
+            seed_papers=None,
+            lookups=(),
+            candidates=None,
+            shown=None,
+            selected=None,
+            added=added,
+            draft_missing=str(exc),
+        )
+    runs: list[SearchRun] = []
+    unreadable = 0
+    for run_id in draft.lookups:
+        try:
+            runs.append(store.read_search_run(run_id))
+        except (UnknownRecordError, CorruptProjectError):
+            unreadable += 1
     groups: dict[tuple[str, str], list[SearchRun]] = {}
     for run in runs:
         groups.setdefault((run.database, run.kind), []).append(run)
@@ -228,19 +285,25 @@ def _round(store: ProjectStore, merge: Event) -> CitationSearch:
             records=sum(len(r.records) for r in group),
             first=min(r.time for r in group),
             limits=tuple(sorted({r.limit for r in group if r.limit is not None})),
+            reasons=tuple(
+                Counter(
+                    r.reason or "no reason recorded" for r in group if r.status != "ok"
+                ).most_common()
+            ),
         )
         for (database, direction), group in sorted(groups.items())
     )
     return CitationSearch(
         snowball_version=version,
         protocol_version=draft.protocol_version,
-        approved_by=merge.by,
+        approved_by=approved_by,
         seed_papers=len({r.seed_paper for r in runs if r.seed_paper}),
         lookups=lookups,
-        problems=tuple(draft.lookup_problems),
         candidates=len(draft.candidates),
+        shown=sum(c.shown for c in draft.candidates),
         selected=len(draft.selected),
-        added=int(merge.data.get("added", 0)),
+        added=added,
+        unreadable_runs=unreadable,
     )
 
 
@@ -295,15 +358,14 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         "- Each query retrieves at most its limit, the first records in the database's own "
         "ranking (arXiv: by relevance); the database total shows how many records matched. A "
         "limit shown as not recorded comes from a run made before limits were logged.",
-        "- Citation searching is one round: the references and citations of the papers in the "
-        "library at the time, not of the papers it added.",
+        _rounds_note(len(strategy.citation_searches)),
         "",
     ]
     return "\n".join(out)
 
 
 def _plan_md(plan: PlanSearch) -> list[str]:
-    out = [f"### Query plan v{plan.plan_version} (protocol v{plan.protocol_version})", ""]
+    out = [f"### Query plan v{plan.plan_version} ({_protocol(plan.protocol_version)})", ""]
     out.append(
         f"Queries approved by {plan.queries_approved_by or 'not recorded'}; "
         f"results approved by {plan.results_approved_by or 'not recorded'}."
@@ -317,12 +379,14 @@ def _plan_md(plan: PlanSearch) -> list[str]:
         ]
     if plan.concepts:
         out.append("Concepts:")
-        out += [f"- {name}: {'; '.join(terms)}" for name, terms in plan.concepts]
+        out += [f"- {name}: {'; '.join(_code(t) for t in terms)}" for name, terms in plan.concepts]
         out.append("")
     if plan.seeds:
         found = f"recall {round(plan.recall * 100)}%" if plan.recall is not None else "not checked"
         missed = f"; missed: {', '.join(plan.missed_seeds)}" if plan.missed_seeds else ""
         out += [f"Seed check: {plan.seeds} known papers, {found}{missed}.", ""]
+    if not plan.searches:
+        out += ["No full run of this plan was found.", ""]
     for search in plan.searches:
         out += _search_md(search)
     return out
@@ -345,6 +409,17 @@ def _search_md(search: DatabaseSearch) -> list[str]:
     return [head, "", facts, "", f"{fence}text", search.query, fence, ""]
 
 
+def _code(text: str) -> str:
+    """``text`` as inline code, so wildcards such as ``child*`` are not read as Markdown."""
+    ticks = "`" * (max((len(r) for r in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{ticks}{pad}{text}{pad}{ticks}"
+
+
+def _protocol(version: int | None) -> str:
+    return f"protocol v{version}" if version is not None else "protocol not recorded"
+
+
 def _fence(text: str) -> str:
     """A code fence longer than any run of backticks in ``text``, so the query cannot close it."""
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
@@ -352,11 +427,17 @@ def _fence(text: str) -> str:
 
 
 def _round_md(found: CitationSearch) -> list[str]:
-    out = [
-        f"### Snowball v{found.snowball_version} (protocol v{found.protocol_version})",
-        "",
-        f"Looked up from {found.seed_papers} library papers; selection approved by "
-        f"{found.approved_by or 'not recorded'}.",
+    out = [f"### Snowball v{found.snowball_version} ({_protocol(found.protocol_version)})", ""]
+    approved = f"selection approved by {found.approved_by or 'not recorded'}"
+    if found.draft_missing is not None:
+        return [
+            *out,
+            f"The snowball draft could not be read ({found.draft_missing}), so its lookups are "
+            f"not shown; {approved}; papers added after removing duplicates: {found.added}.",
+            "",
+        ]
+    out += [
+        f"Looked up from {found.seed_papers} library papers; {approved}.",
         "",
         "| Source | Direction | Lookups ok | Failed | Skipped | Records | Limit | First run |",
         "|---|---|---|---|---|---|---|---|",
@@ -368,14 +449,34 @@ def _round_md(found: CitationSearch) -> list[str]:
             f"{lk.records} | {limit} | {_when(lk.first)} |"
         )
     out.append("")
-    if found.problems:
-        out += ["Lookup problems:", *[f"- {p}" for p in found.problems], ""]
+    if found.unreadable_runs:
+        out += [f"{found.unreadable_runs} lookup runs could not be read and are left out.", ""]
+    why = [
+        f"- {lk.database} {lk.direction}: {reason} ({n})"
+        for lk in found.lookups
+        for reason, n in lk.reasons
+    ]
+    if why:
+        out += ["Why lookups failed or were skipped:", *why, ""]
     out += [
-        f"Candidates found (not yet in the library): {found.candidates}; selected: "
-        f"{found.selected}; added after removing duplicates: {found.added}.",
+        f"Candidates found (not yet in the library): {found.candidates}, of which {found.shown} "
+        f"were shown to the agent; selected: {found.selected}; added after removing duplicates: "
+        f"{found.added}.",
         "",
     ]
     return out
+
+
+def _rounds_note(rounds: int) -> str:
+    if rounds <= 1:
+        return (
+            "- Citation searching is one round: the references and citations of the papers in "
+            "the library at the time, not of the papers it added."
+        )
+    return (
+        f"- Citation searching ran {rounds} rounds; each looked up the references and citations "
+        "of the whole library at its time, including papers earlier rounds added."
+    )
 
 
 def _when(time: datetime | None) -> str:

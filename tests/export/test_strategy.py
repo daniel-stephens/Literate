@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from literate.connectors.base import ConnectorUnavailableError
 from literate.core.flow import ProjectFlow, plan_runs
+from literate.core.models import Event
+from literate.core.snowball import draft_from_yaml
 from literate.export.report import export_all
 from literate.export.strategy import (
     NOT_RUN,
+    _rounds_note,
     search_strategy,
     search_strategy_md,
 )
@@ -22,9 +29,16 @@ from tests.stages.test_snowball import GO, _selection, provider
 APPROVER = "rosa"  # approves the queries; HUMAN approves the results and the snowball
 
 
-def _searched(tmp_path: Path, *, snowball: bool = True) -> ProjectFlow:
+def _searched(
+    tmp_path: Path, *, snowball: bool = True, snowball_provider: Any = provider
+) -> ProjectFlow:
     flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
     _to_gather_search(flow, SEEDS)
+    # one seed came in through an upload (the event ingest writes), so the upload count is not 0
+    flow.store.append(
+        "events",
+        Event(kind="ingest.done", stage="gather.upload", by=HUMAN, data={"paper_id": "p-doi"}),
+    )
     tracker = CostTracker(flow.store, budget_usd=5.0)
     _planned(flow, tracker)
     flow.approve_queries(by=APPROVER)
@@ -32,7 +46,7 @@ def _searched(tmp_path: Path, *, snowball: bool = True) -> ProjectFlow:
     flow.approve("gather.search", by=HUMAN)
     if snowball:
         runtime = FakeRuntime([FakeTurn.final(_selection(GO))], tracker)
-        assert run_snowball(flow, runtime, tracker, provider=provider, limit=3).ok
+        assert run_snowball(flow, runtime, tracker, provider=snowball_provider, limit=3).ok
         flow.approve("gather.snowball", by=HUMAN)
     return flow
 
@@ -106,7 +120,8 @@ def test_failed_run_reports_its_reason(tmp_path: Path) -> None:
     (plan,) = search_strategy(flow.store).plans
     arxiv = next(s for s in plan.searches if s.database == "arxiv")
     assert arxiv.status == "failed" and "HTTP 404" in (arxiv.reason or "")
-    assert "Failed " in search_strategy_md(search_strategy(flow.store))
+    assert "Failed " in (md := search_strategy_md(search_strategy(flow.store)))
+    assert "HTTP 404" in md  # the reason reaches the appendix
 
 
 def test_citation_searching_and_uploads_are_reported(tmp_path: Path) -> None:
@@ -125,7 +140,77 @@ def test_citation_searching_and_uploads_are_reported(tmp_path: Path) -> None:
     assert (
         f"Looked up from {found.seed_papers} library papers; selection approved by {HUMAN}." in md
     )
-    assert "selected: 1; added after removing duplicates: 1." in md
+    assert found.shown is not None and 0 < found.shown <= (found.candidates or 0)
+    assert (
+        f"Candidates found (not yet in the library): {found.candidates}, of which "
+        f"{found.shown} were shown to the agent; selected: 1; added after removing duplicates: 1."
+    ) in md
+    assert strategy.identification.records_from_uploads == 1
+    assert "Papers uploaded by hand: 1." in md and "| Uploaded by hand | 1 |" in md
+    assert "`large language model`; `LLM`" in md  # terms as code: wildcards survive
+
+
+def test_approvers_are_who_approved_not_who_retried_a_failed_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_gather_search(flow, SEEDS)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    _planned(flow, tracker)
+    flow.approve_queries(by=APPROVER)
+    run_searches(flow, Provider())
+
+    def full_disk(_: object) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(flow.store, "write_paper", full_disk)
+    flow.approve("gather.search", by=HUMAN)  # approved; the merge fails
+    monkeypatch.undo()
+    assert flow.retry_merges(by="sam") == [("plan_version", 1, True)]
+    (plan,) = search_strategy(flow.store).plans
+    assert (plan.queries_approved_by, plan.results_approved_by) == (APPROVER, HUMAN)
+
+
+def test_why_lookups_were_skipped_is_reported(tmp_path: Path) -> None:
+    def no_s2(name: str) -> Any:
+        if name == "semantic_scholar":
+            raise ConnectorUnavailableError("SEMANTIC_SCHOLAR_API_KEY is not set")
+        return provider(name)
+
+    flow = _searched(tmp_path, snowball_provider=no_s2)
+    (found,) = search_strategy(flow.store).citation_searches
+    s2 = [lk for lk in found.lookups if lk.database == "semantic_scholar"]
+    assert s2 and all(lk.ok == 0 and lk.skipped > 0 for lk in s2)
+    md = search_strategy_md(search_strategy(flow.store))
+    assert "Why lookups failed or were skipped:" in md
+    n = s2[0].skipped
+    assert f"- semantic_scholar citations: SEMANTIC_SCHOLAR_API_KEY is not set ({n})" in md
+
+
+def test_a_missing_snowball_draft_or_lookup_run_does_not_stop_the_export(tmp_path: Path) -> None:
+    flow = _searched(tmp_path)
+    (found,) = search_strategy(flow.store).citation_searches
+    searches = tmp_path / "demo" / "searches"
+    draft = draft_from_yaml(flow.store.read_version("snowball", 1))
+    (searches / f"{draft.lookups[0]}.json").unlink()
+    (one_less,) = search_strategy(flow.store).citation_searches
+    assert one_less.unreadable_runs == 1
+    assert "1 lookup runs could not be read and are left out." in search_strategy_md(
+        search_strategy(flow.store)
+    )
+    (searches / "snowball.v001.yaml").unlink()
+    (gone,) = search_strategy(flow.store).citation_searches
+    assert gone.draft_missing == "no snowball version 1" and gone.added == found.added
+    md = search_strategy_md(search_strategy(flow.store))
+    assert "### Snowball v1 (protocol not recorded)" in md
+    assert "The snowball draft could not be read (no snowball version 1)" in md
+    files, _ = export_all(flow.store)
+    assert "search_strategy.md" in files
+
+
+def test_rounds_note_follows_the_number_of_rounds() -> None:
+    assert "is one round" in _rounds_note(1)
+    assert "ran 2 rounds" in _rounds_note(2) and "earlier rounds added" in _rounds_note(2)
 
 
 def test_counts_match_prisma_json(tmp_path: Path) -> None:
@@ -189,3 +274,16 @@ def test_a_missing_plan_file_still_lists_the_runs(tmp_path: Path) -> None:
     assert f"| Retrieved from databases | {strategy.identification.records_from_databases} |" in md
     files, _ = export_all(flow.store)  # Export now works on such a project
     assert "search_strategy.md" in files
+
+
+def test_a_plan_with_no_file_and_no_runs_left_says_so(tmp_path: Path) -> None:
+    flow = _searched(tmp_path, snowball=False)
+    searches = tmp_path / "demo" / "searches"
+    for path in searches.glob("full-*.json"):
+        path.unlink()
+    (searches / "plan.v001.yaml").unlink()
+    (plan,) = search_strategy(flow.store).plans
+    assert plan.protocol_version is None and plan.searches == ()
+    md = search_strategy_md(search_strategy(flow.store))
+    assert "### Query plan v1 (protocol not recorded)" in md
+    assert "No full run of this plan was found." in md
