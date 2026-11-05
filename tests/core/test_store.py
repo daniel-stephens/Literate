@@ -146,6 +146,16 @@ def test_open_rejects_corrupt_or_mismatched_meta(tmp_path: Path) -> None:
         ProjectStore.open(tmp_path, "other")
 
 
+def test_open_rejects_an_unknown_review_type(tmp_path: Path) -> None:
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    meta_file = store.path / "project.yaml"
+    meta_file.write_text(
+        meta_file.read_text().replace("review_type: scoping", "review_type: scopng")
+    )
+    with pytest.raises(CorruptProjectError, match="names review type 'scopng'; expected one of"):
+        ProjectStore.open(tmp_path, "demo")
+
+
 def test_list_projects_ignores_temp_and_invalid_folders(tmp_path: Path) -> None:
     ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
     leftover = tmp_path / ".tmp-demo-deadbeef"

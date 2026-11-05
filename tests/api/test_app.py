@@ -338,6 +338,15 @@ def test_corrupt_store_is_a_server_error(client: TestClient, tmp_path: Path) -> 
     assert response.status_code == 500 and response.json()["detail"]
 
 
+def test_an_unknown_review_type_says_so(client: TestClient, tmp_path: Path) -> None:
+    _new(client)
+    meta = tmp_path / "demo" / "project.yaml"
+    meta.write_text(meta.read_text().replace("review_type: scoping", "review_type: scopng"))
+    response = client.get("/projects/demo")
+    assert response.status_code == 500
+    assert "names review type 'scopng'" in response.json()["detail"]  # not a stack trace
+
+
 def test_half_written_multibyte_character_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

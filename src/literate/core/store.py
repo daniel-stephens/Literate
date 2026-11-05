@@ -43,7 +43,7 @@ from literate.core.models import (
     StoreModel,
 )
 from literate.core.paths import SLUG_PATTERN, validate_filename, validate_id, validate_slug
-from literate.core.review_types import ReviewSettings, get_bundle, validate_bundle
+from literate.core.review_types import REVIEW_TYPES, ReviewSettings, get_bundle, validate_bundle
 
 _M = TypeVar("_M", bound=StoreModel)
 
@@ -284,6 +284,13 @@ def _load_meta(path: Path, slug: str) -> ProjectMeta:
         raise CorruptProjectError(
             f"{meta_file} names slug {meta.slug!r} but the folder is {slug!r}"
         )
+    if meta.review_type not in REVIEW_TYPES:
+        # every stage reads the type (the method guides, the protocol schema): refuse it here, once,
+        # rather than as an unrecorded failure inside an agent turn (#263)
+        raise CorruptProjectError(
+            f"{meta_file} names review type {meta.review_type!r}; expected one of "
+            f"{', '.join(REVIEW_TYPES)}"
+        )
     return meta
 
 
@@ -362,8 +369,8 @@ class ProjectStore:
         Raises:
             InvalidNameError: The slug is not allowed.
             ProjectNotFoundError: There is no ``project.yaml`` for this slug under ``root``.
-            CorruptProjectError: ``project.yaml`` cannot be parsed, fails validation, or names a
-                different slug than its folder.
+            CorruptProjectError: ``project.yaml`` cannot be parsed, fails validation, names a
+                different slug than its folder, or names an unknown review type.
         """
         validate_slug(slug)
         path = Path(root) / slug
