@@ -1211,10 +1211,20 @@ and direction (ok, failed, skipped, records, limits), the seed papers looked up 
 selection and papers added. Uploads and deduplication are `identification`'s, so they match
 `prisma.json`. `search_strategy.md` is the appendix for the paper (queries in code fences longer
 than any backtick run in them); `search_strategy.csv` has its searches by row (one per database
-search, per plan whose file is missing or has no run, per snowball round with the papers it added
+search, per plan whose file is missing, per snowball round with the papers it added
 and why its draft or runs could not be read, per citation source and direction, and one for uploads;
-concepts, the seed check, candidates and deduplication counts stay in the Markdown), escaped with `csv_cell` through
-`tables.table`. `literate export <slug>` runs it at any checkpoint.
+concepts, the seed check, the results approver, the seed-paper, candidate, shown and selected
+counts, deduplication and the limits of the search stay in the Markdown), escaped with
+`csv_cell` through `tables.table`. Last (H4-8, `export/checklist.py`), `prisma_scr_checklist(store)` fills the 22
+PRISMA-ScR items, in order, from the adopted protocol and its amendments, the settings bundle,
+calibration, `search_strategy`, `prisma` and the final answers. Each item has a status
+(`reported`, `partly`, `not reported`), what the project recorded, and the file with the detail.
+Item 20 (limitations) lists failed, skipped and unrun searches and lookups, missing full texts and
+unchecked agent decisions as starting points. Items 9 and 10 say what the
+settings permit and then what the data shows (who screened, who answered), so a review done by hand
+is not described as the agent's. Report items are `partly` until the sign-off. A review whose type
+or settings are not scoping gets a note and no items. It is written as `prisma_scr_checklist.md` and `.csv`.
+`literate export <slug>` runs it all at any checkpoint.
 Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
 `export.failed` (the error); the sign-off stands either way.
 
