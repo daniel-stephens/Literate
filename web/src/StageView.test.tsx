@@ -485,6 +485,53 @@ describe("StageView", () => {
     expect(screen.getByText("Protocol v1")).toBeInTheDocument(); // the adopted protocol stays readable
   });
 
+  it("keeps an open amendment when the person looks at another stage and comes back", async () => {
+    const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
+    mockApi((method, path) => {
+      if (method === "GET" && path === "/projects/demo") return [200, later];
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping")
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL }];
+      if (method === "GET" && path === "/projects/demo/protocol/amendments") return [200, { amendments: [] }];
+      if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
+        return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Scoping" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Amend the protocol" }));
+    await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Narrow it");
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    expect(screen.getByLabelText("Reason for the amendment")).not.toBeVisible(); // hidden, still mounted
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    expect(screen.getByLabelText("Reason for the amendment")).toHaveValue("Narrow it");
+    expect(screen.getByLabelText("Protocol text")).toHaveValue(PROTOCOL);
+  });
+
+  it("will not save an edit over a draft saved elsewhere while the form was open", async () => {
+    const current = { status: status() };
+    const base = scopingAwaitingReview(current);
+    const shown = { version: 1, text: PROTOCOL };
+    mockApi((method, path, body) => {
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping") {
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: shown.version, text: shown.text, protocol: STRUCTURED }];
+      }
+      return base(method, path, body);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit protocol" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add an exclusion criterion" }));
+    await userEvent.type(screen.getByLabelText("E1 text"), "Not in English");
+    expect(screen.getByRole("button", { name: "Save as new version" })).toBeEnabled();
+    shown.version = 2; // saved from another tab or the CLI
+    act(() => FakeEventSource.emit("stage.submit"));
+    expect(await screen.findByText(/The draft was saved as v2 while you were editing/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save as new version" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Start again" }));
+    expect(screen.queryByText(/while you were editing/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("E1 text")).not.toBeInTheDocument(); // the form is on v2 now
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
   it("offers no separate run control; approval is the decision", async () => {
     const current = { status: status() };
     mockApi(scopingAwaitingReview(current));
