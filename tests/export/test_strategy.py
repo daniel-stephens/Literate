@@ -17,6 +17,7 @@ from literate.export.report import export_all
 from literate.export.strategy import (
     NOT_RUN,
     STRATEGY_COLUMNS,
+    _n,
     _plan_md,
     _rounds_note,
     search_strategy,
@@ -382,3 +383,15 @@ def test_csv_citation_rows_give_counts_reasons_and_limits_and_uploads(tmp_path: 
     assert upload["records"] == "1" == str(ident["records_from_uploads"])
     written = flow.store.read_report_artifact("search_strategy.csv")
     assert written == search_strategy_csv(search_strategy(flow.store))
+
+
+def test_counts_of_one_read_in_the_singular(tmp_path: Path) -> None:
+    assert (_n(1, "record"), _n(0, "record"), _n(3, "known paper")) == (
+        "1 record",
+        "0 records",
+        "3 known papers",
+    )
+    flow = _searched(tmp_path, snowball=False)
+    (plan,) = search_strategy(flow.store).plans
+    md = "\n".join(_plan_md(plan.model_copy(update={"seeds": 1, "missed_seeds": ()})))
+    assert "Seed check: 1 known paper," in md

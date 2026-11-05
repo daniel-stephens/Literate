@@ -404,7 +404,7 @@ def _plan_md(plan: PlanSearch) -> list[str]:
     if plan.seeds:
         found = f"recall {round(plan.recall * 100)}%" if plan.recall is not None else "not checked"
         missed = f"; missed: {', '.join(plan.missed_seeds)}" if plan.missed_seeds else ""
-        out += [f"Seed check: {plan.seeds} known papers, {found}{missed}.", ""]
+        out += [f"Seed check: {_n(plan.seeds, 'known paper')}, {found}{missed}.", ""]
     elif plan.plan_missing is None:
         out += ["Seed check: no known papers were given.", ""]
     if not plan.searches:
@@ -422,7 +422,7 @@ def _search_md(search: DatabaseSearch) -> list[str]:
         when = _when(search.time)
         if search.status == "ok":
             total = f" of {search.total} reported" if search.total is not None else ""
-            facts = f"Searched {when}: {search.records} records retrieved{total}"
+            facts = f"Searched {when}: {_n(search.records, 'record')} retrieved{total}"
         else:
             facts = f"{search.status.capitalize()} {when}: {search.reason or 'no reason recorded'}"
         facts += f"; limit {search.limit if search.limit is not None else 'not recorded'}"
@@ -459,7 +459,7 @@ def _round_md(found: CitationSearch) -> list[str]:
             "",
         ]
     out += [
-        f"Looked up from {found.seed_papers} library papers; {approved}.",
+        f"Looked up from {_n(found.seed_papers, 'library paper')}; {approved}.",
         "",
         "| Source | Direction | Lookups ok | Failed | Skipped | Records | Limit | First run |",
         "|---|---|---|---|---|---|---|---|",
@@ -507,6 +507,11 @@ def _rounds_note(rounds: int) -> str | None:
         f"- Citation searching ran {rounds} rounds; each looked up the references and citations "
         "of the whole library at its time, including papers earlier rounds added."
     )
+
+
+def _n(count: int | None, noun: str) -> str:
+    """``1 record``, ``3 records``; a count not recorded stays as the plural."""
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
 
 def _when(time: datetime | None) -> str:
