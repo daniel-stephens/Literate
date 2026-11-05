@@ -49,6 +49,9 @@ class Identification(BaseModel):
     """Database and upload records left after duplicates were removed."""
     records_from_citation_searching: int = 0
     """Other methods: papers snowballing added to the library (selected and new)."""
+    missing_plans: tuple[int, ...] = ()
+    """Merged plans whose file is gone: their records come from the merge event, with no
+    per-database breakdown (a project restored from a partial copy)."""
 
 
 def identification(store: ProjectStore) -> Identification:
@@ -81,10 +84,18 @@ def identification(store: ProjectStore) -> Identification:
     databases: list[DatabaseCount] = []
     duplicates = 0
     added = 0
+    from_missing_plans = 0
+    missing_plans: list[int] = []
     for merge in merges:
         plan_version = int(merge.data["plan_version"])
         duplicates += int(merge.data.get("duplicates", 0))
         added += int(merge.data.get("added", 0))
+        try:
+            runs = plan_runs(store, plan_version)
+        except UnknownRecordError:
+            missing_plans.append(plan_version)
+            from_missing_plans += int(merge.data.get("identified", 0))
+            continue
         databases.extend(
             DatabaseCount(
                 database=run.database,
@@ -95,9 +106,9 @@ def identification(store: ProjectStore) -> Identification:
                 total=run.total,
                 reason=run.reason,
             )
-            for run in plan_runs(store, plan_version)
+            for run in runs
         )
-    from_databases = sum(d.records for d in databases)
+    from_databases = sum(d.records for d in databases) + from_missing_plans
     return Identification(
         databases=tuple(databases),
         records_from_databases=from_databases,
@@ -105,6 +116,7 @@ def identification(store: ProjectStore) -> Identification:
         duplicates_removed=duplicates,
         records_after_duplicates_removed=len(uploads) + added,
         records_from_citation_searching=snowball_added,
+        missing_plans=tuple(missing_plans),
     )
 
 
@@ -250,6 +262,16 @@ def render_prisma(counts: Prisma) -> str:
             f"Screening: {screen.agent_screened_person_checked} screened by the agent and checked "
             f"by a person, {screen.agent_screened_unchecked} by the agent alone, "
             f"{screen.people_only} by people only."
+        ),
+        *(
+            [
+                "",
+                "Search plan file missing for version "
+                + ", ".join(str(v) for v in ident.missing_plans)
+                + ": its records come from the merge event, with no per-database breakdown.",
+            ]
+            if ident.missing_plans
+            else []
         ),
     ]
     return "\n".join(lines) + "\n"

@@ -223,6 +223,8 @@ export interface Identification {
   duplicates_removed: number;
   records_after_duplicates_removed: number;
   records_from_citation_searching: number;
+  /** Merged plans whose file is gone: their count comes from the merge event. */
+  missing_plans: number[];
 }
 
 export interface SnowballCandidate {

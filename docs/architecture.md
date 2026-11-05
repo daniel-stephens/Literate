@@ -1184,6 +1184,8 @@ decisions left standing, and papers people decided with no agent decision. So `c
 are counted as checks, not as an independent screening. Inclusion: `included_papers`, those without
 page text ("reports not retrieved"), and those with a final answer to every question.
 `render_prisma` draws the flow as a Mermaid flowchart in Markdown; the numbers equal `prisma`.
+A merged plan whose `searches/plan.vNNN.yaml` is gone is named in `identification.missing_plans`, and
+its records come from the merge event's `identified`, with no per-database row.
 `export_all(store)` writes `reports/prisma.json`, `reports/prisma.md`, `reports/references.bib`,
 `reports/papers.csv`, and (H4-6, `export/tables.py`) `reports/screening.csv` and
 `reports/charting.csv` through the store. `screening.csv` has every library paper in library order
@@ -1270,6 +1272,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
 | `POST /projects/{slug}/export` | `export` |
+| `GET /projects/{slug}/insights` (the papers' flow and chart counts: `literate.core.insights`) | (web only; H5-8) |
 | `GET /projects/{slug}/reports` (each export file in `EXPORT_FILES` order and `report.md`, the latest report version, with `exists`, `bytes`, `modified`; and `report_version`), `GET /projects/{slug}/reports/{name}` (that file as an attachment named `<slug>-<name>`, with its media type; an unknown name or a file not written yet is 404) | (web only; H5-7) |
 | `POST /projects/{slug}/merges` | `merge` |
 
@@ -1357,3 +1360,12 @@ person's id and a reason are required, the text must parse and change something
 `review` if the questions changed after review was approved), and records the amendment in the
 brief (*Review question* and a line under *Decisions so far*; a failure there is a `brief.failed`
 event and the amendment stands).
+
+## Flow and chart counts (`literate.core.insights`, H5-8)
+
+`insights(store)` is read-only and backs `GET /projects/{slug}/insights`. Its `flow` always adds up:
+the library, less what the agent excluded (`after_agent`), less what a person then excluded, plus what
+a person put back (`after_person`), which is included, unsure and undecided together. A person's
+agreement with an agent's exclusion stays under the agent and shows in `deciders`. Each `Bucket` has
+the paper ids behind its count; quote checks count answers, so their `count` can exceed the ids. The
+identification counts have no ids: they count records, and duplicates have no paper to open.
