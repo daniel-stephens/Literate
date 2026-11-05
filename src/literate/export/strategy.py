@@ -11,7 +11,11 @@ A scoping review reports its information sources and full search strategy (PRISM
 - the upload and deduplication counts are :func:`~literate.core.prisma.identification`'s, so they
   match ``prisma.json``.
 
-:func:`search_strategy_md` is the appendix for the paper.
+:func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has its
+searches by row: one per database search, one per plan whose file is missing or has no run, one per
+snowball round (papers added, and why its draft or runs could not be read), one per citation source
+and direction, and one for uploads. Concepts, the seed check, candidates and the deduplication
+counts stay in the Markdown only.
 """
 
 from __future__ import annotations
@@ -37,8 +41,28 @@ from literate.core.prisma import Identification, identification
 from literate.core.queryplan import plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
+from literate.export.tables import table
 
 STRATEGY_MD = "search_strategy.md"
+STRATEGY_CSV = "search_strategy.csv"
+STRATEGY_COLUMNS = (
+    "source",
+    "version",
+    "protocol_version",
+    "database",
+    "query",
+    "searched_at",
+    "status",
+    "reason",
+    "records",
+    "database_total",
+    "limit",
+    "run_id",
+    "approved_by",
+)
+"""The CSV's columns. ``source`` is ``database``, ``plan`` (a plan whose file is missing or has no
+run), ``snowball`` (a round: papers added in ``records``), ``references`` or ``citations`` (citation
+searching) or ``upload``; ``version`` is the plan's or the snowball round's."""
 NOT_RUN = "not run"
 
 
@@ -384,7 +408,7 @@ def _plan_md(plan: PlanSearch) -> list[str]:
     if plan.seeds:
         found = f"recall {round(plan.recall * 100)}%" if plan.recall is not None else "not checked"
         missed = f"; missed: {', '.join(plan.missed_seeds)}" if plan.missed_seeds else ""
-        out += [f"Seed check: {plan.seeds} known papers, {found}{missed}.", ""]
+        out += [f"Seed check: {_n(plan.seeds, 'known paper')}, {found}{missed}.", ""]
     elif plan.plan_missing is None:
         out += ["Seed check: no known papers were given.", ""]
     if not plan.searches:
@@ -402,7 +426,7 @@ def _search_md(search: DatabaseSearch) -> list[str]:
         when = _when(search.time)
         if search.status == "ok":
             total = f" of {search.total} reported" if search.total is not None else ""
-            facts = f"Searched {when}: {search.records} records retrieved{total}"
+            facts = f"Searched {when}: {_n(search.records, 'record')} retrieved{total}"
         else:
             facts = f"{search.status.capitalize()} {when}: {search.reason or 'no reason recorded'}"
         facts += f"; limit {search.limit if search.limit is not None else 'not recorded'}"
@@ -439,7 +463,7 @@ def _round_md(found: CitationSearch) -> list[str]:
             "",
         ]
     out += [
-        f"Looked up from {found.seed_papers} library papers; {approved}.",
+        f"Looked up from {_n(found.seed_papers, 'library paper')}; {approved}.",
         "",
         "| Source | Direction | Lookups ok | Failed | Skipped | Records | Limit | First run |",
         "|---|---|---|---|---|---|---|---|",
@@ -489,12 +513,117 @@ def _rounds_note(rounds: int) -> str | None:
     )
 
 
+def _n(count: int | None, noun: str) -> str:
+    """``1 record``, ``3 records``; ``None`` is "an unrecorded number of records"."""
+    if count is None:
+        return f"an unrecorded number of {noun}s"
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def _when(time: datetime | None) -> str:
     return time.strftime("%Y-%m-%d %H:%M") if time is not None else "at a time not recorded"
 
 
+def search_strategy_csv(strategy: SearchStrategy) -> str:
+    """The appendix as a table: one row per database search, per citation source and direction in
+    each round, and one for uploads (its count is ``prisma.json``'s)."""
+    rows: list[list[str]] = []
+    for plan in strategy.plans:
+        if plan.plan_missing or not plan.searches:
+            missing = f"plan file missing ({plan.plan_missing})" if plan.plan_missing else ""
+            none = "" if plan.searches else "no full run of this plan was found"
+            rows.append(
+                [
+                    "plan",
+                    str(plan.plan_version),
+                    _num(plan.protocol_version),
+                    "",
+                    "",
+                    "",
+                    "not recorded" if plan.plan_missing else "ok",
+                    "; ".join(x for x in (missing, none) if x),
+                    "",
+                    "",
+                    "",
+                    "",
+                    plan.queries_approved_by or "",
+                ]
+            )
+        for s in plan.searches:
+            rows.append(
+                [
+                    "database",
+                    str(plan.plan_version),
+                    _num(plan.protocol_version),
+                    s.database,
+                    s.query,
+                    _iso(s.time),
+                    s.status,
+                    s.reason or "",
+                    _num(s.records),
+                    _num(s.total),
+                    _num(s.limit),
+                    s.run_id or "",
+                    plan.queries_approved_by or "",
+                ]
+            )
+    for found in strategy.citation_searches:
+        why: list[str] = []
+        if found.draft_missing:
+            why.append(f"draft could not be read ({found.draft_missing})")
+        if found.unreadable_runs:
+            why.append(f"{found.unreadable_runs} lookup run(s) could not be read and are left out")
+        rows.append(
+            [
+                "snowball",
+                str(found.snowball_version),
+                _num(found.protocol_version),
+                "",
+                "",
+                "",
+                "not recorded" if found.draft_missing else "merged",
+                "; ".join(why),
+                str(found.added),
+                "",
+                "",
+                "",
+                found.approved_by or "",
+            ]
+        )
+        for lk in found.lookups:
+            rows.append(
+                [
+                    lk.direction,
+                    str(found.snowball_version),
+                    _num(found.protocol_version),
+                    lk.database,
+                    "",
+                    _iso(lk.first),
+                    f"ok {lk.ok}; failed {lk.failed}; skipped {lk.skipped}",
+                    "; ".join(f"{reason} ({n})" for reason, n in lk.reasons),
+                    str(lk.records),
+                    "",
+                    ", ".join(str(n) for n in lk.limits),
+                    "",
+                    found.approved_by or "",
+                ]
+            )
+    uploads = strategy.identification.records_from_uploads
+    rows.append(["upload", "", "", "", "", "", "", "", str(uploads), "", "", "", ""])
+    return table(STRATEGY_COLUMNS, rows)
+
+
+def _iso(time: datetime | None) -> str:
+    return time.isoformat() if time is not None else ""
+
+
+def _num(value: int | None) -> str:
+    return "" if value is None else str(value)
+
+
 def export_strategy(store: ProjectStore) -> list[str]:
-    """Write the appendix under ``reports/``; returns the file names."""
+    """Write the appendix (Markdown and CSV) under ``reports/``; returns the file names."""
     strategy = search_strategy(store)
     store.write_report_artifact(STRATEGY_MD, search_strategy_md(strategy))
-    return [STRATEGY_MD]
+    store.write_report_artifact(STRATEGY_CSV, search_strategy_csv(strategy))
+    return [STRATEGY_MD, STRATEGY_CSV]

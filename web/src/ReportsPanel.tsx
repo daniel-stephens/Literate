@@ -19,6 +19,7 @@ const ABOUT: Record<string, string> = {
   "screening.csv": "Screening record: every paper's decision and why (CSV)",
   "charting.csv": "Charting table: each included paper's answers with quotes (CSV)",
   "search_strategy.md": "Search strategy appendix: every query, database, date and count (Markdown)",
+  "search_strategy.csv": "Search strategy appendix as a table, one row per search (CSV)",
   "report.md": "Synthesis report (Markdown)",
 };
 

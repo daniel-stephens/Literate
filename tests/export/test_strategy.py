@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 from typing import Any
@@ -15,9 +16,12 @@ from literate.core.snowball import draft_from_yaml
 from literate.export.report import export_all
 from literate.export.strategy import (
     NOT_RUN,
+    STRATEGY_COLUMNS,
+    _n,
     _plan_md,
     _rounds_note,
     search_strategy,
+    search_strategy_csv,
     search_strategy_md,
 )
 from literate.runtime.cost import CostTracker
@@ -199,12 +203,28 @@ def test_a_missing_snowball_draft_or_lookup_run_does_not_stop_the_export(tmp_pat
     assert "1 lookup run could not be read and is left out." in search_strategy_md(
         search_strategy(flow.store)
     )
+    (row,) = [
+        r
+        for r in _rows(search_strategy_csv(search_strategy(flow.store)))
+        if r["source"] == "snowball"
+    ]
+    assert (row["status"], row["records"]) == ("merged", str(found.added))
+    assert row["reason"] == "1 lookup run(s) could not be read and are left out"
     (searches / "snowball.v001.yaml").unlink()
     (gone,) = search_strategy(flow.store).citation_searches
     assert gone.draft_missing == "no snowball version 1" and gone.added == found.added
     md = search_strategy_md(search_strategy(flow.store))
     assert "### Snowball v1 (protocol not recorded)" in md
     assert "The snowball draft could not be read (no snowball version 1)" in md
+    rows = _rows(search_strategy_csv(search_strategy(flow.store)))
+    (row,) = [r for r in rows if r["source"] == "snowball"]  # the round is not left out
+    assert (row["version"], row["status"], row["records"]) == (
+        "1",
+        "not recorded",
+        str(found.added),
+    )
+    assert row["reason"] == "draft could not be read (no snowball version 1)"
+    assert not [r for r in rows if r["source"] in ("references", "citations")]
     files, _ = export_all(flow.store)
     assert "search_strategy.md" in files
 
@@ -275,6 +295,11 @@ def test_a_missing_plan_file_still_lists_the_runs(tmp_path: Path) -> None:
     }
     md = search_strategy_md(strategy)
     assert "The plan file could not be read (no query_plan version 1)" in md
+    rows = _rows(search_strategy_csv(strategy))
+    (row,) = [r for r in rows if r["source"] == "plan"]
+    assert (row["version"], row["status"]) == ("1", "not recorded")
+    assert row["reason"] == "plan file missing (no query_plan version 1)"
+    assert len([r for r in rows if r["source"] == "database"]) == len(plan.searches)
     assert f"| Retrieved from databases | {strategy.identification.records_from_databases} |" in md
     files, _ = export_all(flow.store)  # Export now works on such a project
     assert "search_strategy.md" in files
@@ -291,6 +316,12 @@ def test_a_plan_with_no_file_and_no_runs_left_says_so(tmp_path: Path) -> None:
     md = search_strategy_md(search_strategy(flow.store))
     assert "### Query plan v1 (protocol not recorded)" in md
     assert "No full run of this plan was found." in md
+    (row,) = [
+        r for r in _rows(search_strategy_csv(search_strategy(flow.store))) if r["source"] == "plan"
+    ]
+    assert row["reason"] == (
+        "plan file missing (no query_plan version 1); no full run of this plan was found"
+    )
 
 
 def test_a_plan_without_known_papers_says_no_seed_check_was_possible(tmp_path: Path) -> None:
@@ -300,3 +331,99 @@ def test_a_plan_without_known_papers_says_no_seed_check_was_possible(tmp_path: P
     assert "Seed check: no known papers were given." in md
     missing = plan.model_copy(update={"seeds": 0, "plan_missing": "no query plan version 1"})
     assert "no known papers were given" not in "\n".join(_plan_md(missing))
+
+
+def _rows(text: str) -> list[dict[str, str]]:
+    reader = csv.DictReader(text.splitlines())
+    assert tuple(reader.fieldnames or ()) == STRATEGY_COLUMNS
+    return list(reader)
+
+
+def test_csv_has_a_row_per_database_search_with_its_query_time_and_counts(
+    tmp_path: Path,
+) -> None:
+    flow = _searched(tmp_path)
+    rows = _rows(search_strategy_csv(search_strategy(flow.store)))
+    runs = {r.database: r for r in plan_runs(flow.store, 1)}
+    db = [r for r in rows if r["source"] == "database"]
+    assert [r["database"] for r in db] == ["openalex", "arxiv"]
+    assert not [r for r in rows if r["source"] == "plan"]  # its file was read and it ran
+    for r in db:
+        run = runs[r["database"]]
+        assert r["query"] == run.query and r["searched_at"] == run.time.isoformat()
+        assert (r["version"], r["protocol_version"], r["status"]) == ("1", "1", "ok")
+        assert (r["limit"], r["run_id"], r["approved_by"]) == (
+            str(FULL_LIMIT),
+            run.run_id,
+            APPROVER,
+        )
+    assert (db[0]["records"], db[0]["database_total"]) == ("3", "287135")
+
+
+def test_csv_lists_a_query_that_never_ran_and_why_one_was_skipped(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_gather_search(flow, SEEDS)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    queries = [
+        {"database": "openalex", "query": "llm", "rationale": "Broad."},
+        {"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Indexed venues."},
+        {"database": "arxiv", "query": "=all:llm", "rationale": "Preprints."},
+    ]
+    _planned(flow, tracker, queries=queries)
+    flow.approve_queries(by=APPROVER)
+    run_searches(flow, Provider())
+    flow.approve("gather.search", by=HUMAN)
+    arxiv = next(r for r in plan_runs(flow.store, 1) if r.database == "arxiv")
+    (tmp_path / "demo" / "searches" / f"{arxiv.run_id}.json").unlink()
+
+    text = search_strategy_csv(search_strategy(flow.store))
+    by_db = {r["database"]: r for r in _rows(text) if r["source"] == "database"}
+    assert list(by_db) == ["openalex", "scopus", "arxiv"]
+    assert by_db["scopus"]["status"] == "skipped"
+    assert "SCOPUS_API_KEY" in by_db["scopus"]["reason"]
+    not_run = by_db["arxiv"]
+    assert (not_run["status"], not_run["searched_at"], not_run["records"]) == (NOT_RUN, "", "")
+    assert not_run["query"] == "'=all:llm"  # stored as text, not run as a formula
+
+
+def test_csv_citation_rows_give_counts_reasons_and_limits_and_uploads(tmp_path: Path) -> None:
+    def no_s2(name: str) -> Any:
+        if name == "semantic_scholar":
+            raise ConnectorUnavailableError("SEMANTIC_SCHOLAR_API_KEY is not set")
+        return provider(name)
+
+    flow = _searched(tmp_path, snowball_provider=no_s2)
+    strategy = search_strategy(flow.store)
+    (found,) = strategy.citation_searches
+    rows = _rows(search_strategy_csv(strategy))
+    cited = [r for r in rows if r["source"] in ("references", "citations")]
+    assert len(cited) == len(found.lookups) == 4
+    for lk in found.lookups:
+        (r,) = [c for c in cited if (c["database"], c["source"]) == (lk.database, lk.direction)]
+        assert r["status"] == f"ok {lk.ok}; failed {lk.failed}; skipped {lk.skipped}"
+        assert (r["version"], r["records"], r["limit"]) == ("1", str(lk.records), "3")
+        assert r["approved_by"] == HUMAN
+        if lk.database == "semantic_scholar":
+            assert r["reason"] == f"SEMANTIC_SCHOLAR_API_KEY is not set ({lk.skipped})"
+    (upload,) = [r for r in rows if r["source"] == "upload"]
+    assert upload["status"] == ""  # no upload run has a status
+    (round_row,) = [r for r in rows if r["source"] == "snowball"]
+    assert (round_row["status"], round_row["records"]) == ("merged", str(found.added))
+    assert round_row["reason"] == ""
+    export_all(flow.store)
+    ident = json.loads(flow.store.read_report_artifact("prisma.json"))["identification"]
+    assert upload["records"] == "1" == str(ident["records_from_uploads"])
+    written = flow.store.read_report_artifact("search_strategy.csv")
+    assert written == search_strategy_csv(search_strategy(flow.store))
+
+
+def test_counts_of_one_read_in_the_singular(tmp_path: Path) -> None:
+    assert (_n(1, "record"), _n(0, "record"), _n(3, "known paper")) == (
+        "1 record",
+        "0 records",
+        "3 known papers",
+    )
+    flow = _searched(tmp_path, snowball=False)
+    (plan,) = search_strategy(flow.store).plans
+    md = "\n".join(_plan_md(plan.model_copy(update={"seeds": 1, "missed_seeds": ()})))
+    assert "Seed check: 1 known paper," in md
