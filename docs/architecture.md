@@ -1211,9 +1211,10 @@ and direction (ok, failed, skipped, records, limits), the seed papers looked up 
 selection and papers added. Uploads and deduplication are `identification`'s, so they match
 `prisma.json`. `search_strategy.md` is the appendix for the paper (queries in code fences longer
 than any backtick run in them); `search_strategy.csv` has its searches by row (one per database
-search, per plan whose file is missing or has no run, per snowball round with the papers it added
+search, per plan whose file is missing, per snowball round with the papers it added
 and why its draft or runs could not be read, per citation source and direction, and one for uploads;
-concepts, the seed check, candidates and deduplication counts stay in the Markdown), escaped with
+concepts, the seed check, the results approver, the seed-paper, candidate, shown and selected
+counts, deduplication and the limits of the search stay in the Markdown), escaped with
 `csv_cell` through `tables.table`. Last (H4-8, `export/checklist.py`), `prisma_scr_checklist(store)` fills the 22
 PRISMA-ScR items, in order, from the adopted protocol and its amendments, the settings bundle,
 calibration, `search_strategy`, `prisma` and the final answers. Each item has a status

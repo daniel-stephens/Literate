@@ -12,10 +12,11 @@ A scoping review reports its information sources and full search strategy (PRISM
   match ``prisma.json``.
 
 :func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has its
-searches by row: one per database search, one per plan whose file is missing or has no run, one per
+searches by row: one per database search, one per plan whose file is missing, one per
 snowball round (papers added, and why its draft or runs could not be read), one per citation source
-and direction, and one for uploads. Concepts, the seed check, candidates and the deduplication
-counts stay in the Markdown only.
+and direction, and one for uploads. Only the Markdown has the concepts, the seed check, the
+results approver, the seed-paper, candidate, shown and selected counts, the deduplication counts
+and the limits of the search.
 """
 
 from __future__ import annotations
@@ -60,9 +61,11 @@ STRATEGY_COLUMNS = (
     "run_id",
     "approved_by",
 )
-"""The CSV's columns. ``source`` is ``database``, ``plan`` (a plan whose file is missing or has no
-run), ``snowball`` (a round: papers added in ``records``), ``references`` or ``citations`` (citation
-searching) or ``upload``; ``version`` is the plan's or the snowball round's."""
+"""The CSV's columns. ``source`` is ``database``, ``plan`` (a plan whose file is missing),
+``snowball`` (a round: papers added in ``records``), ``references`` or ``citations`` (citation
+searching) or ``upload``; ``version`` is the plan's or the snowball round's. ``approved_by`` is who
+approved the queries on ``plan`` and ``database`` rows, and who approved the selection on
+``snowball``, ``references`` and ``citations`` rows."""
 NOT_RUN = "not run"
 
 
@@ -525,8 +528,10 @@ def _when(time: datetime | None) -> str:
 
 
 def search_strategy_csv(strategy: SearchStrategy) -> str:
-    """The appendix as a table: one row per database search, per citation source and direction in
-    each round, and one for uploads (its count is ``prisma.json``'s)."""
+    """The appendix as a table, by :data:`STRATEGY_COLUMNS`: a ``plan`` row for each plan whose file
+    is missing, a ``database`` row per database search, a ``snowball`` row per round (papers added),
+    a ``references`` or ``citations`` row per citation source and direction in each round, and one
+    ``upload`` row (its count is ``prisma.json``'s)."""
     rows: list[list[str]] = []
     for plan in strategy.plans:
         if plan.plan_missing or not plan.searches:
@@ -540,7 +545,7 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
                     "",
                     "",
                     "",
-                    "not recorded" if plan.plan_missing else "ok",
+                    "not recorded",
                     "; ".join(x for x in (missing, none) if x),
                     "",
                     "",
