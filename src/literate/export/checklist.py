@@ -74,7 +74,8 @@ class ChecklistItem(BaseModel):
     recorded: str
     """What the project recorded for this item, or what is left for the person."""
     where: tuple[str, ...] = ()
-    """The files (under ``reports/``) or records that hold the detail."""
+    """The files that hold the detail: names under ``reports/``, or a project path such as
+    ``protocol/questions.v001.yaml``."""
 
 
 class Checklist(BaseModel):
@@ -198,7 +199,7 @@ def _title(f: _Facts) -> _Filled:
 
 
 def _protocol_file(f: _Facts) -> list[str]:
-    return [f"questions.v{f.protocol_version:03d}.yaml"]
+    return [f"protocol/questions.v{f.protocol_version:03d}.yaml"]
 
 
 def _objectives(f: _Facts) -> _Filled:
@@ -237,6 +238,16 @@ def _eligibility(f: _Facts) -> _Filled:
     )
 
 
+def _lost(f: _Facts) -> list[str]:
+    """A sentence per merged plan whose file and runs are both gone."""
+    return [
+        f"Query plan v{p.plan_version}'s results were merged, but its file and runs could not be "
+        "read."
+        for p in f.strategy.plans
+        if p.plan_missing and not p.searches
+    ]
+
+
 def _sources(f: _Facts) -> _Filled:
     parts: list[str] = []
     for plan in f.strategy.plans:
@@ -256,20 +267,26 @@ def _sources(f: _Facts) -> _Filled:
     uploads = f.strategy.identification.records_from_uploads
     if uploads:
         parts.append(f"Papers uploaded by hand: {uploads}.")
-    if not parts:
+    lost = _lost(f)
+    if not parts and not lost:
         return _yours("no search results have been approved and merged, and no paper was uploaded.")
-    return "reported", " ".join(parts), ["search_strategy.md", "search_strategy.csv"]
+    status: Status = "partly" if lost else "reported"
+    return status, " ".join([*parts, *lost]), ["search_strategy.md", "search_strategy.csv"]
 
 
 def _search(f: _Facts) -> _Filled:
     searches = [s for plan in f.strategy.plans for s in plan.searches]
     ran = [s for s in searches if s.status == "ok"]
+    lost = _lost(f)
+    files = ["search_strategy.md", "search_strategy.csv"]
     if not ran:
+        if lost:
+            return "partly", " ".join(lost), files
         return _yours("no search results have been approved and merged yet.")
-    status: Status = "reported" if len(ran) == len(searches) else "partly"
+    status: Status = "reported" if len(ran) == len(searches) and not lost else "partly"
     text = f"The exact query for each of {len(searches)} planned database searches"
     text += f" ({len(ran)} ran), with dates, limits and counts."
-    return status, text, ["search_strategy.md", "search_strategy.csv"]
+    return status, " ".join([text, *lost]), files
 
 
 def _selection(f: _Facts) -> _Filled:
