@@ -394,7 +394,9 @@ describe("StageView", () => {
     expect(screen.getByLabelText("Q1 text")).toHaveValue("How"); // the draft, not a blank form
     await userEvent.type(screen.getByLabelText("Q1 text"), " exactly");
     await userEvent.click(screen.getByRole("button", { name: "Save for review" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("no inclusion");
+    const refused = await screen.findByRole("alert");
+    expect(refused).toHaveTextContent("no inclusion");
+    expect(refused.closest(".protocol-form")).not.toBeNull(); // beside Save, not at the top of a long page
     expect(screen.getByLabelText("Q1 text")).toHaveValue("How exactly");
     act(() => FakeEventSource.emit("stage.send_back")); // a reload while writing is allowed keeps it open
     await waitFor(() => expect(calls.filter((c) => c.path === "/projects/demo").length).toBeGreaterThan(1));
