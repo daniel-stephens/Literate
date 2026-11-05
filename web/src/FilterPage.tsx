@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
+import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
 import { Blockers, Chips, Steps, count, typing } from "./Workbench";
@@ -481,13 +482,21 @@ function Screen({
     };
   }, [slug, row.paper.id]);
 
+  const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
+
+  /** Tick exactly `next`; the Reason box gains or loses each criterion's line with it (#301). */
+  function pick(next: string[]) {
+    setReason((now) => withCriteria(now, ids, next, text));
+    setIds(next);
+  }
+
   function choose(value: DecisionValue) {
     setDecision(value);
     const agentMet = (row.agent?.checks ?? []).filter((c) => c.verdict === "met").map((c) => c.id);
     const exclusion = new Set(criteria.filter((c) => c.kind === "exclusion").map((c) => c.id));
-    if (value === "include") setIds(criteria.filter((c) => c.kind === "inclusion").map((c) => c.id));
-    else if (value === "exclude") setIds(hidden ? [] : agentMet.filter((id) => exclusion.has(id)));
-    else setIds([]);
+    if (value === "include") pick(criteria.filter((c) => c.kind === "inclusion").map((c) => c.id));
+    else if (value === "exclude") pick(hidden ? [] : agentMet.filter((id) => exclusion.has(id)));
+    else pick([]);
     reasonField.current?.focus();
   }
 
@@ -515,9 +524,9 @@ function Screen({
   }, []);
 
   const paper = details ?? row.paper;
-  const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
   const excludes = (id: string) => criteria.find((c) => c.id === id)?.kind === "exclusion";
-  const canSave = named && !busy && decision !== null && reason.trim() !== "";
+  const tooLong = reasonLength(reason) > MAX_REASON; // the ticked criteria alone can pass the limit
+  const canSave = named && !busy && decision !== null && reason.trim() !== "" && !tooLong;
 
   return (
     <section className="screen-panel" aria-label={`Screening ${paper.title}`}>
@@ -652,7 +661,7 @@ function Screen({
                     <input
                       type="checkbox"
                       checked={ids.includes(c.id)}
-                      onChange={(e) => setIds((now) => (e.target.checked ? [...now, c.id] : now.filter((x) => x !== c.id)))}
+                      onChange={(e) => pick(e.target.checked ? [...ids, c.id] : ids.filter((x) => x !== c.id))}
                     />
                     <span className="crit-id">{c.id}</span> {c.text}
                   </label>
@@ -673,6 +682,11 @@ function Screen({
                 }}
               />
             </label>
+            {tooLong && (
+              <p className="error">
+                The reason is {reasonLength(reason)} characters; the limit is {MAX_REASON}. Shorten it or untick a criterion.
+              </p>
+            )}
             <div className="actions">
               <button type="submit" disabled={!canSave}>
                 Save decision

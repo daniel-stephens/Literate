@@ -134,15 +134,22 @@ describe("Filter page", () => {
     await open();
     const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
     await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
-    await userEvent.click(within(panel).getByRole("checkbox", { name: /E1 Not in English/ }));
     const save = within(panel).getByRole("button", { name: "Save decision" });
     expect(save).toBeDisabled(); // a reason is required
-    await userEvent.type(within(panel).getByLabelText("Reason"), "Written in German.");
+    const reason = within(panel).getByLabelText("Reason");
+    const e1 = within(panel).getByRole("checkbox", { name: /E1 Not in English/ });
+    await userEvent.click(e1); // the ticked criterion is written into the reason at once (#301)
+    expect(reason).toHaveValue("E1: Not in English.");
+    await userEvent.click(e1);
+    expect(reason).toHaveValue("");
+    await userEvent.type(reason, "Written in German.");
+    await userEvent.click(e1);
+    expect(reason).toHaveValue("Written in German.\nE1: Not in English.");
     await userEvent.click(save);
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/projects/demo/decisions")?.body).toEqual({
         by: "dana",
-        rows: [{ paper: "p-due", decision: "exclude", criterion: "E1", reason: "Written in German." }],
+        rows: [{ paper: "p-due", decision: "exclude", criterion: "E1", reason: "Written in German.\nE1: Not in English." }],
       }),
     );
     expect(await screen.findByRole("region", { name: "Screening Calibration paper" })).toBeInTheDocument();
@@ -169,7 +176,8 @@ describe("Filter page", () => {
     await userEvent.keyboard("i");
     expect(within(panel).getByRole("radio", { name: /Include/ })).toHaveAttribute("aria-checked", "true");
     expect(within(panel).getByRole("checkbox", { name: /I1/ })).toBeChecked();
-    expect(within(panel).getByLabelText("Reason")).toHaveValue(""); // the key did not land in the field
+    // the key did not land in the field; choosing Include wrote the inclusion criterion it ticked
+    expect(within(panel).getByLabelText("Reason")).toHaveValue("I1: Evaluates an LLM.");
     await userEvent.keyboard("{Escape}");
     (document.activeElement as HTMLElement).blur();
     await userEvent.keyboard("k");
@@ -260,6 +268,52 @@ describe("Filter page", () => {
     expect(screen.getByText("Not needed: people screened every paper")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Submit my screening" }));
     await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/checkpoints/filter/submit")?.body).toEqual({ by: "dana" }));
+  });
+
+  /** The agent found E1 met on both papers: p-due is shown, p-cal is an unlabelled calibration paper. */
+  const EXCLUDING = {
+    ...SCREENED,
+    decisions: SCREENED.decisions.map((d) =>
+      d.paper_id === "p-done"
+        ? d
+        : { ...d, decision: "exclude", criterion: "E1", checks: [...d.checks, { id: "E1", verdict: "met", reason: "German" }] },
+    ),
+  };
+
+  it("writes the criteria a decision ticks into the reason, and swaps them when the decision changes", async () => {
+    server("awaiting_review", EXCLUDING);
+    const queue = await open();
+    await userEvent.click(within(queue).getByText("Unsure paper"));
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    const reason = within(panel).getByLabelText("Reason");
+    await userEvent.click(within(panel).getByRole("radio", { name: /Include/ }));
+    expect(reason).toHaveValue("I1: Evaluates an LLM.");
+    await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
+    expect(within(panel).getByRole("checkbox", { name: /E1/ })).toBeChecked(); // the agent's met exclusion
+    expect(reason).toHaveValue("E1: Not in English.");
+  });
+
+  it("writes nothing of the agent's into the reason on a hidden calibration paper", async () => {
+    server("awaiting_review", EXCLUDING);
+    const queue = await open();
+    await userEvent.click(within(queue).getByText("Calibration paper"));
+    const panel = await screen.findByRole("region", { name: "Screening Calibration paper" });
+    await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
+    expect(within(panel).getByRole("checkbox", { name: /E1/ })).not.toBeChecked();
+    expect(within(panel).getByLabelText("Reason")).toHaveValue("");
+  });
+
+  it("will not save a reason over the server's limit, and says why", async () => {
+    const long = { ...SCREENED, criteria: [{ id: "I1", kind: "inclusion", text: "x".repeat(999) }, CRITERIA[1]] };
+    server("awaiting_review", long);
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.click(within(panel).getByRole("radio", { name: /Include/ }));
+    expect(within(panel).getByRole("button", { name: "Save decision" })).toBeDisabled();
+    expect(within(panel).getByText(/the limit is 1000/)).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("checkbox", { name: /I1/ }));
+    await userEvent.type(within(panel).getByLabelText("Reason"), "Fits.");
+    expect(within(panel).getByRole("button", { name: "Save decision" })).toBeEnabled();
   });
 
   it("records nothing without the person's name", async () => {
