@@ -28,6 +28,7 @@ export function stageLabel(stage: string): string {
 
 export function stageTitle(stage: string): string {
   if (stage === "done") return "Review complete";
+  if (stage === "insights") return "Insights";
   return STAGES.find((s) => s.id === stage)?.title ?? stage;
 }
 

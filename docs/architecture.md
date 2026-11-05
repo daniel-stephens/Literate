@@ -1384,3 +1384,6 @@ a person put back (`after_person`), which is included, unsure and undecided toge
 agreement with an agent's exclusion stays under the agent and shows in `deciders`. Each `Bucket` has
 the paper ids behind its count; quote checks count answers, so their `count` can exceed the ids. The
 identification counts have no ids: they count records, and duplicates have no paper to open.
+
+The web UI's Insights view (`web/src/Insights.tsx`, H5-9) draws these with plain HTML and CSS and only
+reads; each number lists its papers, and a paper opens in the viewer.
