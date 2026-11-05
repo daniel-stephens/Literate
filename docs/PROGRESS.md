@@ -9,7 +9,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 the search-strategy appendix (H4-7) and the PRISMA-ScR checklist (H4-8). Also: "when I select the
 checkbox, it should automatically appear at the text input before save decision" (#301).
 
-**Merged by this session: 8 PRs** (#292, #296, #297, #298, #302, #312, #318, #319). A
+**Merged by this session: 14 PRs** (#292, #296, #297, #298, #302, #312, #318, #319, #321, and the five below). A
 parallel session merged #304 (H5-8) and #310 (H5-9) on 2026-11-05; all ten have rows below.
 
 **Needs a person.** The owner's Corpus Generation project is missing `searches/plan.v001.yaml`; the
@@ -19,7 +19,9 @@ agreement and Cohen's kappa -0.07 on 20 papers, worth a look before trusting the
 
 **Cost.** No live LLM calls this session; **$7.05** of the $25 cap as last recorded.
 
-**Next.** #320 (checklist follow-ups), then the oldest tech debt (#300, #263, #268, #243, #260).
+**Then, the same day:** tech debt #320, #300, #263, #268 and #327 (#322, #323, #325, #326, #328). Open follow-ups: #324.
+
+**Next.** #243, #260, #324, then the rest of the tech-debt list.
 
 ## Run summary, session 3 (2026-11-02, with the owner)
 
@@ -232,11 +234,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-11-02 | #279 H6-18 quote repair | #280 | 2 | A `not_found`/`wrong_page` quote gets one repair run for those questions, cited pages shown; kept only if its check ranks higher. Round 1 (approved): a `review.repaired` audit event and a `run_review` test. Live: quote-check rate 0.85 → 1.00, the first run past the review gate. | 6.93 |
-| 2026-11-02 | #281 H4-6 screening and charting CSV | #282 | 2 | `screening.csv` (final decisions with criterion text) and `charting.csv` (final answers with evidence). Round 1 blocker: a decision's criterion is a comma list (`I1,I2`), so most texts were empty; now each is spelled out and a dropped id is marked. | 6.93 |
-| 2026-11-02 | #283 H6-19 synthesis output rules | #284 | 2 | Live synthesis failed on a `research_questions` item the protocol never had. The schema now follows the protocol, and the protocol checks are output rules with correction turns; 6 turns. Round 1 major: a research-question correction test. | 7.04 |
-| 2026-11-02 | #285 H5-7 Reports panel | #286 | 2 | `GET /reports`, `GET /reports/{name}` and a Reports panel on the Synthesis view (Export now, download links). Round 1 (approved): the export file lists are held together by a test. | 7.04 |
-| 2026-11-02 | #287 H6-20 prose citations | #288 | 2 | The live report cited papers only as raw ids in its prose, so Evidence and References were empty. Ids become `[key]`s, lists in `()` or `[]` become one citation, and `cited_papers` feeds the report and the submit summary. Round 1: two majors (the summary count, an RQ-answer test) and the bracket guard removed. | 7.05 |
 | 2026-11-03 19:26Z | #290 H1-12a a person writes the scoping protocol without the agent | #292 | 2 | The owner asked to write the protocol without the chat. The person's version goes through the same edit path and is submitted for review in their name. | 7.05 |
 | 2026-11-03 19:50Z | #293 H1-12b1 the protocol as JSON for the form | #296 | 2 | The protocol as JSON for a form, and the form's edit logic, kept apart from the component for size. | 7.05 |
 | 2026-11-03 20:09Z | #294 H1-12b2 the protocol form component | #297 | 3 | A form for questions, research questions and criteria. | 7.05 |
@@ -247,6 +244,11 @@ Older rows: `docs/progress-archive.md`.
 | 2026-11-05 19:09Z | #299 H4-7a the search-strategy appendix | #312 | 4 | `search_strategy.md` from the search log: queries, dates, counts, approvers, failed, skipped and unrun searches, citation searching. Round 1: 11 findings (approvers taken from a retried merge, a missing draft stopping the export). Round 2 major: a rounds sentence for a project with no snowballing. Round 3 approved; round 4 re-checked a merge from main. Lessons: a wait loop on the PR head hangs if the push never happened; a PR that conflicts with main gets no CI run at all. | 7.05 |
 | 2026-11-05 19:25Z | #311 H4-7b the appendix as CSV | #318 | 2 | `search_strategy.csv`. Round 1 major: rows that could not be read were left out silently; plans and snowball rounds now have their own rows. Round 2 approved; three doc minors folded into #319. | 7.05 |
 | 2026-11-05 19:56Z | #317 H4-8 the PRISMA-ScR checklist | #319 | 3 | `prisma_scr_checklist.md`/`.csv`: 22 items, each with what the project recorded and the file with the detail. Round 1 blocker: items 9 and 10 said an agent screened and answered on a project done by hand; they now state the settings, then what the data shows. Round 2: a review log had been committed by `git add -A`. Round 3 approved; four minors in #320. Lesson: a method sentence for a paper must come from the records, never from the settings. | 7.05 |
+| 2026-11-05 20:27Z | #320 checklist follow-ups from #319 | #322 | 2 | Protocol items cite `protocol/questions.vNNN.yaml`; a merged plan whose file and runs are gone is named in items 7 and 8; item 20's notes tested. Round 1: a lost plan beside one that ran was missing from item 8. | 7.05 |
+| 2026-11-05 20:45Z | #300 protocol forms across stages and tabs | #323 | 2 | An open Amend form stays mounted across stages; Edit refuses to save over a draft saved elsewhere. Round 1 found the web UI never listened for `protocol.amended`, so other tabs missed an amendment that did not send the review back. #324 for a failed re-read. | 7.05 |
+| 2026-11-05 20:55Z | #263 an unknown review type in project.yaml | #325 | 1 | Refused when the project opens, with a message naming the type, instead of an unrecorded failure inside an agent turn. | 7.05 |
+| 2026-11-05 21:15Z | #268 review sample when version lines merge | #326 | 2 | The review calibration counts a person's answer only if it was recorded on the current sample's version line. Round 1 major: such answers looked finished on the Review page; those cells are now marked, hidden and started empty. Lesson: a server rule that changes what counts needs a matching state in the UI. | 7.05 |
+| 2026-11-05 21:34Z | #327 verify and wording for answers given again | #328 | 2 | A Verify is recorded under the protocol in force, so it counts for the calibration; the CLI names the answers to give again. Round 1 major: the test called the helper with the version, not `flow.verify`, so it could not catch the bug. | 7.05 |
 
 ## Lead notes
 
