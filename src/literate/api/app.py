@@ -52,6 +52,7 @@ from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
+from literate.core.insights import insights
 from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.models import PaperRecord
@@ -1066,6 +1067,11 @@ def create_app(
         with writing(slug):
             files, counts = export_all(ProjectStore.open(root, slug))
         return {"files": [f"reports/{f}" for f in files], "prisma": counts.model_dump(mode="json")}
+
+    @app.get("/projects/{slug}/insights")
+    def project_insights(slug: str) -> dict[str, Any]:
+        """The papers' flow and chart counts, each with the papers behind it (read-only)."""
+        return insights(ProjectStore.open(root, slug)).model_dump(mode="json")
 
     @app.get("/projects/{slug}/reports")
     def list_reports(slug: str) -> dict[str, Any]:

@@ -1357,3 +1357,11 @@ person's id and a reason are required, the text must parse and change something
 `review` if the questions changed after review was approved), and records the amendment in the
 brief (*Review question* and a line under *Decisions so far*; a failure there is a `brief.failed`
 event and the amendment stands).
+
+## Flow and chart counts (`literate.core.insights`, H5-8)
+
+`insights(store)` is read-only and backs `GET /projects/{slug}/insights`. Its `flow` always adds up:
+the library, less what the agent excluded (`after_agent`), less what a person then excluded, plus what
+a person put back (`after_person`), which is included, unsure and undecided together. A person's
+agreement with an agent's exclusion stays under the agent and shows in `deciders`. Each `Bucket` has
+the paper ids behind its count; quote checks count answers, so their `count` can exceed the ids.

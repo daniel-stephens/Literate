@@ -297,6 +297,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H5-6 Docs: README quick start, architecture page, how to add a stage, a tool, a runtime, a review type.
 - H5-7 Web UI: a Reports panel to export and download every report file (found walking the owner's
   review end to end: the exports were only reachable on disk).
+- H5-8 The papers' flow and chart counts as JSON, each number with its papers (owner's request).
+- H5-9 Web UI: an Insights view with the flow diagram and the charts; every number opens its papers.
 
 **H6 — Findings from the first live eval** (run `eval-benchmarks-20261020`, #106; in order). H6 comes
 before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in progress.
