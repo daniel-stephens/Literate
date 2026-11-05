@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
-import { withCriteria } from "./reasonLines";
+import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
 import { Blockers, Chips, Steps, count, typing } from "./Workbench";
@@ -482,10 +482,11 @@ function Screen({
     };
   }, [slug, row.paper.id]);
 
+  const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
+
   /** Tick exactly `next`; the Reason box gains or loses each criterion's line with it (#301). */
   function pick(next: string[]) {
-    const textOf = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
-    setReason((now) => withCriteria(now, ids, next, textOf));
+    setReason((now) => withCriteria(now, ids, next, text));
     setIds(next);
   }
 
@@ -523,9 +524,9 @@ function Screen({
   }, []);
 
   const paper = details ?? row.paper;
-  const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
   const excludes = (id: string) => criteria.find((c) => c.id === id)?.kind === "exclusion";
-  const canSave = named && !busy && decision !== null && reason.trim() !== "";
+  const tooLong = reasonLength(reason) > MAX_REASON; // the ticked criteria alone can pass the limit
+  const canSave = named && !busy && decision !== null && reason.trim() !== "" && !tooLong;
 
   return (
     <section className="screen-panel" aria-label={`Screening ${paper.title}`}>
@@ -681,6 +682,11 @@ function Screen({
                 }}
               />
             </label>
+            {tooLong && (
+              <p className="error">
+                The reason is {reasonLength(reason)} characters; the limit is {MAX_REASON}. Shorten it or untick a criterion.
+              </p>
+            )}
             <div className="actions">
               <button type="submit" disabled={!canSave}>
                 Save decision

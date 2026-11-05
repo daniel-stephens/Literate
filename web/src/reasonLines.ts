@@ -1,10 +1,26 @@
 // The Reason box on the Filter page lists the ticked criteria (#301): ticking one adds a line
-// "ID: text", unticking takes that line out again. Whatever the person typed stays, and a criterion
-// line they edited is theirs, so it is not removed.
+// "ID: text.", unticking takes that line out again. Whatever the person typed stays, and a criterion
+// line they edited is theirs, so it is not removed. The server stores the reason with its
+// whitespace collapsed (`core.decisions.human_decision`), so the lines end in a full stop to read as
+// sentences once joined: "Written in German. E1: Not in English."
 
-/** The line a ticked criterion adds to the reason. */
+/** The server's limit on a reason, after it collapses whitespace (`core.decisions.MAX_REASON`). */
+export const MAX_REASON = 1000;
+
+/** The reason's length as the server counts it: runs of whitespace are one space. */
+export function reasonLength(reason: string): number {
+  return squeeze(reason).length;
+}
+
+/** The line a ticked criterion adds to the reason: one line, ending as a sentence. */
 export function criterionLine(id: string, text: string | null): string {
-  return text ? `${id}: ${text}` : id;
+  const said = text ? squeeze(text) : "";
+  if (said === "") return id;
+  return `${id}: ${said}${/[.!?]$/.test(said) ? "" : "."}`;
+}
+
+function squeeze(text: string): string {
+  return text.split(/\s+/).filter(Boolean).join(" ");
 }
 
 /**
