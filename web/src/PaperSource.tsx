@@ -61,10 +61,15 @@ export default function PaperSource({ slug, paper, answer, canTake, named, onSho
     onShown?.(shown);
   }, [shown, onShown]);
 
+  // within the text pane only: the answers beside it must not move
   useEffect(() => {
-    const mark = textPane.current?.querySelector("mark");
-    if (mark && typeof mark.scrollIntoView === "function") mark.scrollIntoView({ block: "center" });
-  }, [shown, ranges.length, pane]);
+    const scroller = textPane.current;
+    const mark = scroller?.querySelector("mark");
+    if (!scroller || !mark) return;
+    const from = scroller.getBoundingClientRect();
+    const to = mark.getBoundingClientRect();
+    scroller.scrollTop += to.top - from.top - (scroller.clientHeight - to.height) / 2;
+  }, [shown, ranges.length, pane, chosen]);
 
   /** The text selected in the page pane becomes the quote, on the page shown. */
   function takeSelection() {
