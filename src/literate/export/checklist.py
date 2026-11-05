@@ -91,7 +91,7 @@ class Checklist(BaseModel):
 class _Facts(BaseModel):
     """What the items are filled from, read once."""
 
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+    model_config = ConfigDict(frozen=True)
 
     title: str
     settings: ReviewSettings
@@ -105,24 +105,31 @@ class _Facts(BaseModel):
     """(answers from people, answers from the agent) among the final answers."""
     report: str | None
     """The newest report file's name, when one is written."""
+    signed_off: bool
+    """Whether the review is past its last checkpoint, so the newest report is signed off."""
 
 
 def prisma_scr_checklist(store: ProjectStore) -> Checklist:
-    """The checklist of ``store``'s review, each item filled from what the project recorded."""
-    settings = store.settings
-    if settings.reporting_checklist != SCOPING_CHECKLIST:
+    """The checklist of ``store``'s review, each item filled from what the project recorded.
+
+    Both the review type and its settings must be scoping: the type is what the paper says it is,
+    and the settings say which checklist it reports against. Any other pair gets a note.
+    """
+    meta, settings = store.meta, store.settings
+    if meta.review_type != "scoping" or settings.reporting_checklist != SCOPING_CHECKLIST:
         return Checklist(
             name=settings.reporting_checklist,
-            review_type=store.meta.review_type,
+            review_type=meta.review_type,
             note=(
-                f"This is a {store.meta.review_type} review, reported against "
-                f"{settings.reporting_checklist}. That checklist is not implemented yet, so no "
-                "items are listed; the PRISMA-ScR checklist is for scoping reviews only."
+                f"This {meta.review_type} review uses the {meta.settings_bundle} settings, which "
+                f"report against {settings.reporting_checklist}. That checklist is not implemented "
+                "yet; the PRISMA-ScR checklist is only for a scoping review with scoping settings, "
+                "so no items are listed."
             ),
         )
     facts = _facts(store)
     rows = [_item(i, facts) for i in range(1, len(ITEMS) + 1)]
-    return Checklist(name=SCOPING_CHECKLIST, review_type=store.meta.review_type, items=tuple(rows))
+    return Checklist(name=SCOPING_CHECKLIST, review_type=meta.review_type, items=tuple(rows))
 
 
 def _facts(store: ProjectStore) -> _Facts:
@@ -143,6 +150,7 @@ def _facts(store: ProjectStore) -> _Facts:
         calibration=calibration_report(store) if counts.screening.screened else None,
         answers_by=(sources.count("person"), sources.count("agent")),
         report=f"report.v{reports[-1]:03d}.md" if reports else None,
+        signed_off=store.meta.current_stage == "done",
     )
 
 
@@ -229,9 +237,12 @@ def _sources(f: _Facts) -> _Filled:
     lookups = sorted(
         {lk.database for c in f.strategy.citation_searches for lk in c.lookups if lk.ok}
     )
+    cited = f.strategy.identification.records_from_citation_searching
     if lookups:
-        rounds = len(f.strategy.citation_searches)
+        rounds = sum(1 for c in f.strategy.citation_searches if any(lk.ok for lk in c.lookups))
         parts.append(f"Citation searching in {', '.join(lookups)} ({rounds} round(s)).")
+    elif cited:
+        parts.append(f"Citation searching added {cited} records (its lookups could not be read).")
     uploads = f.strategy.identification.records_from_uploads
     if uploads:
         parts.append(f"Papers uploaded by hand: {uploads}.")
@@ -252,11 +263,18 @@ def _search(f: _Facts) -> _Filled:
 
 
 def _selection(f: _Facts) -> _Filled:
-    s = f.settings
+    s, screen = f.settings, f.counts.screening
     text = (
-        f"{s.reviewers} reviewer(s) per paper; an agent screened against the criteria "
-        f"({'it may' if s.agent_may_exclude_alone else 'it may not'} exclude a paper alone); "
-        f"people check {_checked(s)}."
+        f"Settings: {s.reviewers} reviewer(s) per paper; an agent may screen against the "
+        f"criteria but {'may' if s.agent_may_exclude_alone else 'may not'} exclude a paper alone; "
+        f"people must check {_checked(s)}."
+    )
+    if not screen.screened:
+        return "partly", text + " No paper has been screened yet.", []
+    text += (
+        f" Screened: {screen.agent_screened_person_checked} by the agent and checked by a person, "
+        f"{screen.agent_screened_unchecked} by the agent alone, {screen.people_only} by people "
+        "only."
     )
     cal = f.calibration
     if cal is not None and cal.n:
@@ -266,10 +284,15 @@ def _selection(f: _Facts) -> _Filled:
             f" Calibration on {cal.n} of {len(cal.sample)} papers: agreement {agree:.0%}, "
             f"Cohen's kappa {kappa}."
         )
-    elif s.calibration_size:
-        text += f" Calibration sample: {s.calibration_size} papers, not yet labelled."
-    if not f.counts.screening.screened:
-        return "partly", text + " No paper has been screened yet.", []
+    elif cal is not None and cal.labelled:
+        text += (
+            f" Calibration sample: people labelled {len(cal.labelled)} of {len(cal.sample)} "
+            "papers; the agent did not screen them, so agreement was not measured."
+        )
+    elif cal is not None and cal.sample:
+        text += f" Calibration sample: {len(cal.sample)} papers, not yet labelled."
+    if screen.awaiting:
+        return "partly", text + f" {screen.awaiting} papers are still to screen.", ["screening.csv"]
     return "reported", text, ["screening.csv"]
 
 
@@ -283,16 +306,28 @@ def _checked(settings: ReviewSettings) -> str:
 
 
 def _charting(f: _Facts) -> _Filled:
-    people, agent = f.answers_by
     if f.protocol is None:
         return _yours("no protocol has been adopted yet.")
-    text = (
-        "An agent answered each extract question for each included paper, quoting the text "
-        "and page it relied on; people can check and correct each answer."
-    )
+    people, agent = f.answers_by
     if people + agent == 0:
-        return "partly", text + " No answer has been recorded yet.", []
-    text += f" Final answers: {people} from people, {agent} from the agent."
+        text = (
+            "No answer has been recorded yet. An agent may answer each extract question, quoting "
+            "the text and page it relied on, and people may answer or correct any answer."
+        )
+        return "partly", text, []
+    if agent == 0:
+        text = f"People answered the extract questions ({people} final answers)."
+    elif people == 0:
+        text = (
+            "An agent answered the extract questions, quoting the text and page it relied on; "
+            f"no person changed an answer ({agent} final answers)."
+        )
+    else:
+        text = (
+            "An agent answered the extract questions, quoting the text and page it relied on; "
+            f"people answered or corrected some. Final answers: {people} from people, {agent} "
+            "from the agent."
+        )
     return "reported", text, ["charting.csv"]
 
 
@@ -317,7 +352,15 @@ def _synthesis_method(f: _Facts) -> _Filled:
         "An agent summarised the answers to each question into themes, gaps and "
         "contradictions, each citing its papers."
     )
-    return "reported", text, [f.report]
+    return _report_status(f), _report_note(f, text), [f.report]
+
+
+def _report_status(f: _Facts) -> Status:
+    return "reported" if f.signed_off else "partly"
+
+
+def _report_note(f: _Facts, text: str) -> str:
+    return text if f.signed_off else text + " The report is not signed off yet."
 
 
 def _selection_results(f: _Facts) -> _Filled:
@@ -327,7 +370,7 @@ def _selection_results(f: _Facts) -> _Filled:
         + ident.records_from_uploads
         + ident.records_from_citation_searching
     )
-    if not found:
+    if not found and not screen.screened:
         return _yours("no records have been identified yet.")
     text = (
         f"Records from databases: {ident.records_from_databases}; uploaded: "
@@ -338,8 +381,10 @@ def _selection_results(f: _Facts) -> _Filled:
     if screen.excluded_by_criterion:
         reasons = ", ".join(f"{c} {n}" for c, n in screen.excluded_by_criterion.items())
         text += f" ({reasons})"
-    text += f"; included: {inc.included}."
-    status: Status = "reported" if screen.screened else "partly"
+    text += (
+        f"; unsure: {screen.unsure}; still to screen: {screen.awaiting}; included: {inc.included}."
+    )
+    status: Status = "reported" if screen.screened and not screen.awaiting else "partly"
     return status, text, ["prisma.json", "prisma.md"]
 
 
@@ -362,14 +407,18 @@ def _results(f: _Facts) -> _Filled:
 def _synthesis(f: _Facts) -> _Filled:
     if f.report is None:
         return _yours("no report has been written yet.")
-    return "reported", "The findings for each question, with citations.", [f.report]
+    text = "The findings for each question, with citations."
+    return _report_status(f), _report_note(f, text), [f.report]
 
 
 def _summary(f: _Facts) -> _Filled:
     if f.report is None:
         return _yours("no report has been written yet.")
-    text = "The report's overview is a starting point; the discussion is the authors'."
-    return "partly", text, [f.report]
+    text = (
+        "Not recorded by the project: the summary is the authors' to write; the report's "
+        "overview is a starting point."
+    )
+    return NOT_REPORTED, text, [f.report]
 
 
 def _limitations(f: _Facts) -> _Filled:
@@ -391,9 +440,10 @@ def _limitations(f: _Facts) -> _Filled:
             )
         for lk in c.lookups:
             if lk.failed or lk.skipped:
+                why = "; ".join(f"{reason} ({n})" for reason, n in lk.reasons)
                 notes.append(
                     f"{lk.database} {lk.direction} lookups in snowball v{c.snowball_version}: "
-                    f"{lk.failed} failed, {lk.skipped} skipped"
+                    f"{lk.failed} failed, {lk.skipped} skipped" + (f" ({why})" if why else "")
                 )
     if f.counts.inclusion.not_retrieved:
         notes.append(f"{f.counts.inclusion.not_retrieved} included papers have no full text")
@@ -458,7 +508,7 @@ def checklist_md(checklist: Checklist) -> str:
 
 
 def _cell(text: str) -> str:
-    return " ".join(text.split()).replace("|", "\\|")
+    return " ".join(text.split()).replace("\\", "\\\\").replace("|", "\\|")
 
 
 def checklist_csv(checklist: Checklist) -> str:

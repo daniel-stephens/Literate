@@ -1220,8 +1220,10 @@ PRISMA-ScR items, in order, from the adopted protocol and its amendments, the se
 calibration, `search_strategy`, `prisma` and the final answers. Each item has a status
 (`reported`, `partly`, `not reported`), what the project recorded, and the file with the detail.
 Item 20 (limitations) lists failed, skipped and unrun searches and lookups, missing full texts and
-unchecked agent decisions as starting points. A review type whose checklist is not PRISMA-ScR gets
-a note and no items. It is written as `prisma_scr_checklist.md` and `.csv`.
+unchecked agent decisions as starting points. Items 9 and 10 say what the
+settings permit and then what the data shows (who screened, who answered), so a review done by hand
+is not described as the agent's. Report items are `partly` until the sign-off. A review whose type
+or settings are not scoping gets a note and no items. It is written as `prisma_scr_checklist.md` and `.csv`.
 `literate export <slug>` runs it all at any checkpoint.
 Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
 `export.failed` (the error); the sign-off stands either way.

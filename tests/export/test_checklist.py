@@ -11,6 +11,7 @@ from literate.export.checklist import (
     CHECKLIST_COLUMNS,
     ITEMS,
     NOT_REPORTED,
+    Checklist,
     ChecklistItem,
     checklist_csv,
     checklist_md,
@@ -45,7 +46,7 @@ def test_a_searched_project_cites_its_data_and_files(tmp_path: Path) -> None:
     assert "Papers uploaded by hand: 1." in sources.recorded
     assert items[8].status == "reported" and "(2 ran)" in items[8].recorded
     assert items[11].status == "reported" and "Q1:" in items[11].recorded
-    assert "people check every include and unsure decision." in items[9].recorded
+    assert "people must check every include and unsure decision." in items[9].recorded
     # no quality appraisal in the scoping bundle: reporting that is the answer
     assert items[12].status == items[16].status == "reported"
     assert "Not done" in items[12].recorded
@@ -162,3 +163,123 @@ def test_an_unreadable_snowball_draft_is_a_limitation(tmp_path: Path) -> None:
     flow = _searched(tmp_path)
     (tmp_path / "demo" / "searches" / "snowball.v001.yaml").unlink()
     assert "snowball v1 draft could not be read" in _items(flow)[20].recorded
+
+
+def test_a_project_screened_by_people_does_not_claim_an_agent_did(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_review(flow)  # people screened every paper and labelled the calibration sample
+    selection = _items(flow)[9]
+    assert selection.status == "reported" and selection.where == ("screening.csv",)
+    assert "0 by the agent and checked by a person, 0 by the agent alone, 4 by people only" in (
+        selection.recorded
+    )
+    assert "an agent screened" not in selection.recorded
+    assert "people labelled 4 of 4 papers; the agent did not screen them" in selection.recorded
+    assert "not yet labelled" not in selection.recorded
+
+
+def test_answers_report_and_calibration_fill_their_items(tmp_path: Path) -> None:
+    from tests.export.test_tables import HUMAN as PERSON
+    from tests.export.test_tables import _answer, _flow, _screened
+
+    flow = _flow(tmp_path)
+    _screened(flow)  # p-a by the agent, p-b overturned by a person, p-c excluded, p-d waiting
+    for paper in ("p-a", "p-b"):
+        _answer(flow, paper, "Q1", "review-agent")
+        _answer(flow, paper, "Q2", "review-agent", answer="yes")
+    _answer(flow, "p-b", "Q1", PERSON)
+    items = _items(flow)
+    nine = items[9]
+    assert nine.status == "partly"  # p-d is still to screen
+    assert "Calibration on 1 of " in nine.recorded and "agreement 0%" in nine.recorded
+    assert "1 papers are still to screen." in nine.recorded
+    ten = items[10]
+    assert (ten.status, ten.where) == ("reported", ("charting.csv",))
+    assert "Final answers: 1 from people, 3 from the agent." in ten.recorded
+    fourteen = items[14]
+    assert fourteen.status == "partly" and "excluded: 1 (E1 1)" in fourteen.recorded
+    assert "unsure: 0; still to screen: 1; included: 2." in fourteen.recorded
+    for n in (15, 17):
+        assert items[n].status == "reported" and "2 of 2 included papers" in items[n].recorded
+    assert items[15].where == ("charting.csv",) and items[17].where == ("charting.csv",)
+    for n in (13, 18, 19):
+        assert items[n].status == NOT_REPORTED and "no report" in items[n].recorded
+
+    flow.store.write_version("report", "# Report\n")
+    items = _items(flow)
+    for n in (13, 18):
+        assert items[n].status == "partly" and items[n].where == ("report.v001.md",)
+        assert items[n].recorded.endswith("The report is not signed off yet.")
+    assert items[17].where == ("charting.csv", "report.v001.md")
+    assert items[19].status == NOT_REPORTED and items[19].where == ("report.v001.md",)
+    assert "overview is a starting point" in items[19].recorded
+
+    flow.store.update_meta(current_stage="done", stage_status="approved")
+    items = _items(flow)
+    assert items[13].status == items[18].status == "reported"
+    assert "not signed off" not in items[13].recorded
+
+
+def test_people_only_answers_say_so(tmp_path: Path) -> None:
+    from tests.export.test_tables import HUMAN as PERSON
+    from tests.export.test_tables import _answer, _flow, _screened
+
+    flow = _flow(tmp_path)
+    _screened(flow)
+    _answer(flow, "p-a", "Q1", PERSON)
+    ten = _items(flow)[10]
+    assert ten.recorded == "People answered the extract questions (1 final answers)."
+    assert "agent" not in ten.recorded
+
+
+def test_a_failed_search_and_failed_lookups_are_limitations(tmp_path: Path) -> None:
+    from typing import Any
+
+    from tests.stages.test_search import _Flaky
+    from tests.stages.test_snowball import provider
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_gather_search(flow, SEEDS)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    _planned(flow, tracker)
+    flow.approve_queries(by=APPROVER)
+    run_searches(flow, _Flaky())
+    flow.approve("gather.search", by=HUMAN)
+    limits = _items(flow)[20].recorded
+    assert "arxiv search failed: " in limits and "HTTP 404" in limits
+
+    from literate.connectors.base import ConnectorError
+
+    def s2_down(name: str) -> Any:
+        if name == "semantic_scholar":
+            raise ConnectorError("semantic_scholar: HTTP 429 Too Many Requests")
+        return provider(name)
+
+    flow = _searched(tmp_path / "second", snowball_provider=s2_down)
+    limits = _items(flow)[20].recorded
+    assert "semantic_scholar citations lookups in snowball v1: 7 failed, 0 skipped (" in limits
+    assert "HTTP 429 Too Many Requests (7)" in limits  # the reason, with how often
+
+
+def test_a_mismatched_type_and_settings_get_the_note(tmp_path: Path) -> None:
+    for review_type, bundle in (("scoping", "systematic"), ("systematic", "scoping")):
+        flow = ProjectFlow.create(tmp_path / bundle, "x", "X", review_type, settings_bundle=bundle)
+        checklist = prisma_scr_checklist(flow.store)
+        assert checklist.items == () and checklist.note is not None
+        assert f"This {review_type} review uses the {bundle} settings" in checklist.note
+
+
+def test_citation_searching_is_named_when_its_lookups_cannot_be_read(tmp_path: Path) -> None:
+    flow = _searched(tmp_path)
+    (tmp_path / "demo" / "searches" / "snowball.v001.yaml").unlink()
+    sources = _items(flow)[7].recorded
+    assert "Citation searching added 1 records (its lookups could not be read)." in sources
+
+
+def test_a_backslash_before_a_pipe_cannot_split_a_cell() -> None:
+    item = ChecklistItem(
+        number=1, section="Title", topic="Title", status="partly", recorded="a\\|b", where=()
+    )
+    checklist = Checklist(name="PRISMA-ScR", review_type="scoping", items=(item,))
+    (row,) = [line for line in checklist_md(checklist).splitlines() if line.startswith("| 1 |")]
+    assert "a\\\\\\|b" in row and row.count(" | ") == 5
