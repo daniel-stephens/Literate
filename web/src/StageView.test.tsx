@@ -485,12 +485,13 @@ describe("StageView", () => {
     expect(screen.getByText("Protocol v1")).toBeInTheDocument(); // the adopted protocol stays readable
   });
 
-  it("keeps an open amendment when the person looks at another stage and comes back", async () => {
+  it("keeps an open amendment across stages and flags one made elsewhere meanwhile", async () => {
     const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
+    const adopted = { text: PROTOCOL };
     mockApi((method, path) => {
       if (method === "GET" && path === "/projects/demo") return [200, later];
       if (method === "GET" && path === "/projects/demo/checkpoints/scoping")
-        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL }];
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: adopted.text }];
       if (method === "GET" && path === "/projects/demo/protocol/amendments") return [200, { amendments: [] }];
       if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
         return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
@@ -505,15 +506,25 @@ describe("StageView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
     expect(screen.getByLabelText("Reason for the amendment")).toHaveValue("Narrow it");
     expect(screen.getByLabelText("Protocol text")).toHaveValue(PROTOCOL);
+
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    adopted.text = PROTOCOL + "# amended in another tab\n";
+    act(() => FakeEventSource.emit("protocol.amended")); // recorded while the form is hidden
+    await waitFor(() =>
+      expect(screen.getByText(/The protocol was amended while you were editing/)).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    expect(screen.getByText(/The protocol was amended while you were editing/)).toBeVisible();
+    expect(screen.getByLabelText("Reason for the amendment")).toHaveValue("Narrow it");
   });
 
   it("will not save an edit over a draft saved elsewhere while the form was open", async () => {
     const current = { status: status() };
     const base = scopingAwaitingReview(current);
-    const shown = { version: 1, text: PROTOCOL };
+    const shown = { version: 1, text: PROTOCOL, protocol: STRUCTURED };
     mockApi((method, path, body) => {
       if (method === "GET" && path === "/projects/demo/checkpoints/scoping") {
-        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: shown.version, text: shown.text, protocol: STRUCTURED }];
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: shown.version, text: shown.text, protocol: shown.protocol }];
       }
       return base(method, path, body);
     });
@@ -523,12 +534,14 @@ describe("StageView", () => {
     await userEvent.type(screen.getByLabelText("E1 text"), "Not in English");
     expect(screen.getByRole("button", { name: "Save as new version" })).toBeEnabled();
     shown.version = 2; // saved from another tab or the CLI
+    shown.protocol = { ...STRUCTURED, review_question: "Why, in v2?" };
     act(() => FakeEventSource.emit("stage.submit"));
     expect(await screen.findByText(/The draft was saved as v2 while you were editing/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save as new version" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Start again" }));
     expect(screen.queryByText(/while you were editing/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("E1 text")).not.toBeInTheDocument(); // the form is on v2 now
+    expect(screen.queryByLabelText("E1 text")).not.toBeInTheDocument(); // the person's edit is replaced
+    expect(screen.getByLabelText("Review question")).toHaveValue("Why, in v2?"); // by v2
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });
 

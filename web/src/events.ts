@@ -138,6 +138,7 @@ export const WATCHED = [
   "stage.fail",
   "protocol.adopted",
   "protocol.edited",
+  "protocol.amended",
   "brief.updated",
   "job.queued",
   "job.done",

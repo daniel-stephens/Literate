@@ -116,6 +116,22 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const [past, setPast] = useState<{ stage: string; draft: Draft } | null>(null);
   // the adopted protocol, kept once read so an open Amend form survives a look at another stage
   const [adopted, setAdopted] = useState<Draft | null>(null);
+  const keepsAdopted = adopted !== null;
+  useEffect(() => {
+    // re-read it on every recorded event, on any stage: an amendment made elsewhere while the form
+    // was hidden must show as stale the moment the person comes back, not after a reload
+    if (!keepsAdopted) return;
+    let current = true;
+    api
+      .draft(slug, "scoping")
+      .then((loaded) => {
+        if (current) setAdopted(loaded);
+      })
+      .catch(() => {}); // the copy already held stays; the stage view reports a failing project
+    return () => {
+      current = false;
+    };
+  }, [slug, keepsAdopted, revision]);
   useEffect(() => {
     if (pastStage === null) return;
     let current = true;
