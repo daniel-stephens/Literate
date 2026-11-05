@@ -67,6 +67,7 @@ def run_citation_lookup(
         kind=direction,
         by=by,
         seed_paper=paper_id,
+        limit=limit,
     )
     records: list[PaperRecord] = []
     try:

@@ -172,7 +172,7 @@ def test_export_all_writes_both_tables(tmp_path: Path) -> None:
     flow = _flow(tmp_path)
     _screened(flow)
     files, _ = export_all(flow.store)
-    assert files[-2:] == ["screening.csv", "charting.csv"]
+    assert files[4:6] == ["screening.csv", "charting.csv"]
     assert flow.store.read_report_artifact("screening.csv") == screening_csv(flow.store)
     assert flow.store.read_report_artifact("charting.csv").startswith(
         "id,citation_key,title,year,Q1"
