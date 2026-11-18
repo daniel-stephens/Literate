@@ -276,6 +276,25 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).
 - H3-2 Calibration flow and agreement metrics; bundle-driven human checks.
 - H3-3 Manual filter path and the shared decision record.
+- H3-4 Learning from the person (owner's request, 2026-11-18: "an agentic active learning that
+  learns a user's patterns from 20 documents", with "a section for them to write what they are
+  thinking", or the chat). A written **screening guide** the person approves: rules learned from
+  their labels, reasons and notes, each rule citing the papers it came from; the filter agent reads
+  the adopted guide. Split: H3-4a1 decision notes and the guide record (a person writes or adopts a
+  version; the filter agent reads it; decisions record the guide version); H3-4a2 general screening
+  notes and the API routes for notes and the guide; H3-4b the guide agent drafts a
+  guide from labels, notes and the Filter chat; H3-4c the web UI (a note per paper, a general notes
+  box, the guide panel).
+- H3-5 Active learning rounds: the person labels 5 random papers; the guide agent drafts a guide;
+  the filter agent pre-screens the library with it, verdicts hidden; the next 5 are the papers it is
+  least sure of; repeat to `calibration_size`. Each disagreement in a round becomes a proposed guide
+  change the person accepts, edits or rejects.
+- H3-6 Blind held-out check: after learning, 10 further random papers are labelled blind and
+  agreement and kappa are reported on those only. Below kappa 0.7 the person chooses: another round
+  of 5 then a fresh check, go ahead with a recorded reason (reported in the checklist), or screen
+  the rest themselves.
+- H3-7 Learning from overturns: during full screening, a batch of the person's overturns leads to
+  proposed guide changes; papers already screened are re-screened only on request.
 
 **H4 — Review and synthesis**
 - H4-1 Q&A review agent with quote + page; quote check (§3.8).

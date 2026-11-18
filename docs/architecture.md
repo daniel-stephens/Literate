@@ -947,6 +947,25 @@ unchanged. `show <slug> filter` lists people's decisions too. `literate decide <
 labels.yaml` records every row of `labels: [{paper, decision, criterion, reason}]` (`provisional`
 allowed; a missing or null criterion is `manual`; every value must be text), all checked first.
 
+## The person's notes and the screening guide (`literate.core.guide`, H3-4a)
+
+The filter agent learns how a person screens through a written guide the person approves (owner's
+choice, 2026-11-18). A person's decision may carry a `note`, their own thinking on the paper (up to
+2000 characters; `literate decide … --note`). The labels, these notes and (H3-4a2, H3-4b) general
+screening notes and the Filter chat are what a guide is learned from.
+
+A guide is `protocol/screening-guide.vNNN.yaml`: `{protocol_version, by, rules: [{id, criterion,
+text, from_papers}]}`. `check_guide` numbers the rules `G1`… and refuses more than 30 rules, a blank
+or over-long text (500), a criterion that is neither a protocol id nor `general`, or a paper not in
+the library. `write_guide` is a person writing one: the next version, adopted at once
+(`guide.adopted {version}`). `adopt_guide` adopts an existing version, such as one the guide agent
+drafted, and refuses one written under criteria that have changed since. `adopted_guide` is the
+latest adopted version whose protocol version is in `screening_versions`, so a criteria amendment
+leaves none in force. All of these need a person's id and the project at `filter` (else
+`TransitionError`, 409). The filter agent's first message lists the adopted guide's rules after
+the criteria, as the person's approved guidance, and every agent decision records `guide_version`.
+The API routes follow in H3-4a2.
+
 ## Calibration (`literate.core.calibration`, H3-2b)
 
 `calibration_sample(store)` is the first `calibration_size` library papers ordered by

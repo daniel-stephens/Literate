@@ -639,8 +639,11 @@ def cmd_decide(args: argparse.Namespace, out: Output) -> int:
         if not args.reason:
             raise CliError("--reason is required")
         rows = [(args.paper, args.decision, args.criterion, args.reason)]
+    if args.note is not None and args.file is not None:
+        raise CliError("--note goes with one paper, not --file")
     flow = ProjectFlow(_open(args))
-    decisions = flow.decide(rows, by=by)
+    notes = {str(args.paper): str(args.note)} if args.note is not None else None
+    decisions = flow.decide(rows, by=by, notes=notes)
     out.fact("recorded", len(decisions))
     out.fact(
         "decisions",
@@ -1041,6 +1044,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--criterion", default=MANUAL, help="criterion ids joined by commas (default: manual)"
     )
     decide.add_argument("--reason", default=None, help="why (required for one paper)")
+    decide.add_argument(
+        "--note", default=None, help="your own thinking on the paper, for the screening guide"
+    )
     decide.add_argument("--file", default=None, help="a labels file (YAML) instead of one paper")
     decide.add_argument("--by", default=None, help="your id (default: $USER)")
     decide.set_defaults(func=cmd_decide)

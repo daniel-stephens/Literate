@@ -16,11 +16,14 @@ a person confirms or overturns it (H3-2, H3-3).
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.calibration import calibration_sample, record_calibration
 from literate.core.decisions import FILTER_AGENT, latest_agent_decisions, latest_human_decisions
 from literate.core.flow import ProjectFlow
+from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, DecisionValue, Event, PaperRecord
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -114,8 +117,12 @@ def screen_paper(
     model: str | None = None,
     max_turns: int = 8,
     seed: int | None = None,
+    guide: AdoptedGuide | None | Literal["read"] = "read",
 ) -> ScreeningOutcome:
     """Have the agent judge ``paper_id`` against the adopted protocol and record the decision.
+
+    ``guide`` is the adopted screening guide (H3-4a); by default it is read from the store, and a
+    whole-library run reads it once and passes it in.
 
     Raises:
         TransitionError: ``filter`` is not the current checkpoint or not drafting, the project has
@@ -136,12 +143,16 @@ def screen_paper(
     if not criterion_ids(protocol):
         raise TransitionError(f"protocol v{version} has no inclusion or exclusion criteria")
     paper = store.read_paper(paper_id)  # UnknownRecordError for an unknown id
+    if guide == "read":
+        guide = adopted_guide(store)
     task, tools = build_task(
         store,
         CHECKPOINT,
         SYSTEM_PROMPT,
         tracker,
-        messages=[Message(role="user", content=paper_message(store, protocol, paper, request))],
+        messages=[
+            Message(role="user", content=paper_message(store, protocol, paper, request, guide))
+        ],
         output_schema=SCREENING_OUTPUT_SCHEMA,
         model=model,
         max_turns=max_turns,
@@ -170,6 +181,7 @@ def screen_paper(
             by=AGENT_ID,
             protocol_version=version,
             checks=list(screening.checks),
+            guide_version=guide.version if guide else None,
         ),
     )
     return ScreeningOutcome(
@@ -184,10 +196,14 @@ def screen_paper(
 
 
 def paper_message(
-    store: ProjectStore, protocol: Protocol, paper: PaperRecord, request: str = ""
+    store: ProjectStore,
+    protocol: Protocol,
+    paper: PaperRecord,
+    request: str = "",
+    guide: AdoptedGuide | None = None,
 ) -> str:
-    """The agent's first message: the person's ``request`` if any, the question, the criteria and
-    what is known of the paper."""
+    """The agent's first message: the person's ``request`` if any, the question, the criteria, the
+    adopted screening ``guide`` if any (H3-4a) and what is known of the paper."""
     criteria = "\n".join(
         [f"- {c.id} (include if met): {c.text}" for c in protocol.inclusion]
         + [
@@ -211,7 +227,8 @@ def paper_message(
     asks = f"The person asks:\n{request.strip()}\n\n" if request.strip() else ""
     question = f"Review question: {protocol.review_question}"
     paper_text = data_text("\n".join(lines))
-    return f"{asks}{question}\n\nCriteria:\n{criteria}\n\n<paper>\n{paper_text}\n</paper>"
+    rules = f"\n\n{data_text(guide_message(guide))}" if guide and guide.guide.rules else ""
+    return f"{asks}{question}\n\nCriteria:\n{criteria}{rules}\n\n<paper>\n{paper_text}\n</paper>"
 
 
 def _first_text(store: ProjectStore, paper_id: str) -> str:
@@ -314,6 +331,7 @@ def run_filter(
     screened = 0
     attempted = 0
     cost = 0.0
+    guide = adopted_guide(store)  # once per run, not per paper
     done = set(latest_agent_decisions(store))
     in_sample = set(sample)
     order = [*sample, *(p for p in papers if p not in in_sample)]
@@ -329,7 +347,14 @@ def run_filter(
             if tracker.remaining() <= 0:
                 return _stop(flow, "budget", "budget: no budget left for screening", screened, cost)
             outcome = screen_paper(
-                flow, runtime, tracker, paper_id, request=request, model=model, seed=seed
+                flow,
+                runtime,
+                tracker,
+                paper_id,
+                request=request,
+                model=model,
+                seed=seed,
+                guide=guide,
             )
             cost += outcome.cost_usd
             if outcome.ok:
