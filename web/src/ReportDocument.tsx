@@ -2,7 +2,7 @@
 // citation a short author-year link. A citation opens a panel beside the text with that paper's
 // answers, each with its quote, page and quote check, so a claim can be checked against its
 // evidence without leaving the report; Open the paper shows the paper itself.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "./api";
 import PaperViewer from "./PaperViewer";
@@ -23,6 +23,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
   const [viewing, setViewing] = useState<Paper | null>(null);
 
   const cite = (key: string) => setOpen(byKey.get(key) ?? null);
+  const close = useCallback(() => setOpen(null), []); // stable, so the panel's key listener stays put
   return (
     <div className={`report-layout${open ? " with-panel" : ""}`}>
       <article className="report-doc" aria-label={`Report v${version}`}>
@@ -47,7 +48,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
           lines={report.evidence[open.key] ?? []}
           viewerOpen={viewing !== null}
           onView={setViewing}
-          onClose={() => setOpen(null)}
+          onClose={close}
         />
       )}
       {/* on <body>: inside the sticky panel the viewer would sit under the decision dock */}
@@ -231,34 +232,34 @@ function elsewhere(target: EventTarget | null): boolean {
 /** A cited paper's answers as the report states them: each answer, its quote, page and quote check. */
 function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
   return (
-  <ol className="evidence-lines">
-    {lines.map((line, i) => (
-      <li key={i}>
-        {line.raw !== null ? (
-          <p>{line.raw}</p>
-        ) : (
-          <>
-            <p className="evidence-q">
-              <span className="crit-id">{line.question}</span>{" "}
-              {line.answer ?? <span className="quiet">{line.source ? "Not reported" : "No answer"}</span>}
-            </p>
-            {line.quote && (
-              <blockquote>
-                “{line.quote}”
-                <footer>
-                  p. {line.page}
-                  {line.check && (
-                    <span className={`qc ${line.check}`}>{CHECK_WORDS[line.check as QuoteCheck] ?? line.check}</span>
-                  )}
-                  {line.source && <span className="quiet">by {line.source}</span>}
-                </footer>
-              </blockquote>
-            )}
-          </>
-        )}
-      </li>
-    ))}
-  </ol>
+    <ol className="evidence-lines">
+      {lines.map((line, i) => (
+        <li key={i}>
+          {line.raw !== null ? (
+            <p>{line.raw}</p>
+          ) : (
+            <>
+              <p className="evidence-q">
+                <span className="crit-id">{line.question}</span>{" "}
+                {line.answer ?? <span className="quiet">{line.source ? "Not reported" : "No answer"}</span>}
+              </p>
+              {line.quote && (
+                <blockquote>
+                  “{line.quote}”
+                  <footer>
+                    p. {line.page}
+                    {line.check && (
+                      <span className={`qc ${line.check}`}>{CHECK_WORDS[line.check as QuoteCheck] ?? line.check}</span>
+                    )}
+                    {line.source && <span className="quiet">by {line.source}</span>}
+                  </footer>
+                </blockquote>
+              )}
+            </>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
