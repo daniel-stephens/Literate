@@ -316,7 +316,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
-          {/* after sign-off the review is done: the signed-off report and its downloads stay here (#331 R1-1) */}
+          {/* after sign-off the done view keeps the signed-off report and its downloads */}
           {(viewing === "synthesis" || viewing === "done") && stageIndex(checkpoint) >= stageIndex("synthesis") && (
             <SynthesisPage
               slug={slug}
