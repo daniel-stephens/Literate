@@ -29,7 +29,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
         {report.appendix.length > 0 && (
           <details className="report-appendix">
             <summary>Evidence and references</summary>
-            <Blocks blocks={report.appendix} byKey={byKey} onCite={cite} open={open?.key ?? null} />
+            <Appendix blocks={report.appendix} evidence={report.evidence} byKey={byKey} onCite={cite} open={open?.key ?? null} />
           </details>
         )}
         <details className="source">
@@ -192,34 +192,7 @@ function EvidenceAside({
       {lines.length === 0 ? (
         <p className="hint">The report lists no answers for this paper.</p>
       ) : (
-        <ol className="evidence-lines">
-          {lines.map((line, i) => (
-            <li key={i}>
-              {line.raw !== null ? (
-                <p>{line.raw}</p>
-              ) : (
-                <>
-                  <p className="evidence-q">
-                    <span className="crit-id">{line.question}</span>{" "}
-                    {line.answer ?? <span className="quiet">{line.source ? "Not reported" : "No answer"}</span>}
-                  </p>
-                  {line.quote && (
-                    <blockquote>
-                      “{line.quote}”
-                      <footer>
-                        p. {line.page}
-                        {line.check && (
-                          <span className={`qc ${line.check}`}>{CHECK_WORDS[line.check as QuoteCheck] ?? line.check}</span>
-                        )}
-                        {line.source && <span className="quiet">by {line.source}</span>}
-                      </footer>
-                    </blockquote>
-                  )}
-                </>
-              )}
-            </li>
-          ))}
-        </ol>
+        <EvidenceList lines={lines} />
       )}
       <button type="button" disabled={paper === null} onClick={() => setViewing(true)}>
         Open the paper
@@ -227,4 +200,62 @@ function EvidenceAside({
       {viewing && paper && <PaperViewer slug={slug} paper={paper} inLibrary onClose={() => setViewing(false)} />}
     </aside>
   );
+}
+
+/** A cited paper's answers as the report states them: each answer, its quote, page and quote check. */
+function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
+  return (
+  <ol className="evidence-lines">
+    {lines.map((line, i) => (
+      <li key={i}>
+        {line.raw !== null ? (
+          <p>{line.raw}</p>
+        ) : (
+          <>
+            <p className="evidence-q">
+              <span className="crit-id">{line.question}</span>{" "}
+              {line.answer ?? <span className="quiet">{line.source ? "Not reported" : "No answer"}</span>}
+            </p>
+            {line.quote && (
+              <blockquote>
+                “{line.quote}”
+                <footer>
+                  p. {line.page}
+                  {line.check && (
+                    <span className={`qc ${line.check}`}>{CHECK_WORDS[line.check as QuoteCheck] ?? line.check}</span>
+                  )}
+                  {line.source && <span className="quiet">by {line.source}</span>}
+                </footer>
+              </blockquote>
+            )}
+          </>
+        )}
+      </li>
+    ))}
+  </ol>
+  );
+}
+
+/** The folded Evidence and References: each paper's answers read as data, so a quote shows as written. */
+function Appendix({ blocks, evidence, ...linking }: { blocks: Block[]; evidence: Record<string, EvidenceLine[]> } & Linking) {
+  return (
+    <>
+      {blocks.map((block, i) => {
+        const key = paperOf(blocks, i);
+        if (block.kind === "list" && key !== null && evidence[key]) return <EvidenceList key={i} lines={evidence[key]} />;
+        return <Blocks key={i} blocks={[block]} {...linking} />;
+      })}
+    </>
+  );
+}
+
+/** The citation key of the `### [key] title` section block ``i`` is in, or null. */
+function paperOf(blocks: Block[], i: number): string | null {
+  for (let j = i - 1; j >= 0; j--) {
+    const block = blocks[j];
+    if (block.kind !== "heading") continue;
+    const first = block.inlines[0];
+    return block.level === 3 && first?.kind === "cite" ? first.keys[0] : null;
+  }
+  return null;
 }

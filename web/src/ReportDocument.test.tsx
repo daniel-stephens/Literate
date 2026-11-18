@@ -19,6 +19,7 @@ const TEXT = [
   "",
   '- Q1: LongBench (p. 3: "We introduce LongBench"; quote check: exact; agent)',
   "- Q2: not reported (person)",
+  '- Q3: \\-0.3 dB (p. 4: "\\-0.3 dB drop, p&lt;0.05*"; quote check: fuzzy; agent)',
   "",
   "## References",
   "",
@@ -101,5 +102,8 @@ describe("ReportDocument", () => {
     const folded = screen.getByText("Evidence and references").closest("details");
     expect(folded).not.toHaveAttribute("open");
     expect(within(folded as HTMLElement).getByRole("heading", { name: "References" })).toBeInTheDocument();
+    // the evidence is read as data: the quote shows as written, without render_report's escape
+    expect(within(folded as HTMLElement).getByText("“-0.3 dB drop, p<0.05*”", { exact: false })).toBeInTheDocument();
+    expect(folded).not.toHaveTextContent("\\-0.3");
   });
 });
