@@ -151,7 +151,7 @@ const NO_ANSWER = /^(\S+): no answer$/;
 /** Undo the one escape `_plain` (synthesis.py) adds at the start of a text: `\-0.3` → `-0.3`, `1\.` → `1.`.
  * Plain mode keeps every other backslash, since a verbatim quote may contain one. */
 export function unescapeStart(text: string): string {
-  return text.replace(/^\\([#\-*+=|`~])/, "$1").replace(/^(\d+)\\([.)])/, "$1$2");
+  return text.replace(/^\\([#\-*+=|`~])/, "$1").replace(/^(\d+)\\([.)])(?=\s|$)/, "$1$2");
 }
 
 /** One Evidence line, `Q1: answer (p. 3: "quote"; quote check: exact; agent)` and its variants. */

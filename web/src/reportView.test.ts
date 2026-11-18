@@ -52,6 +52,7 @@ describe("evidenceLine", () => {
     const line = (answer: string, quote: string) => `Q1: ${answer} (p. 4: "${quote}"; quote check: exact; agent)`;
     expect(evidenceLine(line("\\-0.3 dB", "\\-0.3 dB drop in SNR"))).toMatchObject({ answer: "-0.3 dB", quote: "-0.3 dB drop in SNR" });
     expect(evidenceLine(line("1\\. LongBench", "2\\) the second"))).toMatchObject({ answer: "1. LongBench", quote: "2) the second" });
+    expect(evidenceLine(line("3\\.14", "x"))).toMatchObject({ answer: "3\\.14" }); // _plain escapes a number only before a space
     expect(evidenceLine(line("\\# of tasks", "\\~50% \\- not \\-this"))).toMatchObject({ answer: "# of tasks", quote: "~50% \\- not \\-this" });
   });
 
