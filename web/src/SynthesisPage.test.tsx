@@ -118,7 +118,10 @@ describe("Synthesis page", () => {
   it("shows the report for approval, with Approve the report in the dock", async () => {
     server(status("awaiting_review"), REPORT);
     await open();
-    expect(await screen.findByRole("heading", { name: "Report v2" })).toBeInTheDocument();
+    const report = await screen.findByRole("article", { name: "Report v2" });
+    // the report comes before the downloads
+    const downloads = screen.getByRole("region", { name: "Reports" });
+    expect(report.compareDocumentPosition(downloads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
     const dock = screen.getByRole("group", { name: "Your decision" });
     expect(within(dock).getByRole("button", { name: "Approve the report" })).toBeEnabled();
@@ -138,7 +141,7 @@ describe("Synthesis page", () => {
     render(<StageView slug="demo" person="dana" />);
     expect(await screen.findByRole("heading", { name: "The review is complete" })).toBeInTheDocument();
     expect(screen.queryByText(/literate /)).not.toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Report v2" })).toBeInTheDocument();
+    expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Reports" })).toBeInTheDocument();
     expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
