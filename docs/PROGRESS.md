@@ -8,13 +8,14 @@ an end-of-run summary before stopping (AGENTS.md §9).
 **What the owner asked.** "Let's work on the synthesis page and the insights. It does not look good.
 I do not need to use the terminal." For Insights the owner chose a PRISMA-style flow above a tidy grid.
 
-**Merged: 4 PRs.** #331 (H5-13) synthesis runs and is signed off from the web; #334 and #337 (H5-14)
+**Merged: 5 PRs.** #331 (H5-13) synthesis runs and is signed off from the web; #334 and #337 (H5-14)
 the report reads as a document, each citation opening the paper's quotes beside the text; #336
-(H5-15) Insights as a PRISMA flow. SPEC §7 gains H5-13 to H5-15.
+(H5-15) Insights as a PRISMA flow; #340 fixed a test that turned `main` red after #337. SPEC §7 gains
+H5-13 to H5-15.
 
 **Cost.** No live LLM calls; **$7.05** of the $25 cap.
 
-**For the owner.** The *try 1* report (v1) predates the review going back on 2026-11-18; press
+**For the owner.** The *try 1* report (v1) was written before the review stage was sent back on 2026-11-18; press
 **Write a new report** on its Synthesis page for a current one (a live call).
 
 **Next.** #324, #243, #260, then the rest of the tech-debt list; #313 (H5-10) still needs a decision.
@@ -250,7 +251,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-11-05 15:31Z | #301 Filter: a ticked criterion appears in the Reason box | #302 | 2 | The owner's request: ticking a criterion writes `ID: text.` into the reason, and unticking removes an unchanged line. Lesson: `gh pr checks --watch` right after a push returns "no checks", so a chained merge skips CI; wait for a check to be listed first. | 7.05 |
 | 2026-11-05 15:50Z | #303 H5-8 the papers' flow and chart counts as JSON | #304 | 2 | By the parallel session. `GET …/insights`: the flow and chart counts, each with its papers; PRISMA counts no longer fail on a missing plan file (`missing_plans`). | 7.05 |
 | 2026-11-05 16:23Z | #305 H5-9 the Insights view | #310 | 3 | By the parallel session. The flow diagram and charts in the web UI; every count of papers opens them. | 7.05 |
 | 2026-11-05 19:09Z | #299 H4-7a the search-strategy appendix | #312 | 4 | `search_strategy.md` from the search log: queries, dates, counts, approvers, failed, skipped and unrun searches, citation searching. Round 1: 11 findings (approvers taken from a retried merge, a missing draft stopping the export). Round 2 major: a rounds sentence for a project with no snowballing. Round 3 approved; round 4 re-checked a merge from main. Lessons: a wait loop on the PR head hangs if the push never happened; a PR that conflicts with main gets no CI run at all. | 7.05 |
@@ -265,6 +265,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-11-18 10:51Z | #333 H5-14a citation data and the report parser | #334 | 3 | Split from #332 at ~800 lines. `citations` in the synthesis view; `reportView.ts`. Rounds 1 and 2 majors: evidence quotes went through the Markdown parser, then kept `_plain`'s leading escape (`\-0.3`), so a quote could differ from the paper beside an "exact" badge. Lesson: text the server copies verbatim is read as data, never as Markdown. | 7.05 |
 | 2026-11-18 11:03Z | #335 H5-15 Insights as a PRISMA-style flow | #336 | 3 | The owner chose "PRISMA flow + tidy grid". Three phases (identification, screening, included) with side boxes; two even chart columns. Round 3 only re-checked a CHANGELOG rebase. | 7.05 |
 | 2026-11-18 11:14Z | #332 H5-14 the report reads as a document | #337 | 3 | Citations are author-year links that open the paper's quotes beside the text. Round 1 majors: the paper viewer opened under the sticky decision dock (now a portal on `<body>`), and Open the paper had no test. | 7.05 |
+| 2026-11-18 11:53Z | #339 main CI red after #337 | #340 | 2 | The done-page test asserted "no alert" while the report and downloads loads (added in #331) were still pending: green locally, red on CI. It now mocks them and waits for a download link. Lesson: wait for CI on the final head and for `main` to be green before the next merge; a "no alert" test awaits every request first. | 7.05 |
 
 ## Lead notes
 
