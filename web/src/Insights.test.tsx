@@ -75,22 +75,33 @@ describe("Insights", () => {
     stub(data());
     render(<Insights slug="demo" revision={0} />);
     const flow = await screen.findByRole("region", { name: "Flow of papers" });
+    // the three phases, in order, as in a PRISMA diagram
+    expect(within(flow).getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual([
+      "Identification",
+      "Screening",
+      "Included",
+    ]);
     for (const [label, count] of [
-      ["Papers in the library", "4"],
+      ["Papers screened", "4"],
       ["Screened by the agent", "3"],
+      ["Excluded", "2"],
       ["Removed by the agent", "1"],
-      ["Left after the agent", "3"],
       ["Taken off by a person", "1"],
       ["Put back by a person", "0"],
-      ["Left after a person", "2"],
       ["Included", "1"],
-      ["Excluded in total", "2"],
-      ["Unsure", "0"],
       ["Not decided yet", "1"],
     ]) {
       expect(within(flow).getByRole("button", { name: `${label}: ${count}` })).toBeInTheDocument();
     }
-    expect(within(flow).getByText("Duplicates removed")).toBeInTheDocument();
+    // the intermediate boxes are gone, and a zero that is still open is not shown
+    expect(within(flow).queryByRole("button", { name: /Left after/ })).toBeNull();
+    expect(within(flow).queryByRole("button", { name: /Unsure/ })).toBeNull();
+    // record counts are text: a duplicate has no paper to open
+    const identification = within(flow).getByRole("group", { name: "Identification" });
+    expect(identification).toHaveTextContent("4 Records identified");
+    expect(identification).toHaveTextContent("3 from databases");
+    expect(identification).toHaveTextContent("2 Duplicates removed");
+    expect(within(identification).queryByRole("button")).toBeNull();
     expect(screen.getByText("A person checked 2 of the agent's decisions and changed 1.")).toBeInTheDocument();
   });
 
@@ -108,9 +119,10 @@ describe("Insights", () => {
     stub(data());
     const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
-    const bar = await screen.findByRole("button", { name: "E1: Not in English: 2" });
+    const card = await screen.findByRole("region", { name: "Why papers were excluded" });
+    const bar = within(card).getByRole("button", { name: "E1: Not in English: 2" });
     await user.click(bar);
-    const list = screen.getByRole("region", { name: "Papers: E1: Not in English" });
+    const list = within(card).getByRole("region", { name: "Papers: E1: Not in English" });
     expect(within(list).getByText("Paper c")).toBeInTheDocument();
     await user.click(bar);
     expect(screen.queryByRole("region", { name: "Papers: E1: Not in English" })).toBeNull();
@@ -128,11 +140,14 @@ describe("Insights", () => {
     );
     const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
-    const bar = await screen.findByRole("button", { name: "Did not meet I1: Evaluates an LLM: 1" });
-    expect(screen.getByRole("button", { name: "E1: Not in English: 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Another reason, written by a person: 1" })).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "Why papers were excluded" });
+    const bar = within(card).getByRole("button", { name: "Did not meet I1: Evaluates an LLM: 1" });
+    expect(within(card).getByRole("button", { name: "E1: Not in English: 1" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Another reason, written by a person: 1" })).toBeInTheDocument();
+    const flow = screen.getByRole("region", { name: "Flow of papers" });
+    expect(within(flow).getByRole("button", { name: "Did not meet I1: Evaluates an LLM: 1" })).toBeInTheDocument();
     await user.click(bar);
-    expect(screen.getByRole("region", { name: "Papers: Did not meet I1: Evaluates an LLM" })).toBeInTheDocument();
+    expect(within(card).getByRole("region", { name: "Papers: Did not meet I1: Evaluates an LLM" })).toBeInTheDocument();
   });
 
   it("charts the years, and each year's library and included papers open apart", async () => {
@@ -172,10 +187,12 @@ describe("Insights", () => {
     stub(data());
     const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
-    await user.click(await screen.findByRole("button", { name: "Excluded in total: 2" }));
-    const excluded = screen.getByRole("region", { name: "Papers: Excluded in total" });
+    await user.click(await screen.findByRole("button", { name: "Excluded: 2" }));
+    const excluded = screen.getByRole("region", { name: "Papers: Excluded" });
     expect(within(excluded).getByText("Paper b")).toBeInTheDocument();
     expect(within(excluded).getByText("Paper c")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Papers screened: 4" }));
+    expect(screen.getByRole("region", { name: "Papers: Papers screened" })).toBeInTheDocument(); // the box's words
     await user.click(screen.getByRole("button", { name: "Screened by the agent: 3" }));
     expect(screen.getByRole("region", { name: "Papers: Screened by the agent" })).toBeInTheDocument();
   });
@@ -193,10 +210,11 @@ describe("Insights", () => {
     stub(base);
     const user = userEvent.setup();
     const { rerender } = render(<Insights slug="demo" revision={0} />);
-    await user.click(await screen.findByRole("button", { name: "E1: Not in English: 2" }));
+    const card = await screen.findByRole("region", { name: "Why papers were excluded" });
+    await user.click(within(card).getByRole("button", { name: "E1: Not in English: 2" }));
     stub(data({ exclusion_reasons: [bucket("E1", "Not in English", ["b", "c", "d"])] }));
     rerender(<Insights slug="demo" revision={1} />);
-    await screen.findByRole("button", { name: "E1: Not in English: 3" });
+    await within(card).findByRole("button", { name: "E1: Not in English: 3" });
     const list = screen.getByRole("region", { name: "Papers: E1: Not in English" });
     expect(within(list).getByText("Paper d")).toBeInTheDocument();
     stub(data({ exclusion_reasons: [] }));
@@ -217,18 +235,45 @@ describe("Insights", () => {
     expect(screen.queryByRole("region", { name: "Papers: The agent alone" })).toBeNull();
   });
 
-  it("makes each box's parts add up: what is left splits below, and the excluded sit beside it", async () => {
-    stub(data());
+  it("puts the excluded beside the screening, with their parts and the top reasons opening in the flow", async () => {
+    stub(
+      data({
+        exclusion_reasons: [
+          bucket("E1", "Not in English", ["b"]),
+          bucket("E2", "Not a study", ["b", "c"]),
+          bucket("E3", "Too old", ["c"]),
+          bucket("E4", "Duplicate", ["b"]),
+        ],
+      }),
+    );
+    const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
-    const left = await screen.findByRole("button", { name: "Left after a person: 2" });
-    const row = left.closest(".flow-row") as HTMLElement;
-    expect(within(row).getByRole("button", { name: "Excluded in total: 2" })).toBeInTheDocument();
-    const result = document.querySelector(".flow-result") as HTMLElement;
-    expect(within(result).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Included: 1",
-      "Unsure: 0",
-      "Not decided yet: 1",
+    const screening = await screen.findByRole("group", { name: "Screening" });
+    const reasons = within(screening).getByRole("list", { name: "Top reasons" });
+    // at most three, most first
+    expect(within(reasons).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "E2: Not a study: 2",
+      "E1: Not in English: 1",
+      "E3: Too old: 1",
     ]);
+    await user.click(within(reasons).getByRole("button", { name: "E2: Not a study: 2" }));
+    const flow = screen.getByRole("region", { name: "Flow of papers" });
+    expect(within(flow).getByRole("region", { name: "Papers: E2: Not a study" })).toHaveTextContent("Paper c");
+  });
+
+  it("shows a paper put back as taken away from the excluded", async () => {
+    const base = data();
+    stub(data({ flow: { ...base.flow, person_restored: bucket("person_restored", "Put back by a person", ["b"]) } }));
+    render(<Insights slug="demo" revision={0} />);
+    expect(await screen.findByRole("button", { name: "Put back by a person: 1" })).toHaveTextContent("−1 Put back by a person");
+  });
+
+  it("says when nothing is left open", async () => {
+    const base = data();
+    stub(data({ flow: { ...base.flow, undecided: bucket("undecided", "Not decided yet", []) } }));
+    render(<Insights slug="demo" revision={0} />);
+    const included = await screen.findByRole("group", { name: "Included" });
+    expect(within(included).getByText("Nothing left open: every paper is decided.")).toBeInTheDocument();
   });
 
   it("does not call an unchecked quote checked", async () => {

@@ -24,10 +24,15 @@ function lookup(data: Data, { section, key }: Opened): { title: string; ids: rea
   const of = (bucket: InsightBucket | undefined, title = bucket?.label) =>
     bucket && title && bucket.count > 0 ? { title, ids: bucket.paper_ids } : null;
   const find = (buckets: InsightBucket[]) => buckets.find((b) => b.key === key);
-  if (section === "flow") return key === "excluded" ? of(excludedBucket(data)) : of(data.flow[key as keyof Data["flow"]]);
-  if (section === "reasons") {
-    const bucket = find(data.exclusion_reasons);
+  if (section === "reasons" || (section === "flow" && key.startsWith("reason:"))) {
+    // the flow's top reasons open their papers in the flow card
+    const bucket = data.exclusion_reasons.find((b) => b.key === key.replace(/^reason:/, ""));
     return of(bucket, bucket && reasonLabel(bucket));
+  }
+  if (section === "flow") {
+    if (key === "excluded") return of(excludedBucket(data));
+    if (key === "library") return of(data.flow.library, "Papers screened"); // the words on its box
+    return of(data.flow[key as keyof Data["flow"]]);
   }
   if (section === "deciders") return of(find(data.deciders));
   if (section === "sources") return of(find(data.sources));
@@ -44,7 +49,7 @@ function lookup(data: Data, { section, key }: Opened): { title: string; ids: rea
 function excludedBucket({ flow }: Data): InsightBucket {
   const kept = new Set(flow.after_person.paper_ids);
   const ids = flow.library.paper_ids.filter((id) => !kept.has(id));
-  return { key: "excluded", label: "Excluded in total", count: ids.length, paper_ids: ids };
+  return { key: "excluded", label: "Excluded", count: ids.length, paper_ids: ids };
 }
 
 function yearLabel(year: string): string {
@@ -193,96 +198,143 @@ function deciderNote(deciders: InsightBucket[]): string | undefined {
 
 function FlowDiagram({ data, open }: { data: Data; open: Open }) {
   const { flow, identification: found } = data;
-  const total = flow.library.count;
-  const box = (bucket: InsightBucket, emphasis?: string) => (
-    <FlowBox bucket={bucket} total={total} emphasis={emphasis} onOpen={() => open("flow", bucket.key)} />
+  const identified =
+    found.records_from_databases + found.records_from_uploads + found.records_from_citation_searching;
+  const excluded = excludedBucket(data);
+  const line = (bucket: InsightBucket, emphasis?: string) => (
+    <FlowLine key={bucket.key} bucket={bucket} emphasis={emphasis} onOpen={() => open("flow", bucket.key)} />
   );
+  const reasons = [...data.exclusion_reasons].filter((b) => b.count > 0).sort((x, y) => y.count - x.count).slice(0, 3);
+  const openOnes = [flow.unsure, flow.undecided].filter((b) => b.count > 0);
   return (
-    <div className="flow">
-      <div className="flow-sources" role="group" aria-label="Where the records came from">
-        <Source label="From databases" value={found.records_from_databases} />
-        <Source label="Uploaded" value={found.records_from_uploads} />
-        <Source label="Citation searching" value={found.records_from_citation_searching} />
-        <Source label="Duplicates removed" value={found.duplicates_removed} />
-      </div>
+    <div className="prisma">
       {found.missing_plans.length > 0 && (
         <p className="flow-warning" role="note">
           The search plan file is missing (version {found.missing_plans.join(", ")}), so the database count comes
           from the log's merge record, with no breakdown by database.
         </p>
       )}
-      <div className="flow-row">
-        <div className="flow-main">{box(flow.library)}</div>
-      </div>
-      <div className="flow-row">
-        <div className="flow-main flow-link" />
-        <div className="flow-side">
-          <span className="flow-step">First filter, by the agent</span>
-          {box(flow.agent_screened)}
-          {box(flow.agent_removed, "out")}
+      <PrismaRow phase="Identification">
+        <div className="pbox">
+          <p className="pbox-head">
+            <span className="flow-count">{identified}</span> Records identified
+          </p>
+          <ul className="pbox-parts">
+            <li>
+              {found.records_from_databases} from databases
+            </li>
+            <li>{found.records_from_uploads} uploaded</li>
+            <li>{found.records_from_citation_searching} from citation searching</li>
+          </ul>
         </div>
-      </div>
-      <div className="flow-row">
-        <div className="flow-main">{box(flow.after_agent)}</div>
-      </div>
-      <div className="flow-row">
-        <div className="flow-main flow-link" />
-        <div className="flow-side">
-          <span className="flow-step">Checked by a person</span>
-          {box(flow.person_removed, "out")}
-          {box(flow.person_restored)}
+        <div className="pbox side">
+          <p className="pbox-head">
+            <span className="flow-count">{found.duplicates_removed}</span> Duplicates removed
+          </p>
         </div>
-      </div>
-      <div className="flow-row">
-        <div className="flow-main">{box(flow.after_person)}</div>
-        {/* beside, not below: what is left splits into the row below, and these two make the total */}
-        <div className="flow-side flow-side-level">{box(excludedBucket(data), "out")}</div>
-      </div>
-      <div className="flow-row">
-        <div className="flow-main flow-link" />
-      </div>
-      <div className="flow-result">
-        {box(flow.included, "kept")}
-        {box(flow.unsure)}
-        {box(flow.undecided)}
-      </div>
+      </PrismaRow>
+      <PrismaRow phase="Screening">
+        <div className="pbox">
+          <FlowHead bucket={flow.library} label="Papers screened" onOpen={() => open("flow", "library")} />
+          <ul className="pbox-parts">{line(flow.agent_screened)}</ul>
+        </div>
+        <div className="pbox side out">
+          <FlowHead bucket={excluded} label="Excluded" onOpen={() => open("flow", "excluded")} />
+          <ul className="pbox-parts">
+            {line(flow.agent_removed, "out")}
+            {line(flow.person_removed, "out")}
+            {/* put back: not excluded, so it counts against the two above */}
+            <FlowLine bucket={flow.person_restored} sign="−" onOpen={() => open("flow", flow.person_restored.key)} />
+          </ul>
+          {reasons.length > 0 && (
+            <ul className="pbox-parts reasons" aria-label="Top reasons">
+              {reasons.map((b) => (
+                <FlowLine key={b.key} bucket={b} label={reasonLabel(b)} onOpen={() => open("flow", `reason:${b.key}`)} />
+              ))}
+            </ul>
+          )}
+        </div>
+      </PrismaRow>
+      <PrismaRow phase="Included" last>
+        <div className="pbox kept">
+          <FlowHead bucket={flow.included} label="Included" onOpen={() => open("flow", "included")} />
+        </div>
+        <div className="pbox side">
+          {openOnes.length > 0 ? (
+            <>
+              <p className="pbox-title">Still open</p>
+              <ul className="pbox-parts">{openOnes.map((b) => line(b))}</ul>
+            </>
+          ) : (
+            <p className="hint">Nothing left open: every paper is decided.</p>
+          )}
+        </div>
+      </PrismaRow>
     </div>
   );
 }
 
-function Source({ label, value }: { label: string; value: number }) {
+/** One phase: its label, the main box (joined to the next phase's) and the side box its arrow points to. */
+function PrismaRow({ phase, last = false, children }: { phase: string; last?: boolean; children: [React.ReactNode, React.ReactNode] }) {
+  const [main, side] = children;
   return (
-    <span>
-      <strong>{value}</strong> {label}
-    </span>
+    <div className={`prisma-row${last ? " last" : ""}`} role="group" aria-label={phase}>
+      <span className="prisma-phase">{phase}</span>
+      <div className="prisma-main">
+        {main}
+        {!last && <span className="prisma-down" aria-hidden="true" />}
+      </div>
+      <div className="prisma-side">{side}</div>
+    </div>
   );
 }
 
-function FlowBox({
-  bucket,
-  total,
-  emphasis,
-  onOpen,
-}: {
-  bucket: InsightBucket;
-  total: number;
-  emphasis?: string;
-  onOpen: () => void;
-}) {
+/** A box's headline: its count and words, which open its papers. */
+function FlowHead({ bucket, label, onOpen }: { bucket: InsightBucket; label: string; onOpen: () => void }) {
   return (
     <button
       type="button"
-      className={`flow-box${emphasis ? ` ${emphasis}` : ""}`}
+      className="pbox-head"
       disabled={bucket.count === 0}
-      aria-label={`${bucket.label}: ${bucket.count}`}
+      aria-label={`${label}: ${bucket.count}`}
       onClick={onOpen}
     >
-      <span className="flow-count">{bucket.count}</span>
-      <span className="flow-label">{bucket.label}</span>
-      <span className="flow-track" aria-hidden="true">
-        <span style={{ width: `${share(bucket.count, total)}%` }} />
-      </span>
+      <span className="flow-count">{bucket.count}</span> {label}
     </button>
+  );
+}
+
+/** One part of a box, which opens its papers. */
+function FlowLine({
+  bucket,
+  label = bucket.label,
+  emphasis,
+  sign = "",
+  onOpen,
+}: {
+  bucket: InsightBucket;
+  label?: string;
+  emphasis?: string;
+  /** "−" for a part that takes away from its box's total. */
+  sign?: string;
+  onOpen: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        className={`pbox-line${emphasis ? ` ${emphasis}` : ""}`}
+        disabled={bucket.count === 0}
+        aria-label={`${label}: ${bucket.count}`}
+        onClick={onOpen}
+      >
+        <span className="pbox-n">
+          {bucket.count > 0 ? sign : ""}
+          {bucket.count}
+        </span>{" "}
+        {label}
+      </button>
+    </li>
   );
 }
 
