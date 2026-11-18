@@ -48,6 +48,13 @@ describe("evidenceLine", () => {
     });
   });
 
+  it("undoes the escape render_report adds at the start of an answer or a quote, and no other", () => {
+    const line = (answer: string, quote: string) => `Q1: ${answer} (p. 4: "${quote}"; quote check: exact; agent)`;
+    expect(evidenceLine(line("\\-0.3 dB", "\\-0.3 dB drop in SNR"))).toMatchObject({ answer: "-0.3 dB", quote: "-0.3 dB drop in SNR" });
+    expect(evidenceLine(line("1\\. LongBench", "2\\) the second"))).toMatchObject({ answer: "1. LongBench", quote: "2) the second" });
+    expect(evidenceLine(line("\\# of tasks", "\\~50% \\- not \\-this"))).toMatchObject({ answer: "# of tasks", quote: "~50% \\- not \\-this" });
+  });
+
   it("reads not reported, no answer, and keeps anything else as written", () => {
     expect(evidenceLine("Q2: not reported (person)")).toMatchObject({ question: "Q2", answer: null, source: "person" });
     expect(evidenceLine("Q3: no answer")).toMatchObject({ question: "Q3", answer: null, source: null });

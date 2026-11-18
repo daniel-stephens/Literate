@@ -148,13 +148,27 @@ const FOUND = /^(\S+): (.*) \(p\. (\d+): "(.*)"; quote check: ([\w-]+); (\w+)\)$
 const NOT_REPORTED = /^(\S+): not reported \((\w+)\)$/;
 const NO_ANSWER = /^(\S+): no answer$/;
 
+/** Undo the one escape `_plain` (synthesis.py) adds at the start of a text: `\-0.3` → `-0.3`, `1\.` → `1.`.
+ * Plain mode keeps every other backslash, since a verbatim quote may contain one. */
+export function unescapeStart(text: string): string {
+  return text.replace(/^\\([#\-*+=|`~])/, "$1").replace(/^(\d+)\\([.)])/, "$1$2");
+}
+
 /** One Evidence line, `Q1: answer (p. 3: "quote"; quote check: exact; agent)` and its variants. */
 export function evidenceLine(text: string): EvidenceLine {
   const none = { answer: null, page: null, quote: null, check: null, source: null, raw: null };
   const found = FOUND.exec(text);
   if (found) {
     const [, question, answer, page, quote, check, source] = found;
-    return { question, answer, page: Number(page), quote, check, source, raw: null };
+    return {
+      question,
+      answer: unescapeStart(answer),
+      page: Number(page),
+      quote: unescapeStart(quote),
+      check,
+      source,
+      raw: null,
+    };
   }
   const missing = NOT_REPORTED.exec(text);
   if (missing) return { ...none, question: missing[1], source: missing[2] };
