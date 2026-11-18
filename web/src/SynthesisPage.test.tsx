@@ -1,0 +1,146 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import StageView from "./StageView";
+import type { ProjectStatus } from "./api";
+
+function status(state: ProjectStatus["status"], changes: Partial<ProjectStatus> = {}): ProjectStatus {
+  return {
+    slug: "demo",
+    name: "Demo review",
+    review_type: "scoping",
+    settings_bundle: "scoping",
+    protocol_version: 1,
+    checkpoint: "synthesis",
+    status: state,
+    done: false,
+    papers: 2,
+    decisions: 2,
+    answers: 4,
+    spent_usd: 0,
+    send_back_notes: [],
+    ...changes,
+  };
+}
+
+const REPORT = { slug: "demo", checkpoint: "synthesis", document: "report", version: 2, text: "# Demo: literature review report\n\nThemes." };
+const NO_REPORT = { slug: "demo", checkpoint: "synthesis", version: null };
+
+type Call = { method: string; path: string };
+
+/** A fake API; ``after`` is the status once a run has started. */
+function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = first, jobState = "running", result: unknown = null) {
+  const calls: Call[] = [];
+  let started = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      calls.push({ method, path });
+      const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
+      if (method === "GET" && path === "/projects/demo") return json(started ? after : first);
+      if (method === "GET" && path === "/projects/demo/checkpoints/synthesis") return json(draft);
+      if (method === "POST" && path === "/projects/demo/checkpoints/synthesis/run") {
+        started = true;
+        return json({ job_id: "job-1" }, 202);
+      }
+      if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: jobState, result });
+      if (path === "/projects/demo/reports") return json({ files: [], report_version: null });
+      if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
+      if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
+      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
+      return json({ detail: `unexpected ${method} ${path}` }, 404);
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function open(person = "dana") {
+  render(<StageView slug="demo" person={person} />);
+  return screen.findByRole("heading", { level: 1, name: "Synthesis" });
+}
+
+describe("Synthesis page", () => {
+  it("runs the agent from the page, with no terminal commands", async () => {
+    const calls = server(status("not_started"), NO_REPORT, status("drafting"));
+    await open();
+    expect(screen.queryByText(/Continue in the terminal/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/literate /)).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/synthesis/run"))).toBe(true));
+    // running: the button is disabled and the page says the agent is writing
+    expect(await screen.findByRole("heading", { name: "The agent is writing the report" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Writing the report…" })).toBeDisabled();
+  });
+
+  it("shows why the last run stopped, with Run again", async () => {
+    server(status("failed", { failure_reason: "invalid_output: 'research_questions' is a required property" }), NO_REPORT);
+    await open();
+    expect(await screen.findByText(/The last run stopped: invalid_output/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+  });
+
+  it("shows the job's failure when the run ends badly", async () => {
+    server(status("not_started"), NO_REPORT, status("not_started"), "failed");
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+    expect(await screen.findByText("the run failed", {}, { timeout: 3000 })).toBeInTheDocument();
+  });
+
+  it("shows a run that ended with the stage failed once, not twice", async () => {
+    const reason = "invalid_output: 'research_questions' is a required property";
+    server(status("not_started"), NO_REPORT, status("failed", { failure_reason: reason }), "done", { ok: false, reason });
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+    expect(await screen.findByText(`The run stopped: ${reason}`, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+  });
+
+  it("after a send back, shows the notes and runs again with them", async () => {
+    server(status("sent_back", { send_back_notes: ["cite the 2024 papers too"] }), REPORT);
+    await open();
+    expect(await screen.findByText("cite the 2024 papers too")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again with your notes" })).toBeEnabled();
+    expect(await screen.findByTestId("earlier-report")).toHaveTextContent("Report v2, the one you sent back");
+  });
+
+  it("names a report from before the review went back as earlier", async () => {
+    server(status("not_started"), REPORT);
+    await open();
+    expect(await screen.findByTestId("earlier-report")).toHaveTextContent("written before the review changed");
+    expect(screen.getByRole("button", { name: "Write a new report" })).toBeEnabled();
+  });
+
+  it("shows the report for approval, with Approve the report in the dock", async () => {
+    server(status("awaiting_review"), REPORT);
+    await open();
+    expect(await screen.findByRole("heading", { name: "Report v2" })).toBeInTheDocument();
+    expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
+    const dock = screen.getByRole("group", { name: "Your decision" });
+    expect(within(dock).getByRole("button", { name: "Approve the report" })).toBeEnabled();
+    expect(within(dock).getByText(/writes the exports/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
+  });
+
+  it("needs a name before it runs", async () => {
+    server(status("not_started"), NO_REPORT);
+    await open("");
+    expect(await screen.findByRole("button", { name: "Write the report" })).toBeDisabled();
+    expect(screen.getByText("Enter your name above first.")).toBeInTheDocument();
+  });
+
+  it("says the review is complete without terminal commands, with the report and its downloads", async () => {
+    server(status("approved", { checkpoint: "done", done: true }), REPORT);
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("heading", { name: "The review is complete" })).toBeInTheDocument();
+    expect(screen.queryByText(/literate /)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Report v2" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Reports" })).toBeInTheDocument();
+    expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
+  });
+});

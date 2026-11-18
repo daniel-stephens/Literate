@@ -104,7 +104,9 @@ def test_failed_run_is_reported(client: TestClient, factory: Factory) -> None:
     job = _wait(client, job_id)
     assert job["state"] == "done"  # the job ran; the checkpoint failed
     assert job["result"]["ok"] is False and job["result"]["reason"] == "error: HTTP 500"
-    assert client.get("/projects/demo").json()["status"] == "failed"
+    status = client.get("/projects/demo").json()
+    assert status["status"] == "failed"
+    assert status["failure_reason"] == "error: HTTP 500"  # the page can show why after a reload
 
 
 def test_run_refusals_write_nothing(client: TestClient, factory: Factory, tmp_path: Path) -> None:

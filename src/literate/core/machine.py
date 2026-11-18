@@ -131,6 +131,16 @@ class StageMachine:
             if e.kind == EVENT_PREFIX + "send_back" and e.stage == stage
         ]
 
+    def failure_reason(self) -> str | None:
+        """Why the current checkpoint failed, while it is ``failed``; otherwise ``None``."""
+        if self.status != "failed":
+            return None
+        stage = self.current_checkpoint
+        for event in reversed(self.history()):
+            if event.kind == EVENT_PREFIX + "fail" and event.stage == stage:
+                return str(event.data.get("reason", "")) or None
+        return None
+
     def _replay(self) -> tuple[str, str] | None:
         state = None
         for event in self.history():

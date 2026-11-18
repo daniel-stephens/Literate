@@ -10,6 +10,7 @@ import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
 import Insights from "./Insights";
 import ReportsPanel from "./ReportsPanel";
+import SynthesisPage from "./SynthesisPage";
 import ReviewPage from "./ReviewPage";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
@@ -315,7 +316,18 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
-          {viewing === "synthesis" && <ReportsPanel slug={slug} revision={revision} />}
+          {/* after sign-off the done view keeps the signed-off report and its downloads */}
+          {(viewing === "synthesis" || viewing === "done") && stageIndex(checkpoint) >= stageIndex("synthesis") && (
+            <SynthesisPage
+              slug={slug}
+              person={person}
+              status={status}
+              revision={revision}
+              onChanged={() => setRevision((n) => n + 1)}
+            />
+          )}
+
+          {(viewing === "synthesis" || viewing === "done") && <ReportsPanel slug={slug} revision={revision} />}
 
           {viewing === "scoping" &&
             currentStage === "scoping" &&
@@ -515,7 +527,9 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                 <p className="hint dock-note">
                   {checkpoint === "project"
                     ? "Uses the LLM, databases and budget above; you can change them later. Recorded with your name."
-                    : "Your approval is recorded with your name."}
+                    : checkpoint === "synthesis"
+                      ? "Signs off the report and writes the exports below. Recorded with your name."
+                      : "Your approval is recorded with your name."}
                 </p>
               </div>
               {/* no agent writes the project settings, so there is nothing to send back */}
@@ -564,10 +578,11 @@ const APPROVE_WHAT: Record<string, string> = {
   "gather.snowball": "the selection",
   filter: "the screening",
   review: "the review",
+  synthesis: "the report",
 };
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
-const OWN_PAGES = new Set(["gather", "filter", "review", "insights"]);
+const OWN_PAGES = new Set(["gather", "filter", "review", "synthesis", "insights"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 
@@ -580,7 +595,6 @@ function NextStepNote({ step }: { step: NextStep }) {
       <div>
         <h2>{step.title}</h2>
         <p>{step.body}</p>
-        {step.commands && step.commands.length > 0 && <Commands commands={step.commands} />}
       </div>
     </section>
   );
@@ -597,28 +611,6 @@ function AboutNote({ title, body }: { title: string; body: string }) {
         <p>{body}</p>
       </div>
     </section>
-  );
-}
-
-function Commands({ commands }: { commands: string[] }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  return (
-    <ul className="commands">
-      {commands.map((command) => (
-        <li key={command}>
-          <code>{command}</code>
-          <button
-            type="button"
-            className="secondary small"
-            onClick={() => {
-              void navigator.clipboard?.writeText(command).then(() => setCopied(command));
-            }}
-          >
-            {copied === command ? "Copied" : "Copy"}
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -736,28 +728,6 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
       />
     );
   }
-  const facts = Object.fromEntries(Object.entries(draft).filter(([key]) => !BASE_KEYS.has(key)));
-  if (Object.keys(facts).length > 0) {
-    return (
-      <section className="facts">
-        {draft.note && <p className="doc-note">{draft.note}</p>}
-        <dl>
-          {Object.entries(facts)
-            .filter(([, value]) => value === null || typeof value !== "object")
-            .map(([key, value]) => (
-              <div key={key}>
-                <dt className="capital">{key.replaceAll("_", " ")}</dt>
-                <dd>{value === null ? "—" : String(value)}</dd>
-              </div>
-            ))}
-        </dl>
-        <details className="source">
-          <summary>All details</summary>
-          <pre data-testid="facts">{JSON.stringify(facts, null, 2)}</pre>
-        </details>
-      </section>
-    );
-  }
   return (
     <section className="empty-draft">
       {draft.note && <p>{draft.note}</p>}
@@ -768,8 +738,6 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
     </section>
   );
 }
-
-const BASE_KEYS = new Set(["slug", "checkpoint", "note", "document", "version", "text"]);
 
 const DOCUMENT_LABELS: Record<string, string> = {
   protocol: "Protocol",

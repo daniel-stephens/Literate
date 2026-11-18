@@ -23,6 +23,8 @@ export interface ProjectStatus {
   answers: number;
   spent_usd: number;
   send_back_notes: string[];
+  /** Why the current checkpoint failed, while it is failed (absent from older servers). */
+  failure_reason?: string | null;
 }
 
 /** One criterion or question an amendment added, removed or changed. */
