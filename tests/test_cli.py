@@ -1244,6 +1244,12 @@ def test_decide_usage_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str])
         tmp_path, "decide", "demo", "p-abs", "include", "--file", "x.yaml", capsys=capsys
     )
     assert code == EXIT_USER_ERROR and "not both" in err
+    labels = tmp_path / "labels.yaml"
+    labels.write_text("labels:\n  - {paper: p-abs, decision: include, reason: r}\n")
+    code, _, err = run(
+        tmp_path, "decide", "demo", "--file", str(labels), "--note", "n", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "--note goes with one paper" in err
     code, _, err = run(
         tmp_path,
         "decide",

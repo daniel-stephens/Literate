@@ -124,6 +124,10 @@ class CriterionCheck(StoreModel):
     reason: str = Field(min_length=1, max_length=MAX_CHECK_REASON)
 
 
+MAX_DECISION_NOTE = 2000
+"""Longest note a person may add to a screening decision, in characters (H3-4a)."""
+
+
 class Decision(StoreModel):
     """A screening decision in ``decisions.jsonl``; always carries its criterion and reason."""
 
@@ -138,10 +142,16 @@ class Decision(StoreModel):
     time: datetime = Field(default_factory=utcnow)
     checks: list[CriterionCheck] = Field(default_factory=list)
     """The per-criterion checklist the decision was derived from (agent screening, H3-1)."""
-    note: str | None = Field(default=None, min_length=1, max_length=2000)
+    note: str | None = Field(default=None, min_length=1, max_length=MAX_DECISION_NOTE)
     """A person's own thinking on the paper, beyond the reason (H3-4a); never on an agent's."""
     guide_version: int | None = Field(default=None, ge=1)
     """The adopted screening guide the agent read when it decided (H3-4a); ``None`` for none."""
+
+    @model_validator(mode="after")
+    def _no_agent_note(self) -> Decision:
+        if self.note is not None and self.by.endswith("-agent"):
+            raise ValueError(f"a note is a person's; {self.by!r} cannot add one")
+        return self
 
 
 QuoteCheck = Literal["exact", "fuzzy", "wrong_page", "not_found"]

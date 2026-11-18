@@ -16,6 +16,8 @@ a person confirms or overturns it (H3-2, H3-3).
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.calibration import calibration_sample, record_calibration
@@ -115,8 +117,12 @@ def screen_paper(
     model: str | None = None,
     max_turns: int = 8,
     seed: int | None = None,
+    guide: AdoptedGuide | None | Literal["read"] = "read",
 ) -> ScreeningOutcome:
     """Have the agent judge ``paper_id`` against the adopted protocol and record the decision.
+
+    ``guide`` is the adopted screening guide (H3-4a); by default it is read from the store, and a
+    whole-library run reads it once and passes it in.
 
     Raises:
         TransitionError: ``filter`` is not the current checkpoint or not drafting, the project has
@@ -137,7 +143,8 @@ def screen_paper(
     if not criterion_ids(protocol):
         raise TransitionError(f"protocol v{version} has no inclusion or exclusion criteria")
     paper = store.read_paper(paper_id)  # UnknownRecordError for an unknown id
-    guide = adopted_guide(store)
+    if guide == "read":
+        guide = adopted_guide(store)
     task, tools = build_task(
         store,
         CHECKPOINT,
@@ -324,6 +331,7 @@ def run_filter(
     screened = 0
     attempted = 0
     cost = 0.0
+    guide = adopted_guide(store)  # once per run, not per paper
     done = set(latest_agent_decisions(store))
     in_sample = set(sample)
     order = [*sample, *(p for p in papers if p not in in_sample)]
@@ -339,7 +347,14 @@ def run_filter(
             if tracker.remaining() <= 0:
                 return _stop(flow, "budget", "budget: no budget left for screening", screened, cost)
             outcome = screen_paper(
-                flow, runtime, tracker, paper_id, request=request, model=model, seed=seed
+                flow,
+                runtime,
+                tracker,
+                paper_id,
+                request=request,
+                model=model,
+                seed=seed,
+                guide=guide,
             )
             cost += outcome.cost_usd
             if outcome.ok:

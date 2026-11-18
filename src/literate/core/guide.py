@@ -18,7 +18,7 @@ decision's ``note``; general screening notes follow in H3-4a2.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import yaml
@@ -99,11 +99,12 @@ def check_guide(
     """A guide of ``rules`` under protocol ``version``, checked and numbered ``G1``….
 
     ``rules`` are :class:`GuideRule` or mappings with ``criterion``, ``text`` and optionally
-    ``from_papers``. Texts have their whitespace collapsed; a rule's papers are deduplicated in
-    order.
+    ``from_papers`` (a list). Texts have their whitespace collapsed; a rule's papers are
+    deduplicated in order.
 
     Raises:
-        GuideError: more than :data:`MAX_RULES` rules, a blank or over-long text, a criterion not in
+        GuideError: more than :data:`MAX_RULES` rules, a rule that is not a mapping or whose
+            ``from_papers`` is not a list, a blank or over-long text, a criterion not in
             ``protocol`` and not :data:`GENERAL`, or a paper not in the library.
     """
     if len(rules) > MAX_RULES:
@@ -111,8 +112,16 @@ def check_guide(
     known = {c.id for c in (*protocol.inclusion, *protocol.exclusion)}
     checked = []
     for number, raw in enumerate(rules, start=1):
-        data = raw.model_dump() if isinstance(raw, GuideRule) else dict(raw)
         where = f"rule {number}"
+        if isinstance(raw, GuideRule):
+            data = raw.model_dump()
+        elif isinstance(raw, Mapping):
+            data = dict(raw)
+        else:
+            raise GuideError(f"{where}: a rule must be a mapping, not {type(raw).__name__}")
+        raw_papers = data.get("from_papers") or ()
+        if isinstance(raw_papers, str | bytes) or not isinstance(raw_papers, Sequence):
+            raise GuideError(f"{where}: from_papers must be a list of paper ids")
         text = " ".join(str(data.get("text") or "").split())
         if not text:
             raise GuideError(f"{where}: the text must not be blank")
@@ -122,7 +131,7 @@ def check_guide(
         if criterion != GENERAL and criterion not in known:
             allowed = ", ".join([*sorted(known), GENERAL])
             raise GuideError(f"{where}: criterion {criterion!r} is not one of {allowed}")
-        papers = list(dict.fromkeys(str(p) for p in data.get("from_papers") or ()))
+        papers = list(dict.fromkeys(str(p) for p in raw_papers))
         unknown = [p for p in papers if not store.has_paper(p)]
         if unknown:
             raise GuideError(f"{where}: no paper {unknown[0]!r} in the library")

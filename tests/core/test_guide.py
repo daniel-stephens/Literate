@@ -104,6 +104,8 @@ def test_a_written_guide_is_numbered_versioned_and_adopted(flow: ProjectFlow) ->
         ([{"criterion": "I1", "text": "x" * 501}], "longer than 500"),
         ([{"criterion": "I1", "text": "x", "from_papers": ["nope"]}], "no paper 'nope'"),
         ([{"criterion": "I1", "text": "x"}] * (MAX_RULES + 1), "at most 30 rules"),
+        (["I1: benchmarks count"], "rule 1: a rule must be a mapping, not str"),
+        ([{"criterion": "I1", "text": "x", "from_papers": "p-abs"}], "must be a list"),
     ],
 )
 def test_an_invalid_guide_writes_nothing(
@@ -207,3 +209,36 @@ def test_a_guide_rule_cannot_close_the_paper_block(flow: ProjectFlow) -> None:
     screen_paper(flow, runtime, tracker, "p-abs")
     first = runtime.tasks[0].messages[0].content
     assert first.count("</paper>") == 1 and first.endswith("</paper>")
+
+
+def test_an_agent_decision_cannot_carry_a_note() -> None:
+    from pydantic import ValidationError
+
+    from literate.core.models import Decision
+
+    fields: dict[str, Any] = {
+        "paper_id": "p-abs",
+        "stage": "filter",
+        "decision": "include",
+        "criterion": "I1",
+        "reason": "r",
+        "confidence": 0.9,
+        "note": "a thought",
+    }
+    with pytest.raises(ValidationError, match="a note is a person's"):
+        Decision(by="filter-agent", **fields)
+    assert Decision(by=HUMAN, **fields).note == "a thought"
+
+
+def test_a_library_run_reads_the_guide_once_and_records_it(tmp_path: Path) -> None:
+    from literate.core.decisions import latest_agent_decisions
+    from tests.stages.test_filter import _filter, label_sample
+
+    flow = ProjectFlow.create(tmp_path, "lib", "Library", "scoping")
+    _to_filter(flow, start=False)
+    label_sample(flow)
+    write_guide(flow.store, RULES, by=HUMAN)
+    outcome, runtime = _filter(flow, FakeTurn.final(_output()), FakeTurn.final(_output()))
+    assert outcome.ok
+    assert all("Screening guide v1" in t.messages[0].content for t in runtime.tasks)
+    assert {d.guide_version for d in latest_agent_decisions(flow.store).values()} == {1}

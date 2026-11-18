@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.machine import RESERVED_APPROVERS, ApprovalError, require_human
-from literate.core.models import Decision
+from literate.core.models import MAX_DECISION_NOTE, Decision
 from literate.core.protocol import Protocol
 from literate.core.review_types import DECISION_VALUES
 from literate.core.store import ProjectStore
@@ -26,8 +26,7 @@ FILTER_AGENT = "filter-agent"
 MANUAL = "manual"
 """The criterion of a person's decision whose reason is outside the protocol's criteria."""
 MAX_REASON = 1000
-MAX_NOTE = 2000
-"""Longest note a person may add to a decision, in characters."""
+MAX_NOTE = MAX_DECISION_NOTE
 
 
 class DecisionError(ValueError):
