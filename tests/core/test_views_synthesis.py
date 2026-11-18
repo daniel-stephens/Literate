@@ -28,6 +28,7 @@ def test_label_without_authors_uses_the_start_of_the_title() -> None:
     long = citation_label(_paper("a", "A Comprehensive Framework for Narrative Benchmarking", []))
     assert long == "A Comprehensive Framework for N…, 2024"
     assert citation_label(_paper("a", "  ", [], year=None)) == "Untitled, n.d."
+    assert citation_label(_paper("a", ": Subtitle only", [])) == ": Subtitle only, 2024"
 
 
 def test_citations_in_order_of_first_use(tmp_path: Path) -> None:

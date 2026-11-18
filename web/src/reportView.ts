@@ -3,6 +3,11 @@
 // paragraphs, `-` lists, `**bold**`, `*italic*`, `[key]` and `[k1; k2]` citations, the entities
 // `&amp;` `&lt;` `&gt;` and backslash escapes. Nothing becomes HTML: the page renders these pieces as
 // React elements, so a title with `<script>` in it stays text.
+//
+// The Evidence and References sections are read in plain mode: only entities are decoded and only
+// citation groups are found, because render_report copies quotes verbatim (a `*` or `\` in a quote
+// from a PDF is not markup). Any bracket shaped like a key group, `[sic]` or `[12]` too, becomes a
+// `cite` piece; the page links only the keys the server listed and shows the rest as written.
 
 export type Inline =
   | { kind: "text"; text: string }
@@ -45,7 +50,7 @@ function decode(text: string): string {
 }
 
 /** The inline pieces of one line. */
-export function inlines(line: string): Inline[] {
+export function inlines(line: string, plain = false): Inline[] {
   const out: Inline[] = [];
   let text = "";
   const flush = () => {
@@ -55,12 +60,12 @@ export function inlines(line: string): Inline[] {
   let i = 0;
   while (i < line.length) {
     const ch = line[i];
-    if (ch === "\\" && i + 1 < line.length && ESCAPABLE.test(line[i + 1])) {
+    if (!plain && ch === "\\" && i + 1 < line.length && ESCAPABLE.test(line[i + 1])) {
       text += line[i + 1];
       i += 2;
       continue;
     }
-    if (line.startsWith("**", i)) {
+    if (!plain && line.startsWith("**", i)) {
       const end = line.indexOf("**", i + 2);
       if (end > i + 2) {
         flush();
@@ -69,7 +74,7 @@ export function inlines(line: string): Inline[] {
         continue;
       }
     }
-    if (ch === "*" && line[i + 1] !== "*") {
+    if (!plain && ch === "*" && line[i + 1] !== "*") {
       const end = line.indexOf("*", i + 1);
       if (end > i + 1 && line[end + 1] !== "*") {
         flush();
@@ -95,13 +100,14 @@ export function inlines(line: string): Inline[] {
   return out;
 }
 
-/** The blocks of a Markdown text: headings, paragraphs (one per run of lines) and lists. */
-export function blocks(markdown: string): Block[] {
+/** The blocks of a Markdown text: headings, paragraphs (one per run of lines) and lists; ``plain``
+ * reads their text with entities and citations only (see the module comment). */
+export function blocks(markdown: string, plain = false): Block[] {
   const out: Block[] = [];
   let para: string[] = [];
   let list: Inline[][] | null = null;
   const end = () => {
-    if (para.length) out.push({ kind: "para", inlines: inlines(para.join(" ")) });
+    if (para.length) out.push({ kind: "para", inlines: inlines(para.join(" "), plain) });
     if (list) out.push({ kind: "list", items: list });
     para = [];
     list = null;
@@ -110,14 +116,14 @@ export function blocks(markdown: string): Block[] {
     const heading = /^(#{1,6}) (.*)$/.exec(line);
     if (heading) {
       end();
-      out.push({ kind: "heading", level: heading[1].length, inlines: inlines(heading[2]) });
+      out.push({ kind: "heading", level: heading[1].length, inlines: inlines(heading[2], plain) });
       continue;
     }
     const item = /^[-*] (.*)$/.exec(line);
     if (item) {
       if (para.length) end();
       list = list ?? [];
-      list.push(inlines(item[1]));
+      list.push(inlines(item[1], plain));
       continue;
     }
     if (line.trim() === "") {
@@ -159,10 +165,10 @@ export function evidenceLine(text: string): EvidenceLine {
 
 /** The report split into its body, its folded appendix and each cited paper's evidence. */
 export function readReport(markdown: string): Report {
-  const all = blocks(markdown);
-  const start = all.findIndex((b) => b.kind === "heading" && b.level === 2 && plainText(b.inlines) === "Evidence");
-  const body = start === -1 ? all : all.slice(0, start);
-  const appendix = start === -1 ? [] : all.slice(start);
+  const lines = markdown.split("\n");
+  const start = lines.indexOf("## Evidence");
+  const body = blocks(start === -1 ? markdown : lines.slice(0, start).join("\n"));
+  const appendix = start === -1 ? [] : blocks(lines.slice(start).join("\n"), true);
   const evidence: Record<string, EvidenceLine[]> = {};
   let key: string | null = null;
   for (const block of appendix) {

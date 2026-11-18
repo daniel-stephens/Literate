@@ -83,6 +83,17 @@ describe("readReport", () => {
     expect(report.evidence.ka.map((l) => l.question)).toEqual(["Q1", "Q2"]);
   });
 
+  it("keeps quotes and answers in the evidence as written, with markup characters in them", () => {
+    const report = readReport(
+      ["# R", "", "## Evidence", "", "### [ka] Alpha", "", '- Q1: 41% \\_n **x** (p. 2: "accuracy* was *higher* than p&lt;0.05** [sic] \\{x\\}"; quote check: exact; agent)'].join("\n"),
+    );
+    expect(report.evidence.ka[0]).toMatchObject({
+      answer: "41% \\_n **x**",
+      quote: "accuracy* was *higher* than p<0.05** [sic] \\{x\\}",
+      check: "exact",
+    });
+  });
+
   it("has no appendix when the report has no Evidence section", () => {
     expect(readReport("# R\n\nText.").appendix).toEqual([]);
   });

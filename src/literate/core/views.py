@@ -75,7 +75,9 @@ _CITED = re.compile(r"\[([^\[\]]+)\]")
 def report_citations(store: ProjectStore, text: str) -> list[dict[str, Any]]:
     """Each citation key that ``text`` (a report) uses, in order of first use, with its paper id, a
     short author-year ``label`` and the title, for the web app to link (H5-14). Keys come from
-    :func:`~literate.export.citations.citation_keys` over the library, as the report's do."""
+    :func:`~literate.export.citations.citation_keys` over the library, as the report's do; like
+    ``render_report`` and the exports, this assumes the library has not gained a paper whose key
+    collides with a cited one since the report was written (the letter suffix could then move)."""
     papers = [store.read_paper(pid) for pid in store.list_papers()]
     by_key = {key: pid for pid, key in citation_keys(papers).items()}
     records = {paper.id: paper for paper in papers}
@@ -101,7 +103,11 @@ def citation_label(paper: PaperRecord) -> str:
     year = str(paper.year) if paper.year else "n.d."
     names = [_surname(a) for a in paper.authors if a.strip()]
     if not names:
-        head = " ".join(paper.title.split(":")[0].split()) or "Untitled"
+        head = (
+            " ".join(paper.title.split(":")[0].split())
+            or " ".join(paper.title.split())
+            or "Untitled"
+        )
         who = head if len(head) <= 32 else head[:31].rstrip() + "…"
     elif len(names) == 1:
         who = names[0]
