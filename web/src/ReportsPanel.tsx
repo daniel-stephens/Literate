@@ -62,9 +62,9 @@ export default function ReportsPanel({ slug, revision }: Props) {
   }
 
   return (
-    <section className="reports" aria-label="Reports">
+    <section className="reports" aria-label="Downloads">
       <div className="reports-head">
-        <h2>Reports</h2>
+        <h2>Downloads</h2>
         <button type="button" disabled={busy} onClick={() => void exportNow()}>
           {busy ? "Exporting…" : "Export now"}
         </button>
@@ -78,30 +78,50 @@ export default function ReportsPanel({ slug, revision }: Props) {
         </p>
       )}
       {files && (
-        <ul className="report-files">
-          {files.map((file) => (
-            <li key={file.name}>
-              {file.exists ? (
-                <a href={api.reportUrl(slug, file.name)} download>
-                  {file.name}
-                </a>
-              ) : (
-                <span className="missing">{file.name}</span>
-              )}
-              <span className="about">
-                {ABOUT[file.name] ?? file.name}
-                {file.name === "report.md" && version !== null ? ` · v${version}` : ""}
-              </span>
-              <span className="when">{file.exists ? written(file) : "not written yet"}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          {written(files).length > 0 && <FileList slug={slug} files={written(files)} version={version} />}
+          {unwritten(files).length > 0 && (
+            <details className="report-missing">
+              <summary>
+                {unwritten(files).length === 1 ? "1 file not written yet" : `${unwritten(files).length} files not written yet`}
+                {": Export now writes them; the report is written when the synthesis agent runs."}
+              </summary>
+              <FileList slug={slug} files={unwritten(files)} version={version} />
+            </details>
+          )}
+        </>
       )}
     </section>
   );
 }
 
-function written(file: ReportFile): string {
+const written = (files: ReportFile[]) => files.filter((f) => f.exists);
+const unwritten = (files: ReportFile[]) => files.filter((f) => !f.exists);
+
+function FileList({ slug, files, version }: { slug: string; files: ReportFile[]; version: number | null }) {
+  return (
+    <ul className="report-files">
+      {files.map((file) => (
+        <li key={file.name}>
+          {file.exists ? (
+            <a href={api.reportUrl(slug, file.name)} download>
+              {file.name}
+            </a>
+          ) : (
+            <span className="missing">{file.name}</span>
+          )}
+          <span className="about">
+            {ABOUT[file.name] ?? file.name}
+            {file.name === "report.md" && version !== null ? ` · v${version}` : ""}
+          </span>
+          <span className="when">{file.exists ? writtenAt(file) : "not written yet"}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function writtenAt(file: ReportFile): string {
   const when = file.modified ? new Date(file.modified).toLocaleString() : "";
   const size = file.bytes === null ? "" : file.bytes < 1024 ? `${file.bytes} B` : `${Math.round(file.bytes / 1024)} KB`;
   return [when, size].filter(Boolean).join(" · ");

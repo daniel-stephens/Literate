@@ -18,6 +18,7 @@
   --viz-bar: #2a78d6;
   --viz-bar-soft: #a9c9ee;
   --viz-bar-strong: #174a8a;
+  --viz-bar-wash: #e8f0fb;
   --radius: 0.9rem;
   --shadow: 0 1px 2px rgb(28 25 21 / 4%), 0 10px 30px -18px rgb(28 25 21 / 22%);
   --sans: "Source Sans 3", "Avenir Next", "Segoe UI", sans-serif;
@@ -1241,3 +1242,39 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
 /* Synthesis page (H5-13): the run, then the report the dock signs off */
 .synthesis-page { display: flex; flex-direction: column; gap: 0.9rem; }
 .synthesis-page .earlier { padding: 0.6rem 0.9rem; border-left: 3px solid var(--line); background: var(--paper); border-radius: 0 0.4rem 0.4rem 0; }
+
+/* The report as a document (H5-14): text column, evidence panel beside it */
+.report-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.report-layout.with-panel { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); }
+@media (max-width: 960px) { .report-layout.with-panel { grid-template-columns: minmax(0, 1fr); } }
+.report-doc { max-width: 46rem; line-height: 1.65; font-size: 1.0625rem; }
+.report-doc p, .report-doc ul { margin: 0 0 0.9rem; }
+.report-doc ul { padding-left: 1.25rem; }
+.report-doc li { margin-bottom: 0.4rem; }
+.report-doc .report-h1 { font-size: 1.6rem; line-height: 1.25; margin: 0.25rem 0 1rem; }
+.report-doc .report-h2 { font-size: 1.25rem; margin: 2rem 0 0.6rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.report-doc .report-h3 { font-size: 1.0625rem; margin: 1.5rem 0 0.4rem; }
+.report-doc .report-h4 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); margin: 1rem 0 0.35rem; }
+.cite-group { white-space: normal; }
+.cite {
+  display: inline; padding: 0 0.3rem; margin: 0; border: 0; border-radius: 0.3rem;
+  font: inherit; font-size: 0.9em; color: var(--viz-bar-strong); background: var(--viz-bar-wash); cursor: pointer;
+}
+.cite:hover, .cite.open { background: var(--viz-bar-strong); color: var(--white); }
+.report-appendix { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.report-appendix > summary { cursor: pointer; font-weight: 600; color: var(--ink-soft); }
+.evidence-aside {
+  position: sticky; top: 0; max-height: calc(100vh - 14rem); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem 1.15rem;
+  background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.evidence-aside header { position: relative; padding-right: 4rem; }
+.evidence-aside h2 { font-size: 1rem; margin: 0; line-height: 1.35; }
+.evidence-aside .hint { margin: 0.25rem 0 0; }
+.evidence-aside .close { position: absolute; top: 0; right: 0; }
+.evidence-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.evidence-lines li { border-top: 1px solid var(--line); padding-top: 0.6rem; }
+.evidence-q { margin: 0 0 0.35rem; font-weight: 600; }
+.evidence-lines blockquote { margin: 0; padding: 0.35rem 0.75rem; border-left: 3px solid var(--line-strong); color: var(--ink-soft); font-size: 0.9375rem; }
+.evidence-lines blockquote footer { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.3rem; font-size: 0.8125rem; color: var(--ink-faint); }
+.report-missing > summary { cursor: pointer; color: var(--ink-soft); font-size: 0.9375rem; padding: 0.5rem 0; }

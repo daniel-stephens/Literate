@@ -45,6 +45,8 @@ describe("ReportsPanel", () => {
     render(<ReportsPanel slug="demo" revision={0} />);
     expect(await screen.findByText("charting.csv")).toBeInTheDocument();
     expect(screen.getAllByText("not written yet")).toHaveLength(11);
+    // not one row each in sight: one closed line counts them
+    expect(screen.getByText(/^11 files not written yet/).closest("details")).not.toHaveAttribute("open");
     expect(screen.queryByRole("link")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Export now" }));
     const link = await screen.findByRole("link", { name: "screening.csv" });
@@ -52,6 +54,7 @@ describe("ReportsPanel", () => {
     expect(link).toHaveAttribute("download");
     expect(screen.getAllByRole("link")).toHaveLength(10);
     expect(screen.getAllByText("not written yet")).toHaveLength(1); // the report is not signed off
+    expect(screen.getByText(/^1 file not written yet/)).toBeInTheDocument();
     expect(screen.getByText(/Charting table/)).toBeInTheDocument();
     expect(screen.getByText(/Search strategy appendix: every query/)).toBeInTheDocument();
     expect(screen.getByText(/Search strategy appendix as a table/)).toBeInTheDocument();

@@ -1,0 +1,288 @@
+// The synthesis report as a document (H5-14): headings, paragraphs and lists from reportView, each
+// citation a short author-year link. A citation opens a panel beside the text with that paper's
+// answers, each with its quote, page and quote check, so a claim can be checked against its
+// evidence without leaving the report; Open the paper shows the paper itself.
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { api, type Citation, type Paper } from "./api";
+import PaperViewer from "./PaperViewer";
+import { readReport, type Block, type EvidenceLine, type Inline } from "./reportView";
+import { CHECK_WORDS, type QuoteCheck } from "./reviewView";
+
+interface Props {
+  slug: string;
+  version: number;
+  text: string;
+  citations: Citation[];
+}
+
+export default function ReportDocument({ slug, version, text, citations }: Props) {
+  const report = useMemo(() => readReport(text), [text]);
+  const byKey = useMemo(() => new Map(citations.map((c) => [c.key, c])), [citations]);
+  const [open, setOpen] = useState<Citation | null>(null);
+  const [viewing, setViewing] = useState<Paper | null>(null);
+
+  const cite = (key: string) => setOpen(byKey.get(key) ?? null);
+  const close = useCallback(() => setOpen(null), []); // stable, so the panel's key listener stays put
+  return (
+    <div className={`report-layout${open ? " with-panel" : ""}`}>
+      <article className="report-doc" aria-label={`Report v${version}`}>
+        <p className="eyebrow">Report v{version}</p>
+        <Blocks blocks={report.body} byKey={byKey} onCite={cite} open={open?.key ?? null} />
+        {report.appendix.length > 0 && (
+          <details className="report-appendix">
+            <summary>Evidence and references</summary>
+            <Appendix blocks={report.appendix} evidence={report.evidence} byKey={byKey} onCite={cite} open={open?.key ?? null} />
+          </details>
+        )}
+        <details className="source">
+          <summary>Markdown source</summary>
+          <pre data-testid="draft">{text}</pre>
+        </details>
+      </article>
+      {open && (
+        <EvidenceAside
+          key={open.key}
+          slug={slug}
+          citation={open}
+          lines={report.evidence[open.key] ?? []}
+          viewerOpen={viewing !== null}
+          onView={setViewing}
+          onClose={close}
+        />
+      )}
+      {/* on <body>: inside the sticky panel the viewer would sit under the decision dock */}
+      {viewing &&
+        createPortal(
+          <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+interface Linking {
+  byKey: Map<string, Citation>;
+  onCite: (key: string) => void;
+  open: string | null;
+}
+
+function Blocks({ blocks, ...linking }: { blocks: Block[] } & Linking) {
+  return (
+    <>
+      {blocks.map((block, i) => {
+        if (block.kind === "heading") {
+          const Tag = (`h${Math.min(block.level + 1, 6)}`) as "h2" | "h3" | "h4" | "h5" | "h6";
+          return (
+            <Tag key={i} className={`report-h${block.level}`}>
+              <Inlines pieces={block.inlines} {...linking} />
+            </Tag>
+          );
+        }
+        if (block.kind === "list") {
+          return (
+            <ul key={i}>
+              {block.items.map((item, j) => (
+                <li key={j}>
+                  <Inlines pieces={item} {...linking} />
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={i}>
+            <Inlines pieces={block.inlines} {...linking} />
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
+function Inlines({ pieces, ...linking }: { pieces: Inline[] } & Linking) {
+  return (
+    <>
+      {pieces.map((piece, i) => {
+        if (piece.kind === "text") return <Fragment key={i}>{piece.text}</Fragment>;
+        if (piece.kind === "strong") {
+          return (
+            <strong key={i}>
+              <Inlines pieces={piece.children} {...linking} />
+            </strong>
+          );
+        }
+        if (piece.kind === "em") {
+          return (
+            <em key={i}>
+              <Inlines pieces={piece.children} {...linking} />
+            </em>
+          );
+        }
+        return <Cite key={i} keys={piece.keys} {...linking} />;
+      })}
+    </>
+  );
+}
+
+function Cite({ keys, byKey, onCite, open }: { keys: string[] } & Linking) {
+  if (!keys.some((key) => byKey.has(key))) return <>[{keys.join("; ")}]</>; // not a citation we know
+  // a known key is a link; an unknown one in the same group shows as written
+  return (
+    <span className="cite-group">
+      {keys.map((key, i) => {
+        const citation = byKey.get(key);
+        return (
+          <Fragment key={key}>
+            {i > 0 && "; "}
+            {citation ? (
+              <button
+                type="button"
+                className={`cite${open === key ? " open" : ""}`}
+                title={citation.title}
+                aria-pressed={open === key}
+                onClick={() => onCite(key)}
+              >
+                {citation.label}
+              </button>
+            ) : (
+              `[${key}]`
+            )}
+          </Fragment>
+        );
+      })}
+    </span>
+  );
+}
+
+function EvidenceAside({
+  slug,
+  citation,
+  lines,
+  viewerOpen,
+  onView,
+  onClose,
+}: {
+  slug: string;
+  citation: Citation;
+  lines: EvidenceLine[];
+  /** The paper viewer is open: it takes Escape first. */
+  viewerOpen: boolean;
+  onView: (paper: Paper) => void;
+  onClose: () => void;
+}) {
+  const [paper, setPaper] = useState<Paper | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .paper(slug, citation.paper_id)
+      .then((loaded) => live && setPaper(loaded))
+      .catch((err: Error) => live && setError(err.message));
+    return () => {
+      live = false;
+    };
+  }, [slug, citation.paper_id]);
+
+  useEffect(() => {
+    if (viewerOpen) return; // the paper viewer takes Escape first
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || elsewhere(event.target)) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewerOpen, onClose]);
+
+  return (
+    <aside className="evidence-aside" aria-label={`Evidence from ${citation.label}`}>
+      <header>
+        <p className="eyebrow">{citation.label}</p>
+        <h2>{citation.title}</h2>
+        {paper?.authors && paper.authors.length > 0 && <p className="hint">{paper.authors.join(", ")}</p>}
+        <button type="button" className="secondary small close" onClick={onClose}>
+          Close
+        </button>
+      </header>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {lines.length === 0 ? (
+        <p className="hint">The report lists no answers for this paper.</p>
+      ) : (
+        <EvidenceList lines={lines} />
+      )}
+      <button type="button" disabled={paper === null} onClick={() => paper && onView(paper)}>
+        Open the paper
+      </button>
+    </aside>
+  );
+}
+
+/** Escape typed in a field, or in another dialog (the chat), is not for the panel. */
+function elsewhere(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return true;
+  return target.closest("[role=dialog]") !== null;
+}
+
+/** A cited paper's answers as the report states them: each answer, its quote, page and quote check. */
+function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
+  return (
+    <ol className="evidence-lines">
+      {lines.map((line, i) => (
+        <li key={i}>
+          {line.raw !== null ? (
+            <p>{line.raw}</p>
+          ) : (
+            <>
+              <p className="evidence-q">
+                <span className="crit-id">{line.question}</span>{" "}
+                {line.answer ?? <span className="quiet">{line.source ? "Not reported" : "No answer"}</span>}
+              </p>
+              {line.quote && (
+                <blockquote>
+                  “{line.quote}”
+                  <footer>
+                    p. {line.page}
+                    {line.check && (
+                      <span className={`qc ${line.check}`}>{CHECK_WORDS[line.check as QuoteCheck] ?? line.check}</span>
+                    )}
+                    {line.source && <span className="quiet">by {line.source}</span>}
+                  </footer>
+                </blockquote>
+              )}
+            </>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The folded Evidence and References: each paper's answers read as data, so a quote shows as written. */
+function Appendix({ blocks, evidence, ...linking }: { blocks: Block[]; evidence: Record<string, EvidenceLine[]> } & Linking) {
+  return (
+    <>
+      {blocks.map((block, i) => {
+        const key = paperOf(blocks, i);
+        if (block.kind === "list" && key !== null && evidence[key]) return <EvidenceList key={i} lines={evidence[key]} />;
+        return <Blocks key={i} blocks={[block]} {...linking} />;
+      })}
+    </>
+  );
+}
+
+/** The citation key of the `### [key] title` section block ``i`` is in, or null. */
+function paperOf(blocks: Block[], i: number): string | null {
+  for (let j = i - 1; j >= 0; j--) {
+    const block = blocks[j];
+    if (block.kind !== "heading") continue;
+    const first = block.inlines[0];
+    return block.level === 3 && first?.kind === "cite" ? first.keys[0] : null;
+  }
+  return null;
+}

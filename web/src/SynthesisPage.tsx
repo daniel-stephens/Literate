@@ -3,8 +3,8 @@
 // ReportsPanel. A report on disk is not always the current draft: after the review goes back, the
 // newest report predates it and is labelled as earlier.
 import { useEffect, useState } from "react";
-import { api, type Draft, type ProjectStatus } from "./api";
-import ProtocolDocument from "./ProtocolDocument";
+import { api, type Citation, type Draft, type ProjectStatus } from "./api";
+import ReportDocument from "./ReportDocument";
 import { useJob } from "./useJob";
 
 interface Props {
@@ -56,6 +56,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
 
   const version = typeof draft?.version === "number" ? draft.version : null;
   const text = typeof draft?.text === "string" ? draft.text : null;
+  const citations = Array.isArray(draft?.citations) ? (draft.citations as Citation[]) : [];
   const canRun = current && RUNNABLE.has(status.status);
   const showRun = canRun || (current && running);
 
@@ -107,7 +108,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
               {earlierNote(status.status, version)}
             </p>
           )}
-          <ProtocolDocument title="Report" version={version} text={text} />
+          <ReportDocument slug={slug} version={version} text={text} citations={citations} />
         </>
       )}
     </div>
