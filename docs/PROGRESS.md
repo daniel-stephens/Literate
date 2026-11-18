@@ -3,6 +3,22 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 5 (2026-11-18, with the owner)
+
+**What the owner asked.** "Let's work on the synthesis page and the insights. It does not look good.
+I do not need to use the terminal." For Insights the owner chose a PRISMA-style flow above a tidy grid.
+
+**Merged: 4 PRs.** #331 (H5-13) synthesis runs and is signed off from the web; #334 and #337 (H5-14)
+the report reads as a document, each citation opening the paper's quotes beside the text; #336
+(H5-15) Insights as a PRISMA flow. SPEC §7 gains H5-13 to H5-15.
+
+**Cost.** No live LLM calls; **$7.05** of the $25 cap.
+
+**For the owner.** The *try 1* report (v1) predates the review going back on 2026-11-18; press
+**Write a new report** on its Synthesis page for a current one (a live call).
+
+**Next.** #324, #243, #260, then the rest of the tech-debt list; #313 (H5-10) still needs a decision.
+
 ## Run summary, session 4 (2026-11-03 to 2026-11-05, with the owner)
 
 **What the owner asked.** "We have work to do": finish writing the protocol with a form (H1-12), then
@@ -234,10 +250,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-11-03 19:26Z | #290 H1-12a a person writes the scoping protocol without the agent | #292 | 2 | The owner asked to write the protocol without the chat. The person's version goes through the same edit path and is submitted for review in their name. | 7.05 |
-| 2026-11-03 19:50Z | #293 H1-12b1 the protocol as JSON for the form | #296 | 2 | The protocol as JSON for a form, and the form's edit logic, kept apart from the component for size. | 7.05 |
-| 2026-11-03 20:09Z | #294 H1-12b2 the protocol form component | #297 | 3 | A form for questions, research questions and criteria. | 7.05 |
-| 2026-11-05 15:15Z | #295 H1-12b3 the form on the Scoping and Amend pages | #298 | 2 | Write, edit and amend the protocol with the form; an unsaved form survives looking at another stage. Lesson: Prettier is not configured here, so running it rewraps unrelated code; edit by hand. | 7.05 |
 | 2026-11-05 15:31Z | #301 Filter: a ticked criterion appears in the Reason box | #302 | 2 | The owner's request: ticking a criterion writes `ID: text.` into the reason, and unticking removes an unchanged line. Lesson: `gh pr checks --watch` right after a push returns "no checks", so a chained merge skips CI; wait for a check to be listed first. | 7.05 |
 | 2026-11-05 15:50Z | #303 H5-8 the papers' flow and chart counts as JSON | #304 | 2 | By the parallel session. `GET …/insights`: the flow and chart counts, each with its papers; PRISMA counts no longer fail on a missing plan file (`missing_plans`). | 7.05 |
 | 2026-11-05 16:23Z | #305 H5-9 the Insights view | #310 | 3 | By the parallel session. The flow diagram and charts in the web UI; every count of papers opens them. | 7.05 |
@@ -249,6 +261,10 @@ Older rows: `docs/progress-archive.md`.
 | 2026-11-05 20:55Z | #263 an unknown review type in project.yaml | #325 | 1 | Refused when the project opens, with a message naming the type, instead of an unrecorded failure inside an agent turn. | 7.05 |
 | 2026-11-05 21:15Z | #268 review sample when version lines merge | #326 | 2 | The review calibration counts a person's answer only if it was recorded on the current sample's version line. Round 1 major: such answers looked finished on the Review page; those cells are now marked, hidden and started empty. Lesson: a server rule that changes what counts needs a matching state in the UI. | 7.05 |
 | 2026-11-05 21:34Z | #327 verify and wording for answers given again | #328 | 2 | A Verify is recorded under the protocol in force, so it counts for the calibration; the CLI names the answers to give again. Round 1 major: the test called the helper with the version, not `flow.verify`, so it could not catch the bug. | 7.05 |
+| 2026-11-18 10:28Z | #330 H5-13 run synthesis and sign off the report from the web | #331 | 2 | The owner's request: "I do not need to use the terminal". A Synthesis page runs the agent, shows why a run stopped (`failure_reason` in the status) and labels an out-of-date report; no page shows `literate` commands. Round 1 major: the done page pointed to downloads it did not show. | 7.05 |
+| 2026-11-18 10:51Z | #333 H5-14a citation data and the report parser | #334 | 3 | Split from #332 at ~800 lines. `citations` in the synthesis view; `reportView.ts`. Rounds 1 and 2 majors: evidence quotes went through the Markdown parser, then kept `_plain`'s leading escape (`\-0.3`), so a quote could differ from the paper beside an "exact" badge. Lesson: text the server copies verbatim is read as data, never as Markdown. | 7.05 |
+| 2026-11-18 11:03Z | #335 H5-15 Insights as a PRISMA-style flow | #336 | 3 | The owner chose "PRISMA flow + tidy grid". Three phases (identification, screening, included) with side boxes; two even chart columns. Round 3 only re-checked a CHANGELOG rebase. | 7.05 |
+| 2026-11-18 11:14Z | #332 H5-14 the report reads as a document | #337 | 3 | Citations are author-year links that open the paper's quotes beside the text. Round 1 majors: the paper viewer opened under the sticky decision dock (now a portal on `<body>`), and Open the paper had no test. | 7.05 |
 
 ## Lead notes
 
