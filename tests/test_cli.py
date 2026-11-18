@@ -191,6 +191,7 @@ def test_status_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
         "answers": 0,
         "spent_usd": 0.0,
         "send_back_notes": [],
+        "failure_reason": None,
         "failed_merges": [],
     }
 

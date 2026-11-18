@@ -194,6 +194,8 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("spent_usd", spent, f"spent_usd: {spent:.4f}")
     notes = machine.send_back_notes(machine.current_checkpoint)
     out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
+    reason = machine.failure_reason()
+    out.fact("failure_reason", reason, f"failure_reason: {reason or 'none'}")
     pending = [f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()]
     out.fact(
         "failed_merges",

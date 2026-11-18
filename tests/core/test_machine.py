@@ -316,6 +316,17 @@ def test_transitions_are_logged(machine: StageMachine, store: ProjectStore) -> N
     assert (store.meta.current_stage, store.meta.stage_status) == ("scoping", "not_started")
 
 
+def test_failure_reason_is_the_latest_while_failed(machine: StageMachine) -> None:
+    assert machine.failure_reason() is None
+    machine.start_drafting("project")
+    machine.fail("project", "first")
+    machine.start_drafting("project")
+    machine.fail("project", "second")
+    assert machine.failure_reason() == "second"
+    machine.start_drafting("project")  # drafting again: no longer failed
+    assert machine.failure_reason() is None
+
+
 def test_send_back_notes_accumulate(machine: StageMachine) -> None:
     assert machine.send_back_notes("project") == []
     for note in ["first note", "second note"]:
