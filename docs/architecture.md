@@ -951,8 +951,10 @@ allowed; a missing or null criterion is `manual`; every value must be text), all
 
 The filter agent learns how a person screens through a written guide the person approves (owner's
 choice, 2026-11-18). A person's decision may carry a `note`, their own thinking on the paper (up to
-2000 characters; `literate decide … --note`). The labels, these notes and (H3-4a2, H3-4b) general
-screening notes and the Filter chat are what a guide is learned from.
+2000 characters; `literate decide … --note`, or `note` on a `POST /decisions` row). Thinking about
+the screening as a whole is a `screening.note` event (`add_screening_note`, `screening_notes`;
+`POST/GET /projects/{slug}/screening/notes`). The labels, both kinds of note and the Filter chat
+are what a guide is learned from (H3-4b).
 
 A guide is `protocol/screening-guide.vNNN.yaml`: `{protocol_version, by, rules: [{id, criterion,
 text, from_papers}]}`. `check_guide` numbers the rules `G1`… and refuses more than 30 rules, a blank
@@ -964,7 +966,9 @@ latest adopted version whose protocol version is in `screening_versions`, so a c
 leaves none in force. All of these need a person's id and the project at `filter` (else
 `TransitionError`, 409). The filter agent's first message lists the adopted guide's rules after
 the criteria, as the person's approved guidance, and every agent decision records `guide_version`.
-The API routes follow in H3-4a2.
+Routes: `GET /projects/{slug}/screening/guide` (`adopted`, `versions`), `GET …/guide/{n}` (404 for
+a missing version), `PUT …/guide` (`{by, rules}`) and `POST …/guide/adopt` (`{by, version}`). A
+library run reads the adopted guide once, at its start.
 
 ## Calibration (`literate.core.calibration`, H3-2b)
 

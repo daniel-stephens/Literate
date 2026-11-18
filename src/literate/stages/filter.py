@@ -280,6 +280,9 @@ def run_filter(
     With the sample labelled, the sample is screened first and a complete calibration is recorded
     (``calibration.done``) before the rest of the library.
 
+    The adopted screening guide is read once, at the start: one adopted while the run is under way
+    takes effect on the next run, and each decision records the ``guide_version`` it used.
+
     A failed screening is retried once. Papers still without a decision fail the checkpoint
     (``unscreened``, the count and the first ids), and the next run screens only them. When the
     budget runs out the run stops and fails the checkpoint (``budget``); decisions made so far are

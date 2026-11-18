@@ -642,7 +642,7 @@ def cmd_decide(args: argparse.Namespace, out: Output) -> int:
     if args.note is not None and args.file is not None:
         raise CliError("--note goes with one paper, not --file")
     flow = ProjectFlow(_open(args))
-    notes = {str(args.paper): str(args.note)} if args.note is not None else None
+    notes = [str(args.note)] if args.note is not None else None
     decisions = flow.decide(rows, by=by, notes=notes)
     out.fact("recorded", len(decisions))
     out.fact(

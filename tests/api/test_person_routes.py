@@ -396,3 +396,101 @@ def test_merges_route_retries_a_failed_merge(
     assert retried.json() == {"merges": [{"key": "plan_version", "version": 1, "merged": True}]}
     assert client.get("/projects/merge").json()["failed_merges"] == []
     assert client.post("/projects/merge/merges", json={"by": HUMAN}).json() == {"merges": []}
+
+
+def test_screening_notes_and_guide_routes(client: TestClient, tmp_path: Path) -> None:
+    _at_filter(tmp_path)
+    decided = client.post(
+        "/projects/filt/decisions",
+        json={
+            "by": HUMAN,
+            "rows": [
+                {
+                    "paper": "p-abs",
+                    "decision": "include",
+                    "criterion": "I1",
+                    "reason": "fits",
+                    "note": "a benchmark, so in",
+                },
+                {"paper": "p-abs", "decision": "include", "criterion": "I1", "reason": "again"},
+            ],
+        },
+    )
+    assert decided.status_code == 200, decided.text
+    recorded = decided.json()["recorded"]
+    assert [r["note"] for r in recorded] == ["a benchmark, so in", None]  # each row its own
+    noted = client.post("/projects/filt/screening/notes", json={"by": HUMAN, "text": "No surveys."})
+    assert noted.status_code == 200 and noted.json()["note"]["text"] == "No surveys."
+    notes = client.get("/projects/filt/screening/notes").json()["notes"]
+    assert [(n["text"], n["by"]) for n in notes] == [("No surveys.", HUMAN)]
+
+    assert client.get("/projects/filt/screening/guide").json() == {"adopted": None, "versions": []}
+    rules = [{"criterion": "I1", "text": "Benchmarks count.", "from_papers": ["p-abs"]}]
+    put = client.put("/projects/filt/screening/guide", json={"by": HUMAN, "rules": rules})
+    assert put.status_code == 200, put.text
+    assert put.json()["version"] == 1 and put.json()["rules"][0]["id"] == "G1"
+    client.put("/projects/filt/screening/guide", json={"by": HUMAN, "rules": []})
+    got = client.get("/projects/filt/screening/guide").json()
+    assert got["versions"] == [1, 2] and got["adopted"]["version"] == 2
+    adopted = client.post("/projects/filt/screening/guide/adopt", json={"by": HUMAN, "version": 1})
+    assert adopted.status_code == 200 and adopted.json()["rules"][0]["text"] == "Benchmarks count."
+    assert client.get("/projects/filt/screening/guide").json()["adopted"]["version"] == 1
+    one = client.get("/projects/filt/screening/guide/1").json()
+    assert one["version"] == 1 and "Benchmarks count." in one["yaml"]
+
+
+def test_screening_guide_refusals(client: TestClient, tmp_path: Path) -> None:
+    _at_filter(tmp_path)
+    bad_rule = [{"criterion": "Z9", "text": "x"}]
+    cases = [
+        ("put", "/projects/filt/screening/guide", {"by": HUMAN, "rules": bad_rule}, 422),
+        ("put", "/projects/filt/screening/guide", {"by": "filter-agent", "rules": []}, 422),
+        ("post", "/projects/filt/screening/guide/adopt", {"by": HUMAN, "version": 3}, 404),
+        ("post", "/projects/filt/screening/notes", {"by": HUMAN, "text": "  "}, 422),
+        (
+            "post",
+            "/projects/filt/decisions",
+            {
+                "by": HUMAN,
+                "rows": [
+                    {"paper": "p-abs", "decision": "include", "reason": "r", "note": "x" * 2001}
+                ],
+            },
+            422,
+        ),
+    ]
+    for method, url, body, status in cases:
+        response = getattr(client, method)(url, json=body)
+        assert response.status_code == status, (url, response.text)
+    assert client.get("/projects/filt/screening/guide/9").status_code == 404
+    client.put("/projects/filt/screening/guide", json={"by": HUMAN, "rules": []})
+    # a person's id is checked before the version: an agent is refused, not told it is missing
+    agent = client.post(
+        "/projects/filt/screening/guide/adopt", json={"by": "x-agent", "version": 9}
+    )
+    assert agent.status_code == 422
+    early = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
+    assert early.store.slug == "early"
+    for method, url, body in [
+        ("post", "/projects/early/screening/notes", {"by": HUMAN, "text": "hi"}),
+        ("put", "/projects/early/screening/guide", {"by": HUMAN, "rules": []}),
+        ("post", "/projects/early/screening/guide/adopt", {"by": HUMAN, "version": 1}),
+    ]:
+        response = getattr(client, method)(url, json=body)
+        assert response.status_code == 409, (url, response.text)
+
+
+def test_adopting_a_guide_for_changed_criteria_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    from literate.core.protocol import Criterion
+    from tests.stages.test_filter import PROTOCOL
+
+    flow = _at_filter(tmp_path)
+    client.put("/projects/filt/screening/guide", json={"by": HUMAN, "rules": []})
+    amended = PROTOCOL.model_copy(update={"exclusion": (Criterion(id="E1", text="Other"),)})
+    flow.store.write_version("protocol", protocol_to_yaml(amended))
+    flow.store.update_meta(protocol_version=2)
+    response = client.post("/projects/filt/screening/guide/adopt", json={"by": HUMAN, "version": 1})
+    assert response.status_code == 422 and "criteria have changed" in response.text
+    assert client.get("/projects/filt/screening/guide").json()["adopted"] is None

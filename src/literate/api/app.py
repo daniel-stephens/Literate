@@ -52,6 +52,17 @@ from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
+from literate.core.guide import (
+    GuideError,
+    GuideNotFoundError,
+    add_screening_note,
+    adopt_guide,
+    adopted_guide,
+    guide_to_yaml,
+    read_guide,
+    screening_notes,
+    write_guide,
+)
 from literate.core.insights import insights
 from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
@@ -229,12 +240,40 @@ class DecisionRow(BaseModel):
     decision: str
     criterion: str = "manual"
     reason: str
+    note: str | None = None
+    """The person's own thinking on the paper (H3-4a)."""
 
 
 class Decisions(HumanAction):
     """Body of ``POST /decisions``: like ``literate decide`` (one row or many)."""
 
     rows: list[DecisionRow] = Field(min_length=1, max_length=1000)
+
+
+class GuideRuleIn(BaseModel):
+    """One rule of a screening guide a person writes."""
+
+    criterion: str
+    text: str
+    from_papers: list[str] = Field(default_factory=list, max_length=100)
+
+
+class GuideIn(HumanAction):
+    """Body of ``PUT /screening/guide``: the rules of a guide the person writes and adopts."""
+
+    rules: list[GuideRuleIn] = Field(max_length=100)
+
+
+class GuideAdoption(HumanAction):
+    """Body of ``POST /screening/guide/adopt``: the version a person adopts."""
+
+    version: int = Field(ge=1)
+
+
+class ScreeningNoteIn(HumanAction):
+    """Body of ``POST /screening/notes``: a person's note on the screening as a whole."""
+
+    text: str = Field(max_length=10_000)  # the core's 2000 applies after whitespace collapses
 
 
 class Confirmations(HumanAction):
@@ -448,6 +487,7 @@ def create_app(
     for error in (
         AttachmentError,
         DecisionError,
+        GuideError,
         AnswerError,
         UploadError,
         UnknownRecordError,
@@ -998,9 +1038,67 @@ def create_app(
     def decide(slug: str, body: Decisions) -> dict[str, Any]:
         """Record a person's screening decisions, like ``literate decide``."""
         rows = [(r.paper, r.decision, r.criterion, r.reason) for r in body.rows]
+        notes = [r.note for r in body.rows]
         with writing(slug):
-            decisions = flow(slug).decide(rows, by=body.by)
+            decisions = flow(slug).decide(rows, by=body.by, notes=notes)
         return {"recorded": [d.model_dump(mode="json") for d in decisions]}
+
+    @app.get("/projects/{slug}/screening/guide")
+    def screening_guide(slug: str) -> dict[str, Any]:
+        """The adopted screening guide (``null`` for none) and every version's number."""
+        store = ProjectStore.open(root, slug)
+        current = adopted_guide(store)
+        return {
+            "adopted": (
+                {"version": current.version, **current.guide.model_dump(mode="json")}
+                if current
+                else None
+            ),
+            "versions": store.list_versions("guide"),
+        }
+
+    @app.get("/projects/{slug}/screening/guide/{version}")
+    def screening_guide_version(slug: str, version: int) -> dict[str, Any]:
+        """One screening guide version and its YAML."""
+        store = ProjectStore.open(root, slug)
+        try:
+            guide = read_guide(store, version)
+        except GuideNotFoundError as exc:
+            raise RecordNotFoundError(str(exc)) from exc
+        return {"version": version, **guide.model_dump(mode="json"), "yaml": guide_to_yaml(guide)}
+
+    @app.put("/projects/{slug}/screening/guide")
+    def put_screening_guide(slug: str, body: GuideIn) -> dict[str, Any]:
+        """A person writes a screening guide; it is written as the next version and adopted."""
+        with writing(slug):
+            store = ProjectStore.open(root, slug)
+            version = write_guide(store, [r.model_dump() for r in body.rules], by=body.by)
+            guide = read_guide(store, version)
+        return {"version": version, **guide.model_dump(mode="json")}
+
+    @app.post("/projects/{slug}/screening/guide/adopt")
+    def adopt_screening_guide(slug: str, body: GuideAdoption) -> dict[str, Any]:
+        """A person adopts an existing screening guide version (404 for a missing one)."""
+        with writing(slug):
+            store = ProjectStore.open(root, slug)
+            try:
+                guide = adopt_guide(store, body.version, by=body.by)
+            except GuideNotFoundError as exc:
+                raise RecordNotFoundError(str(exc)) from exc
+        return {"version": body.version, **guide.model_dump(mode="json")}
+
+    @app.get("/projects/{slug}/screening/notes")
+    def get_screening_notes(slug: str) -> dict[str, Any]:
+        """The people's general screening notes, oldest first."""
+        notes = screening_notes(ProjectStore.open(root, slug))
+        return {"notes": [n.model_dump(mode="json") for n in notes]}
+
+    @app.post("/projects/{slug}/screening/notes")
+    def post_screening_note(slug: str, body: ScreeningNoteIn) -> dict[str, Any]:
+        """A person adds a note on the screening as a whole."""
+        with writing(slug):
+            note = add_screening_note(ProjectStore.open(root, slug), body.text, by=body.by)
+        return {"note": note.model_dump(mode="json")}
 
     @app.post("/projects/{slug}/confirmations")
     def confirm(slug: str, body: Confirmations) -> dict[str, Any]:
