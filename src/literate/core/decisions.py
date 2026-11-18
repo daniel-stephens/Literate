@@ -26,6 +26,8 @@ FILTER_AGENT = "filter-agent"
 MANUAL = "manual"
 """The criterion of a person's decision whose reason is outside the protocol's criteria."""
 MAX_REASON = 1000
+MAX_NOTE = 2000
+"""Longest note a person may add to a decision, in characters."""
 
 
 class DecisionError(ValueError):
@@ -133,14 +135,18 @@ def human_decision(
     criterion: str,
     reason: str,
     by: str,
+    note: str | None = None,
 ) -> Decision:
     """A person's decision on ``paper_id``, checked against the library and ``protocol``.
 
     ``criterion`` is one or more protocol criterion ids joined by commas, or :data:`MANUAL`.
+    ``note`` is the person's own thinking on the paper; whitespace is collapsed and a blank note
+    is none.
 
     Raises:
         DecisionError: an unknown paper or decision value, a criterion id not in the protocol, a
-            blank or over-long reason, or ``by`` is not a human id.
+            blank or over-long reason, a note over :data:`MAX_NOTE` characters, or ``by`` is not
+            a human id.
     """
     require_person(by)
     if not store.has_paper(paper_id):
@@ -162,6 +168,9 @@ def human_decision(
         raise DecisionError("the reason must not be blank")
     if len(text) > MAX_REASON:
         raise DecisionError(f"the reason is longer than {MAX_REASON} characters")
+    note_text = " ".join((note or "").split()) or None
+    if note_text is not None and len(note_text) > MAX_NOTE:
+        raise DecisionError(f"the note is longer than {MAX_NOTE} characters")
     return Decision(
         paper_id=paper_id,
         stage=FILTER,
@@ -171,6 +180,7 @@ def human_decision(
         confidence=1.0,
         by=by,
         protocol_version=store.meta.protocol_version,
+        note=note_text,
     )
 
 

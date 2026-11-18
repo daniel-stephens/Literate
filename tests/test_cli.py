@@ -1143,6 +1143,23 @@ def test_decide_one_paper_and_show_calibration(
     )
     assert code == EXIT_OK, err
     assert "recorded: 1" in out and "p-abs  include  I1" in out
+    code, out, err = run(
+        tmp_path,
+        "decide",
+        "demo",
+        "p-abs",
+        "include",
+        "--criterion",
+        "I1",
+        "--reason",
+        "fits",
+        "--note",
+        "benchmarks count",
+        capsys=capsys,
+    )
+    assert code == EXIT_OK, err
+    store = ProjectStore.open(tmp_path, "demo")
+    assert store.read("decisions")[-1].note == "benchmarks count"
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
     assert "person   p-abs  include  I1  by dana: fits" in out
     assert "calibration: 1 of 2 labelled, 0 compared, agreement -, kappa -" in out

@@ -410,8 +410,15 @@ class ProjectFlow:
             machine.submit(PROTOCOL_CHECKPOINT, summary=f"protocol written by {by}", by=by)
         return version
 
-    def decide(self, rows: list[tuple[str, str, str, str]], by: str) -> list[Decision]:
+    def decide(
+        self,
+        rows: list[tuple[str, str, str, str]],
+        by: str,
+        notes: dict[str, str] | None = None,
+    ) -> list[Decision]:
         """Record a person's screening decisions: ``(paper_id, decision, criterion, reason)`` rows.
+
+        ``notes`` maps a paper id to the person's note on it (H3-4a), added to that paper's row.
 
         Allowed while the project is at ``filter``, whatever its status, so a person can label
         papers before the agent runs (calibration) and check its decisions after. Every row is
@@ -436,7 +443,16 @@ class ProjectFlow:
         for number, (paper_id, decision, criterion, reason) in enumerate(rows, start=1):
             try:
                 decisions.append(
-                    human_decision(self._store, protocol, paper_id, decision, criterion, reason, by)
+                    human_decision(
+                        self._store,
+                        protocol,
+                        paper_id,
+                        decision,
+                        criterion,
+                        reason,
+                        by,
+                        note=(notes or {}).get(paper_id),
+                    )
                 )
             except DecisionError as exc:
                 where = f"row {number} ({paper_id})" if len(rows) > 1 else paper_id

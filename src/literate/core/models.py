@@ -138,6 +138,10 @@ class Decision(StoreModel):
     time: datetime = Field(default_factory=utcnow)
     checks: list[CriterionCheck] = Field(default_factory=list)
     """The per-criterion checklist the decision was derived from (agent screening, H3-1)."""
+    note: str | None = Field(default=None, min_length=1, max_length=2000)
+    """A person's own thinking on the paper, beyond the reason (H3-4a); never on an agent's."""
+    guide_version: int | None = Field(default=None, ge=1)
+    """The adopted screening guide the agent read when it decided (H3-4a); ``None`` for none."""
 
 
 QuoteCheck = Literal["exact", "fuzzy", "wrong_page", "not_found"]
