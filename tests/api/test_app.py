@@ -204,6 +204,10 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/checkpoints/scoping/revise"),  # send-back, then a draft
         # a person's new protocol version; may move back to an approved stage, never forward
         ("POST", "/projects/{slug}/protocol/amendments"),
+        # the person's screening notes and guide; none moves a stage (H3-4a)
+        ("POST", "/projects/{slug}/screening/notes"),
+        ("PUT", "/projects/{slug}/screening/guide"),
+        ("POST", "/projects/{slug}/screening/guide/adopt"),
     }
 
 

@@ -13,12 +13,14 @@ waits for :func:`adopt_guide`. :func:`adopted_guide` is the latest adopted versi
 version still has the current criteria; after a criteria amendment there is none.
 
 A guide is learned from the person's labels and their thinking: a note on one decision is the
-decision's ``note``; general screening notes follow in H3-4a2.
+decision's ``note``; thinking about the screening as a whole is a ``screening.note`` event
+(:func:`add_screening_note`, :func:`screening_notes`, H3-4a2).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 import yaml
@@ -35,12 +37,15 @@ GENERAL = "general"
 """The criterion of a rule that is not about one criterion."""
 MAX_RULES = 30
 MAX_RULE_TEXT = 500
+MAX_SCREENING_NOTE = 2000
 GUIDE_ADOPTED = "guide.adopted"
 """The event a person's adoption of a guide version leaves: ``{"version": n}``."""
+SCREENING_NOTE = "screening.note"
+"""The event a person's general screening note leaves: ``{"text": …}``."""
 
 
 class GuideError(ValueError):
-    """A guide that cannot be written or adopted; nothing was written."""
+    """A guide or a note that cannot be written or adopted; nothing was written."""
 
 
 class GuideRule(BaseModel):
@@ -74,6 +79,16 @@ class AdoptedGuide(BaseModel):
 
     version: int
     guide: Guide
+
+
+class ScreeningNote(BaseModel):
+    """A person's general note on the screening."""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    by: str
+    time: datetime
 
 
 def guide_to_yaml(guide: Guide) -> str:
@@ -244,6 +259,35 @@ def guide_message(guide: AdoptedGuide) -> str:
         f"Screening guide v{guide.version} (the person's own patterns, approved by them; apply "
         "it when you judge the criteria, and the criteria still decide):\n" + "\n".join(lines)
     )
+
+
+def add_screening_note(store: ProjectStore, text: str, by: str) -> ScreeningNote:
+    """A person's note on the screening as a whole, which a guide may be learned from.
+
+    Raises:
+        GuideError: ``by`` is not a person, or the text is blank or longer than
+            :data:`MAX_SCREENING_NOTE` characters. Nothing is written.
+        TransitionError: the project is not at ``filter`` or has no adopted protocol.
+    """
+    _require_person(by)
+    _require_filter(store)
+    clean = " ".join(text.split())
+    if not clean:
+        raise GuideError("the note must not be blank")
+    if len(clean) > MAX_SCREENING_NOTE:
+        raise GuideError(f"the note is longer than {MAX_SCREENING_NOTE} characters")
+    event = Event(kind=SCREENING_NOTE, stage=FILTER, by=by, data={"text": clean})
+    store.append("events", event)
+    return ScreeningNote(text=clean, by=by, time=event.time)
+
+
+def screening_notes(store: ProjectStore) -> list[ScreeningNote]:
+    """Every general screening note, oldest first."""
+    return [
+        ScreeningNote(text=str(e.data.get("text", "")), by=e.by or "", time=e.time)
+        for e in store.read("events")
+        if e.kind == SCREENING_NOTE
+    ]
 
 
 def _adopted(store: ProjectStore, number: int, by: str) -> None:
