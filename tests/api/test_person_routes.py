@@ -416,9 +416,9 @@ def test_screening_notes_and_guide_routes(client: TestClient, tmp_path: Path) ->
             ],
         },
     )
-    assert (
-        decided.status_code == 200 and decided.json()["recorded"][0]["note"] == "a benchmark, so in"
-    )
+    assert decided.status_code == 200, decided.text
+    recorded = decided.json()["recorded"]
+    assert [r["note"] for r in recorded] == ["a benchmark, so in", None]  # each row its own
     noted = client.post("/projects/filt/screening/notes", json={"by": HUMAN, "text": "No surveys."})
     assert noted.status_code == 200 and noted.json()["note"]["text"] == "No surveys."
     notes = client.get("/projects/filt/screening/notes").json()["notes"]
