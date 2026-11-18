@@ -67,6 +67,15 @@ export interface Draft {
   [fact: string]: unknown;
 }
 
+/** A citation key the synthesis report uses, with its paper (H5-14). */
+export interface Citation {
+  key: string;
+  paper_id: string;
+  /** Short author-year text, e.g. "Smith et al., 2024". */
+  label: string;
+  title: string;
+}
+
 export interface Approved {
   approved: string;
   checkpoint: string;
