@@ -196,6 +196,10 @@ def test_review_and_synthesis(client: TestClient, runtimes: Runtimes, tmp_path: 
     assert job["result"]["ok"] and job["result"]["report_version"] == 1
     view = client.get("/projects/rev/checkpoints/synthesis").json()
     assert view["document"] == "report"
+    cited = view["citations"]  # every key the report uses, linked to its paper (H5-14)
+    assert cited and all(c["key"] in view["text"] for c in cited)
+    library = ProjectFlow.open(tmp_path, "rev").store.list_papers()
+    assert {c["paper_id"] for c in cited} <= set(library)
 
 
 def test_refusals_write_nothing(client: TestClient, runtimes: Runtimes, tmp_path: Path) -> None:

@@ -9,6 +9,7 @@ never drift apart (SPEC §3.9).
 from __future__ import annotations
 
 import contextlib
+import re
 from typing import Any
 
 from literate.core.amend import amendments
@@ -26,11 +27,13 @@ from literate.core.decisions import (
     latest_human_decisions,
 )
 from literate.core.flow import full_runs, queries_approval
+from literate.core.models import PaperRecord
 from literate.core.prisma import identification
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import ProjectStore
+from literate.export.citations import citation_keys
 
 
 class View:
@@ -64,6 +67,63 @@ def plain(value: Any) -> str:
     if isinstance(value, list | tuple):
         return ", ".join(plain(v) for v in value)
     return str(value)
+
+
+_CITED = re.compile(r"\[([^\[\]]+)\]")
+
+
+def report_citations(store: ProjectStore, text: str) -> list[dict[str, Any]]:
+    """Each citation key that ``text`` (a report) uses, in order of first use, with its paper id, a
+    short author-year ``label`` and the title, for the web app to link (H5-14). Keys come from
+    :func:`~literate.export.citations.citation_keys` over the library, as the report's do; like
+    ``render_report`` and the exports, this assumes the library has not gained a paper whose key
+    collides with a cited one since the report was written (the letter suffix could then move)."""
+    papers = [store.read_paper(pid) for pid in store.list_papers()]
+    by_key = {key: pid for pid, key in citation_keys(papers).items()}
+    records = {paper.id: paper for paper in papers}
+    used: list[str] = []
+    for group in _CITED.findall(text):
+        for key in (part.strip() for part in group.split(";")):
+            if key in by_key and key not in used:
+                used.append(key)
+    return [
+        {
+            "key": key,
+            "paper_id": by_key[key],
+            "label": citation_label(records[by_key[key]]),
+            "title": records[by_key[key]].title,
+        }
+        for key in used
+    ]
+
+
+def citation_label(paper: PaperRecord) -> str:
+    """``Smith, 2024``, ``Smith & Jones, 2024`` or ``Smith et al., 2024``; with no authors, the
+    start of the title (up to a colon, at most 32 characters). ``n.d.`` when there is no year."""
+    year = str(paper.year) if paper.year else "n.d."
+    names = [_surname(a) for a in paper.authors if a.strip()]
+    if not names:
+        head = (
+            " ".join(paper.title.split(":")[0].split())
+            or " ".join(paper.title.split())
+            or "Untitled"
+        )
+        who = head if len(head) <= 32 else head[:31].rstrip() + "…"
+    elif len(names) == 1:
+        who = names[0]
+    elif len(names) == 2:
+        who = f"{names[0]} & {names[1]}"
+    else:
+        who = f"{names[0]} et al."
+    return f"{who}, {year}"
+
+
+def _surname(author: str) -> str:
+    """``Smith`` from ``Smith, Jane`` or ``Jane Smith``."""
+    author = author.strip()
+    if "," in author:
+        return author.split(",")[0].strip()
+    return author.split()[-1]
 
 
 def checkpoint_view(store: ProjectStore, checkpoint: str) -> View:
@@ -103,10 +163,12 @@ def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
         latest = store.read_latest("report")
         if latest is None:
             out.fact("version", None, "nothing to show: no report yet (literate run … synthesis)")
+            out.data("citations", [])
             return
         out.fact("document", "report")
         out.fact("version", latest[0])
         out.text(latest[1])
+        out.data("citations", report_citations(store, latest[1]))
         return
     if checkpoint == "project":
         settings = store.settings.model_dump()
