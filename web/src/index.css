@@ -9,6 +9,8 @@
   --line-strong: #cfc5b3;
   --accent: #9a3f2f;
   --accent-soft: #f6e6e0;
+  --accent-line: #dcb7ac;
+  --accent-wash: #fdf8f6;
   --ok: #24563f;
   --ok-soft: #e4f0e8;
   --warn: #8a5a12;
@@ -1165,7 +1167,7 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
   position: relative; display: flex; flex-direction: column; gap: 0.35rem; min-width: 0;
   padding: 0.7rem 0.9rem; background: var(--white); border: 1px solid var(--line-strong); border-radius: 0.6rem;
 }
-.pbox.out { border-color: #dcb7ac; background: #fdf8f6; }
+.pbox.out { border-color: var(--accent-line); background: var(--accent-wash); }
 .pbox.kept { border: 2px solid var(--ok); background: var(--ok-soft); }
 .pbox-head, .pbox-title { margin: 0; display: flex; align-items: baseline; gap: 0.5rem; font-weight: 600; color: var(--ink); }
 button.pbox-head {

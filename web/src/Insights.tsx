@@ -29,7 +29,11 @@ function lookup(data: Data, { section, key }: Opened): { title: string; ids: rea
     const bucket = data.exclusion_reasons.find((b) => b.key === key.replace(/^reason:/, ""));
     return of(bucket, bucket && reasonLabel(bucket));
   }
-  if (section === "flow") return key === "excluded" ? of(excludedBucket(data)) : of(data.flow[key as keyof Data["flow"]]);
+  if (section === "flow") {
+    if (key === "excluded") return of(excludedBucket(data));
+    if (key === "library") return of(data.flow.library, "Papers screened"); // the words on its box
+    return of(data.flow[key as keyof Data["flow"]]);
+  }
   if (section === "deciders") return of(find(data.deciders));
   if (section === "sources") return of(find(data.sources));
   if (section === "quotes") return of(find(data.quote_checks));
@@ -45,7 +49,7 @@ function lookup(data: Data, { section, key }: Opened): { title: string; ids: rea
 function excludedBucket({ flow }: Data): InsightBucket {
   const kept = new Set(flow.after_person.paper_ids);
   const ids = flow.library.paper_ids.filter((id) => !kept.has(id));
-  return { key: "excluded", label: "Excluded in total", count: ids.length, paper_ids: ids };
+  return { key: "excluded", label: "Excluded", count: ids.length, paper_ids: ids };
 }
 
 function yearLabel(year: string): string {
@@ -239,7 +243,8 @@ function FlowDiagram({ data, open }: { data: Data; open: Open }) {
           <ul className="pbox-parts">
             {line(flow.agent_removed, "out")}
             {line(flow.person_removed, "out")}
-            {line(flow.person_restored)}
+            {/* put back: not excluded, so it counts against the two above */}
+            <FlowLine bucket={flow.person_restored} sign="−" onOpen={() => open("flow", flow.person_restored.key)} />
           </ul>
           {reasons.length > 0 && (
             <ul className="pbox-parts reasons" aria-label="Top reasons">
@@ -304,11 +309,14 @@ function FlowLine({
   bucket,
   label = bucket.label,
   emphasis,
+  sign = "",
   onOpen,
 }: {
   bucket: InsightBucket;
   label?: string;
   emphasis?: string;
+  /** "−" for a part that takes away from its box's total. */
+  sign?: string;
   onOpen: () => void;
 }) {
   return (
@@ -320,7 +328,11 @@ function FlowLine({
         aria-label={`${label}: ${bucket.count}`}
         onClick={onOpen}
       >
-        <span className="pbox-n">{bucket.count}</span> {label}
+        <span className="pbox-n">
+          {bucket.count > 0 ? sign : ""}
+          {bucket.count}
+        </span>{" "}
+        {label}
       </button>
     </li>
   );

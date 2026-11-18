@@ -188,9 +188,11 @@ describe("Insights", () => {
     const user = userEvent.setup();
     render(<Insights slug="demo" revision={0} />);
     await user.click(await screen.findByRole("button", { name: "Excluded: 2" }));
-    const excluded = screen.getByRole("region", { name: "Papers: Excluded in total" });
+    const excluded = screen.getByRole("region", { name: "Papers: Excluded" });
     expect(within(excluded).getByText("Paper b")).toBeInTheDocument();
     expect(within(excluded).getByText("Paper c")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Papers screened: 4" }));
+    expect(screen.getByRole("region", { name: "Papers: Papers screened" })).toBeInTheDocument(); // the box's words
     await user.click(screen.getByRole("button", { name: "Screened by the agent: 3" }));
     expect(screen.getByRole("region", { name: "Papers: Screened by the agent" })).toBeInTheDocument();
   });
@@ -257,6 +259,13 @@ describe("Insights", () => {
     await user.click(within(reasons).getByRole("button", { name: "E2: Not a study: 2" }));
     const flow = screen.getByRole("region", { name: "Flow of papers" });
     expect(within(flow).getByRole("region", { name: "Papers: E2: Not a study" })).toHaveTextContent("Paper c");
+  });
+
+  it("shows a paper put back as taken away from the excluded", async () => {
+    const base = data();
+    stub(data({ flow: { ...base.flow, person_restored: bucket("person_restored", "Put back by a person", ["b"]) } }));
+    render(<Insights slug="demo" revision={0} />);
+    expect(await screen.findByRole("button", { name: "Put back by a person: 1" })).toHaveTextContent("−1 Put back by a person");
   });
 
   it("says when nothing is left open", async () => {
