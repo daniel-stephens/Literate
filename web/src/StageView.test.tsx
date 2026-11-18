@@ -93,10 +93,18 @@ describe("StageView", () => {
     const finished = status({ checkpoint: "done", status: "approved", done: true });
     mockApi((method, path) => {
       if (method === "GET" && path === "/projects/demo") return [200, finished];
+      // the done view shows the signed-off report and its downloads (#331)
+      if (method === "GET" && path === "/projects/demo/checkpoints/synthesis") {
+        return [200, { slug: "demo", checkpoint: "synthesis", document: "report", version: 1, text: "# Report", citations: [] }];
+      }
+      if (method === "GET" && path === "/projects/demo/reports") return [200, { files: [], report_version: 1 }];
       return [422, { detail: "unknown checkpoint" }];
     });
     render(<StageView slug="demo" person="dana" />);
     expect(await screen.findByText("The review is complete")).toBeInTheDocument();
+    // wait for every load to land before saying none of them failed
+    expect(await screen.findByRole("article", { name: "Report v1" })).toBeInTheDocument();
+    await screen.findByRole("region", { name: "Downloads" });
     expect(calls.some((c) => c.path.endsWith("/checkpoints/done"))).toBe(false);
     expect(screen.queryByRole("alert")).toBeNull();
   });
