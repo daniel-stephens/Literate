@@ -417,20 +417,6 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.commands { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.commands li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.45rem 0.5rem 0.45rem 0.8rem;
-  background: var(--ink);
-  color: var(--sheet);
-  border-radius: 0.6rem;
-}
-.commands code { overflow-x: auto; white-space: nowrap; }
-.commands button.secondary { background: transparent; color: var(--sheet); border-color: rgb(255 255 255 / 30%); }
-.commands button.secondary:hover:not(:disabled) { background: rgb(255 255 255 / 10%); border-color: white; }
 
 .skeleton { display: flex; flex-direction: column; gap: 0.75rem; }
 .skeleton span {
@@ -1232,3 +1218,7 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
   .flow-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .bars:not(.years) button:first-child { grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) 2rem; }
 }
+
+/* Synthesis page (H5-13): the run, then the report the dock signs off */
+.synthesis-page { display: flex; flex-direction: column; gap: 0.9rem; }
+.synthesis-page .earlier { padding: 0.6rem 0.9rem; border-left: 3px solid var(--line); background: var(--paper); border-radius: 0 0.4rem 0.4rem 0; }

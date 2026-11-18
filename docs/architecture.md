@@ -156,7 +156,9 @@ refreshes `project.yaml`; on construction the machine replays `stage.*` events (
 checkpoint and status, raising `CorruptProjectError` otherwise) and repairs `project.yaml` if a
 crash left it behind, so a restarted process resumes at the same checkpoint and status (the
 prototype restarted at step 0). `send_back_notes(stage)` returns the notes of every send-back of a
-stage, oldest first, for the agent's context on the next draft. A test scans `src/` so that only
+stage, oldest first, for the agent's context on the next draft; `failure_reason()` returns the
+current checkpoint's latest `fail` reason while it is `failed` (in `status --json` and the API's
+project status). A test scans `src/` so that only
 `machine.py` sets the stage fields.
 
 ## Runtime contract, fake runtime and cost tracker (`literate.runtime`, H0-4)

@@ -67,41 +67,17 @@ export interface NextStep {
   title: string;
   body: string;
   tone: "you" | "agent" | "info" | "problem";
-  commands?: string[];
-}
-
-/** The terminal commands that move a checkpoint the web app cannot run yet. */
-export function commandsFor(slug: string, checkpoint: string): string[] {
-  switch (checkpoint) {
-    case "gather.upload":
-      return [`literate upload ${slug} paper-1.pdf paper-2.pdf`];
-    case "gather.search":
-      return [`literate run ${slug} gather.search`, `literate approve-queries ${slug}`];
-    case "gather.snowball":
-      return [`literate run ${slug} gather.snowball`];
-    case "filter":
-      return [`literate run ${slug} filter`, `literate show ${slug} filter`];
-    case "review":
-      return [`literate run ${slug} review`, `literate show ${slug} review`];
-    case "synthesis":
-      return [`literate run ${slug} synthesis`, `literate show ${slug} synthesis`];
-    case "done":
-      return [`literate export ${slug}`];
-    default:
-      return [];
-  }
 }
 
 /** What the person should do now, for the stage the project is at. */
 export function nextStep(status: ProjectStatus): NextStep {
-  const { checkpoint, slug } = status;
+  const { checkpoint } = status;
   const stage = stageOf(checkpoint);
   if (status.done || checkpoint === "done") {
     return {
       title: "The review is complete",
-      body: "Export the PRISMA counts, the references and the paper table from the terminal.",
+      body: "The report is signed off. Download it and the exports below: the PRISMA counts, the references, the tables and the appendices.",
       tone: "info",
-      commands: commandsFor(slug, "done"),
     };
   }
   if (stage === "project") {
@@ -150,19 +126,48 @@ export function nextStep(status: ProjectStatus): NextStep {
   if (stage === "gather") return gatherStep(status);
   if (stage === "filter") return filterStep(status);
   if (stage === "review") return reviewStep(status);
-  if (status.status === "awaiting_review") {
-    return {
-      title: "Waiting for your decision",
-      body: "Check the draft below, then approve it or send it back with a note.",
-      tone: "you",
-    };
-  }
+  if (stage === "synthesis") return synthesisStep(status);
   return {
-    title: "Continue in the terminal",
-    body: "The web app doesn't run this step yet. These commands do, and this page updates as they record their work.",
-    tone: "info",
-    commands: commandsFor(slug, checkpoint),
+    title: "Waiting for your decision",
+    body: "Check the draft below, then approve it or send it back with a note.",
+    tone: "you",
   };
+}
+
+/** What to do at synthesis; the Synthesis page has the run, the report and the exports. */
+function synthesisStep(status: ProjectStatus): NextStep {
+  switch (status.status) {
+    case "drafting":
+      return {
+        title: "The agent is writing the report",
+        body: "It reads every included paper's answers, with their quotes, and writes the themes, gaps and contradictions for each question. This page updates when the report is ready.",
+        tone: "agent",
+      };
+    case "awaiting_review":
+      return {
+        title: "Read the report, then decide",
+        body: "Approving signs off the report and writes the exports. Not right yet? Send it back with a note and the agent writes it again.",
+        tone: "you",
+      };
+    case "sent_back":
+      return {
+        title: "Sent back with your notes",
+        body: "Run the agent again: it reads your notes and the report you sent back.",
+        tone: "you",
+      };
+    case "failed":
+      return {
+        title: "The last run stopped",
+        body: "The reason is below. No report was kept from that run; run the agent again.",
+        tone: "problem",
+      };
+    default:
+      return {
+        title: "Write the report",
+        body: "The agent reads every included paper's answers, with their quotes, and writes the themes, gaps and contradictions for each question, citing the papers. You then read it and sign it off.",
+        tone: "you",
+      };
+  }
 }
 
 const LATER: Record<string, string> = {
