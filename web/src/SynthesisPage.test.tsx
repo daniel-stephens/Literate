@@ -29,7 +29,7 @@ const NO_REPORT = { slug: "demo", checkpoint: "synthesis", version: null };
 type Call = { method: string; path: string };
 
 /** A fake API; ``after`` is the status once a run has started. */
-function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = first, jobState = "running") {
+function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = first, jobState = "running", result: unknown = null) {
   const calls: Call[] = [];
   let started = false;
   vi.stubGlobal(
@@ -45,7 +45,7 @@ function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = fir
         started = true;
         return json({ job_id: "job-1" }, 202);
       }
-      if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: jobState });
+      if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: jobState, result });
       if (path === "/projects/demo/reports") return json({ files: [], report_version: null });
       if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
       if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
@@ -90,6 +90,16 @@ describe("Synthesis page", () => {
     expect(await screen.findByText("the run failed", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 
+  it("shows a run that ended with the stage failed once, not twice", async () => {
+    const reason = "invalid_output: 'research_questions' is a required property";
+    server(status("not_started"), NO_REPORT, status("failed", { failure_reason: reason }), "done", { ok: false, reason });
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+    expect(await screen.findByText(`The run stopped: ${reason}`, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+  });
+
   it("after a send back, shows the notes and runs again with them", async () => {
     server(status("sent_back", { send_back_notes: ["cite the 2024 papers too"] }), REPORT);
     await open();
@@ -123,10 +133,14 @@ describe("Synthesis page", () => {
     expect(screen.getByText("Enter your name above first.")).toBeInTheDocument();
   });
 
-  it("says the review is complete without terminal commands", async () => {
+  it("says the review is complete without terminal commands, with the report and its downloads", async () => {
     server(status("approved", { checkpoint: "done", done: true }), REPORT);
     render(<StageView slug="demo" person="dana" />);
     expect(await screen.findByRole("heading", { name: "The review is complete" })).toBeInTheDocument();
     expect(screen.queryByText(/literate /)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Report v2" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Reports" })).toBeInTheDocument();
+    expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
   });
 });

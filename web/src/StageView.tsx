@@ -316,7 +316,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
-          {viewing === "synthesis" && stageIndex(checkpoint) >= stageIndex("synthesis") && (
+          {/* after sign-off the review is done: the signed-off report and its downloads stay here (#331 R1-1) */}
+          {(viewing === "synthesis" || viewing === "done") && stageIndex(checkpoint) >= stageIndex("synthesis") && (
             <SynthesisPage
               slug={slug}
               person={person}
@@ -326,7 +327,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
-          {viewing === "synthesis" && <ReportsPanel slug={slug} revision={revision} />}
+          {(viewing === "synthesis" || viewing === "done") && <ReportsPanel slug={slug} revision={revision} />}
 
           {viewing === "scoping" &&
             currentStage === "scoping" &&

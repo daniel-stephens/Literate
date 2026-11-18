@@ -117,6 +117,6 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
 /** What the newest report on disk is, when it is not the draft waiting for a decision. */
 function earlierNote(stageStatus: ProjectStatus["status"], version: number): string {
   if (stageStatus === "sent_back") return `Report v${version}, the one you sent back. The next run writes v${version + 1}.`;
-  if (stageStatus === "failed") return `Report v${version} is the last one written; the run after it stopped.`;
+  if (stageStatus === "failed") return `Report v${version} is the newest on disk; the last run stopped before it was ready for your decision.`;
   return `Report v${version} was written before the review changed. Write a new report to include the latest answers.`;
 }

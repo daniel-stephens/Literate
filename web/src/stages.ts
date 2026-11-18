@@ -158,7 +158,7 @@ function synthesisStep(status: ProjectStatus): NextStep {
     case "failed":
       return {
         title: "The last run stopped",
-        body: "The reason is below. No report was kept from that run; run the agent again.",
+        body: "The reason is below. Run the agent again; it starts from the protocol and the answers as they are now.",
         tone: "problem",
       };
     default:
