@@ -97,14 +97,16 @@ describe("StageView", () => {
       if (method === "GET" && path === "/projects/demo/checkpoints/synthesis") {
         return [200, { slug: "demo", checkpoint: "synthesis", document: "report", version: 1, text: "# Report", citations: [] }];
       }
-      if (method === "GET" && path === "/projects/demo/reports") return [200, { files: [], report_version: 1 }];
+      if (method === "GET" && path === "/projects/demo/reports") {
+        return [200, { files: [{ name: "report.md", exists: true, modified: null, bytes: 10 }], report_version: 1 }];
+      }
       return [422, { detail: "unknown checkpoint" }];
     });
     render(<StageView slug="demo" person="dana" />);
     expect(await screen.findByText("The review is complete")).toBeInTheDocument();
     // wait for every load to land before saying none of them failed
-    expect(await screen.findByRole("article", { name: "Report v1" })).toBeInTheDocument();
-    await screen.findByRole("region", { name: "Downloads" });
+    await screen.findByRole("article", { name: "Report v1" });
+    await screen.findByRole("link", { name: "report.md" }); // only there once the reports load has landed
     expect(calls.some((c) => c.path.endsWith("/checkpoints/done"))).toBe(false);
     expect(screen.queryByRole("alert")).toBeNull();
   });
