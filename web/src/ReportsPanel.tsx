@@ -62,7 +62,7 @@ export default function ReportsPanel({ slug, revision }: Props) {
   }
 
   return (
-    <section className="reports" aria-label="Reports">
+    <section className="reports" aria-label="Downloads">
       <div className="reports-head">
         <h2>Downloads</h2>
         <button type="button" disabled={busy} onClick={() => void exportNow()}>

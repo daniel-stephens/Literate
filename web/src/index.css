@@ -18,6 +18,7 @@
   --viz-bar: #2a78d6;
   --viz-bar-soft: #a9c9ee;
   --viz-bar-strong: #174a8a;
+  --viz-bar-wash: #e8f0fb;
   --radius: 0.9rem;
   --shadow: 0 1px 2px rgb(28 25 21 / 4%), 0 10px 30px -18px rgb(28 25 21 / 22%);
   --sans: "Source Sans 3", "Avenir Next", "Segoe UI", sans-serif;
@@ -1257,7 +1258,7 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
 .cite-group { white-space: normal; }
 .cite {
   display: inline; padding: 0 0.3rem; margin: 0; border: 0; border-radius: 0.3rem;
-  font: inherit; font-size: 0.9em; color: var(--viz-bar-strong); background: #e8f0fb; cursor: pointer;
+  font: inherit; font-size: 0.9em; color: var(--viz-bar-strong); background: var(--viz-bar-wash); cursor: pointer;
 }
 .cite:hover, .cite.open { background: var(--viz-bar-strong); color: var(--white); }
 .report-appendix { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1rem; }

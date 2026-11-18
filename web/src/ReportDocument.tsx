@@ -3,6 +3,7 @@
 // answers, each with its quote, page and quote check, so a claim can be checked against its
 // evidence without leaving the report; Open the paper shows the paper itself.
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "./api";
 import PaperViewer from "./PaperViewer";
 import { readReport, type Block, type EvidenceLine, type Inline } from "./reportView";
@@ -19,6 +20,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
   const report = useMemo(() => readReport(text), [text]);
   const byKey = useMemo(() => new Map(citations.map((c) => [c.key, c])), [citations]);
   const [open, setOpen] = useState<Citation | null>(null);
+  const [viewing, setViewing] = useState<Paper | null>(null);
 
   const cite = (key: string) => setOpen(byKey.get(key) ?? null);
   return (
@@ -43,9 +45,17 @@ export default function ReportDocument({ slug, version, text, citations }: Props
           slug={slug}
           citation={open}
           lines={report.evidence[open.key] ?? []}
+          viewerOpen={viewing !== null}
+          onView={setViewing}
           onClose={() => setOpen(null)}
         />
       )}
+      {/* on <body>: inside the sticky panel the viewer would sit under the decision dock */}
+      {viewing &&
+        createPortal(
+          <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />,
+          document.body,
+        )}
     </div>
   );
 }
@@ -115,23 +125,28 @@ function Inlines({ pieces, ...linking }: { pieces: Inline[] } & Linking) {
 }
 
 function Cite({ keys, byKey, onCite, open }: { keys: string[] } & Linking) {
-  if (keys.some((key) => !byKey.has(key))) return <>[{keys.join("; ")}]</>; // not a citation we know
+  if (!keys.some((key) => byKey.has(key))) return <>[{keys.join("; ")}]</>; // not a citation we know
+  // a known key is a link; an unknown one in the same group shows as written
   return (
     <span className="cite-group">
       {keys.map((key, i) => {
-        const citation = byKey.get(key) as Citation;
+        const citation = byKey.get(key);
         return (
           <Fragment key={key}>
             {i > 0 && "; "}
-            <button
-              type="button"
-              className={`cite${open === key ? " open" : ""}`}
-              title={citation.title}
-              aria-pressed={open === key}
-              onClick={() => onCite(key)}
-            >
-              {citation.label}
-            </button>
+            {citation ? (
+              <button
+                type="button"
+                className={`cite${open === key ? " open" : ""}`}
+                title={citation.title}
+                aria-pressed={open === key}
+                onClick={() => onCite(key)}
+              >
+                {citation.label}
+              </button>
+            ) : (
+              `[${key}]`
+            )}
           </Fragment>
         );
       })}
@@ -143,15 +158,19 @@ function EvidenceAside({
   slug,
   citation,
   lines,
+  viewerOpen,
+  onView,
   onClose,
 }: {
   slug: string;
   citation: Citation;
   lines: EvidenceLine[];
+  /** The paper viewer is open: it takes Escape first. */
+  viewerOpen: boolean;
+  onView: (paper: Paper) => void;
   onClose: () => void;
 }) {
   const [paper, setPaper] = useState<Paper | null>(null);
-  const [viewing, setViewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -166,13 +185,14 @@ function EvidenceAside({
   }, [slug, citation.paper_id]);
 
   useEffect(() => {
-    if (viewing) return; // the paper viewer takes Escape first
+    if (viewerOpen) return; // the paper viewer takes Escape first
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape" || event.defaultPrevented || elsewhere(event.target)) return;
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [viewing, onClose]);
+  }, [viewerOpen, onClose]);
 
   return (
     <aside className="evidence-aside" aria-label={`Evidence from ${citation.label}`}>
@@ -180,7 +200,7 @@ function EvidenceAside({
         <p className="eyebrow">{citation.label}</p>
         <h2>{citation.title}</h2>
         {paper?.authors && paper.authors.length > 0 && <p className="hint">{paper.authors.join(", ")}</p>}
-        <button type="button" className="secondary small close" aria-label="Close" onClick={onClose}>
+        <button type="button" className="secondary small close" onClick={onClose}>
           Close
         </button>
       </header>
@@ -194,12 +214,18 @@ function EvidenceAside({
       ) : (
         <EvidenceList lines={lines} />
       )}
-      <button type="button" disabled={paper === null} onClick={() => setViewing(true)}>
+      <button type="button" disabled={paper === null} onClick={() => paper && onView(paper)}>
         Open the paper
       </button>
-      {viewing && paper && <PaperViewer slug={slug} paper={paper} inLibrary onClose={() => setViewing(false)} />}
     </aside>
   );
+}
+
+/** Escape typed in a field, or in another dialog (the chat), is not for the panel. */
+function elsewhere(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return true;
+  return target.closest("[role=dialog]") !== null;
 }
 
 /** A cited paper's answers as the report states them: each answer, its quote, page and quote check. */

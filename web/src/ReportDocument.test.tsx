@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ReportDocument from "./ReportDocument";
@@ -11,9 +11,13 @@ const TEXT = [
   "",
   "## Overview",
   "",
-  "Benchmarks vary [ka; kb]. An unknown key [kz] stays as written.",
+  "Benchmarks vary [ka; kb]. An unknown key [kz] stays as written. Mixed [kb; kz].",
   "",
   "## Evidence",
+  "",
+  "### [ks] &lt;script&gt;alert(1)&lt;/script&gt; paper",
+  "",
+  "- Q1: no answer",
   "",
   "### [ka] Alpha paper",
   "",
@@ -29,6 +33,7 @@ const TEXT = [
 const CITATIONS: Citation[] = [
   { key: "ka", paper_id: "p-a", label: "Smith, 2024", title: "Alpha paper" },
   { key: "kb", paper_id: "p-b", label: "Lee & Wu, 2025", title: "Beta paper" },
+  { key: "ks", paper_id: "p-s", label: "Script, 2024", title: "<script>alert(1)</script> paper" },
 ];
 
 function server() {
@@ -66,7 +71,7 @@ describe("ReportDocument", () => {
     server();
     show();
     expect(screen.getAllByRole("button", { name: "Smith, 2024" }).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Lee & Wu, 2025" })).toHaveAttribute("title", "Beta paper");
+    expect(screen.getAllByRole("button", { name: "Lee & Wu, 2025" })[0]).toHaveAttribute("title", "Beta paper");
     expect(screen.getByText(/An unknown key \[kz\] stays as written/, { selector: "p" })).toBeInTheDocument();
   });
 
@@ -89,11 +94,62 @@ describe("ReportDocument", () => {
   it("says when the report lists no answers for a cited paper, and closes with Close", async () => {
     server();
     show();
-    await userEvent.click(screen.getByRole("button", { name: "Lee & Wu, 2025" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Lee & Wu, 2025" })[0]);
     const panel = screen.getByRole("complementary", { name: "Evidence from Lee & Wu, 2025" });
     expect(within(panel).getByText("The report lists no answers for this paper.")).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+
+  it("links the known key in a mixed group and prints the unknown one as written", () => {
+    server();
+    show();
+    const mixed = screen.getByText(/Mixed/, { selector: "p" });
+    // [ka; kb] then [kb; kz]: three links, and kz as written
+    expect(within(mixed).getAllByRole("button").map((b) => b.textContent)).toEqual(["Smith, 2024", "Lee & Wu, 2025", "Lee & Wu, 2025"]);
+    expect(mixed).toHaveTextContent("Mixed Lee & Wu, 2025; [kz].");
+  });
+
+  it("opens the paper in the viewer; Escape closes the viewer first, then the panel", async () => {
+    server();
+    show();
+    await userEvent.click(screen.getAllByRole("button", { name: "Smith, 2024" })[0]);
+    const panel = screen.getByRole("complementary", { name: "Evidence from Smith, 2024" });
+    const openPaper = within(panel).getByRole("button", { name: "Open the paper" });
+    await waitFor(() => expect(openPaper).toBeEnabled());
+    await userEvent.click(openPaper);
+    const viewer = await screen.findByRole("dialog", { name: "Alpha paper" });
+    expect(panel.contains(viewer)).toBe(false); // on <body>, not under the sticky panel
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+
+  it("keeps the panel open on an Escape typed in a field", async () => {
+    server();
+    render(
+      <>
+        <input aria-label="Note for the agent" />
+        <ReportDocument slug="demo" version={3} text={TEXT} citations={CITATIONS} />
+      </>,
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Smith, 2024" })[0]);
+    await userEvent.click(screen.getByRole("textbox", { name: "Note for the agent" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+  });
+
+  it("shows a <script> in a paper title as text, in the panel and the folded evidence", async () => {
+    server();
+    const { container } = show();
+    const folded = screen.getByText("Evidence and references").closest("details") as HTMLElement;
+    expect(within(folded).getByRole("heading", { name: /<script>alert\(1\)<\/script> paper/ })).toBeInTheDocument();
+    await userEvent.click(within(folded).getByRole("button", { name: "Script, 2024" }));
+    const panel = screen.getByRole("complementary", { name: "Evidence from Script, 2024" });
+    expect(within(panel).getByRole("heading", { name: "<script>alert(1)</script> paper" })).toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
   });
 
   it("folds the evidence and references", () => {

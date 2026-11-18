@@ -120,7 +120,7 @@ describe("Synthesis page", () => {
     await open();
     const report = await screen.findByRole("article", { name: "Report v2" });
     // the report comes before the downloads
-    const downloads = screen.getByRole("region", { name: "Reports" });
+    const downloads = screen.getByRole("region", { name: "Downloads" });
     expect(report.compareDocumentPosition(downloads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
     const dock = screen.getByRole("group", { name: "Your decision" });
@@ -142,7 +142,7 @@ describe("Synthesis page", () => {
     expect(await screen.findByRole("heading", { name: "The review is complete" })).toBeInTheDocument();
     expect(screen.queryByText(/literate /)).not.toBeInTheDocument();
     expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Reports" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Downloads" })).toBeInTheDocument();
     expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
   });
