@@ -57,7 +57,7 @@ def test_a_decision_carries_the_persons_note(flow: ProjectFlow) -> None:
         ("p-abs", "include", "I1", "An LLM evaluation."),
         ("p-text", "exclude", "E1", "Not EN."),
     ]
-    flow.decide(rows, by=HUMAN, notes={"p-abs": "  borderline:\n benchmark  only ", "p-text": " "})
+    flow.decide(rows, by=HUMAN, notes=["  borderline:\n benchmark  only ", " "])
     by_paper = {d.paper_id: d for d in flow.store.read("decisions")}
     assert by_paper["p-abs"].note == "borderline: benchmark only"
     assert by_paper["p-text"].note is None  # a blank note is none
@@ -65,9 +65,7 @@ def test_a_decision_carries_the_persons_note(flow: ProjectFlow) -> None:
 
 def test_an_over_long_note_writes_nothing(flow: ProjectFlow) -> None:
     with pytest.raises(DecisionError, match="note is longer"):
-        flow.decide(
-            [("p-abs", "include", "I1", "ok")], by=HUMAN, notes={"p-abs": "x" * (MAX_NOTE + 1)}
-        )
+        flow.decide([("p-abs", "include", "I1", "ok")], by=HUMAN, notes=["x" * (MAX_NOTE + 1)])
     assert flow.store.read("decisions") == []
 
 
@@ -272,3 +270,9 @@ def test_a_library_run_reads_the_guide_once_and_records_it(tmp_path: Path) -> No
     assert outcome.ok
     assert all("Screening guide v1" in t.messages[0].content for t in runtime.tasks)
     assert {d.guide_version for d in latest_agent_decisions(flow.store).values()} == {1}
+
+
+def test_notes_follow_their_rows_when_a_paper_repeats(flow: ProjectFlow) -> None:
+    rows = [("p-abs", "include", "I1", "first"), ("p-abs", "exclude", "E1", "second")]
+    flow.decide(rows, by=HUMAN, notes=["first thought", None])
+    assert [d.note for d in flow.store.read("decisions")] == ["first thought", None]

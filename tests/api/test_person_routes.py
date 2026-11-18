@@ -411,7 +411,8 @@ def test_screening_notes_and_guide_routes(client: TestClient, tmp_path: Path) ->
                     "criterion": "I1",
                     "reason": "fits",
                     "note": "a benchmark, so in",
-                }
+                },
+                {"paper": "p-abs", "decision": "include", "criterion": "I1", "reason": "again"},
             ],
         },
     )
@@ -462,7 +463,34 @@ def test_screening_guide_refusals(client: TestClient, tmp_path: Path) -> None:
         response = getattr(client, method)(url, json=body)
         assert response.status_code == status, (url, response.text)
     assert client.get("/projects/filt/screening/guide/9").status_code == 404
+    client.put("/projects/filt/screening/guide", json={"by": HUMAN, "rules": []})
+    # a person's id is checked before the version: an agent is refused, not told it is missing
+    agent = client.post(
+        "/projects/filt/screening/guide/adopt", json={"by": "x-agent", "version": 9}
+    )
+    assert agent.status_code == 422
     early = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
     assert early.store.slug == "early"
-    response = client.post("/projects/early/screening/notes", json={"by": HUMAN, "text": "hi"})
-    assert response.status_code == 409
+    for method, url, body in [
+        ("post", "/projects/early/screening/notes", {"by": HUMAN, "text": "hi"}),
+        ("put", "/projects/early/screening/guide", {"by": HUMAN, "rules": []}),
+        ("post", "/projects/early/screening/guide/adopt", {"by": HUMAN, "version": 1}),
+    ]:
+        response = getattr(client, method)(url, json=body)
+        assert response.status_code == 409, (url, response.text)
+
+
+def test_adopting_a_guide_for_changed_criteria_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    from literate.core.protocol import Criterion
+    from tests.stages.test_filter import PROTOCOL
+
+    flow = _at_filter(tmp_path)
+    client.put("/projects/filt/screening/guide", json={"by": HUMAN, "rules": []})
+    amended = PROTOCOL.model_copy(update={"exclusion": (Criterion(id="E1", text="Other"),)})
+    flow.store.write_version("protocol", protocol_to_yaml(amended))
+    flow.store.update_meta(protocol_version=2)
+    response = client.post("/projects/filt/screening/guide/adopt", json={"by": HUMAN, "version": 1})
+    assert response.status_code == 422 and "criteria have changed" in response.text
+    assert client.get("/projects/filt/screening/guide").json()["adopted"] is None

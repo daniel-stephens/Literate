@@ -48,6 +48,10 @@ class GuideError(ValueError):
     """A guide or a note that cannot be written or adopted; nothing was written."""
 
 
+class GuideNotFoundError(GuideError):
+    """No such guide version."""
+
+
 class GuideRule(BaseModel):
     """One rule of a screening guide."""
 
@@ -217,12 +221,13 @@ def read_guide(store: ProjectStore, number: int) -> Guide:
     """Guide version ``number``.
 
     Raises:
-        GuideError: no such version, or its file is not a valid guide.
+        GuideNotFoundError: no such version.
+        GuideError: its file is not a valid guide.
     """
     try:
         text = store.read_version("guide", number)
     except UnknownRecordError as exc:
-        raise GuideError(f"no screening guide version {number}") from exc
+        raise GuideNotFoundError(f"no screening guide version {number}") from exc
     except CorruptProjectError as exc:
         raise GuideError(str(exc)) from exc
     return guide_from_yaml(text)

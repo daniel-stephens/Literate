@@ -9,7 +9,7 @@ flow adds what else must happen around them: the brief gets a new version after 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sized
+from collections.abc import Callable, Sequence, Sized
 from pathlib import Path
 
 from literate.core.answers import (
@@ -414,11 +414,12 @@ class ProjectFlow:
         self,
         rows: list[tuple[str, str, str, str]],
         by: str,
-        notes: dict[str, str] | None = None,
+        notes: Sequence[str | None] | None = None,
     ) -> list[Decision]:
         """Record a person's screening decisions: ``(paper_id, decision, criterion, reason)`` rows.
 
-        ``notes`` maps a paper id to the person's note on it (H3-4a), added to that paper's row.
+        ``notes`` holds the person's note for each row, in row order (H3-4a); ``None`` for no notes.
+        A list of another length is a ``ValueError``.
 
         Allowed while the project is at ``filter``, whatever its status, so a person can label
         papers before the agent runs (calibration) and check its decisions after. Every row is
@@ -438,6 +439,8 @@ class ProjectFlow:
         version = self._store.meta.protocol_version
         if version < 1:
             raise TransitionError("the project has no adopted protocol; approve scoping first")
+        if notes is not None and len(notes) != len(rows):
+            raise ValueError(f"{len(notes)} notes for {len(rows)} rows")
         protocol = protocol_from_yaml(self._store.read_version("protocol", version))
         decisions = []
         for number, (paper_id, decision, criterion, reason) in enumerate(rows, start=1):
@@ -451,7 +454,7 @@ class ProjectFlow:
                         criterion,
                         reason,
                         by,
-                        note=(notes or {}).get(paper_id),
+                        note=notes[number - 1] if notes else None,
                     )
                 )
             except DecisionError as exc:

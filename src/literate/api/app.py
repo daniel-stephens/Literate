@@ -54,6 +54,7 @@ from literate.core.directions import DirectionsError, directions_from_yaml, draf
 from literate.core.flow import ProjectFlow
 from literate.core.guide import (
     GuideError,
+    GuideNotFoundError,
     add_screening_note,
     adopt_guide,
     adopted_guide,
@@ -272,7 +273,7 @@ class GuideAdoption(HumanAction):
 class ScreeningNoteIn(HumanAction):
     """Body of ``POST /screening/notes``: a person's note on the screening as a whole."""
 
-    text: str = Field(max_length=10_000)
+    text: str = Field(max_length=10_000)  # the core's 2000 applies after whitespace collapses
 
 
 class Confirmations(HumanAction):
@@ -1037,7 +1038,7 @@ def create_app(
     def decide(slug: str, body: Decisions) -> dict[str, Any]:
         """Record a person's screening decisions, like ``literate decide``."""
         rows = [(r.paper, r.decision, r.criterion, r.reason) for r in body.rows]
-        notes = {r.paper: r.note for r in body.rows if r.note is not None}
+        notes = [r.note for r in body.rows]
         with writing(slug):
             decisions = flow(slug).decide(rows, by=body.by, notes=notes)
         return {"recorded": [d.model_dump(mode="json") for d in decisions]}
@@ -1062,10 +1063,8 @@ def create_app(
         store = ProjectStore.open(root, slug)
         try:
             guide = read_guide(store, version)
-        except GuideError as exc:
-            if store.version_path("guide", version) is None:
-                raise RecordNotFoundError(str(exc)) from exc
-            raise
+        except GuideNotFoundError as exc:
+            raise RecordNotFoundError(str(exc)) from exc
         return {"version": version, **guide.model_dump(mode="json"), "yaml": guide_to_yaml(guide)}
 
     @app.put("/projects/{slug}/screening/guide")
@@ -1082,9 +1081,10 @@ def create_app(
         """A person adopts an existing screening guide version (404 for a missing one)."""
         with writing(slug):
             store = ProjectStore.open(root, slug)
-            if store.version_path("guide", body.version) is None:
-                raise RecordNotFoundError(f"no screening guide version {body.version}")
-            guide = adopt_guide(store, body.version, by=body.by)
+            try:
+                guide = adopt_guide(store, body.version, by=body.by)
+            except GuideNotFoundError as exc:
+                raise RecordNotFoundError(str(exc)) from exc
         return {"version": body.version, **guide.model_dump(mode="json")}
 
     @app.get("/projects/{slug}/screening/notes")
