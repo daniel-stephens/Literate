@@ -388,6 +388,9 @@ def run_filter(
             record_calibration(store)  # the sample is screened: note the result before the rest
         if index == len(first) and not checked:  # sample and check papers screened: measure
             checked = True
+            stale = _stale(store, checking, current_guide)
+            if stale:  # a check paper kept an old-guide verdict (its re-screen failed): not yet
+                return _stop(flow, "unscreened", _stale_reason(stale), screened, cost)
             result = record_check(store, checking, len(sample))
             if not result.passed:
                 return _stop(flow, "below_threshold", below_message(result), screened, cost)
@@ -419,16 +422,10 @@ def run_filter(
         if outcome is not None and not outcome.ok and outcome.stop_reason in HANDED_OVER:
             _hand_over(store, paper_id, outcome.reason or outcome.stop_reason, guide)
     record_calibration(store)  # a library that is all sample
-    now = latest_agent_decisions(store)  # every check paper screened under the guide in force
     if not checked:
-        stale = [p for p in checking if p not in now or now[p].guide_version != current_guide]
+        stale = _stale(store, checking, current_guide)
         if stale:  # a capped run stopped among them: never submit on an unmeasured guide
-            shown = ", ".join(stale[:5]) + (", …" if len(stale) > 5 else "")
-            reason = (
-                f"unscreened: {len(stale)} blind check papers are not yet screened with the guide "
-                f"in force ({shown})"
-            )
-            return _stop(flow, "unscreened", reason, screened, cost)
+            return _stop(flow, "unscreened", _stale_reason(stale), screened, cost)
         result = record_check(store, checking, len(sample))
         if not result.passed:
             return _stop(flow, "below_threshold", below_message(result), screened, cost)
@@ -474,6 +471,21 @@ def _hand_over(
             protocol_version=store.meta.protocol_version,
             guide_version=guide.version if guide else None,
         ),
+    )
+
+
+def _stale(store: ProjectStore, checking: list[str], guide_version: int | None) -> list[str]:
+    """Check papers without an agent decision made under the guide in force (H3-6): a check on
+    them would measure another guide, so it waits."""
+    now = latest_agent_decisions(store)
+    return [p for p in checking if p not in now or now[p].guide_version != guide_version]
+
+
+def _stale_reason(stale: list[str]) -> str:
+    shown = ", ".join(stale[:5]) + (", …" if len(stale) > 5 else "")
+    return (
+        f"unscreened: {len(stale)} blind check papers are not yet screened with the guide in "
+        f"force ({shown})"
     )
 
 

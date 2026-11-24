@@ -296,6 +296,32 @@ def test_a_capped_run_does_not_record_a_check_on_stale_verdicts(flow: ProjectFlo
     )
     assert checks(flow.store) == []
     assert not [e for e in flow.store.read("events") if e.kind == HOLDOUT_DONE]
+    resumed = run_filter(
+        flow, *_agent(flow)
+    )  # the next run screens the rest of them, then measures
+    assert resumed.ok
+    (done,) = checks(flow.store)
+    assert done.n == HOLDOUT_SIZE
+
+
+def test_a_check_paper_whose_rescreen_fails_holds_the_check(flow: ProjectFlow) -> None:
+    from literate.core.guide import write_guide
+
+    _prescreen(flow)
+    write_guide(flow.store, [{"criterion": "general", "text": "Surveys are out."}], by=HUMAN)
+    papers = _check_papers(flow)
+    _label_as_agent(flow, papers)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+
+    def script(messages: list[Any]) -> FakeTurn:
+        if f"Paper id: {papers[0]}\n" in messages[0].content:
+            return FakeTurn.failure("HTTP 500")  # a runtime error: no new decision
+        return FakeTurn.final(_output())
+
+    outcome = run_filter(flow, FakeRuntime(script, tracker), tracker)
+    assert not outcome.ok and outcome.stop_reason == "unscreened"
+    assert papers[0] in (outcome.reason or "")
+    assert checks(flow.store) == [] and flow.machine.status == "failed"
 
 
 def test_a_send_back_also_voids_a_failed_checks_extra_round(flow: ProjectFlow) -> None:
