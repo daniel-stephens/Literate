@@ -29,6 +29,7 @@ from literate.core.decisions import (
 )
 from literate.core.flow import ProjectFlow
 from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
+from literate.core.learning import learning_needs
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, DecisionValue, Event, PaperRecord
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -330,6 +331,14 @@ def run_filter(
     sample = calibration_sample(store)
     labelled = latest_human_decisions(store)
     unlabelled = [p for p in sample if p not in labelled]
+    waiting = learning_needs(store, sample)  # rounds under way, the sample not full (H3-5)
+    if waiting is not None and not unlabelled:
+        return FilterOutcome(
+            ok=False,
+            stop_reason="needs_labels",
+            counts=_counts(latest_agent_decisions(store)),
+            reason=f"needs_labels: {waiting}",
+        )
     if unlabelled:
         shown = ", ".join(unlabelled[:5]) + (", …" if len(unlabelled) > 5 else "")
         return FilterOutcome(

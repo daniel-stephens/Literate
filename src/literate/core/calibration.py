@@ -26,6 +26,7 @@ from literate.core.decisions import (
     latest_agent_decisions,
     latest_human_decisions,
 )
+from literate.core.learning import rounds_sample
 from literate.core.models import DecisionValue, Event
 from literate.core.store import ProjectStore
 from literate.core.versions import screening_base, screening_versions
@@ -70,15 +71,24 @@ def calibration_sample(store: ProjectStore) -> list[str]:
     """The first ``calibration_size`` library papers in a seeded order (all, if fewer).
 
     Each paper's place is ``sha256(<slug>:protocol-v<N>:<paper id>)``, so it does not depend on
-    the other papers: adding a paper changes at most one place in the sample.
+    the other papers: adding a paper changes at most one place in the sample. Once a learning
+    round has started (H3-5), the sample is round 1 (the first papers of this order) and the
+    papers the rounds chose (:func:`~literate.core.learning.rounds_sample`).
     """
     seed = f"{store.slug}:protocol-v{screening_base(store)}"
     papers = sorted(store.list_papers(), key=lambda p: _rank(seed, p))
-    return papers[: store.settings.calibration_size]
+    chosen = rounds_sample(store, papers)  # active learning rounds (H3-5), once one has started
+    return chosen if chosen is not None else papers[: store.settings.calibration_size]
 
 
 def _rank(seed: str, paper_id: str) -> str:
     return hashlib.sha256(f"{seed}:{paper_id}".encode()).hexdigest()
+
+
+def seeded_order(seed: str, papers: Sequence[str]) -> list[str]:
+    """``papers`` in the order ``sha256(<seed>:<paper id>)`` gives: reproducible, and each paper's
+    place does not depend on the others."""
+    return sorted(papers, key=lambda p: _rank(seed, p))
 
 
 def agreement(pairs: Sequence[tuple[str, str]]) -> float | None:

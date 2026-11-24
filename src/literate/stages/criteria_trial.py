@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import ProjectFlow
+from literate.core.guide import AdoptedGuide
 from literate.core.machine import TransitionError
 from literate.core.models import DecisionValue, Event
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -26,7 +27,7 @@ from literate.core.screening import (
     criterion_ids,
 )
 from literate.core.store import ProjectStore
-from literate.runtime.base import AgentRuntime, Message
+from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.stages.filter import SYSTEM_PROMPT, paper_message
@@ -52,6 +53,10 @@ class TrialRow(BaseModel):
     decision: DecisionValue | None = None
     criterion: str | None = None
     reason: str
+    confidence: float | None = None
+    """The agent's confidence in its decision; ``None`` when not judged."""
+    failure: str | None = None
+    """Why the agent gave no verdict (a stop reason or ``invalid_output``); ``None`` if it did."""
     checks: list[dict[str, Any]] = []
 
 
@@ -103,47 +108,22 @@ def try_criteria(
     stopped: str | None = None
     cost = 0.0
     for paper_id in papers:
-        row: TrialRow | None = None
-        for _attempt in range(2):  # one retry, as screening has (H7-1)
-            if tracker.remaining() <= 0:
-                stopped = "budget"
-                break
-            paper = store.read_paper(paper_id)
-            task, tools = build_task(
-                store,
-                CHECKPOINT,  # costs and tool calls are the scoping stage's
-                SYSTEM_PROMPT,
-                tracker,
-                messages=[Message(role="user", content=paper_message(store, protocol, paper))],
-                output_schema=SCREENING_OUTPUT_SCHEMA,
-                registry=register_read_tools(ToolRegistry()),  # read only, as the filter agent
-                model=model,
-                max_turns=8,
-                seed=seed,
-                by=AGENT_ID,
-                send_back_notes=False,  # scoping's notes are for the protocol's drafter
-            )
-            result, usage_known = run_agent(runtime, task, tools, tracker)
-            record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
-            cost += result.cost_usd
-            if result.stop_reason == "budget":
-                stopped = "budget"
-                break
-            row = _row(
-                paper_id,
-                paper.title,
-                result.ok,
-                result.output,
-                result.stop_reason,
-                result.error,
-                protocol,
-            )
-            if row.decision is not None:
-                break
-        if stopped is not None:  # a paper whose retry the budget stopped is not done: left out
+        row, spent = trial_screen(
+            store,
+            protocol,
+            paper_id,
+            runtime,
+            tracker,
+            checkpoint=CHECKPOINT,  # costs and tool calls are the scoping stage's
+            model=model,
+            seed=seed,
+            send_back_notes=False,  # scoping's notes are for the protocol's drafter
+        )
+        cost += spent
+        if row is None:  # a paper whose retry the budget stopped is not done: left out
+            stopped = "budget"
             break
-        if row is not None:
-            rows.append(row)
+        rows.append(row)
     trial = CriteriaTrial(
         protocol_version=version, rows=tuple(rows), stopped=stopped, cost_usd=cost
     )
@@ -156,24 +136,74 @@ def try_criteria(
     return trial
 
 
-def _row(
-    paper_id: str,
-    title: str,
-    ok: bool,
-    output: Any,
-    stop_reason: str,
-    error: str | None,
+def trial_screen(
+    store: ProjectStore,
     protocol: Protocol,
-) -> TrialRow:
+    paper_id: str,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    *,
+    checkpoint: str,
+    guide: AdoptedGuide | None = None,
+    model: str | None = None,
+    seed: int | None = None,
+    send_back_notes: bool = True,
+) -> tuple[TrialRow | None, float]:
+    """What the filter agent would decide on one paper, recording no decision.
+
+    The filter's prompt, schema and read-only tools, with ``guide`` after the criteria; a failed
+    output is tried once more, as screening does (H7-1). Each call is recorded (``agent.run``,
+    costs) under ``checkpoint``.
+
+    Returns:
+        The row (``None`` when the budget stopped it before a verdict) and what it cost.
+    """
+    paper = store.read_paper(paper_id)
+    row: TrialRow | None = None
+    cost = 0.0
+    for _attempt in range(2):
+        if tracker.remaining() <= 0:
+            return None, cost
+        task, tools = build_task(
+            store,
+            checkpoint,
+            SYSTEM_PROMPT,
+            tracker,
+            messages=[
+                Message(role="user", content=paper_message(store, protocol, paper, "", guide))
+            ],
+            output_schema=SCREENING_OUTPUT_SCHEMA,
+            registry=register_read_tools(ToolRegistry()),  # read only, as the filter agent
+            model=model,
+            max_turns=8,
+            seed=seed,
+            by=AGENT_ID,
+            send_back_notes=send_back_notes,
+        )
+        result, usage_known = run_agent(runtime, task, tools, tracker)
+        record_agent_run(store, checkpoint, AGENT_ID, result, usage_known=usage_known)
+        cost += result.cost_usd
+        if result.stop_reason == "budget":
+            return None, cost
+        row = _row(paper_id, paper.title, result, protocol)
+        if row.decision is not None:
+            break
+    return row, cost
+
+
+def _row(paper_id: str, title: str, result: AgentResult, protocol: Protocol) -> TrialRow:
     """The trial row for one agent result: its verdict, or why it was not judged."""
-    if not ok:
-        reason = shorten(f"not judged: {stop_reason}: {error}")
-        return TrialRow(paper_id=paper_id, title=title, reason=reason)
+    if not result.ok:
+        reason = shorten(f"not judged: {result.stop_reason}: {result.error}")
+        return TrialRow(paper_id=paper_id, title=title, reason=reason, failure=result.stop_reason)
     try:
-        screening = checklist_from_output(output, protocol)
+        screening = checklist_from_output(result.output, protocol)
     except ScreeningError as exc:
         return TrialRow(
-            paper_id=paper_id, title=title, reason=shorten(f"not judged: invalid_output: {exc}")
+            paper_id=paper_id,
+            title=title,
+            reason=shorten(f"not judged: invalid_output: {exc}"),
+            failure="invalid_output",
         )
     return TrialRow(
         paper_id=paper_id,
@@ -181,6 +211,7 @@ def _row(
         decision=screening.decision,
         criterion=screening.criterion,
         reason=screening.reason,
+        confidence=screening.confidence,
         checks=[c.model_dump(mode="json") for c in screening.checks],
     )
 
