@@ -557,6 +557,51 @@ def test_approving_filter_waits_for_a_person_on_an_unscreened_paper(
     assert flow.machine.current_checkpoint == "review"
 
 
+LOOPING = FakeTurn.calls(ToolCall(id="c", name="read_brief", arguments={}))  # never a final answer
+
+
+def _attempts(flow: ProjectFlow, failing: str, first: FakeTurn, second: FakeTurn) -> Any:
+    """Run the filter; paper ``failing``'s first attempt plays ``first``, its retry ``second``."""
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    starts = 0
+
+    def script(messages: list[Any]) -> FakeTurn:
+        nonlocal starts
+        if f"Paper id: {failing}\n" not in messages[0].content:
+            return FakeTurn.final(_output())
+        if len(messages) == 1:  # a new attempt
+            starts += 1
+        return first if starts == 1 else second
+
+    return run_filter(flow, FakeRuntime(script, tracker, model="fake-1"), tracker)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "handed_over"),
+    [
+        (LOOPING, LOOPING, True),  # max_turns twice
+        (FakeTurn.failure("HTTP 500"), FakeTurn.final(BAD), True),  # the last failure counts
+        (FakeTurn.final(BAD), FakeTurn.failure("HTTP 500"), False),
+    ],
+    ids=["max_turns", "error-then-invalid", "invalid-then-error"],
+)
+def test_the_last_failure_decides_whether_a_person_gets_the_paper(
+    big: tuple[ProjectFlow, str], first: FakeTurn, second: FakeTurn, handed_over: bool
+) -> None:
+    from literate.core.decisions import UNSCREENED
+
+    flow, paper = big
+    outcome = _attempts(flow, paper, first, second)
+    if handed_over:
+        decision = latest_agent_decisions(flow.store)[paper]
+        assert outcome.ok and decision.criterion == UNSCREENED
+        failure = "max_turns" if first is LOOPING else "invalid_output"
+        assert decision.reason.startswith(f"The agent could not screen this paper ({failure}")
+    else:
+        assert not outcome.ok and outcome.stop_reason == "unscreened"
+        assert outcome.missing == (paper,)
+
+
 def test_a_runtime_error_still_fails_the_checkpoint(big: tuple[ProjectFlow, str]) -> None:
     flow, paper = big
     outcome, _ = _filter_failing(flow, paper, FakeTurn.failure("HTTP 500"))

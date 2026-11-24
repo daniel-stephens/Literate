@@ -48,10 +48,10 @@ CHECKPOINT = "filter"
 AGENT_ID = FILTER_AGENT
 """The ``by`` on the filter agent's decisions, tool calls and events."""
 SCREENING_FAILED = "screening.failed"
+"""The event a screening that recorded no decision leaves, with the paper and the reason."""
 HANDED_OVER = ("invalid_output", "max_turns")
 """Failures of the model on one paper: after the retry the paper goes to a person as ``unsure``
 (H7-1). Other failures (``error``: the runtime or the network) stop the run instead."""
-"""The event a screening that recorded no decision leaves, with the paper and the reason."""
 MAX_TEXT_CHARS = 4_000
 """Characters of a paper's first pages shown when it has no abstract."""
 
@@ -344,7 +344,6 @@ def run_filter(
         )
     screened = 0
     attempted = 0
-    handed_over = 0
     cost = 0.0
     guide = adopted_guide(store)  # once per run, not per paper
     done = set(latest_agent_decisions(store))
@@ -380,7 +379,6 @@ def run_filter(
                 return _stop(flow, "budget", outcome.reason or "budget", screened, cost)
         if outcome is not None and not outcome.ok and outcome.stop_reason in HANDED_OVER:
             _hand_over(store, paper_id, outcome.reason or outcome.stop_reason, guide)
-            handed_over += 1
     record_calibration(store)  # a library that is all sample
     current = latest_agent_decisions(store)
     missing = [p for p in papers if p not in current]

@@ -467,7 +467,9 @@ function Screen({
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const hidden = blind(row) && !revealed;
   const deciding = editable && (row.person === null || changing);
-  const canAgree = editable && row.agent !== null && !hidden && row.person === null;
+  // a paper the agent could not screen (criterion "unscreened", H7-1) has nothing to agree with
+  const canAgree =
+    editable && row.agent !== null && row.agent.criterion !== "unscreened" && !hidden && row.person === null;
 
   useEffect(() => {
     let live = true;
