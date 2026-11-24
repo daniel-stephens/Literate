@@ -688,7 +688,8 @@ def cmd_rescreen(args: argparse.Namespace, out: Output) -> int:
     stale = check_rescreen(flow, by)  # refused before a runtime is built
     tracker, runtime, model = _runtime(args, flow.store)
     outcome = rescreen_with_guide(flow, runtime, tracker, by, model=model)
-    out.fact("rescreened", len(stale))
+    out.fact("stale", len(stale))
+    out.fact("rescreened", outcome.screened)
     out.fact("status", flow.machine.status)
     if not outcome.ok:
         out.fact("reason", outcome.reason)

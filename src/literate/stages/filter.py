@@ -522,10 +522,9 @@ def rescreen_with_guide(
     """
     stale = check_rescreen(flow, by)
     guide = adopted_guide(flow.store)
+    assert guide is not None  # check_rescreen refuses without one
     if flow.machine.status == "awaiting_review":
-        note = (
-            f"re-screen {len(stale)} papers with screening guide v{guide.version if guide else ''}"
-        )
+        note = f"re-screen {len(stale)} papers with screening guide v{guide.version}"
         flow.machine.reopen(CHECKPOINT, note, by=by)
     return run_filter(flow, runtime, tracker, model=model, rescreen=True)
 

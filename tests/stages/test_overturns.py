@@ -19,7 +19,7 @@ from literate.core.overturns import (
 )
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
-from literate.stages.filter import check_rescreen, rescreen_with_guide, run_filter
+from literate.stages.filter import rescreen_with_guide, run_filter
 from literate.stages.guide_agent import draft_guide
 from tests.stages.test_filter import HUMAN, PAPERS, _output, _to_filter
 from tests.stages.test_learning import MORE
@@ -124,20 +124,55 @@ def test_rescreen_reopens_and_screens_only_the_agents_own_stale_decisions(
     assert flow.machine.status == "awaiting_review" and stale_decisions(flow.store) == []
 
 
-def test_rescreen_refusals_write_nothing(flow: ProjectFlow) -> None:
+def _snapshot(flow: ProjectFlow) -> tuple[int, int, str]:
+    store = flow.store
+    return len(store.read("events")), len(store.read("decisions")), flow.machine.status
+
+
+def test_rescreen_refusals_write_nothing(flow: ProjectFlow, tmp_path: Path) -> None:
+    from literate.core.decisions import DecisionError
+
+    before = _snapshot(flow)
     with pytest.raises(TransitionError, match="no screening guide is adopted"):
-        check_rescreen(flow, HUMAN)
-    write_guide(flow.store, [{"criterion": "general", "text": "Surveys are out."}], by=HUMAN)
-    rescreen_with_guide(flow, *_agent(flow), HUMAN)
+        rescreen_with_guide(flow, *_agent(flow), HUMAN)
+    with pytest.raises(DecisionError):
+        rescreen_with_guide(flow, *_agent(flow), "filter-agent")
+    assert _snapshot(flow) == before
+    other = ProjectFlow.create(tmp_path, "fresh", "Fresh", "scoping")
+    _to_filter(other, start=False, papers=PAPERS + MORE)
+    sample = calibration_sample(other.store)
+    other.decide([(p, "include", "I1", "fits") for p in sample], by=HUMAN)
+    write_guide(other.store, [{"criterion": "general", "text": "Surveys are out."}], by=HUMAN)
+    assert run_filter(other, *_agent(other)).ok  # every agent decision used guide v1
+    before = _snapshot(other)
     with pytest.raises(
         TransitionError, match="every decision the agent made alone used the adopted"
     ):
-        check_rescreen(flow, HUMAN)
-    from literate.core.decisions import DecisionError
+        rescreen_with_guide(other, *_agent(other), HUMAN)
+    assert _snapshot(other) == before
+    assert not [e for e in other.store.read("events") if e.kind == "stage.reopen"]
 
-    with pytest.raises(DecisionError):
-        check_rescreen(flow, "filter-agent")
-    assert flow.machine.status == "awaiting_review"
+
+def test_a_paper_the_agent_could_not_screen_is_not_an_overturn(flow: ProjectFlow) -> None:
+    from literate.stages.filter import _hand_over
+
+    paper = _outside(flow, 1)[0]
+    _hand_over(flow.store, paper, "invalid_output: schema", None)  # handed to the person
+    flow.decide([(paper, "exclude", "I1", "a survey")], by=HUMAN)
+    assert overturns(flow.store) == []
+
+
+def test_adopting_a_draft_keeps_the_overturns_it_never_saw(flow: ProjectFlow) -> None:
+    from literate.core.guide import adopt_guide
+
+    sample = calibration_sample(flow.store)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    rule = {**RULE, "from_papers": [sample[0]]}
+    outcome = draft_guide(flow, FakeRuntime([FakeTurn.final({"rules": [rule]})], tracker), tracker)
+    papers = _outside(flow, 3)
+    flow.decide([(p, "exclude", "I1", "a survey") for p in papers], by=HUMAN)  # after the draft
+    adopt_guide(flow.store, outcome.guide_version, by=HUMAN)
+    assert [o.paper_id for o in overturns_since_guide(flow.store)] == papers
 
 
 def test_run_filter_without_rescreen_keeps_old_guide_decisions(flow: ProjectFlow) -> None:

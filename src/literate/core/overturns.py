@@ -14,8 +14,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.calibration import calibration_sample
-from literate.core.decisions import latest_agent_decisions, latest_human_decisions
-from literate.core.guide import GUIDE_ADOPTED, adopted_guide
+from literate.core.decisions import UNSCREENED, latest_agent_decisions, latest_human_decisions
+from literate.core.guide import GUIDE_ADOPTED, GuideError, adopted_guide, read_guide
 from literate.core.holdout import checks
 from literate.core.models import DecisionValue
 from literate.core.store import ProjectStore
@@ -50,6 +50,8 @@ def overturns(store: ProjectStore) -> list[Overturn]:
         a, h = agent.get(paper), human.get(paper)
         if a is None or h is None or paper in excluded:
             continue
+        if a.criterion == UNSCREENED:  # the agent could not screen it: no guide decided it
+            continue
         if h.decision == a.decision or h.time <= a.time:
             continue
         found.append(
@@ -66,8 +68,19 @@ def overturns(store: ProjectStore) -> list[Overturn]:
 
 
 def latest_guide_time(store: ProjectStore) -> datetime | None:
-    """When the latest guide was drafted or adopted (a written guide is adopted at once)."""
-    times = [e.time for e in store.read("events") if e.kind in (GUIDE_DRAFTED, GUIDE_ADOPTED)]
+    """When the latest guide was drafted by the agent or written by a person (a written guide is
+    adopted at once). Adopting a draft does not count: the draft saw nothing newer than itself."""
+    times = []
+    for event in store.read("events"):
+        if event.kind == GUIDE_DRAFTED:
+            times.append(event.time)
+        elif event.kind == GUIDE_ADOPTED and isinstance(event.data.get("version"), int):
+            try:
+                written_by = read_guide(store, int(event.data["version"])).by
+            except GuideError:
+                continue
+            if written_by != "guide-agent":
+                times.append(event.time)
     return times[-1] if times else None
 
 

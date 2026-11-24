@@ -1887,4 +1887,4 @@ def test_rescreen_with_the_adopted_guide(
     )
     code, out, err = run(tmp_path, "rescreen", "demo", "--runtime", "fake", capsys=capsys)
     assert code == EXIT_OK, err
-    assert "rescreened: 30" in out and "status: awaiting_review" in out
+    assert "stale: 30" in out and "rescreened: 30" in out and "status: awaiting_review" in out
