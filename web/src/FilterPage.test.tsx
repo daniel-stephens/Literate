@@ -80,6 +80,7 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
         return json({ rounds: [], sample: [], labelled: [], size: 20, can_start: false, classic: false, why_not: "label first", waiting: null, disagreements: [] });
       }
       if (key === "GET /projects/demo/screening/notes") return json({ notes: [] });
+      if (key === "GET /projects/demo/screening/overturns") return json({ overturns: [], since_guide: 0, batch: 5, stale: 0 });
       return json({ detail: `unexpected ${key}` }, 404);
     }),
   );

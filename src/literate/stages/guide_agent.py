@@ -31,8 +31,8 @@ from literate.core.holdout import pending_check
 from literate.core.learning import round_disagreements
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, Event
+from literate.core.overturns import GUIDE_AGENT, overturns
 from literate.core.overturns import GUIDE_DRAFTED as OVERTURN_GUIDE_DRAFTED
-from literate.core.overturns import overturns
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore
 from literate.runtime.base import AgentRuntime, Message
@@ -42,7 +42,7 @@ from literate.tools.read_tools import register_read_tools
 from literate.tools.registry import ToolRegistry, shorten
 
 CHECKPOINT = "filter"
-AGENT_ID = "guide-agent"
+AGENT_ID = GUIDE_AGENT
 GUIDE_DRAFTED = OVERTURN_GUIDE_DRAFTED
 """The event a draft leaves: its version, the rules' count and the cost."""
 GUIDE_FAILED = "guide.failed"

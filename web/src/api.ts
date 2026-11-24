@@ -590,6 +590,15 @@ export const api = {
   screeningNotes: (slug: string) => call<{ notes: ScreeningNote[] }>("GET", `/projects/${enc(slug)}/screening/notes`),
   addScreeningNote: (slug: string, by: string, text: string) =>
     call<{ note: ScreeningNote }>("POST", `/projects/${enc(slug)}/screening/notes`, { by, text }),
+  /** The person's overturns, how many the latest guide has not seen, and stale agent decisions (H3-7). */
+  overturns: (slug: string) =>
+    call<{ overturns: unknown[]; since_guide: number; batch: number; stale: number }>(
+      "GET",
+      `/projects/${enc(slug)}/screening/overturns`,
+    ),
+  /** Re-screen the agent's own decisions made under an older guide, as a job (H3-7). */
+  rescreen: (slug: string, by: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/screening/rescreen`, { by }),
   /** Go ahead after a failed blind check, with a reason the checklist reports (H3-6). */
   acceptCheck: (slug: string, by: string, reason: string) =>
     call<{ accepted: string | null }>("POST", `/projects/${enc(slug)}/screening/check/accept`, { by, reason }),

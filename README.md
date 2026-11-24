@@ -62,7 +62,8 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    deciding the rest yourself (on the web: the **Blind check** panel of the Filter page). `run`
    screens the library; `confirm` or `decide` the decisions the bundle says a person must check (or
    `submit filter` after deciding every paper yourself); `approve`. After adopting a new guide, `rescreen` re-screens the agent's own decisions made under
-   the older one (never yours); the guide agent also learns from the decisions you overturned.
+   the older one (never yours; on the web: **Re-screen with guide vN**); the guide agent also learns
+   from the decisions you overturned.
 7. **review**: `run` answers the calibration sample first; check it with `answer … --verify` or
    `--answer … --quote … --page N`; `run` again for the rest; check failed quotes; `approve`.
 8. **synthesis**: `run` drafts the report; `show`; `approve` signs off and writes the exports.
