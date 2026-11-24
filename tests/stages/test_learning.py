@@ -278,6 +278,7 @@ def test_the_view_shows_progress_and_never_an_unlabelled_verdict(flow: ProjectFl
 
     before = rounds_view(flow)
     assert before.rounds == () and len(before.sample) == ROUND_SIZE and before.labelled == ()
+    assert before.classic is False
     assert not before.can_start and "label the 5 chosen papers first" in (before.why_not or "")
     _label(flow, _seeded(flow)[:ROUND_SIZE])
     assert rounds_view(flow).can_start
@@ -305,3 +306,11 @@ def test_the_view_lists_a_labelled_disagreement_and_not_an_agreement(flow: Proje
     assert [(d.paper_id, d.agent, d.human, d.guide_version) for d in view.disagreements] == [
         (unsure, "unsure", "exclude", None)
     ]
+
+
+def test_the_view_says_when_the_classic_calibration_is_labelled(flow: ProjectFlow) -> None:
+    from literate.stages.learning import rounds_view
+
+    _label(flow, _seeded(flow)[:20])
+    view = rounds_view(flow)
+    assert view.classic is True and not view.can_start

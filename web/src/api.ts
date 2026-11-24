@@ -85,6 +85,8 @@ export interface RoundsView {
   labelled: string[];
   size: number;
   can_start: boolean;
+  /** No round exists and the classic calibration was labelled in full: rounds are not in use. */
+  classic: boolean;
   why_not: string | null;
   waiting: string | null;
   disagreements: RoundDisagreement[];

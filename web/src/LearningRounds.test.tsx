@@ -17,6 +17,7 @@ const START: RoundsView = {
   labelled: ["p-1", "p-2"],
   size: 4,
   can_start: true,
+  classic: false,
   why_not: null,
   waiting: null,
   disagreements: [],
@@ -28,6 +29,7 @@ const AFTER: RoundsView = {
   labelled: ["p-1", "p-2", "p-3"],
   size: 4,
   can_start: false,
+  classic: false,
   why_not: "label the 1 chosen papers first (p-4); the next round learns from your labels",
   waiting: "learning rounds: 4 of 4 calibration papers chosen",
   disagreements: [{ paper_id: "p-3", round: 2, guide_version: 1, agent: "unsure", human: "exclude", reason: "German" }],
@@ -54,8 +56,16 @@ afterEach(() => vi.unstubAllGlobals());
 
 const ROUNDS = "GET /projects/demo/screening/rounds";
 
-function show(onOpen = vi.fn(), onChanged = vi.fn()) {
-  render(<LearningRounds slug="demo" titles={TITLES} revision={0} onOpen={onOpen} onChanged={onChanged} />);
+function show(onOpen = vi.fn()) {
+  // as the Filter page does: a finished round reloads the page, which changes ``revision``
+  let revision = 0;
+  const onChanged = vi.fn(() => {
+    revision += 1;
+    rerender(<LearningRounds slug="demo" titles={TITLES} revision={revision} onOpen={onOpen} onChanged={onChanged} />);
+  });
+  const { rerender } = render(
+    <LearningRounds slug="demo" titles={TITLES} revision={revision} onOpen={onOpen} onChanged={onChanged} />,
+  );
   return { onOpen, onChanged };
 }
 
@@ -101,7 +111,7 @@ describe("LearningRounds (H3-5c)", () => {
 
   it("says rounds are not in use once the classic calibration is labelled", async () => {
     server({
-      [ROUNDS]: { ...START, can_start: false, why_not: "the 20 calibration papers are already labelled; screen the library next" },
+      [ROUNDS]: { ...START, can_start: false, classic: true, why_not: "screen the library next" },
     });
     show();
     const panel = await screen.findByRole("region", { name: "Learning rounds" });

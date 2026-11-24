@@ -19,13 +19,10 @@ interface Props {
   onChanged: () => void;
 }
 
-const WORD: Record<string, string> = { include: "include", exclude: "exclude", unsure: "unsure" };
-
 export default function LearningRounds({ slug, titles, revision, onOpen, onChanged }: Props) {
   const [view, setView] = useState<RoundsView | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -40,13 +37,12 @@ export default function LearningRounds({ slug, titles, revision, onOpen, onChang
     return () => {
       live = false;
     };
-  }, [slug, revision, loaded]);
+  }, [slug, revision]);
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
     setError(message);
-    setLoaded((n) => n + 1);
-    onChanged();
+    onChanged(); // the page reloads, which changes ``revision`` and reloads this panel too
   });
 
   if (view === null) return error ? <p className="error">{error}</p> : null;
@@ -54,7 +50,7 @@ export default function LearningRounds({ slug, titles, revision, onOpen, onChang
   const title = (id: string) => titles.get(id) ?? id;
   const labelled = new Set(view.labelled);
   const toLabel = view.sample.filter((p) => !labelled.has(p));
-  const classic = view.rounds.length === 0 && view.why_not?.includes("already labelled");
+  const classic = view.classic;
 
   return (
     <section className="learning-rounds" aria-label="Learning rounds">
@@ -128,14 +124,14 @@ export default function LearningRounds({ slug, titles, revision, onOpen, onChang
                     </button>{" "}
                     <span className="hint">
                       round {d.round}, {d.guide_version ? `guide v${d.guide_version}` : "no guide"}: the agent said{" "}
-                      {d.agent ? WORD[d.agent] : "nothing it could judge"}, you decided {WORD[d.human]}
+                      {d.agent ?? "nothing it could judge"}, you decided {d.human}
                     </span>
                   </li>
                 ))}
               </ul>
               <p className="hint">
-                Draft a guide from your decisions below: the guide agent reads these and changes the rules so the guide
-                would decide as you did.
+                Use <strong>Draft a guide from my decisions</strong> below: the guide agent reads these and changes the
+                rules so the guide would decide as you did.
               </p>
             </div>
           )}

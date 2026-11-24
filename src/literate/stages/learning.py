@@ -65,6 +65,8 @@ class RoundsView(BaseModel):
     size: int
     """The review type's calibration size, which the rounds fill."""
     can_start: bool
+    classic: bool
+    """No round exists and the seeded sample was labelled in full: rounds are not in use."""
     why_not: str | None
     """Why the next round cannot start now, when it cannot."""
     waiting: str | None
@@ -79,6 +81,7 @@ def rounds_view(flow: ProjectFlow) -> RoundsView:
     rounds = learning_rounds(store)
     labelled = latest_human_decisions(store)
     sample = calibration_sample(store)
+    classic = not rounds and bool(sample) and all(p in labelled for p in sample)
     if not rounds:
         sample = round_one(sample, labelled, store.settings.calibration_size)
     try:
@@ -101,6 +104,7 @@ def rounds_view(flow: ProjectFlow) -> RoundsView:
         labelled=tuple(p for p in sample if p in labelled),
         size=store.settings.calibration_size,
         can_start=why_not is None,
+        classic=classic,
         why_not=why_not,
         waiting=learning_needs(store, calibration_sample(store)) if rounds else None,
         disagreements=tuple(round_disagreements(store)),

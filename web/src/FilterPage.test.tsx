@@ -77,7 +77,7 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       if (key in routes) return json(routes[key]);
       if (key === "GET /projects/demo/screening/guide") return json({ adopted: null, versions: [] });
       if (key === "GET /projects/demo/screening/rounds") {
-        return json({ rounds: [], sample: [], labelled: [], size: 20, can_start: false, why_not: "label first", waiting: null, disagreements: [] });
+        return json({ rounds: [], sample: [], labelled: [], size: 20, can_start: false, classic: false, why_not: "label first", waiting: null, disagreements: [] });
       }
       if (key === "GET /projects/demo/screening/notes") return json({ notes: [] });
       return json({ detail: `unexpected ${key}` }, 404);
@@ -208,6 +208,28 @@ describe("Filter page", () => {
     await userEvent.click(screen.getByText("Settled paper"));
     const panel = await screen.findByRole("region", { name: "Screening Settled paper" });
     expect(within(panel).getByText("a benchmark counts")).toBeInTheDocument();
+  });
+
+  it("opens a paper the learning rounds chose in the queue (H3-5c)", async () => {
+    server("awaiting_review", SCREENED, {
+      "GET /projects/demo/screening/rounds": {
+        rounds: [],
+        sample: ["p-done", "p-cal"],
+        labelled: ["p-done"],
+        size: 2,
+        can_start: false,
+        classic: false,
+        why_not: "label the 1 chosen papers first",
+        waiting: null,
+        disagreements: [],
+      },
+    });
+    await open();
+    const rounds = await screen.findByRole("region", { name: "Learning rounds" });
+    await screen.findByRole("region", { name: "Screening Unsure paper" }); // the queue starts on what needs you
+    await userEvent.click(within(rounds).getByRole("button", { name: "Calibration paper" }));
+    expect(await screen.findByRole("region", { name: "Screening Calibration paper" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("moves with j and k, and chooses a decision with i", async () => {
