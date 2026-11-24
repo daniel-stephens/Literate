@@ -200,6 +200,27 @@ describe("StageView", () => {
     expect(await screen.findByText(/Papers come in by upload: the PDFs you add/)).toBeInTheDocument();
   });
 
+  it("offers the criteria trial only while a scoping draft awaits review (H7-2b)", async () => {
+    for (const [state, version, shown] of [
+      ["awaiting_review", 1, true],
+      ["not_started", null, false],
+    ] as const) {
+      mockApi((_method, path) => {
+        if (path === "/projects/demo") return [200, status({ checkpoint: "scoping", status: state })];
+        if (path === "/projects/demo/checkpoints/scoping/criteria-trial") return [200, null];
+        if (path === "/projects/demo/checkpoints/scoping") {
+          return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version, text: version ? "review_question: Why?" : undefined }];
+        }
+        return [200, {}];
+      });
+      const { unmount } = render(<StageView slug="demo" person="dana" />);
+      await screen.findByTestId("position");
+      if (shown) expect(await screen.findByRole("region", { name: "Try the criteria on your papers" })).toBeInTheDocument();
+      else expect(screen.queryByRole("region", { name: "Try the criteria on your papers" })).toBeNull();
+      unmount();
+    }
+  });
+
   it("shows the approved settings again when a finished stage is opened", async () => {
     mockApi((_method, path) => {
       if (path === "/projects/demo") return [200, status({ status: "not_started" })];

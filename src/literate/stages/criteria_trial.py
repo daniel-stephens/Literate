@@ -4,10 +4,9 @@ While ``scoping`` awaits review, :func:`try_criteria` has the filter agent scree
 ``max_papers`` library papers (the ones the person uploaded) against the latest protocol draft. It
 is a trial: nothing is written to ``decisions.jsonl`` and the stage machine does not move. Like
 screening, a paper whose output fails is tried once more (H7-1); after that it is listed as not
-judged. The
-result is one ``criteria.tried`` event, so the person can see which of their own papers the
-criteria would exclude or leave unsure, and why, before they adopt them. Each agent call is
-recorded (``agent.run`` and its cost) under ``scoping``.
+judged. The result is one ``criteria.tried`` event, so the person can see which of their own
+papers the criteria would exclude or leave unsure, and why, before they adopt them. Each agent
+call is recorded (``agent.run`` and its cost) under ``scoping``.
 """
 
 from __future__ import annotations
@@ -141,7 +140,7 @@ def try_criteria(
             )
             if row.decision is not None:
                 break
-        if stopped is not None:
+        if stopped is not None:  # a paper whose retry the budget stopped is not done: left out
             break
         if row is not None:
             rows.append(row)

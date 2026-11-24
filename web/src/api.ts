@@ -53,6 +53,21 @@ export interface Amendment {
   went_back_to: string | null;
 }
 
+/** What the filter agent would decide on one paper in a criteria trial, or why it could not (H7-2). */
+export interface TrialRow {
+  paper_id: string;
+  title: string;
+  decision: "include" | "exclude" | "unsure" | null;
+  criterion: string | null;
+  reason: string;
+}
+
+/** A trial of the scoping draft's criteria on the person's papers; ``current`` if it tried the latest draft. */
+export interface TrialView {
+  trial: { protocol_version: number; rows: TrialRow[]; stopped: string | null; cost_usd: number };
+  current: boolean;
+}
+
 export interface Draft {
   slug: string;
   checkpoint: string;
@@ -577,6 +592,11 @@ export const api = {
     ),
   job: (slug: string, jobId: string) =>
     call<Job>("GET", `/projects/${enc(slug)}/jobs/${enc(jobId)}`),
+  /** The latest trial of the scoping draft's criteria on the library, or null (H7-2). */
+  criteriaTrial: (slug: string) => call<TrialView | null>("GET", `/projects/${enc(slug)}/checkpoints/scoping/criteria-trial`),
+  /** Try the scoping draft's criteria on the library's papers, as a job; records no decision. */
+  tryCriteria: (slug: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/criteria-trial`, {}),
   attachments: (slug: string) => call<{ attachments: Attachment[] }>("GET", `/projects/${enc(slug)}/attachments`),
   attach: (slug: string, by: string, file: File) =>
     call<Attachment>("PUT", `/projects/${enc(slug)}/attachments/${enc(file.name)}?by=${enc(by)}`, undefined, file),
