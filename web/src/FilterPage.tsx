@@ -266,6 +266,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
             setReload((n) => n + 1);
             onChanged();
           }}
+          stageStatus={status.status}
         />
       )}
       {viewing && (

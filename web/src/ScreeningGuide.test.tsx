@@ -198,5 +198,70 @@ describe("ScreeningGuide (H3-4c)", () => {
     expect(calls.find((c) => c.path === "/projects/demo/screening/rescreen")?.body).toEqual({ by: "dana" });
     await waitFor(() => expect(within(panel).queryByRole("button", { name: /Re-screen/ })).toBeNull());
   });
+
+  it("shows why a re-screen failed and offers it again", async () => {
+    server({
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 0, batch: 5, stale: 3 },
+      "POST /projects/demo/screening/rescreen": { job_id: "job-f" },
+      "GET /projects/demo/jobs/job-f": {
+        job_id: "job-f",
+        state: "done",
+        result: { ok: false, stop_reason: "budget", reason: "budget: no budget left for screening" },
+      },
+    });
+    const panel = show();
+    await userEvent.click(await within(panel).findByRole("button", { name: "Re-screen with guide v1 (3 papers)" }));
+    expect(await within(panel).findByRole("alert", {}, { timeout: 4000 })).toHaveTextContent("no budget left");
+    expect(await within(panel).findByRole("button", { name: "Re-screen with guide v1 (3 papers)" })).toBeEnabled();
+  });
+
+  it("disables the other actions while a re-screen runs", async () => {
+    server({
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 0, batch: 5, stale: 1 },
+      "POST /projects/demo/screening/rescreen": { job_id: "job-r" },
+      "GET /projects/demo/jobs/job-r": { job_id: "job-r", state: "running" },
+    });
+    const panel = show();
+    await userEvent.click(await within(panel).findByRole("button", { name: "Re-screen with guide v1 (1 paper)" }));
+    expect(await within(panel).findByText("The filter agent is screening 1 paper again with guide v1…")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /Draft a guide from my decisions/ })).toBeDisabled();
+    await userEvent.type(within(panel).getByLabelText("A note on the screening"), "x");
+    expect(within(panel).getByRole("button", { name: "Add note" })).toBeDisabled();
+  });
+
+  it("offers no re-screen once the screening is approved, and warns of the reopen in review", async () => {
+    const routes = {
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 1, batch: 5, stale: 2 },
+    };
+    server(routes);
+    const { unmount } = render(
+      <ScreeningGuide slug="demo" person="dana" titles={TITLES} criteria={CRITERIA} decided={2} revision={0} stageStatus="approved" />,
+    );
+    const approved = screen.getByRole("region", { name: "Your screening guide" });
+    await within(approved).findByText(/You overturned the agent on 1 paper since the latest guide/);
+    expect(within(approved).queryByRole("button", { name: /Re-screen/ })).toBeNull();
+    unmount();
+    render(
+      <ScreeningGuide slug="demo" person="dana" titles={TITLES} criteria={CRITERIA} decided={2} revision={0} stageStatus="awaiting_review" />,
+    );
+    const review = screen.getByRole("region", { name: "Your screening guide" });
+    expect(await within(review).findByText(/This reopens the screening you submitted for review/)).toBeInTheDocument();
+  });
+
+  it("says so far when there is no guide yet", async () => {
+    server({
+      [GUIDE]: { adopted: null, versions: [] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 3, batch: 5, stale: 0 },
+    });
+    const panel = show();
+    expect(await within(panel).findByText(/You overturned the agent on 3 papers so far/)).toBeInTheDocument();
+  });
 });
 

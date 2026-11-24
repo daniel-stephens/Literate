@@ -19,13 +19,24 @@ interface Props {
   revision: number;
   /** A re-screen changed the agent's decisions: reload the screening. */
   onChanged?: () => void;
+  /** The filter checkpoint's status: no re-screen once approved; awaiting review is reopened. */
+  stageStatus?: string;
 }
 
 type Overturns = { since_guide: number; batch: number; stale: number };
 
 type Version = Guide & { version: number };
 
-export default function ScreeningGuide({ slug, person, titles, criteria, decided, revision, onChanged }: Props) {
+export default function ScreeningGuide({
+  slug,
+  person,
+  titles,
+  criteria,
+  decided,
+  revision,
+  onChanged,
+  stageStatus,
+}: Props) {
   const [adopted, setAdopted] = useState<Version | null>(null);
   const [newest, setNewest] = useState<Version | null>(null);
   const [notes, setNotes] = useState<ScreeningNote[]>([]);
@@ -38,6 +49,7 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
   const [overturns, setOverturns] = useState<Overturns | null>(null);
   const [rescreenJob, setRescreenJob] = useState<string | null>(null);
   const named = person.trim() !== "";
+  const working = busy || rescreenJob !== null; // the project is busy: other actions would conflict
 
   useEffect(() => {
     let live = true;
@@ -119,7 +131,7 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
           <Rules rules={newest.rules} titles={titles} criterionText={criterionText} />
           <button
             type="button"
-            disabled={!named || busy}
+            disabled={!named || working}
             onClick={() => void act(() => api.adoptGuide(slug, person.trim(), newest.version))}
           >
             Adopt this guide
@@ -130,24 +142,26 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
 
       {overturns && overturns.since_guide > 0 && (
         <p className={overturns.since_guide >= overturns.batch ? "notice" : "hint"} role="status">
-          You overturned the agent on {overturns.since_guide} {overturns.since_guide === 1 ? "paper" : "papers"} since the
-          latest guide.
+          You overturned the agent on {overturns.since_guide} {overturns.since_guide === 1 ? "paper" : "papers"}{" "}
+          {adopted || newest ? "since the latest guide" : "so far"}.
           {overturns.since_guide >= overturns.batch
             ? " Draft a new guide below: the guide agent learns from what you changed."
             : ""}
         </p>
       )}
 
-      {adopted && overturns && overturns.stale > 0 && (
+      {adopted && overturns && overturns.stale > 0 && stageStatus !== "approved" && (
         <div className="guide-block">
           {rescreenJob !== null ? (
-            <Working text={`The filter agent is screening ${overturns.stale} papers again with guide v${adopted.version}…`} />
+            <Working
+              text={`The filter agent is screening ${overturns.stale === 1 ? "1 paper" : `${overturns.stale} papers`} again with guide v${adopted.version}…`}
+            />
           ) : (
             <p>
               <button
                 type="button"
                 className="secondary"
-                disabled={!named || busy}
+                disabled={!named || working}
                 onClick={() => {
                   setError(null);
                   api
@@ -160,6 +174,7 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
               </button>{" "}
               <span className="hint">
                 The agent decided these alone under an older guide. Papers you decided are never screened again.
+                {stageStatus === "awaiting_review" ? " This reopens the screening you submitted for review." : ""}
               </span>
             </p>
           )}
@@ -182,7 +197,7 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
             <button
               type="button"
               className="secondary"
-              disabled={busy}
+              disabled={working}
               onClick={() => {
                 setError(null);
                 api
@@ -232,7 +247,7 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
             placeholder="For example: anything built from synthetic emails counts as email QA."
             onChange={(e) => setDraft(e.target.value)}
           />
-          <button type="submit" className="secondary" disabled={!named || busy || draft.trim() === ""}>
+          <button type="submit" className="secondary" disabled={!named || working || draft.trim() === ""}>
             Add note
           </button>
         </form>
