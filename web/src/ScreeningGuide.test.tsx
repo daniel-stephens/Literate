@@ -105,6 +105,24 @@ describe("ScreeningGuide (H3-4c)", () => {
     await waitFor(() => expect(within(panel).queryByRole("group", { name: /not adopted/ })).toBeNull());
   });
 
+  it("says why a draft failed and shows no unadopted version", async () => {
+    server({
+      [GUIDE]: { adopted: null, versions: [] },
+      [NOTES]: { notes: [] },
+      "POST /projects/demo/screening/guide/draft": { job_id: "job-f" },
+      "GET /projects/demo/jobs/job-f": {
+        job_id: "job-f",
+        state: "done",
+        result: { ok: false, stop_reason: "invalid_output", reason: "invalid_output: G1 cites no paper" },
+      },
+    });
+    const panel = show();
+    await userEvent.click(await within(panel).findByRole("button", { name: /Draft a guide from my decisions/ }));
+    expect(await within(panel).findByRole("alert", {}, { timeout: 4000 })).toHaveTextContent("G1 cites no paper");
+    expect(within(panel).queryByRole("group", { name: /not adopted/ })).toBeNull();
+    expect(within(panel).getByRole("heading", { name: "No guide yet" })).toBeInTheDocument();
+  });
+
   it("lists general notes and adds one", async () => {
     let notes = [{ text: "Surveys are out", by: "dana", time: "2026-11-24T10:00:00Z" }];
     const calls = server({
@@ -117,6 +135,7 @@ describe("ScreeningGuide (H3-4c)", () => {
     });
     const panel = show();
     expect(await within(panel).findByText("Surveys are out")).toBeInTheDocument();
+    expect(within(panel).getByText("2026-11-24", { selector: "time" })).toHaveAttribute("datetime", "2026-11-24T10:00:00Z");
     await userEvent.type(within(panel).getByLabelText("A note on the screening"), "Synthetic emails count");
     await userEvent.click(within(panel).getByRole("button", { name: "Add note" }));
     expect(await within(panel).findByText("Synthetic emails count")).toBeInTheDocument();

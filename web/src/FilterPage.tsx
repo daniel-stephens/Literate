@@ -22,6 +22,7 @@ import {
   filterRows,
   isConfirmation,
   kappaWords,
+  MAX_NOTE,
   matches,
   nextNeeding,
   readiness,
@@ -31,9 +32,6 @@ import {
   type FilterFacts,
   type Row,
 } from "./filterView";
-
-/** The longest note a person may keep with a decision (core/models.py MAX_DECISION_NOTE). */
-const MAX_NOTE = 2000;
 
 interface Props {
   slug: string;

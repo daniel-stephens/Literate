@@ -179,7 +179,7 @@ describe("Filter page", () => {
     expect(calls.some((c) => c.path === "/projects/demo/confirmations")).toBe(false);
   });
 
-  it("sends the person's note with a decision and shows it once decided (H3-4c)", async () => {
+  it("sends the person's note with a decision (H3-4c)", async () => {
     const calls = server("awaiting_review", SCREENED, { "POST /projects/demo/decisions": { recorded: [] } });
     await open();
     const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });

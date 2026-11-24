@@ -3,7 +3,7 @@
 // agent drafts from the person's decisions, notes and Filter chat; only the person adopts (rule 1).
 import { useEffect, useState } from "react";
 import { api, type Guide, type GuideRule, type ScreeningNote } from "./api";
-import type { Criterion } from "./filterView";
+import { MAX_NOTE, type Criterion } from "./filterView";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
 
@@ -152,8 +152,11 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
         ) : (
           <ul className="guide-notes">
             {notes.map((n, index) => (
-              <li key={index}>
-                {n.text} <span className="hint">· {n.by}</span>
+              <li key={`${n.time}-${index}`}>
+                {n.text}{" "}
+                <span className="hint">
+                  · {n.by}, <time dateTime={n.time}>{n.time.slice(0, 10)}</time>
+                </span>
               </li>
             ))}
           </ul>
@@ -172,7 +175,7 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
           <textarea
             aria-label="A note on the screening"
             rows={2}
-            maxLength={2000}
+            maxLength={MAX_NOTE}
             value={draft}
             placeholder="For example: anything built from synthetic emails counts as email QA."
             onChange={(e) => setDraft(e.target.value)}
