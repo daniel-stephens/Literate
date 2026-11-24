@@ -1290,3 +1290,19 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
 .trial-rows .quiet { margin: 0.3rem 0 0; }
 .trial-criteria { list-style: none; margin: 0.35rem 0 0; padding: 0; font-size: 0.9rem; }
 .criterion-id { font-weight: 700; margin-right: 0.25rem; }
+
+/* The screening guide and notes on the Filter page (H3-4c) */
+.screening-guide { margin-top: 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--white); }
+.screening-guide h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.screening-guide h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.guide-block { margin-top: 1rem; }
+.guide-new { padding: 0.75rem; border-radius: 8px; background: var(--accent-wash); border: 1px solid var(--accent-line); }
+.guide-rules { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; display: grid; gap: 0.5rem; }
+.guide-rules p { margin: 0.1rem 0; }
+.guide-draft { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.guide-draft input { flex: 1 1 16rem; min-width: 0; }
+.guide-notes { margin: 0.25rem 0 0.5rem; padding-left: 1.25rem; }
+.guide-note-form { display: grid; gap: 0.4rem; justify-items: start; }
+.guide-note-form textarea { width: 100%; }
+.person-note { margin: 0.25rem 0; }
+

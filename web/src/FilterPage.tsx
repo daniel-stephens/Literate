@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
+import ScreeningGuide from "./ScreeningGuide";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
 import { Blockers, Chips, Steps, count, typing } from "./Workbench";
@@ -21,6 +22,7 @@ import {
   filterRows,
   isConfirmation,
   kappaWords,
+  MAX_NOTE,
   matches,
   nextNeeding,
   readiness,
@@ -62,7 +64,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
       .then(([draft, library]) => {
         if (!live) return;
         setFacts(filterFacts(draft));
-        setPapers(library.papers);
+        setPapers(Array.isArray(library?.papers) ? library.papers : []);
       })
       .catch((err: Error) => {
         if (live) setError(err.message);
@@ -191,11 +193,17 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
               busy={busy}
               onOpen={() => setViewing(row.paper)}
               onMove={move}
-              onDecide={(decision, ids, reason) =>
+              onDecide={(decision, ids, reason, note) =>
                 void act(
                   () =>
                     api.decide(slug, person.trim(), [
-                      { paper: row.paper.id, decision, criterion: criterionValue(ids), reason },
+                      {
+                        paper: row.paper.id,
+                        decision,
+                        criterion: criterionValue(ids),
+                        reason,
+                        ...(note ? { note } : {}),
+                      },
                     ]),
                   `Recorded: ${DECISION_WORDS[decision].toLowerCase()}.`,
                   () => advance(row.paper.id),
@@ -211,6 +219,16 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
             />
           )}
         </div>
+      )}
+      {current && (
+        <ScreeningGuide
+          slug={slug}
+          person={person}
+          titles={new Map(papers.map((p) => [p.id, p.title]))}
+          criteria={facts.criteria}
+          decided={rows.filter((r) => r.person !== null).length}
+          revision={revision + reload}
+        />
       )}
       {viewing && (
         <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />
@@ -455,7 +473,7 @@ function Screen({
   busy: boolean;
   onOpen: () => void;
   onMove: (step: number) => void;
-  onDecide: (decision: DecisionValue, ids: string[], reason: string) => void;
+  onDecide: (decision: DecisionValue, ids: string[], reason: string, note: string) => void;
   onAgree: () => void;
 }) {
   const [details, setDetails] = useState<Paper | null>(null);
@@ -464,6 +482,7 @@ function Screen({
   const [decision, setDecision] = useState<DecisionValue | null>(null);
   const [ids, setIds] = useState<string[]>([]);
   const [reason, setReason] = useState("");
+  const [note, setNote] = useState(row.person?.note ?? "");
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const hidden = blind(row) && !revealed;
   const deciding = editable && (row.person === null || changing);
@@ -625,6 +644,11 @@ function Screen({
               </span>
             </p>
             {!isConfirmation(row.person) && <p>{row.person.reason}</p>}
+            {row.person.note && (
+              <p className="person-note">
+                <span className="hint">Your note:</span> {row.person.note}
+              </p>
+            )}
             {editable && (
               <button type="button" className="secondary small" onClick={() => setChanging(true)}>
                 Change
@@ -638,7 +662,7 @@ function Screen({
             className="decide-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (canSave && decision) onDecide(decision, ids, reason.trim());
+              if (canSave && decision) onDecide(decision, ids, reason.trim(), note.trim());
             }}
           >
             <div className="segmented" role="radiogroup" aria-label="Decision">
@@ -680,8 +704,20 @@ function Screen({
                 placeholder="Why, in a sentence. It is kept with the decision for the audit trail."
                 onChange={(e) => setReason(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSave && decision) onDecide(decision, ids, reason.trim());
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSave && decision)
+                    onDecide(decision, ids, reason.trim(), note.trim());
                 }}
+              />
+            </label>
+            <label className="reason-field">
+              Your note (optional)
+              <textarea
+                aria-label="Your note"
+                rows={2}
+                maxLength={MAX_NOTE}
+                value={note}
+                placeholder="Your own thinking on this paper: what tipped it, a pattern you follow. The screening guide learns from it."
+                onChange={(e) => setNote(e.target.value)}
               />
             </label>
             {tooLong && (

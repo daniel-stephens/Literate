@@ -75,6 +75,8 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
       const key = `${method} ${path}`;
       if (key in routes) return json(routes[key]);
+      if (key === "GET /projects/demo/screening/guide") return json({ adopted: null, versions: [] });
+      if (key === "GET /projects/demo/screening/notes") return json({ notes: [] });
       return json({ detail: `unexpected ${key}` }, 404);
     }),
   );
@@ -175,6 +177,34 @@ describe("Filter page", () => {
     expect(within(panel).queryByRole("button", { name: /Agree with the agent/ })).not.toBeInTheDocument();
     await userEvent.keyboard("a");
     expect(calls.some((c) => c.path === "/projects/demo/confirmations")).toBe(false);
+  });
+
+  it("sends the person's note with a decision (H3-4c)", async () => {
+    const calls = server("awaiting_review", SCREENED, { "POST /projects/demo/decisions": { recorded: [] } });
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
+    await userEvent.type(within(panel).getByLabelText("Reason"), " Not English.");
+    await userEvent.type(within(panel).getByLabelText("Your note"), "German papers are always out");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/projects/demo/decisions")?.body).toMatchObject({
+        rows: [{ paper: "p-due", decision: "exclude", note: "German papers are always out" }],
+      }),
+    );
+  });
+
+  it("shows a decided paper's note", async () => {
+    const decided = {
+      ...SCREENED,
+      human_decisions: [{ paper_id: "p-done", decision: "include", criterion: "I1", reason: "fits", by: "dana", note: "a benchmark counts" }],
+    };
+    server("awaiting_review", decided);
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: /^All/ }));
+    await userEvent.click(screen.getByText("Settled paper"));
+    const panel = await screen.findByRole("region", { name: "Screening Settled paper" });
+    expect(within(panel).getByText("a benchmark counts")).toBeInTheDocument();
   });
 
   it("moves with j and k, and chooses a decision with i", async () => {

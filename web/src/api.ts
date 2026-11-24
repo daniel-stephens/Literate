@@ -53,6 +53,28 @@ export interface Amendment {
   went_back_to: string | null;
 }
 
+/** One rule of a screening guide: a criterion id or "general", the rule, and the papers it came from. */
+export interface GuideRule {
+  id: string;
+  criterion: string;
+  text: string;
+  from_papers: string[];
+}
+
+/** A screening guide version (H3-4): written by a person or the guide agent; used once adopted. */
+export interface Guide {
+  protocol_version: number;
+  by: string;
+  rules: GuideRule[];
+}
+
+/** A person's note on the screening as a whole. */
+export interface ScreeningNote {
+  text: string;
+  by: string;
+  time: string;
+}
+
 /** What the filter agent would decide on one paper in a criteria trial, or why it could not (H7-2). */
 export interface TrialRow {
   paper_id: string;
@@ -525,8 +547,25 @@ export const api = {
   submitLibrary: (slug: string, by: string) =>
     call<{ summary: string; status: Status }>("POST", `/projects/${enc(slug)}/checkpoints/gather.upload/submit`, { by }),
   /** Record a person's screening decisions; ``criterion`` is criterion ids joined by commas, or "manual". */
-  decide: (slug: string, by: string, rows: { paper: string; decision: string; criterion: string; reason: string }[]) =>
+  decide: (
+    slug: string,
+    by: string,
+    rows: { paper: string; decision: string; criterion: string; reason: string; note?: string }[],
+  ) =>
     call<{ recorded: unknown[] }>("POST", `/projects/${enc(slug)}/decisions`, { by, rows }),
+  /** The adopted screening guide (null for none) and every version's number (H3-4). */
+  screeningGuide: (slug: string) =>
+    call<{ adopted: (Guide & { version: number }) | null; versions: number[] }>("GET", `/projects/${enc(slug)}/screening/guide`),
+  guideVersion: (slug: string, version: number) =>
+    call<Guide & { version: number }>("GET", `/projects/${enc(slug)}/screening/guide/${version}`),
+  /** The guide agent drafts the next guide version from the person's screening, as a job; not adopted. */
+  draftGuide: (slug: string, request = "") =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/screening/guide/draft`, request.trim() ? { request: request.trim() } : {}),
+  adoptGuide: (slug: string, by: string, version: number) =>
+    call<Guide & { version: number }>("POST", `/projects/${enc(slug)}/screening/guide/adopt`, { by, version }),
+  screeningNotes: (slug: string) => call<{ notes: ScreeningNote[] }>("GET", `/projects/${enc(slug)}/screening/notes`),
+  addScreeningNote: (slug: string, by: string, text: string) =>
+    call<{ note: ScreeningNote }>("POST", `/projects/${enc(slug)}/screening/notes`, { by, text }),
   /** Confirm the agent's current decisions on ``papers`` as the person's own. */
   confirm: (slug: string, by: string, papers: string[]) =>
     call<{ confirmed: unknown[]; skipped: string[] }>("POST", `/projects/${enc(slug)}/confirmations`, { by, papers }),

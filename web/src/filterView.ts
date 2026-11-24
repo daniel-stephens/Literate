@@ -27,12 +27,17 @@ export interface AgentDecision {
   checks: CriterionCheck[];
 }
 
+/** The longest note a person may keep with a decision or on the screening (core MAX_DECISION_NOTE). */
+export const MAX_NOTE = 2000;
+
 export interface PersonDecision {
   paper_id: string;
   decision: DecisionValue;
   criterion: string;
   reason: string;
   by: string;
+  /** The person's own thinking on the paper, for the screening guide (H3-4). */
+  note?: string | null;
 }
 
 export interface Calibration {
