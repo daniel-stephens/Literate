@@ -76,6 +76,9 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       const key = `${method} ${path}`;
       if (key in routes) return json(routes[key]);
       if (key === "GET /projects/demo/screening/guide") return json({ adopted: null, versions: [] });
+      if (key === "GET /projects/demo/screening/rounds") {
+        return json({ rounds: [], sample: [], labelled: [], size: 20, can_start: false, why_not: "label first", waiting: null, disagreements: [] });
+      }
       if (key === "GET /projects/demo/screening/notes") return json({ notes: [] });
       return json({ detail: `unexpected ${key}` }, 404);
     }),

@@ -68,6 +68,28 @@ export interface Guide {
   rules: GuideRule[];
 }
 
+/** A chosen paper whose person's label differs from what the agent said with the guide (H3-5). */
+export interface RoundDisagreement {
+  paper_id: string;
+  round: number;
+  guide_version: number | null;
+  agent: "include" | "exclude" | "unsure" | null;
+  human: "include" | "exclude" | "unsure";
+  reason: string;
+}
+
+/** Where the learning rounds stand (GET /screening/rounds). */
+export interface RoundsView {
+  rounds: { round: number; guide_version: number | null; tried: number; picked: string[]; time: string | null }[];
+  sample: string[];
+  labelled: string[];
+  size: number;
+  can_start: boolean;
+  why_not: string | null;
+  waiting: string | null;
+  disagreements: RoundDisagreement[];
+}
+
 /** A person's note on the screening as a whole. */
 export interface ScreeningNote {
   text: string;
@@ -566,6 +588,10 @@ export const api = {
   screeningNotes: (slug: string) => call<{ notes: ScreeningNote[] }>("GET", `/projects/${enc(slug)}/screening/notes`),
   addScreeningNote: (slug: string, by: string, text: string) =>
     call<{ note: ScreeningNote }>("POST", `/projects/${enc(slug)}/screening/notes`, { by, text }),
+  /** Where the learning rounds stand; never a pool verdict on an unlabelled paper (H3-5). */
+  rounds: (slug: string) => call<RoundsView>("GET", `/projects/${enc(slug)}/screening/rounds`),
+  /** Start the next learning round as a job: the agent tries a pool, the least sure are chosen. */
+  startRound: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/screening/rounds`, {}),
   /** Confirm the agent's current decisions on ``papers`` as the person's own. */
   confirm: (slug: string, by: string, papers: string[]) =>
     call<{ confirmed: unknown[]; skipped: string[] }>("POST", `/projects/${enc(slug)}/confirmations`, { by, papers }),

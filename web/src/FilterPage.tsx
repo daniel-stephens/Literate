@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
+import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
@@ -168,6 +169,21 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
           }}
           onSubmit={() => void act(() => api.submit(slug, "filter", person.trim()), "Submitted. Approve the screening below.")}
           onShowCalibration={() => setChip("calibration")}
+        />
+      )}
+      {current && rows.length > 0 && (
+        <LearningRounds
+          slug={slug}
+          titles={new Map(papers.map((p) => [p.id, p.title]))}
+          revision={revision + reload}
+          onOpen={(id) => {
+            setChip("all");
+            setSelected(id);
+          }}
+          onChanged={() => {
+            setReload((n) => n + 1);
+            onChanged();
+          }}
         />
       )}
       {rows.length === 0 ? (

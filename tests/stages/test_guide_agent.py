@@ -204,3 +204,21 @@ def test_a_disagreement_under_an_older_guide_says_so(tmp_path: Path) -> None:
 def test_no_disagreement_section_without_rounds(flow: ProjectFlow) -> None:
     _, runtime = _draft(flow, FakeTurn.final({"rules": [RULE]}))
     assert "decided differently" not in runtime.tasks[0].messages[0].content
+
+
+def test_a_disagreement_from_before_any_guide_says_so(tmp_path: Path) -> None:
+    from literate.stages.learning import start_next_round
+    from tests.stages.test_learning import MORE, UNSURE, _agent, _seeded
+
+    flow = ProjectFlow.create(tmp_path, "pre", "Before a guide", "scoping")
+    _to_filter(flow, start=False, papers=PAPERS_ALL + MORE)
+    flow.decide([(p, "include", "I1", "fits") for p in _seeded(flow)[:5]], by=HUMAN)
+    outcome = start_next_round(flow, *_agent(flow))  # no guide yet
+    unsure = next(p for p in outcome.picked if p in UNSURE)
+    flow.decide([(unsure, "exclude", "E1", "written in German")], by=HUMAN)
+    write_guide(flow.store, [{"criterion": "E1", "text": "German is out."}], by=HUMAN)
+    _, runtime = _draft(flow, FakeTurn.final({"rules": [{**RULE, "from_papers": [unsure]}]}))
+    message = runtime.tasks[0].messages[0].content
+    assert (
+        ", round 2, no guide (before any guide: a rule may now fix it): the agent said" in message
+    )
