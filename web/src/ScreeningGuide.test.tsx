@@ -265,3 +265,20 @@ describe("ScreeningGuide (H3-4c)", () => {
   });
 });
 
+describe("ScreeningGuide while a guide is drafted (H5-6 review)", () => {
+  it("holds Re-screen while the guide agent is drafting", async () => {
+    server({
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 0, batch: 5, stale: 2 },
+      "POST /projects/demo/screening/guide/draft": { job_id: "job-d" },
+      "GET /projects/demo/jobs/job-d": { job_id: "job-d", state: "running" },
+    });
+    const panel = show();
+    const rescreen = await within(panel).findByRole("button", { name: "Re-screen with guide v1 (2 papers)" });
+    expect(rescreen).toBeEnabled();
+    await userEvent.click(within(panel).getByRole("button", { name: /Draft a guide from my decisions/ }));
+    expect(await within(panel).findByText("The guide agent is reading your decisions and notes…")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Re-screen with guide v1 (2 papers)" })).toBeDisabled();
+  });
+});
