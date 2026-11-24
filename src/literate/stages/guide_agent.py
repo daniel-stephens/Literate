@@ -226,11 +226,13 @@ def guide_request(
         + [f"- {c.id} (exclusion; met = exclude): {c.text}" for c in protocol.exclusion]
     )
     blocks = []
+    titles: dict[str, str] = {}
     for paper_id in store.list_papers():
         decision = decided.get(paper_id)
         if decision is None:
             continue
         paper = store.read_paper(paper_id)
+        titles[paper_id] = paper.title
         abstract = " ".join((paper.abstract or "").split())
         if len(abstract) > MAX_ABSTRACT_CHARS:
             abstract = abstract[:MAX_ABSTRACT_CHARS] + " […]"
@@ -248,10 +250,13 @@ def guide_request(
         f"- {m.text}" for m in store.read("chat") if m.role == "user" and m.stage == CHECKPOINT
     ][-MAX_CHAT:]
     adopted = adopted_guide(store)
-    titles = {p: store.read_paper(p).title for p in decided}
+    current = adopted.version if adopted else None
     missed = [
-        f"- {d.paper_id} ({titles.get(d.paper_id, d.paper_id)}), round {d.round}: the agent said "
-        f"{d.agent or 'nothing it could judge'}; the person decided {d.human}: {d.reason}"
+        f"- {d.paper_id} ({titles.get(d.paper_id, d.paper_id)}), round {d.round}, "
+        f"{'guide v' + str(d.guide_version) if d.guide_version else 'no guide'}"
+        f"{'' if d.guide_version == current else ' (an older guide: a later rule may fix it)'}: "
+        f"the agent said {d.agent or 'nothing it could judge'}; the person decided {d.human}: "
+        f"{d.reason}"
         for d in round_disagreements(store)
         if d.paper_id in decided
     ]

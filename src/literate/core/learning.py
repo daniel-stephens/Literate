@@ -63,6 +63,8 @@ class RoundDisagreement(BaseModel):
 
     paper_id: str
     round: int
+    guide_version: int | None = None
+    """The guide the agent read in that round (``None``: no guide)."""
     agent: DecisionValue | None
     """``None`` when the agent could not judge the paper."""
     human: DecisionValue
@@ -150,6 +152,7 @@ def round_disagreements(store: ProjectStore) -> list[RoundDisagreement]:
                 RoundDisagreement(
                     paper_id=paper,
                     round=item.round,
+                    guide_version=item.guide_version,
                     agent=verdict.decision,
                     human=label.decision,
                     reason=label.reason,

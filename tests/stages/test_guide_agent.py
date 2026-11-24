@@ -178,7 +178,27 @@ def test_the_agent_reads_the_round_disagreements(tmp_path: Path) -> None:
     message = runtime.tasks[0].messages[0].content
     assert "Where the agent with the guide decided differently from the person" in message
     assert f"- {unsure} (Paper " in message
-    assert "the agent said unsure; the person decided exclude: written in German" in message
+    assert ", round 2, no guide: the agent said unsure;" in message
+    assert "the person decided exclude: written in German" in message
+
+
+def test_a_disagreement_under_an_older_guide_says_so(tmp_path: Path) -> None:
+    from literate.stages.learning import start_next_round
+    from tests.stages.test_learning import MORE, UNSURE, _agent, _seeded
+
+    flow = ProjectFlow.create(tmp_path, "old", "Older guide", "scoping")
+    _to_filter(flow, start=False, papers=PAPERS_ALL + MORE)
+    flow.decide([(p, "include", "I1", "fits") for p in _seeded(flow)[:5]], by=HUMAN)
+    write_guide(flow.store, [{"criterion": "general", "text": "Surveys are out."}], by=HUMAN)
+    outcome = start_next_round(flow, *_agent(flow))  # under guide v1
+    unsure = next(p for p in outcome.picked if p in UNSURE)
+    flow.decide([(unsure, "exclude", "E1", "written in German")], by=HUMAN)
+    write_guide(flow.store, [{"criterion": "E1", "text": "German is out."}], by=HUMAN)  # v2
+    _, runtime = _draft(flow, FakeTurn.final({"rules": [{**RULE, "from_papers": [unsure]}]}))
+    message = runtime.tasks[0].messages[0].content
+    assert (
+        ", round 2, guide v1 (an older guide: a later rule may fix it): the agent said" in message
+    )
 
 
 def test_no_disagreement_section_without_rounds(flow: ProjectFlow) -> None:

@@ -9,6 +9,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
+from literate.core.store import ProjectStore
 from literate.runtime.fake import FakeTurn
 from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)
 from tests.stages.test_filter import HUMAN, PAPERS, _output, _to_filter
@@ -61,3 +62,19 @@ def test_a_round_is_refused_before_the_labels(
         refused.status_code == 409 and "label the 5 chosen papers first" in refused.json()["detail"]
     )
     assert client.post("/projects/r/screening/rounds", json={"request": "x"}).status_code == 422
+    assert client.post("/projects/r/screening/rounds", json={"max_papers": 3}).status_code == 422
+    store = ProjectStore.open(tmp_path, "r")
+    assert not [e for e in store.read("events") if e.kind in ("learning.round", "agent.run")]
+
+
+def test_a_round_that_stops_reports_it_in_the_job(
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    _at_filter(tmp_path)
+    factory.scripts.append([FakeTurn.failure("connection reset")])
+    done = _wait(client, client.post("/projects/r/screening/rounds", json={}).json()["job_id"])
+    assert done["state"] == "done" and done["result"]["ok"] is False
+    assert done["result"]["stopped"] == "error" and "connection reset" in done["result"]["reason"]
+    assert client.get("/projects/r/screening/rounds").json()["rounds"] == []

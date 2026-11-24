@@ -233,7 +233,7 @@ def start_next_round(
         return RoundOutcome(
             ok=False,
             stopped=stopped,
-            reason=f"{stopped}: no paper of the pool could be tried",
+            reason=f"{stopped or 'budget'}: no paper of the pool could be tried",
             cost_usd=cost,
         )
     room = store.settings.calibration_size - len(sample)

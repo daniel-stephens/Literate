@@ -289,3 +289,19 @@ def test_the_view_shows_progress_and_never_an_unlabelled_verdict(flow: ProjectFl
     dumped = view.model_dump_json()  # the picks are unlabelled: no verdict of theirs may show
     assert "unsure" not in dumped and '"confidence"' not in dumped and '"pool"' not in dumped
     assert view.disagreements == ()
+
+
+def test_the_view_lists_a_labelled_disagreement_and_not_an_agreement(flow: ProjectFlow) -> None:
+    from literate.stages.learning import rounds_view
+
+    _label(flow, _seeded(flow)[:ROUND_SIZE])
+    outcome = start_next_round(flow, *_agent(flow))
+    picked = list(outcome.picked)
+    unsure = next(p for p in picked if p in UNSURE)
+    agreed = next(p for p in picked if p not in UNSURE)  # the agent said include on it
+    _label(flow, [unsure], decision="exclude")
+    _label(flow, [agreed], decision="include")
+    view = rounds_view(flow)
+    assert [(d.paper_id, d.agent, d.human, d.guide_version) for d in view.disagreements] == [
+        (unsure, "unsure", "exclude", None)
+    ]
