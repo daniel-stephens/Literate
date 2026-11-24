@@ -48,7 +48,7 @@ afterEach(() => vi.unstubAllGlobals());
 const TRIAL_PATH = "/projects/demo/checkpoints/scoping/criteria-trial";
 
 function show(papers = 3, version = 2) {
-  render(<CriteriaTrial slug="demo" person="dana" papers={papers} version={version} criteria={CRITERIA} revision={0} />);
+  render(<CriteriaTrial slug="demo" papers={papers} version={version} criteria={CRITERIA} revision={0} />);
   return screen.getByRole("region", { name: "Try the criteria on your papers" });
 }
 
@@ -87,6 +87,15 @@ describe("CriteriaTrial (H7-2b)", () => {
     expect(within(panel).getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 
+  it("shows only the criterion ids for a trial of an older draft", async () => {
+    server({ [`GET ${TRIAL_PATH}`]: { ...TRIAL, current: false } });
+    const panel = show(3, 3);
+    await within(panel).findByText(/These results tried protocol v2/);
+    expect(within(panel).getByText("I2")).toBeInTheDocument();
+    expect(within(panel).queryByText(/who-was-told ledger"?$/)).toBeNull();
+    expect(within(panel).queryByText("Studies that do not include a who-was-told ledger")).toBeNull();
+  });
+
   it("asks for papers first when the library is empty", async () => {
     const calls = server({ [`GET ${TRIAL_PATH}`]: null });
     const panel = show(0);
@@ -101,6 +110,9 @@ describe("CriteriaTrial (H7-2b)", () => {
     expect(summary(1, 1, 0)).toBe("The paper would be excluded or left unsure. Check it before you approve.");
     expect(summary(4, 2, 0)).toBe("2 of 4 papers would be excluded or left unsure. Check these before you approve.");
     expect(summary(4, 0, 1)).toBe("1 of 4 papers could not be judged. Check it before you approve.");
+    expect(summary(4, 1, 2)).toBe(
+      "1 of 4 papers would be excluded or left unsure, and 2 could not be judged. Check these before you approve.",
+    );
   });
 
   it("says when every paper would be included, and caps the count at ten", async () => {

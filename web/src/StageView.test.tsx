@@ -1,3 +1,4 @@
+import { stageTitle } from "./stages";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -201,13 +202,16 @@ describe("StageView", () => {
   });
 
   it("offers the criteria trial only while a scoping draft awaits review (H7-2b)", async () => {
-    for (const [state, version, shown] of [
-      ["awaiting_review", 1, true],
-      ["not_started", null, false],
+    for (const [checkpoint, state, version, shown] of [
+      ["scoping", "awaiting_review", 1, true],
+      ["scoping", "not_started", null, false],
+      ["scoping", "drafting", 1, false], // a revision is being drafted
+      ["gather.upload", "not_started", 1, false], // scoping approved, opened as a past stage
     ] as const) {
       mockApi((_method, path) => {
-        if (path === "/projects/demo") return [200, status({ checkpoint: "scoping", status: state })];
+        if (path === "/projects/demo") return [200, status({ checkpoint, status: state })];
         if (path === "/projects/demo/checkpoints/scoping/criteria-trial") return [200, null];
+        if (path.endsWith("/protocol/amendments")) return [200, { amendments: [] }];
         if (path === "/projects/demo/checkpoints/scoping") {
           return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version, text: version ? "review_question: Why?" : undefined }];
         }
@@ -215,6 +219,10 @@ describe("StageView", () => {
       });
       const { unmount } = render(<StageView slug="demo" person="dana" />);
       await screen.findByTestId("position");
+      if (checkpoint !== "scoping") {
+        await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+        expect(await screen.findByRole("heading", { level: 1, name: stageTitle("scoping") })).toBeInTheDocument();
+      }
       if (shown) expect(await screen.findByRole("region", { name: "Try the criteria on your papers" })).toBeInTheDocument();
       else expect(screen.queryByRole("region", { name: "Try the criteria on your papers" })).toBeNull();
       unmount();

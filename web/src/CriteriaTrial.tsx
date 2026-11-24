@@ -12,7 +12,6 @@ const MAX_PAPERS = 10; // the server's default (stages/criteria_trial.py)
 
 interface Props {
   slug: string;
-  person: string;
   /** Papers in the library. */
   papers: number;
   /** The draft's version and criteria (inclusion then exclusion). */
@@ -24,13 +23,12 @@ interface Props {
 const LABEL: Record<string, string> = { include: "Include", exclude: "Exclude", unsure: "Unsure" };
 const ORDER: Record<string, number> = { exclude: 0, unsure: 1, none: 2, include: 3 };
 
-export default function CriteriaTrial({ slug, person, papers, version, criteria, revision }: Props) {
+export default function CriteriaTrial({ slug, papers, version, criteria, revision }: Props) {
   const [view, setView] = useState<TrialView | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null); // the last trial could not be read
   const [loaded, setLoaded] = useState(0);
-  const named = person.trim() !== "";
 
   useEffect(() => {
     let live = true;
@@ -64,7 +62,8 @@ export default function CriteriaTrial({ slug, person, papers, version, criteria,
     }
   }
 
-  const texts = new Map(criteria.map((c) => [c.id, c.text]));
+  // an older draft's criteria may have changed: then only the ids are shown, not today's texts
+  const texts = view === null || view.current ? new Map(criteria.map((c) => [c.id, c.text])) : null;
   const trial = view?.trial ?? null;
   const rows = trial ? [...trial.rows].sort((a, b) => ORDER[a.decision ?? "none"] - ORDER[b.decision ?? "none"]) : [];
   const flagged = rows.filter((r) => r.decision === "exclude" || r.decision === "unsure").length;
@@ -91,7 +90,7 @@ export default function CriteriaTrial({ slug, person, papers, version, criteria,
         <Working text={`The filter agent is screening ${tried === 1 ? "your paper" : `${tried} papers`}…`} />
       ) : (
         <p>
-          <button type="button" disabled={!named} onClick={() => void start()}>
+          <button type="button" onClick={() => void start()}>
             {trial ? "Try again" : `Try the criteria on ${tried === 1 ? "1 paper" : `${tried} papers`}`}
           </button>
         </p>
@@ -119,7 +118,7 @@ export default function CriteriaTrial({ slug, person, papers, version, criteria,
   );
 }
 
-function TrialItem({ row, texts }: { row: TrialRow; texts: Map<string, string> }) {
+function TrialItem({ row, texts }: { row: TrialRow; texts: Map<string, string> | null }) {
   const ids = row.criterion ? row.criterion.split(",").map((id) => id.trim()).filter(Boolean) : [];
   return (
     <li className={row.decision ?? "none"}>
@@ -131,7 +130,8 @@ function TrialItem({ row, texts }: { row: TrialRow; texts: Map<string, string> }
         <ul className="trial-criteria" aria-label="Criteria">
           {ids.map((id) => (
             <li key={id}>
-              <span className="criterion-id">{id}</span> {texts.get(id) ?? "not in this draft"}
+              <span className="criterion-id">{id}</span>
+              {texts !== null && ` ${texts.get(id) ?? "not in this draft"}`}
             </li>
           ))}
         </ul>
@@ -143,13 +143,16 @@ function TrialItem({ row, texts }: { row: TrialRow; texts: Map<string, string> }
 
 /** One line on the trial: how many papers the criteria would exclude or leave unsure, and how many were not judged. */
 export function summary(total: number, flagged: number, unjudged: number): string {
-  const of = (n: number) => (total === 1 ? "The paper" : `${n} of ${total} papers`);
   if (flagged === 0 && unjudged === 0) {
     return total === 1 ? "The paper would be included." : `All ${total} papers would be included.`;
   }
+  const count = (n: number) => (total === 1 ? "The paper" : `${n} of ${total} papers`);
   const parts: string[] = [];
-  if (flagged > 0) parts.push(`${of(flagged)} would be excluded or left unsure`);
-  if (unjudged > 0) parts.push(`${parts.length ? (unjudged === 1 ? "1 could" : `${unjudged} could`) : `${of(unjudged)} could`} not be judged`);
-  return `${parts.join(", and ")}. Check ${flagged + unjudged === 1 ? "it" : "these"} before you approve.`;
+  if (flagged > 0) parts.push(`${count(flagged)} would be excluded or left unsure`);
+  if (unjudged > 0) {
+    const who = flagged > 0 ? String(unjudged) : count(unjudged);
+    parts.push(`${who} could not be judged`);
+  }
+  const it = flagged + unjudged === 1 ? "it" : "these";
+  return `${parts.join(", and ")}. Check ${it} before you approve.`;
 }
-

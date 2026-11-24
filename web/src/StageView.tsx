@@ -396,7 +396,6 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           {viewing === "scoping" && checkpoint === "scoping" && awaiting && draft?.version != null && (
             <CriteriaTrial
               slug={slug}
-              person={person}
               papers={status.papers}
               version={draft.version}
               criteria={(() => {
