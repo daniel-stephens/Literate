@@ -95,6 +95,7 @@ from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
 from literate.stages.chat import MAX_MESSAGE, chat_turn
+from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
 from literate.stages.explore import explore_scoping
 from literate.stages.filter import run_filter
 from literate.stages.interview import (
@@ -215,6 +216,13 @@ class RunScoping(BaseModel):
 
     request: str = Field(default="", max_length=4000)
     question_files: list[str] = Field(default_factory=list, max_length=20)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class TryCriteria(BaseModel):
+    """Body of a criteria trial: like ``literate try-criteria`` (H7-2a)."""
+
     runtime: str | None = None
     model: str | None = None
 
@@ -860,6 +868,31 @@ def create_app(
                 ).model_dump()
 
             return start_job(slug, project, "run scoping", job, stage="scoping")
+
+    @app.post("/projects/{slug}/checkpoints/scoping/criteria-trial", status_code=202)
+    def criteria_trial_job(slug: str, body: TryCriteria) -> dict[str, Any]:
+        """Try the draft's criteria on the library's papers as a background job (H7-2a).
+
+        Refused before anything is written: 422 for an empty library, 409 unless a scoping draft
+        with criteria awaits review.
+        """
+        with writing(slug):
+            project = flow(slug)
+            if not project.store.list_papers():
+                raise InputError("the library is empty: upload your papers to try the criteria")
+            check_trial(project)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+
+            def job() -> dict[str, Any]:
+                return try_criteria(project, runtime, tracker, model=model).model_dump(mode="json")
+
+            return start_job(slug, project, "try the criteria", job, stage="scoping")
+
+    @app.get("/projects/{slug}/checkpoints/scoping/criteria-trial")
+    def criteria_trial(slug: str) -> dict[str, Any] | None:
+        """The latest criteria trial and whether it tried the latest draft; ``null`` if none."""
+        view = latest_criteria_trial(flow(slug).store)
+        return None if view is None else view.model_dump(mode="json")
 
     @app.post("/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept")
     def accept_suggestion_route(slug: str, suggestion: str, body: HumanAction) -> dict[str, Any]:

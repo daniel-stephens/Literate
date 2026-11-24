@@ -55,6 +55,7 @@ from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
 from literate.stages.chat import HISTORY, chat_turn
+from literate.stages.criteria_trial import check_trial, try_criteria
 from literate.stages.filter import run_filter
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
@@ -611,6 +612,28 @@ def cmd_edit(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_try_criteria(args: argparse.Namespace, out: Output) -> int:
+    """Try the scoping draft's criteria on the library's papers, as a trial (H7-2a)."""
+    flow = ProjectFlow(_open(args))
+    check_trial(flow)  # refused before a runtime is built
+    tracker, runtime, model = _runtime(args, flow.store)
+    trial = try_criteria(flow, runtime, tracker, model=model)
+    out.fact("protocol_version", trial.protocol_version)
+    out.fact(
+        "papers",
+        [row.model_dump(mode="json") for row in trial.rows],
+        "\n".join(
+            f"- {row.paper_id}: "
+            + (f"{row.decision} ({row.criterion}) {row.reason}" if row.decision else row.reason)
+            for row in trial.rows
+        )
+        or "papers: none",
+    )
+    out.fact("stopped", trial.stopped, f"stopped: {trial.stopped or 'no'}")
+    out.fact("cost_usd", trial.cost_usd, f"cost_usd: {trial.cost_usd:.4f}")
+    return EXIT_OK
+
+
 def cmd_amend(args: argparse.Namespace, out: Output) -> int:
     """Amend the adopted protocol with the person's edited file and a reason (after scoping)."""
     by = _human(args)
@@ -1126,6 +1149,15 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("file", help="the edited protocol (YAML, as printed by `show`)")
     edit.add_argument("--by", default=None, help="your id (default: $USER)")
     edit.set_defaults(func=cmd_edit)
+
+    trial = sub.add_parser(
+        "try-criteria",
+        help="try the scoping draft's criteria on your uploaded papers (records no decision)",
+    )
+    trial.add_argument("slug")
+    trial.add_argument("--runtime", default=None, help="runtime for this trial")
+    trial.add_argument("--model", default=None, help="model name for this trial")
+    trial.set_defaults(func=cmd_try_criteria)
 
     amend = sub.add_parser(
         "amend", help="amend the adopted protocol after scoping is approved, with a reason"
