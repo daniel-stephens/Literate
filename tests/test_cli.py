@@ -192,6 +192,7 @@ def test_status_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
         "spent_usd": 0.0,
         "send_back_notes": [],
         "failure_reason": None,
+        "search": True,  # the tests switch searching on (tests/conftest.py)
         "failed_merges": [],
     }
 
@@ -1704,3 +1705,11 @@ def test_approve_queries_is_refused_while_searching_is_off(
     code, _, err = run(tmp_path, "approve-queries", "demo", capsys=capsys)
     assert code == EXIT_USER_ERROR
     assert "switched off" in err
+
+
+@pytest.mark.search_off
+def test_status_says_searching_is_off(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    new(tmp_path, capsys)
+    code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
+    assert code == EXIT_OK
+    assert "search: off (papers are added by upload)" in out.splitlines()

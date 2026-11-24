@@ -181,12 +181,15 @@ const LATER: Record<string, string> = {
 
 const DONE_TITLE: Record<string, string> = { project: "Settings approved", scoping: "Protocol approved" };
 
-/** A stage the person is looking at that is not the current one. */
-export function aboutStage(stage: string, checkpoint: string): { title: string; body: string } {
+const GATHER_UPLOAD_ONLY = "Papers come in by upload: the PDFs you add. Searching the databases is switched off.";
+
+/** A stage the person is looking at that is not the current one; ``search`` is the server's switch. */
+export function aboutStage(stage: string, checkpoint: string, search = true): { title: string; body: string } {
   const here = stageIndex(checkpoint);
   const there = STAGES.findIndex((s) => s.id === stage);
-  if (there < here) return { title: DONE_TITLE[stage] ?? `${stageLabel(stage)} is done`, body: LATER[stage] ?? "" };
-  return { title: `${stageLabel(stage)} comes later`, body: LATER[stage] ?? "" };
+  const body = stage === "gather" && !search ? GATHER_UPLOAD_ONLY : (LATER[stage] ?? "");
+  if (there < here) return { title: DONE_TITLE[stage] ?? `${stageLabel(stage)} is done`, body };
+  return { title: `${stageLabel(stage)} comes later`, body };
 }
 
 /** What to do at filter; the Filter page has the queue, the decisions and the run. */
@@ -249,11 +252,36 @@ function reviewStep(status: ProjectStatus): NextStep {
   }
 }
 
+/** Whether the server searches databases; a status from an older server, without the field, does. */
+export function searchOn(status: ProjectStatus): boolean {
+  return status.search !== false;
+}
+
 /** What to do at a gather step; the Gather page has the controls for each. */
 function gatherStep(status: ProjectStatus): NextStep {
   const { checkpoint } = status;
   const awaiting = status.status === "awaiting_review";
   const drafting = status.status === "drafting";
+  if (!searchOn(status)) {
+    if (checkpoint === "gather.upload") {
+      return awaiting
+        ? {
+            title: "Check the library, then approve",
+            body: "Approve it to move on to screening the papers. Upload more in the Library panel to add papers.",
+            tone: "you",
+          }
+        : {
+            title: "Add your PDFs",
+            body: "Upload the papers for this review below. Papers come in by upload only: searching the databases is switched off.",
+            tone: "you",
+          };
+    }
+    return {
+      title: "Searching is switched off",
+      body: "Papers come in by upload only. Go back to Upload on this page and approve the library again to move on to screening.",
+      tone: "problem",
+    };
+  }
   if (checkpoint === "gather.upload") {
     return awaiting
       ? {

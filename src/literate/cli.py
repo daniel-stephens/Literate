@@ -29,6 +29,7 @@ from typing import Any, TextIO, cast
 import yaml
 
 from literate import __version__
+from literate.connectors.base import searching_enabled
 from literate.core.amend import AmendError, amend_protocol
 from literate.core.answers import (
     AnswerError,
@@ -196,6 +197,8 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
     reason = machine.failure_reason()
     out.fact("failure_reason", reason, f"failure_reason: {reason or 'none'}")
+    search = searching_enabled()
+    out.fact("search", search, f"search: {'on' if search else 'off (papers are added by upload)'}")
     pending = [f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()]
     out.fact(
         "failed_merges",

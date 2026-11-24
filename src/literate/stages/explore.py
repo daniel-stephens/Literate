@@ -16,9 +16,11 @@ from collections.abc import Callable
 from pydantic import BaseModel, ConfigDict
 
 from literate.connectors.base import (
+    SEARCH_OFF,
     Connector,
     ConnectorError,
     ConnectorUnavailableError,
+    searching_enabled,
 )
 from literate.core.attachments import attachments_text
 from literate.core.directions import (
@@ -174,7 +176,12 @@ def explore_scoping(
 
 
 def with_pilots(directions: Directions, provider: ConnectorProvider) -> Directions:
-    """``directions`` with one pilot search per direction on the first database that can run."""
+    """``directions`` with one pilot search per direction on the first database that can run.
+
+    While searching is switched off (H2-16b) every pilot carries that one reason instead.
+    """
+    if not searching_enabled():
+        return _replace(directions, lambda d: Pilot(reason=SEARCH_OFF))
     connector: Connector | None = None
     skipped: list[str] = []
     for name in PILOT_ORDER:

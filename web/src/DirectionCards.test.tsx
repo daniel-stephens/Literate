@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import DirectionCards from "./DirectionCards";
+import DirectionCards, { pilotNote } from "./DirectionCards";
 import type { Directions } from "./api";
 
 const FOUND: Directions = {
@@ -103,3 +103,14 @@ describe("DirectionCards", () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith("Exploring directions failed: invalid_output: fewer than two directions"), { timeout: 3000 });
   });
 });
+
+describe("pilotNote (H2-16b)", () => {
+  it("reads searching switched off as one short line, and other reasons as they are", () => {
+    expect(
+      pilotNote("searching is switched off: papers are added by upload (set LITERATE_SEARCH=on to search the databases)"),
+    ).toBe("Quick search off: papers are added by upload");
+    expect(pilotNote("arxiv: HTTP 429")).toBe("Quick search not run: arxiv: HTTP 429");
+    expect(pilotNote(null)).toBe("Quick search not run: no pilot");
+  });
+});
+

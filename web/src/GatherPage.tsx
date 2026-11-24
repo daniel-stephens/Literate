@@ -1,6 +1,7 @@
 // The Gather stage (SPEC §3.8): upload the person's PDFs, search the databases with queries the
 // person approves, then follow citations. Each step's run is a background job on the server; the
 // page polls it and reloads when it ends. Approve and Send back stay in the decision dock.
+// While the server's searching is switched off (H2-16), Gather is the Upload step alone.
 import { useEffect, useState } from "react";
 import {
   api,
@@ -18,7 +19,7 @@ import PaperViewer from "./PaperViewer";
 import { LibraryPanel, PaperLink, Working, type OpenPaper } from "./PaperUpload";
 import { connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useJob } from "./useJob";
-import { stageIndex } from "./stages";
+import { searchOn, stageIndex } from "./stages";
 
 
 interface Props {
@@ -41,14 +42,26 @@ const STEPS = [
   { id: "gather.snowball", title: "Snowball", about: "References and citing papers of the library. The agent proposes, you approve what comes in." },
 ] as const;
 
+/** Gather while searching is switched off: Upload alone. */
+const UPLOAD_ONLY = [
+  { id: "gather.upload", title: "Upload", about: "Your own PDFs: the papers this review screens. Searching the databases is switched off." },
+] as const;
+
 export default function GatherPage({ slug, person, status, draft, onChanged, onConfigure, onWentBack }: Props) {
   const current = status.checkpoint;
-  // past gather (filter onwards) every step is done; before it (scoping) every step is ahead
+  const search = searchOn(status);
+  const steps: readonly { id: string; title: string; about: string }[] = search ? STEPS : UPLOAD_ONLY;
+  // past gather (filter onwards) every step is done; before it (scoping) every step is ahead. A
+  // search step left current while searching is off counts as past Upload, so Upload offers Go back.
+  const shown = steps.findIndex((s) => s.id === current);
   const at = current.startsWith("gather.")
-    ? STEPS.findIndex((s) => s.id === current)
+    ? shown >= 0
+      ? shown
+      : steps.length
     : stageIndex(current) > stageIndex("gather.upload")
-      ? STEPS.length
+      ? steps.length
       : -1;
+  const stranded = !search && (current === "gather.search" || current === "gather.snowball");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobLabel, setJobLabel] = useState<string | null>(null); // what the running job is doing
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +88,13 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
   const props = { slug, person, named, status, draft, running: jobId !== null, jobLabel, start, onChanged, setError, onOpen };
   return (
     <div className="gather-page">
-      <Databases onConfigure={onConfigure} slug={slug} />
+      {search && <Databases onConfigure={onConfigure} slug={slug} />}
+      {stranded && (
+        <p className="notice" role="status">
+          Searching is switched off, so papers come in by upload only. Go back to Upload below and approve the library
+          again to move on to screening.
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -84,7 +103,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
       <div className="gather-layout">
         <div className="gather-main">
           <ol className="gather">
-            {STEPS.map((step, index) => {
+            {steps.map((step, index) => {
               const state = index < at ? "done" : index === at ? "current" : "ahead";
               return (
                 <li key={step.id} className={state} aria-current={state === "current" ? "step" : undefined}>
@@ -97,9 +116,9 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
                       {state === "done" && <span className="pill approved">Done</span>}
                     </h2>
                     {state !== "current" && <p>{step.about}</p>}
-                  {state === "done" && (
-                    <GoBack slug={slug} person={person} to={step.id} label={step.title} onDone={onWentBack} />
-                  )}
+                    {state === "done" && (
+                      <GoBack slug={slug} person={person} to={step.id} label={step.title} onDone={onWentBack} />
+                    )}
                     {state === "current" && step.id === "gather.upload" && <UploadStep {...props} />}
                     {state === "current" && step.id === "gather.search" && <SearchStep {...props} />}
                     {state === "current" && step.id === "gather.snowball" && <SnowballStep {...props} />}
@@ -108,7 +127,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
               );
             })}
           </ol>
-          {current === "gather.upload" && status.papers > 0 && <NextToSearch {...props} />}
+          {current === "gather.upload" && status.papers > 0 && <NextStep {...props} search={search} />}
         </div>
         <LibraryPanel
           title="Library"
@@ -262,8 +281,11 @@ function UploadStep({ status }: StepProps) {
   );
 }
 
-/** Under the steps, bottom right: approve the library as the person and start the query agent. */
-function NextToSearch({ slug, person, status, start, onChanged, setError }: StepProps) {
+/**
+ * Under the steps, bottom right: approve the library as the person, then start the query agent, or
+ * (searching switched off) move on to screening.
+ */
+function NextStep({ slug, person, status, start, onChanged, setError, search }: StepProps & { search: boolean }) {
   const papers = status.papers;
   const awaiting = status.status === "awaiting_review";
   const [advancing, setAdvancing] = useState(false);
@@ -275,7 +297,7 @@ function NextToSearch({ slug, person, status, start, onChanged, setError }: Step
     try {
       if (!awaiting) await api.submitLibrary(slug, person.trim());
       await api.approve(slug, "gather.upload", person.trim());
-      await start(() => api.run(slug, "gather.search"));
+      if (search) await start(() => api.run(slug, "gather.search"));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -287,11 +309,11 @@ function NextToSearch({ slug, person, status, start, onChanged, setError }: Step
   return (
     <div className="gather-next">
       <span className="quiet">
-        Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name, and the agent drafts and
-        tests a query for each database.
+        Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name
+        {search ? ", and the agent drafts and tests a query for each database." : ", and moves on to screening."}
       </span>
       <button type="button" disabled={!named || advancing} onClick={() => void next()}>
-        Next: search the databases <span aria-hidden="true">→</span>
+        {search ? "Next: search the databases" : "Next: screen the papers"} <span aria-hidden="true">→</span>
       </button>
     </div>
   );

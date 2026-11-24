@@ -128,7 +128,7 @@ def test_explore_proposes_directions_without_pilots(flow: ProjectFlow) -> None:
     for direction in saved.directions:
         assert direction.pilot is not None
         assert direction.pilot.total is None
-        assert direction.pilot.reason is not None and "switched off" in direction.pilot.reason
+        assert direction.pilot.reason == SEARCH_OFF
 
 
 @pytest.mark.search_off
@@ -158,3 +158,16 @@ def test_a_failed_skip_is_recorded_and_the_upload_approval_stands(
 def test_editing_queries_is_refused_while_off(flow: ProjectFlow) -> None:
     with pytest.raises(TransitionError, match="switched off"):
         prepare_plan_edit(flow, {"arxiv": "llm"}, HUMAN)
+
+
+@pytest.mark.search_off
+def test_the_project_status_says_searching_is_off(flow: ProjectFlow) -> None:
+    from literate.api.app import status_view
+
+    assert status_view(flow.store)["search"] is False
+
+
+def test_the_project_status_says_searching_is_on(flow: ProjectFlow) -> None:
+    from literate.api.app import status_view
+
+    assert status_view(flow.store)["search"] is True

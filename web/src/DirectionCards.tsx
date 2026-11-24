@@ -117,7 +117,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
                 <span className="hint">for “{d.query}”</span>
               </p>
             ) : (
-              <p className="hint">Quick search not run: {d.pilot?.reason ?? "no pilot"}</p>
+              <p className="hint">{pilotNote(d.pilot?.reason ?? null)}</p>
             )}
             {d.pilot && d.pilot.examples.length > 0 && (
               <ul className="examples">
@@ -176,4 +176,10 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
       {viewing && <PaperViewer slug={slug} paper={viewing} inLibrary={false} onClose={() => setViewing(null)} />}
     </section>
   );
+}
+
+/** Why a direction has no pilot; searching switched off (H2-16) reads as one short line. */
+export function pilotNote(reason: string | null): string {
+  if (reason?.startsWith("searching is switched off")) return "Quick search off: papers are added by upload";
+  return `Quick search not run: ${reason ?? "no pilot"}`;
 }

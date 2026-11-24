@@ -125,7 +125,9 @@ Each review has its own configuration on the Project page, saved in the project'
 the runtime and model every agent in the review uses, and the databases searches and citation
 lookups may call. The Databases bar under it says how many answered their last test; **Test all** runs a
 one-record live search on each, and **Manage…** opens the list to choose them and test one. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
-keys stay in the server's `.env`.
+keys stay in the server's `.env`. While searching is switched off (the default, see step 3 above)
+the web UI's Gather page shows the Upload step alone, its **Next: screen the papers** approves the
+library and moves on to Filter, and the Project page shows no database panel.
 
 **Not sure what to review?** In the scoping chat, say what interests you and press **Explore**: the
 agent proposes a few directions, each with a quick search showing roughly how much has been
