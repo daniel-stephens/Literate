@@ -21,8 +21,10 @@ from literate.core.learning import (
     ROUND_SIZE,
     PoolVerdict,
     RoundDisagreement,
+    failed_checks,
     learning_needs,
     learning_rounds,
+    learning_target,
     least_sure,
     round_disagreements,
     round_one,
@@ -102,7 +104,7 @@ def rounds_view(flow: ProjectFlow) -> RoundsView:
         ),
         sample=tuple(sample),
         labelled=tuple(p for p in sample if p in labelled),
-        size=store.settings.calibration_size,
+        size=learning_target(store),
         can_start=why_not is None,
         classic=classic,
         why_not=why_not,
@@ -153,7 +155,7 @@ def check_round(flow: ProjectFlow) -> tuple[int, Protocol, list[str], list[str]]
     sample = calibration_sample(store)
     labelled = latest_human_decisions(store)
     if not learning_rounds(store):  # before round 2, the papers chosen so far are round 1
-        if sample and all(p in labelled for p in sample):
+        if sample and all(p in labelled for p in sample) and not failed_checks(store):
             raise TransitionError(
                 f"the {len(sample)} calibration papers are already labelled; screen the library "
                 "next (rounds choose the calibration papers, so they come before it is labelled)"
@@ -166,7 +168,7 @@ def check_round(flow: ProjectFlow) -> tuple[int, Protocol, list[str], list[str]]
             "round learns from your labels"
         )
     library = store.list_papers()
-    if len(sample) >= min(store.settings.calibration_size, len(library)):
+    if len(sample) >= min(learning_target(store), len(library)):
         raise TransitionError(
             f"the learning sample is full ({len(sample)} papers); screen the library next"
         )
@@ -240,7 +242,7 @@ def start_next_round(
             reason=f"{stopped or 'budget'}: no paper of the pool could be tried",
             cost_usd=cost,
         )
-    room = store.settings.calibration_size - len(sample)
+    room = learning_target(store) - len(sample)
     picked = least_sure(pool, min(ROUND_SIZE, room))
     store.append(
         "events",

@@ -143,7 +143,8 @@ CALIBRATION_DONE = "calibration.done"
 """The event a complete calibration leaves: protocol version, sample, ``n``, agreement, kappa."""
 
 
-def _since_send_back(store: ProjectStore) -> datetime | None:
+def since_send_back(store: ProjectStore) -> datetime | None:
+    """When ``filter`` was last sent back, which voids the agent's screening before it."""
     sent_back = [
         e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == FILTER
     ]
@@ -163,7 +164,7 @@ def record_calibration(store: ProjectStore) -> CalibrationReport | None:
         return None
     version = store.meta.protocol_version
     versions = screening_versions(store)
-    since = _since_send_back(store)
+    since = since_send_back(store)
     for event in store.read("events"):
         if (
             event.kind == CALIBRATION_DONE
