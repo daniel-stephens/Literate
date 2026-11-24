@@ -590,6 +590,9 @@ export const api = {
   screeningNotes: (slug: string) => call<{ notes: ScreeningNote[] }>("GET", `/projects/${enc(slug)}/screening/notes`),
   addScreeningNote: (slug: string, by: string, text: string) =>
     call<{ note: ScreeningNote }>("POST", `/projects/${enc(slug)}/screening/notes`, { by, text }),
+  /** Go ahead after a failed blind check, with a reason the checklist reports (H3-6). */
+  acceptCheck: (slug: string, by: string, reason: string) =>
+    call<{ accepted: string | null }>("POST", `/projects/${enc(slug)}/screening/check/accept`, { by, reason }),
   /** Where the learning rounds stand; never a pool verdict on an unlabelled paper (H3-5). */
   rounds: (slug: string) => call<RoundsView>("GET", `/projects/${enc(slug)}/screening/rounds`),
   /** Start the next learning round as a job: the agent tries a pool, the least sure are chosen. */

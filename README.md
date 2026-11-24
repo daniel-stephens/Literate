@@ -49,9 +49,9 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    agent selects; `approve` adds the selection.
 6. **filter**: label the calibration sample (`decide`, one paper or `--file labels.yaml`, with
    `--note` for your own thinking; `show … filter` lists the sample). Or choose it in learning
-   rounds: label the first 5 papers of the sample, then `next-round` has the filter agent try up
-   to 40 unlabelled papers with your guide and picks the 5 it is least sure of for you to label
-   next, until 20 are labelled (on the web: the **Learning rounds** panel of the Filter page).
+   rounds: label the first 5 papers of the sample, then `next-round` has the filter agent try up to
+   40 unlabelled papers with your guide and picks the 5 it is least sure of for you to label next,
+   until 20 are labelled (on the web: the **Learning rounds** panel of the Filter page).
    `draft-guide` has the guide agent turn your decisions, notes and Filter chat into a screening
    guide (rules citing the papers they came from), which the filter agent reads once you
    `adopt-guide` it (on the web: **Your note** on each decision and the **Your screening guide**
@@ -59,9 +59,9 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    `show … filter` names, before the agent screens them: `run` screens the sample and those papers
    first and goes on alone only at Cohen's kappa ≥ 0.7 on them. Below that, choose another round
    (`next-round`, then a fresh check), `accept-check --reason "…"` (reported in the checklist), or
-   deciding the rest yourself. `run` screens the library; `confirm` or `decide` the decisions the
-   bundle says a person must check (or `submit filter` after deciding every paper yourself);
-   `approve`.
+   deciding the rest yourself (on the web: the **Blind check** panel of the Filter page). `run`
+   screens the library; `confirm` or `decide` the decisions the bundle says a person must check (or
+   `submit filter` after deciding every paper yourself); `approve`.
 7. **review**: `run` answers the calibration sample first; check it with `answer … --verify` or
    `--answer … --quote … --page N`; `run` again for the rest; check failed quotes; `approve`.
 8. **synthesis**: `run` drafts the report; `show`; `approve` signs off and writes the exports.

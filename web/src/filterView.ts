@@ -50,12 +50,30 @@ export interface Calibration {
   disagreements: { paper_id: string; agent: DecisionValue; human: DecisionValue }[];
 }
 
+/** A recorded blind check (H3-6). */
+export interface CheckResult {
+  papers: string[];
+  n: number;
+  agreement: number | null;
+  kappa: number | null;
+  passed: boolean;
+  accepted: string | null;
+}
+
+/** Where the blind check stands (``check`` in the filter draft), once the sample is labelled. */
+export interface BlindCheckFact {
+  status: "pending" | "passed" | "failed" | "accepted" | "none";
+  papers: string[];
+  latest: CheckResult | null;
+}
+
 export interface FilterFacts {
   criteria: Criterion[];
   decisions: AgentDecision[];
   human_decisions: PersonDecision[];
   calibration: Calibration;
   checks_due: string[];
+  check: BlindCheckFact | null;
 }
 
 /** The filter facts of a draft, with empty defaults for anything missing. */
@@ -76,6 +94,7 @@ export function filterFacts(draft: Record<string, unknown> | null): FilterFacts 
       disagreements: list(calibration.disagreements),
     },
     checks_due: list<string>(draft?.checks_due),
+    check: (draft?.check as BlindCheckFact | undefined) ?? null,
   };
 }
 
@@ -85,6 +104,8 @@ export interface Row {
   person: PersonDecision | null;
   /** In the calibration sample: the person labels it before the agent's verdict counts. */
   inSample: boolean;
+  /** A paper of a pending blind check (H3-6): labelled before the agent's verdict is shown. */
+  inCheck: boolean;
   /** The bundle says a person must check the agent's decision, and nobody has. */
   due: boolean;
   /** Labelled by both, differently. */
@@ -106,21 +127,24 @@ export function filterRows(papers: Paper[], facts: FilterFacts): Row[] {
   const person = new Map(facts.human_decisions.map((d) => [d.paper_id, d]));
   const sample = new Set(facts.calibration.sample);
   const due = new Set(facts.checks_due);
+  const check = new Set(facts.check?.status === "pending" ? facts.check.papers : []);
   const rows = papers.map((paper): Row => {
     const a = agent.get(paper.id) ?? null;
     const p = person.get(paper.id) ?? null;
     const inSample = sample.has(paper.id);
     const isDue = due.has(paper.id);
+    const inCheck = check.has(paper.id);
     const final = p?.decision ?? a?.decision ?? null;
-    const hidden = inSample && p === null && a !== null;
+    const hidden = (inSample || inCheck) && p === null && a !== null;
     return {
       paper,
       agent: a,
       person: p,
       inSample,
+      inCheck,
       due: isDue,
       disagrees: a !== null && p !== null && a.decision !== p.decision,
-      needsYou: (inSample && p === null) || isDue,
+      needsYou: ((inSample || inCheck) && p === null) || isDue,
       final,
       shown: hidden ? null : final,
     };
@@ -160,7 +184,7 @@ export function matches(row: Row, chip: Chip): boolean {
 
 /** Whether the agent's verdict is hidden: a calibration paper the person has not labelled yet. */
 export function blind(row: Row): boolean {
-  return row.inSample && row.person === null && row.agent !== null;
+  return (row.inSample || row.inCheck) && row.person === null && row.agent !== null;
 }
 
 /** The next row after ``current`` that needs the person, wrapping round; null when none does. */
