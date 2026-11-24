@@ -3,6 +3,37 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 6 (2026-11-24, with the owner)
+
+**What the owner asked.** "I need to give my work to a researcher … I do not know how good this
+version is", then "I want the scoping pipeline to complete", "the paper gathering should be manual
+only at the moment … disconnect the connectors", "lets tackle these gaps one at a time", and "and
+active learning? For filtering and the review?"
+
+**Merged: 18 PRs**, each independently reviewed (#346 to #376).
+- Gathering is upload-only: `LITERATE_SEARCH` off by default, connectors never built (#346, #348).
+- Screening never fails as a whole for a few papers the model cannot screen; they go to a person (#350).
+- Try the draft criteria on your own papers before approving scoping (#352, #354).
+- Screening's active learning, end to end: the guide agent and its rules citing papers (#356), notes and the
+  guide on the Filter page (#358), learning rounds of 5 papers (#360, #362, #364), the blind check of 10
+  papers with kappa ≥ 0.7 and its three choices (#366, #368, #370), learning from overturns and re-screening
+  on request (#372, #374).
+- The README opens with a quick start for researchers (#376).
+
+**Cost.** No live LLM calls this session; **$7.05** of the $25 cap.
+
+**Needs the owner.**
+- **PR #313 (H5-10, the Review workspace)** is `needs-human` since 2026-11-05: its round-3 fixes were never
+  reviewed and a rebase broke its CSS. Close and rebuild on today's code, or decide it by hand.
+- **The review stage's active learning** (an extraction guide, active review calibration, a blind check,
+  learning from corrections; about 8 to 10 PRs) was proposed; the owner has not yet said whether it comes
+  before the hand-over. It is not in SPEC §7 yet.
+- *Corpus Generation* (scoping, at `filter`): its library is mostly off-topic PubMed results and its I2
+  criterion works against the review. With the new trust gate it will need 10 blind check labels before the
+  agent screens on.
+
+**Next.** The owner's two decisions above; then #324, #243 and the rest of the tech-debt list.
+
 ## Run summary, session 5 (2026-11-18, with the owner)
 
 **What the owner asked.** "Let's work on the synthesis page and the insights. It does not look good.
@@ -251,12 +282,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-11-18 10:28Z | #330 H5-13 run synthesis and sign off the report from the web | #331 | 2 | The owner's request: "I do not need to use the terminal". A Synthesis page runs the agent, shows why a run stopped (`failure_reason` in the status) and labels an out-of-date report; no page shows `literate` commands. Round 1 major: the done page pointed to downloads it did not show. | 7.05 |
-| 2026-11-18 10:51Z | #333 H5-14a citation data and the report parser | #334 | 3 | Split from #332 at ~800 lines. `citations` in the synthesis view; `reportView.ts`. Rounds 1 and 2 majors: evidence quotes went through the Markdown parser, then kept `_plain`'s leading escape (`\-0.3`), so a quote could differ from the paper beside an "exact" badge. Lesson: text the server copies verbatim is read as data, never as Markdown. | 7.05 |
-| 2026-11-18 11:03Z | #335 H5-15 Insights as a PRISMA-style flow | #336 | 3 | The owner chose "PRISMA flow + tidy grid". Three phases (identification, screening, included) with side boxes; two even chart columns. Round 3 only re-checked a CHANGELOG rebase. | 7.05 |
-| 2026-11-18 11:14Z | #332 H5-14 the report reads as a document | #337 | 3 | Citations are author-year links that open the paper's quotes beside the text. Round 1 majors: the paper viewer opened under the sticky decision dock (now a portal on `<body>`), and Open the paper had no test. | 7.05 |
-| 2026-11-18 11:53Z | #339 main CI red after #337 | #340 | 2 | The done-page test asserted "no alert" while the report and downloads loads (added in #331) were still pending: green locally, red on CI. It now mocks them and waits for a download link. Lesson: wait for CI on the final head and for `main` to be green before the next merge; a "no alert" test awaits every request first. | 7.05 |
-| 2026-11-24 10:55Z | #345 H2-16a gathering is upload-only while searching is switched off | #346 | 2 | The owner: "The paper gathering should be manual only at the moment… Disconnect the connectors." `LITERATE_SEARCH` (off by default) is checked where every connector is built; approving Upload skips Search and Snowball in the person's name. Round 1: four minors (eval path untested, a non-atomic skip now recorded as `gather.skip_failed`). | 7.05 |
 | 2026-11-24 11:50Z | #347 H2-16b the web UI's Gather is Upload only | #348 | 2 | The status carries `search`; Gather shows Upload alone and Next goes to screening; a stranded search step offers Go back. Round 1: Explore cards showed an environment variable to the person. | 7.05 |
 | 2026-11-24 | #349 H7-1 a paper the agent cannot screen goes to a person | #350 | 2 | Found on *Corpus Generation*: gpt-4o-mini broke the screening schema twice on 2 of 111 papers and the whole stage failed. Now `unsure`/`unscreened`, always checked, not confirmable; a runtime error still fails. Round 1 caught Agree offered on such papers. | 7.05 |
 | 2026-11-24 | #351 H7-2a try the draft criteria on the uploaded papers | #352 | 2 | Round 1 blocker: the trial's costs were recorded under `filter`; it now runs under `scoping`, read-only, without scoping's send-back notes, with the filter's retry. | 7.05 |
@@ -266,6 +291,12 @@ Older rows: `docs/progress-archive.md`.
 | 2026-11-24 | #359 H3-5a active learning rounds of 5 | #360 | 3 | Round 1 majors: classic labels outside the first 5 were dropped; a runtime error wrote a fake round. Round 2: papers whose own output fails are the real least sure, else small libraries got stuck. | 7.05 |
 | 2026-11-24 | #361 H3-5b rounds over the API; the guide agent learns from disagreements | #362 | 2 | The view never returns a pool verdict (blind labels); disagreements name the guide version. | 7.05 |
 | 2026-11-24 | #363 H3-5c the rounds on the Filter page | #364 | 2 | An explicit `classic` flag instead of matching message text. | 7.05 |
+| 2026-11-24 | #365 H3-6a a blind check of 10 papers before the agent screens alone | #366 | 3 | Round 1 majors: the check papers were named while rounds were running, and the guide agent learned from a pending check's labels; round 2 major: confirm-all could copy the agent's hidden verdict into a check label. Lesson: for a blind measure, list every path a verdict can reach the label (show, confirm, the guide). | 7.05 |
+| 2026-11-24 | #367 tech debt: the check waits for every paper under the guide in force | #368 | 2 | Writing the test found a capped run that submitted filter without recording the check; round 1 found the same stale-verdict hole in the in-loop check. | 7.05 |
+| 2026-11-24 | #369 H3-6b the blind check on the Filter page | #370 | 2 | Check papers chipped and blind; the three choices as buttons; an accept route. | 7.05 |
+| 2026-11-24 | #371 H3-7a learning from overturns; re-screen on request | #372 | 2 | Round 1 major: a paper the agent could not screen counted as an overturn and would have taught the guide a miss it never made. | 7.05 |
+| 2026-11-24 | #373 H3-7b overturns and re-screening on the Filter page | #374 | 2 | No re-screen once approved; in review it says it reopens; other actions wait while a job runs. | 7.05 |
+| 2026-11-24 | #375 H5-6 a quick start for researchers | #376 | 2 | Round 1 asked for costs from the recorded runs with their limits, not a round estimate. | 7.05 |
 
 ## Lead notes
 
