@@ -116,9 +116,9 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
                       {state === "done" && <span className="pill approved">Done</span>}
                     </h2>
                     {state !== "current" && <p>{step.about}</p>}
-                  {state === "done" && (
-                    <GoBack slug={slug} person={person} to={step.id} label={step.title} onDone={onWentBack} />
-                  )}
+                    {state === "done" && (
+                      <GoBack slug={slug} person={person} to={step.id} label={step.title} onDone={onWentBack} />
+                    )}
                     {state === "current" && step.id === "gather.upload" && <UploadStep {...props} />}
                     {state === "current" && step.id === "gather.search" && <SearchStep {...props} />}
                     {state === "current" && step.id === "gather.snowball" && <SnowballStep {...props} />}

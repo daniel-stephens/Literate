@@ -711,13 +711,23 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
   });
 
-  it("says so at a search step left current and offers going back to Upload", async () => {
-    server({ status: off("gather.search", "drafting"), draft: { slug: "demo", checkpoint: "gather.search" } });
+  it("says so at a search step left current and goes back to Upload", async () => {
+    const calls = server(
+      { status: off("gather.search", "drafting"), draft: { slug: "demo", checkpoint: "gather.search" } },
+      { "POST /projects/demo/go-back": { checkpoint: "gather.upload", status: "awaiting_review" } },
+    );
     await openGather();
     expect(await screen.findByText(/Go back to Upload below and approve the library\s+again/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Searching is switched off" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Go back to Upload/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Resume drafting the queries/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Go back to Upload/ }));
+    const confirm = screen.getByRole("group", { name: "Go back to Upload" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Go back to Upload" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/")).map((c) => [c.path, c.body])).toEqual([
+        ["/projects/demo/go-back", { by: "dana", to: "gather.upload", note: "" }],
+      ]),
+    );
   });
 
   it("tells the person at Upload that approving moves on to screening", async () => {
