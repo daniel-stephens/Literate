@@ -16,7 +16,7 @@ import csv
 from io import StringIO
 
 from literate.core.answers import FinalAnswer, final_answers
-from literate.core.decisions import MANUAL, final_decisions, included_papers
+from literate.core.decisions import MANUAL, UNSCREENED, final_decisions, included_papers
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore
 from literate.export.citations import citation_keys, csv_cell
@@ -140,6 +140,9 @@ def _criterion_text(criterion: str, criteria: dict[str, str]) -> str:
     texts = []
     for cid in (part.strip() for part in criterion.split(",")):
         if not cid or cid == MANUAL:
+            continue
+        if cid == UNSCREENED:
+            texts.append("the agent could not screen this paper")
             continue
         texts.append(criteria.get(cid, f"[{cid}: not in the adopted protocol]"))
     return "; ".join(texts)

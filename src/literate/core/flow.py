@@ -36,6 +36,7 @@ from literate.core.brief import (
 from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
     FILTER,
+    UNSCREENED,
     DecisionError,
     confirmation,
     human_decision,
@@ -534,7 +535,9 @@ class ProjectFlow:
         """A person confirms the agent's current decisions on ``paper_ids`` (``None``: every paper).
 
         ``only`` keeps the agent decisions with that value. Papers a person has already decided
-        are skipped. Every paper is checked before anything is written.
+        are skipped. A paper the agent could not screen (H7-1) has nothing to confirm: naming it
+        is refused, and confirming every paper leaves it out. Every paper is checked before
+        anything is written.
 
         Returns:
             The decisions recorded and the papers skipped.
@@ -556,6 +559,8 @@ class ProjectFlow:
             raise DecisionError(
                 f"no current agent decision to confirm for {_first(missing)}; run filter first"
             )
+        if paper_ids is None:  # "confirm all" never settles a paper the agent could not screen
+            names = [p for p in names if agent[p].criterion != UNSCREENED]
         chosen = [p for p in names if only is None or agent[p].decision == only]
         skipped = [p for p in chosen if p in human]
         records = [confirmation(agent[p], by) for p in chosen if p not in human]

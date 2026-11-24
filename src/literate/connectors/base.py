@@ -342,7 +342,9 @@ SEARCH_OFF = (
     "searching is switched off: papers are added by upload "
     f"(set {SEARCH_ENV}=on to search the databases)"
 )
-"""Why no connector is built while searching is off."""
+"""Why no connector is built while searching is off. The web UI's ``pilotNote``
+(``web/src/DirectionCards.tsx``) matches its opening words, "searching is switched off": keep
+them."""
 
 
 def searching_enabled() -> bool:

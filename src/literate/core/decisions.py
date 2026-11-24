@@ -25,6 +25,9 @@ FILTER_AGENT = "filter-agent"
 """The ``by`` on the filter agent's decisions."""
 MANUAL = "manual"
 """The criterion of a person's decision whose reason is outside the protocol's criteria."""
+UNSCREENED = "unscreened"
+"""The criterion of the filter agent's ``unsure`` on a paper it could not screen (H7-1); a person
+always checks such a decision."""
 MAX_REASON = 1000
 MAX_NOTE = MAX_DECISION_NOTE
 
@@ -108,11 +111,16 @@ def confirmation(decision: Decision, by: str) -> Decision:
     """A person's decision that confirms the agent's ``decision``: same value and criterion.
 
     Raises:
-        DecisionError: ``by`` is not a person's id, or ``decision`` is not the agent's.
+        DecisionError: ``by`` is not a person's id, ``decision`` is not the agent's, or the agent
+            could not screen the paper (:data:`UNSCREENED`: there is nothing to confirm).
     """
     require_person(by)
     if decision.by != FILTER_AGENT:
         raise DecisionError(f"{decision.paper_id}: only the agent's decision can be confirmed")
+    if decision.criterion == UNSCREENED:
+        raise DecisionError(
+            f"{decision.paper_id}: the agent could not screen this paper; decide it yourself"
+        )
     reason = f"confirmed: {decision.reason}"
     return Decision(
         paper_id=decision.paper_id,
