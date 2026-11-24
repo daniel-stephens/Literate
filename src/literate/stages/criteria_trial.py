@@ -55,6 +55,8 @@ class TrialRow(BaseModel):
     reason: str
     confidence: float | None = None
     """The agent's confidence in its decision; ``None`` when not judged."""
+    failure: str | None = None
+    """Why the agent gave no verdict (a stop reason or ``invalid_output``); ``None`` if it did."""
     checks: list[dict[str, Any]] = []
 
 
@@ -193,12 +195,15 @@ def _row(paper_id: str, title: str, result: AgentResult, protocol: Protocol) -> 
     """The trial row for one agent result: its verdict, or why it was not judged."""
     if not result.ok:
         reason = shorten(f"not judged: {result.stop_reason}: {result.error}")
-        return TrialRow(paper_id=paper_id, title=title, reason=reason)
+        return TrialRow(paper_id=paper_id, title=title, reason=reason, failure=result.stop_reason)
     try:
         screening = checklist_from_output(result.output, protocol)
     except ScreeningError as exc:
         return TrialRow(
-            paper_id=paper_id, title=title, reason=shorten(f"not judged: invalid_output: {exc}")
+            paper_id=paper_id,
+            title=title,
+            reason=shorten(f"not judged: invalid_output: {exc}"),
+            failure="invalid_output",
         )
     return TrialRow(
         paper_id=paper_id,

@@ -11,7 +11,7 @@ module never calls an agent (that is :mod:`literate.stages.learning`).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
@@ -45,6 +45,8 @@ class LearningRound(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    round_one: tuple[str, ...] | None = None
+    """On round 2 only: round 1 as it stood (the first papers and any already labelled)."""
     round: int
     protocol_version: int
     guide_version: int | None = None
@@ -78,16 +80,24 @@ def learning_rounds(store: ProjectStore) -> list[LearningRound]:
     return rounds
 
 
+def round_one(seeded_sample: Sequence[str], labelled: Collection[str], size: int) -> list[str]:
+    """Round 1: the first :data:`ROUND_SIZE` papers of the seeded sample, and any other paper of
+    it a person had already labelled, so labels given the classic way still count."""
+    first = set(seeded_sample[: min(ROUND_SIZE, size)])
+    return [p for p in seeded_sample if p in first or p in labelled][:size]
+
+
 def rounds_sample(store: ProjectStore, seeded: Sequence[str]) -> list[str] | None:
-    """The sample once rounds exist: round 1 (the first :data:`ROUND_SIZE` of ``seeded``) and the
-    papers chosen since, in order, still in the library, up to ``calibration_size``; ``None``
-    while no round has started (the sample is then the seeded one)."""
+    """The sample once rounds exist: round 1 (as round 2 recorded it, else the first
+    :data:`ROUND_SIZE` of ``seeded``) and the papers chosen since, in order, still in the library,
+    up to ``calibration_size``; ``None`` while no round has started (the seeded sample holds)."""
     rounds = learning_rounds(store)
     if not rounds:
         return None
     size = store.settings.calibration_size
     library = set(store.list_papers())
-    chosen = list(seeded[: min(ROUND_SIZE, size)])
+    start = rounds[0].round_one
+    chosen = [p for p in start if p in library] if start else list(seeded[: min(ROUND_SIZE, size)])
     for item in rounds:
         chosen.extend(p for p in item.picked if p in library)
     return list(dict.fromkeys(chosen))[:size]
@@ -112,8 +122,11 @@ def learning_needs(store: ProjectStore, sample: Sequence[str]) -> str | None:
     sample is short of ``calibration_size`` while the library has more papers."""
     if not learning_rounds(store):
         return None
-    target = min(store.settings.calibration_size, len(store.list_papers()))
-    if len(sample) >= target:
+    chosen = set(sample)
+    labelled = latest_human_decisions(store)
+    left = [p for p in store.list_papers() if p not in chosen and p not in labelled]
+    target = min(store.settings.calibration_size, len(sample) + len(left))
+    if len(sample) >= target:  # full, or no paper is left for a round to choose
         return None
     return (
         f"learning rounds: {len(sample)} of {target} calibration papers chosen; label them and "

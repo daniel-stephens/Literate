@@ -22,6 +22,7 @@ from literate.core.learning import (
     PoolVerdict,
     learning_rounds,
     least_sure,
+    round_one,
 )
 from literate.core.machine import TransitionError
 from literate.core.models import Event
@@ -83,7 +84,7 @@ def check_round(flow: ProjectFlow) -> tuple[int, Protocol, list[str], list[str]]
                 f"the {len(sample)} calibration papers are already labelled; screen the library "
                 "next (rounds choose the calibration papers, so they come before it is labelled)"
             )
-        sample = sample[: min(ROUND_SIZE, store.settings.calibration_size)]
+        sample = round_one(sample, labelled, store.settings.calibration_size)
     waiting = [p for p in sample if p not in labelled]
     if waiting:
         raise TransitionError(
@@ -143,6 +144,13 @@ def start_next_round(
         if row is None:
             stopped = "budget"
             break
+        if row.failure == "error":  # the runtime, not the paper: least sure would be a guess
+            return RoundOutcome(
+                ok=False,
+                stopped="error",
+                reason=f"the round stopped: {row.reason}",
+                cost_usd=cost,
+            )
         pool.append(
             PoolVerdict(
                 paper_id=paper_id,
@@ -150,6 +158,12 @@ def start_next_round(
                 criterion=row.criterion,
                 confidence=row.confidence,
             )
+        )
+    if pool and all(v.decision is None for v in pool):
+        return RoundOutcome(
+            ok=False,
+            reason="the agent could judge none of the pool; least sure would be a guess",
+            cost_usd=cost,
         )
     if not pool:
         return RoundOutcome(
@@ -167,6 +181,7 @@ def start_next_round(
             stage=CHECKPOINT,
             by=AGENT_ID,
             data={
+                **({"round_one": sample} if number == 2 else {}),
                 "round": number,
                 "protocol_version": version,
                 "guide_version": guide.version if guide else None,

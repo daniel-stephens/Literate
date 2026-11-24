@@ -196,3 +196,73 @@ def test_a_calibration_labelled_the_classic_way_is_left_alone(flow: ProjectFlow)
     with pytest.raises(TransitionError, match="the 20 calibration papers are already labelled"):
         check_round(flow)
     assert calibration_sample(flow.store) == _seeded(flow)[:20]
+
+
+def test_labels_given_the_classic_way_still_count(flow: ProjectFlow) -> None:
+    seeded = _seeded(flow)
+    early = seeded[:5] + seeded[7:14]  # 12 of the 20 labelled before any round
+    _label(flow, early)
+    outcome = start_next_round(flow, *_agent(flow))
+    assert outcome.ok
+    sample = calibration_sample(flow.store)
+    assert sample[:12] == [p for p in seeded[:20] if p in set(early)]
+    assert sample[12:] == list(outcome.picked) and len(sample) == 17
+    (event,) = [e for e in flow.store.read("events") if e.kind == LEARNING_ROUND]
+    assert event.data["round_one"] == sample[:12]
+
+
+def test_a_runtime_error_writes_no_round(flow: ProjectFlow) -> None:
+    _label(flow, _seeded(flow)[:ROUND_SIZE])
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.failure("connection reset")], tracker)
+    outcome = start_next_round(flow, runtime, tracker)
+    assert not outcome.ok and outcome.stopped == "error"
+    assert outcome.reason and "connection reset" in outcome.reason
+    assert learning_rounds(flow.store) == []
+
+
+def test_a_pool_the_agent_could_not_judge_writes_no_round(flow: ProjectFlow) -> None:
+    _label(flow, _seeded(flow)[:ROUND_SIZE])
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final({"checks": [], "reason": "x"})] * 20, tracker)
+    outcome = start_next_round(flow, runtime, tracker)
+    assert not outcome.ok and "could judge none of the pool" in (outcome.reason or "")
+    assert learning_rounds(flow.store) == []
+
+
+def test_with_nothing_left_to_choose_screening_goes_ahead(tmp_path: Path) -> None:
+    small = ProjectFlow.create(tmp_path, "small", "Small", "scoping")
+    _to_filter(small, start=False, papers=PAPERS + MORE[:10])  # 12 papers
+    seeded = _seeded(small)
+    _label(small, seeded[:10])  # 10 of the 12 labelled the classic way
+    outcome = start_next_round(small, *_agent(small))
+    assert outcome.ok and len(outcome.picked) == 2
+    with pytest.raises(TransitionError, match="label the 2 chosen papers first"):
+        check_round(small)
+    _label(small, list(outcome.picked))
+    sample = calibration_sample(small.store)
+    assert len(sample) == 12
+    assert learning_needs(small.store, sample) is None
+
+
+def test_every_paper_labelled_or_chosen_leaves_nothing_to_try(tmp_path: Path) -> None:
+    small = ProjectFlow.create(tmp_path, "left", "Left", "scoping")
+    _to_filter(small, start=False, papers=PAPERS + MORE[:10])  # 12 papers, sample of 12
+    seeded = _seeded(small)
+    _label(small, seeded[:5])
+    _label(small, seeded[5:])  # every paper labelled, the sample (all 12) too
+    with pytest.raises(TransitionError, match="already labelled"):
+        check_round(small)
+    other = ProjectFlow.create(tmp_path, "other", "Other", "scoping")
+    _to_filter(other, start=False, papers=PAPERS + MORE[:10])
+    seeded = _seeded(other)
+    _label(other, seeded[:5])
+    outcome = start_next_round(other, *_agent(other))  # picks 5 of the 7 left
+    _label(other, list(outcome.picked))
+    _label(
+        other, [p for p in other.store.list_papers() if p not in calibration_sample(other.store)]
+    )
+    with pytest.raises(
+        TransitionError, match="every paper is labelled or chosen; there is nothing"
+    ):
+        check_round(other)
