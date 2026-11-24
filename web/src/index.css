@@ -1306,3 +1306,10 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
 .guide-note-form textarea { width: 100%; }
 .person-note { margin: 0.25rem 0; }
 
+/* Learning rounds on the Filter page (H3-5c) */
+.learning-rounds { margin: 1rem 0; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--white); }
+.learning-rounds h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.learning-rounds h3 { margin: 0.75rem 0 0.25rem; font-size: 0.95rem; }
+.rounds-progress { margin: 0.5rem 0; }
+.rounds-papers { margin: 0.25rem 0; padding-left: 1.25rem; display: grid; gap: 0.2rem; }
+

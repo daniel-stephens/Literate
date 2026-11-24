@@ -254,7 +254,7 @@ def guide_request(
     missed = [
         f"- {d.paper_id} ({titles.get(d.paper_id, d.paper_id)}), round {d.round}, "
         f"{'guide v' + str(d.guide_version) if d.guide_version else 'no guide'}"
-        f"{'' if d.guide_version == current else ' (an older guide: a later rule may fix it)'}: "
+        f"{_since(d.guide_version, current)}: "
         f"the agent said {d.agent or 'nothing it could judge'}; the person decided {d.human}: "
         f"{d.reason}"
         for d in round_disagreements(store)
@@ -293,6 +293,15 @@ def _check_grounded(rules: Any, decided: set[str]) -> None:
         undecided = [p for p in rule.from_papers if p not in decided]
         if undecided:
             raise GuideError(f"{rule.id} cites {undecided[0]!r}, which no person decided")
+
+
+def _since(version: int | None, current: int | None) -> str:
+    """How a disagreement's guide stands against the guide in force now."""
+    if version == current:
+        return ""
+    if version is None:
+        return " (before any guide: a rule may now fix it)"
+    return " (an older guide: a later rule may fix it)"
 
 
 def _failed(store: ProjectStore, stop_reason: str, reason: str, result: Any) -> GuideOutcome:
