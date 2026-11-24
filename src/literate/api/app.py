@@ -63,6 +63,7 @@ from literate.core.guide import (
     screening_notes,
     write_guide,
 )
+from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
 from literate.core.holdout import accept_check
 from literate.core.insights import insights
 from literate.core.jobs import JobRunner
@@ -226,7 +227,7 @@ class RunScoping(BaseModel):
 class CheckAcceptance(HumanAction):
     """Body of going ahead after a failed blind check: the person's reason (H3-6)."""
 
-    reason: str = Field(max_length=4000)
+    reason: str = Field(max_length=MAX_CHECK_REASON)
 
 
 class TryCriteria(BaseModel):

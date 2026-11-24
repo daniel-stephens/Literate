@@ -150,7 +150,8 @@ function Result({ result }: { result: CheckResult }) {
         <strong>At or above {THRESHOLD}: the agent screens the rest by itself.</strong>
       ) : result.accepted ? (
         <>
-          <strong>Below {THRESHOLD}; you went ahead:</strong> {result.accepted}
+          <strong>Below {THRESHOLD}; you went ahead:</strong> {result.accepted} Run the filter again to screen the
+          rest.
         </>
       ) : (
         <strong>Below {THRESHOLD}: the agent does not screen the rest by itself.</strong>

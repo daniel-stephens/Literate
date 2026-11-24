@@ -93,10 +93,27 @@ describe("BlindCheck (H3-6b)", () => {
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/projects/demo/screening/rounds"]);
   });
 
-  it("shows the reason after going ahead, and nothing without a check", () => {
+  it("shows the reason after going ahead and says to run again", () => {
     server({});
     const { panel } = show({ ...FAILED, status: "accepted", latest: { ...FAILED.latest!, accepted: "borderline papers" } });
     expect(within(panel).getByText(/you went ahead:/)).toBeInTheDocument();
     expect(within(panel).getByText(/borderline papers/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Run the filter again to screen the rest/)).toBeInTheDocument();
+  });
+
+  it("renders nothing when no check is possible", () => {
+    server({});
+    render(
+      <BlindCheck
+        slug="demo"
+        person="dana"
+        check={{ status: "none", papers: [], latest: null }}
+        labelled={new Set()}
+        titles={TITLES}
+        onOpen={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Blind check" })).toBeNull();
   });
 });

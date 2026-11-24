@@ -118,7 +118,9 @@ def test_going_ahead_after_a_failed_check_over_the_api(
     agent = client.post(
         "/projects/r/screening/check/accept", json={"by": "filter-agent", "reason": "fine"}
     )
-    assert agent.status_code in (403, 422)
+    assert agent.status_code == 422
+    store = ProjectStore.open(tmp_path, "r")
+    assert not [e for e in store.read("events") if e.kind == "holdout.accepted"]
     ok = client.post(
         "/projects/r/screening/check/accept", json={"by": HUMAN, "reason": "borderline papers"}
     )
