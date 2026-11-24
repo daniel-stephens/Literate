@@ -63,6 +63,8 @@ from literate.core.guide import (
     screening_notes,
     write_guide,
 )
+from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
+from literate.core.holdout import accept_check
 from literate.core.insights import insights
 from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
@@ -220,6 +222,12 @@ class RunScoping(BaseModel):
     question_files: list[str] = Field(default_factory=list, max_length=20)
     runtime: str | None = None
     model: str | None = None
+
+
+class CheckAcceptance(HumanAction):
+    """Body of going ahead after a failed blind check: the person's reason (H3-6)."""
+
+    reason: str = Field(max_length=MAX_CHECK_REASON)
 
 
 class TryCriteria(BaseModel):
@@ -1122,6 +1130,18 @@ def create_app(
                 return outcome.model_dump()
 
             return start_job(slug, project, "draft the screening guide", job, stage="filter")
+
+    @app.post("/projects/{slug}/screening/check/accept")
+    def accept_blind_check(slug: str, body: CheckAcceptance) -> dict[str, Any]:
+        """A person goes ahead after a failed blind check, with a reason the checklist reports.
+        409 without a failed check; 422 for a blank or overlong reason."""
+        with writing(slug):
+            store = ProjectStore.open(root, slug)
+            try:
+                check = accept_check(store, body.reason, by=body.by)
+            except ValueError as exc:
+                raise InputError(str(exc)) from exc
+        return check.model_dump(mode="json")
 
     @app.get("/projects/{slug}/screening/rounds")
     def screening_rounds(slug: str) -> dict[str, Any]:

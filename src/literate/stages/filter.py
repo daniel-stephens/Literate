@@ -297,7 +297,8 @@ def run_filter(
     ``max_turns``: the model, not the runtime) gets the agent's ``unsure`` with criterion
     :data:`~literate.core.decisions.UNSCREENED` and the failure as its reason, which a person must
     check (H7-1). Papers still without a decision (a runtime ``error``) fail the checkpoint
-    (``unscreened``, the count and the first ids), and the next run screens only them. When the
+    (``unscreened``, the count and the first ids), and the next run screens only them; a blind
+    check paper whose re-screen fails stops the run before the rest of the library (H3-6). When the
     budget runs out the run stops and fails the checkpoint (``budget``); decisions made so far are
     kept. ``max_papers`` caps how many papers this call tries (a retry is the same paper); papers
     left over fail the checkpoint as ``unscreened`` and the next call resumes. Once every paper has

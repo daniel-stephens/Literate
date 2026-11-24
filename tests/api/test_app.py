@@ -182,6 +182,8 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/screening/guide/draft"),
         # a learning round: an event choosing papers to label, no decision (H3-5b)
         ("POST", "/projects/{slug}/screening/rounds"),
+        # a person's reason to go ahead after a failed blind check; refused for an agent (H3-6)
+        ("POST", "/projects/{slug}/screening/check/accept"),
         ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/run"),  # drafts, submits (H5-1b)
         # a person's reopen: back to drafting, never forward (H2-4c, H5-1b)

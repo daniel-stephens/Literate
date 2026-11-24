@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
+import BlindCheck from "./BlindCheck";
 import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
 import { Working } from "./PaperUpload";
@@ -169,6 +170,23 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
           }}
           onSubmit={() => void act(() => api.submit(slug, "filter", person.trim()), "Submitted. Approve the screening below.")}
           onShowCalibration={() => setChip("calibration")}
+        />
+      )}
+      {current && facts.check && (
+        <BlindCheck
+          slug={slug}
+          person={person}
+          check={facts.check}
+          labelled={new Set(rows.filter((r) => r.person !== null).map((r) => r.paper.id))}
+          titles={new Map(papers.map((p) => [p.id, p.title]))}
+          onOpen={(id) => {
+            setChip("all");
+            setSelected(id);
+          }}
+          onChanged={() => {
+            setReload((n) => n + 1);
+            onChanged();
+          }}
         />
       )}
       {current && rows.length > 0 && (
@@ -586,9 +604,10 @@ function Screen({
           Open paper
         </button>
       </header>
-      {(row.inSample || row.due || row.disagrees) && (
+      {(row.inSample || row.inCheck || row.due || row.disagrees) && (
         <p className="screen-flags">
           {row.inSample && <span className="chip">Calibration paper</span>}
+          {row.inCheck && <span className="chip">Blind check paper</span>}
           {row.due && <span className="chip warn">The review type asks you to check this decision</span>}
           {row.disagrees && <span className="chip warn">You and the agent disagree</span>}
         </p>

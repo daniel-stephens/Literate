@@ -97,3 +97,33 @@ def test_a_filter_run_over_the_api_waits_for_the_blind_check(
     assert "blind check papers" in done["result"]["reason"]
     draft = client.get("/projects/r/checkpoints/filter").json()
     assert draft["check"]["status"] == "pending" and len(draft["check"]["papers"]) == 10
+
+
+@pytest.mark.blind_check
+def test_going_ahead_after_a_failed_check_over_the_api(
+    client: TestClient,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from literate.stages.filter import run_filter
+    from tests.stages.test_holdout import _agent, _check_papers, _label_as_agent
+
+    flow = _at_filter(tmp_path, label=False)
+    _label_as_agent(flow, _seeded(flow)[:20])
+    refused = client.post("/projects/r/screening/check/accept", json={"by": HUMAN, "reason": "x"})
+    assert refused.status_code == 409
+    _label_as_agent(flow, _check_papers(flow), agree=False)
+    run_filter(flow, *_agent(flow))
+    blank = client.post("/projects/r/screening/check/accept", json={"by": HUMAN, "reason": "  "})
+    assert blank.status_code == 422
+    agent = client.post(
+        "/projects/r/screening/check/accept", json={"by": "filter-agent", "reason": "fine"}
+    )
+    assert agent.status_code == 422
+    store = ProjectStore.open(tmp_path, "r")
+    assert not [e for e in store.read("events") if e.kind == "holdout.accepted"]
+    ok = client.post(
+        "/projects/r/screening/check/accept", json={"by": HUMAN, "reason": "borderline papers"}
+    )
+    assert ok.status_code == 200 and ok.json()["accepted"] == "borderline papers"
+    draft = client.get("/projects/r/checkpoints/filter").json()
+    assert draft["check"]["status"] == "accepted"

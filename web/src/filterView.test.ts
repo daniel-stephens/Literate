@@ -67,6 +67,20 @@ describe("filterRows", () => {
     expect(filterRows(PAPERS, facts).slice(0, 3).map((r) => r.paper.id)).toEqual(["c", "a", "b"]);
   });
 
+  it("marks a pending blind check's papers, needing the person and hiding any verdict (H3-6b)", () => {
+    const facts = filterFacts({
+      decisions: [agent("a", "include")],
+      check: { status: "pending", papers: ["a", "b"], latest: null },
+    });
+    const rows = filterRows(PAPERS, facts);
+    const a = rows.find((r) => r.paper.id === "a")!;
+    expect(a.inCheck && a.needsYou && blind(a)).toBe(true);
+    expect(a.shown).toBeNull();
+    expect(rows.find((r) => r.paper.id === "c")!.inCheck).toBe(false);
+    const passed = filterRows(PAPERS, filterFacts({ check: { status: "passed", papers: ["a"], latest: null } }));
+    expect(passed.some((r) => r.inCheck)).toBe(false);
+  });
+
   it("reads a draft with missing facts as empty", () => {
     const rows = filterRows(PAPERS, filterFacts(null));
     expect(rows.every((r) => r.final === null && !r.needsYou)).toBe(true);
