@@ -171,6 +171,35 @@ describe("StageView", () => {
     expect(calls).toContainEqual(["POST", "/projects/demo/checkpoints/project/approve", { by: "dana" }]);
   });
 
+  it("shows no database panel on the Project page while searching is off (H2-16b)", async () => {
+    for (const search of [true, false]) {
+      mockApi((_method, path) => {
+        if (path === "/projects/demo") return [200, status({ checkpoint: "project", search })];
+        if (path === "/config") {
+          return [200, { runtimes: [], default_runtime: "openai", runtime_env: "LITERATE_RUNTIME", budget_usd: 25, budget_env: "LITERATE_BUDGET_USD", fallback_price: { input_usd: 1, output_usd: 1 }, auto_approve: false, search, search_env: "LITERATE_SEARCH", connectors: [], problems: [] }];
+        }
+        if (path === "/projects/demo/config") return [200, { runtime: null, model: null, databases: null }];
+        return [200, { slug: "demo", checkpoint: "project", name: "Demo review", review_type: "scoping", settings: { reviewers: 1, required_fields: [], agent_may_exclude_alone: false, human_checks: "all" } }];
+      });
+      const { unmount } = render(<StageView slug="demo" person="dana" />);
+      await screen.findByRole("heading", { level: 1, name: "Project settings" });
+      if (search) expect(await screen.findByRole("region", { name: "Databases" })).toBeInTheDocument();
+      else expect(screen.queryByRole("region", { name: "Databases" })).toBeNull();
+      unmount();
+    }
+  });
+
+  it("says Gather is upload-only when it is opened from another stage while searching is off", async () => {
+    mockApi((_method, path) => {
+      if (path === "/projects/demo") return [200, status({ checkpoint: "filter", status: "not_started", search: false })];
+      return [200, { slug: "demo", checkpoint: "filter" }];
+    });
+    const user = userEvent.setup();
+    render(<StageView slug="demo" person="dana" />);
+    await user.click(await screen.findByRole("button", { name: "Gather" }));
+    expect(await screen.findByText(/Papers come in by upload: the PDFs you add/)).toBeInTheDocument();
+  });
+
   it("shows the approved settings again when a finished stage is opened", async () => {
     mockApi((_method, path) => {
       if (path === "/projects/demo") return [200, status({ status: "not_started" })];

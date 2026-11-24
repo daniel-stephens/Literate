@@ -25,6 +25,8 @@ export interface ProjectStatus {
   send_back_notes: string[];
   /** Why the current checkpoint failed, while it is failed (absent from older servers). */
   failure_reason?: string | null;
+  /** Whether the server searches databases (`LITERATE_SEARCH=on`); absent from older servers, which search. */
+  search?: boolean;
 }
 
 /** One criterion or question an amendment added, removed or changed. */
@@ -326,6 +328,9 @@ export interface ServerConfig {
   /** What a model without a price is charged (USD per 1M tokens): the most expensive tier. */
   fallback_price?: { input_usd: number; output_usd: number };
   auto_approve: boolean;
+  /** Whether searching the databases is switched on (`LITERATE_SEARCH=on`); absent from older servers. */
+  search?: boolean;
+  search_env?: string;
   connectors: { name: string; ready: boolean; reason: string | null }[];
   problems: string[];
 }

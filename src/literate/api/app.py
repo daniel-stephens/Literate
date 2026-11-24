@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
-from literate.connectors.base import FACTORIES
+from literate.connectors.base import FACTORIES, searching_enabled
 from literate.core.amend import AmendError, amend_protocol, amendments
 from literate.core.answers import AnswerError
 from literate.core.attachments import (
@@ -1377,6 +1377,7 @@ def status_view(store: ProjectStore) -> dict[str, Any]:
         "spent_usd": sum(c.usd for c in store.read("costs")),
         "send_back_notes": machine.send_back_notes(machine.current_checkpoint),
         "failure_reason": machine.failure_reason(),
+        "search": searching_enabled(),
         "failed_merges": [
             f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()
         ],

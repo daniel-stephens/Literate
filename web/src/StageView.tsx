@@ -26,6 +26,7 @@ import {
   STAGES,
   aboutStage,
   nextStep,
+  searchOn,
   stageIndex,
   stageLabel,
   stageOf,
@@ -245,7 +246,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           {viewing === "project" && (
             <div className="connections">
               <LlmConnection slug={slug} person={person} />
-              <DatabaseConnection slug={slug} person={person} />
+              {searchOn(status) && <DatabaseConnection slug={slug} person={person} />}
             </div>
           )}
 
@@ -254,7 +255,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           ) : showingCurrent ? (
             <NextStepNote step={step} />
           ) : (
-            <AboutNote {...aboutStage(viewing, checkpoint)} />
+            <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
           )}
 
           {!showingCurrent && viewing !== "gather" && viewing !== "insights" && stageIndex(viewing) < stageIndex(checkpoint) && (

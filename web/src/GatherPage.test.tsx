@@ -670,3 +670,63 @@ describe("Gather page", () => {
     expect(screen.queryByText(/The library:/)).not.toBeInTheDocument(); // no collapsible list any more
   });
 });
+
+describe("Gather page with searching switched off (H2-16b)", () => {
+  const off = (checkpoint: string, state: ProjectStatus["status"]): ProjectStatus => ({ ...status(checkpoint, state), search: false });
+
+  it("shows the Upload step alone and no databases line", async () => {
+    server({ status: off("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    await openGather();
+    await screen.findByRole("heading", { name: "Upload" });
+    const steps = document.querySelector("ol.gather") as HTMLElement;
+    expect(steps.querySelectorAll(":scope > li")).toHaveLength(1);
+    expect(within(steps).getByRole("heading", { name: "Upload" })).toBeInTheDocument();
+    expect(within(steps).queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
+    expect(within(steps).queryByRole("heading", { name: "Snowball" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Searches can use/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Papers come in by upload only: searching the databases is switched off/)).toBeInTheDocument();
+  });
+
+  it("approves the library and moves on to screening, with no search run", async () => {
+    const project = {
+      status: off("gather.upload", "not_started"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] } as unknown,
+    };
+    const calls = server(project, {
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 paper in the library", status: "awaiting_review" },
+      "POST /projects/demo/checkpoints/gather.upload/approve": { checkpoint: "filter", status: "not_started" },
+    });
+    await openGather();
+    expect(await screen.findByText(/Approves the library of 1 paper with your name\s*, and moves on to screening/)).toBeInTheDocument();
+    project.status = off("filter", "not_started");
+    project.draft = { slug: "demo", checkpoint: "filter" };
+    await userEvent.click(screen.getByRole("button", { name: /Next: screen the papers/ }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/")).map((c) => c.path)).toEqual([
+        "/projects/demo/checkpoints/gather.upload/submit",
+        "/projects/demo/checkpoints/gather.upload/approve",
+      ]),
+    );
+    expect(calls.some((c) => c.path.includes("gather.search"))).toBe(false);
+    expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
+  });
+
+  it("says so at a search step left current and offers going back to Upload", async () => {
+    server({ status: off("gather.search", "drafting"), draft: { slug: "demo", checkpoint: "gather.search" } });
+    await openGather();
+    expect(await screen.findByText(/Go back to Upload below and approve the library\s+again/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Searching is switched off" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Go back to Upload/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Resume drafting the queries/ })).not.toBeInTheDocument();
+  });
+
+  it("tells the person at Upload that approving moves on to screening", async () => {
+    server({
+      status: off("gather.upload", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
+    });
+    await openGather();
+    expect(await screen.findByText(/Approve it to move on to screening the papers/)).toBeInTheDocument();
+  });
+});
+
