@@ -33,7 +33,9 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
 
 1. **project**: `literate new my-review --name "…" --type scoping`, then `approve my-review project`.
 2. **scoping**: `run my-review scoping` (optionally `--questions FILE`), `show`, `edit` or `send-back`,
-   then `approve`: the protocol is adopted.
+   then `approve`: the protocol is adopted. Before approving, `try-criteria my-review` has the
+   filter agent screen up to 10 of your uploaded papers against the draft's criteria, as a trial
+   that records no decision, so a criterion that would exclude your own papers shows up first.
 3. **gather.upload**: `upload my-review papers/*.pdf`, then `approve`. **Searching is switched off
    by default**: papers come in by upload only, approving the library also closes `gather.search`
    and `gather.snowball` as skipped (a `gather.skipped` event each), and the review goes on to

@@ -46,6 +46,7 @@ def build_task(
     max_output_tokens: int = 4096,
     seed: int | None = None,
     by: str = "agent",
+    send_back_notes: bool = True,
 ) -> tuple[AgentTask, StageTools]:
     """The task for one agent call at ``checkpoint`` and the tool executor to run it with.
 
@@ -53,6 +54,9 @@ def build_task(
     every send-back note for the checkpoint under ``# Notes from the reviewer`` (oldest first),
     when there are any. Tools are the checkpoint's allowlist, restricted to what the registry
     implements. The task's budget is what the tracker has left.
+
+    ``send_back_notes=False`` leaves the checkpoint's notes out, for an agent that works at the
+    checkpoint but is not its drafter (the criteria trial at ``scoping``, H7-2a).
 
     Raises:
         BriefMissingError: the project has no brief.
@@ -65,7 +69,7 @@ def build_task(
         )
     version, brief = latest
     parts = [system.rstrip(), f"{BRIEF_HEADING} (v{version})", brief.rstrip()]
-    notes = StageMachine(store).send_back_notes(checkpoint)
+    notes = StageMachine(store).send_back_notes(checkpoint) if send_back_notes else []
     if notes:
         parts.append(NOTES_HEADING)
         parts.extend(f"- {note}" for note in notes)

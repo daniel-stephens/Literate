@@ -1713,3 +1713,39 @@ def test_status_says_searching_is_off(tmp_path: Path, capsys: pytest.CaptureFixt
     code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
     assert code == EXIT_OK
     assert "search: off (papers are added by upload)" in out.splitlines()
+
+
+# ---- try-criteria (H7-2a) -------------------------------------------------------------------
+
+
+def test_try_criteria_prints_each_paper(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.protocol import protocol_to_yaml
+    from tests.stages.test_filter import PAPERS, PROTOCOL, _output
+
+    store = new(tmp_path, capsys)
+    flow = ProjectFlow(store)
+    flow.approve("project", by="dana")
+    for paper in PAPERS:
+        store.write_paper(paper)
+    flow.start_drafting("scoping", by="scoping-agent")
+    store.write_version("protocol", protocol_to_yaml(PROTOCOL))
+    flow.submit("scoping", by="scoping-agent")
+    monkeypatch.setattr(
+        "literate.cli.make_runtime",
+        lambda name, tracker, **kw: FakeRuntime([FakeTurn.final(_output())], tracker),
+    )
+    code, out, err = run(tmp_path, "try-criteria", "demo", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "protocol_version: 1" in out
+    assert "- p-abs: include (I1,E1)" in out and "- p-text: include (I1,E1)" in out
+    assert ProjectStore.open(tmp_path, "demo").read("decisions") == []
+
+
+def test_try_criteria_is_refused_before_a_draft(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new(tmp_path, capsys)
+    code, _, err = run(tmp_path, "try-criteria", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "awaits review" in err
