@@ -51,7 +51,7 @@ from literate.core.attachments import (
 from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
-from literate.core.flow import ProjectFlow
+from literate.core.flow import ProjectFlow, require_searching
 from literate.core.guide import (
     GuideError,
     GuideNotFoundError,
@@ -914,6 +914,7 @@ def create_app(
             raise InputError(f"{checkpoint} has no agent to run; a person completes it")
         with writing(slug):
             project = flow(slug)  # 404 for an unknown project, before input checks
+            require_searching(checkpoint)
             if body.max_papers is not None and checkpoint not in ("filter", "review"):
                 raise InputError("max_papers is for filter and review only")
             machine = project.machine

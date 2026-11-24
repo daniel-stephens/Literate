@@ -34,11 +34,16 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
 1. **project**: `literate new my-review --name "…" --type scoping`, then `approve my-review project`.
 2. **scoping**: `run my-review scoping` (optionally `--questions FILE`), `show`, `edit` or `send-back`,
    then `approve`: the protocol is adopted.
-3. **gather.upload**: `upload my-review papers/*.pdf`, then `approve`.
-4. **gather.search**: `run` drafts a query plan with pilot counts; `approve-queries`; `run` again runs
-   the queries in full; `approve` merges the results into the library.
-5. **gather.snowball**: `run` looks up references and citations and the agent selects; `approve` adds
-   the selection.
+3. **gather.upload**: `upload my-review papers/*.pdf`, then `approve`. **Searching is switched off
+   by default**: papers come in by upload only, approving the library also closes `gather.search`
+   and `gather.snowball` as skipped (a `gather.skipped` event each), and the review goes on to
+   `filter`. No database is called anywhere, including Explore's pilot searches. Set
+   `LITERATE_SEARCH=on` in the server's environment to turn steps 4 and 5 back on.
+4. **gather.search** (`LITERATE_SEARCH=on` only): `run` drafts a query plan with pilot counts;
+   `approve-queries`; `run` again runs the queries in full; `approve` merges the results into the
+   library.
+5. **gather.snowball** (`LITERATE_SEARCH=on` only): `run` looks up references and citations and the
+   agent selects; `approve` adds the selection.
 6. **filter**: label the calibration sample (`decide`, one paper or `--file labels.yaml`); `run`
    screens the library; `confirm` or `decide` the decisions the bundle says a person must check (or
    `submit filter` after deciding every paper yourself); `approve`.

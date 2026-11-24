@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable, Sequence, Sized
 from pathlib import Path
 
+from literate.connectors.base import SEARCH_OFF, searching_enabled
 from literate.core.answers import (
     REVIEW,
     AnswerError,
@@ -75,6 +76,10 @@ PROTOCOL_CHECKPOINT = "scoping"
 """Approving this checkpoint adopts the latest protocol version for the project."""
 WRITABLE_STATUSES = ("not_started", "sent_back", "failed")
 """Scoping statuses at which a person may write the protocol without the agent (H1-12a)."""
+UPLOAD_CHECKPOINT = "gather.upload"
+"""Approving it while searching is switched off also skips search and snowball (H2-16a)."""
+GATHER_SKIPPED = "gather.skipped"
+"""A gather step closed without running because searching is switched off (H2-16a)."""
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
 NOTE_WRITTEN = "note.written"
@@ -92,6 +97,16 @@ SNOWBALL_CHECKPOINT = "gather.snowball"
 """Approving this checkpoint adds the latest snowball draft's selection to the library."""
 QUERIES_APPROVED = "queries_approved"
 """Key of the approved plan version in the ``stage.reopen`` event that approves the queries."""
+
+
+def require_searching(checkpoint: str) -> None:
+    """Refuse running ``gather.search`` or ``gather.snowball`` while searching is switched off.
+
+    Raises:
+        TransitionError: ``checkpoint`` is a search step and ``LITERATE_SEARCH`` is not ``on``.
+    """
+    if checkpoint in (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT) and not searching_enabled():
+        raise TransitionError(f"cannot run {checkpoint}: {SEARCH_OFF}")
 
 
 def queries_approval(store: ProjectStore) -> tuple[int, str] | None:
@@ -276,10 +291,37 @@ class ProjectFlow:
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
         ``Review question`` section shows it.
 
+        Approving ``gather.upload`` while searching is switched off (H2-16a) also closes
+        ``gather.search`` and ``gather.snowball`` as skipped (:meth:`_skip_searching`), so the
+        review goes on to ``filter`` with the uploaded library.
+
         Raises:
             TransitionError: the machine refused, or ``scoping`` has no readable protocol to adopt;
                 nothing is written.
         """
+        version = self._approve_checkpoint(checkpoint, by, summary)
+        if checkpoint == UPLOAD_CHECKPOINT and not searching_enabled():
+            self._skip_searching(by)
+        return version
+
+    def _skip_searching(self, by: str) -> None:
+        """Close ``gather.search`` and ``gather.snowball`` as skipped while searching is off.
+
+        The person's approval of the library is the decision that ends Gather, so the skips are
+        made in their name through the stage machine (design rule 1 holds: nothing moves on
+        without that approval), each with a ``gather.skipped`` event giving the reason.
+        """
+        for checkpoint in (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT):
+            self._machine.start_drafting(checkpoint, by=by)
+            self._machine.submit(checkpoint, summary=SEARCH_OFF, by=by)
+            self._machine.approve(checkpoint, by=by)
+            self._store.append(
+                "events",
+                Event(kind=GATHER_SKIPPED, stage=checkpoint, by=by, data={"reason": SEARCH_OFF}),
+            )
+
+    def _approve_checkpoint(self, checkpoint: str, by: str, summary: str | None) -> int | None:
+        """:meth:`approve` for ``checkpoint`` alone: the checks, the approval, its records."""
         adopted = self._protocol_to_adopt(checkpoint)
         results = self._check_search_results(checkpoint)
         selection = self._snowball_to_merge(checkpoint)
@@ -659,10 +701,12 @@ class ProjectFlow:
 
         Raises:
             ApprovalError: ``by`` is not a human id.
-            TransitionError: ``gather.search`` is not awaiting review, it has no readable plan, or
-                the latest plan is already approved (its results are what awaits review).
+            TransitionError: searching is switched off, ``gather.search`` is not awaiting review,
+                it has no readable plan, or the latest plan is already approved (its results are
+                what awaits review).
         """
         require_human(by, "approve queries", allow_auto=True)
+        require_searching(SEARCH_CHECKPOINT)
         machine = self._machine
         if machine.current_checkpoint != SEARCH_CHECKPOINT or machine.status != "awaiting_review":
             raise TransitionError(

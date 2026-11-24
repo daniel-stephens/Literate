@@ -271,6 +271,9 @@ def run_eval(
 
     def skip(checkpoint: str) -> str | None:
         machine = flow.machine
+        # searching is off (H2-16a): approving gather.upload already skipped this step
+        if machine.current_checkpoint != checkpoint:
+            return None
         machine.start_drafting(checkpoint, by=STAND_IN)
         machine.submit(checkpoint, summary="skipped in the eval: upload is the source", by=STAND_IN)
         machine.approve(checkpoint, by=AUTO)  # the machine alone: no plan or draft to merge

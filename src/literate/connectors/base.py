@@ -6,6 +6,10 @@ H2-5 merges duplicates across sources. :class:`HttpClient` wraps ``httpx2`` with
 retries with backoff on 429 and 5xx; tests give it a mock transport, so no unit test touches the
 network. A connector whose API key is missing is not built: :func:`available_connectors` reports
 it as skipped with the reason.
+
+Searching is switched off unless ``LITERATE_SEARCH=on`` (H2-16a, the owner's request of 2026-11-24:
+papers come in by upload until searching is perfected). While it is off no connector is built at
+all, so no code path reaches a database; every caller already treats the refusal like a missing key.
 """
 
 from __future__ import annotations
@@ -332,17 +336,46 @@ def _scopus(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> C
     return ScopusConnector(api_key=require_key(env, "SCOPUS_API_KEY"), transport=transport)
 
 
+SEARCH_ENV = "LITERATE_SEARCH"
+"""``on`` lets connectors be built; unset or anything else keeps searching switched off."""
+SEARCH_OFF = (
+    "searching is switched off: papers are added by upload "
+    f"(set {SEARCH_ENV}=on to search the databases)"
+)
+"""Why no connector is built while searching is off."""
+
+
+def searching_enabled() -> bool:
+    """Whether ``LITERATE_SEARCH=on`` is set, which lets connectors reach the databases."""
+    return os.environ.get(SEARCH_ENV, "").strip().lower() == "on"
+
+
+def _switched(factory: ConnectorFactory) -> ConnectorFactory:
+    """``factory``, refusing with :data:`SEARCH_OFF` while searching is switched off."""
+
+    def build(env: Mapping[str, str], transport: httpx2.BaseTransport | None) -> Connector:
+        if not searching_enabled():
+            raise ConnectorUnavailableError(SEARCH_OFF)
+        return factory(env, transport)
+
+    return build
+
+
 FACTORIES: dict[str, ConnectorFactory] = {
-    "arxiv": _arxiv,
-    "pubmed": _pubmed,
-    "openalex": _openalex,
-    "semantic_scholar": _semantic_scholar,
-    "crossref": _crossref,
-    "ieee": _ieee,
-    "acm": _acm,
-    "scopus": _scopus,
+    name: _switched(factory)
+    for name, factory in (
+        ("arxiv", _arxiv),
+        ("pubmed", _pubmed),
+        ("openalex", _openalex),
+        ("semantic_scholar", _semantic_scholar),
+        ("crossref", _crossref),
+        ("ieee", _ieee),
+        ("acm", _acm),
+        ("scopus", _scopus),
+    )
 }
-"""Every connector by name, in the order searches run; H2-3 registers its connectors here."""
+"""Every connector by name, in the order searches run; H2-3 registers its connectors here. Each
+refuses to build while searching is switched off (:func:`searching_enabled`)."""
 
 
 def connector_for(
