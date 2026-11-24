@@ -19,7 +19,13 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from literate.connectors.base import FACTORIES, ConnectorUnavailableError
-from literate.core.flow import ProjectFlow, full_runs, preview_merge, queries_approval
+from literate.core.flow import (
+    ProjectFlow,
+    full_runs,
+    preview_merge,
+    queries_approval,
+    require_searching,
+)
 from literate.core.machine import TransitionError, require_human
 from literate.core.models import Event, PaperRecord, SearchRun
 from literate.core.queryplan import (
@@ -267,11 +273,13 @@ def prepare_plan_edit(flow: ProjectFlow, queries: Mapping[str, str], by: str) ->
 
     Raises:
         ApprovalError: ``by`` is not a person's id.
-        TransitionError: ``gather.search`` is not awaiting review, it has no readable plan, or the
-            latest plan's queries are already approved (their results await review).
+        TransitionError: searching is switched off, ``gather.search`` is not awaiting review, it
+            has no readable plan, or the latest plan's queries are already approved (their results
+            await review).
         QueryPlanError: no queries, an unknown database, or an empty or overlong query.
     """
     require_human(by, "edit the queries")
+    require_searching(CHECKPOINT)
     machine = flow.machine
     if machine.current_checkpoint != CHECKPOINT or machine.status != "awaiting_review":
         raise TransitionError(

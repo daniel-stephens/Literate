@@ -18,9 +18,11 @@ import httpx2
 
 from literate.connectors.base import (
     FACTORIES,
+    SEARCH_ENV,
     ConnectorError,
     ConnectorUnavailableError,
     available_connectors,
+    searching_enabled,
 )
 from literate.core.machine import auto_approve_enabled
 from literate.runtime import (
@@ -141,6 +143,8 @@ def server_config(
         "budget_env": BUDGET_ENV,
         "fallback_price": {"input_usd": FALLBACK_PRICE[0], "output_usd": FALLBACK_PRICE[1]},
         "auto_approve": auto_approve_enabled(),
+        "search": searching_enabled(),
+        "search_env": SEARCH_ENV,
         "connectors": [
             {"name": name, "ready": name in ready, "reason": skipped.get(name)}
             for name in FACTORIES

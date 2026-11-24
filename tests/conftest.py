@@ -9,6 +9,17 @@ from literate.connectors import arxiv, base
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "arxiv_pacing: keep arXiv's real pacing and backoff")
+    config.addinivalue_line("markers", "search_off: run with searching switched off (the default)")
+
+
+@pytest.fixture(autouse=True)
+def _searching(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Searching is switched on for tests of the search code (they use recorded answers, never
+    the network); a test marked ``search_off`` runs as the app does by default (H2-16a)."""
+    if request.node.get_closest_marker("search_off") is None:
+        monkeypatch.setenv(base.SEARCH_ENV, "on")
+    else:
+        monkeypatch.delenv(base.SEARCH_ENV, raising=False)
 
 
 @pytest.fixture(autouse=True)

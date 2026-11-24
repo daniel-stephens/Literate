@@ -38,7 +38,7 @@ from literate.core.decisions import (
     MANUAL,
     DecisionError,
 )
-from literate.core.flow import ProjectFlow
+from literate.core.flow import ProjectFlow, require_searching
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
@@ -452,6 +452,7 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
         sys.stderr.write(f"literate: `run {checkpoint}` is not implemented yet; {later}.\n")
         return EXIT_NOT_YET
     flow = ProjectFlow(_open(args))
+    require_searching(checkpoint)
     machine = flow.machine
     if machine.current_checkpoint != checkpoint or machine.status in (
         "awaiting_review",

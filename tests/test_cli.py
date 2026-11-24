@@ -1678,3 +1678,29 @@ def test_amend_the_adopted_protocol(tmp_path: Path, capsys: pytest.CaptureFixtur
         capsys=capsys,
     )
     assert code == EXIT_USER_ERROR and "edit the draft instead" in err
+
+
+# ---- searching switched off (H2-16a) ---------------------------------------------------------
+
+
+@pytest.mark.search_off
+@pytest.mark.parametrize("checkpoint", ["gather.search", "gather.snowball"])
+def test_run_a_search_step_is_refused_while_searching_is_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], checkpoint: str
+) -> None:
+    store = new(tmp_path, capsys)
+    before = store.read("events")
+    code, _, err = run(tmp_path, "run", "demo", checkpoint, capsys=capsys)
+    assert code == EXIT_USER_ERROR
+    assert "searching is switched off" in err
+    assert ProjectStore.open(tmp_path, "demo").read("events") == before
+
+
+@pytest.mark.search_off
+def test_approve_queries_is_refused_while_searching_is_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new(tmp_path, capsys)
+    code, _, err = run(tmp_path, "approve-queries", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR
+    assert "switched off" in err

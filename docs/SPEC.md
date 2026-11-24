@@ -271,6 +271,10 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H2-14a A query for every available database; the person edits queries (re-checked, a new plan version).
 - H2-14b The web side of H2-14a: edit each query on the Search step.
 - H2-15 Go back to an earlier stage after approving it (owner request).
+- H2-16 Gathering is upload-only until searching is perfected (owner's request, 2026-11-24:
+  "Disconnect the connectors"): one switch, `LITERATE_SEARCH`, off by default; approving the
+  library skips search and snowball. Split: H2-16a core, CLI and API; H2-16b the web UI (Gather
+  shows Upload only, Next goes to screening, the database settings are hidden).
 
 **H3 — Filter**
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).
@@ -379,3 +383,13 @@ before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in prog
   2026-11-02 eval after H6-18 reached synthesis and failed there on a broken `research_questions` item.
 - H6-20 Prose citations: the first live report cited papers only in its prose, as raw ids, so its
   Evidence and References were empty; ids in the prose become `[key]` citations and count as cited.
+
+**H7 — Before the hand-over to a researcher** (owner's request, 2026-11-24: "I want the scoping
+pipeline to complete"; taken one at a time, after H2-16; with H3-6, H3-4b and H3-4c and H5-6).
+- H7-1 Screening never fails for a few undecided papers: the filter agent retries the papers it left
+  without a decision once, then records each still undecided as `unsure` with the reason, for a
+  person to decide (found on *Corpus Generation*: 2 of 111 papers failed the whole stage).
+- H7-2 The drafted protocol is checked before it is approved: criteria that contradict each other or
+  would exclude the person's own uploaded papers are flagged on the Scoping page (found on *Corpus
+  Generation*: I2 excluded the papers closest to the review's subject).
+- H7-3 The Review workspace (H5-10, PR #313) gets the review it is owed and is merged or closed.
