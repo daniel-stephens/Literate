@@ -10,6 +10,7 @@ import { useJob } from "./useJob";
 import { Working } from "./PaperUpload";
 
 const THRESHOLD = 0.7; // core/holdout.py KAPPA_THRESHOLD
+const MAX_REASON = 1000; // core/holdout.py MAX_REASON
 
 interface Props {
   slug: string;
@@ -119,7 +120,7 @@ export default function BlindCheck({ slug, person, check, labelled, titles, onOp
               <textarea
                 aria-label="Why you go ahead"
                 rows={2}
-                maxLength={1000}
+                maxLength={MAX_REASON}
                 value={reason}
                 placeholder="For example: the check papers were all borderline; every agent exclusion will be checked."
                 onChange={(e) => setReason(e.target.value)}
@@ -150,8 +151,8 @@ function Result({ result }: { result: CheckResult }) {
         <strong>At or above {THRESHOLD}: the agent screens the rest by itself.</strong>
       ) : result.accepted ? (
         <>
-          <strong>Below {THRESHOLD}; you went ahead:</strong> {result.accepted} Run the filter again to screen the
-          rest.
+          <strong>Below {THRESHOLD}; you went ahead:</strong> {sentence(result.accepted)} Run the filter again to
+          screen the rest.
         </>
       ) : (
         <strong>Below {THRESHOLD}: the agent does not screen the rest by itself.</strong>
@@ -159,3 +160,10 @@ function Result({ result }: { result: CheckResult }) {
     </p>
   );
 }
+
+/** ``text`` ending in a full stop (or other closing mark), so the next sentence does not run on. */
+export function sentence(text: string): string {
+  const clean = text.trim();
+  return /[.!?…]$/.test(clean) ? clean : `${clean}.`;
+}
+

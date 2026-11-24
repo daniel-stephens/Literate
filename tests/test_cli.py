@@ -1858,3 +1858,33 @@ def test_show_filter_names_the_check_and_accept_check_goes_ahead(
     assert "accepted: borderline papers" in out
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
     assert "blind check: accepted" in out
+
+
+# ---- rescreen (H3-7a) ------------------------------------------------------------------------
+
+
+def test_rescreen_with_the_adopted_guide(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.calibration import calibration_sample
+    from literate.core.guide import write_guide
+    from literate.stages.filter import run_filter
+    from tests.stages.test_filter import PAPERS, _output, _to_filter
+    from tests.stages.test_learning import MORE
+    from tests.stages.test_overturns import _agent
+
+    store = new(tmp_path, capsys)
+    flow = ProjectFlow(store)
+    _to_filter(flow, start=False, papers=PAPERS + MORE)
+    flow.decide([(p, "include", "I1", "fits") for p in calibration_sample(store)], by="dana")
+    assert run_filter(flow, *_agent(flow)).ok
+    code, _, err = run(tmp_path, "rescreen", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "no screening guide is adopted" in err
+    write_guide(store, [{"criterion": "general", "text": "Surveys are out."}], by="dana")
+    monkeypatch.setattr(
+        "literate.cli.make_runtime",
+        lambda name, tracker, **kw: FakeRuntime([FakeTurn.final(_output())], tracker),
+    )
+    code, out, err = run(tmp_path, "rescreen", "demo", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "rescreened: 30" in out and "status: awaiting_review" in out

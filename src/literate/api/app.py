@@ -69,6 +69,12 @@ from literate.core.insights import insights
 from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.models import PaperRecord
+from literate.core.overturns import (
+    OVERTURN_BATCH,
+    overturns,
+    overturns_since_guide,
+    stale_decisions,
+)
 from literate.core.paths import InvalidNameError, projects_root, validate_id, validate_slug
 from literate.core.protocol import ProtocolError
 from literate.core.queryplan import QueryPlanError
@@ -99,7 +105,7 @@ from literate.runtime.select import make_runtime, runtime_name_from_env
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
 from literate.stages.explore import explore_scoping
-from literate.stages.filter import run_filter
+from literate.stages.filter import check_rescreen, rescreen_with_guide, run_filter
 from literate.stages.guide_agent import check_draft, draft_guide
 from literate.stages.interview import (
     interview_ready,
@@ -1142,6 +1148,36 @@ def create_app(
             except ValueError as exc:
                 raise InputError(str(exc)) from exc
         return check.model_dump(mode="json")
+
+    @app.get("/projects/{slug}/screening/overturns")
+    def screening_overturns(slug: str) -> dict[str, Any]:
+        """The person's overturns of the agent, how many a new guide draft has not seen, and how
+        many agent decisions a re-screen with the adopted guide would change (H3-7)."""
+        store = ProjectStore.open(root, slug)
+        return {
+            "overturns": [o.model_dump(mode="json") for o in overturns(store)],
+            "since_guide": len(overturns_since_guide(store)),
+            "batch": OVERTURN_BATCH,
+            "stale": len(stale_decisions(store)),
+        }
+
+    @app.post("/projects/{slug}/screening/rescreen", status_code=202)
+    def rescreen_job(slug: str, body: HumanAction) -> dict[str, Any]:
+        """Re-screen the agent's own decisions made under an older guide, as a job (H3-7).
+        Refused (409/422) before anything is written, as ``check_rescreen``."""
+        with writing(slug):
+            project = flow(slug)
+            try:
+                check_rescreen(project, body.by)
+            except DecisionError as exc:
+                raise InputError(str(exc)) from exc
+            tracker, runtime, model = runtime_for(project.store, None, None)
+
+            def job() -> dict[str, Any]:
+                outcome = rescreen_with_guide(project, runtime, tracker, body.by, model=model)
+                return outcome.model_dump()
+
+            return start_job(slug, project, "re-screen with the guide", job, stage="filter")
 
     @app.get("/projects/{slug}/screening/rounds")
     def screening_rounds(slug: str) -> dict[str, Any]:
