@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import BlindCheck from "./BlindCheck";
+import BlindCheck, { sentence } from "./BlindCheck";
 import type { BlindCheckFact } from "./filterView";
 
 const TITLES = new Map([
@@ -115,5 +115,11 @@ describe("BlindCheck (H3-6b)", () => {
       />,
     );
     expect(screen.queryByRole("region", { name: "Blind check" })).toBeNull();
+  });
+
+  it("ends a reason with a full stop before the next sentence", () => {
+    expect(sentence("borderline papers")).toBe("borderline papers.");
+    expect(sentence("borderline papers.")).toBe("borderline papers.");
+    expect(sentence(" why not? ")).toBe("why not?");
   });
 });

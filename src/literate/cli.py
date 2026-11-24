@@ -58,7 +58,7 @@ from literate.runtime.cost import CostTracker
 from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from_env
 from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.criteria_trial import check_trial, try_criteria
-from literate.stages.filter import run_filter
+from literate.stages.filter import check_rescreen, rescreen_with_guide, run_filter
 from literate.stages.guide_agent import check_draft, draft_guide
 from literate.stages.learning import check_round, start_next_round
 from literate.stages.review import run_review
@@ -681,6 +681,25 @@ def cmd_next_round(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_rescreen(args: argparse.Namespace, out: Output) -> int:
+    """Re-screen the agent's own decisions made under an older guide (H3-7)."""
+    flow = ProjectFlow(_open(args))
+    by = _human(args)
+    stale = check_rescreen(flow, by)  # refused before a runtime is built
+    tracker, runtime, model = _runtime(args, flow.store)
+    outcome = rescreen_with_guide(flow, runtime, tracker, by, model=model)
+    out.fact("stale", len(stale))
+    out.fact("rescreened", outcome.screened)
+    out.fact("status", flow.machine.status)
+    if not outcome.ok:
+        out.fact("reason", outcome.reason)
+        out.flush()
+        sys.stderr.write(f"literate: the re-screen stopped: {outcome.reason}\n")
+        return EXIT_FAILED
+    out.fact("counts", outcome.counts)
+    return EXIT_OK
+
+
 def cmd_accept_check(args: argparse.Namespace, out: Output) -> int:
     """Go ahead after a failed blind check, with a reason the checklist reports (H3-6)."""
     store = _open(args)
@@ -1235,6 +1254,15 @@ def build_parser() -> argparse.ArgumentParser:
     rounds.add_argument("--runtime", default=None, help="runtime for this round")
     rounds.add_argument("--model", default=None, help="model name for this round")
     rounds.set_defaults(func=cmd_next_round)
+
+    rescreen = sub.add_parser(
+        "rescreen", help="re-screen the agent's decisions made under an older guide (filter)"
+    )
+    rescreen.add_argument("slug")
+    rescreen.add_argument("--by", default=None, help="your id (default: $USER)")
+    rescreen.add_argument("--runtime", default=None, help="runtime for this re-screen")
+    rescreen.add_argument("--model", default=None, help="model name for this re-screen")
+    rescreen.set_defaults(func=cmd_rescreen)
 
     accept = sub.add_parser(
         "accept-check", help="go ahead after a failed blind check, with a reason (filter)"

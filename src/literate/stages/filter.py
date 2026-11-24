@@ -26,6 +26,7 @@ from literate.core.decisions import (
     UNSCREENED,
     latest_agent_decisions,
     latest_human_decisions,
+    require_person,
 )
 from literate.core.flow import ProjectFlow
 from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
@@ -33,6 +34,7 @@ from literate.core.holdout import below_message, check_state, record_check
 from literate.core.learning import learning_needs
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, DecisionValue, Event, PaperRecord
+from literate.core.overturns import stale_decisions
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.screening import (
     SCREENING_OUTPUT_SCHEMA,
@@ -281,8 +283,12 @@ def run_filter(
     model: str | None = None,
     seed: int | None = None,
     max_papers: int | None = None,
+    rescreen: bool = False,
 ) -> FilterOutcome:
     """Calibrate, screen every library paper without a current decision, then submit ``filter``.
+
+    With ``rescreen`` (H3-7), a paper the agent decided alone under another guide than the adopted
+    one is screened again with it; a paper a person decided never is.
 
     Filtering begins with a calibration (rule 5): while a paper of the calibration sample
     (:func:`~literate.core.calibration.calibration_sample`) has no person's decision, no agent call
@@ -375,10 +381,11 @@ def run_filter(
     cost = 0.0
     guide = adopted_guide(store)  # once per run, not per paper
     current_guide = guide.version if guide else None
+    again = set(stale_decisions(store)) if rescreen else set()  # re-screen on request (H3-7)
     done = {  # a check paper screened under another guide is screened again: the check measures
         p  # the guide in force now (H3-6)
         for p, d in latest_agent_decisions(store).items()
-        if p not in checking or d.guide_version == current_guide
+        if (p not in checking or d.guide_version == current_guide) and p not in again
     }
     first = [*sample, *checking]
     in_first = set(first)
@@ -473,6 +480,53 @@ def _hand_over(
             guide_version=guide.version if guide else None,
         ),
     )
+
+
+def check_rescreen(flow: ProjectFlow, by: str) -> list[str]:
+    """The papers a re-screen with the adopted guide would screen again (H3-7).
+
+    Raises:
+        DecisionError: ``by`` is not a person.
+        TransitionError: the project is not at ``filter`` or ``filter`` is approved, no guide is
+            adopted, or no agent decision was made under another guide. Nothing is written.
+    """
+    require_person(by)
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status == "approved":
+        raise TransitionError(
+            f"re-screening happens at {CHECKPOINT}; the project is at "
+            f"{machine.current_checkpoint} ({machine.status})"
+        )
+    if adopted_guide(flow.store) is None:
+        raise TransitionError("no screening guide is adopted: there is nothing to re-screen with")
+    stale = stale_decisions(flow.store)
+    if not stale:
+        raise TransitionError("every decision the agent made alone used the adopted guide")
+    return stale
+
+
+def rescreen_with_guide(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    by: str,
+    *,
+    model: str | None = None,
+) -> FilterOutcome:
+    """Re-screen, at the person's request, the papers the agent decided alone under an older guide
+    (H3-7). A ``filter`` awaiting review is reopened in their name first; the run then submits as
+    usual. Papers a person decided are never screened again.
+
+    Raises:
+        As :func:`check_rescreen`.
+    """
+    stale = check_rescreen(flow, by)
+    guide = adopted_guide(flow.store)
+    assert guide is not None  # check_rescreen refuses without one
+    if flow.machine.status == "awaiting_review":
+        note = f"re-screen {len(stale)} papers with screening guide v{guide.version}"
+        flow.machine.reopen(CHECKPOINT, note, by=by)
+    return run_filter(flow, runtime, tracker, model=model, rescreen=True)
 
 
 def _stale(store: ProjectStore, checking: list[str], guide_version: int | None) -> list[str]:
