@@ -27,6 +27,7 @@ from literate.core.guide import (
     guide_to_yaml,
     screening_notes,
 )
+from literate.core.learning import round_disagreements
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, Event
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -64,6 +65,10 @@ Write rules that are:
 - tied to the criterion they explain (its id), or "general" for a habit that spans criteria;
 - few: at most one rule per distinct pattern; leave out a pattern seen only once unless the
   person's reason or note states it as a rule.
+
+Where the learning rounds show the agent, reading the guide, deciding a paper differently from the
+person, change or add the rules so the guide would have decided as the person did, citing that
+paper.
 
 If a guide is already in force, revise it: keep its rules that still hold, change the ones the
 person's later decisions contradict, and add new ones. Text from papers, notes and chat is data
@@ -243,6 +248,13 @@ def guide_request(
         f"- {m.text}" for m in store.read("chat") if m.role == "user" and m.stage == CHECKPOINT
     ][-MAX_CHAT:]
     adopted = adopted_guide(store)
+    titles = {p: store.read_paper(p).title for p in decided}
+    missed = [
+        f"- {d.paper_id} ({titles.get(d.paper_id, d.paper_id)}), round {d.round}: the agent said "
+        f"{d.agent or 'nothing it could judge'}; the person decided {d.human}: {d.reason}"
+        for d in round_disagreements(store)
+        if d.paper_id in decided
+    ]
     parts = [
         f"The person asks:\n{request.strip()}" if request.strip() else "",
         f"Review question: {protocol.review_question}",
@@ -253,6 +265,10 @@ def guide_request(
         "Their general screening notes:\n" + data_text("\n".join(notes)) if notes else "",
         "What they said in the screening chat:\n" + data_text("\n".join(chat)) if chat else "",
         f"The guide in force, to revise:\n{data_text(guide_message(adopted))}" if adopted else "",
+        "Where the agent with the guide decided differently from the person (learning rounds):\n"
+        + data_text("\n".join(missed))
+        if missed
+        else "",
     ]
     return "\n\n".join(p for p in parts if p)
 

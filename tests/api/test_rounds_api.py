@@ -1,0 +1,63 @@
+"""The learning rounds over the API (H3-5b, #361)."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from literate.core.flow import ProjectFlow
+from literate.runtime.fake import FakeTurn
+from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)
+from tests.stages.test_filter import HUMAN, PAPERS, _output, _to_filter
+from tests.stages.test_learning import MORE, _seeded
+
+
+def _at_filter(tmp_path: Path, label: bool = True) -> ProjectFlow:
+    flow = ProjectFlow.create(tmp_path, "r", "Rounds", "scoping")
+    _to_filter(flow, start=False, papers=PAPERS + MORE)
+    if label:
+        flow.decide([(p, "include", "I1", "fits") for p in _seeded(flow)[:5]], by=HUMAN)
+    return flow
+
+
+def _wait(api: TestClient, job_id: str) -> dict[str, Any]:
+    for _ in range(1000):
+        state = api.get(f"/projects/r/jobs/{job_id}").json()
+        if state["state"] != "running":
+            return dict(state)
+        time.sleep(0.01)
+    raise AssertionError("the job did not finish")
+
+
+def test_a_round_starts_as_a_job_and_the_view_follows(
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    _at_filter(tmp_path)
+    before = client.get("/projects/r/screening/rounds").json()
+    assert before["can_start"] is True and before["rounds"] == []
+    factory.scripts.append([FakeTurn.final(_output(i1="unclear", confidence=0.4))])
+    started = client.post("/projects/r/screening/rounds", json={})
+    assert started.status_code == 202, started.text
+    done = _wait(client, started.json()["job_id"])
+    assert done["state"] == "done" and done["result"]["round"] == 2, done
+    view = client.get("/projects/r/screening/rounds").json()
+    assert view["rounds"][0]["round"] == 2 and len(view["rounds"][0]["picked"]) == 5
+    assert "pool" not in view["rounds"][0]
+    assert view["can_start"] is False and "label the 5 chosen papers first" in view["why_not"]
+
+
+def test_a_round_is_refused_before_the_labels(
+    client: TestClient,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    _at_filter(tmp_path, label=False)
+    refused = client.post("/projects/r/screening/rounds", json={})
+    assert (
+        refused.status_code == 409 and "label the 5 chosen papers first" in refused.json()["detail"]
+    )
+    assert client.post("/projects/r/screening/rounds", json={"request": "x"}).status_code == 422

@@ -20,8 +20,11 @@ from literate.core.learning import (
     POOL_SIZE,
     ROUND_SIZE,
     PoolVerdict,
+    RoundDisagreement,
+    learning_needs,
     learning_rounds,
     least_sure,
+    round_disagreements,
     round_one,
 )
 from literate.core.machine import TransitionError
@@ -35,6 +38,73 @@ from literate.stages.criteria_trial import trial_screen
 
 CHECKPOINT = "filter"
 AGENT_ID = "filter-agent"
+
+
+class RoundSummary(BaseModel):
+    """One round as the person may see it: no pool verdict, which would unblind their labels."""
+
+    model_config = ConfigDict(frozen=True)
+
+    round: int
+    guide_version: int | None
+    tried: int
+    picked: tuple[str, ...]
+    time: str | None
+
+
+class RoundsView(BaseModel):
+    """Where the learning rounds stand: what the API and the web UI show (H3-5b)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    rounds: tuple[RoundSummary, ...]
+    sample: tuple[str, ...]
+    """The calibration sample so far (round 1 and the papers chosen; before any round, round 1)."""
+    labelled: tuple[str, ...]
+    """The sample papers a person has labelled."""
+    size: int
+    """The review type's calibration size, which the rounds fill."""
+    can_start: bool
+    why_not: str | None
+    """Why the next round cannot start now, when it cannot."""
+    waiting: str | None
+    """What screening waits for (``learning_needs``), or ``None``."""
+    disagreements: tuple[RoundDisagreement, ...]
+
+
+def rounds_view(flow: ProjectFlow) -> RoundsView:
+    """The rounds, the sample, whether the next can start and the disagreements, never a pool
+    verdict on a paper the person has not labelled (rule 5)."""
+    store = flow.store
+    rounds = learning_rounds(store)
+    labelled = latest_human_decisions(store)
+    sample = calibration_sample(store)
+    if not rounds:
+        sample = round_one(sample, labelled, store.settings.calibration_size)
+    try:
+        check_round(flow)
+        why_not: str | None = None
+    except TransitionError as exc:
+        why_not = str(exc)
+    return RoundsView(
+        rounds=tuple(
+            RoundSummary(
+                round=r.round,
+                guide_version=r.guide_version,
+                tried=len(r.pool),
+                picked=r.picked,
+                time=r.time.isoformat() if r.time else None,
+            )
+            for r in rounds
+        ),
+        sample=tuple(sample),
+        labelled=tuple(p for p in sample if p in labelled),
+        size=store.settings.calibration_size,
+        can_start=why_not is None,
+        why_not=why_not,
+        waiting=learning_needs(store, calibration_sample(store)) if rounds else None,
+        disagreements=tuple(round_disagreements(store)),
+    )
 
 
 class RoundOutcome(BaseModel):
@@ -163,7 +233,7 @@ def start_next_round(
         return RoundOutcome(
             ok=False,
             stopped=stopped,
-            reason="budget: no paper of the pool could be tried",
+            reason=f"{stopped}: no paper of the pool could be tried",
             cost_usd=cost,
         )
     room = store.settings.calibration_size - len(sample)
