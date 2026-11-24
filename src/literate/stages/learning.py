@@ -159,12 +159,6 @@ def start_next_round(
                 confidence=row.confidence,
             )
         )
-    if pool and all(v.decision is None for v in pool):
-        return RoundOutcome(
-            ok=False,
-            reason="the agent could judge none of the pool; least sure would be a guess",
-            cost_usd=cost,
-        )
     if not pool:
         return RoundOutcome(
             ok=False,

@@ -221,13 +221,15 @@ def test_a_runtime_error_writes_no_round(flow: ProjectFlow) -> None:
     assert learning_rounds(flow.store) == []
 
 
-def test_a_pool_the_agent_could_not_judge_writes_no_round(flow: ProjectFlow) -> None:
+def test_papers_the_agent_could_not_judge_are_the_least_sure(flow: ProjectFlow) -> None:
+    """A failure that belongs to the paper (its output, not the runtime) makes it least sure."""
     _label(flow, _seeded(flow)[:ROUND_SIZE])
     tracker = CostTracker(flow.store, budget_usd=5.0)
     runtime = FakeRuntime([FakeTurn.final({"checks": [], "reason": "x"})] * 20, tracker)
     outcome = start_next_round(flow, runtime, tracker)
-    assert not outcome.ok and "could judge none of the pool" in (outcome.reason or "")
-    assert learning_rounds(flow.store) == []
+    assert outcome.ok and len(outcome.picked) == ROUND_SIZE
+    (item,) = learning_rounds(flow.store)
+    assert all(v.decision is None for v in item.pool)
 
 
 def test_with_nothing_left_to_choose_screening_goes_ahead(tmp_path: Path) -> None:
