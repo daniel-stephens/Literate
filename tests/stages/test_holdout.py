@@ -278,3 +278,35 @@ def test_a_send_back_voids_a_check(flow: ProjectFlow) -> None:
     flow.send_back("filter", "look again at E1", by=HUMAN)
     assert checks(flow.store) == []
     assert check_state(flow.store, calibration_sample(flow.store)).status == "pending"
+
+
+# ---- tech debt from PR #366 (#367) ------------------------------------------------------------
+
+
+def test_a_capped_run_does_not_record_a_check_on_stale_verdicts(flow: ProjectFlow) -> None:
+    from literate.core.guide import write_guide
+
+    _prescreen(flow)  # every paper has a verdict made under no guide
+    write_guide(flow.store, [{"criterion": "general", "text": "Surveys are out."}], by=HUMAN)
+    _label_as_agent(flow, _check_papers(flow))
+    outcome = run_filter(flow, *_agent(flow), max_papers=3)  # 3 of the 10 check papers re-screened
+    assert not outcome.ok and outcome.stop_reason == "unscreened"
+    assert "blind check papers are not yet screened with the guide in force" in (
+        outcome.reason or ""
+    )
+    assert checks(flow.store) == []
+    assert not [e for e in flow.store.read("events") if e.kind == HOLDOUT_DONE]
+
+
+def test_a_send_back_also_voids_a_failed_checks_extra_round(flow: ProjectFlow) -> None:
+    from literate.core.learning import failed_checks
+
+    _label_as_agent(flow, _check_papers(flow), agree=False)
+    run_filter(flow, *_agent(flow))
+    assert failed_checks(flow.store) == 1 and learning_target(flow.store) == 25
+    accept_check(flow.store, "borderline papers", by=HUMAN)
+    assert run_filter(flow, *_agent(flow)).ok  # screened and submitted: now it can be sent back
+    flow.send_back("filter", "look again at E1", by=HUMAN)
+    assert failed_checks(flow.store) == 0 and learning_target(flow.store) == 20
+    with pytest.raises(TransitionError, match="already labelled"):
+        check_round(flow)  # a classic calibration again: no extra round is owed

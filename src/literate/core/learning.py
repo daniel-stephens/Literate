@@ -87,15 +87,11 @@ def learning_rounds(store: ProjectStore) -> list[LearningRound]:
 
 
 def failed_checks(store: ProjectStore) -> int:
-    """Blind checks under the current criteria that fell below the threshold (H3-6)."""
-    versions = screening_versions(store)
-    return sum(
-        1
-        for e in store.read("events")
-        if e.kind == HOLDOUT_DONE
-        and e.data.get("protocol_version") in versions
-        and e.data.get("passed") is False
-    )
+    """Blind checks under the current criteria, since the latest ``filter`` send-back, that fell
+    below the threshold (H3-6)."""
+    from literate.core.holdout import checks  # the one reader of the check log; avoids a cycle
+
+    return sum(not c.passed for c in checks(store))
 
 
 def learning_target(store: ProjectStore) -> int:
