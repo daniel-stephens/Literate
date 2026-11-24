@@ -1749,3 +1749,46 @@ def test_try_criteria_is_refused_before_a_draft(
     new(tmp_path, capsys)
     code, _, err = run(tmp_path, "try-criteria", "demo", capsys=capsys)
     assert code == EXIT_USER_ERROR and "awaits review" in err
+
+
+# ---- draft-guide and adopt-guide (H3-4b) -----------------------------------------------------
+
+
+def test_draft_guide_then_adopt_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.guide import adopted_guide
+    from tests.stages.test_filter import _to_filter
+    from tests.stages.test_guide_agent import RULE
+
+    store = new(tmp_path, capsys)
+    flow = ProjectFlow(store)
+    _to_filter_from_project(flow, _to_filter)
+    flow.decide([("p-abs", "include", "I1", "an LLM benchmark")], by="dana")
+    monkeypatch.setattr(
+        "literate.cli.make_runtime",
+        lambda name, tracker, **kw: FakeRuntime([FakeTurn.final({"rules": [RULE]})], tracker),
+    )
+    code, out, err = run(tmp_path, "draft-guide", "demo", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "guide_version: 1" in out and "rules: 1" in out
+    assert "literate adopt-guide demo 1" in out
+    assert adopted_guide(ProjectStore.open(tmp_path, "demo")) is None
+    code, out, err = run(tmp_path, "adopt-guide", "demo", "1", capsys=capsys)
+    assert code == EXIT_OK, err and "adopted: 1" in out
+    assert adopted_guide(ProjectStore.open(tmp_path, "demo")).version == 1  # type: ignore[union-attr]
+    code, _, err = run(tmp_path, "adopt-guide", "demo", "7", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "no screening guide version 7" in err
+
+
+def test_draft_guide_is_refused_before_filter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new(tmp_path, capsys)
+    code, _, err = run(tmp_path, "draft-guide", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "drafted at filter" in err
+
+
+def _to_filter_from_project(flow: ProjectFlow, to_filter: Any) -> None:
+    """``_to_filter`` for a project ``new`` created (its project checkpoint awaits review)."""
+    to_filter(flow, start=False)

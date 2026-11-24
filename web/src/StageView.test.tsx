@@ -1,10 +1,10 @@
-import { stageTitle } from "./stages";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
 import type { ProjectStatus } from "./api";
 import { FakeEventSource } from "./setupTests";
+import { stageTitle } from "./stages";
 
 const PROTOCOL = "review_question: Why\nquestions:\n- id: Q1\n  text: How\n";
 /** The same protocol as the view's structured `protocol` fact (H1-12b). */
@@ -206,7 +206,7 @@ describe("StageView", () => {
       ["scoping", "awaiting_review", 1, true],
       ["scoping", "not_started", null, false],
       ["scoping", "drafting", 1, false], // a revision is being drafted
-      ["gather.upload", "not_started", 1, false], // scoping approved, opened as a past stage
+      ["gather.upload", "awaiting_review", 1, false], // scoping approved, opened as a past stage
     ] as const) {
       mockApi((_method, path) => {
         if (path === "/projects/demo") return [200, status({ checkpoint, status: state })];

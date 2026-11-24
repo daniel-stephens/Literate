@@ -40,6 +40,7 @@ from literate.core.decisions import (
     DecisionError,
 )
 from literate.core.flow import ProjectFlow, require_searching
+from literate.core.guide import GuideError, adopt_guide
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
@@ -57,6 +58,7 @@ from literate.runtime.select import RUNTIME_ENV, make_runtime, runtime_name_from
 from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.criteria_trial import check_trial, try_criteria
 from literate.stages.filter import run_filter
+from literate.stages.guide_agent import check_draft, draft_guide
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
 from literate.stages.search import queries_ready, run_query_agent, run_searches
@@ -634,6 +636,38 @@ def cmd_try_criteria(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_draft_guide(args: argparse.Namespace, out: Output) -> int:
+    """The guide agent drafts a screening guide from your screening; you adopt it (H3-4b)."""
+    flow = ProjectFlow(_open(args))
+    check_draft(flow)  # refused before a runtime is built
+    tracker, runtime, model = _runtime(args, flow.store)
+    outcome = draft_guide(flow, runtime, tracker, request=args.request or "", model=model)
+    if not outcome.ok:
+        out.fact("reason", outcome.reason)
+        out.flush()
+        sys.stderr.write(f"literate: the guide draft failed: {outcome.reason}\n")
+        return EXIT_FAILED
+    out.fact("guide_version", outcome.guide_version)
+    out.fact("rules", outcome.rules)
+    if outcome.notes:
+        out.fact("notes", outcome.notes)
+    out.fact(
+        "next",
+        f"literate adopt-guide {flow.store.slug} {outcome.guide_version}  (read it first: "
+        f"protocol/screening-guide.v{outcome.guide_version:03d}.yaml)",
+    )
+    return EXIT_OK
+
+
+def cmd_adopt_guide(args: argparse.Namespace, out: Output) -> int:
+    """Adopt a screening guide version; the filter agent reads it from then on."""
+    store = _open(args)
+    guide = adopt_guide(store, args.version, by=_human(args))
+    out.fact("adopted", args.version)
+    out.fact("rules", len(guide.rules))
+    return EXIT_OK
+
+
 def cmd_amend(args: argparse.Namespace, out: Output) -> int:
     """Amend the adopted protocol with the person's edited file and a reason (after scoping)."""
     by = _human(args)
@@ -1150,6 +1184,21 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("--by", default=None, help="your id (default: $USER)")
     edit.set_defaults(func=cmd_edit)
 
+    guide = sub.add_parser(
+        "draft-guide", help="the guide agent drafts a screening guide from your decisions (filter)"
+    )
+    guide.add_argument("slug")
+    guide.add_argument("--request", default=None, help="what the agent should attend to")
+    guide.add_argument("--runtime", default=None, help="runtime for this draft")
+    guide.add_argument("--model", default=None, help="model name for this draft")
+    guide.set_defaults(func=cmd_draft_guide)
+
+    adopt = sub.add_parser("adopt-guide", help="adopt a screening guide version (filter)")
+    adopt.add_argument("slug")
+    adopt.add_argument("version", type=int, help="the guide version to adopt")
+    adopt.add_argument("--by", default=None, help="your id (default: $USER)")
+    adopt.set_defaults(func=cmd_adopt_guide)
+
     trial = sub.add_parser(
         "try-criteria",
         help="try the scoping draft's criteria on your uploaded papers (records no decision)",
@@ -1230,6 +1279,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         DecisionError,
         AnswerError,
         AmendError,
+        GuideError,
     ) as exc:
         sys.stderr.write(f"literate: {exc}\n")
         return EXIT_USER_ERROR

@@ -98,6 +98,7 @@ from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
 from literate.stages.explore import explore_scoping
 from literate.stages.filter import run_filter
+from literate.stages.guide_agent import check_draft, draft_guide
 from literate.stages.interview import (
     interview_ready,
     latest_understanding,
@@ -1100,6 +1101,26 @@ def create_app(
         except GuideNotFoundError as exc:
             raise RecordNotFoundError(str(exc)) from exc
         return {"version": version, **guide.model_dump(mode="json"), "yaml": guide_to_yaml(guide)}
+
+    @app.post("/projects/{slug}/screening/guide/draft", status_code=202)
+    def draft_screening_guide(slug: str, body: RunAgent) -> dict[str, Any]:
+        """The guide agent drafts a guide from the person's screening, as a job (H3-4b).
+
+        The draft is the next version, not adopted. Refused (409) away from ``filter``, without an
+        adopted protocol, or before any person's decision; nothing is written then.
+        """
+        with writing(slug):
+            project = flow(slug)
+            if body.max_papers is not None:
+                raise InputError("max_papers is for filter and review only")
+            check_draft(project)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+
+            def job() -> dict[str, Any]:
+                outcome = draft_guide(project, runtime, tracker, request=body.request, model=model)
+                return outcome.model_dump()
+
+            return start_job(slug, project, "draft the screening guide", job, stage="filter")
 
     @app.put("/projects/{slug}/screening/guide")
     def put_screening_guide(slug: str, body: GuideIn) -> dict[str, Any]:

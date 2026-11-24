@@ -178,6 +178,8 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/checkpoints/scoping/run"),  # drafts; never approves (H1-4b)
         # a trial of the draft's criteria: an event, no decision, no transition (H7-2a)
         ("POST", "/projects/{slug}/checkpoints/scoping/criteria-trial"),
+        # a guide version by guide-agent, never adopted: only a person adopts (H3-4b)
+        ("POST", "/projects/{slug}/screening/guide/draft"),
         ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/run"),  # drafts, submits (H5-1b)
         # a person's reopen: back to drafting, never forward (H2-4c, H5-1b)
