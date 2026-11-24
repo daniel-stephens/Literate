@@ -17,7 +17,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.calibration import agreement, calibration_sample, cohen_kappa, seeded_order
+from literate.core.calibration import (
+    agreement,
+    calibration_sample,
+    cohen_kappa,
+    seeded_order,
+    since_send_back,
+)
 from literate.core.decisions import (
     FILTER,
     latest_agent_decisions,
@@ -69,8 +75,11 @@ class CheckState(BaseModel):
 def checks(store: ProjectStore) -> list[Check]:
     """The recorded checks under the current criteria, oldest first, each with any acceptance."""
     versions = screening_versions(store)
+    since = since_send_back(store)  # a send-back voids the screening a check measured
     found: list[Check] = []
     for event in store.read("events"):
+        if since is not None and event.time <= since:
+            continue
         if event.kind == HOLDOUT_DONE and event.data.get("protocol_version") in versions:
             found.append(
                 Check(

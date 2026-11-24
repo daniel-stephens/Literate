@@ -88,6 +88,8 @@ def test_a_passed_check_lets_the_agent_screen_the_rest(flow: ProjectFlow) -> Non
     assert outcome.ok and outcome.stop_reason == "completed" and outcome.screened == 50
     (done,) = checks(flow.store)
     assert done.passed and done.kappa == pytest.approx(1.0) and done.n == HOLDOUT_SIZE
+    text = " ".join(i.recorded for i in prisma_scr_checklist(flow.store).items)
+    assert "Cohen's kappa 1.00, at or above 0.7, so the agent screened the rest." in text
     screened = [
         t.messages[0].content.split("Paper id: ", 1)[1].split("\n", 1)[0] for t in runtime.tasks
     ]
@@ -225,3 +227,54 @@ def test_show_hides_the_agents_verdict_on_an_unlabelled_check_paper(flow: Projec
     _label_as_agent(flow, [papers[0]])
     view = show(flow.store, "filter")
     assert papers[0] in {d["paper_id"] for d in view.facts["decisions"]}
+
+
+# ---- review round 2 (R2-1 to R2-3) -----------------------------------------------------------
+
+
+def _prescreen(flow: ProjectFlow) -> None:
+    """The agent screened the library in an earlier run, before any check (as Corpus Generation)."""
+    from literate.stages.filter import screen_paper
+
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker)
+    flow.start_drafting("filter", by="filter-agent")
+    for paper in flow.store.list_papers():
+        screen_paper(flow, runtime, tracker, paper)
+
+
+def test_confirming_never_labels_a_blind_check_paper(flow: ProjectFlow) -> None:
+    from literate.core.decisions import DecisionError, latest_human_decisions
+
+    _prescreen(flow)
+    papers = _check_papers(flow)
+    records, _ = flow.confirm(None, by=HUMAN)  # "confirm all"
+    assert records and not {r.paper_id for r in records} & set(papers)
+    assert not set(papers) & set(latest_human_decisions(flow.store))
+    with pytest.raises(DecisionError, match="is a blind check paper: decide it yourself"):
+        flow.confirm([papers[0]], by=HUMAN)
+
+
+def test_check_papers_screened_under_another_guide_are_screened_again(flow: ProjectFlow) -> None:
+    from literate.core.guide import write_guide
+
+    _prescreen(flow)  # no guide then
+    write_guide(flow.store, [{"criterion": "general", "text": "Surveys are out."}], by=HUMAN)
+    papers = _check_papers(flow)
+    _label_as_agent(flow, papers)
+    runtime, tracker = _agent(flow)
+    run_filter(flow, runtime, tracker)
+    screened = {
+        t.messages[0].content.split("Paper id: ", 1)[1].split("\n", 1)[0] for t in runtime.tasks
+    }
+    assert set(papers) <= screened  # re-screened with guide v1, unlike the sample
+    assert all("Surveys are out." in t.messages[0].content for t in runtime.tasks)
+
+
+def test_a_send_back_voids_a_check(flow: ProjectFlow) -> None:
+    _label_as_agent(flow, _check_papers(flow))
+    assert run_filter(flow, *_agent(flow)).ok
+    assert [c.passed for c in checks(flow.store)] == [True]
+    flow.send_back("filter", "look again at E1", by=HUMAN)
+    assert checks(flow.store) == []
+    assert check_state(flow.store, calibration_sample(flow.store)).status == "pending"

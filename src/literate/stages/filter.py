@@ -373,7 +373,12 @@ def run_filter(
     attempted = 0
     cost = 0.0
     guide = adopted_guide(store)  # once per run, not per paper
-    done = set(latest_agent_decisions(store))
+    current_guide = guide.version if guide else None
+    done = {  # a check paper screened under another guide is screened again: the check measures
+        p  # the guide in force now (H3-6)
+        for p, d in latest_agent_decisions(store).items()
+        if p not in checking or d.guide_version == current_guide
+    }
     first = [*sample, *checking]
     in_first = set(first)
     order = [*first, *(p for p in papers if p not in in_first)]

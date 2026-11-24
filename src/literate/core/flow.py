@@ -543,8 +543,9 @@ class ProjectFlow:
             The decisions recorded and the papers skipped.
 
         Raises:
-            DecisionError: a named paper has no current agent decision, ``only`` is not a decision
-                value, or ``by`` is not a person's id. Nothing is written.
+            DecisionError: a named paper has no current agent decision or is an unlabelled blind
+                check paper (H3-6), ``only`` is not a decision value, or ``by`` is not a person's
+                id. Nothing is written.
             TransitionError: the project is not at ``filter``.
         """
         require_person(by)
@@ -559,8 +560,17 @@ class ProjectFlow:
             raise DecisionError(
                 f"no current agent decision to confirm for {_first(missing)}; run filter first"
             )
-        if paper_ids is None:  # "confirm all" never settles a paper the agent could not screen
-            names = [p for p in names if agent[p].criterion != UNSCREENED]
+        from literate.core.holdout import pending_check  # avoids an import cycle
+
+        blind = {p for p in pending_check(self._store) if p not in human}
+        if paper_ids is None:  # "confirm all" never settles an unscreened or blind check paper
+            names = [p for p in names if agent[p].criterion != UNSCREENED and p not in blind]
+        elif any(p in blind for p in names):
+            paper = next(p for p in names if p in blind)
+            raise DecisionError(
+                f"{paper} is a blind check paper: decide it yourself; agreeing with the agent "
+                "would measure the agent against itself"
+            )
         chosen = [p for p in names if only is None or agent[p].decision == only]
         skipped = [p for p in chosen if p in human]
         records = [confirmation(agent[p], by) for p in chosen if p not in human]
