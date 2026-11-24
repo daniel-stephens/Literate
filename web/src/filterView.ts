@@ -33,6 +33,8 @@ export interface PersonDecision {
   criterion: string;
   reason: string;
   by: string;
+  /** The person's own thinking on the paper, for the screening guide (H3-4). */
+  note?: string | null;
 }
 
 export interface Calibration {
