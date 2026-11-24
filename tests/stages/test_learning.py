@@ -268,3 +268,40 @@ def test_every_paper_labelled_or_chosen_leaves_nothing_to_try(tmp_path: Path) ->
         TransitionError, match="every paper is labelled or chosen; there is nothing"
     ):
         check_round(other)
+
+
+# ---- the view the API returns (H3-5b) ---------------------------------------------------------
+
+
+def test_the_view_shows_progress_and_never_an_unlabelled_verdict(flow: ProjectFlow) -> None:
+    from literate.stages.learning import rounds_view
+
+    before = rounds_view(flow)
+    assert before.rounds == () and len(before.sample) == ROUND_SIZE and before.labelled == ()
+    assert not before.can_start and "label the 5 chosen papers first" in (before.why_not or "")
+    _label(flow, _seeded(flow)[:ROUND_SIZE])
+    assert rounds_view(flow).can_start
+    outcome = start_next_round(flow, *_agent(flow))
+    view = rounds_view(flow)
+    assert [(r.round, r.tried, r.picked) for r in view.rounds] == [(2, POOL_SIZE, outcome.picked)]
+    assert len(view.sample) == 10 and len(view.labelled) == 5 and view.size == 20
+    assert not view.can_start and view.waiting and "10 of 20" in view.waiting
+    dumped = view.model_dump_json()  # the picks are unlabelled: no verdict of theirs may show
+    assert "unsure" not in dumped and '"confidence"' not in dumped and '"pool"' not in dumped
+    assert view.disagreements == ()
+
+
+def test_the_view_lists_a_labelled_disagreement_and_not_an_agreement(flow: ProjectFlow) -> None:
+    from literate.stages.learning import rounds_view
+
+    _label(flow, _seeded(flow)[:ROUND_SIZE])
+    outcome = start_next_round(flow, *_agent(flow))
+    picked = list(outcome.picked)
+    unsure = next(p for p in picked if p in UNSURE)
+    agreed = next(p for p in picked if p not in UNSURE)  # the agent said include on it
+    _label(flow, [unsure], decision="exclude")
+    _label(flow, [agreed], decision="include")
+    view = rounds_view(flow)
+    assert [(d.paper_id, d.agent, d.human, d.guide_version) for d in view.disagreements] == [
+        (unsure, "unsure", "exclude", None)
+    ]

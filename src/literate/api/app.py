@@ -106,6 +106,7 @@ from literate.stages.interview import (
     questions_asked,
     scoping_interview,
 )
+from literate.stages.learning import check_round, rounds_view, start_next_round
 from literate.stages.review import run_review
 from literate.stages.scoping import (
     accept_suggestion,
@@ -1121,6 +1122,28 @@ def create_app(
                 return outcome.model_dump()
 
             return start_job(slug, project, "draft the screening guide", job, stage="filter")
+
+    @app.get("/projects/{slug}/screening/rounds")
+    def screening_rounds(slug: str) -> dict[str, Any]:
+        """The learning rounds, the sample, whether the next can start, and the disagreements on
+        labelled papers; never a pool verdict on an unlabelled paper (H3-5b, rule 5)."""
+        return rounds_view(flow(slug)).model_dump(mode="json")
+
+    @app.post("/projects/{slug}/screening/rounds", status_code=202)
+    def start_screening_round(slug: str, body: RunAgent) -> dict[str, Any]:
+        """Start the next learning round as a job: the agent tries a pool, the least sure are
+        chosen. Refused (409) before anything is written, as ``check_round``."""
+        with writing(slug):
+            project = flow(slug)
+            if body.max_papers is not None or body.request:
+                raise InputError("a learning round takes only runtime and model")
+            check_round(project)
+            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
+
+            def job() -> dict[str, Any]:
+                return start_next_round(project, runtime, tracker, model=model).model_dump()
+
+            return start_job(slug, project, "start a learning round", job, stage="filter")
 
     @app.put("/projects/{slug}/screening/guide")
     def put_screening_guide(slug: str, body: GuideIn) -> dict[str, Any]:
