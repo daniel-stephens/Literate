@@ -49,9 +49,9 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    agent selects; `approve` adds the selection.
 6. **filter**: label the calibration sample (`decide`, one paper or `--file labels.yaml`, with
    `--note` for your own thinking; `show … filter` lists the sample). Or choose it in learning
-   rounds: label the first 5 papers of the sample, then `next-round` has the filter agent try up to 40 unlabelled papers
-   with your guide and picks the 5 it is least sure of for you to label next, until 20 are
-   labelled. `draft-guide` has the guide agent turn your decisions, notes and Filter chat into a
+   rounds: label the first 5 papers of the sample, then `next-round` has the filter agent try up
+   to 40 unlabelled papers with your guide and picks the 5 it is least sure of for you to label
+   next, until 20 are labelled. `draft-guide` has the guide agent turn your decisions, notes and Filter chat into a
    screening guide (rules citing the papers they came from), which the filter agent reads once you
    `adopt-guide` it (on the web: **Your note** on each decision and the **Your screening guide**
    section of the Filter page). `run` screens the library; `confirm` or `decide` the decisions the
