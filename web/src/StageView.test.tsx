@@ -1,3 +1,4 @@
+import { stageTitle } from "./stages";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -198,6 +199,34 @@ describe("StageView", () => {
     render(<StageView slug="demo" person="dana" />);
     await user.click(await screen.findByRole("button", { name: "Gather" }));
     expect(await screen.findByText(/Papers come in by upload: the PDFs you add/)).toBeInTheDocument();
+  });
+
+  it("offers the criteria trial only while a scoping draft awaits review (H7-2b)", async () => {
+    for (const [checkpoint, state, version, shown] of [
+      ["scoping", "awaiting_review", 1, true],
+      ["scoping", "not_started", null, false],
+      ["scoping", "drafting", 1, false], // a revision is being drafted
+      ["gather.upload", "not_started", 1, false], // scoping approved, opened as a past stage
+    ] as const) {
+      mockApi((_method, path) => {
+        if (path === "/projects/demo") return [200, status({ checkpoint, status: state })];
+        if (path === "/projects/demo/checkpoints/scoping/criteria-trial") return [200, null];
+        if (path.endsWith("/protocol/amendments")) return [200, { amendments: [] }];
+        if (path === "/projects/demo/checkpoints/scoping") {
+          return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version, text: version ? "review_question: Why?" : undefined }];
+        }
+        return [200, {}];
+      });
+      const { unmount } = render(<StageView slug="demo" person="dana" />);
+      await screen.findByTestId("position");
+      if (checkpoint !== "scoping") {
+        await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+        expect(await screen.findByRole("heading", { level: 1, name: stageTitle("scoping") })).toBeInTheDocument();
+      }
+      if (shown) expect(await screen.findByRole("region", { name: "Try the criteria on your papers" })).toBeInTheDocument();
+      else expect(screen.queryByRole("region", { name: "Try the criteria on your papers" })).toBeNull();
+      unmount();
+    }
   });
 
   it("shows the approved settings again when a finished stage is opened", async () => {

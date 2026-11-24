@@ -6,6 +6,7 @@ import AmendProtocol from "./AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
+import CriteriaTrial from "./CriteriaTrial";
 import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
 import Insights from "./Insights";
@@ -391,6 +392,19 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
             <DraftPanel draft={past.draft} />
           ) : null}
+
+          {viewing === "scoping" && checkpoint === "scoping" && awaiting && draft?.version != null && (
+            <CriteriaTrial
+              slug={slug}
+              papers={status.papers}
+              version={draft.version}
+              criteria={(() => {
+                const parsed = fromDraft(draft.protocol);
+                return parsed ? [...parsed.inclusion, ...parsed.exclusion] : [];
+              })()}
+              revision={revision}
+            />
+          )}
 
           {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
 

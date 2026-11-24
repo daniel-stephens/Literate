@@ -92,7 +92,7 @@ def test_a_paper_the_agent_cannot_judge_is_listed_with_why(flow: ProjectFlow) ->
     assert len(runtime.tasks) == 3  # p-abs tried twice, as screening retries (H7-1)
 
 
-def test_a_failed_output_is_retried_once(flow: ProjectFlow) -> None:
+def test_a_failed_call_is_retried_once(flow: ProjectFlow) -> None:
     tracker = CostTracker(flow.store, budget_usd=5.0)
     tries = 0
 
