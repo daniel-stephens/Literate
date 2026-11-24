@@ -17,11 +17,15 @@ interface Props {
   decided: number;
   /** Changes when the screening was reloaded. */
   revision: number;
+  /** A re-screen changed the agent's decisions: reload the screening. */
+  onChanged?: () => void;
 }
+
+type Overturns = { since_guide: number; batch: number; stale: number };
 
 type Version = Guide & { version: number };
 
-export default function ScreeningGuide({ slug, person, titles, criteria, decided, revision }: Props) {
+export default function ScreeningGuide({ slug, person, titles, criteria, decided, revision, onChanged }: Props) {
   const [adopted, setAdopted] = useState<Version | null>(null);
   const [newest, setNewest] = useState<Version | null>(null);
   const [notes, setNotes] = useState<ScreeningNote[]>([]);
@@ -31,18 +35,21 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(0);
+  const [overturns, setOverturns] = useState<Overturns | null>(null);
+  const [rescreenJob, setRescreenJob] = useState<string | null>(null);
   const named = person.trim() !== "";
 
   useEffect(() => {
     let live = true;
-    Promise.all([api.screeningGuide(slug), api.screeningNotes(slug)])
-      .then(async ([guide, written]) => {
+    Promise.all([api.screeningGuide(slug), api.screeningNotes(slug), api.overturns(slug).catch(() => null)])
+      .then(async ([guide, written, overturned]) => {
         const last = guide.versions.length > 0 ? guide.versions[guide.versions.length - 1] : null;
         const later = last !== null && last !== guide.adopted?.version ? await api.guideVersion(slug, last) : null;
         if (!live) return;
         setAdopted(guide.adopted);
         setNewest(later);
         setNotes(written.notes);
+        setOverturns(overturned);
       })
       .catch((err: Error) => {
         if (live) setError(err.message);
@@ -56,6 +63,13 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
     setJobId(null);
     setError(message);
     setLoaded((n) => n + 1);
+  });
+
+  useJob(slug, rescreenJob, (message) => {
+    setRescreenJob(null);
+    setError(message);
+    setLoaded((n) => n + 1);
+    onChanged?.();
   });
 
   async function act(work: () => Promise<unknown>) {
@@ -111,6 +125,44 @@ export default function ScreeningGuide({ slug, person, titles, criteria, decided
             Adopt this guide
           </button>
           {!named && <p className="hint">Enter your name at the top to adopt it.</p>}
+        </div>
+      )}
+
+      {overturns && overturns.since_guide > 0 && (
+        <p className={overturns.since_guide >= overturns.batch ? "notice" : "hint"} role="status">
+          You overturned the agent on {overturns.since_guide} {overturns.since_guide === 1 ? "paper" : "papers"} since the
+          latest guide.
+          {overturns.since_guide >= overturns.batch
+            ? " Draft a new guide below: the guide agent learns from what you changed."
+            : ""}
+        </p>
+      )}
+
+      {adopted && overturns && overturns.stale > 0 && (
+        <div className="guide-block">
+          {rescreenJob !== null ? (
+            <Working text={`The filter agent is screening ${overturns.stale} papers again with guide v${adopted.version}…`} />
+          ) : (
+            <p>
+              <button
+                type="button"
+                className="secondary"
+                disabled={!named || busy}
+                onClick={() => {
+                  setError(null);
+                  api
+                    .rescreen(slug, person.trim())
+                    .then((job) => setRescreenJob(job.job_id))
+                    .catch((err: Error) => setError(err.message));
+                }}
+              >
+                Re-screen with guide v{adopted.version} ({overturns.stale} {overturns.stale === 1 ? "paper" : "papers"})
+              </button>{" "}
+              <span className="hint">
+                The agent decided these alone under an older guide. Papers you decided are never screened again.
+              </span>
+            </p>
+          )}
         </div>
       )}
 

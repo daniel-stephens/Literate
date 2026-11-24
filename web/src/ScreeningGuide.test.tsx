@@ -150,4 +150,53 @@ describe("ScreeningGuide (H3-4c)", () => {
     expect(within(panel).getByText("Enter your name at the top to adopt it.")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Add note" })).toBeDisabled();
   });
+
+  it("counts the overturns since the latest guide and prompts a draft at the batch (H3-7b)", async () => {
+    server({
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 5, batch: 5, stale: 0 },
+    });
+    const panel = show();
+    expect(await within(panel).findByText(/You overturned the agent on 5 papers since the latest guide/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Draft a new guide below/)).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /Re-screen/ })).toBeNull();
+  });
+
+  it("mentions fewer overturns without the prompt", async () => {
+    server({
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 2, batch: 5, stale: 0 },
+    });
+    const panel = show();
+    expect(await within(panel).findByText(/You overturned the agent on 2 papers/)).toBeInTheDocument();
+    expect(within(panel).queryByText(/Draft a new guide below/)).toBeNull();
+  });
+
+  it("re-screens the agent's stale decisions with the adopted guide as a job", async () => {
+    let stale = 7;
+    const calls = server({
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": () => ({ overturns: [], since_guide: 0, batch: 5, stale }),
+      "POST /projects/demo/screening/rescreen": { job_id: "job-s" },
+      "GET /projects/demo/jobs/job-s": () => {
+        stale = 0;
+        return { job_id: "job-s", state: "done", result: { ok: true } };
+      },
+    });
+    const onChanged = vi.fn();
+    render(
+      <ScreeningGuide slug="demo" person="dana" titles={TITLES} criteria={CRITERIA} decided={2} revision={0} onChanged={onChanged} />,
+    );
+    const panel = screen.getByRole("region", { name: "Your screening guide" });
+    const button = await within(panel).findByRole("button", { name: "Re-screen with guide v1 (7 papers)" });
+    expect(within(panel).getByText(/Papers you decided are never screened again/)).toBeInTheDocument();
+    await userEvent.click(button);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled(), { timeout: 4000 });
+    expect(calls.find((c) => c.path === "/projects/demo/screening/rescreen")?.body).toEqual({ by: "dana" });
+    await waitFor(() => expect(within(panel).queryByRole("button", { name: /Re-screen/ })).toBeNull());
+  });
 });
+

@@ -262,6 +262,10 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
           criteria={facts.criteria}
           decided={rows.filter((r) => r.person !== null).length}
           revision={revision + reload}
+          onChanged={() => {
+            setReload((n) => n + 1);
+            onChanged();
+          }}
         />
       )}
       {viewing && (

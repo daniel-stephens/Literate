@@ -24,6 +24,8 @@ OVERTURN_BATCH = 5
 """Overturns since the latest guide after which a new draft is suggested."""
 GUIDE_DRAFTED = "guide.drafted"
 """The guide agent's draft event (``literate.stages.guide_agent``)."""
+GUIDE_AGENT = "guide-agent"
+"""The ``by`` of a guide the guide agent drafted (``literate.stages.guide_agent``)."""
 
 
 class Overturn(BaseModel):
@@ -79,7 +81,7 @@ def latest_guide_time(store: ProjectStore) -> datetime | None:
                 written_by = read_guide(store, int(event.data["version"])).by
             except GuideError:
                 continue
-            if written_by != "guide-agent":
+            if written_by != GUIDE_AGENT:
                 times.append(event.time)
     return times[-1] if times else None
 
