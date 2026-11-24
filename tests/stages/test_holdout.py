@@ -169,3 +169,59 @@ def test_going_ahead_is_refused_without_a_failed_check(flow: ProjectFlow) -> Non
     accept_check(flow.store, "borderline set", by=HUMAN)
     with pytest.raises(TransitionError, match="no failed blind check"):
         accept_check(flow.store, "again", by=HUMAN)
+
+
+# ---- review round 1 (R1-1 to R1-6) -----------------------------------------------------------
+
+
+def test_no_check_is_named_while_rounds_are_under_way(tmp_path: Path) -> None:
+    from literate.core.holdout import pending_check
+    from literate.core.views import checkpoint_view as show
+    from literate.stages.learning import start_next_round as next_round
+
+    flow = ProjectFlow.create(tmp_path, "rnd", "Rounds", "scoping")
+    _to_filter(flow, start=False, papers=PAPERS + MORE)
+    _label_as_agent(flow, _seeded(flow)[:5])
+    outcome = next_round(flow, *_agent(flow))
+    _label_as_agent(flow, list(outcome.picked))  # 10 of 20 labelled: rounds still under way
+    assert pending_check(flow.store) == ()
+    view = show(flow.store, "filter")
+    assert "check" not in view.facts
+
+
+def test_the_guide_agent_never_learns_from_a_pending_check(flow: ProjectFlow) -> None:
+    from literate.stages.guide_agent import check_draft
+
+    papers = _check_papers(flow)
+    _label_as_agent(flow, papers)  # labelled, but the check has not run yet
+    _, _, decided = check_draft(flow)
+    assert not set(decided) & set(papers) and len(decided) == 20
+    run_filter(flow, *_agent(flow))  # the check is recorded: its labels may now teach the guide
+    _, _, decided = check_draft(flow)
+    assert set(papers) <= set(decided)
+
+
+def test_a_library_of_sample_and_check_alone_records_the_check(tmp_path: Path) -> None:
+    exact = ProjectFlow.create(tmp_path, "ex", "Exact", "scoping")
+    _to_filter(exact, start=False, papers=PAPERS + MORE[:28])  # 30 papers: 20 + 10
+    _label_as_agent(exact, _seeded(exact)[:20])
+    _label_as_agent(exact, _check_papers(exact))
+    outcome = run_filter(exact, *_agent(exact), max_papers=30)
+    assert outcome.ok and [c.passed for c in checks(exact.store)] == [True]
+
+
+def test_show_hides_the_agents_verdict_on_an_unlabelled_check_paper(flow: ProjectFlow) -> None:
+    from literate.core.views import checkpoint_view as show
+
+    papers = _check_papers(flow)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    flow.start_drafting("filter", by="filter-agent")
+    from literate.stages.filter import screen_paper
+
+    screen_paper(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker, papers[0])
+    view = show(flow.store, "filter")
+    shown = {d["paper_id"] for d in view.facts["decisions"]}
+    assert papers[0] not in shown and view.facts["hidden"] == [papers[0]]
+    _label_as_agent(flow, [papers[0]])
+    view = show(flow.store, "filter")
+    assert papers[0] in {d["paper_id"] for d in view.facts["decisions"]}

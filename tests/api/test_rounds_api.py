@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
@@ -78,3 +79,21 @@ def test_a_round_that_stops_reports_it_in_the_job(
     assert done["state"] == "done" and done["result"]["ok"] is False
     assert done["result"]["stopped"] == "error" and "connection reset" in done["result"]["reason"]
     assert client.get("/projects/r/screening/rounds").json()["rounds"] == []
+
+
+@pytest.mark.blind_check
+def test_a_filter_run_over_the_api_waits_for_the_blind_check(
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    flow = _at_filter(tmp_path, label=False)
+    flow.decide([(p, "include", "I1", "fits") for p in _seeded(flow)[:20]], by=HUMAN)
+    factory.scripts.append([FakeTurn.final(_output())])
+    started = client.post("/projects/r/checkpoints/filter/run", json={})
+    assert started.status_code == 202, started.text
+    done = _wait(client, started.json()["job_id"])
+    assert done["result"]["stop_reason"] == "needs_labels"
+    assert "blind check papers" in done["result"]["reason"]
+    draft = client.get("/projects/r/checkpoints/filter").json()
+    assert draft["check"]["status"] == "pending" and len(draft["check"]["papers"]) == 10

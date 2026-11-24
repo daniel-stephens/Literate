@@ -106,16 +106,10 @@ def learning_target(store: ProjectStore) -> int:
 
 def check_settled(store: ProjectStore) -> bool:
     """The latest blind check passed, or a person went ahead after it (H3-6)."""
-    versions = screening_versions(store)
-    latest = None
-    for event in store.read("events"):
-        check = event.kind == HOLDOUT_DONE and event.data.get("protocol_version") in versions
-        went_ahead = event.kind == HOLDOUT_ACCEPTED and latest is not None
-        if check or went_ahead:
-            latest = event
-    if latest is None:
-        return False
-    return latest.kind == HOLDOUT_ACCEPTED or latest.data.get("passed") is True
+    from literate.core.holdout import checks  # the one reader of the check log; avoids a cycle
+
+    done = checks(store)
+    return bool(done) and (done[-1].passed or done[-1].accepted is not None)
 
 
 def round_one(seeded_sample: Sequence[str], labelled: Collection[str], size: int) -> list[str]:

@@ -27,7 +27,8 @@ from literate.core.decisions import (
     latest_human_decisions,
 )
 from literate.core.flow import full_runs, queries_approval
-from literate.core.holdout import check_state
+from literate.core.holdout import check_state, pending_check
+from literate.core.learning import learning_needs
 from literate.core.models import PaperRecord
 from literate.core.prisma import identification
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
@@ -306,8 +307,10 @@ def _show_filter(store: ProjectStore, out: View) -> None:
     out.data("criteria", _adopted_criteria(store))
     current = latest_agent_decisions(store)
     papers = store.list_papers()
+    labelled = latest_human_decisions(store)
+    blind = [p for p in pending_check(store) if p not in labelled and p in current]
     rows = sorted(
-        (current[p] for p in papers if p in current),
+        (current[p] for p in papers if p in current and p not in blind),
         key=lambda d: (_FILTER_ORDER[d.decision], d.paper_id),
     )
     out.fact(
@@ -329,6 +332,12 @@ def _show_filter(store: ProjectStore, out: View) -> None:
         )
         or "no decisions yet (literate run … filter)",
     )
+    if blind:  # a blind check paper's verdict waits for the person's label (H3-6)
+        out.fact(
+            "hidden",
+            blind,
+            f"hidden until you label them (blind check): {', '.join(blind)}",
+        )
     unscreened = [p for p in papers if p not in current]
     if unscreened:
         out.fact("unscreened", unscreened, f"unscreened: {', '.join(unscreened)}")
@@ -364,7 +373,11 @@ def _show_filter(store: ProjectStore, out: View) -> None:
             for d in report.disagreements
         ),
     )
-    if report.sample and len(report.labelled) == len(report.sample):  # the check comes after it
+    if (
+        report.sample
+        and len(report.labelled) == len(report.sample)
+        and learning_needs(store, report.sample) is None
+    ):  # the check comes after the sample is labelled and the rounds are complete
         state = check_state(store, report.sample)
         out.fact(
             "check",

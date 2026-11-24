@@ -1854,6 +1854,7 @@ def test_show_filter_names_the_check_and_accept_check_goes_ahead(
     code, out, err = run(
         tmp_path, "accept-check", "demo", "--reason", "borderline papers", capsys=capsys
     )
-    assert code == EXIT_OK, err and "accepted: borderline papers" in out
+    assert code == EXIT_OK, err
+    assert "accepted: borderline papers" in out
     code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
     assert "blind check: accepted" in out

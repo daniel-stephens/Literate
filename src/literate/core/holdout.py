@@ -17,14 +17,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.calibration import agreement, cohen_kappa, seeded_order
+from literate.core.calibration import agreement, calibration_sample, cohen_kappa, seeded_order
 from literate.core.decisions import (
     FILTER,
     latest_agent_decisions,
     latest_human_decisions,
     require_person,
 )
-from literate.core.learning import HOLDOUT_ACCEPTED, HOLDOUT_DONE
+from literate.core.learning import HOLDOUT_ACCEPTED, HOLDOUT_DONE, learning_needs
 from literate.core.machine import TransitionError
 from literate.core.models import Event
 from literate.core.store import ProjectStore
@@ -82,7 +82,11 @@ def checks(store: ProjectStore) -> list[Check]:
                     sample_size=int(event.data.get("sample_size", 0)),
                 )
             )
-        elif event.kind == HOLDOUT_ACCEPTED and found:
+        elif (
+            event.kind == HOLDOUT_ACCEPTED
+            and found
+            and tuple(event.data.get("papers", [])) == found[-1].papers
+        ):
             found[-1] = found[-1].model_copy(update={"accepted": str(event.data.get("reason"))})
     return found
 
@@ -108,6 +112,19 @@ def check_state(store: ProjectStore, sample: Sequence[str]) -> CheckState:
     if not papers:
         return CheckState(status="none", latest=latest)
     return CheckState(status="pending", papers=tuple(papers), latest=latest)
+
+
+def pending_check(store: ProjectStore) -> tuple[str, ...]:
+    """The papers of a check due now, or ``()``: only once the calibration sample is labelled and
+    the learning rounds (if any) are complete, so no paper is named before it can stay blind."""
+    sample = calibration_sample(store)
+    labelled = latest_human_decisions(store)
+    if not sample or any(p not in labelled for p in sample):
+        return ()
+    if learning_needs(store, sample) is not None:
+        return ()
+    state = check_state(store, sample)
+    return state.papers if state.status == "pending" else ()
 
 
 def record_check(store: ProjectStore, papers: Sequence[str], sample_size: int) -> Check:

@@ -27,6 +27,7 @@ from literate.core.guide import (
     guide_to_yaml,
     screening_notes,
 )
+from literate.core.holdout import pending_check
 from literate.core.learning import round_disagreements
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, Event
@@ -145,7 +146,10 @@ def check_draft(flow: ProjectFlow) -> tuple[int, Protocol, dict[str, Decision]]:
     if version < 1:
         raise TransitionError("the project has no adopted protocol; approve scoping first")
     library = set(store.list_papers())
-    decided = {p: d for p, d in latest_human_decisions(store).items() if p in library}
+    blind = set(pending_check(store))  # never learn from the papers of a check still to run
+    decided = {
+        p: d for p, d in latest_human_decisions(store).items() if p in library and p not in blind
+    }
     if not decided:
         raise TransitionError("decide some papers first: the guide is learned from your decisions")
     return version, protocol_from_yaml(store.read_version("protocol", version)), decided

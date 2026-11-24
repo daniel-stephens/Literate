@@ -414,7 +414,7 @@ def run_filter(
         if outcome is not None and not outcome.ok and outcome.stop_reason in HANDED_OVER:
             _hand_over(store, paper_id, outcome.reason or outcome.stop_reason, guide)
     record_calibration(store)  # a library that is all sample
-    if not checked and attempted_all(order, max_papers, attempted):  # no paper after the check
+    if not checked and all(p in latest_agent_decisions(store) for p in checking):  # none after
         result = record_check(store, checking, len(sample))
         if not result.passed:
             return _stop(flow, "below_threshold", below_message(result), screened, cost)
@@ -461,11 +461,6 @@ def _hand_over(
             guide_version=guide.version if guide else None,
         ),
     )
-
-
-def attempted_all(order: list[str], max_papers: int | None, attempted: int) -> bool:
-    """The loop went through every paper (``max_papers`` did not stop it early)."""
-    return max_papers is None or attempted < max_papers
 
 
 def _counts(current: dict[str, Decision]) -> dict[str, int]:
