@@ -346,7 +346,11 @@ SEARCH_OFF = (
 
 
 def searching_enabled() -> bool:
-    """Whether ``LITERATE_SEARCH=on`` is set, which lets connectors reach the databases."""
+    """Whether ``LITERATE_SEARCH=on`` is set, which lets connectors reach the databases.
+
+    Read from the process environment only, never from the ``env`` mapping given to
+    :func:`connector_for` or :func:`available_connectors` (that mapping holds API keys): the switch
+    is the server's, not a caller's."""
     return os.environ.get(SEARCH_ENV, "").strip().lower() == "on"
 
 

@@ -16,11 +16,12 @@ from literate.connectors.base import (
     searching_enabled,
 )
 from literate.core.directions import directions_from_yaml
-from literate.core.flow import GATHER_SKIPPED, ProjectFlow, require_searching
+from literate.core.flow import GATHER_SKIP_FAILED, GATHER_SKIPPED, ProjectFlow, require_searching
 from literate.core.machine import TransitionError
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.explore import explore_scoping
+from literate.stages.search import prepare_plan_edit
 from tests.stages.test_explore import _directions
 from tests.stages.test_search import HUMAN, SEEDS, _to_gather_search
 
@@ -128,3 +129,32 @@ def test_explore_proposes_directions_without_pilots(flow: ProjectFlow) -> None:
         assert direction.pilot is not None
         assert direction.pilot.total is None
         assert direction.pilot.reason is not None and "switched off" in direction.pilot.reason
+
+
+@pytest.mark.search_off
+def test_a_failed_skip_is_recorded_and_the_upload_approval_stands(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    submit = flow.machine.submit
+
+    def broken(stage: str, summary: str = "", by: str = "agent") -> None:
+        if stage == "gather.search":
+            raise OSError("disk full")
+        submit(stage, summary=summary, by=by)
+
+    monkeypatch.setattr(flow.machine, "submit", broken)
+    _to_gather_search(flow, SEEDS)
+    assert (flow.machine.current_checkpoint, flow.machine.status) == ("gather.search", "drafting")
+    events = flow.store.read("events")
+    assert [e.stage for e in events if e.kind == "stage.approve"][-1] == "gather.upload"
+    failed = [e for e in events if e.kind == GATHER_SKIP_FAILED]
+    assert [(e.stage, e.by) for e in failed] == [("gather.search", HUMAN)]
+    assert failed[0].data["error"] == "OSError: disk full"
+    assert "gather.upload" in failed[0].data["recover"]
+    assert not [e for e in events if e.kind == GATHER_SKIPPED]
+
+
+@pytest.mark.search_off
+def test_editing_queries_is_refused_while_off(flow: ProjectFlow) -> None:
+    with pytest.raises(TransitionError, match="switched off"):
+        prepare_plan_edit(flow, {"arxiv": "llm"}, HUMAN)

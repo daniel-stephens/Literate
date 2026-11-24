@@ -80,6 +80,8 @@ UPLOAD_CHECKPOINT = "gather.upload"
 """Approving it while searching is switched off also skips search and snowball (H2-16a)."""
 GATHER_SKIPPED = "gather.skipped"
 """A gather step closed without running because searching is switched off (H2-16a)."""
+GATHER_SKIP_FAILED = "gather.skip_failed"
+"""Closing a gather step as skipped failed; the upload approval stands (H2-16a)."""
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
 NOTE_WRITTEN = "note.written"
@@ -310,11 +312,31 @@ class ProjectFlow:
         The person's approval of the library is the decision that ends Gather, so the skips are
         made in their name through the stage machine (design rule 1 holds: nothing moves on
         without that approval), each with a ``gather.skipped`` event giving the reason.
+
+        A failure part-way is recorded as a ``gather.skip_failed`` event, never raised: the
+        upload approval already stands. Going back to ``gather.upload`` and approving it again
+        skips once more.
         """
         for checkpoint in (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT):
-            self._machine.start_drafting(checkpoint, by=by)
-            self._machine.submit(checkpoint, summary=SEARCH_OFF, by=by)
-            self._machine.approve(checkpoint, by=by)
+            try:
+                self._machine.start_drafting(checkpoint, by=by)
+                self._machine.submit(checkpoint, summary=SEARCH_OFF, by=by)
+                self._machine.approve(checkpoint, by=by)
+            except Exception as exc:  # recorded, never silent; the upload approval stands
+                _log.exception("skipping %s failed", checkpoint)
+                self._store.append(
+                    "events",
+                    Event(
+                        kind=GATHER_SKIP_FAILED,
+                        stage=checkpoint,
+                        by=by,
+                        data={
+                            "error": f"{type(exc).__name__}: {exc}",
+                            "recover": "go back to gather.upload and approve it again",
+                        },
+                    ),
+                )
+                return
             self._store.append(
                 "events",
                 Event(kind=GATHER_SKIPPED, stage=checkpoint, by=by, data={"reason": SEARCH_OFF}),

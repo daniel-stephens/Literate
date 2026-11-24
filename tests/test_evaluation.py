@@ -163,6 +163,23 @@ def test_a_full_run_reaches_done_and_measures(
     assert (project / "reports" / "prisma.json").is_file()
 
 
+@pytest.mark.search_off
+def test_a_full_run_with_searching_off_skips_search_on_the_upload_approval(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    root = tmp_path / "projects"
+    result = run_eval(root, pdfs, labels, _runtime())
+    assert result.reached == "done" and result.stopped is None
+    assert {"gather.search", "gather.snowball"} <= set(result.wall_seconds)
+    project = root / "eval-benchmarks"
+    events = [json.loads(line) for line in (project / "events.jsonl").read_text().splitlines()]
+    assert not [e for e in events if e["kind"] == "eval.skipped"]
+    assert [(e["stage"], e["by"]) for e in events if e["kind"] == "gather.skipped"] == [
+        ("gather.search", "auto"),
+        ("gather.snowball", "auto"),
+    ]
+
+
 def test_a_not_found_quote_stops_the_run_at_review(
     tmp_path: Path, pdfs: list[Path], labels: Path
 ) -> None:
