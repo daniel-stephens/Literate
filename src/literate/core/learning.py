@@ -25,6 +25,10 @@ ROUND_SIZE = 5
 """Papers a person labels in one round."""
 POOL_SIZE = 40
 """Unlabelled papers the agent tries in a round before the least sure are chosen."""
+HOLDOUT_DONE = "holdout.done"
+"""A blind check's result (H3-6): papers, agreement, kappa, whether it passed, the sample size."""
+HOLDOUT_ACCEPTED = "holdout.accepted"
+"""A person went ahead after a failed check, with a reason (H3-6)."""
 LEARNING_ROUND = "learning.round"
 """The event a round leaves: its number, the guide, the pool's verdicts, the papers chosen."""
 
@@ -82,6 +86,38 @@ def learning_rounds(store: ProjectStore) -> list[LearningRound]:
     return rounds
 
 
+def failed_checks(store: ProjectStore) -> int:
+    """Blind checks under the current criteria that fell below the threshold (H3-6)."""
+    versions = screening_versions(store)
+    return sum(
+        1
+        for e in store.read("events")
+        if e.kind == HOLDOUT_DONE
+        and e.data.get("protocol_version") in versions
+        and e.data.get("passed") is False
+    )
+
+
+def learning_target(store: ProjectStore) -> int:
+    """How many calibration papers the rounds fill: ``calibration_size``, and one more round of
+    :data:`ROUND_SIZE` for each failed blind check (H3-6)."""
+    return store.settings.calibration_size + ROUND_SIZE * failed_checks(store)
+
+
+def check_settled(store: ProjectStore) -> bool:
+    """The latest blind check passed, or a person went ahead after it (H3-6)."""
+    versions = screening_versions(store)
+    latest = None
+    for event in store.read("events"):
+        check = event.kind == HOLDOUT_DONE and event.data.get("protocol_version") in versions
+        went_ahead = event.kind == HOLDOUT_ACCEPTED and latest is not None
+        if check or went_ahead:
+            latest = event
+    if latest is None:
+        return False
+    return latest.kind == HOLDOUT_ACCEPTED or latest.data.get("passed") is True
+
+
 def round_one(seeded_sample: Sequence[str], labelled: Collection[str], size: int) -> list[str]:
     """Round 1: the first :data:`ROUND_SIZE` papers of the seeded sample, and any other paper of
     it a person had already labelled, so labels given the classic way still count."""
@@ -99,10 +135,11 @@ def rounds_sample(store: ProjectStore, seeded: Sequence[str]) -> list[str] | Non
     size = store.settings.calibration_size
     library = set(store.list_papers())
     start = rounds[0].round_one
+    target = learning_target(store)
     chosen = [p for p in start if p in library] if start else list(seeded[: min(ROUND_SIZE, size)])
     for item in rounds:
         chosen.extend(p for p in item.picked if p in library)
-    return list(dict.fromkeys(chosen))[:size]
+    return list(dict.fromkeys(chosen))[:target]
 
 
 def least_sure(pool: Sequence[PoolVerdict], n: int) -> list[str]:
@@ -122,12 +159,12 @@ def least_sure(pool: Sequence[PoolVerdict], n: int) -> list[str]:
 def learning_needs(store: ProjectStore, sample: Sequence[str]) -> str | None:
     """Why screening must wait for another round, or ``None``: rounds are under way and the
     sample is short of ``calibration_size`` while the library has more papers."""
-    if not learning_rounds(store):
+    if not learning_rounds(store) or check_settled(store):
         return None
     chosen = set(sample)
     labelled = latest_human_decisions(store)
     left = [p for p in store.list_papers() if p not in chosen and p not in labelled]
-    target = min(store.settings.calibration_size, len(sample) + len(left))
+    target = min(learning_target(store), len(sample) + len(left))
     if len(sample) >= target:  # full, or no paper is left for a round to choose
         return None
     return (

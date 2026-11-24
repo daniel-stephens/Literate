@@ -29,6 +29,7 @@ from literate.core.decisions import (
 )
 from literate.core.flow import ProjectFlow
 from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
+from literate.core.holdout import below_message, check_state, record_check
 from literate.core.learning import learning_needs
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, DecisionValue, Event, PaperRecord
@@ -331,14 +332,6 @@ def run_filter(
     sample = calibration_sample(store)
     labelled = latest_human_decisions(store)
     unlabelled = [p for p in sample if p not in labelled]
-    waiting = learning_needs(store, sample)  # rounds under way, the sample not full (H3-5)
-    if waiting is not None and not unlabelled:
-        return FilterOutcome(
-            ok=False,
-            stop_reason="needs_labels",
-            counts=_counts(latest_agent_decisions(store)),
-            reason=f"needs_labels: {waiting}",
-        )
     if unlabelled:
         shown = ", ".join(unlabelled[:5]) + (", …" if len(unlabelled) > 5 else "")
         return FilterOutcome(
@@ -351,16 +344,48 @@ def run_filter(
                 f"person's decision before the agent screens ({shown})"
             ),
         )
+    check = check_state(store, sample)  # the blind check (H3-6)
+    if check.status == "failed" and check.latest is not None:
+        return _stop(flow, "below_threshold", below_message(check.latest), 0, 0.0)
+    waiting = learning_needs(store, sample)  # rounds under way, the sample not full (H3-5)
+    if waiting is not None:
+        return FilterOutcome(
+            ok=False,
+            stop_reason="needs_labels",
+            counts=_counts(latest_agent_decisions(store)),
+            reason=f"needs_labels: {waiting}",
+        )
+    checking = list(check.papers) if check.status == "pending" else []
+    blind = [p for p in checking if p not in labelled]
+    if blind:
+        shown = ", ".join(blind[:5]) + (", …" if len(blind) > 5 else "")
+        return FilterOutcome(
+            ok=False,
+            stop_reason="needs_labels",
+            counts=_counts(latest_agent_decisions(store)),
+            missing=tuple(blind),
+            reason=(
+                f"needs_labels: label the {len(blind)} blind check papers before the agent "
+                f"screens them; agreement on them decides whether it screens alone ({shown})"
+            ),
+        )
     screened = 0
     attempted = 0
     cost = 0.0
     guide = adopted_guide(store)  # once per run, not per paper
     done = set(latest_agent_decisions(store))
-    in_sample = set(sample)
-    order = [*sample, *(p for p in papers if p not in in_sample)]
+    first = [*sample, *checking]
+    in_first = set(first)
+    order = [*first, *(p for p in papers if p not in in_first)]
+    checked = not checking
     for index, paper_id in enumerate(order):
         if index == len(sample):
             record_calibration(store)  # the sample is screened: note the result before the rest
+        if index == len(first) and not checked:  # sample and check papers screened: measure
+            checked = True
+            result = record_check(store, checking, len(sample))
+            if not result.passed:
+                return _stop(flow, "below_threshold", below_message(result), screened, cost)
         if paper_id in done:
             continue
         if max_papers is not None and attempted >= max_papers:
@@ -389,6 +414,10 @@ def run_filter(
         if outcome is not None and not outcome.ok and outcome.stop_reason in HANDED_OVER:
             _hand_over(store, paper_id, outcome.reason or outcome.stop_reason, guide)
     record_calibration(store)  # a library that is all sample
+    if not checked and attempted_all(order, max_papers, attempted):  # no paper after the check
+        result = record_check(store, checking, len(sample))
+        if not result.passed:
+            return _stop(flow, "below_threshold", below_message(result), screened, cost)
     current = latest_agent_decisions(store)
     missing = [p for p in papers if p not in current]
     if missing:
@@ -432,6 +461,11 @@ def _hand_over(
             guide_version=guide.version if guide else None,
         ),
     )
+
+
+def attempted_all(order: list[str], max_papers: int | None, attempted: int) -> bool:
+    """The loop went through every paper (``max_papers`` did not stop it early)."""
+    return max_papers is None or attempted < max_papers
 
 
 def _counts(current: dict[str, Decision]) -> dict[str, int]:

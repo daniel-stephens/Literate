@@ -27,6 +27,7 @@ from literate.core.decisions import (
     latest_human_decisions,
 )
 from literate.core.flow import full_runs, queries_approval
+from literate.core.holdout import check_state
 from literate.core.models import PaperRecord
 from literate.core.prisma import identification
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
@@ -363,6 +364,19 @@ def _show_filter(store: ProjectStore, out: View) -> None:
             for d in report.disagreements
         ),
     )
+    if report.sample and len(report.labelled) == len(report.sample):  # the check comes after it
+        state = check_state(store, report.sample)
+        out.fact(
+            "check",
+            state.model_dump(mode="json"),
+            f"blind check: {state.status}"
+            + (f", papers {', '.join(state.papers)}" if state.papers else "")
+            + (
+                ""
+                if state.latest is None or state.latest.kappa is None
+                else f", latest kappa {state.latest.kappa:.2f}"
+            ),
+        )
     final = final_decisions(store)
     totals = {"include": 0, "exclude": 0, "unsure": 0}
     for item in final.values():

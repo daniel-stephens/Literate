@@ -41,6 +41,7 @@ from literate.core.decisions import (
 )
 from literate.core.flow import ProjectFlow, require_searching
 from literate.core.guide import GuideError, adopt_guide
+from literate.core.holdout import accept_check
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.protocol import ProtocolError, parse_question_list
@@ -680,6 +681,19 @@ def cmd_next_round(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_accept_check(args: argparse.Namespace, out: Output) -> int:
+    """Go ahead after a failed blind check, with a reason the checklist reports (H3-6)."""
+    store = _open(args)
+    try:
+        check = accept_check(store, args.reason, by=_human(args))
+    except ValueError as exc:
+        raise CliError(str(exc)) from exc
+    out.fact("accepted", check.accepted)
+    out.fact("kappa", check.kappa)
+    out.fact("next", f"literate run {store.slug} filter  (screens the rest)")
+    return EXIT_OK
+
+
 def cmd_adopt_guide(args: argparse.Namespace, out: Output) -> int:
     """Adopt a screening guide version; the filter agent reads it from then on."""
     store = _open(args)
@@ -1221,6 +1235,14 @@ def build_parser() -> argparse.ArgumentParser:
     rounds.add_argument("--runtime", default=None, help="runtime for this round")
     rounds.add_argument("--model", default=None, help="model name for this round")
     rounds.set_defaults(func=cmd_next_round)
+
+    accept = sub.add_parser(
+        "accept-check", help="go ahead after a failed blind check, with a reason (filter)"
+    )
+    accept.add_argument("slug")
+    accept.add_argument("--reason", required=True, help="why you go ahead (in the checklist)")
+    accept.add_argument("--by", default=None, help="your id (default: $USER)")
+    accept.set_defaults(func=cmd_accept_check)
 
     adopt = sub.add_parser("adopt-guide", help="adopt a screening guide version (filter)")
     adopt.add_argument("slug")

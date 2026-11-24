@@ -1828,3 +1828,32 @@ def test_next_round_waits_for_the_labels(
     _to_filter(flow, start=False, papers=PAPERS + MORE)
     code, _, err = run(tmp_path, "next-round", "demo", capsys=capsys)
     assert code == EXIT_USER_ERROR and "label the 5 chosen papers first" in err
+
+
+# ---- accept-check and the blind check in show (H3-6a) ----------------------------------------
+
+
+@pytest.mark.blind_check
+def test_show_filter_names_the_check_and_accept_check_goes_ahead(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from literate.stages.filter import run_filter
+    from tests.stages.test_filter import PAPERS, _to_filter
+    from tests.stages.test_holdout import _agent, _check_papers, _label_as_agent
+    from tests.stages.test_learning import MORE, _seeded
+
+    flow = ProjectFlow(new(tmp_path, capsys))
+    _to_filter(flow, start=False, papers=PAPERS + MORE)
+    _label_as_agent(flow, _seeded(flow)[:20])
+    code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
+    assert code == EXIT_OK and "blind check: pending, papers " in out
+    code, _, err = run(tmp_path, "accept-check", "demo", "--reason", "x", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "no failed blind check" in err
+    _label_as_agent(flow, _check_papers(flow), agree=False)
+    run_filter(flow, *_agent(flow))
+    code, out, err = run(
+        tmp_path, "accept-check", "demo", "--reason", "borderline papers", capsys=capsys
+    )
+    assert code == EXIT_OK, err and "accepted: borderline papers" in out
+    code, out, _ = run(tmp_path, "show", "demo", "filter", capsys=capsys)
+    assert "blind check: accepted" in out

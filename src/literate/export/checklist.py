@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
 from literate.core.calibration import CalibrationReport, calibration_report
+from literate.core.holdout import KAPPA_THRESHOLD, Check, checks
 from literate.core.prisma import Prisma, prisma
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.review_types import ReviewSettings
@@ -102,6 +103,8 @@ class _Facts(BaseModel):
     strategy: SearchStrategy
     counts: Prisma
     calibration: CalibrationReport | None
+    checks: tuple[Check, ...] = ()
+    """The blind checks under the current criteria (H3-6)."""
     answers_by: tuple[int, int]
     """(answers from people, answers from the agent) among the final answers."""
     report: str | None
@@ -159,6 +162,7 @@ def _facts(store: ProjectStore) -> _Facts:
         strategy=search_strategy(store),
         counts=counts,
         calibration=calibration_report(store) if counts.screening.screened else None,
+        checks=tuple(checks(store)),
         answers_by=(sources.count("person"), sources.count("agent")),
         report=f"report.v{reports[-1]:03d}.md" if reports else None,
         signed_off=store.meta.current_stage == "done",
@@ -318,9 +322,34 @@ def _selection(f: _Facts) -> _Filled:
         )
     elif cal is not None and cal.sample:
         text += f" Calibration sample: {len(cal.sample)} papers, not yet labelled."
+    text += _checks_text(f.checks)
     if screen.awaiting:
         return "partly", text + f" {screen.awaiting} papers are still to screen.", ["screening.csv"]
     return "reported", text, ["screening.csv"]
+
+
+def _checks_text(done: tuple[Check, ...]) -> str:
+    """The blind checks (H3-6): each one's agreement and kappa, and how it ended."""
+    text = ""
+    for number, check in enumerate(done, start=1):
+        kappa = "undefined" if check.kappa is None else f"{check.kappa:.2f}"
+        agree = 0.0 if check.agreement is None else check.agreement
+        label = "Blind check" if len(done) == 1 else f"Blind check {number}"
+        text += (
+            f" {label} on {check.n} papers labelled before the agent screened them: agreement "
+            f"{agree:.0%}, Cohen's kappa {kappa}"
+        )
+        if check.passed:
+            text += f", at or above {KAPPA_THRESHOLD}, so the agent screened the rest."
+        elif check.accepted is not None:
+            text += (
+                f", below {KAPPA_THRESHOLD}; the reviewers went ahead with the agent: "
+                f"{check.accepted}"
+            )
+            text += "" if check.accepted.endswith(".") else "."
+        else:
+            text += f", below {KAPPA_THRESHOLD}."
+    return text
 
 
 def _checked(settings: ReviewSettings) -> str:
