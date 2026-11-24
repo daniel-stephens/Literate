@@ -49,7 +49,8 @@ export default function ScreeningGuide({
   const [overturns, setOverturns] = useState<Overturns | null>(null);
   const [rescreenJob, setRescreenJob] = useState<string | null>(null);
   const named = person.trim() !== "";
-  const working = busy || rescreenJob !== null; // the project is busy: other actions would conflict
+  // the project is busy (a re-screen or a guide draft running): other actions would conflict
+  const working = busy || rescreenJob !== null || jobId !== null;
 
   useEffect(() => {
     let live = true;

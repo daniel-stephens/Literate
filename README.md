@@ -12,6 +12,59 @@ This repository is built autonomously by coding agents. Start with:
 - `docs/DECISIONS.md`: decisions so far
 - `docs/PROGRESS.md`: what has been done
 
+## Quick start (researchers)
+
+A scoping review in the web UI, from a question to a report you can cite. You decide at every
+step; the agents draft, and nothing moves on until you approve it.
+
+1. **Start the app.** `make setup` once, then `make web`, and open the address it prints (usually
+   http://localhost:5173). Create a project and type your name in the header: every decision is
+   recorded under it. The Project page shows the LLM in use and the spending so far.
+2. **Scoping: the protocol.** Describe your review in the chat; the agent asks a few questions,
+   then **Draft the protocol** writes the research questions, what to extract from each paper, and
+   the inclusion and exclusion criteria. Edit it with **Edit protocol** or send it back. Before
+   you approve, **Try the criteria on your papers**: the filter agent screens the papers you
+   uploaded against the draft criteria (nothing is recorded), so a criterion that would exclude
+   your own papers shows up now, not after screening.
+3. **Gather: your papers.** Upload the PDFs (or add them on the Project or Scoping page). In this
+   version papers come in by upload only: database search is switched off. **Next: screen the
+   papers** approves the library.
+4. **Filter: screening, and earning trust.**
+   - Label the calibration papers yourself: Include, Exclude or Unsure, the criteria it rests on
+     and a reason, and optionally **Your note** on what tipped it. You never see the agent's
+     verdict on a paper before you label it.
+   - **Learning rounds** (optional): label 5, then **Start the next round**: the agent tries
+     papers with your guide and picks the 5 it is least sure of for you, until 20 are labelled.
+   - **Your screening guide**: **Draft a guide from my decisions** turns your labels, reasons and
+     notes into rules, each citing the papers it came from; **Adopt this guide** puts it in force.
+   - **Blind check**: label 10 more papers the guide never learned from. The agent screens the
+     rest alone only if it agrees with you there (Cohen's kappa at least 0.7); otherwise you
+     choose another round, going ahead with a reason (reported in the checklist), or deciding
+     the rest yourself.
+   - **Run the filter agent**, then check what the review type asks you to (for a scoping review:
+     its includes and unsures). Papers it could not screen come to you. When you overturn it, the
+     next guide learns from that; **Re-screen with guide vN** applies a new guide to the papers it
+     decided alone. Approve the screening.
+5. **Review: answers with evidence.** **Run the review agent**: it answers each question for each
+   included paper with a quote and page, and every quote is checked against the paper's text. You
+   check a calibration sample and any answer whose quote did not match, then approve.
+6. **Synthesis: the report.** **Write the report**: themes, gaps and contradictions for each
+   question, every claim citing its papers; each citation opens the paper's quotes beside the
+   text. Approving signs it off and writes the files.
+
+**What you get** (the Synthesis page's Downloads, and `reports/` in the project folder): the report,
+the PRISMA flow and counts, the screening record and the charting table (CSV), the references
+(BibTeX), the search-strategy appendix, and the PRISMA-ScR checklist filled from what the project
+recorded, including the calibration and the blind check.
+
+**Cost.** Each agent call is costed and capped by the budget on the Project page. The recorded
+evaluation runs with gpt-4o-mini cost about $0.12 to $0.15 for 20 papers from screening to report
+(`docs/PROGRESS.md`); cost grows with the number of papers. A local LLM costs nothing.
+
+**Not in this version.** Database search and snowballing are switched off (papers come in by
+upload). Systematic and rapid reviews exist as settings, but their own checklists (PRISMA 2020,
+risk of bias) are not built yet: use the scoping type.
+
 ## Quick start (developers)
 
 ```

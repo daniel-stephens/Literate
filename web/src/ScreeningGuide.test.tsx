@@ -264,4 +264,3 @@ describe("ScreeningGuide (H3-4c)", () => {
     expect(await within(panel).findByText(/You overturned the agent on 3 papers so far/)).toBeInTheDocument();
   });
 });
-
