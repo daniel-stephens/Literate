@@ -50,8 +50,9 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
 6. **filter**: label the calibration sample (`decide`, one paper or `--file labels.yaml`, with
    `--note` for your own thinking); `draft-guide` has the guide agent turn your decisions, notes and
    Filter chat into a screening guide (rules citing the papers they came from), which the filter
-   agent reads once you `adopt-guide` it; `run` screens the library; `confirm` or `decide` the decisions the bundle says a person must check (or
-   `submit filter` after deciding every paper yourself); `approve`.
+   agent reads once you `adopt-guide` it; `run` screens the library; `confirm` or `decide` the
+   decisions the bundle says a person must check (or `submit filter` after deciding every paper
+   yourself); `approve`.
 7. **review**: `run` answers the calibration sample first; check it with `answer … --verify` or
    `--answer … --quote … --page N`; `run` again for the rest; check failed quotes; `approve`.
 8. **synthesis**: `run` drafts the report; `show`; `approve` signs off and writes the exports.

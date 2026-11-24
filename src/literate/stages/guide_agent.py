@@ -100,6 +100,7 @@ def guide_output_schema(protocol: Protocol, papers: list[str]) -> dict[str, Any]
         "properties": {
             "rules": {
                 "type": "array",
+                "minItems": 1,
                 "maxItems": MAX_RULES,
                 "items": {
                     "type": "object",
@@ -138,7 +139,8 @@ def check_draft(flow: ProjectFlow) -> tuple[int, Protocol, dict[str, Decision]]:
     version = store.meta.protocol_version
     if version < 1:
         raise TransitionError("the project has no adopted protocol; approve scoping first")
-    decided = latest_human_decisions(store)
+    library = set(store.list_papers())
+    decided = {p: d for p, d in latest_human_decisions(store).items() if p in library}
     if not decided:
         raise TransitionError("decide some papers first: the guide is learned from your decisions")
     return version, protocol_from_yaml(store.read_version("protocol", version)), decided
@@ -181,6 +183,7 @@ def draft_guide(
     output = result.output if isinstance(result.output, dict) else {}
     try:
         guide = check_guide(store, protocol, version, list(output.get("rules") or []), AGENT_ID)
+        _check_grounded(guide.rules, set(decided))
     except GuideError as exc:
         return _failed(store, "invalid_output", f"invalid_output: {exc}", result)
     number = store.write_version("guide", guide_to_yaml(guide))
@@ -252,6 +255,23 @@ def guide_request(
         f"The guide in force, to revise:\n{data_text(guide_message(adopted))}" if adopted else "",
     ]
     return "\n\n".join(p for p in parts if p)
+
+
+def _check_grounded(rules: Any, decided: set[str]) -> None:
+    """Rule 2 in code, whatever the runtime enforced: a draft has rules, and each cites at least
+    one paper a person decided.
+
+    Raises:
+        GuideError: no rules, a rule citing no paper, or one citing a paper no person decided.
+    """
+    if not rules:
+        raise GuideError("the draft has no rules")
+    for rule in rules:
+        if not rule.from_papers:
+            raise GuideError(f"{rule.id} cites no paper")
+        undecided = [p for p in rule.from_papers if p not in decided]
+        if undecided:
+            raise GuideError(f"{rule.id} cites {undecided[0]!r}, which no person decided")
 
 
 def _failed(store: ProjectStore, stop_reason: str, reason: str, result: Any) -> GuideOutcome:

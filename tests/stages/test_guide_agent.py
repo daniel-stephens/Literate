@@ -126,3 +126,37 @@ def test_refusals_write_nothing(tmp_path: Path) -> None:
         _draft(undecided, FakeTurn.final({"rules": [RULE]}))
     for project in (early, undecided):
         assert not [e for e in project.store.read("events") if e.kind == "agent.run"]
+
+
+def test_a_new_draft_leaves_the_adopted_guide_in_force(flow: ProjectFlow) -> None:
+    first, _ = _draft(flow, FakeTurn.final({"rules": [RULE]}))
+    adopt_guide(flow.store, first.guide_version, by=HUMAN)
+    second, _ = _draft(flow, FakeTurn.final({"rules": [{**RULE, "text": "A newer pattern."}]}))
+    assert second.guide_version == 2
+    assert adopted_guide(flow.store).version == 1  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("rules", "why"),
+    [
+        ([], "the draft has no rules"),
+        ([{**RULE, "from_papers": []}], "G1 cites no paper"),
+        ([{**RULE, "from_papers": ["p-text"]}], "G1 cites 'p-text', which no person decided"),
+    ],
+)
+def test_ungrounded_rules_fail_even_past_a_lax_runtime(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch, rules: list[Any], why: str
+) -> None:
+    import literate.stages.guide_agent as module
+
+    lax = {"type": "object"}  # a runtime that enforced no schema would pass anything
+    monkeypatch.setattr(module, "guide_output_schema", lambda *_: lax)
+    outcome, _ = _draft(flow, FakeTurn.final({"rules": rules}))
+    assert not outcome.ok and outcome.reason == f"invalid_output: {why}"
+    assert flow.store.list_versions("guide") == []
+
+
+def test_decisions_on_papers_no_longer_in_the_library_do_not_count(flow: ProjectFlow) -> None:
+    (flow.store.path / "papers" / "p-abs.json").unlink()
+    with pytest.raises(TransitionError, match="decide some papers first"):
+        check_draft(flow)
