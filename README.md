@@ -4,14 +4,6 @@ The engine for LITERATE, an end-to-end literature review agent: a pipeline of si
 filter, review, synthesis), each drafted by an agent and approved by a person, with every decision, quote
 and cost saved to the project folder.
 
-This repository is built autonomously by coding agents. Start with:
-- `KICKOFF.md`: how to start a run
-- `AGENTS.md`: how the agents work (issues, PRs, independent review, merge)
-- `docs/SPEC.md`: what is being built, and the backlog
-- `docs/architecture.md`: how the built parts work (project store, …)
-- `docs/DECISIONS.md`: decisions so far
-- `docs/PROGRESS.md`: what has been done
-
 ## Quick start (researchers)
 
 A scoping review in the web UI, from a question to a report you can cite. You decide at every
@@ -58,12 +50,24 @@ the PRISMA flow and counts, the screening record and the charting table (CSV), t
 recorded, including the calibration and the blind check.
 
 **Cost.** Each agent call is costed and capped by the budget on the Project page. The recorded
-evaluation runs with gpt-4o-mini cost about $0.12 to $0.15 for 20 papers from screening to report
-(`docs/PROGRESS.md`); cost grows with the number of papers. A local LLM costs nothing.
+evaluation runs (`eval/results/`) cost $0.09 to $0.15 each with gpt-4o-mini on 20 papers, and $1.62
+to $2.24 with gpt-4.1; not every run reached the report, and they predate guide drafting, learning
+rounds and the blind check, which add calls. Cost grows with the number of papers; a local LLM costs
+nothing.
 
 **Not in this version.** Database search and snowballing are switched off (papers come in by
 upload). Systematic and rapid reviews exist as settings, but their own checklists (PRISMA 2020,
 risk of bias) are not built yet: use the scoping type.
+
+## For developers
+
+This repository is built autonomously by coding agents. Start with:
+- `KICKOFF.md`: how to start a run
+- `AGENTS.md`: how the agents work (issues, PRs, independent review, merge)
+- `docs/SPEC.md`: what is being built, and the backlog
+- `docs/architecture.md`: how the built parts work (project store, …)
+- `docs/DECISIONS.md`: decisions so far
+- `docs/PROGRESS.md`: what has been done
 
 ## Quick start (developers)
 
