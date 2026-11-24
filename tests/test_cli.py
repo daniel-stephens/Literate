@@ -1792,3 +1792,39 @@ def test_draft_guide_is_refused_before_filter(
 def _to_filter_from_project(flow: ProjectFlow, to_filter: Any) -> None:
     """``_to_filter`` for a project ``new`` created (its project checkpoint awaits review)."""
     to_filter(flow, start=False)
+
+
+# ---- next-round (H3-5a) ----------------------------------------------------------------------
+
+
+def test_next_round_picks_papers_to_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.calibration import seeded_order
+    from tests.stages.test_filter import PAPERS, _output, _to_filter
+    from tests.stages.test_learning import MORE
+
+    store = new(tmp_path, capsys)
+    flow = ProjectFlow(store)
+    _to_filter(flow, start=False, papers=PAPERS + MORE)
+    first = seeded_order("demo:protocol-v1", store.list_papers())[:5]
+    flow.decide([(p, "include", "I1", "fits") for p in first], by="dana")
+    monkeypatch.setattr(
+        "literate.cli.make_runtime",
+        lambda name, tracker, **kw: FakeRuntime([FakeTurn.final(_output())], tracker),
+    )
+    code, out, err = run(tmp_path, "next-round", "demo", "--runtime", "fake", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "round: 2" in out and "tried: 40" in out and "picked: " in out
+
+
+def test_next_round_waits_for_the_labels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.stages.test_filter import PAPERS, _to_filter
+    from tests.stages.test_learning import MORE
+
+    flow = ProjectFlow(new(tmp_path, capsys))
+    _to_filter(flow, start=False, papers=PAPERS + MORE)
+    code, _, err = run(tmp_path, "next-round", "demo", capsys=capsys)
+    assert code == EXIT_USER_ERROR and "label the 5 chosen papers first" in err

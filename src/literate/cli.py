@@ -59,6 +59,7 @@ from literate.stages.chat import HISTORY, chat_turn
 from literate.stages.criteria_trial import check_trial, try_criteria
 from literate.stages.filter import run_filter
 from literate.stages.guide_agent import check_draft, draft_guide
+from literate.stages.learning import check_round, start_next_round
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
 from literate.stages.search import queries_ready, run_query_agent, run_searches
@@ -659,6 +660,26 @@ def cmd_draft_guide(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_next_round(args: argparse.Namespace, out: Output) -> int:
+    """Start the next active learning round: the agent tries a pool, the least sure are chosen."""
+    flow = ProjectFlow(_open(args))
+    check_round(flow)  # refused before a runtime is built
+    tracker, runtime, model = _runtime(args, flow.store)
+    outcome = start_next_round(flow, runtime, tracker, model=model)
+    if not outcome.ok:
+        out.fact("reason", outcome.reason)
+        out.flush()
+        sys.stderr.write(f"literate: the round did not start: {outcome.reason}\n")
+        return EXIT_FAILED
+    out.fact("round", outcome.round)
+    out.fact("tried", outcome.tried)
+    out.fact("picked", list(outcome.picked))
+    if outcome.stopped:
+        out.fact("stopped", outcome.stopped)
+    out.fact("next", f"label them: literate decide {flow.store.slug} <paper> … (filter)")
+    return EXIT_OK
+
+
 def cmd_adopt_guide(args: argparse.Namespace, out: Output) -> int:
     """Adopt a screening guide version; the filter agent reads it from then on."""
     store = _open(args)
@@ -1192,6 +1213,14 @@ def build_parser() -> argparse.ArgumentParser:
     guide.add_argument("--runtime", default=None, help="runtime for this draft")
     guide.add_argument("--model", default=None, help="model name for this draft")
     guide.set_defaults(func=cmd_draft_guide)
+
+    rounds = sub.add_parser(
+        "next-round", help="choose the next 5 calibration papers where the agent is least sure"
+    )
+    rounds.add_argument("slug")
+    rounds.add_argument("--runtime", default=None, help="runtime for this round")
+    rounds.add_argument("--model", default=None, help="model name for this round")
+    rounds.set_defaults(func=cmd_next_round)
 
     adopt = sub.add_parser("adopt-guide", help="adopt a screening guide version (filter)")
     adopt.add_argument("slug")
