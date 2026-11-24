@@ -21,7 +21,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.calibration import calibration_sample, record_calibration
-from literate.core.decisions import FILTER_AGENT, latest_agent_decisions, latest_human_decisions
+from literate.core.decisions import (
+    FILTER_AGENT,
+    UNSCREENED,
+    latest_agent_decisions,
+    latest_human_decisions,
+)
 from literate.core.flow import ProjectFlow
 from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
 from literate.core.machine import TransitionError
@@ -44,6 +49,9 @@ AGENT_ID = FILTER_AGENT
 """The ``by`` on the filter agent's decisions, tool calls and events."""
 SCREENING_FAILED = "screening.failed"
 """The event a screening that recorded no decision leaves, with the paper and the reason."""
+HANDED_OVER = ("invalid_output", "max_turns")
+"""Failures of the model on one paper: after the retry the paper goes to a person as ``unsure``
+(H7-1). Other failures (``error``: the runtime or the network) stop the run instead."""
 MAX_TEXT_CHARS = 4_000
 """Characters of a paper's first pages shown when it has no abstract."""
 
@@ -283,7 +291,10 @@ def run_filter(
     The adopted screening guide is read once, at the start: one adopted while the run is under way
     takes effect on the next run, and each decision records the ``guide_version`` it used.
 
-    A failed screening is retried once. Papers still without a decision fail the checkpoint
+    A failed screening is retried once. A paper whose output still fails (``invalid_output`` or
+    ``max_turns``: the model, not the runtime) gets the agent's ``unsure`` with criterion
+    :data:`~literate.core.decisions.UNSCREENED` and the failure as its reason, which a person must
+    check (H7-1). Papers still without a decision (a runtime ``error``) fail the checkpoint
     (``unscreened``, the count and the first ids), and the next run screens only them. When the
     budget runs out the run stops and fails the checkpoint (``budget``); decisions made so far are
     kept. ``max_papers`` caps how many papers this call tries (a retry is the same paper); papers
@@ -346,6 +357,7 @@ def run_filter(
         if max_papers is not None and attempted >= max_papers:
             break
         attempted += 1
+        outcome = None
         for _attempt in range(2):  # one retry
             if tracker.remaining() <= 0:
                 return _stop(flow, "budget", "budget: no budget left for screening", screened, cost)
@@ -365,6 +377,8 @@ def run_filter(
                 break
             if outcome.stop_reason == "budget":
                 return _stop(flow, "budget", outcome.reason or "budget", screened, cost)
+        if outcome is not None and not outcome.ok and outcome.stop_reason in HANDED_OVER:
+            _hand_over(store, paper_id, outcome.reason or outcome.stop_reason, guide)
     record_calibration(store)  # a library that is all sample
     current = latest_agent_decisions(store)
     missing = [p for p in papers if p not in current]
@@ -377,9 +391,37 @@ def run_filter(
         f"filter: {len(papers)} papers screened: {counts['include']} include, "
         f"{counts['exclude']} exclude, {counts['unsure']} unsure"
     )
+    unscreened = sum(1 for d in current.values() if d.criterion == UNSCREENED)
+    if unscreened:
+        summary += (
+            f"; the agent could not screen {unscreened} "
+            f"{'paper' if unscreened == 1 else 'papers'} (unsure, for a person to decide)"
+        )
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(
         ok=True, stop_reason="completed", screened=screened, counts=counts, cost_usd=cost
+    )
+
+
+def _hand_over(
+    store: ProjectStore, paper_id: str, failure: str, guide: AdoptedGuide | None
+) -> None:
+    """Record the agent's ``unsure`` on a paper it could not screen, for a person to decide."""
+    store.append(
+        "decisions",
+        Decision(
+            paper_id=paper_id,
+            stage=CHECKPOINT,
+            decision="unsure",
+            criterion=UNSCREENED,
+            reason=shorten(
+                f"The agent could not screen this paper ({failure}); a person decides it."
+            ),
+            confidence=0.0,
+            by=AGENT_ID,
+            protocol_version=store.meta.protocol_version,
+            guide_version=guide.version if guide else None,
+        ),
     )
 
 

@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.decisions import (
     FILTER,
     FILTER_AGENT,
+    UNSCREENED,
     latest_agent_decisions,
     latest_human_decisions,
 )
@@ -192,7 +193,9 @@ def checks_due(store: ProjectStore) -> list[str]:
     The bundle decides (SPEC §3.3): ``all`` checks every decision; ``unsure_and_includes``
     checks includes and unsures; ``spot_check:<f>`` checks a seeded sample of that fraction
     (:func:`spot_check_sample`). An agent exclude is always checked when the bundle's
-    ``agent_may_exclude_alone`` is false. Any person's decision for the paper counts as a check.
+    ``agent_may_exclude_alone`` is false. A paper the agent could not screen (criterion
+    :data:`~literate.core.decisions.UNSCREENED`) is always checked (H7-1). Any person's decision
+    for the paper counts as a check.
     """
     settings = store.settings
     checks = settings.checks
@@ -203,6 +206,7 @@ def checks_due(store: ProjectStore) -> list[str]:
         for paper, decision in agent.items()
         if checks.applies_to(decision.decision)
         or (decision.decision == "exclude" and not settings.agent_may_exclude_alone)
+        or decision.criterion == UNSCREENED
     }
     if checks.mode == "spot_check" and checks.fraction is not None:
         due.update(spot_check_sample(store, list(agent), checks.fraction))

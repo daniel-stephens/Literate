@@ -167,6 +167,16 @@ describe("Filter page", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/confirmations")?.body).toEqual({ by: "dana", papers: ["p-due"] }));
   });
 
+  it("offers no Agree on a paper the agent could not screen (H7-1)", async () => {
+    const unscreened = { ...agent("p-due", "unsure"), criterion: "unscreened", confidence: 0, checks: [] };
+    const calls = server("awaiting_review", { ...SCREENED, decisions: [agent("p-cal", "include"), unscreened, agent("p-done", "include")] });
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    expect(within(panel).queryByRole("button", { name: /Agree with the agent/ })).not.toBeInTheDocument();
+    await userEvent.keyboard("a");
+    expect(calls.some((c) => c.path === "/projects/demo/confirmations")).toBe(false);
+  });
+
   it("moves with j and k, and chooses a decision with i", async () => {
     server("awaiting_review", SCREENED);
     await open();

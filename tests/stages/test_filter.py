@@ -459,3 +459,157 @@ def test_the_prompt_spells_out_exclusion_verdicts() -> None:
     assert 'against "The paper is not written in English", an English paper is "not_met"' in system
     not_met = '"not_met": the paper clearly does not (for an exclusion criterion: the reason does '
     assert not_met + "not apply to this paper)" in system
+
+
+# ---- a paper the agent cannot screen goes to a person (H7-1) -----------------------------------
+
+
+BAD = {"checks": [], "reason": "x"}  # fails the output schema on every turn
+MORE = tuple(
+    PaperRecord(id=f"p-{n:02d}", title=f"Paper {n}", abstract="We evaluate LLMs.")
+    for n in range(20)
+)
+
+
+@pytest.fixture
+def big(tmp_path: Path) -> tuple[ProjectFlow, str]:
+    """At ``filter`` with 22 papers, the sample of 20 labelled; and a paper outside the sample."""
+    from literate.core.calibration import calibration_sample
+
+    flow = ProjectFlow.create(tmp_path, "big", "Big library", "scoping")
+    _to_filter(flow, start=False, papers=PAPERS + MORE)
+    sample = label_sample(flow)
+    outside = next(p for p in flow.store.list_papers() if p not in sample)
+    assert len(calibration_sample(flow.store)) == 20
+    return flow, outside
+
+
+def _filter_failing(flow: ProjectFlow, failing: str, bad: FakeTurn, **kw: Any) -> Any:
+    """Run the filter; every turn for paper ``failing`` is ``bad``, every other paper screens."""
+    tracker = CostTracker(flow.store, budget_usd=kw.pop("budget", 5.0))
+
+    def script(messages: list[Any]) -> FakeTurn:
+        return bad if f"Paper id: {failing}\n" in messages[0].content else FakeTurn.final(_output())
+
+    runtime = FakeRuntime(script, tracker, model="fake-1")
+    return run_filter(flow, runtime, tracker, **kw), runtime
+
+
+def test_a_paper_failing_its_output_twice_goes_to_a_person_as_unsure(
+    big: tuple[ProjectFlow, str],
+) -> None:
+    from literate.core.calibration import checks_due
+    from literate.core.decisions import UNSCREENED
+
+    flow, paper = big
+    outcome, _ = _filter_failing(flow, paper, FakeTurn.final(BAD))
+    assert outcome.ok and outcome.stop_reason == "completed" and outcome.screened == 21
+    assert outcome.counts == {"include": 21, "exclude": 0, "unsure": 1}
+    assert flow.machine.status == "awaiting_review"
+    decision = latest_agent_decisions(flow.store)[paper]
+    assert (decision.decision, decision.criterion, decision.confidence) == (
+        "unsure",
+        UNSCREENED,
+        0.0,
+    )
+    assert decision.by == AGENT_ID and decision.protocol_version == flow.store.meta.protocol_version
+    assert decision.reason.startswith("The agent could not screen this paper (invalid_output")
+    assert decision.reason.endswith("a person decides it.")
+    assert len(_events(flow, SCREENING_FAILED)) == 2  # the first try and the retry
+    summary = _events(flow, "stage.submit")[-1].data["summary"]
+    assert summary.endswith("; the agent could not screen 1 paper (unsure, for a person to decide)")
+    assert paper in checks_due(flow.store)
+
+
+@pytest.mark.parametrize("checks", ["spot_check:0.01", "unsure_and_includes", "all"])
+def test_an_unscreened_paper_is_checked_under_every_bundle(
+    big: tuple[ProjectFlow, str], monkeypatch: pytest.MonkeyPatch, checks: str
+) -> None:
+    from literate.core.calibration import checks_due, spot_check_sample
+    from literate.core.review_types import HumanChecks
+
+    flow, paper = big
+    _filter_failing(flow, paper, FakeTurn.final(BAD))
+    settings = flow.store.settings
+    changed = settings.model_copy(update={"checks": HumanChecks.parse(checks)})
+    monkeypatch.setattr(type(flow.store), "settings", property(lambda _self: changed))
+    if changed.checks.mode == "spot_check":  # due for being unscreened, not for being sampled
+        agent = list(latest_agent_decisions(flow.store))
+        assert paper not in spot_check_sample(flow.store, agent, 0.01)
+    assert paper in checks_due(flow.store)
+
+
+def test_approving_filter_waits_for_a_person_on_an_unscreened_paper(
+    big: tuple[ProjectFlow, str],
+) -> None:
+    from literate.core.decisions import DecisionError
+
+    flow, paper = big
+    _filter_failing(flow, paper, FakeTurn.final(BAD))
+    with pytest.raises(DecisionError, match="could not screen this paper; decide it yourself"):
+        flow.confirm([paper], by=HUMAN)
+    records, _ = flow.confirm(None, by=HUMAN)  # "confirm all" leaves it out
+    assert records and paper not in [r.paper_id for r in records]
+    with pytest.raises(TransitionError):
+        flow.approve("filter", by=HUMAN)
+    flow.decide([(paper, "include", "I1", "about LLM evaluation")], by=HUMAN)
+    flow.approve("filter", by=HUMAN)
+    assert flow.machine.current_checkpoint == "review"
+
+
+LOOPING = FakeTurn.calls(ToolCall(id="c", name="read_brief", arguments={}))  # never a final answer
+
+
+def _attempts(flow: ProjectFlow, failing: str, first: FakeTurn, second: FakeTurn) -> Any:
+    """Run the filter; paper ``failing``'s first attempt plays ``first``, its retry ``second``."""
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    starts = 0
+
+    def script(messages: list[Any]) -> FakeTurn:
+        nonlocal starts
+        if f"Paper id: {failing}\n" not in messages[0].content:
+            return FakeTurn.final(_output())
+        if len(messages) == 1:  # a new attempt
+            starts += 1
+        return first if starts == 1 else second
+
+    return run_filter(flow, FakeRuntime(script, tracker, model="fake-1"), tracker)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "handed_over"),
+    [
+        (LOOPING, LOOPING, True),  # max_turns twice
+        (FakeTurn.failure("HTTP 500"), FakeTurn.final(BAD), True),  # the last failure counts
+        (FakeTurn.final(BAD), FakeTurn.failure("HTTP 500"), False),
+    ],
+    ids=["max_turns", "error-then-invalid", "invalid-then-error"],
+)
+def test_the_last_failure_decides_whether_a_person_gets_the_paper(
+    big: tuple[ProjectFlow, str], first: FakeTurn, second: FakeTurn, handed_over: bool
+) -> None:
+    from literate.core.decisions import UNSCREENED
+
+    flow, paper = big
+    outcome = _attempts(flow, paper, first, second)
+    if handed_over:
+        decision = latest_agent_decisions(flow.store)[paper]
+        assert outcome.ok and decision.criterion == UNSCREENED
+        failure = "max_turns" if first is LOOPING else "invalid_output"
+        assert decision.reason.startswith(f"The agent could not screen this paper ({failure}")
+    else:
+        assert not outcome.ok and outcome.stop_reason == "unscreened"
+        assert outcome.missing == (paper,)
+
+
+def test_a_runtime_error_still_fails_the_checkpoint(big: tuple[ProjectFlow, str]) -> None:
+    flow, paper = big
+    outcome, _ = _filter_failing(flow, paper, FakeTurn.failure("HTTP 500"))
+    assert not outcome.ok and outcome.stop_reason == "unscreened" and outcome.missing == (paper,)
+    assert paper not in latest_agent_decisions(flow.store)
+
+
+def test_max_papers_still_leaves_the_rest_unscreened(fresh: ProjectFlow) -> None:
+    outcome, _ = _filter_failing(fresh, "p-none", FakeTurn.final(BAD), max_papers=1)
+    assert not outcome.ok and outcome.stop_reason == "unscreened" and outcome.missing == ("p-text",)
+    assert all(d.criterion != "unscreened" for d in latest_agent_decisions(fresh.store).values())

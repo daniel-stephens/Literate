@@ -188,3 +188,13 @@ def test_a_protocol_without_research_questions_charts_every_question(tmp_path: P
     flow = _flow(tmp_path, protocol=plain)
     header, *_ = _rows(charting_csv(flow.store))
     assert header == [*CHARTING_FIXED, "Q1: Which?", "Q1 evidence"]
+
+
+def test_an_unscreened_criterion_reads_in_words() -> None:
+    from literate.core.decisions import UNSCREENED
+    from literate.export.tables import _criterion_text
+
+    assert _criterion_text(UNSCREENED, {"I1": "Evaluates an LLM"}) == (
+        "the agent could not screen this paper"
+    )
+    assert _criterion_text("I1", {"I1": "Evaluates an LLM"}) == "Evaluates an LLM"
