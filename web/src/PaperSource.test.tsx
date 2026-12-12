@@ -46,8 +46,8 @@ afterEach(() => {
 
 describe("PaperSource", () => {
   it("brings a second quote on the same page into view, in the text pane alone", async () => {
-    const page = vi.fn();
-    Element.prototype.scrollIntoView = page;
+    Element.prototype.scrollIntoView ??= () => {}; // jsdom has none; the spy below is restored after each test
+    const page = vi.spyOn(Element.prototype, "scrollIntoView");
     const { rerender, container } = render(source(FIRST));
     await screen.findByText("An early sentence about one thing.", { selector: "mark" });
     const pane = container.querySelector(".page-text") as HTMLElement;

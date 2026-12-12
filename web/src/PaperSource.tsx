@@ -12,7 +12,9 @@ interface Props {
   paper: Paper;
   /** The answer whose quote to find; null shows the paper with nothing marked. */
   answer: AnswerFact | null;
+  /** The person may take a selection as a quote (the stage is open to edits). */
   canTake: boolean;
+  /** The person has given their name; without it the take button is disabled. */
   named: boolean;
   /** Told the page on show, so an answer can start from it. */
   onShown?: (page: number) => void;
@@ -20,6 +22,8 @@ interface Props {
   onTake: (text: string, page: number) => void;
 }
 
+/** The paper's text or PDF at the page `answer` cites, its quote highlighted; a page turned by hand
+ * holds until another answer, or the same answer with another quote or page, is shown. */
 export default function PaperSource({ slug, paper, answer, canTake, named, onShown, onTake }: Props) {
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const [pagesError, setPagesError] = useState<string | null>(null);
@@ -46,7 +50,8 @@ export default function PaperSource({ slug, paper, answer, canTake, named, onSho
     () => (pages && answer?.found && answer.quote && answer.page ? locateQuote(pages, answer.quote, answer.page) : null),
     [pages, answer],
   );
-  // a page turned by hand holds until another answer is chosen; a reload builds equal, new objects
+  // the answer's identity and its quote's place: a page turned by hand holds while they stay (a
+  // reload builds equal, new objects) and is left when they change, also after a saved correction
   const chosen = answer ? JSON.stringify([answer.paper_id, answer.question_id, answer.quote, answer.page]) : "";
   const page = turned !== null && turned.answer === chosen ? turned.page : null;
   const setPage = (next: number) => setTurned({ answer: chosen, page: next });
