@@ -1,12 +1,14 @@
-// The Review stage (SPEC §3.8, §3.9 screen 4): the answer grid, papers × questions. Each cell is
-// the answer that stands, its quote check and who checked it; what needs the person and failed
-// quote checks come first. A cell opens the evidence panel: the quote highlighted in the paper's
+// The Review stage (SPEC §3.8, §3.9 screen 4): the workspace, one paper beside its answers
+// (PaperReview.tsx), and the answer grid, papers × questions. Each cell is the answer that stands,
+// its quote check and who checked it; what needs the person and failed quote checks come first.
+// A cell opens the evidence panel: the quote highlighted in the paper's
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
 import { Working } from "./PaperUpload";
+import PaperReview from "./PaperReview";
 import { useJob } from "./useJob";
 import { Blockers, Chips, Steps, count, typing } from "./Workbench";
 import {
@@ -38,6 +40,18 @@ function previousCell(rows: ReviewRow[], current: CellRef | null): CellRef | nul
   return nextCell(reversed, current);
 }
 
+type Layout = "papers" | "table";
+const LAYOUT_KEY = "literate.review.layout";
+
+/** The view this browser last chose; by paper when none or when storage is unavailable. */
+function savedLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "table" ? "table" : "papers";
+  } catch {
+    return "papers";
+  }
+}
+
 export default function ReviewPage({ slug, person, status, revision, onChanged }: Props) {
   const [facts, setFacts] = useState<ReviewFacts | null>(null);
   const [papers, setPapers] = useState<Paper[] | null>(null);
@@ -45,6 +59,8 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<ReviewChip | null>(null);
   const [open, setOpen] = useState<CellRef | null>(null);
+  const [layout, setLayout] = useState<Layout>(savedLayout);
+  const [editOpen, setEditOpen] = useState(false); // an open edit in the workspace holds the view
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
@@ -89,6 +105,11 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const anyNeeds = rows.some((r) => r.needsYou);
   const shownChip: ReviewChip = chip ?? (anyNeeds ? "needs" : "all");
   const shown = rows.filter((r) => rowMatches(r, shownChip));
+  // the workspace reaches every paper and keeps its place, whatever a save changes
+  const byTitle = useMemo(
+    () => [...rows].sort((x, y) => x.paper.title.localeCompare(y.paper.title) || x.paper.id.localeCompare(y.paper.id)),
+    [rows],
+  );
   const openRow = open ? rows.find((r) => r.paper.id === open.paper) ?? null : null;
   const openCell = openRow?.cells.find((c) => c.question.id === open?.question) ?? null;
 
@@ -110,6 +131,32 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
       onChanged();
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function chooseLayout(next: Layout) {
+    setLayout(next);
+    setChip(null);
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // the choice just lasts until the page is closed
+    }
+  }
+
+  /** Records from a paper card; the error comes back to show beside the answer. */
+  async function record(work: () => Promise<unknown>, message: string): Promise<string | null> {
+    setBusy(true);
+    try {
+      await work();
+      setNotice(message);
+      setReload((n) => n + 1);
+      onChanged();
+      return null;
+    } catch (err) {
+      return (err as Error).message;
     } finally {
       setBusy(false);
     }
@@ -213,21 +260,51 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
         <p className="quiet">No paper is included, so there is nothing to review.</p>
       ) : (
         <section className="grid-card" aria-label="Answers">
-          <Chips
-            chips={REVIEW_CHIPS}
-            chosen={shownChip}
-            count={(id) => rows.filter((r) => rowMatches(r, id)).length}
-            onChoose={setChip}
-          />
-          {shown.length === 0 ? (
+          <div className="review-layout" role="group" aria-label="View">
+            <button type="button" className={`chip-button${layout === "papers" ? " chosen" : ""}`} aria-pressed={layout === "papers"} onClick={() => chooseLayout("papers")}>
+              Paper by paper
+            </button>
+            <button type="button" className={`chip-button${layout === "table" ? " chosen" : ""}`} aria-pressed={layout === "table"} disabled={editOpen || busy} onClick={() => chooseLayout("table")}>
+              Summary table
+            </button>
+          </div>
+          {layout === "table" && (
+            <Chips
+              chips={REVIEW_CHIPS}
+              chosen={shownChip}
+              count={(id) => rows.filter((r) => rowMatches(r, id)).length}
+              onChoose={setChip}
+            />
+          )}
+          {layout === "papers" ? (
+            <PaperReview
+              rows={byTitle}
+              onEditing={setEditOpen}
+              slug={slug}
+              person={person}
+              editable={editable}
+              named={named}
+              busy={busy}
+              onVerify={(cell) => record(() => api.verify(slug, person.trim(), cell.paper, cell.question), "Accepted.")}
+              onSave={(cell, input) =>
+                record(
+                  () => api.answers(slug, person.trim(), [{ paper: cell.paper, question: cell.question, ...input }]),
+                  input.found ? "Your answer is recorded and quote-checked." : "Recorded as not reported.",
+                )
+              }
+            />
+          ) : shown.length === 0 ? (
             <p className="quiet">{shownChip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
           ) : (
             <Grid rows={shown} onOpen={setOpen} />
           )}
-          <p className="hint keys">
-            Open a cell to see its quote in the paper. In the panel: <kbd>j</kbd> <kbd>k</kbd> next / previous answer that
-            needs you · <kbd>v</kbd> verify · <kbd>Esc</kbd> close
-          </p>
+          {layout === "papers" && editable && !named && <p className="hint">Enter your name at the top to check answers.</p>}
+          {layout === "table" && (
+            <p className="hint keys">
+              Open a cell to see its quote in the paper. In the panel: <kbd>j</kbd> <kbd>k</kbd> next / previous answer that
+              needs you · <kbd>v</kbd> verify · <kbd>Esc</kbd> close
+            </p>
+          )}
         </section>
       )}
       {open && openRow && openCell && (

@@ -1428,3 +1428,11 @@ identification counts have no ids: they count records, and duplicates have no pa
 
 The web UI's Insights view (`web/src/Insights.tsx`, H5-9) draws these with plain HTML and CSS and only
 reads; each number lists its papers, and a paper opens in the viewer.
+
+## The Review workspace (`web/src/PaperReview.tsx`, H5-10)
+
+The Review page's default view: one paper at a time, `PaperSource` (its text or PDF, the evidence
+panel's pane) on the left and its answers on the right, from the same rows and API calls as the table
+(`reviewRows`, `verify`, `answers`). An edit uses the evidence panel's `Correction` form, so it needs a
+quote and a page, and an open edit holds the paper in place. The chosen view is kept in the browser's
+`localStorage`.
