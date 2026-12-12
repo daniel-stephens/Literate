@@ -39,14 +39,17 @@ beforeEach(() => {
   });
 });
 
+const ORIGINAL_SCROLL = Element.prototype.scrollIntoView;
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  Element.prototype.scrollIntoView = ORIGINAL_SCROLL; // undefined again where jsdom has none
 });
 
 describe("PaperSource", () => {
   it("brings a second quote on the same page into view, in the text pane alone", async () => {
-    Element.prototype.scrollIntoView ??= () => {}; // jsdom has none; the spy below is restored after each test
+    Element.prototype.scrollIntoView ??= () => {}; // jsdom has none; afterEach puts the original back
     const page = vi.spyOn(Element.prototype, "scrollIntoView");
     const { rerender, container } = render(source(FIRST));
     await screen.findByText("An early sentence about one thing.", { selector: "mark" });
