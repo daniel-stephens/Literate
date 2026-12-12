@@ -77,6 +77,12 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
   const [focus, setFocus] = useState<string>(cells[0]?.question.id ?? "");
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<Editing | null>(null);
+  // an edit closed by approval elsewhere is dropped, so a stage reopened in place starts clean
+  const [wasEditable, setWasEditable] = useState(editable);
+  if (editable !== wasEditable) {
+    setWasEditable(editable);
+    if (!editable) setEditing(null);
+  }
   const open = editing !== null && editable; // approved elsewhere: nothing is left to save or cancel
   useEffect(() => {
     onEditing(open);
@@ -85,7 +91,8 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
   /** What may be shown of an answer: nothing of a hidden one, not even to start an edit. */
   const shownAnswer = (cell: Cell) => (cell.blind && !revealed.has(cell.question.id) ? null : cell.answer);
   const focused = cells.find((c) => c.question.id === focus) ?? null;
-  const checked = cells.filter((c) => c.answer?.source === "person").length;
+  // an earlier answer to give again does not count until it is given again (#268)
+  const checked = cells.filter((c) => c.answer?.source === "person" && !c.again).length;
 
   return (
     <div className="workspace-panes">

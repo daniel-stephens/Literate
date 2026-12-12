@@ -71,6 +71,9 @@ describe("PaperReview", () => {
     expect(screen.queryByRole("button", { name: "Save my answer" })).toBeNull();
     expect(picker).toBeEnabled();
     expect(screen.queryByText(/Save or cancel your edit/)).toBeNull();
+    rerender(workspace({ editable: true })); // reopened in place: the old edit is gone
+    expect(screen.queryByRole("button", { name: "Save my answer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
   });
 
   it("asks again for a person's earlier answer, hidden until given, and starts the new one empty", async () => {
@@ -97,6 +100,7 @@ describe("PaperReview", () => {
     expect(screen.queryByText(/The agent's answer is hidden/)).toBeNull();
     expect(screen.queryByText("Earlier")).toBeNull();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(screen.getByText("0 of 1 checked")).toBeInTheDocument(); // not counted until given again
     await userEvent.click(screen.getByRole("button", { name: "Answer it yourself" }));
     expect(screen.getByLabelText("Answer")).toHaveValue("");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
