@@ -284,7 +284,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-11-24 16:57Z | #347 H2-16b the web UI's Gather is Upload only | #348 | 2 | The status carries `search`; Gather shows Upload alone and Next goes to screening; a stranded search step offers Go back. Round 1: Explore cards showed an environment variable to the person. | 7.05 |
 | 2026-11-24 17:13Z | #349 H7-1 a paper the agent cannot screen goes to a person | #350 | 2 | Found on *Corpus Generation*: gpt-4o-mini broke the screening schema twice on 2 of 111 papers and the whole stage failed. Now `unsure`/`unscreened`, always checked, not confirmable; a runtime error still fails. Round 1 caught Agree offered on such papers. | 7.05 |
 | 2026-11-24 17:32Z | #351 H7-2a try the draft criteria on the uploaded papers | #352 | 2 | Round 1 blocker: the trial's costs were recorded under `filter`; it now runs under `scoping`, read-only, without scoping's send-back notes, with the filter's retry. | 7.05 |
 | 2026-11-24 17:50Z | #353 H7-2b try the criteria from the Scoping page | #354 | 2 | Results lead with excluded/unsure papers; an older draft's trial shows criterion ids only. | 7.05 |
@@ -299,6 +298,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-11-24 21:22Z | #371 H3-7a learning from overturns; re-screen on request | #372 | 2 | Round 1 major: a paper the agent could not screen counted as an overturn and would have taught the guide a miss it never made. | 7.05 |
 | 2026-11-24 21:39Z | #373 H3-7b overturns and re-screening on the Filter page | #374 | 2 | No re-screen once approved; in review it says it reopens; other actions wait while a job runs. | 7.05 |
 | 2026-11-24 21:59Z | #375 H5-6 a quick start for researchers | #376 | 2 | Round 1 asked for costs from the recorded runs with their limits, not a round estimate. | 7.05 |
+| 2026-12-12 13:08Z | #378 H5-10a the paper pane as its own component | #379 | 2 | First half of the Review workspace, rebuilt from #313 (closed on the owner's decision). #313's unreviewed round-3 scroll fixes were reviewed here and approved; the page hold now follows the answer's quote and page. | 7.05 |
 
 ## Lead notes
 

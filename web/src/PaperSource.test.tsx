@@ -39,14 +39,17 @@ beforeEach(() => {
   });
 });
 
+const ORIGINAL_SCROLL = Element.prototype.scrollIntoView;
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  Element.prototype.scrollIntoView = ORIGINAL_SCROLL; // undefined again where jsdom has none
 });
 
 describe("PaperSource", () => {
   it("brings a second quote on the same page into view, in the text pane alone", async () => {
-    Element.prototype.scrollIntoView ??= () => {}; // jsdom has none; the spy below is restored after each test
+    Element.prototype.scrollIntoView ??= () => {}; // jsdom has none; afterEach puts the original back
     const page = vi.spyOn(Element.prototype, "scrollIntoView");
     const { rerender, container } = render(source(FIRST));
     await screen.findByText("An early sentence about one thing.", { selector: "mark" });
@@ -93,5 +96,25 @@ describe("PaperSource", () => {
     window.getSelection()?.addRange(range);
     await userEvent.click(screen.getByRole("button", { name: "Use selected text as the quote" }));
     expect(take).toHaveBeenCalledWith("An early sentence about one thing.", 1);
+  });
+
+  it("does not carry a page turned by hand from one hidden answer to the next", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ pages: [{ page: 1, text: TEXT }, { page: 2, text: "Page two text." }] }), { status: 200 }),
+      ),
+    );
+    const hidden = (choice: string) => (
+      <PaperSource slug="demo" paper={PAPER} answer={null} choice={choice} canTake named onTake={() => {}} />
+    );
+    const { rerender } = render(hidden("Q1"));
+    await screen.findByText("Page 1 of 2");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+    rerender(hidden("Q1"));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+    rerender(hidden("Q2"));
+    expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
   });
 });

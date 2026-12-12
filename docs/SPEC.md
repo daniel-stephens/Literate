@@ -327,6 +327,9 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   the paper and its quotes beside the text; the report comes before the export list.
 - H5-15 Web UI: Insights as a PRISMA-style flow (identified, screened, excluded with reasons,
   included) above an even grid of charts.
+- H5-10 Web UI: a Review workspace, one paper on the left and its answers on the right (owner's request).
+- H5-11 Web UI: the answer grid moves to Synthesis as the read-only summary (owner's request).
+- H5-12 The chat knows the paper on screen in the Review workspace (owner's request).
 
 **H6 — Findings from the first live eval** (run `eval-benchmarks-20261020`, #106; in order). H6 comes
 before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in progress.

@@ -1319,3 +1319,32 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
 .check-choices ol { padding-left: 1.25rem; display: grid; gap: 0.75rem; }
 .check-choices textarea { display: block; width: 100%; margin: 0.4rem 0; }
 
+/* ---- Review, paper by paper (H5-10) ---- */
+.review-layout { display: flex; gap: 0.4rem; }
+.paper-workspace { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+.workspace-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.workspace-nav label { flex: 1 1 16rem; min-width: 0; display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.workspace-nav .hint { flex: none; margin: 0; }
+.workspace-nav select { flex: 1; min-width: 0; }
+.workspace-panes { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.workspace-paper { position: sticky; top: 0; height: calc(100vh - 23rem); min-height: 20rem; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 0.7rem; background: var(--sheet); overflow: hidden; }
+.workspace-paper .evidence-source { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.workspace-paper .page-text { flex: 1; min-height: 0; overflow: auto; }
+.workspace-paper .viewer-pdf { flex: 1; min-height: 0; width: 100%; border: 0; }
+.workspace-answers { min-width: 0; }
+.workspace-answers h3 { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.workspace-answers .queue-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; align-items: center; }
+.paper-answers { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+.paper-answer { padding: 0.7rem 0.6rem; border-top: 1px solid var(--line); border-left: 3px solid transparent; display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.paper-answer.needs { border-left-color: var(--warn); }
+.paper-answer.focused { background: var(--sheet); }
+.paper-answer p { margin: 0; }
+.paper-answer button.paper-question { padding: 0; background: none; border: 0; color: var(--ink); font-weight: 600; text-align: left; white-space: normal; }
+.paper-answer button.paper-question:hover:not(:disabled) { background: none; color: var(--accent); }
+.paper-answer .quote { margin: 0; overflow-wrap: anywhere; }
+.paper-answer .actions { margin: 0.15rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+@media (max-width: 900px) {
+  .workspace-panes { grid-template-columns: minmax(0, 1fr); }
+  .workspace-paper { position: static; height: 55vh; }
+}
