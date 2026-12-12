@@ -12,6 +12,9 @@ interface Props {
   paper: Paper;
   /** The answer whose quote to find; null shows the paper with nothing marked. */
   answer: AnswerFact | null;
+  /** Which answer is chosen when `answer` is null because it is hidden, so a page turned by hand is
+   * not carried from one hidden answer to the next. Nothing of the answer itself. */
+  choice?: string;
   /** The person may take a selection as a quote (the stage is open to edits). */
   canTake: boolean;
   /** The person has given their name; without it the take button is disabled. */
@@ -24,7 +27,7 @@ interface Props {
 
 /** The paper's text or PDF at the page `answer` cites, its quote highlighted; a page turned by hand
  * holds until another answer, or the same answer with another quote or page, is shown. */
-export default function PaperSource({ slug, paper, answer, canTake, named, onShown, onTake }: Props) {
+export default function PaperSource({ slug, paper, answer, choice, canTake, named, onShown, onTake }: Props) {
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const [pagesError, setPagesError] = useState<string | null>(null);
   const [pane, setPane] = useState<Pane>("text");
@@ -52,7 +55,7 @@ export default function PaperSource({ slug, paper, answer, canTake, named, onSho
   );
   // the answer's identity and its quote's place: a page turned by hand holds while they stay (a
   // reload builds equal, new objects) and is left when they change, also after a saved correction
-  const chosen = answer ? JSON.stringify([answer.paper_id, answer.question_id, answer.quote, answer.page]) : "";
+  const chosen = answer ? JSON.stringify([answer.paper_id, answer.question_id, answer.quote, answer.page]) : `hidden ${choice ?? ""}`;
   const page = turned !== null && turned.answer === chosen ? turned.page : null;
   const setPage = (next: number) => setTurned({ answer: chosen, page: next });
   const shown = page ?? located?.page ?? answer?.page ?? pages?.[0]?.page ?? 1; // a hidden answer's page stays hidden too

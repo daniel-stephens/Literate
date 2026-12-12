@@ -94,4 +94,24 @@ describe("PaperSource", () => {
     await userEvent.click(screen.getByRole("button", { name: "Use selected text as the quote" }));
     expect(take).toHaveBeenCalledWith("An early sentence about one thing.", 1);
   });
+
+  it("does not carry a page turned by hand from one hidden answer to the next", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ pages: [{ page: 1, text: TEXT }, { page: 2, text: "Page two text." }] }), { status: 200 }),
+      ),
+    );
+    const hidden = (choice: string) => (
+      <PaperSource slug="demo" paper={PAPER} answer={null} choice={choice} canTake named onTake={() => {}} />
+    );
+    const { rerender } = render(hidden("Q1"));
+    await screen.findByText("Page 1 of 2");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+    rerender(hidden("Q1"));
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+    rerender(hidden("Q2"));
+    expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
+  });
 });

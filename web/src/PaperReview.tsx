@@ -94,6 +94,7 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
           slug={slug}
           paper={paper}
           answer={focused ? shownAnswer(focused) : null}
+          choice={focused?.question.id}
           canTake={editable}
           named={named}
           onTake={(text, page) => {
