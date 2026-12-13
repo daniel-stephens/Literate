@@ -3,6 +3,46 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 7 (2026-12-13, with the owner)
+
+**What the owner asked.** A systematic literature review pipeline "built today" for testing this evening,
+"everything needs a good provable reason and a solid why", using several agent sessions in parallel; then
+"start the systematic review pipeline as I work on the scoping review."
+
+**How.** A contract PR (#389) first, after an independent methodological review of the draft issues
+against PRISMA 2020, PRISMA-S, MECIR and the 2025 joint AI position statement; then up to 5 builders in
+parallel on separate worktrees, each PR reviewed by `scripts/review.sh` and merged serially by the Lead.
+Field assumptions (computing and AI; PRISMA 2020 + PRISMA-S with SEGRESS adaptations; SE quality criteria
+after Dybå & Dingsøyr 2008; certainty adapted from GRADE; the person is the adjudicator) are in DECISIONS.
+
+**Merged: 26 H8 PRs** (#389 to #446) closing H8-0 to H8-8 (#381 to #388) and the fixes H8-9 to H8-15
+(#426 to #430, #442, #443). The owner merged #410, #413, #416, #421 and #425 in parallel; their rows
+belong to the owner's own sessions.
+- Import of database exports (RIS, MEDLINE, BibTeX, CSV) as search records (#396, #401).
+- Two screening phases; reports not retrieved and reports linked to studies (#393, #400, #402, #403).
+- Blind screening with adjudication, agreement, kappa and the agent's recall per phase (#408, #422).
+- Appraisal per study, every judgement quoted and confirmed by a person (#392, #399, #433, #440, #445).
+- A synthesis plan approved before synthesis; certainty per outcome adapted from GRADE (#407, #409, #423, #446).
+- PRISMA 2020 flow and checklist (#390, #394); methods section and data bundle from the log (#391).
+
+**Live end-to-end runs.** Run 1 ($1.49) reached the exports only with workarounds and found 9 bugs; all
+blocking ones were fixed (#432 to #440). Run 2 ($0.40), from the README on `main`, worked through every step;
+it found the plan and certainty agents failing without a steer (fixed in #446, 4 of 4 live runs succeeded
+after) and appraisal approvable half done (fixed in #445).
+
+**Cost.** **$8.94** of the $25 cap.
+
+**Needs the owner.**
+- Test the import parsers with real database exports: the fixtures follow the documented formats only.
+- The appraisal tool and certainty wording are software-engineering ones; say if another field needs its own.
+- Rebase the scoping work: `GatherPage.tsx` gains a 7-line Import mount (#401); `StageView.tsx`, `api.ts`
+  and `index.css` gained lines.
+
+**Next.** The H8 backlog in SPEC §7 is done. First, the owner's evening test and anything it finds. Then
+the review stage's active learning, if the owner wants it before the hand-over (see session 6). Then the
+tech debt from today: #395, #397, #398, #414, #415, #419, #420, #431, #435, #439, #441, #444,
+#447, #448.
+
 ## Run summary, session 6 (2026-11-24, with the owner)
 
 **What the owner asked.** "I need to give my work to a researcher … I do not know how good this
@@ -284,21 +324,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-11-24 17:13Z | #349 H7-1 a paper the agent cannot screen goes to a person | #350 | 2 | Found on *Corpus Generation*: gpt-4o-mini broke the screening schema twice on 2 of 111 papers and the whole stage failed. Now `unsure`/`unscreened`, always checked, not confirmable; a runtime error still fails. Round 1 caught Agree offered on such papers. | 7.05 |
-| 2026-11-24 17:32Z | #351 H7-2a try the draft criteria on the uploaded papers | #352 | 2 | Round 1 blocker: the trial's costs were recorded under `filter`; it now runs under `scoping`, read-only, without scoping's send-back notes, with the filter's retry. | 7.05 |
-| 2026-11-24 17:50Z | #353 H7-2b try the criteria from the Scoping page | #354 | 2 | Results lead with excluded/unsure papers; an older draft's trial shows criterion ids only. | 7.05 |
-| 2026-11-24 18:08Z | #355 H3-4b the guide agent drafts a screening guide | #356 | 2 | Rules cite decided papers, checked by schema and again in code; drafts are never adopted by the agent. | 7.05 |
-| 2026-11-24 18:27Z | #357 H3-4c notes and the guide on the Filter page | #358 | 2 | A note per decision, general notes, the guide in force and a newer draft to adopt. | 7.05 |
-| 2026-11-24 18:55Z | #359 H3-5a active learning rounds of 5 | #360 | 3 | Round 1 majors: classic labels outside the first 5 were dropped; a runtime error wrote a fake round. Round 2: papers whose own output fails are the real least sure, else small libraries got stuck. | 7.05 |
-| 2026-11-24 19:13Z | #361 H3-5b rounds over the API; the guide agent learns from disagreements | #362 | 2 | The view never returns a pool verdict (blind labels); disagreements name the guide version. | 7.05 |
-| 2026-11-24 19:31Z | #363 H3-5c the rounds on the Filter page | #364 | 2 | An explicit `classic` flag instead of matching message text. | 7.05 |
-| 2026-11-24 20:29Z | #365 H3-6a a blind check of 10 papers before the agent screens alone | #366 | 3 | Round 1 majors: the check papers were named while rounds were running, and the guide agent learned from a pending check's labels; round 2 major: confirm-all could copy the agent's hidden verdict into a check label. Lesson: for a blind measure, list every path a verdict can reach the label (show, confirm, the guide). | 7.05 |
-| 2026-11-24 20:45Z | #367 tech debt: the check waits for every paper under the guide in force | #368 | 2 | Writing the test found a capped run that submitted filter without recording the check; round 1 found the same stale-verdict hole in the in-loop check. | 7.05 |
-| 2026-11-24 21:03Z | #369 H3-6b the blind check on the Filter page | #370 | 2 | Check papers chipped and blind; the three choices as buttons; an accept route. | 7.05 |
-| 2026-11-24 21:22Z | #371 H3-7a learning from overturns; re-screen on request | #372 | 2 | Round 1 major: a paper the agent could not screen counted as an overturn and would have taught the guide a miss it never made. | 7.05 |
-| 2026-11-24 21:39Z | #373 H3-7b overturns and re-screening on the Filter page | #374 | 2 | No re-screen once approved; in review it says it reopens; other actions wait while a job runs. | 7.05 |
-| 2026-11-24 21:59Z | #375 H5-6 a quick start for researchers | #376 | 2 | Round 1 asked for costs from the recorded runs with their limits, not a round estimate. | 7.05 |
-| 2026-12-12 13:08Z | #378 H5-10a the paper pane as its own component | #379 | 2 | First half of the Review workspace, rebuilt from #313 (closed on the owner's decision). #313's unreviewed round-3 scroll fixes were reviewed here and approved; the page hold now follows the answer's quote and page. | 7.05 |
+| 2026-12-13 18:38Z | #383 H8-3b1 | #400 | 2 | the Full text step on the Filter page: counts, table, run | 7.05 |
+| 2026-12-13 18:55Z | #384 H8-4a | #408 | 3 | independent blind screening and adjudication (core and API) | 7.05 |
+| 2026-12-13 19:03Z | #384 H8-4b | #422 | 2 | blind screening and the Disagreements panel on the Filter page | 7.05 |
+| 2026-12-13 19:17Z | #412 H8-6a | #407 | 3 | synthesis plan (SWiM), approved before synthesis | 7.05 |
+| 2026-12-13 19:25Z | #411 H8-6a2 | #409 | 2 | certainty of evidence adapted from GRADE, summary of findings | 7.05 |
+| 2026-12-13 19:33Z | #386 H8-6b | #423 | 2 | synthesis plan and certainty on the Synthesis page | 7.05 |
+| 2026-12-13 20:29Z | #426 H8-9 | #432 | 3 | Found by the first live end-to-end run (B1). | 8.54 |
+| 2026-12-13 20:42Z | #428 H8-11 | #436 | 2 | Found by the first live run (B3, B4, B5). | 8.54 |
+| 2026-12-13 20:50Z | #429 H8-12 | #438 | 2 | Found by the first live run (B6): recall 44%/50% then; 78%/100% in the second run on reworded criteria. | 8.54 |
+| 2026-12-13 20:53Z | #430 H8-13b | #437 | 2 | Merged via #433 (folded in stack order). systematic README walkthrough; honest reviewer and AI-use wording; item 6 count | 8.54 |
+| 2026-12-13 20:54Z | #430 H8-13a | #434 | 2 | Merged via #433 (folded in stack order). .env for the server; record registration, funding and competing interests | 8.54 |
+| 2026-12-13 20:54Z | #427 H8-10b | #440 | 2 | Merged via #433 (folded in stack order). the Appraisal page lets a person judge items the agent could not, and correct a design | 8.54 |
+| 2026-12-13 21:01Z | #427 H8-10a | #433 | 4 | Carried #440, #434 and #437, folded in stack order; a 4th verdict was an environment re-run after a load timeout. | 8.54 |
+| 2026-12-13 21:51Z | #443 H8-15 | #445 | 2 | Found by the second live run (N1, N3). | 8.94 |
+| 2026-12-13 22:01Z | #442 H8-14 | #446 | 2 | Found by the second live run (N4): plan and certainty failed without a steer; 4 of 4 succeeded after. | 8.94 |
 
 ## Lead notes
 
