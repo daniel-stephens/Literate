@@ -10,7 +10,8 @@ person's text when no protocol criterion applies. The methods state this priorit
 
 Several reports of one study (a preprint, a conference and a journal version) are linked into one
 :class:`~literate.core.models.Study` (PRISMA 2020 glossary): a report of an included study is an
-included report, never an exclusion, and the review reads the study once (:func:`review_papers`).
+included report, unless a person excluded that report, and the review reads the study once
+(:func:`review_papers`).
 
 The screening ``stage`` is a parameter of the person's actions, so independent screening (H8-4)
 can reuse them.
@@ -129,6 +130,19 @@ def _require_candidate(store: ProjectStore, paper_id: str) -> None:
         raise DecisionError(f"{paper_id} was excluded at title and abstract: it is not sought")
 
 
+def _require_readable(store: ProjectStore, paper_id: str) -> None:
+    """Refuse a full-text decision on a report that is marked not retrieved (an input error) or
+    still waiting for its full text (a state the person can change: upload it or mark it)."""
+    state = retrieval_state(store, paper_id)
+    if state == "not_retrieved":
+        raise DecisionError(f"{paper_id} is marked not retrieved: it cannot be assessed")
+    if state == "waiting":
+        raise TransitionError(
+            f"{paper_id} is waiting for its full text: add its PDF, or mark it not retrieved, "
+            "before deciding on it"
+        )
+
+
 def record_retrieval(
     store: ProjectStore,
     paper_id: str,
@@ -171,7 +185,7 @@ def decide_fulltext(
     note: str | None = None,
     stage: str = FULLTEXT,
 ) -> Decision:
-    """Record a person's full-text decision on a sought, not "not retrieved" report.
+    """Record a person's full-text decision on a sought report that has its full text.
 
     An exclusion names exactly one reason: one protocol criterion id, or :data:`OTHER` with the
     reason saying what it is.
@@ -179,13 +193,13 @@ def decide_fulltext(
     Raises:
         DecisionError: as :func:`~literate.core.decisions.human_decision`, or the paper is not
             sought, is marked not retrieved, or an exclusion names no single reason.
-        TransitionError: the project is not at ``stage``. Nothing is written.
+        TransitionError: the project is not at ``stage``, or the report is still waiting for
+            its full text (H8-11). Nothing is written.
     """
     require_person(by)
     _require_stage(store, stage)
     _require_candidate(store, paper_id)
-    if retrieval_state(store, paper_id) == "not_retrieved":
-        raise DecisionError(f"{paper_id} is marked not retrieved: it cannot be assessed")
+    _require_readable(store, paper_id)
     protocol = _protocol(store)
     if decision == "exclude":
         ids = [i.strip() for i in criterion.split(",")]
@@ -211,7 +225,8 @@ def confirm_fulltext(
         DecisionError: a paper is not sought, is marked not retrieved, has no current agent
             decision or cannot be confirmed (:func:`~literate.core.decisions.confirmation`), or
             ``by`` is not a person.
-        TransitionError: the project is not at ``stage``. Nothing is written.
+        TransitionError: the project is not at ``stage``, or a report is still waiting for its
+            full text. Nothing is written.
     """
     require_person(by)
     _require_stage(store, stage)
@@ -221,8 +236,7 @@ def confirm_fulltext(
     agent = latest_agent_decisions(store, stage)
     for paper in paper_ids:
         _require_candidate(store, paper)
-        if retrieval_state(store, paper) == "not_retrieved":
-            raise DecisionError(f"{paper} is marked not retrieved: it cannot be assessed")
+        _require_readable(store, paper)
     missing = [p for p in paper_ids if p not in agent]
     if missing:
         raise DecisionError(f"no current agent decision to confirm for {missing[0]}")
@@ -313,15 +327,17 @@ class FulltextCounts(BaseModel):
     """Reports excluded at full text, by reason (criterion id or ``other``), in protocol order."""
     unsure: int
     """Assessed reports whose final decision is still ``unsure``."""
-    waiting: int
-    """Sought reports with no decision and no retrieval outcome yet."""
+    undecided: int
+    """Sought reports, not marked not retrieved, with no full-text decision yet: some have their
+    text and some wait for it (the ``retrieval`` state ``waiting`` means only the latter)."""
     included_reports: int
     included_studies: int
 
 
 def _resolution(store: ProjectStore) -> tuple[list[str], dict[str, str], set[str]]:
-    """Candidates; each one's state (``not_retrieved``, ``include`` for a report of an included
-    study, else its final decision value or ``waiting``); and the reports of included studies."""
+    """Candidates; each one's state (``not_retrieved``; ``include`` for a report of an included
+    study unless a person excluded that report, H8-11; else its final decision value or
+    ``undecided``); and the reports of included studies."""
     candidates = fulltext_candidates(store)
     final = final_decisions(store, FULLTEXT)
     records = retrievals(store)
@@ -336,14 +352,19 @@ def _resolution(store: ProjectStore) -> tuple[list[str], dict[str, str], set[str
     state: dict[str, str] = {}
     for paper in candidates:
         record = records.get(paper)
+        person_excluded = (
+            paper in final
+            and final[paper].source == "person"
+            and final[paper].decision.decision == "exclude"
+        )
         if record is not None and record.status == "not_retrieved":
             state[paper] = "not_retrieved"
-        elif paper in in_study:
+        elif paper in in_study and not person_excluded:
             state[paper] = "include"
         elif paper in final:
             state[paper] = final[paper].decision.decision
         else:
-            state[paper] = "waiting"
+            state[paper] = "undecided"
     return candidates, state, in_study
 
 
@@ -363,10 +384,10 @@ def fulltext_counts(store: ProjectStore) -> FulltextCounts:
     return FulltextCounts(
         sought=len(candidates),
         not_retrieved=sum(1 for s in state.values() if s == "not_retrieved"),
-        assessed=sum(1 for s in state.values() if s not in ("not_retrieved", "waiting")),
+        assessed=sum(1 for s in state.values() if s not in ("not_retrieved", "undecided")),
         excluded=ranked,
         unsure=sum(1 for s in state.values() if s == "unsure"),
-        waiting=sum(1 for s in state.values() if s == "waiting"),
+        undecided=sum(1 for s in state.values() if s == "undecided"),
         included_reports=len(included),
         included_studies=len(_included_studies(store, included)),
     )

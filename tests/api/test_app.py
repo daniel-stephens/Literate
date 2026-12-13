@@ -432,6 +432,21 @@ def test_new_only_starts_after_the_existing_events(client: TestClient, tmp_path:
     assert _parse_sse(resumed.text)[0]["id"] == lines + 1
 
 
+def test_approving_an_uncited_report_gives_the_count(client: TestClient, tmp_path: Path) -> None:
+    """H8-11 (B5): the API refuses to sign off a report citing no included paper, with the count."""
+    from literate.core.flow import ProjectFlow
+    from tests.stages.test_synthesis import HUMAN, to_synthesis
+
+    flow = ProjectFlow.create(tmp_path, "uncited", "Uncited", "scoping")
+    to_synthesis(flow)
+    flow.start_drafting("synthesis", by=HUMAN)
+    flow.store.write_version("report", "# Report\n\n## References\n\n")
+    flow.submit("synthesis", summary="by hand", by=HUMAN)
+    refused = client.post("/projects/uncited/checkpoints/synthesis/approve", json={"by": HUMAN})
+    assert refused.status_code == 409
+    assert "report v1 cites none of the 2 papers included" in refused.json()["detail"]
+
+
 # ---- every checkpoint's view (H5-1a) -------------------------------------------------------------
 
 

@@ -572,7 +572,8 @@ export interface FulltextCounts {
   /** Reports excluded at full text, by reason (criterion id or "other"), in protocol order. */
   excluded: Record<string, number>;
   unsure: number;
-  waiting: number;
+  /** Sought reports with no full-text decision yet, with or without their text. */
+  undecided: number;
   included_reports: number;
   included_studies: number;
 }

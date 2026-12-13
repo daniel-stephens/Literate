@@ -190,7 +190,8 @@ def router(ctx: ApiContext) -> APIRouter:
 
     @api.post("/projects/{slug}/fulltext/studies")
     def link(slug: str, body: StudyLink) -> dict[str, Any]:
-        """Link reports of one study; they count as one study and none is excluded."""
+        """Link reports of one study; they count as one study, and only a report a person excluded
+        is an exclusion."""
         with ctx.writing(slug):
             study = link_reports(ctx.store(slug), body.reports, body.primary, body.by)
         return {"study": study.model_dump(mode="json")}

@@ -25,7 +25,7 @@ from literate.core.fulltext import (
     review_papers,
 )
 from literate.core.machine import TransitionError
-from literate.core.models import PageText, PaperRecord
+from literate.core.models import Decision, PageText, PaperRecord
 from literate.core.protocol import protocol_from_yaml
 from literate.export.fulltext import FULLTEXT_EXCLUDED, fulltext_excluded_csv
 from literate.export.report import export_all
@@ -67,7 +67,7 @@ def test_a_not_retrieved_report_is_never_assessed_nor_excluded(flow: ProjectFlow
     _decide(flow, "uns", "exclude", "E2")
     counts = fulltext_counts(flow.store)
     assert counts.sought == 3 and counts.not_retrieved == 1 and counts.assessed == 2
-    assert counts.excluded == {"E2": 1} and counts.waiting == 0
+    assert counts.excluded == {"E2": 1} and counts.undecided == 0
     assert counts.included_reports == 1 and counts.included_studies == 1
 
 
@@ -75,7 +75,7 @@ def test_counts_order_reasons_by_protocol_and_wait_for_pdfs(flow: ProjectFlow) -
     _decide(flow, "uns", "exclude", "E2")
     _decide(flow, "inc", "exclude", "I1")
     counts = fulltext_counts(flow.store)
-    assert list(counts.excluded) == ["I1", "E2"] and counts.waiting == 1
+    assert list(counts.excluded) == ["I1", "E2"] and counts.undecided == 1
 
 
 def _three_reports(tmp_path: Path) -> ProjectFlow:
@@ -92,8 +92,20 @@ def _three_reports(tmp_path: Path) -> ProjectFlow:
         flow.store.write_pages(paper, [PageText(page=1, text=f"Full text of {paper}.")])
     link_reports(flow.store, ["pre", "conf", "inc"], primary="inc", by=HUMAN)
     _decide(flow, "inc", "include")
-    _decide(flow, "pre", "exclude", "E2")  # linked to an included study: never an exclusion
     _decide(flow, "conf", "include")
+    flow.store.append(  # the agent's exclusion of a report of an included study
+        "decisions",
+        Decision(
+            paper_id="pre",
+            stage=FULLTEXT,
+            decision="exclude",
+            criterion="E2",
+            reason="Reads as a review.",
+            confidence=0.8,
+            by="fulltext-agent",
+            protocol_version=1,
+        ),
+    )
     return flow
 
 
@@ -104,6 +116,68 @@ def test_three_linked_reports_count_as_one_study_and_three_reports(tmp_path: Pat
     assert counts.excluded == {}
     assert included_papers(flow.store) == ["conf", "inc"]  # the reports a person included
     assert review_papers(flow.store) == ["inc"]  # the study, once, by its primary report
+
+
+def test_a_person_excluding_a_linked_report_is_an_exclusion_everywhere(flow: ProjectFlow) -> None:
+    """H8-11 (B3): link A+B, include A, exclude B for E2."""
+    import json
+
+    from literate.export.report import PRISMA_JSON
+
+    link_reports(flow.store, ["inc", "uns"], primary="inc", by=HUMAN)
+    _decide(flow, "inc", "include")
+    _decide(flow, "uns", "exclude", "E2")
+    counts = fulltext_counts(flow.store)
+    assert counts.excluded == {"E2": 1}
+    assert counts.included_reports == 1 and counts.included_studies == 1
+    rows = list(csv.DictReader(fulltext_excluded_csv(flow.store).splitlines()))
+    assert [(r["id"], r["reason_id"]) for r in rows] == [("uns", "E2")]
+    files, _ = export_all(flow.store)
+    assert PRISMA_JSON in files
+    prisma = json.loads(flow.store.read_report_artifact(PRISMA_JSON))
+    column = prisma["other_methods"]  # the fixture's papers are uploaded
+    assert column["reports_excluded"] == 1 and column["reports_excluded_by_reason"] == {"E2": 1}
+
+
+def test_an_agent_exclusion_of_a_linked_report_stays_included(tmp_path: Path) -> None:
+    flow = _three_reports(tmp_path)  # only the agent excluded "pre"
+    assert fulltext_counts(flow.store).included_reports == 3
+
+
+def test_a_report_waiting_for_its_text_cannot_be_decided(flow: ProjectFlow) -> None:
+    """H8-11 (B4): no text and not marked not retrieved."""
+    with pytest.raises(TransitionError, match="nopdf is waiting for its full text"):
+        _decide(flow, "nopdf", "include")
+    assert all(d.paper_id != "nopdf" or d.stage != FULLTEXT for d in flow.store.read("decisions"))
+    flow.store.write_pages("nopdf", [PageText(page=1, text="Full text of nopdf.")])
+    _decide(flow, "nopdf", "include")
+    assert fulltext_counts(flow.store).included_reports == 1
+
+
+def test_confirming_a_waiting_report_is_refused(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """H8-11 (B4): the confirm path refuses a report waiting for its text, as deciding does."""
+    import literate.core.dual as dual
+
+    monkeypatch.setattr(dual, "refuse_confirmation", lambda store: None)  # a one-reviewer type
+    flow.store.append(
+        "decisions",
+        Decision(
+            paper_id="nopdf",
+            stage=FULLTEXT,
+            decision="include",
+            criterion="I1",
+            reason="From the abstract.",
+            confidence=0.6,
+            by="fulltext-agent",
+            protocol_version=1,
+        ),
+    )
+    before = flow.store.read("decisions")
+    with pytest.raises(TransitionError, match="nopdf is waiting for its full text"):
+        confirm_fulltext(flow.store, ["nopdf"], HUMAN)
+    assert flow.store.read("decisions") == before
 
 
 def test_review_reads_the_study_once(tmp_path: Path) -> None:

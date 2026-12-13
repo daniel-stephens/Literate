@@ -249,6 +249,15 @@ def test_with_research_questions_the_schema_requires_them() -> None:
             },
             "'p-out' is not one of",
         ),
+        (  # H8-11: no themes and no paper named anywhere
+            {
+                "questions": [
+                    {"question_id": q, "summary": "Nothing to say.", "gaps": ["None."]}
+                    for q in ("Q1", "Q2", "Q3")
+                ]
+            },
+            "cites none of the included papers",
+        ),
     ],
 )
 def test_a_mismatch_gets_a_correction_turn(
@@ -291,3 +300,38 @@ def test_papers_named_in_the_prose_count_as_cited(flow: ProjectFlow) -> None:
     assert outcome.ok and outcome.cited == 2
     (submit,) = [e for e in _events(flow, "stage.submit") if e.stage == "synthesis"]
     assert "2 papers cited" in submit.data["summary"]
+
+
+def test_an_uncited_synthesis_is_never_ok(flow: ProjectFlow) -> None:
+    """H8-11 (B5): zero themes and zero citations, never corrected, is not submitted."""
+    empty = {
+        "overview": "Some papers.",
+        "questions": [{"question_id": q, "summary": "Nothing."} for q in ("Q1", "Q2", "Q3")],
+    }
+    outcome, _ = _run(flow, *[FakeTurn.final(empty)] * 6)
+    assert not outcome.ok and outcome.report_version is None
+    assert "cites none of the included papers" in (outcome.reason or "")
+    assert flow.machine.status == "failed" and flow.store.read_latest("report") is None
+    with pytest.raises(SynthesisError, match="cites none of the 2 included papers"):
+        synthesis_from_output(empty, PROTOCOL, {"p-long", "p-two"})
+    assert synthesis_from_output(empty, PROTOCOL, set()).cited() == []  # nothing to cite
+
+
+def test_approving_an_uncited_report_is_refused_with_the_count(flow: ProjectFlow) -> None:
+    """H8-11 (B5): a report that cites no included paper cannot be signed off."""
+    flow.start_drafting("synthesis", by=HUMAN)
+    flow.store.write_version("report", "# Report\n\n## References\n\n")
+    flow.submit("synthesis", summary="by hand", by=HUMAN)
+    with pytest.raises(TransitionError, match="report v1 cites none of the 2 papers included"):
+        flow.approve("synthesis", by=HUMAN)
+    assert flow.machine.status == "awaiting_review"
+
+
+def test_the_approval_check_reads_the_rendered_citations(flow: ProjectFlow) -> None:
+    """``report_cited`` parses what ``render_report`` writes: the two stay in step (H8-11)."""
+    from literate.core.synthesis import cited_papers, render_report, report_cited
+
+    synthesis = synthesis_from_output(_output(), PROTOCOL, {"p-long", "p-two"})
+    report = render_report(synthesis, flow.store, PROTOCOL)
+    assert report_cited(flow.store, report) == cited_papers(synthesis, ["p-long", "p-two"])
+    assert report_cited(flow.store, report) == ["p-long", "p-two"]
