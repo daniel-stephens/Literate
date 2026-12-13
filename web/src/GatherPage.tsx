@@ -15,6 +15,7 @@ import {
   type SnowballDraft,
 } from "./api";
 import GoBack from "./GoBack";
+import ImportExport from "./ImportExport";
 import PaperViewer from "./PaperViewer";
 import { LibraryPanel, PaperLink, Working, type OpenPaper } from "./PaperUpload";
 import { connectorLabel, useReviewConfig } from "./reviewConfig";
@@ -128,6 +129,13 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
             })}
           </ol>
           {current === "gather.upload" && status.papers > 0 && <NextStep {...props} search={search} />}
+          <ImportExport
+            slug={slug}
+            person={person}
+            canImport={current === "gather.upload"}
+            reopens={current === "gather.upload" && status.status === "awaiting_review"}
+            onChanged={onChanged}
+          />
         </div>
         <LibraryPanel
           title="Library"

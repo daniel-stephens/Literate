@@ -3,13 +3,13 @@
 // person's id; the API (and behind it the stage machine) still decides.
 import { useEffect, useState } from "react";
 import AmendProtocol from "./AmendProtocol";
+import AppraisalPage from "./AppraisalPage";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
 import CriteriaTrial from "./CriteriaTrial";
 import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
-import Insights from "./Insights";
 import ReportsPanel from "./ReportsPanel";
 import SynthesisPage from "./SynthesisPage";
 import ReviewPage from "./ReviewPage";
@@ -258,15 +258,13 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </div>
           )}
 
-          {viewing === "insights" ? (
-            <Insights slug={slug} revision={revision} />
-          ) : showingCurrent ? (
+          {showingCurrent ? (
             <NextStepNote step={step} />
           ) : (
             <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
           )}
 
-          {!showingCurrent && viewing !== "gather" && viewing !== "insights" && stageIndex(viewing) < stageIndex(checkpoint) && (
+          {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
             <GoBack
               slug={slug}
               person={person}
@@ -317,6 +315,16 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
 
           {viewing === "review" && stageIndex(checkpoint) >= stageIndex("review") && (
             <ReviewPage
+              slug={slug}
+              person={person}
+              status={status}
+              revision={revision}
+              onChanged={() => setRevision((n) => n + 1)}
+            />
+          )}
+
+          {viewing === "appraisal" && stageIndex(checkpoint) >= stageIndex("appraisal") && (
+            <AppraisalPage
               slug={slug}
               person={person}
               status={status}
@@ -600,11 +608,12 @@ const APPROVE_WHAT: Record<string, string> = {
   "gather.snowball": "the selection",
   filter: "the screening",
   review: "the review",
+  appraisal: "the appraisal",
   synthesis: "the report",
 };
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
-const OWN_PAGES = new Set(["gather", "filter", "review", "synthesis", "insights"]);
+const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 
@@ -677,16 +686,6 @@ function StageRail({
           );
         })}
       </ol>
-      {checkpoint !== "" && (
-        <button
-          type="button"
-          className={`rail-insights${viewing === "insights" ? " viewing" : ""}`}
-          aria-pressed={viewing === "insights"}
-          onClick={() => onSelect("insights")}
-        >
-          Insights
-        </button>
-      )}
     </nav>
   );
 }

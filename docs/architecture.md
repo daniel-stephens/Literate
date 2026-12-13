@@ -583,6 +583,8 @@ upload that matches nothing counts under PRISMA 2020's other methods. `literate 
 `POST /projects/{slug}/imports` (the file as base64; `GET` lists the imports) call it, and the
 search-strategy appendix lists each import's source, platform, source type, query, date, limits,
 filters, file, SHA-256 and counts.
+On the web (H8-2b) the Gather page mounts `web/src/ImportExport.tsx`: the import form at
+`gather.upload` (the file read as base64 in the browser) and the list of past imports at every step.
 
 ## HTTP API (`literate.api.app`, H1-4a)
 
@@ -1373,7 +1375,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
 | `POST /projects/{slug}/export` | `export` |
-| `GET /projects/{slug}/insights` (the papers' flow and chart counts: `literate.core.insights`) | (web only; H5-8) |
+| `GET /projects/{slug}/insights` (the papers' flow and chart counts: `literate.core.insights`) | (API only since H5-17; H5-8) |
 | `GET /projects/{slug}/reports` (each export file in `EXPORT_FILES` order and `report.md`, the latest report version, with `exists`, `bytes`, `modified`; and `report_version`), `GET /projects/{slug}/reports/{name}` (that file as an attachment named `<slug>-<name>`, with its media type; an unknown name or a file not written yet is 404) | (web only; H5-7) |
 | `POST /projects/{slug}/merges` | `merge` |
 
@@ -1471,8 +1473,8 @@ agreement with an agent's exclusion stays under the agent and shows in `deciders
 the paper ids behind its count; quote checks count answers, so their `count` can exceed the ids. The
 identification counts have no ids: they count records, and duplicates have no paper to open.
 
-The web UI's Insights view (`web/src/Insights.tsx`, H5-9) draws these with plain HTML and CSS and only
-reads; each number lists its papers, and a paper opens in the viewer.
+The web UI's Insights view (H5-9, H5-15) was removed in H5-17 on the owner's decision; the endpoint
+stays for other clients, and the PRISMA files in the exports carry the same counts.
 
 ## The Review workspace (`web/src/PaperReview.tsx`, H5-10)
 
@@ -1506,6 +1508,15 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `literate.api.appraisal` serves `GET /projects/{slug}/appraisal` and `POST …/appraisal/run`,
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
+
+In the web UI (H8-5b) `AppraisalPage.tsx` reads `GET …/appraisal` and the library and draws the
+study × criterion grid: columns are the tool's items that any study was judged on, in tool order;
+rows are studies, those with an unconfirmed failed quote first, then those with an unconfirmed
+unquoted judgement, then the rest, and fully confirmed studies last. A cell opens a dialog beside
+`PaperSource` (the Review page's paper pane), fed the judgement as an `AnswerFact` so its quote is
+found and highlighted; an override's quote is checked against the report shown. Approve and Send
+back are the stage view's own decision dock.
+
 ## Full-text screening (`literate.core.fulltext`, `literate.stages.fulltext`, H8-3a)
 
 In a systematic review `filter` is the title/abstract phase and `filter.fulltext` assesses the full

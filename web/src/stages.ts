@@ -60,7 +60,6 @@ export function stageLabel(stage: string): string {
 
 export function stageTitle(stage: string): string {
   if (stage === "done") return "Review complete";
-  if (stage === "insights") return "Insights";
   return STAGES.find((s) => s.id === stage)?.title ?? stage;
 }
 
@@ -158,12 +157,43 @@ export function nextStep(status: ProjectStatus): NextStep {
   if (stage === "gather") return gatherStep(status);
   if (stage === "filter") return filterStep(status);
   if (stage === "review") return reviewStep(status);
+  if (stage === "appraisal") return appraisalStep(status);
   if (stage === "synthesis") return synthesisStep(status);
   return {
     title: "Waiting for your decision",
     body: "Check the draft below, then approve it or send it back with a note.",
     tone: "you",
   };
+}
+
+/** What to do at appraisal; the Appraisal page has the grid, the judgements and the run. */
+function appraisalStep(status: ProjectStatus): NextStep {
+  switch (status.status) {
+    case "awaiting_review":
+      return {
+        title: "Check the judgements, then decide",
+        body: "Open the judgements that need you, failed quotes and \"not reported\" first: each shows its quote in the paper. Confirm or override every one, then approve the appraisal.",
+        tone: "you",
+      };
+    case "drafting":
+      return {
+        title: "Appraisal in progress",
+        body: "The agent appraises each included study, criterion by criterion. This page updates as it goes.",
+        tone: "agent",
+      };
+    case "failed":
+      return {
+        title: "The last appraisal run stopped",
+        body: "The reason is below. Studies appraised so far are kept; resume to appraise the rest.",
+        tone: "problem",
+      };
+    default:
+      return {
+        title: "Appraise each included study",
+        body: "The agent sets each study's design with a reason, then judges every criterion of the quality checklist, quoting the paper where it can. You confirm or override every judgement.",
+        tone: "you",
+      };
+  }
 }
 
 /** What to do at synthesis; the Synthesis page has the run, the report and the exports. */
@@ -208,6 +238,7 @@ const LATER: Record<string, string> = {
   gather: "Papers come in three ways: your own PDFs, database searches built from the protocol, and the references of papers you include.",
   filter: "Each paper is included or excluded against the criteria you approved, with the criterion and the reason. The agent is checked against your own labels first.",
   review: "Each included paper is answered question by question, with a quote and a page number that are checked against the paper.",
+  appraisal: "Each included study's quality is judged criterion by criterion with a published checklist; you confirm or override every judgement.",
   synthesis: "The report: themes, gaps and contradictions for each question, with citations, PRISMA counts and exports.",
 };
 
