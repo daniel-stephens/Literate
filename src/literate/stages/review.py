@@ -452,10 +452,7 @@ def run_review(
         flow.submit(CHECKPOINT, summary="review: no included papers to answer", by=AGENT_ID)
         return ReviewRunOutcome(ok=True, stop_reason="no_papers", quote_checks=_tally(store)[2])
     sample = review_calibration_sample(store)
-    # a person's answers settle a paper (H8-9), but the agent still answers a sample paper: the
-    # calibration compares the agent with the person there (SPEC §2 rule 5)
-    by_agent = answered_papers(store, protocol, agent_only=True)
-    done = {p for p in answered_papers(store, protocol) if p not in sample or p in by_agent}
+    done = _settled(store, protocol, sample)
     no_text = [p for p in papers if not any(t.text.strip() for t in _pages(store, p))]
     answered = 0
     attempted = 0
@@ -500,7 +497,8 @@ def run_review(
             if outcome.stop_reason == "budget":
                 return _stop(flow, protocol, "budget", outcome.reason or "budget", answered, cost)
     record_review_calibration(store, protocol)  # a library that is all sample
-    missing = [p for p in papers if p not in answered_papers(store, protocol)]
+    settled = _settled(store, protocol, sample)
+    missing = [p for p in papers if p not in settled]
     if missing:
         reason = (
             f"unanswered: {len(missing)} of {len(papers)} included papers have no answers "
@@ -530,6 +528,14 @@ def run_review(
     )
 
 
+def _settled(store: ProjectStore, protocol: Protocol, sample: list[str]) -> set[str]:
+    """Papers that need no agent run: answered in full by the agent, or by a person (H8-9), except
+    a calibration sample paper, which the agent must answer so the calibration can compare it with
+    the person (SPEC §2 rule 5)."""
+    by_agent = answered_papers(store, protocol, agent_only=True)
+    return {p for p in answered_papers(store, protocol) if p not in sample or p in by_agent}
+
+
 def _tally(store: ProjectStore) -> tuple[int, int, dict[str, int]]:
     """Found and not-reported counts and quote checks of the current answers, in one read."""
     current = current_answers(store)
@@ -556,7 +562,7 @@ def _stop(
     reason = shorten(reason)
     flow.fail(CHECKPOINT, reason, by=AGENT_ID)
     store = flow.store
-    done = answered_papers(store, protocol)
+    done = _settled(store, protocol, review_calibration_sample(store))
     found, not_reported, checks = _tally(store)
     return ReviewRunOutcome(
         ok=False,

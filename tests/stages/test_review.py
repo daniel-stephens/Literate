@@ -718,7 +718,25 @@ def test_a_person_alone_on_the_sample_does_not_let_the_agent_work_alone(
     outcome, runtime = _review(fresh, failed, failed, FakeTurn.final(_output()))
     assert len(runtime.tasks) == 2  # p-long twice; p-two waits for the calibration
     assert not outcome.ok and outcome.stop_reason == "unanswered"
-    assert outcome.missing == ("p-two",)
+    assert outcome.missing == ("p-long", "p-two")
     assert (outcome.reason or "").endswith("wait for the calibration sample, which failed: p-long")
     report = review_calibration_report(fresh.store, PROTOCOL)
     assert not report.complete and report.unanswered == ("p-long",) and report.compared == 0
+
+
+def test_a_failed_sample_paper_a_person_answered_is_not_a_success(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import literate.core.answers
+    import literate.stages.review
+
+    for module in (literate.core.answers, literate.stages.review):  # every paper is in the sample
+        monkeypatch.setattr(module, "review_calibration_sample", lambda store: ["p-long", "p-two"])
+    _person_answers(fresh, "p-two")
+    failed = FakeTurn.failure("HTTP 500")
+    outcome, runtime = _review(fresh, FakeTurn.final(_output()), failed, failed)
+    assert len(runtime.tasks) == 3
+    assert not outcome.ok and outcome.stop_reason == "unanswered"
+    assert outcome.missing == ("p-two",) and fresh.machine.status == "failed"
+    outcome, _ = _review(fresh, FakeTurn.final(_output()), max_papers=1)
+    assert outcome.ok and outcome.stop_reason == "completed"
