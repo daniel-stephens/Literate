@@ -172,6 +172,8 @@ def imported_match(
         for paper in candidates
         if titles_match(paper.title, title)
         and (year is None or paper.year is None or paper.year == year)
+        # a PDF with its own DOI (a preprint, a corrigendum) is not another DOI's record
+        and not (wanted and normalise_doi(paper.doi) and normalise_doi(paper.doi) != wanted)
     ]
     return by_title[0] if len(by_title) == 1 else None
 

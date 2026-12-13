@@ -68,3 +68,12 @@ def test_an_import_away_from_gather_upload_is_a_conflict(tmp_path: Path) -> None
     ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
     response = TestClient(create_app(tmp_path)).post("/projects/demo/imports", json=_body())
     assert response.status_code == 409 and "gather.upload" in response.json()["detail"]
+
+
+def test_an_import_whose_run_is_gone_is_listed_as_missing(tmp_path: Path) -> None:
+    _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
+    api = TestClient(create_app(tmp_path))
+    run_id = api.post("/projects/demo/imports", json=_body()).json()["run_id"]
+    (ProjectStore.open(tmp_path, "demo").path / "searches" / f"{run_id}.json").unlink()
+    body = api.get("/projects/demo/imports").json()
+    assert body["imports"] == [] and body["missing"][0]["run_id"] == run_id

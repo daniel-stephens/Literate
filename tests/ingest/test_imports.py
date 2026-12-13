@@ -76,7 +76,7 @@ def test_an_import_is_one_search_run_with_every_field(flow: ProjectFlow) -> None
     assert {p.source for p in papers} == {"Scopus"}
     assert (report.added, report.duplicates, report.library_size) == (4, 0, 4)
     assert report.submitted and flow.machine.status == "awaiting_review"
-    assert [r.run_id for r in imported_runs(flow.store)] == [report.run_id]
+    assert [r.run_id for r in imported_runs(flow.store)[0]] == [report.run_id]
 
 
 def test_two_overlapping_exports_are_counted_from_the_log(flow: ProjectFlow) -> None:
@@ -219,3 +219,46 @@ def test_a_pdf_uploaded_later_attaches_to_its_imported_record(
     # the same bytes again are a duplicate of the record that holds them
     again = upload_files(flow, [by_doi], by=HUMAN)
     assert again.items[0].duplicate and again.items[0].paper_id == target
+
+
+def test_a_pdf_with_another_doi_does_not_attach_by_title(flow: ProjectFlow, tmp_path: Path) -> None:
+    _import(flow, "scopus.ris")
+    preprint = _pdf(
+        tmp_path,
+        "preprint.pdf",
+        [
+            "Reporting Search Strategies in Software Engineering Reviews",
+            "Imogen Tarrant, Example University",
+            "https://doi.org/10.5555/preprint.0001",
+            "Abstract",
+            "Text.",
+        ],
+    )
+    (item,) = upload_files(flow, [preprint], by=HUMAN).items
+    assert not item.paper_id or flow.store.read_paper(item.paper_id).found_via == "upload"
+
+
+def test_a_failed_merge_is_recorded_and_a_retry_counts_cleanly(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = flow.store
+    real = type(store).write_paper
+    calls = {"n": 0}
+
+    def flaky(self, record):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise OSError("disk full")
+        real(self, record)
+
+    monkeypatch.setattr(type(store), "write_paper", flaky)
+    with pytest.raises(OSError, match="disk full"):
+        _import(flow, "scopus.ris")
+    (failed,) = [e for e in store.read("events") if e.kind == "papers.failed"]
+    assert len(failed.data["written"]) == 2
+    monkeypatch.setattr(type(store), "write_paper", real)
+    report = _import(flow, "scopus.ris")  # the same file again: the merge never succeeded
+    assert (report.added, report.duplicates) == (4, 0)
+    ident = identification(store)
+    assert (ident.records_from_databases, ident.duplicates_removed) == (4, 0)
+    assert ident.records_after_duplicates_removed == 4 == len(store.list_papers())

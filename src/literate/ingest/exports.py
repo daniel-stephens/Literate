@@ -284,7 +284,10 @@ def _nbib_record(number: int, fields: dict[str, list[str]]) -> ExportRecord:
 # ---- BibTeX --------------------------------------------------------------------------------------
 
 _SKIPPED_ENTRIES = {"string", "preamble", "comment"}
-_LATEX_ACCENT = re.compile(r"\\[`'^\"~=.uvHcdbk]\s*\{?\\?([A-Za-z])\}?")
+_LATEX_ACCENT = re.compile(
+    r"\\[`'^\"~=.]\s*\{?\\?([A-Za-z])\}?"  # symbol accents: \'e, \'{e}
+    r"|\\[uvHcdbk](?:\s+|\{)\\?([A-Za-z])\}?"  # letter accents need a brace or space: \c{c}
+)
 _ACCENTS = {
     "'": "\u0301",
     "`": "\u0300",
@@ -418,7 +421,9 @@ def _latex(value: str | None) -> str | None:
     if value is None:
         return None
     text = _LATEX_ACCENT.sub(
-        lambda m: unicodedata.normalize("NFC", m.group(1) + _ACCENTS.get(m.group(0)[1], "")),
+        lambda m: unicodedata.normalize(
+            "NFC", (m.group(1) or m.group(2)) + _ACCENTS.get(m.group(0)[1], "")
+        ),
         value,
     )
     text = re.sub(r"\\(?:emph|textit|textbf|textsc|mathrm|text)\s*\{([^{}]*)\}", r"\1", text)

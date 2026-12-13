@@ -28,7 +28,7 @@ from literate.core.dedupe import dedupe
 from literate.core.flow import MAX_MERGES_LOGGED, PAPERS_FAILED, PAPERS_MERGED, ProjectFlow
 from literate.core.machine import TransitionError, require_human
 from literate.core.models import Event, PaperRecord, SearchRun
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
 from literate.ingest.exports import ExportError, ExportFormat, ExportRecord, parse_export
 from literate.ingest.ingest import ID_HEX, ID_PREFIX
 from literate.ingest.upload import CHECKPOINT, check_uploads, library_summary
@@ -108,17 +108,19 @@ def check_details(details: SearchDetails) -> SearchDetails:
     )
 
 
-def imported_runs(store: ProjectStore) -> list[SearchRun]:
-    """The import runs whose records were merged into the library, in import order."""
-    runs = []
+def imported_runs(store: ProjectStore) -> tuple[list[SearchRun], list[tuple[str, str]]]:
+    """The import runs whose records were merged into the library, in import order, and
+    ``(run_id, reason)`` for each merged import whose run cannot be read."""
+    runs: list[SearchRun] = []
+    missing: list[tuple[str, str]] = []
     for event in store.read("events"):
         run_id = event.data.get("import_run_id")
         if event.kind == PAPERS_MERGED and isinstance(run_id, str):
             try:
                 runs.append(store.read_search_run(run_id))
-            except UnknownRecordError:
-                continue  # identification() still counts it from the event
-    return runs
+            except (UnknownRecordError, CorruptProjectError) as exc:
+                missing.append((run_id, str(exc)))
+    return runs, missing
 
 
 def import_export(

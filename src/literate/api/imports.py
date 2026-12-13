@@ -57,11 +57,14 @@ def router(ctx: ApiContext) -> APIRouter:
 
     @api.get("/projects/{slug}/imports")
     def list_imports(slug: str) -> dict[str, Any]:
-        """The merged imports, without their records."""
+        """The merged imports, without their records, and any whose run cannot be read."""
         with ctx.locked(slug):
-            runs = imported_runs(ctx.store(slug))
+            runs, missing = imported_runs(ctx.store(slug))
         return {
-            "imports": [run.model_dump(mode="json", exclude={"records", "raw_ids"}) for run in runs]
+            "imports": [
+                run.model_dump(mode="json", exclude={"records", "raw_ids"}) for run in runs
+            ],
+            "missing": [{"run_id": run_id, "reason": reason} for run_id, reason in missing],
         }
 
     @api.post("/projects/{slug}/imports")

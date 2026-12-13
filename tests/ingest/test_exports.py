@@ -140,3 +140,14 @@ def test_a_malformed_export_is_refused_with_a_reason(name: str, text: str, reaso
     with pytest.raises(ExportError, match=reason) as caught:
         parse_export(name, text.encode())
     assert str(caught.value).startswith(f"{name}: ")
+
+
+def test_latex_commands_are_not_read_as_letter_accents() -> None:
+    text = (
+        "@article{x, title = {Fa\\c{c}ade and \\url{site} with \\cdot{} sign \\cite{y}},"
+        " author = {M\\\"{u}ller, A and S\\'ebastien, B}}\n"
+    )
+    (record,) = parse_export("a.bib", text.encode())
+    assert record.title.startswith("Façade and \\urlsite")  # \url is kept, not mangled
+    assert "cdot" in record.title and "\\cite" in record.title
+    assert record.authors == ("Müller, A", "Sébastien, B")

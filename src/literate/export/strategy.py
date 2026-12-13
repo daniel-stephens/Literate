@@ -567,7 +567,7 @@ def _import_md(found: ImportSearch) -> list[str]:
         f"| Filters | {_cell(found.filters)} |",
         f"| File | {_cell(found.file)} |",
         f"| SHA-256 | {_cell(found.file_sha256)} |",
-        f"| Imported | {_when(found.imported_at)} by {found.imported_by or 'not recorded'} "
+        f"| Imported | {_when(found.imported_at)} by {_cell(found.imported_by)} "
         f"({_protocol(found.protocol_version)}) |",
         "",
         counts,
