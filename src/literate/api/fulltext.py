@@ -82,12 +82,16 @@ def router(ctx: ApiContext) -> APIRouter:
 
     @api.get("/projects/{slug}/fulltext")
     def fulltext_state(slug: str) -> dict[str, Any]:
-        """Each sought report's retrieval state, study and decisions, and the PRISMA counts."""
+        """Each sought report's retrieval state, study and decisions, and the PRISMA counts.
+
+        ``hidden`` says a report's agent verdict exists but waits for the person's blind
+        decision (H8-4); the verdict itself is left out."""
         with ctx.locked(slug):
             store = ctx.store(slug)
             agent = shown_agent_decisions(store, FULLTEXT)  # no hidden verdict (H8-4)
             final = shown_final_decisions(store, FULLTEXT)
             unseen = hidden_verdicts(store, FILTER)  # being a candidate would show the verdict
+            withheld = hidden_verdicts(store, FULLTEXT)  # screened, shown after the blind decision
             study = {r: s.study_id for s in studies(store).values() for r in s.report_ids}
             records = retrievals(store)
             reports = []
@@ -108,6 +112,7 @@ def router(ctx: ApiContext) -> APIRouter:
                         "study": study.get(paper, paper),
                         "agent": agent[paper].model_dump(mode="json") if paper in agent else None,
                         "final": final[paper].model_dump(mode="json") if paper in final else None,
+                        "hidden": paper in withheld,
                     }
                 )
             counts = fulltext_counts(store)

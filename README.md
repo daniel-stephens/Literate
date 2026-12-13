@@ -251,6 +251,14 @@ exclusion names exactly one reason, a protocol criterion or "Other" in words. **
 to study** joins the reports of one study (a preprint and its journal version) under a primary
 report, so they count once. While full text awaits review, the page lists what still blocks approval.
 
+A systematic review screens **blind** at both steps: the agent's verdict on a paper says "Hidden until
+you decide" and appears once your own decision is saved, and there is no **Agree with the agent**.
+The **Disagreements** panel lists each paper where your blind decision and the agent's differ
+(`unsure` differs from both), with both reasons, and the step's agreement, Cohen's κ, prevalence of
+includes and the agent's recall. An adjudicator, you or a second named person, settles each one with
+a reason. If approval is refused, the panel says why: papers without your blind decision, or
+disagreements not yet settled.
+
 The Review page is the answer grid: a row per included paper, a column per question, each cell the
 answer that stands, its quote check (Exact, Close match, Wrong page, Not found) and who checked it.
 Cells that need you are outlined, and failed quote checks come first. Open a cell to see the

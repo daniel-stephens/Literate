@@ -148,6 +148,7 @@ def test_the_fulltext_state_and_export_hide_the_verdicts(
     state = client.get("/projects/sys/fulltext").json()
     _clean(state)
     assert {r["paper"]: (r["agent"], r["final"]) for r in state["reports"]}["inc"] == (None, None)
+    assert {r["paper"]: r["hidden"] for r in state["reports"]}["inc"] is True
     assert client.post("/projects/sys/export").is_success
     _clean(client.get("/projects/sys/reports/fulltext_excluded.csv").text)
     decided = client.post(
@@ -157,6 +158,7 @@ def test_the_fulltext_state_and_export_hide_the_verdicts(
     assert decided.json()["recorded"]["blind"] is True
     state = client.get("/projects/sys/fulltext").json()
     assert {r["paper"]: r["agent"] for r in state["reports"]}["inc"]["decision"] == "exclude"
+    assert {r["paper"]: r["hidden"] for r in state["reports"]}["inc"] is False
     (phase,) = [
         p for p in client.get("/projects/sys/dual").json()["phases"] if p["stage"] == FULLTEXT
     ]
@@ -185,6 +187,9 @@ def test_deciding_reveals_and_adjudicating_settles(
     assert dual["dual"] is True
     (phase,) = [p for p in dual["phases"] if p["stage"] == FILTER]
     assert phase["unsettled"] == 1 and phase["disagreements"][0]["settled"] is False
+    shown = phase["disagreements"][0]  # both sides' reasons, for the Disagreements panel (H8-4b)
+    assert (shown["person_reason"], shown["person_criterion"]) == ("no", "manual")
+    assert "SECRET" in shown["agent_reason"] and shown["adjudication_reason"] is None
     settled = client.post(
         f"/projects/{hidden}/dual/adjudications",
         json={"by": SECOND, "paper": "p2", "decision": "include", "reason": "fits"},
@@ -200,6 +205,7 @@ def test_deciding_reveals_and_adjudicating_settles(
         p for p in client.get(f"/projects/{hidden}/dual").json()["phases"] if p["stage"] == FILTER
     ]
     assert phase["unsettled"] == 0 and phase["disagreements"][0]["adjudicated_by"] == SECOND
+    assert phase["disagreements"][0]["adjudication_reason"] == "fits"
     assert client.post(f"/projects/{hidden}/export").is_success
     csv = client.get(f"/projects/{hidden}/reports/screening.csv").text.splitlines()
     (p2,) = [r for r in csv if r.startswith("p2,")]

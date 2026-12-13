@@ -1565,3 +1565,10 @@ compares it with `blind_decisions` (disagreements, agreement, Cohen's kappa from
 `filter_dual_ready` and `fulltext_dual_ready` (registered in `core/gates.py`) refuse while a candidate
 lacks a blind decision or a disagreement is unsettled; `refuse_confirmation` turns one-click
 confirmation off. The routes are in `literate.api.dual`.
+
+On the web (H8-4b) `web/src/DualScreening.tsx` reads `GET /dual`: when `dual` is true, the Filter
+page and the Full text step offer no **Agree with the agent**, say "Hidden until you decide" for a
+paper in the filter view's `hidden` fact or a full-text report with `hidden: true`, and show the
+`Disagreements` panel (both decisions with their reasons, the phase figures, the adjudication form,
+and the API's message when `StageView` had an approval refused). Each disagreement carries
+`person_reason`, `agent_reason` and `adjudication_reason` (and the criteria) for it.

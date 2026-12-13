@@ -2,6 +2,7 @@
 // decision. An exclusion names exactly one reason, a protocol criterion or "other" in words
 // (PRISMA 2020 item 16b); a report marked not retrieved is never assessed, so it has no form.
 import { useState, type ReactNode } from "react";
+import { HiddenVerdict } from "./DualScreening";
 import { DECISION_WORDS, VERDICT_WORDS, type Criterion, type DecisionValue } from "./filterView";
 import { OTHER, type FulltextRow } from "./fulltextView";
 import { MAX_REASON } from "./reasonLines";
@@ -16,6 +17,8 @@ export default function FulltextReport({
   onOpen,
   onDecide,
   onAgree,
+  blindAll = false,
+  withheld = false,
   children,
 }: {
   row: FulltextRow;
@@ -27,6 +30,10 @@ export default function FulltextReport({
   onOpen: () => void;
   onDecide: (decision: DecisionValue, criterion: string, reason: string) => void;
   onAgree: () => void;
+  /** A two-reviewer review: the person decides blind, so there is no one-click agreement (H8-4). */
+  blindAll?: boolean;
+  /** The server withholds the agent's verdict on this report until the person decides. */
+  withheld?: boolean;
   /** The report's retrieval and study, between its head and the agent's verdict. */
   children?: ReactNode;
 }) {
@@ -37,7 +44,7 @@ export default function FulltextReport({
 
   const gone = row.retrieval === "not_retrieved";
   const deciding = editable && !gone && (row.person === null || changing);
-  const canAgree = editable && !gone && row.agent !== null && row.agent.criterion !== "unscreened" && row.person === null;
+  const canAgree = editable && !blindAll && !gone && row.agent !== null && row.agent.criterion !== "unscreened" && row.person === null;
   const canSave =
     named && !busy && decision !== null && reason.trim() !== "" && (decision !== "exclude" || because !== null);
   const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
@@ -66,7 +73,9 @@ export default function FulltextReport({
 
       <section className="agent-verdict" aria-label="The agent's full-text screening">
         <h3>The agent</h3>
-        {row.agent === null ? (
+        {row.agent === null && withheld ? (
+          <HiddenVerdict />
+        ) : row.agent === null ? (
           <p className="quiet">The agent has not read this report yet.</p>
         ) : (
           <>

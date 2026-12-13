@@ -6,6 +6,7 @@
 // `FilterSteps` puts the two steps side by side when the review type has both.
 import { useEffect, useMemo, useState } from "react";
 import { api, type FulltextState, type Paper, type ProjectStatus } from "./api";
+import { Disagreements, dualPhase, useDual } from "./DualScreening";
 import FilterPage, { Queue } from "./FilterPage";
 import { DECISION_WORDS, filterFacts, type Criterion } from "./filterView";
 import FulltextReport from "./FulltextReport";
@@ -36,6 +37,8 @@ interface Props {
   /** Bumped by the stage view whenever something changed on the server. */
   revision: number;
   onChanged: () => void;
+  /** The API's message when approving a screening step was refused (H8-4). */
+  refusal?: { checkpoint: string; message: string } | null;
 }
 
 /** The Filter page: one step for a scoping review, "Title & abstract" and "Full text" otherwise. */
@@ -79,7 +82,7 @@ export function FilterSteps(props: Props) {
   );
 }
 
-export default function FulltextPage({ slug, person, status, revision, onChanged }: Props) {
+export default function FulltextPage({ slug, person, status, revision, onChanged, refusal = null }: Props) {
   const [state, setState] = useState<FulltextState | null>(null);
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [criteria, setCriteria] = useState<Criterion[]>([]);
@@ -96,6 +99,8 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
   const editable = current && status.status !== "approved";
   const named = person.trim() !== "";
   const by = person.trim();
+  const [dual, dualError] = useDual(slug, revision + reload);
+  const phase = dualPhase(dual, FULLTEXT);
 
   useEffect(() => {
     let live = true;
@@ -154,7 +159,8 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
 
   const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
   const reasonWords = (id: string) => (id === OTHER ? "other reason" : [id, text(id)].filter(Boolean).join(" "));
-  const decided = state.reports.filter((r) => r.agent !== null).length;
+  const decided = state.reports.filter((r) => r.agent !== null || r.hidden).length;
+  const withheld = new Set(state.reports.filter((r) => r.hidden).map((r) => r.paper));
   return (
     <div className="screen-page">
       <section className="screen-progress" aria-label="Full-text counts">
@@ -186,8 +192,10 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
           <section className="screen-controls" aria-label="Full-text screening">
             <p>
               The agent reads each retrieved report in full and gives one reason for every exclusion. A report with no
-              PDF waits: upload it on the Gather page, or mark it not retrieved. You then confirm or change every
-              decision.
+              PDF waits: upload it on the Gather page, or mark it not retrieved.{" "}
+              {dual?.dual
+                ? "You decide every report yourself, blind: the agent's verdict shows once you have."
+                : "You then confirm or change every decision."}
             </p>
             <div className="actions">
               <button
@@ -206,6 +214,30 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
             </div>
           </section>
         ) : null)}
+      {dualError && (
+        <p className="error" role="alert">
+          {dualError}
+        </p>
+      )}
+      {phase && (
+        <Disagreements
+          slug={slug}
+          person={person}
+          phase={phase}
+          titles={new Map(papers.map((p) => [p.id, p.title]))}
+          criteria={criteria}
+          editable={editable}
+          refusal={refusal?.checkpoint === FULLTEXT ? refusal.message : null}
+          onOpen={(id) => {
+            setChip("all");
+            setSelected(id);
+          }}
+          onChanged={() => {
+            setReload((n) => n + 1);
+            onChanged();
+          }}
+        />
+      )}
       {rows.length === 0 ? (
         <p className="quiet">No report is sought: no paper was included, or left unsure, at title and abstract.</p>
       ) : (
@@ -224,6 +256,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
                 {r.retrieval === "waiting" && <span className="chip warn">No PDF</span>}
                 {r.retrieval === "not_retrieved" && <span className="chip">Not retrieved</span>}
                 {r.linked.length > 0 && <span className="chip">{r.primary ? "Primary report" : "Linked report"}</span>}
+                {withheld.has(r.paper.id) && <span className="verdict hidden">Agent: hidden</span>}
               </>
             )}
             keys="Choose a report to read its full text and decide."
@@ -237,6 +270,8 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
               editable={editable}
               named={named}
               busy={busy}
+              blindAll={dual?.dual === true}
+              withheld={withheld.has(row.paper.id)}
               onOpen={() => setViewing(row.paper)}
               onDecide={(decision, criterion, reason) =>
                 void act(
