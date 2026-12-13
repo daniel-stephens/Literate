@@ -60,6 +60,7 @@ def test_items_are_computed_from_the_store(two_phase: ProjectFlow) -> None:  # n
     assert "Scopus (database" in items["6"][1] and "CT.gov (register" in items["6"][1]
     assert items["7"][0] == "partly" and "0 with query and date" in items["7"][1]
     assert "Full text: 0 decisions by the agent, 6 by people (0 made blind" in items["8"][1]
+    assert "2 records with a final 'unsure' on title and abstract went on" in items["8"][1]
     assert items["10a"][0] == "not reported"  # the protocol names no outcomes
     assert items["10b"][0] == "reported" and "Q1: Which benchmark?" in items["10b"][1]
     assert items["11"][0] == "partly"  # a tool is set; nothing appraised yet
@@ -105,7 +106,9 @@ def test_registration_support_appraisal_and_blind_screening(two_phase: ProjectFl
 def test_export_writes_the_2020_checklist_for_a_systematic_review(two_phase: ProjectFlow) -> None:  # noqa: F811
     store = two_phase.store
     files, _ = export_all(store)
-    assert files == list(export_files(store)) == [*EXPORT_FILES[:-2], *CHECKLIST_2020_FILES]
+    scr = {"prisma_scr_checklist.md", "prisma_scr_checklist.csv"}
+    expected = [*(f for f in EXPORT_FILES if f not in scr), *CHECKLIST_2020_FILES]
+    assert files == list(export_files(store)) == expected
     checklist = prisma_2020_checklist(store)
     md = store.read_report_artifact(CHECKLIST_2020_MD)
     assert md == checklist_2020_md(checklist) and md.count("\n| ") == len(EXPECTED) + 1
@@ -122,3 +125,17 @@ def test_a_scoping_review_keeps_prisma_scr(tmp_path: Path) -> None:
     files, _ = export_all(flow.store)
     assert files == list(EXPORT_FILES) == list(export_files(flow.store))
     assert flow.store.report_artifact_path(CHECKLIST_2020_MD) is None
+
+
+def test_the_reports_api_lists_and_serves_the_2020_checklist(two_phase: ProjectFlow) -> None:  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from literate.api.app import create_app
+
+    client = TestClient(create_app(two_phase.store.path.parent), raise_server_exceptions=False)
+    assert client.post("/projects/sr/export").status_code == 200
+    names = [f["name"] for f in client.get("/projects/sr/reports").json()["files"]]
+    assert CHECKLIST_2020_MD in names and CHECKLIST_2020_CSV in names
+    assert not any(n.startswith("prisma_scr_checklist") for n in names)
+    got = client.get(f"/projects/sr/reports/{CHECKLIST_2020_MD}")
+    assert got.status_code == 200 and got.text.startswith("# PRISMA 2020 checklist")

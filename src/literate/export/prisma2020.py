@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
-from literate.core.decisions import FILTER, FULLTEXT, is_person
+from literate.core.decisions import FILTER, FULLTEXT, final_decisions, is_person
 from literate.core.models import Appraisal, ProjectMeta, SearchRun
 from literate.core.prisma import Prisma2020, prisma_2020
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -121,6 +121,8 @@ class _Facts(BaseModel):
     flow: Prisma2020
     screeners: dict[str, tuple[int, int, int, int]]
     """Per screening stage: (people's screen decisions, of them blind, adjudications, agent's)."""
+    unsure_went_on: int
+    """Records whose final title/abstract decision is ``unsure``: they go on to full text (C3)."""
     answers_by: tuple[int, int]
     appraised: tuple[str, ...]
     """Study ids with at least one appraisal record."""
@@ -178,6 +180,9 @@ def _facts(store: ProjectStore) -> _Facts:
         imports=tuple(r for r in runs if r.kind == "import"),
         flow=prisma_2020(store),
         screeners=screeners,
+        unsure_went_on=sum(
+            1 for d in final_decisions(store, FILTER).values() if d.decision.decision == "unsure"
+        ),
         answers_by=(sources.count("person"), sources.count("agent")),
         appraised=tuple(dict.fromkeys(a.study_id for a in appraisals)),
         tool=(appraisals[-1].tool, appraisals[-1].tool_version) if appraisals else None,
@@ -276,7 +281,11 @@ def _selection(f: _Facts) -> _Filled:
     if not parts:
         return _yours("no paper has been screened yet.")
     text = f"{f.settings.reviewers} reviewer(s) per paper. " + " ".join(parts)
-    text += " Records with a final 'unsure' on title and abstract went on to full text."
+    if f.unsure_went_on:
+        text += (
+            f" {f.unsure_went_on} records with a final 'unsure' on title and abstract went on to "
+            "full text."
+        )
     return "reported", text, ["screening.csv", "prisma.json"]
 
 
@@ -318,7 +327,7 @@ def _plan(what: str) -> Callable[[_Facts], _Filled]:
     def fill(f: _Facts) -> _Filled:
         if f.synthesis_plan is None:
             return _yours(f"no synthesis plan is recorded ({what}).")
-        name = f"reports/synthesis-plan.v{f.synthesis_plan:03d}.yaml"
+        name = f"synthesis-plan.v{f.synthesis_plan:03d}.yaml"
         return "partly", f"The synthesis plan v{f.synthesis_plan} holds {what}.", [name]
 
     return fill
@@ -327,7 +336,7 @@ def _plan(what: str) -> Callable[[_Facts], _Filled]:
 def _certainty(f: _Facts) -> _Filled:
     if f.certainty is None:
         return _yours("no certainty assessment is recorded.")
-    name = f"reports/certainty.v{f.certainty:03d}.yaml"
+    name = f"certainty.v{f.certainty:03d}.yaml"
     return "partly", f"Certainty assessment v{f.certainty} rates each outcome.", [name]
 
 
