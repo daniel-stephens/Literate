@@ -620,3 +620,33 @@ def test_protocol_changes_shortens_long_lists_and_texts() -> None:
     rq = protocol_changes(_draft(), _draft(research_questions=[long]))
     assert rq[0].startswith("Research questions: added “A criterion that goes on")
     assert "…”" in rq[0] and "removed “Which benchmarks are used, and are they open?”" in rq[0]
+
+
+def test_protocol_changes_serves_recommendation_and_outcome_descriptions() -> None:
+    # #425 R1-1, R1-2: what a reader sees, even when no text changed
+    from literate.core.protocol import Outcome, protocol_changes
+
+    old = _draft(
+        research_questions=["Which benchmarks?", "Are they open?"],
+        questions=[
+            {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+            {
+                "text": "Is the benchmark released?",
+                "answer_type": "text",
+                "kind": "extract",
+                "serves": ["RQ1", "RQ2"],
+            },
+        ],
+    )
+    moved = old.questions[0].model_copy(update={"serves": ("RQ1", "RQ2")})
+    new = old.model_copy(update={"questions": (moved, old.questions[1]), "recommendation": None})
+    assert protocol_changes(old, new) == (
+        "Questions: changed “Which benchmark is used?”",
+        "Recommended review type: none recommended now",
+    )
+    with_outcome = old.model_copy(update={"outcomes": (Outcome(id="O1", name="Accuracy"),)})
+    described = with_outcome.model_copy(
+        update={"outcomes": (Outcome(id="O1", name="Accuracy", description="Exact match"),)}
+    )
+    assert protocol_changes(with_outcome, described) == ("Outcomes: changed “Accuracy”",)
+    assert protocol_changes(old, with_outcome) == ("Outcomes: added “Accuracy”",)

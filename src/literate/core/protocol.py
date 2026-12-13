@@ -674,8 +674,9 @@ def protocol_changes(old: Protocol, new: Protocol) -> tuple[str, ...]:
 
     Items are matched by their text, not their id, because ids are renumbered when one is removed:
     a reworded item reads as one removed and one added. A question whose text is kept but whose
-    answer type, categories or kind changed reads as changed. Empty when nothing a reader of the
-    draft would see changed."""
+    answer type, categories, kind or research questions served changed reads as changed, and so
+    does an outcome whose description changed. Questions with the same text (a duplicate marked
+    ``duplicate_of``) count once. Empty when nothing a reader of the draft would see changed."""
     lines: list[str] = []
     if old.review_question != new.review_question:
         lines.append(f"Review question: now {_quoted(new.review_question)}")
@@ -690,8 +691,8 @@ def protocol_changes(old: Protocol, new: Protocol) -> tuple[str, ...]:
         text
         for text, q in new_q.items()
         if text in old_q
-        and (q.answer_type, q.categories, q.kind)
-        != (old_q[text].answer_type, old_q[text].categories, old_q[text].kind)
+        and (q.answer_type, q.categories, q.kind, q.serves)
+        != (old_q[text].answer_type, old_q[text].categories, old_q[text].kind, old_q[text].serves)
     ]
     lines += _set_change("Questions", list(old_q), list(new_q), changed)
     lines += _set_change(
@@ -700,11 +701,15 @@ def protocol_changes(old: Protocol, new: Protocol) -> tuple[str, ...]:
     lines += _set_change(
         "Exclusion", [c.text for c in old.exclusion], [c.text for c in new.exclusion]
     )
-    lines += _set_change("Outcomes", [o.name for o in old.outcomes], [o.name for o in new.outcomes])
+    old_o = {o.name: o.description for o in old.outcomes}
+    new_o = {o.name: o.description for o in new.outcomes}
+    described = [n for n, d in new_o.items() if n in old_o and d != old_o[n]]
+    lines += _set_change("Outcomes", list(old_o), list(new_o), described)
     old_type = old.recommendation.review_type if old.recommendation else None
     new_type = new.recommendation.review_type if new.recommendation else None
-    if old_type != new_type and new_type is not None:
-        lines.append(f"Recommended review type: now {new_type}")
+    if old_type != new_type:
+        now = f"now {new_type}" if new_type else "none recommended now"
+        lines.append(f"Recommended review type: {now}")
     return tuple(lines)
 
 
