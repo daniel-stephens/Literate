@@ -1348,3 +1348,8 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
   .workspace-panes { grid-template-columns: minmax(0, 1fr); }
   .workspace-paper { position: static; height: 55vh; }
 }
+
+/* Appraisal (H8-5b): the study's design and its reason under the study's title in the grid */
+.appraisal-page .answer-grid tbody th.paper-col { display: table-cell; }
+.appraisal-page .design-reason { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0.25rem 0 0.4rem; font-size: 0.75rem; }
+.appraisal-page .cell-empty { display: block; padding: 0.5rem 0.6rem; }

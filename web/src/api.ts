@@ -472,6 +472,65 @@ export interface Reports {
   report_version: number | null;
 }
 
+/** One answer option of an appraisal tool; one that needs a quote rests on what the paper says. */
+export interface AppraisalAnswer {
+  id: string;
+  label: string;
+  needs_quote: boolean;
+}
+
+/** One item of an appraisal tool: a screening question or a criterion. */
+export interface AppraisalCriterion {
+  id: string;
+  text: string;
+  domain?: string | null;
+  guidance?: string | null;
+}
+
+/** The project's appraisal tool (H8-5), as the server's tool file gives it. */
+export interface AppraisalTool {
+  id: string;
+  version: string;
+  name: string;
+  source: string;
+  answers: AppraisalAnswer[];
+  screening: { items: AppraisalCriterion[] } | null;
+  criteria: AppraisalCriterion[];
+  categories: { id: string; name: string; criteria: AppraisalCriterion[] }[];
+}
+
+/** One criterion's current judgement of one study: the agent's draft or a person's. */
+export interface AppraisalRecord {
+  id: string;
+  study_id: string;
+  paper_id: string;
+  category: string | null;
+  item_id: string;
+  judgement: string;
+  reason: string;
+  quote: string | null;
+  page: number | null;
+  quote_check: "exact" | "fuzzy" | "wrong_page" | "not_found" | null;
+  by: string;
+  confirms: string | null;
+}
+
+/** An included study with its design and its judgements, failed quotes and unquoted answers first. */
+export interface AppraisalStudy {
+  study_id: string;
+  report_ids: string[];
+  primary_report: string;
+  design: string | null;
+  design_reason: string | null;
+  judgements: AppraisalRecord[];
+  confirmed: number;
+}
+
+export interface AppraisalView {
+  tool: AppraisalTool;
+  studies: AppraisalStudy[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -702,4 +761,20 @@ export const api = {
     ),
   amendments: (slug: string) =>
     call<{ amendments: Amendment[] }>("GET", `/projects/${enc(slug)}/protocol/amendments`),
+  /** The appraisal tool and every included study with its current judgements (H8-5). */
+  appraisal: (slug: string) => call<AppraisalView>("GET", `/projects/${enc(slug)}/appraisal`),
+  /** Run the appraisal agent as a job. */
+  runAppraisal: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/appraisal/run`, {}),
+  /** Confirm the agent's current judgement of one item as it is. */
+  confirmJudgement: (slug: string, by: string, study: string, item: string) =>
+    call<{ recorded: AppraisalRecord }>("POST", `/projects/${enc(slug)}/appraisal/confirm`, { by, study, item }),
+  /** Confirm every judgement of a study; ones whose quote was not found come back as skipped. */
+  confirmStudy: (slug: string, by: string, study: string) =>
+    call<{ recorded: AppraisalRecord[]; skipped: string[] }>("POST", `/projects/${enc(slug)}/appraisal/confirm-study`, { by, study }),
+  /** A person's own judgement of one item, with a reason; a quote (checked) when the answer needs one. */
+  overrideJudgement: (
+    slug: string,
+    by: string,
+    row: { study: string; item: string; judgement: string; reason: string; quote: string | null; paper: string | null; page: number | null },
+  ) => call<{ recorded: AppraisalRecord }>("POST", `/projects/${enc(slug)}/appraisal/override`, { by, ...row }),
 };

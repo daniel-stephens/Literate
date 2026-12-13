@@ -1506,6 +1506,15 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `literate.api.appraisal` serves `GET /projects/{slug}/appraisal` and `POST …/appraisal/run`,
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
+
+In the web UI (H8-5b) `AppraisalPage.tsx` reads `GET …/appraisal` and the library and draws the
+study × criterion grid: columns are the tool's items that any study was judged on, in tool order;
+rows are studies, those with an unconfirmed failed quote first, then those with an unconfirmed
+unquoted judgement, then the rest, and fully confirmed studies last. A cell opens a dialog beside
+`PaperSource` (the Review page's paper pane), fed the judgement as an `AnswerFact` so its quote is
+found and highlighted; an override's quote is checked against the report shown. Approve and Send
+back are the stage view's own decision dock.
+
 ## Full-text screening (`literate.core.fulltext`, `literate.stages.fulltext`, H8-3a)
 
 In a systematic review `filter` is the title/abstract phase and `filter.fulltext` assesses the full

@@ -1,0 +1,361 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import StageView from "./StageView";
+import type { ProjectStatus } from "./api";
+
+const CHECKPOINTS = ["project", "scoping", "gather.upload", "filter", "filter.fulltext", "review", "appraisal", "synthesis"];
+
+function status(state: ProjectStatus["status"], checkpoint = "appraisal"): ProjectStatus {
+  return {
+    slug: "demo",
+    name: "Demo review",
+    review_type: "systematic",
+    settings_bundle: "systematic",
+    protocol_version: 1,
+    checkpoint,
+    checkpoints: CHECKPOINTS,
+    status: state,
+    done: false,
+    papers: 3,
+    decisions: 3,
+    answers: 0,
+    spent_usd: 0,
+    send_back_notes: [],
+  };
+}
+
+const TOOL = {
+  id: "se-quality-2008",
+  version: "2008",
+  name: "Quality criteria (Dybå & Dingsøyr 2008)",
+  source: "Dybå and Dingsøyr 2008",
+  answers: [
+    { id: "yes", label: "Yes", needs_quote: true },
+    { id: "no", label: "No", needs_quote: false },
+  ],
+  screening: { items: [{ id: "1", text: "Is the paper based on research?" }] },
+  criteria: [
+    { id: "4", text: "Was the research design appropriate?" },
+    { id: "5", text: "Was the recruitment strategy appropriate?" },
+  ],
+  categories: [],
+};
+
+const judgement = (study_id: string, item_id: string, changes: Record<string, unknown> = {}) => ({
+  id: `run1:${study_id}:${item_id}`,
+  study_id,
+  paper_id: study_id,
+  category: null,
+  item_id,
+  judgement: "yes",
+  reason: "The paper says so.",
+  quote: "We ran a controlled experiment",
+  page: 1,
+  quote_check: "exact",
+  by: "appraisal-agent",
+  confirms: null,
+  ...changes,
+});
+
+const study = (id: string, judgements: unknown[], changes: Record<string, unknown> = {}) => ({
+  study_id: id,
+  report_ids: [id],
+  primary_report: id,
+  design: "experiment",
+  design_reason: `${id} assigns teams to two conditions.`,
+  judgements,
+  confirmed: 0,
+  ...changes,
+});
+
+const VIEW = {
+  tool: TOOL,
+  studies: [
+    // all confirmed: comes last
+    study("p-done", [judgement("p-done", "1", { by: "dana", confirms: "x" }), judgement("p-done", "4", { by: "dana", confirms: "y" })]),
+    // an unquoted judgement: second
+    study("p-two", [judgement("p-two", "5", { judgement: "no", quote: null, page: null, quote_check: null }), judgement("p-two", "1")], {
+      design: "case study",
+      design_reason: "One company is observed over a year.",
+    }),
+    // a quote that was not found: first
+    study("p-long", [
+      judgement("p-long", "4", { quote: "a claim of 99% accuracy", quote_check: "not_found" }),
+      judgement("p-long", "1"),
+      judgement("p-long", "5", { judgement: "no", quote: null, page: null, quote_check: null }),
+    ]),
+  ],
+};
+
+const LIBRARY = [
+  { id: "p-long", title: "Long study", has_pdf: true, has_text: true },
+  { id: "p-two", title: "Second study", has_pdf: true, has_text: true },
+  { id: "p-done", title: "Done study", has_pdf: true, has_text: true },
+];
+
+const PAGES = [
+  { page: 1, text: "Method. We ran a controlled experiment with twelve teams." },
+  { page: 2, text: "Results follow." },
+];
+
+type Call = { method: string; path: string; body: unknown };
+type Route = unknown | { status: number; body: unknown };
+
+function server(state: ProjectStatus["status"], routes: Record<string, Route> = {}, view: unknown = VIEW, checkpoint = "appraisal") {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
+      const key = `${method} ${path}`;
+      if (key in routes) {
+        const route = routes[key] as { status?: number; body?: unknown };
+        return route && typeof route === "object" && "status" in route ? json(route.body, route.status) : json(routes[key]);
+      }
+      if (method === "GET" && path === "/projects/demo") return json(status(state, checkpoint));
+      if (method === "GET" && path.startsWith("/projects/demo/checkpoints/")) return json({ checkpoint, status: state });
+      if (method === "GET" && path === "/projects/demo/appraisal") return json(view);
+      if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
+      if (/^\/projects\/demo\/papers\/[^/]+\/pages$/.test(path)) return json({ pages: PAGES });
+      if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
+      if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
+      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
+      return json({ detail: `unexpected ${key}` }, 404);
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+async function open(person = "dana") {
+  render(<StageView slug="demo" person={person} />);
+  return screen.findByRole("region", { name: "Judgements by study" });
+}
+
+async function openCell(name: RegExp) {
+  await userEvent.click(screen.getByRole("button", { name }));
+  return screen.findByRole("dialog");
+}
+
+const posted = (calls: Call[], path: string) => calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
+
+describe("Appraisal page", () => {
+  it("is in the stage rail only for a review type whose checkpoints include appraisal", async () => {
+    server("awaiting_review");
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("button", { name: "Appraisal" })).toBeInTheDocument();
+    unmount();
+    vi.unstubAllGlobals();
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        const scoping = { ...status("not_started", "review"), review_type: "scoping", checkpoints: ["project", "scoping", "gather.upload", "filter", "review", "synthesis"] };
+        return new Response(JSON.stringify(url === "/api/projects/demo" ? scoping : { detail: "x" }), { status: url === "/api/projects/demo" ? 200 : 404 });
+      }),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("button", { name: "Review" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Appraisal" })).not.toBeInTheDocument();
+  });
+
+  it("shows a study × criterion grid with each study's design and reason, failed quotes and not reported first", async () => {
+    server("awaiting_review");
+    const grid = await open();
+    expect(within(grid).getAllByRole("columnheader").map((h) => h.querySelector(".crit-id")?.textContent ?? h.textContent)).toEqual([
+      "Study",
+      "1",
+      "4",
+      "5",
+    ]);
+    expect(within(grid).getAllByRole("rowheader").map((h) => h.querySelector(".queue-title")?.textContent)).toEqual([
+      "Long study",
+      "Second study",
+      "Done study",
+    ]);
+    const second = within(grid).getAllByRole("rowheader")[1];
+    expect(second).toHaveTextContent("case study");
+    expect(second).toHaveTextContent("One company is observed over a year.");
+    expect(within(grid).getByRole("button", { name: "4 for Long study, needs your check" })).toHaveTextContent("Not found");
+    expect(within(grid).getByRole("button", { name: "5 for Second study, needs your check" })).toHaveTextContent("NoNot reported");
+    expect(within(grid).getByRole("button", { name: "1 for Done study" })).toHaveTextContent("✓ dana");
+    // a criterion the study was not judged on (another category) is an empty cell, not a button
+    expect(within(grid).queryByRole("button", { name: /^5 for Done study/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Before you approve" })).toHaveTextContent("5 judgements not confirmed or overridden by you");
+  });
+
+  it("opens a cell at the cited page with the quote highlighted", async () => {
+    server("awaiting_review");
+    await open();
+    const panel = await openCell(/^1 for Long study/);
+    expect(await within(panel).findByText("The quote is highlighted below.")).toBeInTheDocument();
+    expect(panel.querySelector("mark")?.textContent).toBe("We ran a controlled experiment");
+    expect(within(panel).getByText("The paper says so.")).toBeInTheDocument();
+    expect(within(panel).getByText(/Design:/)).toHaveTextContent("experiment");
+  });
+
+  it("says a not-reported judgement has no quote", async () => {
+    server("awaiting_review");
+    await open();
+    const panel = await openCell(/^5 for Second study/);
+    expect(within(panel).getByText(/No quote: the agent found this not reported/)).toBeInTheDocument();
+    expect(panel.querySelector("mark")).toBeNull();
+  });
+
+  it("confirms a judgement with the person's name and moves on to the next that needs them", async () => {
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/confirm": { recorded: {} } });
+    await open();
+    const panel = await openCell(/^4 for Long study/);
+    await userEvent.click(within(panel).getByRole("button", { name: /Confirm/ }));
+    await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/confirm")).toEqual([{ by: "dana", study: "p-long", item: "4" }]));
+    expect(await screen.findByRole("dialog", { name: "1 for Long study" })).toBeInTheDocument();
+  });
+
+  it("shows the API's refusal of a confirmation", async () => {
+    server("awaiting_review", {
+      "POST /projects/demo/appraisal/confirm": { status: 422, body: { detail: "p-long 4 is already a person's judgement" } },
+    });
+    await open();
+    const panel = await openCell(/^4 for Long study/);
+    await userEvent.click(within(panel).getByRole("button", { name: /Confirm/ }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("p-long 4 is already a person's judgement");
+  });
+
+  it("overrides with a reason, and a quote and page when the answer needs one", async () => {
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } });
+    await open();
+    const panel = await openCell(/^5 for Second study/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Override" }));
+    const form = within(panel).getByRole("form", { name: "Your judgement" });
+    const save = within(form).getByRole("button", { name: "Save my judgement" });
+    await userEvent.selectOptions(within(form).getByLabelText("Judgement"), "yes");
+    expect(save).toBeDisabled(); // no reason yet
+    await userEvent.type(within(form).getByLabelText("Reason (required)"), "Section 3 describes the sampling.");
+    expect(save).toBeDisabled(); // "Yes" needs a quote
+    await userEvent.type(within(form).getByLabelText("Quote"), "We ran a controlled experiment");
+    await userEvent.clear(within(form).getByLabelText("Page"));
+    await userEvent.type(within(form).getByLabelText("Page"), "1");
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([
+        {
+          by: "dana",
+          study: "p-two",
+          item: "5",
+          judgement: "yes",
+          reason: "Section 3 describes the sampling.",
+          quote: "We ran a controlled experiment",
+          paper: "p-two",
+          page: 1,
+        },
+      ]),
+    );
+  });
+
+  it("overrides to an answer that needs no quote with only a reason, and shows the API's refusal", async () => {
+    const calls = server("awaiting_review", {
+      "POST /projects/demo/appraisal/override": { status: 422, body: { detail: "judgements are recorded at 'appraisal'" } },
+    });
+    await open();
+    const panel = await openCell(/^4 for Long study/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Override" }));
+    const form = within(panel).getByRole("form", { name: "Your judgement" });
+    await userEvent.selectOptions(within(form).getByLabelText("Judgement"), "no");
+    expect(within(form).queryByLabelText("Quote")).not.toBeInTheDocument();
+    await userEvent.type(within(form).getByLabelText("Reason (required)"), "The claim is not in the paper.");
+    await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("judgements are recorded at 'appraisal'");
+    expect(posted(calls, "/projects/demo/appraisal/override")[0]).toMatchObject({ judgement: "no", quote: null, paper: null, page: null });
+    expect(within(panel).getByRole("form", { name: "Your judgement" })).toBeInTheDocument(); // the person's work stays
+  });
+
+  it("confirms all of a study's judgements and says which ones are left for the person", async () => {
+    const calls = server("awaiting_review", {
+      "POST /projects/demo/appraisal/confirm-study": { recorded: [{}, {}], skipped: ["4"] },
+    });
+    const grid = await open();
+    const row = within(grid).getAllByRole("rowheader")[0];
+    await userEvent.click(within(row).getByRole("button", { name: "Confirm all for this study" }));
+    await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/confirm-study")).toEqual([{ by: "dana", study: "p-long" }]));
+    expect(await screen.findByText(/Confirmed 2 judgements of Long study. Open the other yourself: the quote was not found \(4\)/)).toBeInTheDocument();
+    // a study with nothing left to confirm offers no such button
+    expect(within(within(grid).getAllByRole("rowheader")[2]).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("runs the appraisal agent and reports a run that stopped", async () => {
+    const calls = server("not_started", {
+      "POST /projects/demo/appraisal/run": { job_id: "job-1" },
+      "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "done", result: { ok: false, stop_reason: "budget", reason: "the budget is spent" } },
+    }, { tool: TOOL, studies: [study("p-long", [])] });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Run the appraisal agent" }));
+    expect(await screen.findByText(/The agent is appraising each study/)).toBeInTheDocument();
+    expect(await screen.findByText("The run stopped: the budget is spent", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(posted(calls, "/projects/demo/appraisal/run")).toEqual([{}]);
+  });
+
+  it("approves and sends back the appraisal from the decision dock, showing the approval check's refusal", async () => {
+    const calls = server("awaiting_review", {
+      "POST /projects/demo/checkpoints/appraisal/approve": { status: 409, body: { detail: "5 judgements are not confirmed or overridden by a person" } },
+      "POST /projects/demo/checkpoints/appraisal/send-back": { status: "sent_back" },
+    });
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Approve the appraisal" }));
+    expect(await screen.findByText("5 judgements are not confirmed or overridden by a person")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Note for the agent"), "Use the full text of p-long");
+    await userEvent.click(screen.getByRole("button", { name: "Send back" }));
+    await waitFor(() =>
+      expect(posted(calls, "/projects/demo/checkpoints/appraisal/send-back")).toEqual([{ by: "dana", note: "Use the full text of p-long" }]),
+    );
+  });
+
+  it("steps with j and k, confirms with c and closes with Escape", async () => {
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/confirm": { recorded: {} } });
+    await open();
+    await openCell(/^4 for Long study/);
+    await userEvent.keyboard("j");
+    expect(await screen.findByRole("dialog", { name: "1 for Long study" })).toBeInTheDocument();
+    await userEvent.keyboard("k");
+    expect(await screen.findByRole("dialog", { name: "4 for Long study" })).toBeInTheDocument();
+    await userEvent.keyboard("c");
+    await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/confirm")).toEqual([{ by: "dana", study: "p-long", item: "4" }]));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("records nothing without the person's name", async () => {
+    server("awaiting_review");
+    const grid = await open(" ");
+    expect(within(within(grid).getAllByRole("rowheader")[0]).getByRole("button", { name: "Confirm all for this study" })).toBeDisabled();
+    const panel = await openCell(/^4 for Long study/);
+    expect(within(panel).getByRole("button", { name: /Confirm/ })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "Override" })).toBeDisabled();
+    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+  });
+
+  it("takes a quote from another report of a linked study", async () => {
+    const linked = {
+      tool: TOOL,
+      studies: [study("p-long", [judgement("p-long", "5", { judgement: "no", quote: null, page: null, quote_check: null })], { report_ids: ["p-long", "p-two"] })],
+    };
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, linked);
+    const grid = await open();
+    expect(within(grid).getByRole("rowheader")).toHaveTextContent("2 reports");
+    const panel = await openCell(/^5 for Long study/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Override" }));
+    await userEvent.selectOptions(within(panel).getByLabelText("Judgement"), "yes");
+    await userEvent.selectOptions(within(panel).getByLabelText("Report"), "p-two");
+    await userEvent.type(within(panel).getByLabelText("Reason (required)"), "The journal version reports it.");
+    await userEvent.type(within(panel).getByLabelText("Quote"), "We ran a controlled experiment");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save my judgement" }));
+    await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")[0]).toMatchObject({ paper: "p-two", page: 1 }));
+  });
+});
