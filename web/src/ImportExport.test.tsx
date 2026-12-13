@@ -77,6 +77,13 @@ describe("importing a database export (H8-2)", () => {
     render(<ImportExport slug="demo" person="dana" canImport onChanged={() => {}} />);
     const button = screen.getByRole("button", { name: "Import" });
     expect(button).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Source" }), "Scopus");
+    await userEvent.type(screen.getByRole("textbox", { name: "Query, exactly as run" }), "llm");
+    await userEvent.type(screen.getByLabelText("Date of the search"), "2026-11-20");
+    expect(button).toBeDisabled(); // everything but the file
+    await userEvent.clear(screen.getByRole("textbox", { name: "Source" }));
+    await userEvent.clear(screen.getByRole("textbox", { name: "Query, exactly as run" }));
+    await userEvent.clear(screen.getByLabelText("Date of the search"));
     await userEvent.upload(screen.getByLabelText("Export file"), new File(["x"], "a.ris"));
     await userEvent.type(screen.getByRole("textbox", { name: "Source" }), "Scopus");
     await userEvent.type(screen.getByRole("textbox", { name: "Query, exactly as run" }), "llm");
@@ -151,6 +158,18 @@ describe("importing a database export (H8-2)", () => {
     server([]);
     render(<ImportExport slug="demo" person="dana" canImport onChanged={() => {}} />);
     expect(await screen.findByText("No export imported yet.")).toBeInTheDocument();
+  });
+
+  it("warns that an import reopens an Upload awaiting approval", async () => {
+    server([]);
+    render(<ImportExport slug="demo" person="dana" canImport reopens onChanged={() => {}} />);
+    expect(screen.getByText(/importing reopens it for review/)).toBeInTheDocument();
+  });
+
+  it("says when the list cannot be read", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "no such project" }), { status: 404 })));
+    render(<ImportExport slug="demo" person="dana" canImport onChanged={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not list the imports: no such project");
   });
 
   it("lists an import whose record cannot be read", async () => {

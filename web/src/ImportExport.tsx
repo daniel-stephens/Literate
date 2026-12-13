@@ -48,11 +48,13 @@ interface Props {
   person: string;
   /** Imports are taken at gather.upload only; elsewhere the past ones are listed. */
   canImport: boolean;
+  /** Upload awaits review: an import reopens it (as an upload does), so say so first. */
+  reopens?: boolean;
   /** The library changed on the server. */
   onChanged: () => void;
 }
 
-export default function ImportExport({ slug, person, canImport, onChanged }: Props) {
+export default function ImportExport({ slug, person, canImport, reopens = false, onChanged }: Props) {
   const [imports, setImports] = useState<ImportRun[] | null>(null);
   const [missing, setMissing] = useState<{ run_id: string; reason: string }[]>([]);
   const [reload, setReload] = useState(0);
@@ -80,7 +82,7 @@ export default function ImportExport({ slug, person, canImport, onChanged }: Pro
         setMissing(Array.isArray(list?.missing) ? list.missing : []);
       })
       .catch((err: Error) => {
-        if (live) setError(err.message);
+        if (live) setError(`Could not list the imports: ${err.message}`);
       });
     return () => {
       live = false;
@@ -181,6 +183,7 @@ export default function ImportExport({ slug, person, canImport, onChanged }: Pro
               {busy ? "Importing…" : "Import"}
             </button>
           </div>
+          {reopens && <p className="hint">Upload is waiting for your approval: importing reopens it for review.</p>}
           {!named && <p className="hint">Enter your name at the top to import.</p>}
         </form>
       )}
