@@ -279,6 +279,9 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   "Disconnect the connectors"): one switch, `LITERATE_SEARCH`, off by default; approving the
   library skips search and snowball. Split: H2-16a core, CLI and API; H2-16b the web UI (Gather
   shows Upload only, Next goes to screening, the database settings are hidden).
+- H2-17 While searching is off, Gather is the library: the decision (move on, or go back) in a bar
+  above a full-width table of the papers, sortable, with a find box; PDFs dropped on it are uploaded
+  (owner's change, 2026-12-06).
 
 **H3 — Filter**
 - H3-1 Criteria checklist + filter agent (per-criterion decision, reason, confidence).
