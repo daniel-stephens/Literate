@@ -90,6 +90,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
 
   useEffect(() => {
     let live = true;
+    // the criteria are only words for the reasons: without the filter draft an id stands alone
     Promise.all([api.fulltext(slug), api.papers(slug), api.draft(slug, "filter").catch(() => null)])
       .then(([loaded, library, draft]) => {
         if (!live) return;
