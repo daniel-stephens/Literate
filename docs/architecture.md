@@ -1543,3 +1543,25 @@ On the web (H8-3b) `FilterSteps` (`web/src/FulltextPage.tsx`) shows the Filter p
 the project's `checkpoints` include `filter.fulltext`. The Full text step draws its reports in the
 title/abstract page's `Queue`, which takes the step's own chips and flags; `web/src/fulltextView.ts`
 turns `GET …/fulltext` into its rows and mirrors `every_report_settled` for what needs the person.
+
+## Independent blind screening (`literate.core.dual`, H8-4a)
+
+A review type with `reviewers == 2` (`systematic`) screens blind at `filter` and `filter.fulltext`.
+`hidden_verdicts(store, stage)` is the one rule for what the person may not see: at `filter`, an
+unlabelled paper of a pending blind check (H3-6, every review type); in a two-reviewer review, every
+agent verdict on a paper no person has decided at that stage. Person-facing reads go through
+`shown_agent_decisions` and `shown_final_decisions` (the `filter` view, Insights, `screening.csv`,
+`charting.csv`, `fulltext_excluded.csv`, `GET …/fulltext`); the agent's own logic keeps using
+`latest_agent_decisions` and `final_decisions`. The chat agent and the guide never read decisions of
+the agent on undecided papers.
+
+`ProjectFlow.decide` and `decide_fulltext` write through `record_screens`, which sets `blind` (in a two-reviewer review only) and logs
+`screening.revealed` (stage, `paper_id`, `protocol_version`) when a blind decision unhides an
+existing verdict; a reveal under criteria since amended no longer counts.
+`agent_before_reveal` gives the agent's decision as it stood before the reveal; `phase_report`
+compares it with `blind_decisions` (disagreements, agreement, Cohen's kappa from
+`core/calibration.py`, prevalence of includes, recall on final includes a person made or checked).
+`adjudicate` records `Decision(role="adjudicate")` by any named person. The approval checks
+`filter_dual_ready` and `fulltext_dual_ready` (registered in `core/gates.py`) refuse while a candidate
+lacks a blind decision or a disagreement is unsettled; `refuse_confirmation` turns one-click
+confirmation off. The routes are in `literate.api.dual`.

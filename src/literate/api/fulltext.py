@@ -13,12 +13,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from literate.api.context import ApiContext
-from literate.core.decisions import (
-    FULLTEXT,
-    final_decisions,
-    fulltext_candidates,
-    latest_agent_decisions,
-)
+from literate.core.decisions import FILTER, FULLTEXT, fulltext_candidates
+from literate.core.dual import hidden_verdicts, shown_agent_decisions, shown_final_decisions
 from literate.core.fulltext import (
     confirm_fulltext,
     decide_fulltext,
@@ -89,12 +85,13 @@ def router(ctx: ApiContext) -> APIRouter:
         """Each sought report's retrieval state, study and decisions, and the PRISMA counts."""
         with ctx.locked(slug):
             store = ctx.store(slug)
-            agent = latest_agent_decisions(store, FULLTEXT)
-            final = final_decisions(store, FULLTEXT)
+            agent = shown_agent_decisions(store, FULLTEXT)  # no hidden verdict (H8-4)
+            final = shown_final_decisions(store, FULLTEXT)
+            unseen = hidden_verdicts(store, FILTER)  # being a candidate would show the verdict
             study = {r: s.study_id for s in studies(store).values() for r in s.report_ids}
             records = retrievals(store)
             reports = []
-            for paper in fulltext_candidates(store):
+            for paper in (p for p in fulltext_candidates(store) if p not in unseen):
                 record = records.get(paper)
                 if record is not None and record.status == "not_retrieved":
                     state = "not_retrieved"

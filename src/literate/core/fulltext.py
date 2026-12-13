@@ -197,8 +197,9 @@ def decide_fulltext(
     record = human_decision(
         store, protocol, paper_id, decision, criterion, reason, by, note=note, stage=stage
     )
-    store.append("decisions", record)
-    return record
+    from literate.core.dual import record_screens  # dual imports this module's callers
+
+    return record_screens(store, [record])[0]  # the server sets blind (H8-4)
 
 
 def confirm_fulltext(
@@ -214,6 +215,9 @@ def confirm_fulltext(
     """
     require_person(by)
     _require_stage(store, stage)
+    from literate.core.dual import refuse_confirmation
+
+    refuse_confirmation(store)  # a two-reviewer review screens blind (H8-4)
     agent = latest_agent_decisions(store, stage)
     for paper in paper_ids:
         _require_candidate(store, paper)

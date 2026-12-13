@@ -28,6 +28,7 @@ from literate.core.decisions import (
     latest_human_decisions,
     require_person,
 )
+from literate.core.dual import BLIND_NOTE, is_dual
 from literate.core.flow import ProjectFlow
 from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
 from literate.core.holdout import below_message, check_state, record_check
@@ -459,6 +460,8 @@ def run_filter(
             f"; the agent could not screen {unscreened} "
             f"{'paper' if unscreened == 1 else 'papers'} (unsure, for a person to decide)"
         )
+    if is_dual(store):  # the counts would show hidden verdicts (H8-4)
+        summary = f"filter: {len(papers)} papers screened; {BLIND_NOTE}"
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(
         ok=True, stop_reason="completed", screened=screened, counts=counts, cost_usd=cost

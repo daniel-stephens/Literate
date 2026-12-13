@@ -346,7 +346,8 @@ def test_fulltext_cannot_be_approved_with_candidates_undecided(tmp_path: Path) -
     assert included_papers(flow.store) == []  # full text begun: its own inclusions
     with pytest.raises(TransitionError, match=r"\(a, b\)"):
         flow.approve(FULLTEXT, by=HUMAN)
-    flow.store.append("decisions", _decision("a", FULLTEXT, "include", HUMAN))
+    blind = _decision("a", FULLTEXT, "include", HUMAN).model_copy(update={"blind": True})
+    flow.store.append("decisions", blind)  # as the server records it (H8-4)
     with pytest.raises(TransitionError, match=r"\(b\)"):
         flow.approve(FULLTEXT, by=HUMAN)
     flow.store.append(

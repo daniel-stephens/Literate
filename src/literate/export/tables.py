@@ -16,7 +16,15 @@ import csv
 from io import StringIO
 
 from literate.core.answers import FinalAnswer, final_answers
-from literate.core.decisions import MANUAL, UNSCREENED, final_decisions, included_papers
+from literate.core.decisions import MANUAL, UNSCREENED, included_papers, last_screening_stage
+from literate.core.dual import (
+    adjudications,
+    agent_before_reveal,
+    blind_decisions,
+    hidden_verdicts,
+    is_dual,
+    shown_final_decisions,
+)
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore
 from literate.export.citations import citation_keys, csv_cell
@@ -39,6 +47,10 @@ SCREENING_COLUMNS = (
     "decided_as",
     "protocol_version",
 )
+DUAL_COLUMNS = ("blind", "agent_before_reveal", "adjudication", "adjudicated_by")
+"""Added to ``screening.csv`` in a two-reviewer review (H8-4): whether the person's screening
+decision was blind, the agent's decision before the reveal (only once the person decided blind),
+and the adjudication and who made it."""
 CHARTING_FIXED = ("id", "citation_key", "title", "year")
 """The charting table's first columns; two per extract question follow."""
 
@@ -51,12 +63,15 @@ def screening_csv(store: ProjectStore) -> str:
     each id's text in the adopted protocol, joined by ``"; "``, with an id the adopted protocol no
     longer has (dropped by an amendment) shown as ``[I3: not in the adopted protocol]``. ``manual``
     (a person's reason outside the criteria) has no text. An unscreened paper's decision cells are
-    empty.
+    empty. A two-reviewer review adds :data:`DUAL_COLUMNS`.
     """
     papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
     keys = citation_keys(papers)
-    decided = final_decisions(store)
+    decided = shown_final_decisions(store)  # no hidden agent verdict (H3-6, H8-4)
     criteria = _criteria(_adopted(store))
+    dual = is_dual(store)
+    blinds, agent = blind_decisions(store), agent_before_reveal(store)
+    adjudicated = adjudications(store)
     rows = []
     for paper in papers:
         row = [
@@ -82,8 +97,17 @@ def screening_csv(store: ProjectStore) -> str:
                 final.source,
                 str(d.protocol_version),
             ]
+        if dual:
+            blind, settled = blinds.get(paper.id), adjudicated.get(paper.id)
+            before = agent.get(paper.id) if blind is not None else None
+            row += [
+                "" if paper.id not in decided else "yes" if blind is not None else "no",
+                before.decision if before is not None else "",
+                settled.decision if settled is not None else "",
+                settled.by if settled is not None else "",
+            ]
         rows.append(row)
-    return table(SCREENING_COLUMNS, rows)
+    return table((*SCREENING_COLUMNS, *DUAL_COLUMNS) if dual else SCREENING_COLUMNS, rows)
 
 
 def charting_csv(store: ProjectStore) -> str:
@@ -104,7 +128,8 @@ def charting_csv(store: ProjectStore) -> str:
     keys = citation_keys(list(papers.values()))
     answers = final_answers(store)
     rows = []
-    for paper_id in included_papers(store):
+    hidden = hidden_verdicts(store, last_screening_stage(store))
+    for paper_id in (p for p in included_papers(store) if p not in hidden):
         paper = papers[paper_id]
         row = [paper.id, keys[paper.id], paper.title, "" if paper.year is None else str(paper.year)]
         for q in questions:

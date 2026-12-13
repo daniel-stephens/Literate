@@ -529,9 +529,9 @@ class ProjectFlow:
             except DecisionError as exc:
                 where = f"row {number} ({paper_id})" if len(rows) > 1 else paper_id
                 raise DecisionError(f"{where}: {exc}") from exc
-        for record in decisions:
-            self._store.append("decisions", record)
-        return decisions
+        from literate.core.dual import record_screens  # avoids an import cycle
+
+        return record_screens(self._store, decisions)  # the server sets blind (H8-4)
 
     def confirm(
         self, paper_ids: list[str] | None, by: str, only: str | None = None
@@ -554,6 +554,9 @@ class ProjectFlow:
         """
         require_person(by)
         self._at_filter("confirmations")
+        from literate.core.dual import refuse_confirmation  # avoids an import cycle
+
+        refuse_confirmation(self._store)  # a two-reviewer review screens blind (H8-4)
         if only is not None and only not in ("include", "exclude", "unsure"):
             raise DecisionError(f"only must be include, exclude or unsure, not {only!r}")
         agent = latest_agent_decisions(self._store)
