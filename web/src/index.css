@@ -918,6 +918,46 @@ table.data tr:last-child td { border-bottom: none; }
 .gather-next .quiet { max-width: 26rem; font-size: 0.8125rem; text-align: right; }
 .gather-next button { flex: none; padding-inline: 1.25rem; }
 @container (max-width: 44rem) { .gather-next { flex-direction: column; align-items: stretch; } .gather-next .quiet { text-align: left; max-width: none; } }
+
+/* Gather while searching is switched off: the decision bar, then the library as the whole page. */
+.upload-only { display: flex; flex-direction: column; gap: 1rem; }
+.upload-bar { display: flex; align-items: center; gap: 1.25rem; padding: 1rem 1.25rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.upload-bar.current { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.upload-bar-text { flex: 1; min-width: 0; }
+.upload-bar h2 { margin: 0 0 0.15rem; display: flex; align-items: center; gap: 0.5rem; }
+.upload-bar p { margin: 0; color: var(--ink-soft); }
+.upload-bar .gather-next { flex: none; }
+@container (max-width: 44rem) { .upload-bar { flex-direction: column; align-items: stretch; } }
+
+.library-workspace { position: relative; display: flex; flex-direction: column; gap: 0.85rem; padding: 1.15rem 1.25rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.library-workspace.dropping { border-color: var(--accent); }
+.workspace-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.workspace-head h2 { margin: 0; font-size: 1.125rem; }
+.workspace-stats { margin: 0.2rem 0 0; color: var(--ink-soft); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.workspace-stats strong { color: var(--ink); }
+.workspace-tools { display: flex; align-items: center; gap: 0.6rem; }
+.workspace-tools .library-find { width: 16rem; }
+.workspace-tools .add-pdfs { flex: none; }
+.workspace-table { overflow-x: auto; }
+.library-table { font-size: 0.875rem; }
+table.library-table th { padding: 0; vertical-align: middle; }
+.library-table th .sort { width: 100%; padding: 0.5rem 0.75rem; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
+.library-table th .sort:hover { color: var(--ink); }
+.library-table th:not(:has(.sort)) { padding: 0.5rem 0.75rem; }
+.library-table .num { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.library-table th.num .sort { text-align: right; }
+.library-table td:last-child, .library-table th:last-child { width: 6rem; }
+.library-table tbody tr:hover { background: var(--sheet); }
+.library-table .paper-link { text-align: left; font-weight: 500; text-decoration: none; }
+.library-table .paper-link:hover, .library-table .paper-link:focus-visible { text-decoration: underline; }
+.library-table .new { margin-left: 0.4rem; padding: 0 0.3rem; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 0.625rem; font-weight: 700; }
+.library-workspace .ok { color: var(--ok); font-weight: 600; }
+.library-workspace .warn { color: var(--accent); font-weight: 600; }
+.drop-empty { display: grid; place-items: center; gap: 0.25rem; min-height: 14rem; padding: 2rem; border: 2px dashed var(--line-strong); border-radius: var(--radius); text-align: center; }
+.drop-empty p { margin: 0; max-width: 32rem; }
+.drop-hint { margin: 0; font-size: 0.8125rem; color: var(--ink-faint); text-align: center; }
+.drop-overlay { position: absolute; inset: 0; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--accent-wash) 92%, transparent); color: var(--accent); font-weight: 700; font-size: 1.125rem; pointer-events: none; }
+@container (max-width: 44rem) { .workspace-tools { width: 100%; } .workspace-tools .library-find { flex: 1; width: auto; } }
 .query-head .link { margin-left: auto; font-size: 0.8125rem; }
 .query-edit { width: 100%; font-family: var(--mono, ui-monospace, monospace); font-size: 0.8125rem; resize: vertical; }
 .query-save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }

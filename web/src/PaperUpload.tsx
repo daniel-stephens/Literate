@@ -15,12 +15,11 @@ interface UploadProps {
   setError: (message: string | null) => void;
 }
 
-/** Choose PDFs and upload them one at a time; ``onDone`` gets what became of each. */
-export function UploadControl({ slug, person, onChanged, setError, onDone }: UploadProps & { onDone: (items: Item[]) => void }) {
-  const [progress, setProgress] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const named = person.trim() !== "";
+type UploadHookProps = UploadProps & { onDone: (items: Item[]) => void };
 
+/** Upload PDFs one at a time; ``progress`` says which one is going, ``onDone`` gets what became of each. */
+function useUpload({ slug, person, onChanged, setError, onDone }: UploadHookProps) {
+  const [progress, setProgress] = useState<string | null>(null);
   async function upload(files: File[]) {
     setError(null);
     const done: Item[] = [];
@@ -36,12 +35,22 @@ export function UploadControl({ slug, person, onChanged, setError, onDone }: Upl
       }
     } finally {
       setProgress(null);
-      if (input.current) input.current.value = "";
       onDone(done);
       onChanged();
     }
   }
+  return { progress, upload };
+}
 
+/** Choose PDFs and upload them one at a time; ``onDone`` gets what became of each. */
+export function UploadControl(props: UploadHookProps) {
+  const { progress, upload } = useUpload(props);
+  return <UploadButton person={props.person} progress={progress} upload={upload} />;
+}
+
+function UploadButton({ person, progress, upload }: { person: string; progress: string | null; upload: (files: File[]) => Promise<void> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const named = person.trim() !== "";
   return (
     <>
       <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`}>
@@ -54,7 +63,10 @@ export function UploadControl({ slug, person, onChanged, setError, onDone }: Upl
           disabled={!named || progress !== null}
           onChange={(e) => {
             const files = [...(e.target.files ?? [])];
-            if (files.length > 0) void upload(files);
+            if (files.length > 0)
+              void upload(files).finally(() => {
+                if (input.current) input.current.value = "";
+              });
           }}
         />
         <span aria-hidden="true">＋</span> {named ? "Add PDFs" : "Enter your name above to upload"}
@@ -133,13 +145,10 @@ const FIND_FROM = 7;
 
 /** The library with the upload control on top: papers grouped by where they came from, one compact
  * row each (the title clamped, the full title on hover), each opening the viewer. */
-export function LibraryPanel({ title, className, slug, person, papers: count, canUpload, onChanged, onOpen, children }: PanelProps) {
+/** The library's papers, reloaded whenever ``count`` (the project's paper count) changes. */
+function useLibrary(slug: string, count: number) {
   const [papers, setPapers] = useState<Paper[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // the last upload's summary and New marks stay until the next upload, on purpose
-  const [uploaded, setUploaded] = useState<Item[]>([]);
-  const [find, setFind] = useState("");
   useEffect(() => {
     let current = true;
     api
@@ -156,6 +165,15 @@ export function LibraryPanel({ title, className, slug, person, papers: count, ca
       current = false;
     };
   }, [slug, count]);
+  return { papers, loadError };
+}
+
+export function LibraryPanel({ title, className, slug, person, papers: count, canUpload, onChanged, onOpen, children }: PanelProps) {
+  const { papers, loadError } = useLibrary(slug, count);
+  const [error, setError] = useState<string | null>(null);
+  // the last upload's summary and New marks stay until the next upload, on purpose
+  const [uploaded, setUploaded] = useState<Item[]>([]);
+  const [find, setFind] = useState("");
   const id = useId();
   const fresh = new Set(uploaded.filter((i) => i.ok && !i.duplicate).map((i) => i.paper_id));
   // the find box shows from FIND_FROM papers; below that a stale filter is ignored
@@ -230,6 +248,192 @@ export function LibraryPanel({ title, className, slug, person, papers: count, ca
               </ul>
             </section>
           ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+type SortKey = "title" | "year" | "pages";
+
+const isPdf = (file: File) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+
+interface WorkspaceProps extends Omit<UploadProps, "setError"> {
+  /** How many papers the library holds (from the project status): the list reloads when it changes. */
+  papers: number;
+  /** Whether papers can still be added here (until Gather ends). */
+  canUpload: boolean;
+  onOpen: OpenPaper;
+}
+
+/**
+ * The library as the whole Gather page, for when papers come in by upload only (H2-16): totals, a
+ * find box and Add PDFs on top, PDFs dropped anywhere on it are uploaded, and one table row per paper
+ * (title, year, pages, whether its text was read), each opening the viewer.
+ */
+export function LibraryWorkspace({ slug, person, papers: count, canUpload, onChanged, onOpen }: WorkspaceProps) {
+  const { papers, loadError } = useLibrary(slug, count);
+  const [error, setError] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState<Item[]>([]);
+  const [find, setFind] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: "title", up: true });
+  const [dragging, setDragging] = useState(false);
+  const { progress, upload } = useUpload({ slug, person, onChanged, setError, onDone: setUploaded });
+  const id = useId();
+  const named = person.trim() !== "";
+  const droppable = canUpload && named && progress === null;
+
+  const all = papers ?? [];
+  const fresh = new Set(uploaded.filter((i) => i.ok && !i.duplicate).map((i) => i.paper_id));
+  const needle = find.trim().toLowerCase();
+  const shown = all
+    .filter((p) => !needle || (p.title || p.id).toLowerCase().includes(needle))
+    .sort((a, b) => {
+      const sign = sort.up ? 1 : -1;
+      if (sort.key === "title") return sign * (a.title || a.id).localeCompare(b.title || b.id);
+      const x = (sort.key === "year" ? a.year : a.pages) ?? null;
+      const y = (sort.key === "year" ? b.year : b.pages) ?? null;
+      if (x === y) return (a.title || a.id).localeCompare(b.title || b.id);
+      if (x === null) return 1; // unknown values last, whichever the direction
+      if (y === null) return -1;
+      return sign * (x - y);
+    });
+  const pages = all.reduce((sum, p) => sum + (p.pages ?? 0), 0);
+  const years = all.map((p) => p.year).filter((y): y is number => typeof y === "number");
+  const span = years.length === 0 ? null : Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
+  const unread = all.filter((p) => p.has_pdf && p.has_text === false).length;
+
+  function header(key: SortKey, label: string, className?: string) {
+    const active = sort.key === key;
+    return (
+      <th scope="col" className={className} aria-sort={active ? (sort.up ? "ascending" : "descending") : "none"}>
+        <button type="button" className="sort" onClick={() => setSort({ key, up: active ? !sort.up : key === "title" })}>
+          {label}
+          <span aria-hidden="true">{active ? (sort.up ? " ↑" : " ↓") : ""}</span>
+        </button>
+      </th>
+    );
+  }
+
+  return (
+    <section
+      className={`library-workspace${dragging ? " dropping" : ""}`}
+      aria-labelledby={id}
+      onDragOver={(e) => {
+        if (!droppable || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!droppable) return;
+        e.preventDefault();
+        setDragging(false);
+        const files = [...e.dataTransfer.files];
+        const pdfs = files.filter(isPdf);
+        if (pdfs.length > 0) void upload(pdfs); // clears the last message first
+        const left = files.length - pdfs.length;
+        if (left > 0) setError(`${left} of the dropped ${left === 1 ? "files is not a PDF and was" : "files are not PDFs and were"} left out.`);
+      }}
+    >
+      <div className="workspace-head">
+        <div>
+          <h2 id={id}>Your library</h2>
+          <p className="workspace-stats">
+            <strong>{count}</strong> {count === 1 ? "paper" : "papers"}
+            {pages > 0 && (
+              <>
+                {" · "}
+                <strong>{pages.toLocaleString()}</strong> pages read
+              </>
+            )}
+            {span && <> · {span}</>}
+            {unread > 0 && (
+              <>
+                {" · "}
+                <span className="warn">{unread} without text</span>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="workspace-tools">
+          {all.length > 0 && (
+            <input
+              type="search"
+              className="library-find"
+              aria-label="Find in the library"
+              placeholder="Find a paper"
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+            />
+          )}
+          {canUpload && <UploadButton person={person} progress={progress} upload={upload} />}
+        </div>
+      </div>
+      {progress && <Working text={progress} />}
+      {uploaded.length > 0 && <UploadSummary items={uploaded} />}
+      {error && <p className="error">{error}</p>}
+      {loadError && <p className="error">{loadError}</p>}
+      {papers === null ? (
+        !loadError && <p className="quiet">Loading…</p>
+      ) : papers.length === 0 ? (
+        <div className="drop-empty">
+          <p>
+            <strong>No papers yet.</strong>
+          </p>
+          <p className="quiet">
+            {canUpload
+              ? named
+                ? "Drop your PDFs here, or use Add PDFs. Each one is read page by page, so answers can cite pages later."
+                : "Enter your name at the top of the page, then drop your PDFs here."
+              : "No papers were added to this review."}
+          </p>
+        </div>
+      ) : shown.length === 0 ? (
+        <p className="quiet">No title matches.</p>
+      ) : (
+        <div className="workspace-table">
+          <table className="data library-table">
+            <thead>
+              <tr>
+                {header("title", "Title")}
+                {header("year", "Year", "num")}
+                {header("pages", "Pages", "num")}
+                <th scope="col">Text</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((paper) => (
+                <tr key={paper.id}>
+                  <td>
+                    <button type="button" className="link paper-link" title={paper.title || paper.id} onClick={() => onOpen(paper, true)}>
+                      {paper.title || paper.id}
+                    </button>
+                    {fresh.has(paper.id) && <span className="new">New</span>}
+                  </td>
+                  <td className="num">{paper.year ?? "—"}</td>
+                  <td className="num">{paper.pages ?? "—"}</td>
+                  <td>
+                    {!paper.has_pdf ? (
+                      <span className="quiet">No PDF</span>
+                    ) : paper.has_text === false ? (
+                      <span className="warn">Not read</span>
+                    ) : (
+                      <span className="ok">Read</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {droppable && all.length > 0 && <p className="drop-hint">Drop more PDFs anywhere on the library to add them.</p>}
+      {dragging && (
+        <div className="drop-overlay" aria-hidden="true">
+          Drop the PDFs to add them
         </div>
       )}
     </section>
