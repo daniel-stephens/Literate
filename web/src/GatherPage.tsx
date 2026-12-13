@@ -149,7 +149,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
 
   return (
     <div className="gather-page">
-      {search && <Databases onConfigure={onConfigure} slug={slug} />}
+      <Databases onConfigure={onConfigure} slug={slug} />
       {stranded && (
         <p className="notice" role="status">
           Searching is switched off, so papers come in by upload only. Go back to Upload below and approve the library

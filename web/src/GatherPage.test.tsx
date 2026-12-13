@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
@@ -689,9 +689,9 @@ describe("Gather page with searching switched off (H2-16b)", () => {
 
   it("lists the library as a table with totals, sorted by any column", async () => {
     const library = [
-      { id: "p-1", title: "Beta study", year: 2021, pages: 30, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
-      { id: "p-2", title: "Alpha study", year: 2024, pages: 10, has_pdf: true, has_text: false, source: "upload", found_via: "upload" },
-      { id: "p-3", title: "Gamma study", year: null, pages: 5, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
+      { id: "p-1", title: "Beta study", year: 2024, pages: 10, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
+      { id: "p-2", title: "Alpha study", year: 2021, pages: 30, has_pdf: true, has_text: false, source: "upload", found_via: "upload" },
+      { id: "p-3", title: "Gamma study", year: null, pages: 50, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
     ];
     server({ status: { ...off("gather.upload", "not_started"), papers: 3 }, draft: null, library });
     await openGather();
@@ -699,12 +699,20 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     const table = await within(region).findByRole("table");
     const titles = () => within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent);
     expect(titles()).toEqual(["Alpha study", "Beta study", "Gamma study"]);
-    expect(region).toHaveTextContent("3 papers · 45 pages read · 2021–2024 · 1 without text");
+    // the unread paper's 30 pages are not counted as read
+    expect(region).toHaveTextContent("3 papers · 60 pages read · 2021–2024 · 1 without text");
     expect(within(table).getByText("Not read")).toBeInTheDocument();
-    await userEvent.click(within(table).getByRole("button", { name: "Year" }));
-    expect(titles()).toEqual(["Alpha study", "Beta study", "Gamma study"]); // newest first, unknown year last
-    await userEvent.click(within(table).getByRole("button", { name: /Year/ }));
-    expect(titles()).toEqual(["Beta study", "Alpha study", "Gamma study"]);
+    const sortBy = (name: string) => userEvent.click(within(table).getByRole("button", { name: new RegExp(`^${name}`) }));
+    await sortBy("Year");
+    expect(titles()).toEqual(["Beta study", "Alpha study", "Gamma study"]); // newest first, unknown year last
+    await sortBy("Year");
+    expect(titles()).toEqual(["Alpha study", "Beta study", "Gamma study"]); // oldest first, unknown year still last
+    await sortBy("Pages");
+    expect(titles()).toEqual(["Gamma study", "Alpha study", "Beta study"]); // most pages first
+    await sortBy("Title");
+    expect(titles()).toEqual(["Alpha study", "Beta study", "Gamma study"]);
+    await sortBy("Title");
+    expect(titles()).toEqual(["Gamma study", "Beta study", "Alpha study"]);
     await userEvent.type(within(region).getByLabelText("Find in the library"), "gam");
     expect(titles()).toEqual(["Gamma study"]);
   });
@@ -744,7 +752,10 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     const region = screen.getByRole("region", { name: "Your library" });
     await within(region).findByRole("table");
     expect(within(region).getByLabelText("PDF files")).toBeDisabled();
-    fireEvent.drop(region, { dataTransfer: { files: [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" })], types: ["Files"] } });
+    const dropped = createEvent.drop(region, { dataTransfer: { files: [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" })], types: ["Files"] } });
+    fireEvent(region, dropped);
+    expect(dropped.defaultPrevented).toBe(true); // the browser does not open the PDF in place of the app
+    expect(await screen.findByText("Enter your name at the top of the page to upload.")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PUT")).toEqual([]);
   });
 
@@ -760,6 +771,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(await within(region).findByText("Kept paper")).toBeInTheDocument();
     expect(within(region).queryByLabelText("PDF files")).toBeNull();
     fireEvent.drop(region, { dataTransfer: { files: [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" })], types: ["Files"] } });
+    expect(await screen.findByText(/The library takes no more uploads/)).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PUT")).toEqual([]);
   });
 

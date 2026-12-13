@@ -143,8 +143,6 @@ interface PanelProps extends Omit<UploadProps, "setError"> {
 /** From this many papers, a find box filters the list. */
 const FIND_FROM = 7;
 
-/** The library with the upload control on top: papers grouped by where they came from, one compact
- * row each (the title clamped, the full title on hover), each opening the viewer. */
 /** The library's papers, reloaded whenever ``count`` (the project's paper count) changes. */
 function useLibrary(slug: string, count: number) {
   const [papers, setPapers] = useState<Paper[] | null>(null);
@@ -168,6 +166,8 @@ function useLibrary(slug: string, count: number) {
   return { papers, loadError };
 }
 
+/** The library with the upload control on top: papers grouped by where they came from, one compact
+ * row each (the title clamped, the full title on hover), each opening the viewer. */
 export function LibraryPanel({ title, className, slug, person, papers: count, canUpload, onChanged, onOpen, children }: PanelProps) {
   const { papers, loadError } = useLibrary(slug, count);
   const [error, setError] = useState<string | null>(null);
@@ -298,7 +298,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
       if (y === null) return -1;
       return sign * (x - y);
     });
-  const pages = all.reduce((sum, p) => sum + (p.pages ?? 0), 0);
+  const pages = all.filter((p) => p.has_text !== false).reduce((sum, p) => sum + (p.pages ?? 0), 0); // read pages only
   const years = all.map((p) => p.year).filter((y): y is number => typeof y === "number");
   const span = years.length === 0 ? null : Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
   const unread = all.filter((p) => p.has_pdf && p.has_text === false).length;
@@ -320,17 +320,31 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
       className={`library-workspace${dragging ? " dropping" : ""}`}
       aria-labelledby={id}
       onDragOver={(e) => {
-        if (!droppable || !e.dataTransfer.types.includes("Files")) return;
-        e.preventDefault();
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault(); // a file dropped here never opens in the tab in place of the app
+        if (!droppable) {
+          e.dataTransfer.dropEffect = "none";
+          return;
+        }
         setDragging(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(e) => {
-        if (!droppable) return;
+        if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDragging(false);
+        if (!droppable) {
+          setError(
+            !canUpload
+              ? "The library takes no more uploads: the review has moved past Gather."
+              : !named
+                ? "Enter your name at the top of the page to upload."
+                : "Wait for the upload to finish, then drop more.",
+          );
+          return;
+        }
         const files = [...e.dataTransfer.files];
         const pdfs = files.filter(isPdf);
         if (pdfs.length > 0) void upload(pdfs); // clears the last message first
