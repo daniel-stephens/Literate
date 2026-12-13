@@ -12,6 +12,7 @@ from literate.core.answers import (
     AnswerError,
     adopted_questions,
     answered_papers,
+    latest_agent_answers,
     review_calibration_report,
     review_calibration_sample,
     review_output_rules,
@@ -129,7 +130,8 @@ def test_a_person_cannot_answer_a_gap_question_per_paper(flow: ProjectFlow) -> N
 
 
 def test_the_review_is_complete_without_gap_answers(flow: ProjectFlow) -> None:
-    assert answered_papers(flow.store, RQ_PROTOCOL) == set()  # the agent answered nothing
+    assert latest_agent_answers(flow.store) == {}  # the agent answered nothing
+    assert answered_papers(flow.store, RQ_PROTOCOL) == {"p-long", "p-two"}  # people did (H8-9)
     flow.submit_manual_review(by=HUMAN)  # every extract question answered by people
     flow.approve("review", by=HUMAN)
     assert flow.machine.current_checkpoint == "synthesis"
