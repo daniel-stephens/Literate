@@ -1530,6 +1530,8 @@ unquoted judgement, then the rest, and fully confirmed studies last. A cell open
 `PaperSource` (the Review page's paper pane), fed the judgement as an `AnswerFact` so its quote is
 found and highlighted; an override's quote is checked against the report shown. Approve and Send
 back are the stage view's own decision dock.
+An item in a study's `needs_person` (H8-10) is a "Needs you" cell that opens on the person's own
+judgement (`…/override`); **Correct design** on a row posts `…/appraisal/design` with a reason.
 
 ## Full-text screening (`literate.core.fulltext`, `literate.stages.fulltext`, H8-3a)
 

@@ -5,10 +5,13 @@
 // person confirms it or gives their own with a reason. Studies with a failed quote check, then
 // with an unquoted ("not reported") judgement, come first; within a study the API's order holds.
 // Approve and Send back stay in the decision dock; the server's approval check has the last word.
+// An item the agent could not judge (H8-10) is a "Needs you" cell that opens straight on the
+// person's own judgement; a study's design can be corrected, with a reason, from its row.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type AppraisalCriterion,
+  type AppraisalGap,
   type AppraisalRecord,
   type AppraisalStudy,
   type AppraisalTool,
@@ -36,13 +39,39 @@ const AGENT = "appraisal-agent";
 /** A judgement is final once a person confirmed or made it. */
 const isOpen = (r: AppraisalRecord) => r.by === AGENT;
 const failed = (r: AppraisalRecord) => r.quote_check === "not_found" || r.quote_check === "wrong_page";
+/** An item the agent left for the person stands in the grid as a record with no judgement. */
+const GAP = "gap:";
+const isGap = (r: AppraisalRecord) => r.id.startsWith(GAP);
+
+function gapRecord(study: AppraisalStudy, gap: AppraisalGap): AppraisalRecord {
+  return {
+    id: `${GAP}${study.study_id}:${gap.item_id}`,
+    study_id: study.study_id,
+    paper_id: study.primary_report,
+    category: gap.category,
+    item_id: gap.item_id,
+    judgement: "",
+    reason: gap.reason,
+    quote: null,
+    page: null,
+    quote_check: null,
+    by: AGENT,
+    confirms: null,
+  };
+}
+
+/** The study with the items left for the person first among its judgements. */
+const withGaps = (study: AppraisalStudy): AppraisalStudy => ({
+  ...study,
+  judgements: [...(study.needs_person ?? []).map((g) => gapRecord(study, g)), ...study.judgements],
+});
 
 /** How soon a study needs the person: a failed quote, then an unquoted judgement, then the rest;
  * a study with nothing open last. */
 function urgency(study: AppraisalStudy): number {
   const open = study.judgements.filter(isOpen);
   if (open.length === 0) return 3;
-  if (open.some(failed)) return 0;
+  if (open.some((r) => failed(r) || isGap(r))) return 0;
   return open.some((r) => r.quote === null) ? 1 : 2;
 }
 
@@ -64,6 +93,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const [open, setOpen] = useState<Ref | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [designing, setDesigning] = useState<{ study: string; design: string; reason: string } | null>(null);
 
   const current = status.checkpoint === "appraisal";
   const named = person.trim() !== "";
@@ -98,7 +128,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   }, [notice]);
 
   const rows = useMemo(
-    () => (view ? view.studies.map((s, i) => ({ s, i })).sort((a, b) => urgency(a.s) - urgency(b.s) || a.i - b.i).map((x) => x.s) : []),
+    () => (view ? view.studies.map(withGaps).map((s, i) => ({ s, i })).sort((a, b) => urgency(a.s) - urgency(b.s) || a.i - b.i).map((x) => x.s) : []),
     [view],
   );
   // the order j and k walk: row by row, each study's judgements as the API orders them
@@ -153,6 +183,22 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     }
   }
 
+  async function saveDesign() {
+    if (designing === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.correctDesign(slug, person.trim(), designing.study, designing.design.trim(), designing.reason.trim());
+      setDesigning(null);
+      setNotice("The design is corrected.");
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // keyboard while the panel is open: j/k next / previous judgement that needs you, Esc close (the
   // panel itself handles c, so a refusal shows beside the judgement and an open override blocks it)
   const keys = useRef<{ step: (direction: 1 | -1) => void }>({ step: () => {} });
@@ -191,9 +237,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     );
   }
 
-  const all = view.studies.flatMap((s) => s.judgements);
+  const all = rows.flatMap((s) => s.judgements);
   const openCount = all.filter(isOpen).length;
-  const appraised = view.studies.filter((s) => s.judgements.length > 0).length;
+  const appraised = rows.filter((s) => s.judgements.length > 0).length;
   const labels = new Map(view.tool.answers.map((a) => [a.id, a.label]));
   const used = new Set(all.map((r) => r.item_id));
   const columns = toolItems(view.tool).filter((c) => used.has(c.id));
@@ -217,7 +263,8 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
         />
         <div className="screen-totals" aria-label="Judgements">
           <span className="tally exclude">{all.filter((r) => isOpen(r) && failed(r)).length} failed quote checks</span>
-          <span className="tally unsure">{all.filter((r) => isOpen(r) && r.quote === null).length} not reported</span>
+          <span className="tally exclude">{all.filter(isGap).length} the agent could not judge</span>
+          <span className="tally unsure">{all.filter((r) => isOpen(r) && !isGap(r) && r.quote === null).length} not reported</span>
           <span className="tally include">{all.length - openCount} confirmed</span>
         </div>
         <p className="hint">
@@ -291,7 +338,8 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
               </thead>
               <tbody>
                 {rows.map((study) => {
-                  const left = study.judgements.filter(isOpen).length;
+                  const left = study.judgements.filter((r) => isOpen(r) && !isGap(r)).length;
+                  const editingDesign = designing?.study === study.study_id ? designing : null;
                   const byItem = new Map(study.judgements.map((r) => [r.item_id, r]));
                   return (
                     <tr key={study.study_id}>
@@ -302,6 +350,47 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
                           {study.report_ids.length > 1 && <span className="hint">{count(study.report_ids.length, "report")}</span>}
                         </span>
                         {study.design_reason && <span className="hint design-reason">{study.design_reason}</span>}
+                        {editable && editingDesign === null && (
+                          <button
+                            type="button"
+                            className="secondary small"
+                            disabled={!named || busy}
+                            onClick={() => setDesigning({ study: study.study_id, design: study.design ?? "", reason: "" })}
+                          >
+                            Correct design
+                          </button>
+                        )}
+                        {editingDesign && (
+                          <form
+                            className="correction"
+                            aria-label={`Design of ${title(study)}`}
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void saveDesign();
+                            }}
+                          >
+                            <label>
+                              Design
+                              <input value={editingDesign.design} onChange={(e) => setDesigning({ ...editingDesign, design: e.target.value })} />
+                            </label>
+                            <label>
+                              Why (required)
+                              <textarea rows={2} value={editingDesign.reason} onChange={(e) => setDesigning({ ...editingDesign, reason: e.target.value })} />
+                            </label>
+                            <div className="actions">
+                              <button
+                                type="submit"
+                                className="small"
+                                disabled={!named || busy || editingDesign.design.trim() === "" || editingDesign.reason.trim() === ""}
+                              >
+                                Save design
+                              </button>
+                              <button type="button" className="secondary small" onClick={() => setDesigning(null)}>
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        )}
                         {editable && left > 0 && (
                           <button
                             type="button"
@@ -332,14 +421,16 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
                               aria-label={`${c.id} for ${title(study)}${isOpen(r) ? ", needs your check" : ""}`}
                               onClick={() => setOpen({ study: study.study_id, item: c.id })}
                             >
-                              <span className="cell-answer">{labels.get(r.judgement) ?? r.judgement}</span>
+                              <span className="cell-answer">{isGap(r) ? "Needs you" : labels.get(r.judgement) ?? r.judgement}</span>
                               <span className="cell-meta">
-                                {r.quote_check ? (
+                                {isGap(r) ? (
+                                  <span className="qc not_found">Agent could not judge</span>
+                                ) : r.quote_check ? (
                                   <span className={`qc ${r.quote_check}`}>{CHECK_WORDS[r.quote_check]}</span>
                                 ) : r.quote === null ? (
                                   <span className="qc">Not reported</span>
                                 ) : null}
-                                {isOpen(r) ? <span className="hint">agent</span> : <span className="checked">✓ {r.by}</span>}
+                                {isGap(r) ? null : isOpen(r) ? <span className="hint">agent</span> : <span className="checked">✓ {r.by}</span>}
                               </span>
                             </button>
                           </td>
@@ -432,10 +523,14 @@ function JudgementPanel({
 }) {
   const [report, setReport] = useState(record.paper_id);
   const [shownPage, setShownPage] = useState(1);
-  const [editing, setEditing] = useState<{ judgement: string; reason: string; quote: string; page: number | null } | null>(null);
+  const gap = isGap(record);
+  // an item the agent could not judge opens on the person's own judgement
+  const [editing, setEditing] = useState<{ judgement: string; reason: string; quote: string; page: number | null } | null>(
+    gap && editable ? { judgement: "", reason: "", quote: "", page: 1 } : null,
+  );
   const [refused, setRefused] = useState<string | null>(null);
   const close = useRef<HTMLButtonElement>(null);
-  const canConfirm = editable && named && !busy && editing === null && isOpen(record);
+  const canConfirm = editable && named && !busy && editing === null && isOpen(record) && !gap;
   const confirmKey = useRef(() => {});
   useEffect(() => {
     confirmKey.current = () => {
@@ -459,7 +554,7 @@ function JudgementPanel({
   const label = tool.answers.find((a) => a.id === record.judgement)?.label ?? record.judgement;
   // the quote is looked for only in the report it cites
   const fact: AnswerFact | null =
-    report === record.paper_id
+    report === record.paper_id && !gap
       ? {
           paper_id: record.paper_id,
           question_id: record.item_id,
@@ -530,14 +625,28 @@ function JudgementPanel({
         </header>
         <div className="evidence-body">
           <section className="evidence-answer" aria-label="The judgement">
-            {isOpen(record) && (
-              <p className="screen-flags">
-                <span className="chip warn">Needs your check</span>
-              </p>
+            {gap ? (
+              <>
+                <p className="screen-flags">
+                  <span className="chip warn">The agent could not judge this</span>
+                </p>
+                <p>
+                  Why: {record.reason}. Give your own judgement with a reason, and a quote and page when the answer needs
+                  one.
+                </p>
+              </>
+            ) : (
+              <>
+                {isOpen(record) && (
+                  <p className="screen-flags">
+                    <span className="chip warn">Needs your check</span>
+                  </p>
+                )}
+                <p className="answer-text">{label}</p>
+                <p>{record.reason}</p>
+              </>
             )}
-            <p className="answer-text">{label}</p>
-            <p>{record.reason}</p>
-            {record.quote !== null ? (
+            {gap ? null : record.quote !== null ? (
               <blockquote className="quote">
                 “{record.quote}”<span className="hint"> p. {record.page}</span>
               </blockquote>
@@ -547,12 +656,12 @@ function JudgementPanel({
                 or give your own judgement.
               </p>
             )}
-            {record.quote_check && (
+            {!gap && record.quote_check && (
               <p className={`check-line ${record.quote_check}`}>
                 <span className={`qc ${record.quote_check}`}>{CHECK_WORDS[record.quote_check]}</span> {CHECK_HELP[record.quote_check]}
               </p>
             )}
-            <p className="hint">
+            <p className="hint" hidden={gap}>
               {isOpen(record) ? "The agent's judgement. Not checked by a person yet." : `${record.confirms ? "Confirmed" : "Judged"} by ${record.by}.`}
             </p>
             {study.design && (
@@ -567,7 +676,7 @@ function JudgementPanel({
             )}
             {editable && editing === null && (
               <div className="actions">
-                {isOpen(record) && (
+                {isOpen(record) && !gap && (
                   <button
                     type="button"
                     className="approve"
@@ -586,7 +695,7 @@ function JudgementPanel({
                     setEditing({ judgement: "", reason: "", quote: record.quote ?? "", page: record.page ?? shownPage });
                   }}
                 >
-                  Override
+                  {gap ? "Give your judgement" : "Override"}
                 </button>
               </div>
             )}

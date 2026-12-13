@@ -476,6 +476,13 @@ export interface AppraisalRecord {
   confirms: string | null;
 }
 
+/** An item the agent did not judge validly (H8-10): a person judges it, as in an override. */
+export interface AppraisalGap {
+  item_id: string;
+  category: string | null;
+  reason: string;
+}
+
 /** An included study with its design and its judgements, failed quotes and unquoted answers first. */
 export interface AppraisalStudy {
   study_id: string;
@@ -485,6 +492,8 @@ export interface AppraisalStudy {
   design_reason: string | null;
   judgements: AppraisalRecord[];
   confirmed: number;
+  /** Items the agent left for a person, each with the reason; absent from older servers. */
+  needs_person?: AppraisalGap[];
 }
 
 export interface AppraisalView {
@@ -923,6 +932,9 @@ export const api = {
     by: string,
     row: { study: string; item: string; judgement: string; reason: string; quote: string | null; paper: string | null; page: number | null },
   ) => call<{ recorded: AppraisalRecord }>("POST", `/projects/${enc(slug)}/appraisal/override`, { by, ...row }),
+  /** A person corrects a study's design, with the reason (H8-10). */
+  correctDesign: (slug: string, by: string, study: string, design: string, reason: string) =>
+    call<{ recorded: unknown }>("POST", `/projects/${enc(slug)}/appraisal/design`, { by, study, design, reason }),
   /** The merged imports of database exports, and any whose record cannot be read (H8-2). */
   imports: (slug: string) =>
     call<{ imports: ImportRun[]; missing: { run_id: string; reason: string }[] }>("GET", `/projects/${enc(slug)}/imports`),
