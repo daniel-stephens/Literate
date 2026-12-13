@@ -411,7 +411,7 @@ SCOPING_OUTPUT: dict[str, Any] = {
         {"text": "Is it released?", "answer_type": "yes_no", **EXTRACT},
     ],
     "inclusion": ["Evaluates an LLM"],
-    "exclusion": ["Not in English"],
+    "exclusion": ["Written in a language other than English"],
     "recommendation": {"review_type": "scoping", "reason": "Mapping question."},
     "clarifying_questions": ["Any date limit?"],
 }

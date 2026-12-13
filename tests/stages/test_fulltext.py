@@ -16,7 +16,7 @@ from literate.core.protocol import Criterion, Protocol, Question
 from literate.runtime.base import ToolCall
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
-from literate.stages.fulltext import AGENT_ID, run_fulltext, screen_report
+from literate.stages.fulltext import AGENT_ID, SYSTEM_PROMPT, run_fulltext, screen_report
 from tests.stages.test_filter import HUMAN, _to_filter
 
 PROTOCOL = Protocol(
@@ -95,7 +95,8 @@ def test_only_title_abstract_include_or_unsure_with_text_are_screened(
 @pytest.mark.parametrize(
     ("verdicts", "criterion", "reason"),
     [
-        ({"i1": "not_met", "e2": "met"}, "I1", "Assessed from the full text."),
+        ({"i1": "not_met"}, "I1", "Assessed from the full text."),
+        ({"i1": "not_met", "e2": "met"}, "E2", "Assessed from the full text."),  # not I1 (H8-12)
         ({"e1": "met", "e2": "met"}, "E1", "Assessed from the full text."),
         ({"other": "A retracted paper."}, OTHER, "A retracted paper."),
         ({"e2": "met", "other": "Retracted."}, "E2", "Assessed from the full text."),
@@ -126,6 +127,34 @@ def test_a_checklist_missing_a_criterion_gets_a_correction_turn(
     assert outcome.ok and outcome.criterion == "E1"
     (run,) = [e for e in flow.store.read("events") if e.kind == "agent.run"]
     assert run.data["turns"] == 2 and run.data["tool_calls"] == 1  # the rejected submission
+
+
+def test_an_inclusion_id_as_the_exclusion_reason_gets_a_correction_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    cited = {**out(i1="not_met", e2="met"), "excluded_by": "I1"}
+    fixed = {**out(i1="not_met", e2="met"), "excluded_by": "E2"}
+    runtime = FakeRuntime([FakeTurn.final(cited), FakeTurn.final(fixed)], tracker)
+    outcome = _screen(flow, runtime, tracker, "inc")
+    assert outcome.ok and outcome.decision == "exclude" and outcome.criterion == "E2"
+    (run,) = [e for e in flow.store.read("events") if e.kind == "agent.run"]
+    assert run.data["turns"] == 2 and run.data["tool_calls"] == 1  # the rejected submission
+
+
+def test_the_prompt_says_met_on_an_exclusion_criterion_excludes_the_report(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    system = " ".join(SYSTEM_PROMPT.split())
+    assert (
+        'An exclusion criterion (E1, E2, ...) describes reports to leave out: "met" means the '
+        "exclusion applies and the report is excluded for that reason" in system
+    )
+    assert 'a study of large language models is "not_met"' in system
+    assert "Never give an inclusion id as the exclusion reason." in system
+    runtime = FakeRuntime([FakeTurn.final(out())], tracker)
+    _screen(flow, runtime, tracker, "inc")
+    first = runtime.tasks[0].messages[0].content
+    assert '- E1 (exclusion; "met" = this exclusion applies and the paper is excluded): ' in first
 
 
 def test_a_report_still_invalid_after_correction_becomes_unsure_for_a_person(

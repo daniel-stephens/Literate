@@ -42,6 +42,7 @@ from literate.core.screening import (
     ScreeningError,
     checklist_from_output,
     criterion_ids,
+    screening_output_rules,
 )
 from literate.core.store import ProjectStore, UnknownRecordError
 from literate.runtime.base import AgentResult, AgentRuntime, Message
@@ -66,14 +67,18 @@ You screen one paper at a time against the review's inclusion and exclusion crit
 propose; the person decides. You cannot approve anything.
 
 Judge every criterion listed below, each exactly once, by its id:
-- "met": the paper clearly satisfies it (for an exclusion criterion: the paper must be excluded
-  because of it);
-- "not_met": the paper clearly does not (for an exclusion criterion: the reason does not apply to
-  this paper);
+- "met": the paper clearly satisfies it;
+- "not_met": the paper clearly does not;
 - "unclear": the title and abstract do not say.
-For an exclusion criterion, answer "met" only when the paper should be excluded for that reason, and
-"not_met" when the reason does not apply to this paper, even when the criterion is worded
-negatively: against "The paper is not written in English", an English paper is "not_met".
+An inclusion criterion (I1, I2, ...) describes papers to keep: "not_met" excludes the paper.
+An exclusion criterion (E1, E2, ...) describes papers to leave out: "met" means the exclusion
+applies and the paper is excluded for that reason; "not_met" means it does not apply. Judge it by
+that, however it is worded: against "Studies not addressing large language models", a study of
+large language models is "not_met"; against "The paper is not written in English", an English
+paper is "not_met".
+Set "excluded_by" to the id of the exclusion criterion that excludes the paper, to "other" when
+no exclusion criterion applies but an inclusion criterion is "not_met", or to null when nothing
+excludes it. Never give an inclusion id as the exclusion reason.
 Give each verdict a one-sentence reason grounded in the paper. Do not guess: prefer "unclear" to a
 verdict the text does not support. A criterion that depends on something the paper's record does
 not give (for example "Year: unknown" against a criterion on the year) is "unclear", not "not_met".
@@ -167,6 +172,7 @@ def screen_paper(
             Message(role="user", content=paper_message(store, protocol, paper, request, guide))
         ],
         output_schema=SCREENING_OUTPUT_SCHEMA,
+        output_rules=screening_output_rules(protocol),
         model=model,
         max_turns=max_turns,
         seed=seed,
@@ -240,12 +246,13 @@ def paper_message(
 
 def criteria_text(protocol: Protocol) -> str:
     """The protocol's criteria as the screening agents see them, one line each, in order."""
+    met = '"met" = this exclusion applies and the paper is excluded'
     return "\n".join(
-        [f"- {c.id} (include if met): {c.text}" for c in protocol.inclusion]
-        + [
-            f"- {c.id} (exclusion; met = exclude the paper for this reason): {c.text}"
-            for c in protocol.exclusion
+        [
+            f'- {c.id} (inclusion; "not_met" = the paper is excluded): {c.text}'
+            for c in protocol.inclusion
         ]
+        + [f"- {c.id} (exclusion; {met}): {c.text}" for c in protocol.exclusion]
     )
 
 

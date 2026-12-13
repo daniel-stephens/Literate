@@ -37,7 +37,7 @@ def _output(**changes: Any) -> dict[str, Any]:
             {"text": "Is the benchmark released?", "answer_type": "yes_no", **EXTRACT},
         ],
         "inclusion": ["Evaluates an LLM"],
-        "exclusion": ["Not in English"],
+        "exclusion": ["Written in a language other than English"],
         "recommendation": {"review_type": "scoping", "reason": "A mapping question."},
         "clarifying_questions": ["Should multimodal documents count?", "Any date limit?"],
     }
@@ -316,7 +316,9 @@ def test_approval_adopts_the_protocol(flow: ProjectFlow, tracker: CostTracker) -
     assert body.startswith("How are LLMs evaluated on long-document reasoning? (protocol v1)")
     assert "Research questions:\n- RQ1 Which benchmarks are used, and are they open?" in body
     assert "- Q2 (extract, yes_no; serves RQ1) Is the benchmark released?" in body
-    assert "- I1 Evaluates an LLM" in body and "- E1 Not in English" in body
+    assert (
+        "- I1 Evaluates an LLM" in body and "- E1 Written in a language other than English" in body
+    )
     assert "Recommended review type: scoping" in body
     log = section(latest[1], "Stage log")
     assert log is not None and "scoping approved by dana (protocol v1)" in log
@@ -518,3 +520,127 @@ def test_the_draft_maps_questions_to_research_questions(
         ("Q1", "extract", ("RQ1",)),
         ("Q2", "gap", ("RQ2",)),
     ]
+
+
+# ---- exclusions as positive conditions; outcomes in a systematic review (H8-12) ----------------
+
+
+def _exclusion_problem(exclusion: list[str], **rules: bool) -> str | None:
+    from literate.core.protocol import SCOPING_OUTPUT_SCHEMA, scoping_output_rules
+    from literate.runtime.base import check_submission
+
+    output = _output(exclusion=exclusion)
+    return check_submission(output, SCOPING_OUTPUT_SCHEMA, scoping_output_rules(**rules))
+
+
+@pytest.mark.parametrize(
+    "criterion",
+    [
+        "Studies not addressing large language models",
+        "Studies that do not focus on defences",
+        "Papers that don't report results",
+        "Non-empirical studies",
+        "Nonrandomised studies",
+        "Studies without a comparison",
+        "No empirical evaluation",
+        "Lacking a comparison",
+        "Papers that don\u2019t report results",
+    ],
+)
+def test_a_negated_exclusion_is_refused(criterion: str) -> None:
+    problem = _exclusion_problem(["Published before 2015", criterion])
+    assert problem is not None and "exclusion/1" in problem
+    assert "an exclusion criterion is worded in the negative" in problem
+
+
+@pytest.mark.parametrize(
+    "criterion",
+    [
+        "Studies of systems other than large language models",
+        "Opinion pieces, editorials and narrative reviews",
+        "Published before 2015",
+        "Written in a language other than English",
+        "Announcements and notices",
+    ],
+)
+def test_a_positive_exclusion_passes(criterion: str) -> None:
+    assert _exclusion_problem([criterion]) is None
+
+
+def test_inclusion_criteria_may_be_negated() -> None:
+    from literate.core.protocol import SCOPING_OUTPUT_SCHEMA, scoping_output_rules
+    from literate.runtime.base import check_submission
+
+    output = _output(inclusion=["Not limited to one language"])
+    assert check_submission(output, SCOPING_OUTPUT_SCHEMA, scoping_output_rules()) is None
+
+
+def test_a_negated_suggested_exclusion_is_refused() -> None:
+    from literate.core.protocol import SCOPING_OUTPUT_SCHEMA, scoping_output_rules
+    from literate.runtime.base import check_submission
+
+    output = _output(suggestions={"exclusion": ["Non-English papers"]})
+    problem = check_submission(output, SCOPING_OUTPUT_SCHEMA, scoping_output_rules())
+    assert problem is not None and "worded in the negative" in problem
+
+
+OUTCOMES = [
+    {"name": "Attack success rate", "description": "Share of attacks that succeed."},
+    {"name": "Utility cost"},
+]
+
+
+def _systematic(tmp_path: Path) -> ProjectFlow:
+    flow = ProjectFlow.create(tmp_path, "sys", "Systematic review", "systematic")
+    flow.approve("project", by=HUMAN)
+    return flow
+
+
+def test_a_systematic_draft_without_outcomes_gets_a_correction_turn(tmp_path: Path) -> None:
+    flow = _systematic(tmp_path)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    seen: list[str] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
+        if not rejected:
+            return FakeTurn.final(_output(outcomes=[]))
+        seen.append(str(rejected[0].error))
+        return FakeTurn.final(_output(outcomes=OUTCOMES))
+
+    runtime = FakeRuntime(script, tracker)
+    outcome = run_scoping(flow, runtime, tracker)
+    assert outcome.ok
+    (feedback,) = seen
+    assert "outcomes" in feedback and "needs at least 1" in feedback
+    latest = flow.store.read_latest("protocol")
+    assert latest is not None
+    protocol = protocol_from_yaml(latest[1])
+    assert [(o.id, o.name) for o in protocol.outcomes] == [
+        ("O1", "Attack success rate"),
+        ("O2", "Utility cost"),
+    ]
+    assert protocol.outcomes[0].description == "Share of attacks that succeed."
+    (task,) = runtime.tasks
+    assert "outcomes: the outcomes or findings the review reports and rates" in task.system
+    assert "Never leave outcomes empty." in task.system
+
+
+def test_a_systematic_draft_that_omits_outcomes_gets_a_correction_turn(tmp_path: Path) -> None:
+    flow = _systematic(tmp_path)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(
+        [FakeTurn.final(_output()), FakeTurn.final(_output(outcomes=OUTCOMES))], tracker
+    )
+    assert run_scoping(flow, runtime, tracker).ok
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 2 and run.data["tool_calls"] == 1  # the rejected submission
+
+
+def test_a_scoping_review_needs_no_outcomes(flow: ProjectFlow, tracker: CostTracker) -> None:
+    outcome, runtime = _run(flow, tracker, FakeTurn.final(_output()))
+    assert outcome.ok
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 1
+    (task,) = runtime.tasks
+    assert "outcomes" not in task.system.split("# Method")[0]

@@ -120,8 +120,9 @@ def test_happy_path_records_a_draft_decision(flow: ProjectFlow, tracker: CostTra
     (task,) = runtime.tasks
     first = task.messages[0].content
     assert "Review question: How are LLMs evaluated on long documents?" in first
-    assert "- I1 (include if met): Evaluates an LLM" in first
-    assert "- E1 (exclusion; met = exclude the paper for this reason): Not in English" in first
+    assert '- I1 (inclusion; "not_met" = the paper is excluded): Evaluates an LLM' in first
+    exclusion = '- E1 (exclusion; "met" = this exclusion applies and the paper is excluded): '
+    assert exclusion + "Not in English" in first
     assert "Title: A long-context benchmark" in first and "Year: 2025" in first
     assert "Venue: ACL" in first
     assert "Abstract: We evaluate large language models on 100k-token inputs." in first
@@ -454,11 +455,52 @@ def test_screening_allows_eight_turns(flow: ProjectFlow, tracker: CostTracker) -
 def test_the_prompt_spells_out_exclusion_verdicts() -> None:
     system = " ".join(SYSTEM_PROMPT.split())
     assert (
-        'For an exclusion criterion, answer "met" only when the paper should be excluded' in system
+        'An exclusion criterion (E1, E2, ...) describes papers to leave out: "met" means the '
+        'exclusion applies and the paper is excluded for that reason; "not_met" means it does '
+        "not apply." in system
+    )
+    assert (
+        'against "Studies not addressing large language models", a study of large language '
+        'models is "not_met"' in system
     )
     assert 'against "The paper is not written in English", an English paper is "not_met"' in system
-    not_met = '"not_met": the paper clearly does not (for an exclusion criterion: the reason does '
-    assert not_met + "not apply to this paper)" in system
+    assert (
+        'An inclusion criterion (I1, I2, ...) describes papers to keep: "not_met" excludes'
+        in system
+    )
+    assert "Never give an inclusion id as the exclusion reason." in system
+
+
+def test_an_inclusion_id_as_the_exclusion_reason_gets_a_correction_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    cited = {**_output(i1="not_met"), "excluded_by": "I1"}  # fails the schema's pattern
+    fixed = {**_output(i1="not_met"), "excluded_by": "other"}
+    outcome, runtime = _screen(flow, tracker, FakeTurn.final(cited), FakeTurn.final(fixed))
+    assert outcome.ok and outcome.decision == "exclude" and outcome.criterion == "I1"
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 2 and run.data["tool_calls"] == 1  # the rejected submission
+    (task,) = runtime.tasks
+    assert task.output_rules is not None
+
+
+def test_an_exclusion_met_but_not_named_gets_a_correction_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    seen: list[str] = []
+
+    def script(messages: list[Any]) -> FakeTurn:
+        results = [m.tool_result for m in messages if m.tool_result is not None]
+        if not results:  # the inverted verdict: E1 "met", yet nothing excludes the paper
+            return FakeTurn.final({**_output(e1="met"), "excluded_by": None})
+        seen.append(results[-1].error or "")
+        return FakeTurn.final({**_output(), "excluded_by": None})
+
+    outcome = screen_paper(flow, FakeRuntime(script, tracker), tracker, "p-abs")
+    assert outcome.ok and outcome.decision == "include"
+    assert (
+        "means the paper is excluded for that reason, but excluded_by does not name it" in seen[0]
+    )
 
 
 # ---- a paper the agent cannot screen goes to a person (H7-1) -----------------------------------

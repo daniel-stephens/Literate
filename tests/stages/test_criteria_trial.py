@@ -64,6 +64,7 @@ def test_a_trial_screens_the_papers_and_records_no_decision(flow: ProjectFlow) -
         ("p-text", "exclude", "E1"),
     ]
     assert trial.rows[0].title == "A long-context benchmark"
+    assert all(t.output_rules is not None for t in runtime.tasks)  # excluded_by checked (H8-12)
     assert [c["id"] for c in trial.rows[1].checks] == ["I1", "E1"]
     assert flow.store.read("decisions") == []
     assert (flow.machine.current_checkpoint, flow.machine.status) == ("scoping", "awaiting_review")
