@@ -128,6 +128,8 @@ REPORT_ARTIFACTS = frozenset(
         "methods.md",
         "availability.zip",
         "fulltext_excluded.csv",
+        "prisma_2020_checklist.md",
+        "prisma_2020_checklist.csv",
     }
 )
 

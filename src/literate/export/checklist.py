@@ -6,8 +6,9 @@ holds the detail, or that nothing was recorded, so the person can see what is le
 "Reported" means the project holds the facts, not that the paper already says them.
 
 Items are named by their section names only; the checklist's own wording is not copied in. A
-systematic or rapid review gets a note instead of items: their checklists (PRISMA 2020 with
-PRISMA-S, PRISMA-RR) are not implemented yet, and a scoping checklist would be a false one.
+systematic or rapid review gets a note instead of items: a scoping checklist would be a false
+one. A review reported against PRISMA 2020 gets its own checklist from
+:mod:`literate.export.prisma2020` (H8-7b); PRISMA-RR is not implemented yet.
 """
 
 from __future__ import annotations
@@ -139,6 +140,11 @@ def _mismatch(review_type: str, bundle: str, checklist: str) -> str:
         return (
             f"{said} Its items are filled only for a scoping review, and the paper will report a "
             f"{review_type} review, so no items are listed: change the review type or the settings."
+        )
+    if checklist == "PRISMA-2020+PRISMA-S":
+        return (
+            f"{said} Its checklist is prisma_2020_checklist.md; the PRISMA-ScR checklist is only "
+            "for a scoping review with scoping settings, so no items are listed."
         )
     return (
         f"{said} That checklist is not implemented yet; the PRISMA-ScR checklist is only for a "

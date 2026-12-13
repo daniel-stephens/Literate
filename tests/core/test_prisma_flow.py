@@ -105,11 +105,11 @@ EXPORTS = [
 
 def test_export_all_writes_every_file(flow: ProjectFlow) -> None:
     from literate.core.store import REPORT_ARTIFACTS
-    from literate.export.report import EXPORT_FILES
+    from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES
 
     files, counts = export_all(flow.store)
     assert files == EXPORTS == list(EXPORT_FILES)  # what is written is what is listed
-    assert set(EXPORT_FILES) == REPORT_ARTIFACTS  # and what the store accepts
+    assert {*EXPORT_FILES, *CHECKLIST_2020_FILES} == REPORT_ARTIFACTS  # and what the store accepts
     data = json.loads(flow.store.read_report_artifact("prisma.json"))
     assert data == counts.model_dump(mode="json")
     assert data["screening"]["screened"] == 6
