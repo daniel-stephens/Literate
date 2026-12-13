@@ -5,6 +5,9 @@ Nothing here is typed in by a person or a model. Every number comes from
 and from ``events.jsonl`` (``ingest.done`` for uploads, ``papers.merged`` for duplicates). Screening
 and inclusion counts (:func:`prisma`) come from the final decision record (H3) and the final
 answers (H4); :func:`render_prisma` draws them as a Mermaid flowchart (H4-4).
+
+A systematic review screens in two phases and reports the PRISMA 2020 flow instead
+(:func:`prisma_2020`, H8-7); :func:`prisma_flow` picks the one a project reports.
 """
 
 from __future__ import annotations
@@ -12,9 +15,18 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.answers import adopted_questions, final_answers
-from literate.core.decisions import final_decisions, included_papers, latest_agent_decisions
+from literate.core.decisions import (
+    FILTER,
+    FULLTEXT,
+    final_decisions,
+    included_papers,
+    latest_agent_decisions,
+)
 from literate.core.flow import PAPERS_MERGED, plan_runs
+from literate.core.models import SearchRun
+from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.studies import studies
 
 IMPORT_RUN = "import_run_id"
 """The key of a ``papers.merged`` event that merged an imported search export (H8-0, contract C8);
@@ -250,8 +262,13 @@ def prisma(store: ProjectStore) -> Prisma:
     )
 
 
-def render_prisma(counts: Prisma) -> str:
-    """A PRISMA flow diagram as a Mermaid flowchart in Markdown; deterministic."""
+def render_prisma(counts: Prisma | Prisma2020) -> str:
+    """A PRISMA flow diagram as a Mermaid flowchart in Markdown; deterministic.
+
+    A :class:`Prisma2020` flow is drawn by :func:`render_prisma_2020`.
+    """
+    if isinstance(counts, Prisma2020):
+        return render_prisma_2020(counts)
     ident = counts.identification
     screen = counts.screening
     inc = counts.inclusion
@@ -304,5 +321,301 @@ def render_prisma(counts: Prisma) -> str:
             if ident.missing_plans
             else []
         ),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+# ---- PRISMA 2020: the two-phase flow of a systematic review (H8-7) --------------------------
+#
+# Page MJ, McKenzie JE, Bossuyt PM, et al. The PRISMA 2020 statement: an updated guideline for
+# reporting systematic reviews. BMJ 2021;372:n71, figure 1 and the template "new systematic
+# reviews which included searches of databases, registers and other sources"
+# (prisma-statement.org). Its terms: a *record* is a title or abstract (identification and
+# title/abstract screening), a *report* is a document (full text: sought, not retrieved, assessed,
+# excluded with reasons), and a *study* may have several reports (H8-0, contracts C3 to C5).
+
+DATABASES_AND_REGISTERS = "databases_and_registers"
+OTHER_METHODS = "other_methods"
+OTHER_METHOD_VIA = ("upload", "snowball")
+"""``found_via`` heads of papers identified by other methods: uploads that matched no imported
+record (an upload that matched one attaches to it and keeps its ``found_via``) and citation
+searching."""
+OTHER_SOURCE_TYPES = ("website", "other")
+"""Import source types PRISMA 2020 puts in the other-methods column (websites, organisations)."""
+
+
+class SourceCount(BaseModel):
+    """One source's records as identified, before duplicates were removed."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    source_type: str
+    """``database``, ``register``, ``website`` or ``other`` (contract C8); ``database`` for a
+    connector search."""
+    run_id: str
+    records: int
+
+
+class FlowColumn(BaseModel):
+    """One column of the PRISMA 2020 flow, from records screened to reports included.
+
+    The arithmetic holds by construction and is checked in ``tests/core/test_prisma_2020.py``:
+    screened - excluded = sought; sought - not retrieved - awaiting assessment = assessed;
+    assessed - excluded - unsure = included.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    records_identified: int = 0
+    """Library papers of this column (after duplicates were removed)."""
+    awaiting_screening: int = 0
+    """Records with no final title/abstract decision yet."""
+    records_screened: int = 0
+    records_excluded: int = 0
+    reports_sought: int = 0
+    """Records whose final title/abstract decision is ``include`` or ``unsure`` (contract C3)."""
+    reports_not_retrieved: int = 0
+    """Reports whose newest retrieval record is ``not_retrieved`` (contract C4): never assessed."""
+    awaiting_assessment: int = 0
+    """Reports sought and not marked not retrieved, with no final full-text decision yet."""
+    reports_assessed: int = 0
+    reports_excluded: int = 0
+    reports_excluded_by_reason: dict[str, int] = {}
+    """Full-text exclusions by their one reason: a protocol exclusion criterion id, or ``other``."""
+    reports_unsure: int = 0
+    """Reports whose final full-text decision is still ``unsure``."""
+    reports_included: int = 0
+
+
+class Prisma2020(BaseModel):
+    """The PRISMA 2020 flow of a systematic review; every number from the log."""
+
+    model_config = ConfigDict(frozen=True)
+
+    checklist: str = "PRISMA 2020"
+    protocol_version: int
+    sources: tuple[SourceCount, ...] = ()
+    """Database, register and other-source records per search run and import."""
+    records_from_databases: int = 0
+    records_from_registers: int = 0
+    records_from_other_sources: int = 0
+    """Imports from websites or other sources (the other-methods column)."""
+    records_uploaded: int = 0
+    """Uploads that matched no imported record (other methods)."""
+    records_from_citation_searching: int = 0
+    duplicates_removed: int = 0
+    """Duplicate records removed before screening: :func:`identification`'s count, which reads
+    the merge events of searches and, once H8-2 (#382) lands, of imports."""
+    databases_and_registers: FlowColumn
+    other_methods: FlowColumn
+    studies_included: int = 0
+    """Distinct studies (contract C5) of the included reports of both columns."""
+    reports_of_included_studies: int = 0
+    included_study_ids: tuple[str, ...] = ()
+
+
+def uses_prisma_2020(store: ProjectStore) -> bool:
+    """Whether ``store``'s review is reported with the two-phase PRISMA 2020 flow: its review type
+    screens full text (``filter.fulltext``, contract C2). Scoping and rapid reviews keep the
+    one-phase flow of :func:`prisma`, unchanged."""
+    return FULLTEXT in store.settings.checkpoints
+
+
+def prisma_flow(store: ProjectStore) -> Prisma | Prisma2020:
+    """The flow ``store``'s review reports: PRISMA 2020 for a systematic review, else
+    :func:`prisma`."""
+    return prisma_2020(store) if uses_prisma_2020(store) else prisma(store)
+
+
+def _imports(store: ProjectStore) -> list[SearchRun]:
+    runs = (store.read_search_run(r) for r in store.list_search_runs())
+    return [r for r in runs if r.kind == "import"]
+
+
+def _reason(criterion: str, order: list[str]) -> str:
+    """A full-text exclusion's one reason: the first of its criteria in protocol order (C3)."""
+    ids = [c.strip() for c in criterion.split(",") if c.strip()]
+    known = [c for c in order if c in ids]
+    return known[0] if known else ids[0]
+
+
+def prisma_2020(store: ProjectStore) -> Prisma2020:
+    """The PRISMA 2020 flow of ``store``: records per source, duplicates removed, both screening
+    phases, reports not retrieved, exclusions per reason, and studies versus reports."""
+    ident = identification(store)
+    imports = _imports(store)
+    import_ids = {r.run_id for r in imports}
+    sources = [
+        SourceCount(source=d.database, source_type="database", run_id=d.run_id, records=d.records)
+        for d in ident.databases
+        if d.run_id not in import_ids
+    ]
+    sources += [
+        SourceCount(
+            source=r.database,
+            source_type=r.source_type or "database",
+            run_id=r.run_id,
+            records=r.records_in_file if r.records_in_file is not None else r.hits,
+        )
+        for r in imports
+    ]
+    imported = {r.run_id: r.source_type or "database" for r in imports}
+    # connector searches: identification() less any import it lists, plus missing plan files
+    listed = sum(d.records for d in ident.databases)
+    searched = sum(d.records for d in ident.databases if d.run_id not in import_ids) + (
+        ident.records_from_databases - listed if ident.missing_plans else 0
+    )
+    by_type: dict[str, int] = {}
+    for s in sources:
+        if s.run_id in import_ids:
+            by_type[s.source_type] = by_type.get(s.source_type, 0) + s.records
+
+    columns: dict[str, list[str]] = {DATABASES_AND_REGISTERS: [], OTHER_METHODS: []}
+    for paper_id in store.list_papers():
+        head, _, run = store.read_paper(paper_id).found_via.partition(":")
+        elsewhere = head in OTHER_METHOD_VIA or imported.get(run) in OTHER_SOURCE_TYPES
+        columns[OTHER_METHODS if elsewhere else DATABASES_AND_REGISTERS].append(paper_id)
+
+    order = [c.id for c in _protocol(store).exclusion] if store.meta.protocol_version else []
+    screened = final_decisions(store, FILTER)
+    assessed = final_decisions(store, FULLTEXT)
+    retrieval = {r.paper_id: r.status for r in store.read("retrievals")}  # newest wins
+    included: list[str] = []
+
+    def column(papers: list[str]) -> FlowColumn:
+        sc = [p for p in papers if p in screened]
+        sought = [p for p in sc if screened[p].decision.decision != "exclude"]
+        missing = [p for p in sought if retrieval.get(p) == "not_retrieved"]
+        done = [p for p in sought if p not in missing and p in assessed]
+        verdict = {p: assessed[p].decision for p in done}
+        out = [p for p in done if verdict[p].decision == "exclude"]
+        reasons: dict[str, int] = {}
+        for p in out:
+            key = _reason(verdict[p].criterion, order)
+            reasons[key] = reasons.get(key, 0) + 1
+        inc = [p for p in done if verdict[p].decision == "include"]
+        included.extend(inc)
+        return FlowColumn(
+            records_identified=len(papers),
+            awaiting_screening=len(papers) - len(sc),
+            records_screened=len(sc),
+            records_excluded=len(sc) - len(sought),
+            reports_sought=len(sought),
+            reports_not_retrieved=len(missing),
+            awaiting_assessment=len(sought) - len(missing) - len(done),
+            reports_assessed=len(done),
+            reports_excluded=len(out),
+            reports_excluded_by_reason=dict(sorted(reasons.items())),
+            reports_unsure=sum(1 for p in done if verdict[p].decision == "unsure"),
+            reports_included=len(inc),
+        )
+
+    main = column(columns[DATABASES_AND_REGISTERS])
+    other = column(columns[OTHER_METHODS])
+    owner = {p: s.study_id for s in studies(store).values() for p in s.report_ids}
+    study_ids = tuple(dict.fromkeys(owner.get(p, p) for p in included))
+    return Prisma2020(
+        protocol_version=store.meta.protocol_version,
+        sources=tuple(sources),
+        records_from_databases=searched + by_type.get("database", 0),
+        records_from_registers=by_type.get("register", 0),
+        records_from_other_sources=sum(by_type.get(t, 0) for t in OTHER_SOURCE_TYPES),
+        records_uploaded=sum(
+            1 for p in columns[OTHER_METHODS] if store.read_paper(p).found_via == "upload"
+        ),
+        records_from_citation_searching=ident.records_from_citation_searching,
+        duplicates_removed=ident.duplicates_removed,
+        databases_and_registers=main,
+        other_methods=other,
+        studies_included=len(study_ids),
+        reports_of_included_studies=len(included),
+        included_study_ids=study_ids,
+    )
+
+
+def _protocol(store: ProjectStore) -> Protocol:
+    return protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
+
+
+def _n(label: str, n: int) -> str:
+    return f"{label} (n = {n})"
+
+
+def _column_nodes(c: FlowColumn, key: str, screen: bool) -> list[str]:
+    """The screening boxes of one column; ``screen`` draws title/abstract screening."""
+    reasons = "".join(f"<br/>{r}: {n}" for r, n in c.reports_excluded_by_reason.items())
+    nodes = []
+    if screen:
+        nodes += [
+            f'    {key}_scr["{_n("Records screened", c.records_screened)}"]',
+            f'    {key}_exc["{_n("Records excluded", c.records_excluded)}"]',
+            f"    {key}_scr --> {key}_exc",
+            f"    {key}_scr --> {key}_sought",
+        ]
+        if c.awaiting_screening:
+            nodes.append(f'    {key}_ws["{_n("Awaiting screening", c.awaiting_screening)}"]')
+    nodes += [
+        f'    {key}_sought["{_n("Reports sought for retrieval", c.reports_sought)}"]',
+        f'    {key}_nr["{_n("Reports not retrieved", c.reports_not_retrieved)}"]',
+        f'    {key}_ass["{_n("Reports assessed for eligibility", c.reports_assessed)}"]',
+        f'    {key}_rx["{_n("Reports excluded", c.reports_excluded)}{reasons}"]',
+        f"    {key}_sought --> {key}_nr",
+        f"    {key}_sought --> {key}_ass",
+        f"    {key}_ass --> {key}_rx",
+        f"    {key}_ass --> inc",
+    ]
+    if c.awaiting_assessment:
+        nodes.append(f'    {key}_wa["{_n("Awaiting assessment", c.awaiting_assessment)}"]')
+        nodes.append(f"    {key}_sought --> {key}_wa")
+    if c.reports_unsure:
+        nodes.append(f'    {key}_un["{_n("Reports still unsure", c.reports_unsure)}"]')
+        nodes.append(f"    {key}_ass --> {key}_un")
+    return nodes
+
+
+def render_prisma_2020(counts: Prisma2020) -> str:
+    """The PRISMA 2020 flow diagram (Page et al., BMJ 2021, figure 1) as Mermaid; deterministic.
+
+    Two columns: identification via databases and registers, and via other methods. PRISMA 2020's
+    other-methods column starts at reports sought; Literate screens every record's title and
+    abstract, so that column also shows records screened and excluded, and its arithmetic holds.
+    """
+    main, other = counts.databases_and_registers, counts.other_methods
+    sources = "".join(f"<br/>{s.source}: {s.records}" for s in counts.sources)
+    lines = [
+        "# PRISMA 2020 flow",
+        "",
+        f"Protocol v{counts.protocol_version}. Every number is computed from the project log.",
+        "",
+        "```mermaid",
+        "flowchart TD",
+        "    subgraph dr [Identification of studies via databases and registers]",
+        f'    id_db["Records identified from:<br/>{_n("Databases", counts.records_from_databases)}'
+        f'<br/>{_n("Registers", counts.records_from_registers)}{sources}"]',
+        f'    dup["Records removed before screening:<br/>'
+        f'{_n("Duplicate records removed", counts.duplicates_removed)}"]',
+        "    id_db --> dup",
+        "    dup --> dr_scr",
+        *_column_nodes(main, "dr", screen=True),
+        *(["    dup --> dr_ws"] if main.awaiting_screening else []),
+        "    end",
+        "    subgraph om [Identification of studies via other methods]",
+        f'    id_om["Records identified from:<br/>{_n("Uploads", counts.records_uploaded)}'
+        f"<br/>{_n('Citation searching', counts.records_from_citation_searching)}"
+        f'<br/>{_n("Websites and other sources", counts.records_from_other_sources)}"]',
+        "    id_om --> om_scr",
+        *_column_nodes(other, "om", screen=True),
+        *(["    id_om --> om_ws"] if other.awaiting_screening else []),
+        "    end",
+        f'    inc["{_n("Studies included in review", counts.studies_included)}<br/>'
+        f'{_n("Reports of included studies", counts.reports_of_included_studies)}"]',
+        "```",
+        "",
+        "Records identified by other methods (uploads that matched no imported record, and "
+        "citation searching) were screened on title and abstract like the others, so that column "
+        "also shows records screened and excluded. Records with a final *unsure* at title and "
+        "abstract went on to full text. Each full-text exclusion has one reason: the first "
+        "exclusion criterion that applies, in protocol order, or *other*.",
     ]
     return "\n".join(lines) + "\n"

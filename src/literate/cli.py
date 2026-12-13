@@ -44,6 +44,7 @@ from literate.core.guide import GuideError, adopt_guide
 from literate.core.holdout import accept_check
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
+from literate.core.prisma import Prisma2020
 from literate.core.protocol import ProtocolError, parse_question_list
 from literate.core.review_config import load_config, resolve_agent, review_budget, runtime_options
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
@@ -923,6 +924,9 @@ def cmd_export(args: argparse.Namespace, out: Output) -> int:
         [f"reports/{name}" for name in files],
         "files: " + ", ".join(f"reports/{n}" for n in files),
     )
+    if isinstance(counts, Prisma2020):
+        out.fact("prisma", counts.model_dump(mode="json"), _prisma_2020_line(counts))
+        return EXIT_OK
     ident, screen, inc = counts.identification, counts.screening, counts.inclusion
     out.fact(
         "prisma",
@@ -935,6 +939,30 @@ def cmd_export(args: argparse.Namespace, out: Output) -> int:
         f"answers)",
     )
     return EXIT_OK
+
+
+def _prisma_2020_line(counts: Prisma2020) -> str:
+    """The PRISMA 2020 flow in a few lines (H8-7); both columns added together."""
+    cols = (counts.databases_and_registers, counts.other_methods)
+    reasons: dict[str, int] = {}
+    for c in cols:
+        for reason, n in c.reports_excluded_by_reason.items():
+            reasons[reason] = reasons.get(reason, 0) + n
+    why = ", ".join(f"{r}: {n}" for r, n in sorted(reasons.items()))
+    return (
+        f"identified: {counts.records_from_databases} from databases, "
+        f"{counts.records_from_registers} from registers, {counts.records_uploaded} uploaded, "
+        f"{counts.records_from_citation_searching} from citation searching; "
+        f"{counts.duplicates_removed} duplicates removed\n"
+        f"records screened: {sum(c.records_screened for c in cols)}; "
+        f"excluded: {sum(c.records_excluded for c in cols)}\n"
+        f"reports sought: {sum(c.reports_sought for c in cols)}; "
+        f"not retrieved: {sum(c.reports_not_retrieved for c in cols)}; "
+        f"assessed: {sum(c.reports_assessed for c in cols)}; "
+        f"excluded: {sum(c.reports_excluded for c in cols)}" + (f" ({why})" if why else "") + "\n"
+        f"included: {counts.studies_included} studies in "
+        f"{counts.reports_of_included_studies} reports"
+    )
 
 
 def cmd_merge(args: argparse.Namespace, out: Output) -> int:
