@@ -87,6 +87,8 @@ export function StudyLink({
   const [primary, setPrimary] = useState(row.study);
   const title = (id: string) => rows.find((r) => r.paper.id === id)?.paper.title ?? id;
   const chosen = [row.paper.id, ...others];
+  // the primary report the form will send: the one chosen, or this report once that is unticked
+  const lead = chosen.includes(primary) ? primary : row.paper.id;
   return (
     <section className="study" aria-label="Study">
       <h3>Study</h3>
@@ -109,9 +111,13 @@ export function StudyLink({
           className="decide-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (named && !busy && others.length > 0) onLink(chosen, chosen.includes(primary) ? primary : row.paper.id);
+            if (named && !busy && others.length > 0) onLink(chosen, lead);
           }}
         >
+          <p className="hint">
+            Choose the other reports of the same study, such as its preprint and its journal version. A report already
+            in another study moves to this one; a link cannot be undone here.
+          </p>
           <fieldset className="criteria-pick">
             <legend>Other reports of the same study</legend>
             {rows
@@ -133,7 +139,7 @@ export function StudyLink({
             <legend>Primary report</legend>
             {chosen.map((id) => (
               <label key={id}>
-                <input type="radio" name="primary" checked={primary === id} onChange={() => setPrimary(id)} />
+                <input type="radio" name="primary" checked={lead === id} onChange={() => setPrimary(id)} />
                 {title(id)}
               </label>
             ))}
