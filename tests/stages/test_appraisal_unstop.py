@@ -20,6 +20,8 @@ from literate.core.appraisal import (
     needs_person,
     override,
     project_tool,
+    record_gaps,
+    runs,
     unstopped,
 )
 from literate.core.appraisal_tools import load_tool
@@ -130,3 +132,9 @@ def test_a_tool_with_categories_unstops_the_runs_categories() -> None:
     assert unknown.gaps == {} and "send appraisal back" in (unknown.stuck or "")
     judged = {**items, "1.1": _record("1.1", "yes", "qualitative")}
     assert list(unstopped(mmat, Run("r", start, {}), judged).gaps) == ["1.2", "1.3", "1.4", "1.5"]
+
+
+def test_a_runs_event_records_its_categories(flow: ProjectFlow) -> None:
+    mmat = load_tool("mmat-2018")
+    record_gaps(flow.store, mmat, "s1", "r1", [], ["qualitative"])
+    assert runs(flow.store, mmat)["s1"].categories == ("qualitative",)
