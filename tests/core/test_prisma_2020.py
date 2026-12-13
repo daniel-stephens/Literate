@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,12 @@ from literate.core.prisma import (
     render_prisma,
 )
 from literate.core.protocol import Criterion, Protocol, Question
+from literate.export.prisma2020 import prisma_2020_checklist
 from literate.export.report import export_all
+from literate.ingest.imports import SearchDetails, import_export
+from literate.ingest.upload import upload_files
+from tests.ingest.pdfgen import make_pdf
+from tests.ingest.test_upload import _to_upload
 from tests.stages.test_filter import HUMAN, _to_filter
 
 PROTOCOL = Protocol(
@@ -255,3 +261,48 @@ def test_a_website_import_is_another_method_and_names_are_escaped(flow: ProjectF
     (om,) = [line for line in diagram.splitlines() if line.startswith("    id_om[")]
     (db,) = [line for line in diagram.splitlines() if line.startswith("    id_db[")]
     assert "The #quot;AI#quot; index: 4" in om and "AI" not in db
+
+
+def test_an_upload_an_import_matched_counts_as_that_search(tmp_path: Path) -> None:
+    """#430 (B8): a PDF uploaded before the export that also holds it was found by that search,
+    and the flow's boxes still add up."""
+    flow = ProjectFlow.create(tmp_path, "sr", "Systematic demo", "systematic")
+    _to_upload(flow)
+    store = flow.store
+    pdfs = tmp_path / "pdfs"
+    pdfs.mkdir()
+    (pdfs / "ellery.pdf").write_bytes(
+        make_pdf([["Screening Prioritisation for Systematic Reviews",
+                   "https://doi.org/10.5555/JRA.2021.0101", "Abstract", "Text."]])
+    )  # fmt: skip
+    (pdfs / "own.pdf").write_bytes(
+        make_pdf([["A Paper No Database Returned", "Abstract", "Text."]])
+    )
+    upload_files(flow, [pdfs / "ellery.pdf", pdfs / "own.pdf"], by=HUMAN)
+    exports = Path(__file__).parents[1] / "fixtures" / "exports"
+    details = SearchDetails(source="Scopus", query="llm", searched_on=date(2026, 12, 1))
+    report = import_export(
+        flow, "scopus.ris", (exports / "scopus.ris").read_bytes(), details, by=HUMAN
+    )
+    assert report.duplicates == 1  # the upload's record
+    upload = next(p for p in store.list_papers() if store.read_paper(p).file == "ellery.pdf")
+    assert store.read_paper(upload).found_via == "upload"  # the record was merged into it
+    counts = prisma_2020(store)
+    assert counts.records_uploaded == 1  # own.pdf only
+    assert counts.duplicates_removed == 0  # the matched record is the paper, not a duplicate
+    main, other = counts.databases_and_registers, counts.other_methods
+    assert main.records_identified == report.records_in_file == report.added + 1
+    assert other.records_identified == 1
+    identified = (
+        counts.records_from_databases
+        + counts.records_from_registers
+        + counts.records_from_other_sources
+        + counts.records_uploaded
+        + counts.records_from_citation_searching
+    )
+    assert (
+        identified - counts.duplicates_removed == main.records_identified + other.records_identified
+    )
+    assert len(store.list_papers()) == main.records_identified + other.records_identified
+    item6 = next(i for i in prisma_2020_checklist(store).items if i.item == "6")
+    assert "matched no search: 1." in item6.recorded

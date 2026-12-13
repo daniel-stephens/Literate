@@ -38,12 +38,14 @@ from pathlib import Path
 
 from literate import __version__
 from literate.core.amend import amendments
-from literate.core.answers import final_answers
-from literate.core.appraisal import APPRAISAL_DESIGN_CORRECTED, included_studies
+from literate.core.answers import REVIEW_AGENT, final_answers
+from literate.core.appraisal import APPRAISAL_AGENT, APPRAISAL_DESIGN_CORRECTED, included_studies
 from literate.core.calibration import calibration_report, cohen_kappa
 from literate.core.decisions import (
     FILTER,
+    FILTER_AGENT,
     FULLTEXT,
+    FULLTEXT_AGENT,
     SCREENING_AGENTS,
     final_decisions,
     fulltext_candidates,
@@ -584,10 +586,64 @@ def _costs(doc: _Doc, store: ProjectStore) -> None:
     )
 
 
+AGENT_RUN_EVENT = "agent.run"
+"""``literate.stages.base.AGENT_RUN``, the event every agent run leaves (not imported: stages
+import the exports)."""
+
+AGENT_ROLES: tuple[tuple[str, str], ...] = (
+    ("scoping-agent", "drafting the protocol"),
+    ("criteria-trial", "trying the draft criteria on uploaded papers"),
+    ("query-agent", "drafting search queries"),
+    ("snowball-agent", "choosing papers from references and citations"),
+    (FILTER_AGENT, "screening titles and abstracts"),
+    (GUIDE_AGENT, "drafting the screening guide"),
+    (FULLTEXT_AGENT, "screening full texts"),
+    (REVIEW_AGENT, "drafting extraction answers"),
+    (APPRAISAL_AGENT, "drafting appraisal judgements"),
+    ("synthesis-plan-agent", "drafting the synthesis plan"),
+    ("certainty-agent", "drafting certainty ratings"),
+    ("synthesis-agent", "drafting the report"),
+    ("chat-agent", "answering questions in the project chat"),
+)
+"""Each agent's id in the event log and the role the methods name it by, in pipeline order. An id
+not listed here is still reported, by its id, so no role the log holds is left out (#430)."""
+
+
+def agent_roles(store: ProjectStore) -> dict[str, int]:
+    """Completed agent runs per role id, read from the ``agent.run`` events, in pipeline order.
+
+    The filter agent's runs at ``scoping`` are the criteria trial (``criteria-trial``). A run that
+    did not complete produced nothing and is not a use.
+    """
+    runs: Counter[str] = Counter()
+    for e in store.read("events"):
+        if e.kind != AGENT_RUN_EVENT or e.data.get("stop_reason") != "completed" or not e.by:
+            continue
+        runs["criteria-trial" if (e.by, e.stage) == (FILTER_AGENT, "scoping") else e.by] += 1
+    known = [role for role, _ in AGENT_ROLES]
+    return {r: runs[r] for r in [*known, *sorted(set(runs) - set(known))] if runs[r]}
+
+
 def _ai_statement(
-    doc: _Doc, screening: dict[str, dict[str, int]], answers: int, appraised: int
+    doc: _Doc,
+    screening: dict[str, dict[str, int]],
+    answers: int,
+    appraised: int,
+    roles: dict[str, int],
 ) -> None:
     doc.add("## Use of AI and its limits", "")
+    names = dict(AGENT_ROLES)
+    used = [
+        f"{names.get(role, _code(role))} "
+        f"(completed runs: {doc.n(n, '../events.jsonl', f'ai.role.{role}')})"
+        for role, n in roles.items()
+    ]
+    doc.add(
+        "Roles of the language-model agents, from the event log: "
+        + ("; ".join(used) if used else "no completed agent run is in the log")
+        + ".",
+        "",
+    )
     src = "../decisions.jsonl"
     made = [
         f"drafted screening decisions on {doc.n(c['agent'], src, f'ai.{stage}.agent')} papers at "
@@ -640,7 +696,7 @@ def methods(store: ProjectStore) -> tuple[str, dict[str, str]]:
     appraised = _appraisal(doc, store)
     _synthesis(doc, store)
     _costs(doc, store)
-    _ai_statement(doc, screening, answers, appraised)
+    _ai_statement(doc, screening, answers, appraised, agent_roles(store))
     doc.add("## References", "", f"1. {PRISMA_2020}", f"2. {POSITION_STATEMENT}", "")
     return "\n".join(doc.lines), doc.numbers
 

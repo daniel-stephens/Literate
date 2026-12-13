@@ -675,6 +675,21 @@ export interface CertaintyRow {
   override: { level: CertaintyLevel; reason: string; by: string; time: string } | null;
 }
 
+/** A review's registration (PRISMA 2020 item 24a). */
+export interface Registration {
+  registry: string;
+  id: string;
+  /** YYYY-MM-DD */
+  registered_on: string;
+}
+
+/** The registration, funding and competing interests on record (H8-13); null where none. */
+export interface ReportingDetails {
+  registration: Registration | null;
+  funding: string | null;
+  competing_interests: string | null;
+}
+
 /** The Synthesis page's plan and certainty state (GET /projects/{slug}/synthesis-plan). */
 export interface SynthesisPlanView {
   /** Whether the review type has a plan (systematic); false leaves the page as it was. */
@@ -982,4 +997,9 @@ export const api = {
   /** A person's overall level for one outcome; a null level clears the override. */
   overrideCertainty: (slug: string, by: string, outcome: string, level: CertaintyLevel | null, reason: string) =>
     call<{ version: number }>("POST", `/projects/${enc(slug)}/certainty/override`, { by, outcome, level, reason }),
+  /** Registration, funding and competing interests (PRISMA 2020 items 24a, 25, 26; H8-13). */
+  reporting: (slug: string) => call<ReportingDetails>("GET", `/projects/${enc(slug)}/reporting`),
+  /** Replace the three details; null or blank text clears one. */
+  saveReporting: (slug: string, by: string, details: ReportingDetails) =>
+    call<ReportingDetails>("PUT", `/projects/${enc(slug)}/reporting`, { by, ...details }),
 };

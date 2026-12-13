@@ -95,6 +95,7 @@ function server(state: { view: SynthesisPlanView }, refuse: Record<string, strin
       if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: "done", result: { ok: true } });
       if (path === "/projects/demo/synthesis-plan/approve") return json({ approved: {} });
       if (path === "/projects/demo/certainty/override") return json({ version: 2 });
+      if (path === "/projects/demo/reporting") return json({ registration: null, funding: null, competing_interests: null });
       return json({ detail: `unexpected ${method} ${path}` }, 404);
     }),
   );

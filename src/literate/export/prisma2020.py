@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
 from literate.core.decisions import FILTER, FULLTEXT, final_decisions, is_person
+from literate.core.dual import screeners_text
 from literate.core.models import Appraisal, ProjectMeta, SearchRun
 from literate.core.prisma import Prisma2020, prisma_2020
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -280,7 +281,7 @@ def _selection(f: _Facts) -> _Filled:
             )
     if not parts:
         return _yours("no paper has been screened yet.")
-    text = f"{f.settings.reviewers} reviewer(s) per paper. " + " ".join(parts)
+    text = screeners_text(f.settings.reviewers) + " " + " ".join(parts)
     if f.unsure_went_on:
         text += (
             f" {f.unsure_went_on} records with a final 'unsure' on title and abstract went on to "
