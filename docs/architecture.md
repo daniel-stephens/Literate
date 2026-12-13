@@ -1470,3 +1470,24 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `literate.api.appraisal` serves `GET /projects/{slug}/appraisal` and `POST …/appraisal/run`,
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
+## Full-text screening (`literate.core.fulltext`, `literate.stages.fulltext`, H8-3a)
+
+In a systematic review `filter` is the title/abstract phase and `filter.fulltext` assesses the full
+text of every report whose final `filter` decision is `include` or `unsure`
+(`fulltext_candidates`). `run_fulltext` screens each one that has page text and no current agent
+decision with the filter agent's checklist (`criteria_text`, `checklist_from_output`) plus
+`other_reason`; `fulltext_output_rules` make the runtime correct a checklist that misses or invents a
+criterion. `exclusion_reason` gives an exclusion exactly one reason: the first excluding criterion in
+protocol order, else `other`. A failure after one retry becomes the agent's `unsure` (`unscreened`);
+a runtime error leaves the report for the next run; the run fails as `waiting` while a report has no
+text and is not marked not retrieved, and submits once every sought report is decided or not
+retrieved.
+
+A person decides (`decide_fulltext`, one reason for an exclusion), confirms the agent
+(`confirm_fulltext`), marks a report not retrieved (`record_retrieval`, `retrievals.jsonl`) or links
+reports of one study (`link_reports`, `studies.jsonl`). Each takes the screening `stage`, for H8-4.
+`review_papers` gives the review one report per included study; with no links it is
+`included_papers`. The approval check `every_report_settled` (registered in `core/gates.py`) needs a
+person's include or exclude on every sought report not marked not retrieved or linked to an included
+study. `fulltext_counts` gives the PRISMA 2020 full-text boxes, and `literate.export.fulltext` writes
+`reports/fulltext_excluded.csv` (item 16b). The routes are in `literate.api.fulltext`.
