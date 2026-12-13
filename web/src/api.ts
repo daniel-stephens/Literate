@@ -529,6 +529,8 @@ export interface AppraisalStudy {
 export interface AppraisalView {
   tool: AppraisalTool;
   studies: AppraisalStudy[];
+}
+
 /** What kind of source an imported search ran on (PRISMA 2020 item 6). */
 export type ImportSourceType = "database" | "register" | "website" | "other";
 
