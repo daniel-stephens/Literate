@@ -1,0 +1,274 @@
+"""The synthesis plan (issue #412, H8-6a1, from #386): drafted, edited and approved by a person
+before synthesis in a systematic review, stated in the report's methods, and a scoping project
+left exactly as it was."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from literate.core.decisions import DecisionError
+from literate.core.flow import ProjectFlow
+from literate.core.gates import blocking_reason
+from literate.core.machine import TransitionError
+from literate.core.models import Decision, Study
+from literate.core.protocol import Outcome, protocol_to_yaml
+from literate.core.synthesis_plan import (
+    PlanError,
+    SynthesisPlan,
+    approve_plan,
+    approved_plan,
+    read_plan,
+    require_plan,
+    write_plan,
+)
+from literate.export.methods import methods
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.base import AGENT_RUN
+from literate.stages.synthesis import run_synthesis
+from literate.stages.synthesis_plan import run_plan
+from tests.core.test_synthesis import _output
+from tests.stages.test_review import HUMAN, PAPERS, PROTOCOL
+from tests.stages.test_synthesis import to_synthesis
+
+OUTCOMES = (Outcome(id="O1", name="Defects"), Outcome(id="O2", name="Effort"))
+DESIGNS = {"p-long": "randomized controlled experiment", "p-two": "case study"}
+
+
+def _plan(**changes: Any) -> dict[str, Any]:
+    group = {
+        "id": "G1",
+        "name": "Pair programming",
+        "rationale": "Same intervention.",
+        "outcome_ids": ["O1", "O2"],
+        "metric": "Defects per KLOC; hours.",
+        "method": "vote_counting_direction_of_effect",
+        "method_reason": "effects are reported in different units",
+    }
+    return {
+        "groups": [group],
+        "heterogeneity": "By team experience.",
+        "sensitivity": "Without studies at serious risk of bias.",
+        "reporting_bias": "Missing outcomes noted per study.",
+        **changes,
+    }
+
+
+def at_synthesis(tmp_path: Path, *, outcomes: bool = True, until: str = "synthesis") -> ProjectFlow:
+    """A systematic review at ``until``: p-long (randomized) and p-two (case study) included at
+    both screening phases, with the protocol's outcomes when ``outcomes``."""
+    flow = ProjectFlow.create(tmp_path, "sys", "Systematic demo", "systematic")
+    store = flow.store
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    protocol = PROTOCOL.model_copy(update={"outcomes": OUTCOMES if outcomes else ()})
+    store.write_version("protocol", protocol_to_yaml(protocol))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    for paper in (PAPERS[0], PAPERS[3]):
+        store.write_paper(paper)
+        for stage in ("filter", "filter.fulltext"):
+            store.append(
+                "decisions",
+                Decision(
+                    paper_id=paper.id,
+                    stage=stage,
+                    decision="include",
+                    criterion="I1",
+                    reason="fits",
+                    confidence=1.0,
+                    by=HUMAN,
+                    protocol_version=1,
+                ),
+            )
+        sid = paper.id
+        store.append(
+            "studies",
+            Study(
+                study_id=sid,
+                report_ids=[sid],
+                primary_report=sid,
+                design=DESIGNS[sid],
+                design_reason="stated",
+                by="appraisal-agent",
+            ),
+        )
+    return advance(flow, until)
+
+
+def advance(flow: ProjectFlow, until: str) -> ProjectFlow:
+    """Move ``flow`` on through the machine (no agent, no gates) until it is at ``until``."""
+    machine = flow.machine
+    while machine.current_checkpoint != until:
+        checkpoint = machine.current_checkpoint
+        machine.start_drafting(checkpoint, by=HUMAN)
+        machine.submit(checkpoint, by=HUMAN)
+        machine.approve(checkpoint, by=HUMAN)
+    return flow
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    return at_synthesis(tmp_path)
+
+
+def _agent(flow: ProjectFlow, run: Any, *turns: FakeTurn) -> tuple[Any, FakeRuntime]:
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(list(turns), tracker, model="fake-1")
+    return run(flow.store, runtime, tracker), runtime
+
+
+def _approved(flow: ProjectFlow) -> None:
+    write_plan(flow.store, SynthesisPlan.model_validate(_plan()), by=HUMAN)
+    approve_plan(flow.store, 1, by=HUMAN)
+
+
+def test_a_scoping_project_is_byte_for_byte_unchanged(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "synth", "Synthesis demo", "scoping")
+    to_synthesis(flow)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="fake-1")
+    assert run_synthesis(flow, runtime, tracker).ok  # no plan needed
+    report = flow.store.read_version("report", 1).encode()
+    message = runtime.tasks[0].messages[0].content.encode()
+    # hashes of the report and the agent's message from the code before H8-6
+    assert hashlib.sha256(report).hexdigest() == (
+        "1baba5b27f52359205492b947c57a8e4848863fcc3abc9fc6c82eac23f2e3cd6"
+    )
+    assert hashlib.sha256(message).hexdigest() == (
+        "a13adfc0a958a04f5343fe3344cbdc21ac065d31bc20709de3c922dda4511458"
+    )
+    assert blocking_reason(flow.store, "synthesis", HUMAN) is None
+    with pytest.raises(TransitionError, match="no synthesis plan"):
+        _agent(flow, run_plan)
+
+
+def test_synthesis_waits_for_a_person_to_approve_a_plan(flow: ProjectFlow) -> None:
+    with pytest.raises(TransitionError, match="approve a synthesis plan"):
+        tracker = CostTracker(flow.store, budget_usd=5.0)
+        run_synthesis(flow, FakeRuntime([], tracker), tracker)
+    outcome, runtime = _agent(flow, run_plan, FakeTurn.final(_plan()))
+    assert outcome.ok and outcome.version == 1
+    assert "Study p-long: design randomized controlled experiment" in (
+        runtime.tasks[0].messages[0].content
+    )
+    assert approved_plan(flow.store) is None
+    with pytest.raises(DecisionError):
+        approve_plan(flow.store, 1, by="synthesis-plan-agent")
+    approved = approve_plan(flow.store, 1, by=HUMAN)
+    assert approved.after_extraction and approved.by == HUMAN
+    assert "Approved: version [1](../events.jsonl" in methods(flow.store)[0]  # not yet followed
+    assert "outcome_ids" in flow.store.read_version("synthesis_plan", 1)
+
+
+def test_the_plan_proposes_outcomes_only_when_the_protocol_has_none(tmp_path: Path) -> None:
+    flow = at_synthesis(tmp_path, outcomes=False)
+    with pytest.raises(PlanError, match="proposes them"):
+        write_plan(flow.store, SynthesisPlan.model_validate(_plan()), by=HUMAN)
+    proposed = [{"id": "O1", "name": "Defects"}, {"id": "O2", "name": "Effort"}]
+    outcome, _ = _agent(flow, run_plan, FakeTurn.final(_plan(outcomes=proposed)))
+    assert outcome.ok and [o.id for o in read_plan(flow.store, 1).outcomes] == ["O1", "O2"]
+    flow2 = at_synthesis(tmp_path / "b")
+    with pytest.raises(PlanError, match="must not propose"):
+        write_plan(flow2.store, SynthesisPlan.model_validate(_plan(outcomes=proposed)), by=HUMAN)
+    unknown = _plan(groups=[{**_plan()["groups"][0], "outcome_ids": ["O1"]}])
+    with pytest.raises(PlanError, match=r"in no group: \['O2'\]"):
+        write_plan(flow2.store, SynthesisPlan.model_validate(unknown), by=HUMAN)
+
+
+def test_the_report_states_the_approved_plan_and_approval_waits_for_it(
+    flow: ProjectFlow,
+) -> None:
+    assert blocking_reason(flow.store, "synthesis", HUMAN) == "no synthesis plan is approved"
+    _approved(flow)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="fake-1")
+    assert run_synthesis(flow, runtime, tracker).ok
+    first = runtime.tasks[0].messages[0].content
+    assert "Follow the approved synthesis plan:\n<plan>\n### Synthesis methods" in first
+    report = flow.store.read_version("report", 1)
+    stated = report.split("### Synthesis methods\n\n", 1)[1].split("\n", 1)[0]
+    assert stated.startswith(
+        f"Results were synthesised without meta-analysis, following synthesis plan v1, approved "
+        f"by {HUMAN} on "
+    )
+    assert "It was approved after data extraction. Groups: G1 (Pair programming" in stated
+    assert "vote counting based on direction of effect, because effects are" in stated
+    assert "Sensitivity: Without studies at serious risk of bias." in stated
+    assert report.index("### Synthesis methods") < report.index("## Overview")
+    assert "Synthesis followed the approved version [1](../events.jsonl" in methods(flow.store)[0]
+    assert ", after data extraction." in methods(flow.store)[0]
+    assert blocking_reason(flow.store, "synthesis", HUMAN) is None
+    write_plan(flow.store, SynthesisPlan.model_validate(_plan(sensitivity="None.")), by=HUMAN)
+    with pytest.raises(TransitionError, match="send it back before"):
+        approve_plan(flow.store, 2, by=HUMAN)  # the report under review followed v1
+    flow.send_back("synthesis", "use v2", by=HUMAN)
+    approve_plan(flow.store, 2, by=HUMAN)
+    assert blocking_reason(flow.store, "synthesis", HUMAN) == (
+        "report v1 follows synthesis plan v1, but v2 is approved; run synthesis again"
+    )
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="fake-1")
+    assert run_synthesis(flow, runtime, tracker).ok
+    assert "following synthesis plan v2," in flow.store.read_version("report", 2)
+    assert blocking_reason(flow.store, "synthesis", HUMAN) is None
+    flow.approve("synthesis", by=HUMAN)
+    with pytest.raises(TransitionError, match="can no longer change"):
+        approve_plan(flow.store, 1, by=HUMAN)
+    with pytest.raises(TransitionError, match="can no longer change"):
+        _agent(flow, run_plan)  # refused before the agent runs: nothing spent
+    assert not [
+        e
+        for e in flow.store.read("events")
+        if e.kind == AGENT_RUN and e.stage == "synthesis" and e.by == "synthesis-plan-agent"
+    ]
+
+
+def test_a_plan_approved_before_extraction_says_nothing_of_it(tmp_path: Path) -> None:
+    flow = at_synthesis(tmp_path, until="review")
+    _approved(flow)
+    assert approved_plan(flow.store).after_extraction is False  # type: ignore[union-attr]
+    advance(flow, "synthesis")
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="fake-1")
+    assert run_synthesis(flow, runtime, tracker).ok
+    report = flow.store.read_version("report", 1)
+    assert "### Synthesis methods" in report and "after data extraction" not in report
+    text, numbers = methods(flow.store)
+    assert f"by `{HUMAN}` on " in text and ", after data extraction" not in text
+    assert numbers["synthesis_plan.approved"] == "1"
+
+
+def test_an_amendment_that_drops_an_outcome_needs_a_new_plan(flow: ProjectFlow) -> None:
+    _approved(flow)
+    protocol = PROTOCOL.model_copy(update={"outcomes": OUTCOMES[:1]})
+    flow.store.write_version("protocol", protocol_to_yaml(protocol))
+    flow.store.update_meta(protocol_version=2)
+    with pytest.raises(TransitionError, match="no longer fits protocol v2"):
+        require_plan(flow.store)
+    assert "unknown outcomes: ['O2']" in (blocking_reason(flow.store, "synthesis", HUMAN) or "")
+
+
+@pytest.mark.parametrize(
+    ("turn", "stop_reason", "reason"),
+    [
+        (FakeTurn.failure("HTTP 500"), "error", "error: HTTP 500"),
+        (
+            FakeTurn.final(_plan(groups=[{**_plan()["groups"][0], "outcome_ids": ["O1"]}])),
+            "completed",
+            "invalid_output: outcomes in no group: ['O2']",
+        ),
+    ],
+)
+def test_a_failed_plan_run_writes_only_its_reason(
+    flow: ProjectFlow, turn: FakeTurn, stop_reason: str, reason: str
+) -> None:
+    outcome, _ = _agent(flow, run_plan, turn)
+    assert not outcome.ok and outcome.stop_reason == stop_reason
+    assert outcome.reason is not None and outcome.reason.startswith(reason)
+    (failed,) = [e for e in flow.store.read("events") if e.kind == "synthesis_plan.failed"]
+    assert failed.data["reason"] == outcome.reason
+    assert flow.store.list_versions("synthesis_plan") == []

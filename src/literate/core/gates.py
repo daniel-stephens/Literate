@@ -29,6 +29,7 @@ CHECK_MODULES: tuple[str, ...] = (
     "literate.core.appraisal",  # H8-5: every judgement confirmed or overridden by a person
     "literate.core.fulltext",  # H8-3
     "literate.core.dual",  # H8-4
+    "literate.core.synthesis_plan",  # H8-6: an approved synthesis plan
 )
 """Modules that register checks when imported; each H8 track adds its own line."""
 
