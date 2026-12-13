@@ -1,12 +1,15 @@
 """The appraisal checkpoint's endpoints (H8-5, contract C10).
 
-- ``GET  /projects/{slug}/appraisal``: the tool and each included study with its design and
-  current judgements (a person's or the agent's draft), failed quotes and unquoted answers first.
+- ``GET  /projects/{slug}/appraisal``: the tool and each included study with its design, its
+  current judgements (a person's or the agent's draft), failed quotes and unquoted answers first,
+  and ``needs_person``: the items the agent did not judge validly, each with the reason.
 - ``POST /projects/{slug}/appraisal/run``: run the appraisal agent as a background job.
 - ``POST /projects/{slug}/appraisal/confirm``: a person confirms one judgement as it is.
 - ``POST /projects/{slug}/appraisal/confirm-study``: confirm every judgement of a study, except
   ones whose quote was not found, which a person opens one by one.
-- ``POST /projects/{slug}/appraisal/override``: a person's own judgement, with a reason.
+- ``POST /projects/{slug}/appraisal/override``: a person's own judgement, with a reason; also
+  how a person judges an item listed in ``needs_person``.
+- ``POST /projects/{slug}/appraisal/design``: a person corrects a study's design, with a reason.
 """
 
 from __future__ import annotations
@@ -23,9 +26,11 @@ from literate.core.appraisal import (
     AppraisalError,
     confirm,
     confirm_study,
+    correct_design,
     current,
     included_studies,
     is_final,
+    needs_person,
     override,
     project_tool,
 )
@@ -70,6 +75,15 @@ class OverrideItem(ConfirmItem):
     page: int | None = Field(default=None, ge=1)
 
 
+class CorrectDesign(BaseModel):
+    """A person's correction of a study's design, with the reason."""
+
+    by: str
+    study: str
+    design: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
 @contextmanager
 def refused() -> Iterator[None]:
     """Turn a refused judgement into a 422 with the reason."""
@@ -99,6 +113,7 @@ def router(ctx: ApiContext) -> APIRouter:
             store = ctx.store(slug)
             tool = project_tool(store)
             now = current(store, tool)
+            left = needs_person(store, tool)
             place = {c.id: n for n, c in enumerate(tool.all_items())}
             rows = []
             for study in included_studies(store):
@@ -108,6 +123,10 @@ def router(ctx: ApiContext) -> APIRouter:
                         **study.model_dump(mode="json"),
                         "judgements": [r.model_dump(mode="json") for r in items],
                         "confirmed": sum(is_final(r) for r in items),
+                        "needs_person": [
+                            {"item_id": g.item_id, "category": g.category, "reason": g.reason}
+                            for g in left.get(study.study_id, [])
+                        ],
                     }
                 )
             return {"tool": tool.model_dump(mode="json"), "studies": rows}
@@ -184,5 +203,14 @@ def router(ctx: ApiContext) -> APIRouter:
                 page=body.page,
             )
         return {"recorded": record.model_dump(mode="json")}
+
+    @api.post("/projects/{slug}/appraisal/design")
+    def design_item(slug: str, body: CorrectDesign) -> dict[str, Any]:
+        """A person corrects an included study's design, with a reason."""
+        with ctx.writing(slug), refused():
+            study = correct_design(
+                ctx.store(slug), body.study, design=body.design, reason=body.reason, by=body.by
+            )
+        return {"recorded": study.model_dump(mode="json")}
 
     return api

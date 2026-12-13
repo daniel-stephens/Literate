@@ -106,3 +106,55 @@ def test_a_scoping_project_has_no_appraisal(tmp_path: Path) -> None:
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
     view = client.get("/projects/demo/appraisal")
     assert view.status_code == 422 and "no appraisal stage" in view.json()["detail"]
+
+
+def test_a_person_judges_an_item_left_to_them_and_corrects_a_design(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #427: item 11 without its quote is left to the person, who judges it here."""
+    from tests.stages.test_appraisal_salvage import _salvaged
+
+    monkeypatch.delenv(AUTO_APPROVE_ENV, raising=False)
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+    stage.at_appraisal(tmp_path)
+
+    def factory(name: str, tracker: CostTracker) -> Any:
+        def turn(messages: Any) -> FakeTurn:
+            study = "s1" if "Report id: a" in (messages[0].content or "") else "c"
+            return FakeTurn.final(_salvaged(study, 0))
+
+        return FakeRuntime(turn, tracker)
+
+    client = TestClient(
+        create_app(tmp_path, runtime_factory=factory), raise_server_exceptions=False
+    )
+    job = _wait_sys(client, client.post("/projects/sys/appraisal/run", json={}).json()["job_id"])
+    assert job["result"]["ok"] is True
+    view = client.get("/projects/sys/appraisal").json()
+    c = next(s for s in view["studies"] if s["study_id"] == "c")
+    assert [g["item_id"] for g in c["needs_person"]] == ["10", "11"]
+    assert "needs a quote" in c["needs_person"][1]["reason"]
+    for study in ("s1", "c"):
+        client.post("/projects/sys/appraisal/confirm-study", json={"by": HUMAN, "study": study})
+    refused = client.post("/projects/sys/checkpoints/appraisal/approve", json={"by": HUMAN})
+    assert refused.status_code == 409 and "c 10" in refused.json()["detail"]
+    for item in ("10", "11"):
+        made = client.post(
+            "/projects/sys/appraisal/override",
+            json={"by": HUMAN, "study": "c", "item": item, "judgement": "no", "reason": "absent"},
+        )
+        assert made.status_code == 200
+    view = client.get("/projects/sys/appraisal").json()
+    c = next(s for s in view["studies"] if s["study_id"] == "c")
+    assert c["needs_person"] == [] and c["confirmed"] == 11
+    blank = client.post(
+        "/projects/sys/appraisal/design",
+        json={"by": HUMAN, "study": "c", "design": "case study", "reason": ""},
+    )
+    assert blank.status_code == 422
+    fixed = client.post(
+        "/projects/sys/appraisal/design",
+        json={"by": HUMAN, "study": "c", "design": "case study", "reason": "one team"},
+    )
+    assert fixed.status_code == 200 and fixed.json()["recorded"]["design"] == "case study"
+    assert client.post("/projects/sys/checkpoints/appraisal/approve", json={"by": HUMAN}).is_success
