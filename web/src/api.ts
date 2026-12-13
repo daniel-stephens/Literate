@@ -531,6 +531,53 @@ export interface AppraisalView {
   studies: AppraisalStudy[];
 }
 
+/** What kind of source an imported search ran on (PRISMA 2020 item 6). */
+export type ImportSourceType = "database" | "register" | "website" | "other";
+
+/** Body of ``POST /projects/{slug}/imports``: the export file and the person's account of the search. */
+export interface ImportIn {
+  by: string;
+  file: string;
+  content_base64: string;
+  source: string;
+  query: string;
+  /** The date the search was run, YYYY-MM-DD. */
+  searched_on: string;
+  platform?: string | null;
+  limits?: string | null;
+  filters?: string | null;
+  source_type?: ImportSourceType;
+}
+
+/** What one import did (ingest/imports.py ImportReport). */
+export interface ImportReport {
+  run_id: string;
+  file: string;
+  records_in_file: number;
+  added: number;
+  duplicates: number;
+  within_file_duplicates: number;
+  enriched: number;
+  library_size: number;
+  submitted: boolean;
+}
+
+/** A merged import, as ``GET …/imports`` lists it: a search record without its records. */
+export interface ImportRun {
+  run_id: string;
+  /** The source searched. */
+  database: string;
+  query: string;
+  hits: number;
+  file: string | null;
+  searched_on: string | null;
+  platform: string | null;
+  limits: string | null;
+  filters: string | null;
+  source_type: ImportSourceType | null;
+  records_in_file: number | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -777,4 +824,10 @@ export const api = {
     by: string,
     row: { study: string; item: string; judgement: string; reason: string; quote: string | null; paper: string | null; page: number | null },
   ) => call<{ recorded: AppraisalRecord }>("POST", `/projects/${enc(slug)}/appraisal/override`, { by, ...row }),
+  /** The merged imports of database exports, and any whose record cannot be read (H8-2). */
+  imports: (slug: string) =>
+    call<{ imports: ImportRun[]; missing: { run_id: string; reason: string }[] }>("GET", `/projects/${enc(slug)}/imports`),
+  /** Import a database export at gather.upload; 422 with the reason when refused. */
+  importExport: (slug: string, body: ImportIn) =>
+    call<ImportReport & { checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/imports`, body),
 };

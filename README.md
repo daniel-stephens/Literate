@@ -223,6 +223,10 @@ an address typed in on the page).
 The Gather page runs all three gather steps: upload your PDFs, have the agent draft and pilot-test a
 query per database, approve the queries, run them and approve the results, then look up references
 and citing papers and approve the agent's selection.
+At Upload, **Import a database export** takes the export of a search you ran yourself (RIS, PubMed
+`.nbib`, BibTeX or CSV) with the source, the query exactly as run and the date of the search, and
+optionally the platform, limits, filters and type of source. Duplicates are merged and counted, and
+the imported searches are listed with their counts on the same page.
 Click any paper title (in the library, a search run's papers or the snowball candidates) to open
 it: uploaded PDFs show in the page with their extracted text, and papers from a database show their
 abstract and links to the source, the DOI and any open-access copy.
