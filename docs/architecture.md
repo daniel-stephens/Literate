@@ -1373,7 +1373,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
 | `POST /projects/{slug}/export` | `export` |
-| `GET /projects/{slug}/insights` (the papers' flow and chart counts: `literate.core.insights`) | (web only; H5-8) |
+| `GET /projects/{slug}/insights` (the papers' flow and chart counts: `literate.core.insights`) | (API only since H5-17; H5-8) |
 | `GET /projects/{slug}/reports` (each export file in `EXPORT_FILES` order and `report.md`, the latest report version, with `exists`, `bytes`, `modified`; and `report_version`), `GET /projects/{slug}/reports/{name}` (that file as an attachment named `<slug>-<name>`, with its media type; an unknown name or a file not written yet is 404) | (web only; H5-7) |
 | `POST /projects/{slug}/merges` | `merge` |
 
@@ -1471,8 +1471,8 @@ agreement with an agent's exclusion stays under the agent and shows in `deciders
 the paper ids behind its count; quote checks count answers, so their `count` can exceed the ids. The
 identification counts have no ids: they count records, and duplicates have no paper to open.
 
-The web UI's Insights view (`web/src/Insights.tsx`, H5-9) draws these with plain HTML and CSS and only
-reads; each number lists its papers, and a paper opens in the viewer.
+The web UI's Insights view (H5-9, H5-15) was removed in H5-17 on the owner's decision; the endpoint
+stays for other clients, and the PRISMA files in the exports carry the same counts.
 
 ## The Review workspace (`web/src/PaperReview.tsx`, H5-10)
 
