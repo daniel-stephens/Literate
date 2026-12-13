@@ -117,6 +117,7 @@ def output_rules(tool: AppraisalTool, report_ids: list[str]) -> dict[str, Any]:
             "required": ["quote", "paper_id", "page"],
             "properties": {"quote": {"pattern": r"\S"}},
         },
+        "dependentRequired": {"quote": ["paper_id", "page"], "page": ["quote"]},
     }
     screening = [c.id for c in tool.screening.items] if tool.screening else []
     judgements: dict[str, Any] = {"items": item}

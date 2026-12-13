@@ -463,13 +463,14 @@ def run_appraisal(
         if max_studies is not None and attempted >= max_studies:
             break
         attempted += 1
+        asks = request
         for _attempt in range(2):
             if tracker.remaining() <= 0:
                 return _stop(
                     flow, targets, done, "budget", "budget: no budget left", appraised, cost
                 )
             outcome = appraise_study(
-                flow, runtime, tracker, study, request=request, model=model, seed=seed
+                flow, runtime, tracker, study, request=asks, model=model, seed=seed
             )
             cost += outcome.cost_usd
             if outcome.ok:
@@ -480,6 +481,8 @@ def run_appraisal(
                 return _stop(
                     flow, targets, done, "budget", outcome.reason or "budget", appraised, cost
                 )
+            if outcome.stop_reason == "invalid_output":  # the retry is told what was wrong
+                asks = f"{request}\n\nYour last submission was refused: {outcome.reason}".strip()
     missing = [s.study_id for s in targets if s.study_id not in done]
     if missing:
         reason = (

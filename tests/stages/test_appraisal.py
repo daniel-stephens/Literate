@@ -289,8 +289,10 @@ def test_schema_invalid_output_records_nothing(flow: ProjectFlow) -> None:
             output["judgements"] = output["judgements"][:5]  # items 6-11 missing
         return output
 
-    outcome, _ = _run(flow, script)
+    outcome, runtime = _run(flow, script)
     assert not outcome.ok and outcome.missing == ("c",)
+    retry = runtime.tasks[-1].messages[0].content or ""
+    assert "Your last submission was refused: invalid_output: not judged" in retry
     failed = [e for e in flow.store.read("events") if e.kind == APPRAISAL_FAILED]
     assert failed and "not judged" in failed[0].data["reason"]
     assert "c" not in current(flow.store, project_tool(flow.store))
