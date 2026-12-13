@@ -35,7 +35,7 @@ export interface EvidenceLine {
 export interface Report {
   /** Everything before the Evidence section. */
   body: Block[];
-  /** The Evidence and References sections, shown folded. */
+  /** The Evidence and References sections: the page shows References; Evidence feeds `evidence`. */
   appendix: Block[];
   /** Each cited paper's answers, by citation key. */
   evidence: Record<string, EvidenceLine[]>;

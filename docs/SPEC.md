@@ -331,6 +331,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   the paper and its quotes beside the text; the report comes before the export list.
 - H5-15 Web UI: Insights as a PRISMA-style flow (identified, screened, excluded with reasons,
   included) above an even grid of charts.
+- H5-16 Web UI: the report folds into sections (Methods and Overview open, each question and the
+  References on a click); each paper's evidence is shown from its citation, not as an appendix (owner's change, 2026-12-06).
 - H5-10 Web UI: a Review workspace, one paper on the left and its answers on the right (owner's request).
 - H5-11 Web UI: the answer grid moves to Synthesis as the read-only summary (owner's request).
 - H5-12 The chat knows the paper on screen in the Review workspace (owner's request).
