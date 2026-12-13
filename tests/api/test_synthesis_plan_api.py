@@ -46,6 +46,9 @@ def _job(client: TestClient, path: str) -> dict[str, Any]:
 def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None:
     refused = client.post("/projects/sys/checkpoints/synthesis/run", json={})
     assert refused.status_code == 409 and "approve a synthesis plan" in refused.text
+    first = client.get("/projects/sys/synthesis-plan").json()
+    assert first["quality_scoring"] is True and "approve a synthesis plan" in first["blocked"]
+    assert [o["id"] for o in first["outcomes"]] == ["O1", "O2"]
     assert client.post("/projects/sys/certainty/run", json={}).status_code == 409
     assert _job(client, "/projects/sys/synthesis-plan/run")["result"]["version"] == 1
     edited = {**stage._plan(), "sensitivity": "None planned."}
@@ -59,6 +62,7 @@ def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None
     view = client.get("/projects/sys/synthesis-plan").json()
     assert view["latest"]["version"] == 2 and view["approved"]["version"] == 2
     assert view["latest"]["plan"]["sensitivity"] == "None planned."
+    assert view["blocked"] is None
     wrong = client.post("/projects/sys/synthesis-plan/approve", json={"by": "agent", "version": 2})
     assert wrong.status_code == 422
     assert _job(client, "/projects/sys/certainty/run")["result"]["version"] == 1
@@ -81,3 +85,6 @@ def test_a_scoping_project_has_no_plan(tmp_path: Path) -> None:
     assert client.put("/projects/demo/synthesis-plan", json=plan).status_code == 409
     approve = client.post("/projects/demo/synthesis-plan/approve", json={"by": HUMAN, "version": 1})
     assert approve.status_code == 409
+    view = client.get("/projects/demo/synthesis-plan").json()
+    assert view["quality_scoring"] is False and view["blocked"] is None
+    assert view["latest"] is None and view["outcomes"] == []

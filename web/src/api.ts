@@ -620,6 +620,64 @@ export interface DualState {
   phases: DualPhase[];
 }
 
+/** An outcome certainty is rated for (H8-6): the protocol's, or proposed by the plan. */
+export interface Outcome {
+  id: string;
+  name: string;
+  description?: string | null;
+}
+
+export type SynthesisMethod = "vote_counting_direction_of_effect" | "summarising_effect_estimates" | "narrative";
+
+/** One synthesis group of a plan (SWiM items 1-3). */
+export interface PlanGroup {
+  id: string;
+  name: string;
+  rationale: string;
+  outcome_ids: string[];
+  metric: string;
+  method: SynthesisMethod;
+  method_reason: string;
+}
+
+/** A synthesis plan version (H8-6, SWiM). */
+export interface SynthesisPlan {
+  groups: PlanGroup[];
+  heterogeneity: string;
+  sensitivity: string;
+  reporting_bias: string;
+  /** Proposed only when the protocol names no outcomes. */
+  outcomes: Outcome[];
+}
+
+export type CertaintyLevel = "very_low" | "low" | "moderate" | "high";
+export type CertaintyDomain = "risk_of_bias" | "consistency" | "directness" | "imprecision" | "reporting_bias";
+
+/** One outcome's certainty: its domains, the computed default and a person's override. */
+export interface CertaintyRow {
+  outcome_id: string;
+  finding: string;
+  study_ids: string[];
+  domains: Record<CertaintyDomain, { rating: "no_serious" | "serious" | "very_serious" | "not_assessed"; reason: string; appraisal_ids: string[] }>;
+  start: CertaintyLevel;
+  start_reason: string;
+  default: CertaintyLevel;
+  override: { level: CertaintyLevel; reason: string; by: string; time: string } | null;
+}
+
+/** The Synthesis page's plan and certainty state (GET /projects/{slug}/synthesis-plan). */
+export interface SynthesisPlanView {
+  /** Whether the review type has a plan (systematic); false leaves the page as it was. */
+  quality_scoring: boolean;
+  /** The adopted protocol's outcomes; empty when the plan proposes them. */
+  outcomes: Outcome[];
+  /** Why synthesis may not be drafted yet, or null. */
+  blocked: string | null;
+  latest: { version: number; plan: SynthesisPlan } | null;
+  approved: { version: number; plan: SynthesisPlan; by: string; time: string; after_extraction: boolean } | null;
+  certainty: { version: number; plan_version: number; rows: CertaintyRow[] } | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -896,4 +954,19 @@ export const api = {
     slug: string,
     body: { by: string; stage: string; paper: string; decision: string; criterion: string; reason: string },
   ) => call<{ adjudication: ScreeningRecord }>("POST", `/projects/${enc(slug)}/dual/adjudications`, body),
+  /** The synthesis plan, its approval and the certainty table (H8-6). */
+  synthesisPlan: (slug: string) => call<SynthesisPlanView>("GET", `/projects/${enc(slug)}/synthesis-plan`),
+  /** Draft the next plan version with the agent, as a job. */
+  draftSynthesisPlan: (slug: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/synthesis-plan/run`, {}),
+  /** A person's edited plan, written as the next version. */
+  saveSynthesisPlan: (slug: string, by: string, plan: SynthesisPlan) =>
+    call<{ version: number }>("PUT", `/projects/${enc(slug)}/synthesis-plan`, { by, plan }),
+  approveSynthesisPlan: (slug: string, by: string, version: number) =>
+    call<{ approved: unknown }>("POST", `/projects/${enc(slug)}/synthesis-plan/approve`, { by, version }),
+  /** Rate certainty per outcome with the agent, as a job. */
+  rateCertainty: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/certainty/run`, {}),
+  /** A person's overall level for one outcome; a null level clears the override. */
+  overrideCertainty: (slug: string, by: string, outcome: string, level: CertaintyLevel | null, reason: string) =>
+    call<{ version: number }>("POST", `/projects/${enc(slug)}/certainty/override`, { by, outcome, level, reason }),
 };

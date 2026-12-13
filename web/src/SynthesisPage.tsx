@@ -1,10 +1,13 @@
 // The Synthesis page (SPEC §3.8, H5-13): run the synthesis agent from the web, see why a run
 // stopped, and read the report the decision dock signs off. The exports are listed below it by
 // ReportsPanel. A report on disk is not always the current draft: after the review goes back, the
-// newest report predates it and is labelled as earlier.
+// newest report predates it and is labelled as earlier. A systematic review (H8-6b) shows its
+// synthesis plan and certainty table first; the report waits for an approved plan.
 import { useEffect, useState } from "react";
-import { api, type Citation, type Draft, type ProjectStatus } from "./api";
+import { api, type Citation, type Draft, type ProjectStatus, type SynthesisPlanView } from "./api";
+import CertaintyPanel from "./CertaintyPanel";
 import ReportDocument from "./ReportDocument";
+import SynthesisPlanPanel from "./SynthesisPlanPanel";
 import { useJob } from "./useJob";
 
 interface Props {
@@ -22,6 +25,8 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   const [draft, setDraft] = useState<Draft | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [plan, setPlan] = useState<SynthesisPlanView | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
 
   const current = status.checkpoint === "synthesis";
   const named = person.trim() !== "";
@@ -33,6 +38,16 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
       .draft(slug, "synthesis")
       .then((loaded) => live && setDraft(loaded))
       .catch((err: Error) => live && setError(err.message));
+    api
+      .synthesisPlan(slug)
+      .then((loaded) => {
+        if (live) {
+          setPlan(loaded);
+          setPlanError(null);
+        }
+      })
+      // kept apart from the page's error: a scoping review never needed this request
+      .catch((err: Error) => live && setPlanError(err.message));
     return () => {
       live = false;
     };
@@ -59,6 +74,8 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   const citations = Array.isArray(draft?.citations) ? (draft.citations as Citation[]) : [];
   const canRun = current && RUNNABLE.has(status.status);
   const showRun = canRun || (current && running);
+  const systematic = plan?.quality_scoring === true;
+  const blocked = systematic ? plan.blocked : null;
 
   return (
     <div className="synthesis-page">
@@ -73,10 +90,22 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
         </p>
       )}
 
+      {planError && status.review_type !== "scoping" && (
+        <p className="error" role="alert">
+          Could not load the synthesis plan: {planError}
+        </p>
+      )}
+      {systematic && (
+        <>
+          <SynthesisPlanPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
+          <CertaintyPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
+        </>
+      )}
+
       {showRun && (
         <section className="screen-controls" aria-label="Writing the report">
           <div className="actions">
-            <button type="button" disabled={!named || running} onClick={() => void run()}>
+            <button type="button" disabled={!named || running || blocked !== null} onClick={() => void run()}>
               {running
                 ? "Writing the report…"
                 : status.status === "sent_back"
@@ -89,6 +118,11 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
             </button>
           </div>
           {!named && <p className="hint">Enter your name above first.</p>}
+          {blocked !== null && !running && (
+            <p className="hint" data-testid="synthesis-blocked">
+              The report waits for the synthesis plan: {blocked}.
+            </p>
+          )}
         </section>
       )}
 

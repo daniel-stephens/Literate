@@ -1318,3 +1318,17 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .dual-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.75rem; }
 .dual-item { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 0.6rem; }
 .dual-item .verdict-line { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; }
+/* The synthesis plan and certainty panels of a systematic review (H8-6b) */
+.synthesis-plan h3, .certainty h3 { margin: 0; }
+.synthesis-plan h4, .certainty h4 { margin: 0.4rem 0 0.2rem; }
+.synthesis-plan dl { display: grid; grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr); gap: 0.3rem 0.9rem; margin: 0; }
+.synthesis-plan dt { font-weight: 600; color: var(--ink-soft); }
+.synthesis-plan dd { margin: 0; }
+.plan-group { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.plan-edit { display: flex; flex-direction: column; gap: 0.6rem; }
+.plan-edit fieldset { display: flex; flex-direction: column; gap: 0.5rem; border: 1px solid var(--line); border-radius: 0.6rem; }
+.plan-edit textarea { font: inherit; font-weight: 400; min-height: 3.5rem; }
+.plan-outcomes label { font-weight: 400; }
+.certainty-row { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.override-form { display: flex; flex-direction: column; gap: 0.4rem; max-width: 32rem; }
+.override-form textarea { font: inherit; font-weight: 400; min-height: 3rem; }

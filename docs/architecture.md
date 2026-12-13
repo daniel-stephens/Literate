@@ -1594,3 +1594,10 @@ every domain rated with a reason. Risk of bias cites the person-confirmed record
 the levels in code. `override_certainty` records a person's level with a reason. Each new version
 re-renders the latest report's summary-of-findings table (`synthesis_plan.refresh_report`), and
 `synthesis_plan_gate` refuses to approve `synthesis` until the report shows the latest version.
+
+On the web (H8-6b), `SynthesisPage` reads `GET …/synthesis-plan`, which also gives
+`quality_scoring`, the protocol's `outcomes` and `blocked` (why synthesis may not be drafted yet).
+When `quality_scoring` is on, `SynthesisPlanPanel` (draft, edit as a new version, approve by name)
+and `CertaintyPanel` (one row per outcome, override or clear with a reason) come before the
+report, and "Write the report" is disabled with the `blocked` reason. Otherwise the page is as it
+was.
