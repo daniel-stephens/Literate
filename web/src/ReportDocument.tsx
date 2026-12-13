@@ -1,7 +1,8 @@
 // The synthesis report as a document (H5-14): headings, paragraphs and lists from reportView, each
 // citation a short author-year link. A citation opens a panel beside the text with that paper's
 // answers, each with its quote, page and quote check, so a claim can be checked against its
-// evidence without leaving the report; Open the paper shows the paper itself.
+// evidence without leaving the report; Open the paper shows the paper itself. The summary, Methods
+// and Overview stay open; each other section and the References fold (H5-16).
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "./api";
@@ -267,7 +268,6 @@ function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
   );
 }
 
-/** The folded Evidence and References: each paper's answers read as data, so a quote shows as written. */
 /** The report's sections shown open: the methods and the overview. */
 const ALWAYS_OPEN = new Set(["Methods", "Overview"]);
 

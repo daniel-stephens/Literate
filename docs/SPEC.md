@@ -329,6 +329,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H5-13 Web UI: run synthesis and sign off the report from the web, with no terminal (owner's request).
 - H5-14 Web UI: the report reads as a document; each citation is a short author-year link that opens
   the paper and its quotes beside the text; the report comes before the export list.
+- H5-16 Web UI: the report folds into sections (Methods and Overview open, each question and the
+  References on a click); each paper's evidence is shown from its citation, not as an appendix (owner's change, 2026-12-06).
 - H5-15 Web UI: Insights as a PRISMA-style flow (identified, screened, excluded with reasons,
   included) above an even grid of charts.
 - H5-10 Web UI: a Review workspace, one paper on the left and its answers on the right (owner's request).
