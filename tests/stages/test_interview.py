@@ -362,13 +362,36 @@ def test_after_a_yes_the_interview_offers_the_draft_instead_of_asking_again(
     assert yes.reply == "Noted.\n\nPress Draft the protocol when you are ready."
     assert yes.ready and interview_ready(flow.store)
     assert flow.store.read("chat")[-1].text == yes.reply
-    # an early check-in the person says yes to ends the same way
-    _ask(flow, tracker, 1)
-    early, _ = _check_in(flow, tracker, "answer")
+
+
+def test_after_a_yes_to_an_early_check_in_the_interview_offers_the_draft(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _ask(flow, tracker, 2)  # well before the limit
+    early, _ = _check_in(flow, tracker, "answer 2")
     assert early.reply == "Noted.\n\nDo I have enough to draft now?"  # its own words
-    assert _check_in(flow, tracker, "Yes, go.")[0].reply.endswith(
-        "Press Draft the protocol when you are ready."
+    yes, _ = _check_in(flow, tracker, "Yes, go.")
+    assert yes.reply == "Noted.\n\nPress Draft the protocol when you are ready."
+
+
+@pytest.mark.parametrize(
+    "confirm", ["Noted. Grey literature too?", "Noted (or all years?)", "Noted. \u5e74\u306f\uff1f"]
+)
+def test_after_a_yes_confirm_may_not_ask(
+    flow: ProjectFlow, tracker: CostTracker, confirm: str
+) -> None:
+    # #421 R1-2: the offer replaces the question, so a question in confirm is corrected too
+    _ask(flow, tracker, 2)
+    _check_in(flow, tracker, "answer 2")
+    sneaky = FakeTurn.final(
+        {"confirm": confirm, "question": "x", "understanding": [], "ready": True}
     )
+    runtime = FakeRuntime([sneaky, _said("Shall I draft?", ready=True)], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "Yes.")
+    assert reply.ok and reply.reply == "Noted.\n\nPress Draft the protocol when you are ready."
+    # after a no, the agent's confirm and question are its own
+    no, _ = _talk(flow, tracker, "No, not yet.", _said("Which years?"))
+    assert no.ok and no.reply == "Noted.\n\nWhich years?"
 
 
 def test_a_no_to_a_check_in_lets_the_agent_ask(flow: ProjectFlow, tracker: CostTracker) -> None:

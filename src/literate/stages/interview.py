@@ -110,7 +110,9 @@ says how many you have asked and what you may do now.
 
 "confirm" is one or two sentences, in your own words, saying what you took from the person's last
 message. "question" is your next question, a single short question; when "ready" is true, it is
-whether you have enough to draft the protocol now. The person sees "confirm", then the question;
+whether you have enough to draft the protocol now. Once the person has said yes to that, or you
+may not ask more, the person is shown an offer to draft instead of your question, so do not ask
+anything in "confirm" either. The person sees "confirm", then the question;
 do not paste the summary into either, as the person sees "understanding" beside the chat.
 
 Keep "understanding" as the full, current summary of what the person has told you so far, as short
@@ -121,15 +123,22 @@ check in; then your question is whether to draft now. If the person answers that
 "ready" to false and ask what is missing, within the limit. You do not draft here: the person
 starts the draft. Submit with submit_output."""
 
+_CLOSERS = "\\s)\\]\"'\u201d\u2019"  # space, bracket or closing quote
+_NO_QUESTION = {"pattern": f"[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$"}
+"""A ``confirm`` that does not end in a question mark, before any closing bracket or quote."""
 _CHECK_IN_RULES: dict[str, Any] = {
     "type": "object",
-    "properties": {
-        "ready": {"const": True},
-        "confirm": {"pattern": r"[^?\s]\s*$"},
-    },
+    "properties": {"ready": {"const": True}, "confirm": _NO_QUESTION},
 }
 """``output_rules`` for a turn that must check in: a question instead, whether in ``question`` or
 at the end of ``confirm``, gets a correction turn."""
+_AFTER_CHECK_IN_RULES: dict[str, Any] = {
+    "type": "object",
+    "if": {"properties": {"ready": {"const": True}}},
+    "then": {"properties": {"confirm": _NO_QUESTION}},
+}
+"""``output_rules`` for the turn after a check-in: if still ready, the turn ends with
+:data:`OFFER_TO_DRAFT`, so ``confirm`` may not carry a question either."""
 
 
 class UnderstoodItem(BaseModel):
@@ -207,7 +216,7 @@ def scoping_interview(
         tracker,
         messages=[*(_as_message(m) for m in history), Message(role="user", content=text)],
         output_schema=INTERVIEW_OUTPUT_SCHEMA,
-        output_rules=_CHECK_IN_RULES if check_in else None,
+        output_rules=_rules(turns, check_in),
         model=model,
         max_turns=max_turns,
         seed=seed,
@@ -335,6 +344,12 @@ def _must_check_in(turns: list[bool]) -> bool:
     if asked >= QUESTION_LIMIT + EXTRA_QUESTIONS:
         return True
     return asked >= QUESTION_LIMIT and not _checked_in_after_limit(turns)
+
+
+def _rules(turns: list[bool], check_in: bool) -> dict[str, Any] | None:
+    if check_in:
+        return _CHECK_IN_RULES
+    return _AFTER_CHECK_IN_RULES if turns and not turns[-1] else None
 
 
 def _closing(turns: list[bool], check_in: bool, ready: bool) -> str | None:
