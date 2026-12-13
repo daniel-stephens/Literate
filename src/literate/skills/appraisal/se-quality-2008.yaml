@@ -1,0 +1,91 @@
+# Quality criteria for empirical software-engineering studies, after Dybå & Dingsøyr (2008).
+#
+# Source: T. Dybå, T. Dingsøyr, "Empirical studies of agile software development: A systematic
+# review", Information and Software Technology 50(9-10):833-859, 2008. Section 3.5 "Quality
+# assessment" (pp. 839-840), Table 3 "Quality criteria" (p. 840), section 4.3 "Methodological
+# quality" (pp. 841-842) and Appendix B "Quality assessment form" (pp. 855-857). Read from the
+# published version at the NTNU copy (ntnu.no/wiki/download/attachments/78978214/...). The authors
+# drew the criteria from the Critical Appraisal Skills Programme (CASP) and from Kitchenham et al.,
+# "Preliminary guidelines for empirical research in software engineering", IEEE TSE 28(8), 2002.
+# Kitchenham & Charters' guidelines for systematic reviews in software engineering (EBSE Technical
+# Report EBSE-2007-01) recommend a quality checklist of this kind.
+#
+# Item text is paraphrased from Table 3 and Appendix B; the guidance paraphrases Appendix B's
+# "Consider" points, with the review-specific ones (a focus on agile development) made general.
+#
+# What the source says, and how Literate follows it:
+# - Answers are dichotomous, yes or no (section 3.5, p. 839). "Yes" rests on what the paper
+#   says, so it needs a quote; "No" may rest on the paper not reporting the point, so it needs
+#   none, and a person confirms every judgement.
+# - Criteria 1-3 are screening questions about reporting; "if question 1, or both of questions 2
+#   and 3, receive a 'No' response do not continue with the quality assessment" (Appendix B,
+#   p. 855). Only criterion 1 decided inclusion in the original review (section 3.5).
+# - The authors summed the yes answers per study (Table 8, p. 842). Literate reports each
+#   criterion on its own and computes no total, so every judgement stays visible.
+# - Both authors rated every criterion independently and resolved differences by discussion
+#   (section 4.3, p. 841). In Literate the agent proposes and a person confirms or overrides.
+id: se-quality-2008
+version: "2008"
+name: Quality criteria for empirical software-engineering studies (Dybå & Dingsøyr 2008)
+source: >-
+  Dybå T, Dingsøyr T. Empirical studies of agile software development: A systematic review.
+  Information and Software Technology 50(9-10):833-859, 2008; section 3.5, Table 3 and Appendix B.
+overall_score: false
+answers:
+  - id: "yes"
+    label: "Yes"
+    needs_quote: true
+  - id: "no"
+    label: "No"
+    needs_quote: false
+pass_answer: "yes"
+screening:
+  items:
+    - id: "1"
+      domain: reporting
+      text: Is the paper based on research, rather than a lessons-learned report resting on expert opinion?
+    - id: "2"
+      domain: reporting
+      text: Does the paper state the aims of the research clearly?
+      guidance: A rationale for the study, a focus on the review's topic, empirical data and a stated primary outcome.
+    - id: "3"
+      domain: reporting
+      text: Does the paper describe adequately the context the research was carried out in?
+      guidance: The industry, the kind of development organisation, the staff's skills and experience, the software products and the processes in use.
+  # Stop when every item of any group is answered other than the pass answer (Appendix B, p. 855).
+  stop_groups:
+    - ["1"]
+    - ["2", "3"]
+criteria:
+  - id: "4"
+    domain: rigour
+    text: Was the research design appropriate to the aims of the research?
+    guidance: Whether the researchers justify the design and how they chose their methods.
+  - id: "5"
+    domain: rigour
+    text: Was the way participants or cases were recruited appropriate to the aims?
+    guidance: How cases were identified and selected, whether they are described and represent a defined population, why they suit the question, and whether the sample is large enough.
+  - id: "6"
+    domain: rigour
+    text: Was there a control group to compare treatments with?
+    guidance: How controls were selected, whether they represent a defined population, and whether non-response was high.
+  - id: "7"
+    domain: rigour
+    text: Were the data collected in a way that addresses the research issue?
+    guidance: Defined measures, a clear and justified collection method, changes to it explained, the form of the data, and quality control of collection.
+  - id: "8"
+    domain: rigour
+    text: Was the data analysis rigorous enough?
+    guidance: An in-depth description of the analysis, how themes were derived, enough data to support the findings, contradictory data considered, results verified.
+  - id: "9"
+    domain: credibility
+    text: Did the researchers consider their relationship with the participants adequately?
+    guidance: Whether they examined their own role, possible bias and influence on questions, sampling, data collection and analysis.
+  - id: "10"
+    domain: credibility
+    text: Does the paper state its findings clearly?
+    guidance: Explicit findings, evidence for and against discussed, credibility and limitations discussed, findings related to the research questions, conclusions justified by results.
+  - id: "11"
+    domain: relevance
+    text: Is the study of value for research or practice?
+    guidance: Its contribution to existing knowledge, new areas for research, and whether the findings transfer to other settings.
