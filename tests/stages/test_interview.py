@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -289,11 +290,14 @@ def test_five_more_after_the_check_in_then_only_check_ins(
     assert questions_asked(flow.store) == 15 and must_check_in(flow.store)
     reply, runtime = _check_in(flow, tracker, "answer 15")
     assert "You may not ask more" in runtime.tasks[0].system
+    assert reply.reply == "Noted.\n\nPress Draft the protocol when you are ready."  # not asked
     assert must_check_in(flow.store)  # and every turn after it, whatever the person says
     refused = scoping_interview(
         flow, FakeRuntime([_said("Question 16?")] * 9, tracker), tracker, "No."
     )
     assert not refused.ok and questions_asked(flow.store) == 15
+    again, _ = _check_in(flow, tracker, "Hm.")
+    assert again.reply == "Noted.\n\nPress Draft the protocol when you are ready."
 
 
 def test_an_early_check_in_does_not_add_questions(flow: ProjectFlow, tracker: CostTracker) -> None:
@@ -345,3 +349,62 @@ def test_the_interview_follows_the_method_for_the_review_type(
     system = runtime.tasks[0].system
     assert "# Method\n" + method_for(review_type, "interview") in system
     assert f"## Framework: {framework}" in system
+
+
+def test_after_a_yes_the_interview_offers_the_draft_instead_of_asking_again(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # #260 R2-2: the person answered a check-in and the agent is still ready
+    _ask(flow, tracker, 10)
+    first, _ = _check_in(flow, tracker, "answer 10")
+    assert first.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    yes, _ = _check_in(flow, tracker, "Yes.")
+    assert yes.reply == "Noted.\n\nPress Draft the protocol when you are ready."
+    assert yes.ready and interview_ready(flow.store)
+    assert flow.store.read("chat")[-1].text == yes.reply
+    # an early check-in the person says yes to ends the same way
+    _ask(flow, tracker, 1)
+    early, _ = _check_in(flow, tracker, "answer")
+    assert early.reply == "Noted.\n\nDo I have enough to draft now?"  # its own words
+    assert _check_in(flow, tracker, "Yes, go.")[0].reply.endswith(
+        "Press Draft the protocol when you are ready."
+    )
+
+
+def test_a_no_to_a_check_in_lets_the_agent_ask(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _ask(flow, tracker, 10)
+    _check_in(flow, tracker, "answer 10")
+    reply, _ = _talk(flow, tracker, "No, years matter.", _said("Which years?"))
+    assert reply.reply == "Noted.\n\nWhich years?" and not reply.ready
+
+
+def test_a_forced_check_in_refuses_a_question_in_confirm(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # #260 R2-1: on a forced turn only the question is fixed, so confirm may not carry one
+    _ask(flow, tracker, 10)
+    sneaky = FakeTurn.final(
+        {"confirm": "Noted. Which databases?", "question": "x", "understanding": [], "ready": True}
+    )
+    runtime = FakeRuntime([sneaky, _said("Do I have enough?", ready=True)], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "answer 10")
+    assert reply.ok and reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert "Which databases" not in flow.store.read("chat")[-1].text  # corrected, not shown
+
+
+def test_a_turn_reads_the_events_log_once(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #260 R2-3: the summary and the count come from one read
+    _ask(flow, tracker, 2)
+    reads: list[str] = []
+    real = flow.store.read
+
+    def counting(name: str, *args: Any, **kwargs: Any) -> Any:
+        if sys._getframe(1).f_code.co_filename.endswith("interview.py"):  # its own reads only
+            reads.append(name)
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(flow.store, "read", counting)
+    _talk(flow, tracker, "more", _said("Question 3?"))
+    assert reads.count("events") == 1

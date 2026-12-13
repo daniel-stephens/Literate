@@ -11,6 +11,9 @@ conversation and the latest summary, so the draft is built from all of it.
 The interview is bounded: at most :data:`QUESTION_LIMIT` questions, then a check-in (``ready``:
 "do I have enough to draft?"); if the person says no, at most :data:`EXTRA_QUESTIONS` more, after
 which every turn checks in. The bound is enforced in code (:func:`must_check_in`), not only asked.
+Once nothing is left to ask, because the extra questions are used up or the person answered a
+check-in and the agent is still ready, the turn ends with :data:`OFFER_TO_DRAFT` instead of asking
+again (#260).
 How to ask, and the framework for the project's review type, come from :mod:`literate.skills`
 (H1-10).
 """
@@ -45,6 +48,9 @@ EXTRA_QUESTIONS = 5
 """Further questions allowed once the person has answered that check-in."""
 CHECK_IN_QUESTION = "Do I have enough to draft the protocol now?"
 """The question a turn that must check in asks, whatever the agent wrote, so it cannot ask more."""
+OFFER_TO_DRAFT = "Press Draft the protocol when you are ready."
+"""How a ready turn ends once there is nothing left to ask: the extra questions are used up, or the
+person has answered a check-in and the agent is still ready. Asking again would repeat itself."""
 MAX_ITEMS = 12
 _UNSET = re.compile(
     r"^\s*(not\s+(yet\s+)?(set|specified|given|known|stated)(\s+yet)?|unknown|n/a|tbd|none\s+yet)"
@@ -117,9 +123,13 @@ starts the draft. Submit with submit_output."""
 
 _CHECK_IN_RULES: dict[str, Any] = {
     "type": "object",
-    "properties": {"ready": {"const": True}},
+    "properties": {
+        "ready": {"const": True},
+        "confirm": {"pattern": r"[^?\s]\s*$"},
+    },
 }
-"""``output_rules`` for a turn that must check in: a question instead gets a correction turn."""
+"""``output_rules`` for a turn that must check in: a question instead, whether in ``question`` or
+at the end of ``confirm``, gets a correction turn."""
 
 
 class UnderstoodItem(BaseModel):
@@ -183,10 +193,11 @@ def scoping_interview(
     system = INTERVIEW_PROMPT + "\n\n# Method\n" + method_for(store.meta.review_type, "interview")
     if documents:
         system += f"\n\n# The person's own documents\n{documents}"
-    summary = latest_understanding(store)
+    events = _interview_events(store)  # one read for the summary and the count
+    summary = _latest_understanding(events)
     if summary:
         system += "\n\n# What you have understood so far\n" + _lines(summary)
-    turns = _turns_asked(store)
+    turns = _turns_asked(events)
     check_in = _must_check_in(turns)
     system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
     task, tools = build_task(  # before anything is written: no brief means no turn at all
@@ -223,16 +234,14 @@ def scoping_interview(
                 reason=reason,
                 cost_usd=result.cost_usd,
             )
-        # a turn that must check in asks the fixed question: ready alone would let a model word a
-        # further question as a check-in
-        question = CHECK_IN_QUESTION if check_in else str(result.output["question"]).strip()
+        ready = bool(result.output["ready"])
+        question = _closing(turns, check_in, ready) or str(result.output["question"]).strip()
         reply = "\n\n".join([str(result.output["confirm"]).strip(), question])
         items = tuple(
             UnderstoodItem(**item)
             for item in result.output["understanding"]
             if not _UNSET.match(item["value"])  # a placeholder is not something understood
         )
-        ready = bool(result.output["ready"])
         store.append("chat", ChatMessage(role="agent", text=reply, stage=CHECKPOINT))
         store.append(
             "events",
@@ -261,34 +270,39 @@ def scoping_interview(
         record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
 
 
+def _interview_events(store: ProjectStore) -> list[Event]:
+    """The interview's turns, oldest first, from one read of the events log."""
+    return [e for e in store.read("events") if e.kind == UNDERSTOOD]
+
+
 def latest_understanding(store: ProjectStore) -> tuple[UnderstoodItem, ...]:
     """The interview's latest summary; empty before the first interview turn."""
-    for event in reversed(store.read("events")):
-        if event.kind == UNDERSTOOD:
-            return tuple(UnderstoodItem(**item) for item in event.data.get("understanding", []))
-    return ()
+    return _latest_understanding(_interview_events(store))
+
+
+def _latest_understanding(events: list[Event]) -> tuple[UnderstoodItem, ...]:
+    if not events:
+        return ()
+    return tuple(UnderstoodItem(**item) for item in events[-1].data.get("understanding", []))
 
 
 def interview_ready(store: ProjectStore) -> bool:
     """Whether the latest interview turn said it has enough to draft."""
-    for event in reversed(store.read("events")):
-        if event.kind == UNDERSTOOD:
-            return bool(event.data.get("ready", False))
-    return False
+    events = _interview_events(store)
+    return bool(events[-1].data.get("ready", False)) if events else False
 
 
-def _turns_asked(store: ProjectStore) -> list[bool]:
+def _turns_asked(events: list[Event]) -> list[bool]:
     """Per interview turn, oldest first: whether it asked a question (``False``: a check-in)."""
     return [
         bool(e.data.get("asked", not e.data.get("ready", False)))  # events before H1-9a
-        for e in store.read("events")
-        if e.kind == UNDERSTOOD
+        for e in events
     ]
 
 
 def questions_asked(store: ProjectStore) -> int:
     """How many questions the interview has asked; check-ins are not counted."""
-    return sum(_turns_asked(store))
+    return sum(_turns_asked(_interview_events(store)))
 
 
 def _checked_in_after_limit(turns: list[bool]) -> bool:
@@ -303,7 +317,7 @@ def _checked_in_after_limit(turns: list[bool]) -> bool:
 def question_limit(store: ProjectStore) -> int:
     """The most questions the interview may ask now: :data:`QUESTION_LIMIT`, and
     :data:`EXTRA_QUESTIONS` more once it has checked in after reaching that limit."""
-    return _question_limit(_turns_asked(store))
+    return _question_limit(_turns_asked(_interview_events(store)))
 
 
 def _question_limit(turns: list[bool]) -> int:
@@ -313,7 +327,7 @@ def _question_limit(turns: list[bool]) -> int:
 def must_check_in(store: ProjectStore) -> bool:
     """Whether the next interview turn must ask whether to draft rather than ask a question: the
     limit is reached and either no check-in has followed it or the extra questions are used up."""
-    return _must_check_in(_turns_asked(store))
+    return _must_check_in(_turns_asked(_interview_events(store)))
 
 
 def _must_check_in(turns: list[bool]) -> bool:
@@ -321,6 +335,22 @@ def _must_check_in(turns: list[bool]) -> bool:
     if asked >= QUESTION_LIMIT + EXTRA_QUESTIONS:
         return True
     return asked >= QUESTION_LIMIT and not _checked_in_after_limit(turns)
+
+
+def _closing(turns: list[bool], check_in: bool, ready: bool) -> str | None:
+    """The fixed line a turn ends with instead of the agent's own question, or ``None``.
+
+    A forced check-in asks :data:`CHECK_IN_QUESTION`: ``ready`` alone would let a model word a
+    further question as a check-in. Once nothing is left to ask, because the extra questions are
+    used up or the last turn was a check-in the agent is still ready after, the turn offers the
+    draft (:data:`OFFER_TO_DRAFT`) instead of asking again (#260)."""
+    if check_in and sum(turns) >= QUESTION_LIMIT + EXTRA_QUESTIONS:
+        return OFFER_TO_DRAFT
+    if ready and turns and not turns[-1]:
+        return OFFER_TO_DRAFT
+    if check_in:
+        return CHECK_IN_QUESTION
+    return None
 
 
 def _count_text(turns: list[bool], check_in: bool) -> str:
