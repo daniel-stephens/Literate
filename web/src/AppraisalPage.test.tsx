@@ -370,7 +370,7 @@ describe("Appraisal page", () => {
     await userEvent.keyboard("c");
     expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("the project is at 'synthesis'");
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Override" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }).previousElementSibling as HTMLElement);
+    await userEvent.click(document.body); // leave the form's fields: c typed in a field is just text
     await userEvent.keyboard("c");
     expect(posted(calls, "/projects/demo/appraisal/confirm")).toHaveLength(1);
     expect(within(screen.getByRole("dialog")).getByRole("form", { name: "Your judgement" })).toBeInTheDocument();
