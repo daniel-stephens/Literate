@@ -22,7 +22,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TextIO, cast
 
@@ -53,6 +53,7 @@ from literate.core.store import ProjectStore, StoreError
 from literate.core.views import View, checkpoint_view, plain
 from literate.evaluation import EvalError, run_eval, write_result
 from literate.export.report import export_all
+from literate.ingest.imports import ImportRefusedError, SearchDetails, import_export
 from literate.ingest.upload import UploadError, library_summary, submit_library, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
@@ -1069,6 +1070,46 @@ def cmd_upload(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_import(args: argparse.Namespace, out: Output) -> int:
+    """Import a database export (RIS, MEDLINE .nbib, BibTeX or CSV) as a search record (H8-2)."""
+    flow = ProjectFlow(_open(args))
+    path = Path(args.file)
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise CliError(f"cannot read {path}: {exc.strerror or exc}") from exc
+    try:
+        searched_on = date.fromisoformat(args.date)
+    except ValueError as exc:
+        raise CliError(f"--date must be YYYY-MM-DD, got {args.date!r}") from exc
+    details = SearchDetails(
+        source=args.source,
+        query=args.query,
+        searched_on=searched_on,
+        platform=args.platform,
+        limits=args.limits,
+        filters=args.filters,
+        source_type=args.source_type,
+    )
+    try:
+        report = import_export(flow, path.name, data, details, by=_human(args))
+    except (ImportRefusedError, UploadError) as exc:
+        raise CliError(str(exc)) from exc
+    out.fact("run_id", report.run_id)
+    out.fact("records_in_file", report.records_in_file)
+    out.fact("added", report.added)
+    out.fact(
+        "duplicates",
+        report.duplicates,
+        f"duplicates: {report.duplicates} ({report.within_file_duplicates} within the file)",
+    )
+    out.fact("library_size", report.library_size)
+    out.fact("checkpoint", flow.machine.current_checkpoint)
+    out.fact("status", flow.machine.status)
+    out.fact("next", f"literate show {flow.store.slug} gather.upload, then approve it")
+    return EXIT_OK
+
+
 def cmd_serve(args: argparse.Namespace, out: Output) -> int:
     """Serve the HTTP API for the web UI until interrupted (127.0.0.1 by default)."""
     import uvicorn  # only this command needs the server
@@ -1240,6 +1281,27 @@ def build_parser() -> argparse.ArgumentParser:
     upload.add_argument("files", nargs="+", metavar="FILE", help="PDF files to add")
     upload.add_argument("--by", default=None, help="your id (default: $USER)")
     upload.set_defaults(func=cmd_upload)
+
+    imp = sub.add_parser(
+        "import",
+        help="import a database export (RIS, .nbib, BibTeX, CSV) as a search record",
+    )
+    imp.add_argument("slug")
+    imp.add_argument("file", help="the export file the database gave you")
+    imp.add_argument("--source", required=True, help="the source searched, e.g. Scopus")
+    imp.add_argument("--query", required=True, help="the query exactly as you ran it")
+    imp.add_argument("--date", required=True, help="the date you ran the search (YYYY-MM-DD)")
+    imp.add_argument("--platform", default=None, help="the interface, e.g. Ovid")
+    imp.add_argument("--limits", default=None, help="limits applied, e.g. years or languages")
+    imp.add_argument("--filters", default=None, help="search filters applied")
+    imp.add_argument(
+        "--source-type",
+        default="database",
+        choices=("database", "register", "website", "other"),
+        help="what kind of source it is (default: database)",
+    )
+    imp.add_argument("--by", default=None, help="your id (default: $USER)")
+    imp.set_defaults(func=cmd_import)
 
     serve = sub.add_parser("serve", help="serve the HTTP API for the web UI")
     serve.add_argument("--host", default="127.0.0.1", help="address to bind (default 127.0.0.1)")

@@ -5,6 +5,11 @@ metadata and writes ``text/<id>.pages.json`` and ``papers/<id>.json``. The paper
 file's SHA-256, so the same bytes uploaded twice are one paper. Every outcome is an event:
 ``ingest.done``, ``ingest.duplicate`` or ``ingest.failed`` with the reason; a failure writes no
 paper. Ported in part from the prototype's ``documents/services/ingestion_service.py``.
+
+A PDF of a paper imported from a database export (H8-2) attaches to that record instead of becoming
+a new paper (:func:`imported_match`): the record gains the file and its page text, and an
+``ingest.attached`` event (not ``ingest.done``: PRISMA does not count it as a new record) names the
+``import_run_id`` and the ``upload_id`` the bytes would have had.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from pathlib import PurePath
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.dedupe import normalise_doi, titles_match
 from literate.core.models import Event, PaperRecord
 from literate.core.store import ProjectStore
 from literate.ingest.metadata import extract_metadata
@@ -23,8 +29,14 @@ INGEST_ACTOR = "literate-ingest"
 INGEST_DONE = "ingest.done"
 INGEST_DUPLICATE = "ingest.duplicate"
 INGEST_FAILED = "ingest.failed"
+INGEST_ATTACHED = "ingest.attached"
+"""An upload that became the full text of an imported record (H8-2)."""
 ID_PREFIX = "p-"
 ID_HEX = 12
+IMPORTED = "import:"
+"""Prefix of an imported record's ``found_via`` (``literate.ingest.imports``)."""
+UPLOAD_ID = "upload"
+"""Key in an imported record's ``external_ids`` of the id its attached PDF's bytes have."""
 
 
 class IngestError(Exception):
@@ -55,9 +67,10 @@ def ingest_file(store: ProjectStore, name: str, *, by: str = INGEST_ACTOR) -> In
     """
     data = store.read_file(name)
     paper_id = paper_id_for(data)
-    if store.has_paper(paper_id):
-        existing = store.read_paper(paper_id)
-        _event(store, INGEST_DUPLICATE, by, {"file": name, "paper_id": paper_id})
+    holder = paper_id if store.has_paper(paper_id) else _attached_to(store, paper_id)
+    if holder is not None:
+        existing = store.read_paper(holder)
+        _event(store, INGEST_DUPLICATE, by, {"file": name, "paper_id": holder})
         return IngestResult(paper=existing, duplicate=True)
     try:
         extraction = extract_pages(data)
@@ -68,20 +81,34 @@ def ingest_file(store: ProjectStore, name: str, *, by: str = INGEST_ACTOR) -> In
     pages_written = False
     try:  # everything after extraction is recorded too; the paper record is written last
         meta = extract_metadata(extraction.pages)
-        paper = PaperRecord(
-            id=paper_id,
-            title=meta.title or PurePath(name).stem,
-            year=meta.year,
-            doi=meta.doi,
-            abstract=meta.abstract,
-            external_ids={"arxiv": meta.arxiv_id} if meta.arxiv_id else {},
-            source="upload",
-            found_via="upload",
-            file=name,
-            text_path=f"text/{paper_id}.pages.json",
-            page_count=len(extraction.pages),
-        )
-        store.write_pages(paper_id, extraction.pages)
+        imported = imported_match(store, meta.doi, meta.title, meta.year)
+        if imported is not None:
+            paper = imported.model_copy(
+                update={
+                    "doi": imported.doi or meta.doi,
+                    "year": imported.year or meta.year,
+                    "abstract": imported.abstract or meta.abstract,
+                    "external_ids": {**imported.external_ids, UPLOAD_ID: paper_id},
+                    "file": name,
+                    "text_path": f"text/{imported.id}.pages.json",
+                    "page_count": len(extraction.pages),
+                }
+            )
+        else:
+            paper = PaperRecord(
+                id=paper_id,
+                title=meta.title or PurePath(name).stem,
+                year=meta.year,
+                doi=meta.doi,
+                abstract=meta.abstract,
+                external_ids={"arxiv": meta.arxiv_id} if meta.arxiv_id else {},
+                source="upload",
+                found_via="upload",
+                file=name,
+                text_path=f"text/{paper_id}.pages.json",
+                page_count=len(extraction.pages),
+            )
+        store.write_pages(paper.id, extraction.pages)
         pages_written = True
         store.write_paper(paper)
     except Exception as exc:
@@ -97,11 +124,19 @@ def ingest_file(store: ProjectStore, name: str, *, by: str = INGEST_ACTOR) -> In
         raise IngestError(f"{name}: {reason}") from exc
     _event(
         store,
-        INGEST_DONE,
+        INGEST_DONE if imported is None else INGEST_ATTACHED,
         by,
         {
             "file": name,
-            "paper_id": paper_id,
+            "paper_id": paper.id,
+            **(
+                {
+                    "import_run_id": paper.found_via.removeprefix(IMPORTED),
+                    "upload_id": paper_id,
+                }
+                if imported is not None
+                else {}
+            ),
             "pages": len(extraction.pages),
             "chars": sum(len(p.text) for p in extraction.pages),
             "title_found": meta.title is not None,
@@ -109,6 +144,46 @@ def ingest_file(store: ProjectStore, name: str, *, by: str = INGEST_ACTOR) -> In
         },
     )
     return IngestResult(paper=paper, warnings=tuple(extraction.warnings))
+
+
+def imported_match(
+    store: ProjectStore, doi: str | None, title: str | None, year: int | None
+) -> PaperRecord | None:
+    """The imported record without a PDF that a PDF with this metadata is the full text of.
+
+    Its DOI first; else the one record whose normalised title matches
+    (:func:`~literate.core.dedupe.titles_match`) and whose year agrees (or either is unknown).
+    Two records matching by title are ambiguous: none is chosen, and the PDF becomes a new paper.
+    """
+    candidates = [
+        paper
+        for paper in (store.read_paper(i) for i in store.list_papers())
+        if paper.found_via.startswith(IMPORTED) and paper.text_path is None
+    ]
+    wanted = normalise_doi(doi)
+    if wanted:
+        for paper in candidates:
+            if normalise_doi(paper.doi) == wanted:
+                return paper
+    if not title:
+        return None
+    by_title = [
+        paper
+        for paper in candidates
+        if titles_match(paper.title, title)
+        and (year is None or paper.year is None or paper.year == year)
+        # a PDF with its own DOI (a preprint, a corrigendum) is not another DOI's record
+        and not (wanted and normalise_doi(paper.doi) and normalise_doi(paper.doi) != wanted)
+    ]
+    return by_title[0] if len(by_title) == 1 else None
+
+
+def _attached_to(store: ProjectStore, upload_id: str) -> str | None:
+    """The imported paper that already holds the PDF whose bytes have the id ``upload_id``."""
+    for paper_id in store.list_papers():
+        if store.read_paper(paper_id).external_ids.get(UPLOAD_ID) == upload_id:
+            return paper_id
+    return None
 
 
 def _event(store: ProjectStore, kind: str, by: str, data: dict[str, object]) -> None:

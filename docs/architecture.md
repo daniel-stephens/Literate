@@ -563,6 +563,27 @@ it only adds papers. `literate upload <slug> FILE...` prints one line per file (
 failed with the reason) and exits 1 if any file failed; `literate show <slug> gather.upload` lists
 the library.
 
+### Importing a database export (`literate.ingest.exports`, `literate.ingest.imports`, H8-2)
+
+A person who ran a search themselves imports what the database exported: RIS (Scopus, Web of
+Science, IEEE Xplore), PubMed MEDLINE (`.nbib`), BibTeX (ACM) or CSV (Scopus, IEEE Xplore, PubMed).
+`parse_export` reads title, authors, year, DOI, abstract and venue, and refuses a malformed file
+with the record it failed on. `import_export(flow, name, data, details, by)` is allowed only at
+`gather.upload` and needs the source, the query and the date of the search (platform, limits,
+filters and source type are optional; PRISMA-S). Everything is checked before anything is written.
+One import is one `SearchRun(kind="import")` with the file's name and SHA-256, the records as the
+file held them and the person's account; its id is `import-` and 12 hex digits of the SHA-256, so
+the same file cannot be imported twice. The records are merged through `dedupe` and one
+`papers.merged` event carries `import_run_id`, the records identified, the duplicates (and those
+within the file) and what was added; `identification()` counts each import run once, with the
+databases. A PDF uploaded later becomes the full text of the imported record without one that
+matches it (DOI first, else the one record with a matching title and year): an `ingest.attached`
+event (not `ingest.done`) names the `import_run_id`, so it is not counted as an upload. An
+upload that matches nothing counts under PRISMA 2020's other methods. `literate import` and
+`POST /projects/{slug}/imports` (the file as base64; `GET` lists the imports) call it, and the
+search-strategy appendix lists each import's source, platform, source type, query, date, limits,
+filters, file, SHA-256 and counts.
+
 ## HTTP API (`literate.api.app`, H1-4a)
 
 `create_app(projects_dir)` is a FastAPI app over `ProjectFlow`, served by `literate serve` (127.0.0.1:8000

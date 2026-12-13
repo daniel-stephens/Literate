@@ -1,0 +1,55 @@
+﻿TY  - JOUR
+AU  - Okafor, N
+AU  - Lindqvist, M
+AU  - Ellery, R
+TI  - Large language models as title and abstract screeners: a benchmark
+T2  - JOURNAL OF REVIEW AUTOMATION
+M3  - Article
+AB  - We benchmark six large language models as title and abstract screeners
+   against two human reviewers on eight software engineering reviews.
+SN  - 2555-5012
+PY  - 2023
+VL  - 9
+IS  - 1
+DO  - 10.5555/jra.2023.0007
+AN  - WOS:000955500000001
+ER  -
+
+TY  - CPAPER
+AU  - Varga, P
+AU  - Haddad, S
+TI  - Deduplicating bibliographic records across scholarly databases
+T2  - PROCEEDINGS OF THE WORKSHOP ON SCHOLARLY DATA QUALITY
+AB  - Records exported from several databases overlap.
+PY  - 2020
+SP  - 33
+EP  - 40
+AN  - WOS:000955500000002
+ER  -
+
+TY  - JOUR
+AU  - Brandt, K
+AU  - Moreau, L
+TI  - Citation Screening Workload Reduction: A Replication
+T2  - EMPIRICAL METHODS LETTERS
+M3  - Article
+AB  - We replicate a workload reduction study on three new datasets.
+PY  - 2019
+VL  - 1
+SP  - 12
+EP  - 20
+DO  - 10.5555/eml.2019.0002
+AN  - WOS:000955500000003
+ER  -
+
+TY  - JOUR
+AU  - Brandt, K
+AU  - Moreau, L
+TI  - Citation Screening Workload Reduction: A Replication
+T2  - EMPIRICAL METHODS LETTERS
+M3  - Article; Early Access
+PY  - 2019
+DO  - 10.5555/eml.2019.0002
+AN  - WOS:000955500000004
+ER  -
+

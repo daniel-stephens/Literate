@@ -1,0 +1,77 @@
+TY  - JOUR
+AU  - Ellery, R.
+AU  - Tarrant, I.
+TI  - Screening Prioritisation for Systematic Reviews with Active Learning
+PY  - 2021
+T2  - Journal of Review Automation
+J2  - J. Rev. Autom.
+VL  - 7
+IS  - 2
+SP  - 101
+EP  - 118
+DO  - 10.5555/jra.2021.0101
+UR  - https://www.scopus.com/inward/record.uri?eid=2-s2.0-85100000001&doi=10.5555%2fjra.2021.0101&partnerID=40&md5=0a1b2c3d4e5f60718293a4b5c6d7e8f9
+AB  - Screening is the slowest step of a systematic review. We compare four active learning strategies on twelve review datasets and report the work saved at 95% recall.
+KW  - active learning
+KW  - systematic review
+PB  - Example Academic Press
+SN  - 25555012
+LA  - English
+M3  - Article
+DB  - Scopus
+N1  - Export Date: 01 December 2026; Cited By: 12
+ER  - 
+
+TY  - JOUR
+AU  - Okafor, N.
+AU  - Lindqvist, M.
+AU  - Ellery, R.
+TI  - Large Language Models as Title and Abstract Screeners: A Benchmark
+PY  - 2023
+T2  - Journal of Review Automation
+J2  - J. Rev. Autom.
+VL  - 9
+IS  - 1
+DO  - 10.5555/jra.2023.0007
+UR  - https://www.scopus.com/inward/record.uri?eid=2-s2.0-85100000002&doi=10.5555%2fjra.2023.0007&partnerID=40&md5=1a1b2c3d4e5f60718293a4b5c6d7e8f9
+AB  - We benchmark six large language models as title and abstract screeners against two human reviewers on eight software engineering reviews.
+PB  - Example Academic Press
+SN  - 25555012
+LA  - English
+M3  - Article
+DB  - Scopus
+N1  - Export Date: 01 December 2026; Cited By: 3
+ER  - 
+
+TY  - CONF
+AU  - Varga, P.
+AU  - Haddad, S.
+TI  - Deduplicating Bibliographic Records Across Scholarly Databases
+PY  - 2020
+T2  - Proceedings of the Workshop on Scholarly Data Quality
+SP  - 33
+EP  - 40
+DO  - 10.5555/swdq.2020.0004
+UR  - https://www.scopus.com/inward/record.uri?eid=2-s2.0-85100000003&doi=10.5555%2fswdq.2020.0004&partnerID=40&md5=2a1b2c3d4e5f60718293a4b5c6d7e8f9
+AB  - Records exported from several databases overlap. We describe a matching rule on DOI, then normalised title and year, and measure its precision.
+LA  - English
+M3  - Conference Paper
+DB  - Scopus
+N1  - Export Date: 01 December 2026; Cited By: 5
+ER  - 
+
+TY  - JOUR
+AU  - Tarrant, I.
+TI  - Reporting Search Strategies in Software Engineering Reviews
+PY  - 2022
+T2  - Empirical Methods Letters
+VL  - 3
+SP  - 1
+EP  - 9
+DO  - 10.5555/eml.2022.0011
+AB  - Fewer than half of the reviews we sampled report a search that could be repeated.
+LA  - English
+M3  - Article
+DB  - Scopus
+N1  - Export Date: 01 December 2026
+ER  - 
