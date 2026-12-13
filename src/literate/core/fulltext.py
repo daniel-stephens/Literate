@@ -1,0 +1,398 @@
+"""Full-text screening in a systematic review: retrieval, reasons, studies and counts (H8-3).
+
+PRISMA 2020 (Page et al., BMJ 2021;372:n71, flow diagram and item 16) screens records by title and
+abstract (``filter``), then seeks each remaining report and assesses its full text
+(``filter.fulltext``). A report that could not be obtained is *not retrieved*, which is not an
+exclusion (:class:`~literate.core.models.Retrieval`). A report excluded at full text names exactly
+one reason: :func:`exclusion_reason` takes the first criterion that excludes it, in protocol order
+(inclusion criteria, then exclusion criteria), or :data:`~literate.core.decisions.OTHER` with the
+person's text when no protocol criterion applies. The methods state this priority order.
+
+Several reports of one study (a preprint, a conference and a journal version) are linked into one
+:class:`~literate.core.models.Study` (PRISMA 2020 glossary): a report of an included study is an
+included report, never an exclusion, and the review reads the study once (:func:`review_papers`).
+
+The screening ``stage`` is a parameter of the person's actions, so independent screening (H8-4)
+can reuse them.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from literate.core.decisions import (
+    FULLTEXT,
+    OTHER,
+    DecisionError,
+    confirmation,
+    final_decisions,
+    fulltext_candidates,
+    human_decision,
+    included_papers,
+    latest_agent_decisions,
+    latest_human_decisions,
+    require_person,
+)
+from literate.core.gates import approval_check
+from literate.core.machine import StageMachine, TransitionError
+from literate.core.models import Decision, Retrieval, Study
+from literate.core.protocol import Protocol, protocol_from_yaml
+from literate.core.screening import SCREENING_OUTPUT_SCHEMA, Screening, criterion_ids
+from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.studies import studies
+
+RetrievalState = Literal["retrieved", "not_retrieved", "waiting"]
+MAX_OTHER = 1000
+
+
+def fulltext_output_schema() -> dict[str, Any]:
+    """The full-text agent's output: the screening checklist, plus ``other_reason`` (text, or
+    ``null``) for a reason to exclude that no protocol criterion covers."""
+    schema = copy.deepcopy(SCREENING_OUTPUT_SCHEMA)
+    schema["properties"]["other_reason"] = {
+        "type": ["string", "null"],
+        "maxLength": MAX_OTHER,
+        "pattern": r"\S",
+    }
+    schema["required"] = [*schema["required"], "other_reason"]
+    return schema
+
+
+def fulltext_output_rules(protocol: Protocol) -> dict[str, Any]:
+    """Output rules the runtime checks after the schema: every checklist id is a criterion of
+    ``protocol`` and every criterion is judged. A breach gets a correction turn (H6-1)."""
+    ids = criterion_ids(protocol)
+    return {
+        "type": "object",
+        "properties": {
+            "checks": {
+                "type": "array",
+                "items": {"properties": {"id": {"enum": ids}}},
+                "allOf": [{"contains": {"properties": {"id": {"const": i}}}} for i in ids],
+            }
+        },
+    }
+
+
+def exclusion_reason(screening: Screening, other: str | None) -> tuple[str, str, str]:
+    """``(decision, criterion, reason)`` at full text from a checked checklist and the agent's
+    ``other`` reason: an exclusion names exactly one reason, the first excluding criterion in
+    protocol order, else :data:`OTHER` with ``other`` as its reason."""
+    if screening.decision == "exclude":
+        first = screening.criterion.split(",")[0]
+        return "exclude", first, screening.reason
+    if other is not None and other.strip():
+        return "exclude", OTHER, " ".join(other.split())
+    return screening.decision, screening.criterion, screening.reason
+
+
+def retrievals(store: ProjectStore) -> dict[str, Retrieval]:
+    """Each paper's newest retrieval record, by paper id."""
+    return {r.paper_id: r for r in store.read("retrievals")}
+
+
+def has_text(store: ProjectStore, paper_id: str) -> bool:
+    """Whether ``paper_id`` has page text to read."""
+    try:
+        return any(p.text.strip() for p in store.read_pages(paper_id))
+    except UnknownRecordError:
+        return False
+
+
+def retrieval_state(store: ProjectStore, paper_id: str) -> RetrievalState:
+    """``not_retrieved`` when the newest record says so; ``retrieved`` with page text or a
+    ``retrieved`` record; else ``waiting`` for its PDF (C4)."""
+    record = retrievals(store).get(paper_id)
+    if record is not None and record.status == "not_retrieved":
+        return "not_retrieved"
+    if (record is not None and record.status == "retrieved") or has_text(store, paper_id):
+        return "retrieved"
+    return "waiting"
+
+
+def _require_stage(store: ProjectStore, stage: str) -> None:
+    machine = StageMachine(store)
+    if machine.current_checkpoint != stage:
+        raise TransitionError(
+            f"full-text screening happens at {stage}; the project is at "
+            f"{machine.current_checkpoint} ({machine.status})"
+        )
+
+
+def _require_candidate(store: ProjectStore, paper_id: str) -> None:
+    if not store.has_paper(paper_id):
+        raise DecisionError(f"no paper {paper_id!r} in the library")
+    if paper_id not in fulltext_candidates(store):
+        raise DecisionError(f"{paper_id} was excluded at title and abstract: it is not sought")
+
+
+def record_retrieval(
+    store: ProjectStore,
+    paper_id: str,
+    status: Literal["retrieved", "not_retrieved"],
+    reason: str,
+    by: str,
+    stage: str = FULLTEXT,
+) -> Retrieval:
+    """A person marks a sought report not retrieved (or retrieved after all), with a reason.
+
+    Raises:
+        DecisionError: ``by`` is not a person, the paper is not sought, or the reason is blank.
+        TransitionError: the project is not at ``stage``. Nothing is written.
+    """
+    require_person(by)
+    _require_stage(store, stage)
+    _require_candidate(store, paper_id)
+    text = " ".join(reason.split())
+    if not text or len(text) > 1000:
+        raise DecisionError("the reason must be between 1 and 1000 characters")
+    record = Retrieval(paper_id=paper_id, status=status, reason=text, by=by)
+    store.append("retrievals", record)
+    return record
+
+
+def _protocol(store: ProjectStore) -> Protocol:
+    version = store.meta.protocol_version
+    if version < 1:
+        raise TransitionError("the project has no adopted protocol; approve scoping first")
+    return protocol_from_yaml(store.read_version("protocol", version))
+
+
+def decide_fulltext(
+    store: ProjectStore,
+    paper_id: str,
+    decision: str,
+    criterion: str,
+    reason: str,
+    by: str,
+    note: str | None = None,
+    stage: str = FULLTEXT,
+) -> Decision:
+    """Record a person's full-text decision on a sought, not "not retrieved" report.
+
+    An exclusion names exactly one reason: one protocol criterion id, or :data:`OTHER` with the
+    reason saying what it is.
+
+    Raises:
+        DecisionError: as :func:`~literate.core.decisions.human_decision`, or the paper is not
+            sought, is marked not retrieved, or an exclusion names no single reason.
+        TransitionError: the project is not at ``stage``. Nothing is written.
+    """
+    require_person(by)
+    _require_stage(store, stage)
+    _require_candidate(store, paper_id)
+    if retrieval_state(store, paper_id) == "not_retrieved":
+        raise DecisionError(f"{paper_id} is marked not retrieved: it cannot be assessed")
+    protocol = _protocol(store)
+    if decision == "exclude":
+        ids = [i.strip() for i in criterion.split(",")]
+        if len(ids) != 1 or ids[0] not in [*criterion_ids(protocol), OTHER]:
+            raise DecisionError(
+                "a full-text exclusion names exactly one reason: one protocol criterion id or "
+                f"{OTHER!r} with the reason in words"
+            )
+    record = human_decision(
+        store, protocol, paper_id, decision, criterion, reason, by, note=note, stage=stage
+    )
+    store.append("decisions", record)
+    return record
+
+
+def confirm_fulltext(
+    store: ProjectStore, paper_ids: list[str], by: str, stage: str = FULLTEXT
+) -> list[Decision]:
+    """Confirm the agent's current full-text decisions on ``paper_ids`` as the person's.
+
+    Raises:
+        DecisionError: a paper has no current agent decision or cannot be confirmed
+            (:func:`~literate.core.decisions.confirmation`), or ``by`` is not a person.
+        TransitionError: the project is not at ``stage``. Nothing is written.
+    """
+    require_person(by)
+    _require_stage(store, stage)
+    agent = latest_agent_decisions(store, stage)
+    missing = [p for p in paper_ids if p not in agent]
+    if missing:
+        raise DecisionError(f"no current agent decision to confirm for {missing[0]}")
+    records = [confirmation(agent[p], by) for p in dict.fromkeys(paper_ids)]
+    for record in records:
+        store.append("decisions", record)
+    return records
+
+
+def link_reports(
+    store: ProjectStore,
+    report_ids: list[str],
+    primary: str,
+    by: str,
+    stage: str = FULLTEXT,
+) -> Study:
+    """Link several reports of one study (C5); the study's id is its primary report's id.
+
+    A report already in another linked study moves to this one; a study's design, if any, is
+    kept.
+
+    Raises:
+        DecisionError: ``by`` is not a person, fewer than two distinct reports, an unknown paper,
+            or ``primary`` is not one of them.
+        TransitionError: the project is not at ``stage``. Nothing is written.
+    """
+    require_person(by)
+    _require_stage(store, stage)
+    ids = list(dict.fromkeys(report_ids))
+    if len(ids) < 2:
+        raise DecisionError("a study links at least two reports")
+    unknown = [p for p in ids if not store.has_paper(p)]
+    if unknown:
+        raise DecisionError(f"no paper {unknown[0]!r} in the library")
+    if primary not in ids:
+        raise DecisionError(f"the primary report {primary!r} must be one of the linked reports")
+    before = studies(store).get(primary)
+    design = before.design if before is not None else None
+    reason = before.design_reason if before is not None else None
+    study = Study(
+        study_id=primary,
+        report_ids=ids,
+        primary_report=primary,
+        design=design,
+        design_reason=reason,
+        by=by,
+    )
+    store.append("studies", study)
+    return study
+
+
+def _included_studies(store: ProjectStore, included: list[str]) -> list[Study]:
+    chosen = set(included)
+    return [s for s in studies(store).values() if chosen & set(s.report_ids)]
+
+
+def review_papers(store: ProjectStore) -> list[str]:
+    """The papers the review reads: one report per included study, in library order; a report
+    marked not retrieved is left out.
+
+    The study's primary report when it is included, else its first included report. With no
+    linked studies this is :func:`~literate.core.decisions.included_papers`, so a scoping review
+    is unchanged.
+    """
+    gone = {p for p, r in retrievals(store).items() if r.status == "not_retrieved"}
+    included = [p for p in included_papers(store) if p not in gone]
+    keep = set()
+    for study in _included_studies(store, included):
+        if study.primary_report in included:
+            keep.add(study.primary_report)
+        else:
+            keep.add(next(p for p in included if p in study.report_ids))
+    return [p for p in included if p in keep]
+
+
+class FulltextCounts(BaseModel):
+    """The full-text boxes of the PRISMA 2020 flow diagram (item 16a)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    sought: int
+    """Reports sought: title/abstract ``include`` or ``unsure``."""
+    not_retrieved: int
+    assessed: int
+    """Sought reports, not marked not retrieved, with a full-text decision or of an included
+    study."""
+    excluded: dict[str, int]
+    """Reports excluded at full text, by reason (criterion id or ``other``), in protocol order."""
+    unsure: int
+    """Assessed reports whose final decision is still ``unsure``."""
+    waiting: int
+    """Sought reports with no decision and no retrieval outcome yet."""
+    included_reports: int
+    included_studies: int
+
+
+def _resolution(store: ProjectStore) -> tuple[list[str], dict[str, str], set[str]]:
+    """Candidates; each one's state (``not_retrieved``, ``include`` for a report of an included
+    study, else its final decision value or ``waiting``); and the reports of included studies."""
+    candidates = fulltext_candidates(store)
+    final = final_decisions(store, FULLTEXT)
+    records = retrievals(store)
+    included = [
+        p
+        for p in candidates
+        if p in final
+        and final[p].decision.decision == "include"
+        and (p not in records or records[p].status != "not_retrieved")
+    ]
+    in_study = {r for s in _included_studies(store, included) for r in s.report_ids}
+    state: dict[str, str] = {}
+    for paper in candidates:
+        record = records.get(paper)
+        if record is not None and record.status == "not_retrieved":
+            state[paper] = "not_retrieved"
+        elif paper in in_study:
+            state[paper] = "include"
+        elif paper in final:
+            state[paper] = final[paper].decision.decision
+        else:
+            state[paper] = "waiting"
+    return candidates, state, in_study
+
+
+def fulltext_counts(store: ProjectStore) -> FulltextCounts:
+    """The full-text counts of a project: reports sought, not retrieved, assessed, excluded by
+    reason, and the reports and studies included (PRISMA 2020 flow diagram)."""
+    candidates, state, _ = _resolution(store)
+    try:
+        order = [*criterion_ids(_protocol(store)), OTHER]
+    except TransitionError:
+        order = [OTHER]
+    excluded: dict[str, int] = {}
+    for decision in fulltext_exclusions(store):
+        excluded[decision.criterion] = excluded.get(decision.criterion, 0) + 1
+    ranked = dict(sorted(excluded.items(), key=lambda kv: (_rank(order, kv[0]), kv[0])))
+    included = [p for p in candidates if state[p] == "include"]
+    return FulltextCounts(
+        sought=len(candidates),
+        not_retrieved=sum(1 for s in state.values() if s == "not_retrieved"),
+        assessed=sum(1 for s in state.values() if s not in ("not_retrieved", "waiting")),
+        excluded=ranked,
+        unsure=sum(1 for s in state.values() if s == "unsure"),
+        waiting=sum(1 for s in state.values() if s == "waiting"),
+        included_reports=len(included),
+        included_studies=len(_included_studies(store, included)),
+    )
+
+
+def fulltext_exclusions(store: ProjectStore) -> list[Decision]:
+    """The final decisions of the reports excluded at full text, in library order: not marked not
+    retrieved and not a report of an included study."""
+    candidates, state, _ = _resolution(store)
+    final = final_decisions(store, FULLTEXT)
+    return [final[p].decision for p in candidates if state[p] == "exclude"]
+
+
+def _rank(order: list[str], reason: str) -> int:
+    return order.index(reason) if reason in order else len(order)
+
+
+@approval_check(FULLTEXT)
+def every_report_settled(store: ProjectStore, by: str) -> str | None:
+    """Refuse approving ``filter.fulltext`` while a sought report is neither marked not retrieved
+    nor settled by a person as ``include`` or ``exclude`` (``human_checks: all``); a report of an
+    included study is settled by the link."""
+    candidates, state, in_study = _resolution(store)
+    human = latest_human_decisions(store, FULLTEXT)
+    open_ = [
+        p
+        for p in candidates
+        if state[p] != "not_retrieved"
+        and p not in in_study
+        and (p not in human or human[p].decision == "unsure")
+    ]
+    if not open_:
+        return None
+    shown = ", ".join(open_[:5]) + (", …" if len(open_) > 5 else "")
+    return (
+        f"filter.fulltext cannot be approved: {len(open_)} sought reports need a person's include "
+        f"or exclude, or to be marked not retrieved ({shown})"
+    )
