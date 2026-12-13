@@ -3,7 +3,7 @@
 // per-criterion checklist and the person's decision. A calibration paper the person has not
 // labelled hides the agent's verdict, so the label is the person's own (rule 5). Approve and
 // Send back stay in the decision dock; this page says what still blocks approval.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
@@ -429,24 +429,39 @@ function Controls({
 
 // ---- queue ------------------------------------------------------------------------------------
 
-function Queue({
+/**
+ * The paper table: chips that narrow it, one row per paper with the agent's and the person's
+ * decisions. The Full text step (H8-3) shows its reports here too, with its own chips, its own
+ * flags beside each title and its own keyboard line.
+ */
+export function Queue<C extends string = Chip, R extends Row = Row>({
   rows,
   shown,
   chip,
   selected,
   onChip,
   onSelect,
+  chips = CHIPS as { id: C; label: string }[],
+  match = matches as (row: R, chip: C) => boolean,
+  flags,
+  keys,
 }: {
-  rows: Row[];
-  shown: Row[];
-  chip: Chip;
+  rows: R[];
+  shown: R[];
+  chip: C;
   selected: string | null;
-  onChip: (chip: Chip) => void;
+  onChip: (chip: C) => void;
   onSelect: (id: string) => void;
+  chips?: { id: C; label: string }[];
+  match?: (row: R, chip: C) => boolean;
+  /** More flags beside a row's year. */
+  flags?: (row: R) => ReactNode;
+  /** The keyboard line under the list; the title/abstract keys when not given. */
+  keys?: ReactNode;
 }) {
   return (
     <section className="queue" aria-label="Papers">
-      <Chips chips={CHIPS} chosen={chip} count={(id) => rows.filter((r) => matches(r, id)).length} onChoose={onChip} />
+      <Chips chips={chips} chosen={chip} count={(id) => rows.filter((r) => match(r, id)).length} onChoose={onChip} />
       {shown.length === 0 ? (
         <p className="quiet queue-empty">{chip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
       ) : (
@@ -465,6 +480,7 @@ function Queue({
                   {r.inSample && <span className="chip">Calibration</span>}
                   {r.due && <span className="chip warn">Check due</span>}
                   {r.disagrees && <span className="chip warn">Disagree</span>}
+                  {flags?.(r)}
                 </span>
                 <span className="queue-decisions">
                   {r.agent && (
@@ -484,7 +500,11 @@ function Queue({
         </ul>
       )}
       <p className="hint keys">
-        <kbd>j</kbd> <kbd>k</kbd> next / previous · <kbd>i</kbd> <kbd>e</kbd> <kbd>u</kbd> decide · <kbd>a</kbd> agree with the agent
+        {keys ?? (
+          <>
+            <kbd>j</kbd> <kbd>k</kbd> next / previous · <kbd>i</kbd> <kbd>e</kbd> <kbd>u</kbd> decide · <kbd>a</kbd> agree with the agent
+          </>
+        )}
       </p>
     </section>
   );
