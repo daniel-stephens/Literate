@@ -658,32 +658,67 @@ def test_a_json_number_for_a_text_question_is_corrected_in_the_run(
     assert run.data["turns"] == 2
 
 
-@pytest.mark.parametrize("in_sample", [True, False])
-def test_a_paper_a_person_answered_does_not_block_the_run(
-    fresh: ProjectFlow, in_sample: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _one_paper_sample(monkeypatch: pytest.MonkeyPatch) -> None:
     import literate.core.answers
     import literate.stages.review
 
-    for module in (literate.core.answers, literate.stages.review):  # a one-paper sample
+    for module in (literate.core.answers, literate.stages.review):
         monkeypatch.setattr(module, "review_calibration_sample", lambda store: ["p-long"])
-    by_person, other = ("p-long", "p-two") if in_sample else ("p-two", "p-long")
-    fresh.machine.start_drafting("review", by=AGENT_ID)
-    fresh.answer(
+
+
+def _person_answers(flow: ProjectFlow, paper: str) -> None:
+    flow.machine.start_drafting("review", by=AGENT_ID)
+    flow.answer(
         [
-            (by_person, "Q1", True, "LongBench", "We introduce LongBench", 1),
-            (by_person, "Q2", False, "", None, None),
-            (by_person, "Q3", True, "QA", "a benchmark for long-context understanding", 1),
+            (paper, "Q1", True, "LongBench", "We introduce LongBench", 1),
+            (paper, "Q2", False, "", None, None),
+            (paper, "Q3", True, "QA", "a benchmark for long-context understanding", 1),
         ],
         by=HUMAN,
     )
+
+
+def test_a_paper_a_person_answered_does_not_block_the_run(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _one_paper_sample(monkeypatch)
+    _person_answers(fresh, "p-two")  # outside the sample
     outcome, runtime = _review(fresh, FakeTurn.final(_output()), FakeTurn.final(_output()))
-    (task,) = runtime.tasks  # the agent is asked about the other paper only
-    assert f"Paper id: {other}" in task.messages[0].content
-    if not in_sample:  # the agent's sample paper waits for a person's check, as before
-        assert outcome.stop_reason == "needs_verification"
-        verify_all(fresh)
-        outcome, runtime = _review(fresh)
-        assert runtime.tasks == []
+    (task,) = runtime.tasks  # the agent is asked about the sample paper only
+    assert "Paper id: p-long" in task.messages[0].content
+    assert outcome.stop_reason == "needs_verification"  # the sample waits for a check, as before
+    verify_all(fresh)
+    outcome, runtime = _review(fresh)
+    assert runtime.tasks == []
     assert outcome.ok and outcome.stop_reason == "completed" and outcome.missing == ()
     assert fresh.machine.status == "awaiting_review"
+
+
+def test_a_sample_paper_a_person_answered_is_still_answered_by_the_agent(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.answers import review_calibration_report
+
+    _one_paper_sample(monkeypatch)
+    _person_answers(fresh, "p-long")  # the sample: the agent must be compared with the person
+    outcome, runtime = _review(fresh, FakeTurn.final(_output()), FakeTurn.final(_output()))
+    assert [t.messages[0].content.count("Paper id: p-long") for t in runtime.tasks] == [1, 0]
+    assert outcome.ok and outcome.stop_reason == "completed"
+    assert review_calibration_report(fresh.store, PROTOCOL).compared == 3
+
+
+def test_a_person_alone_on_the_sample_does_not_let_the_agent_work_alone(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.answers import review_calibration_report
+
+    _one_paper_sample(monkeypatch)
+    _person_answers(fresh, "p-long")
+    failed = FakeTurn.failure("HTTP 500")
+    outcome, runtime = _review(fresh, failed, failed, FakeTurn.final(_output()))
+    assert len(runtime.tasks) == 2  # p-long twice; p-two waits for the calibration
+    assert not outcome.ok and outcome.stop_reason == "unanswered"
+    assert outcome.missing == ("p-two",)
+    assert (outcome.reason or "").endswith("wait for the calibration sample, which failed: p-long")
+    report = review_calibration_report(fresh.store, PROTOCOL)
+    assert not report.complete and report.unanswered == ("p-long",) and report.compared == 0

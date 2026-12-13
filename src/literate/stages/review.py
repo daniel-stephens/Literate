@@ -451,19 +451,22 @@ def run_review(
     if not papers:
         flow.submit(CHECKPOINT, summary="review: no included papers to answer", by=AGENT_ID)
         return ReviewRunOutcome(ok=True, stop_reason="no_papers", quote_checks=_tally(store)[2])
-    done = answered_papers(store, protocol)
+    sample = review_calibration_sample(store)
+    # a person's answers settle a paper (H8-9), but the agent still answers a sample paper: the
+    # calibration compares the agent with the person there (SPEC §2 rule 5)
+    by_agent = answered_papers(store, protocol, agent_only=True)
+    done = {p for p in answered_papers(store, protocol) if p not in sample or p in by_agent}
     no_text = [p for p in papers if not any(t.text.strip() for t in _pages(store, p))]
     answered = 0
     attempted = 0
     cost = 0.0
-    sample = review_calibration_sample(store)
     order = [*sample, *(p for p in papers if p not in sample)]
-    waited = False
+    waited: tuple[str, ...] = ()  # sample papers the agent failed, when the rest wait
     for index, paper_id in enumerate(order):
         if index == len(sample):  # the sample is answered: a person checks it before the rest
             report = record_review_calibration(store, protocol)
             if report.unanswered:
-                waited = True
+                waited = report.unanswered
                 break  # sample papers failed: reported as unanswered below
             if report.unchecked:
                 return ReviewRunOutcome(
@@ -506,7 +509,7 @@ def run_review(
         if no_text:
             reason += f"; no page text (upload the PDF): {_first(no_text)}"
         if waited:
-            failed = [p for p in sample if p in missing]
+            failed = list(waited)
             reason += f"; the rest wait for the calibration sample, which failed: {_first(failed)}"
         return _stop(flow, protocol, "unanswered", reason, answered, cost)
     found, not_reported, checks = _tally(store)

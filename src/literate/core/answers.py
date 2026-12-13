@@ -279,15 +279,19 @@ def current_answers(store: ProjectStore) -> list[Answer]:
     ]
 
 
-def answered_papers(store: ProjectStore, protocol: Protocol) -> set[str]:
+def answered_papers(
+    store: ProjectStore, protocol: Protocol, *, agent_only: bool = False
+) -> set[str]:
     """Papers whose every question of ``protocol`` has a current agent answer or a person's.
 
     A person's answer settles its question (it is the final answer, :func:`final_answers`), so a
-    paper a person answered needs no agent run (H8-9).
+    paper a person answered needs no agent run (H8-9), except on the calibration sample, where
+    :func:`~literate.stages.review.run_review` still asks the agent so its answers can be compared.
+    With ``agent_only``, only the agent's current answers count.
     """
     wanted = {q.id for q in protocol.extract_questions}
     agent = latest_agent_answers(store)
-    human = latest_human_answers(store)
+    human = {} if agent_only else latest_human_answers(store)
     return {
         p
         for p in agent.keys() | human.keys()
@@ -469,7 +473,7 @@ class ReviewCalibration(BaseModel):
     """Sample papers with a question the agent answered and no person has answered on this
     sample's line of versions (see :attr:`again`)."""
     unanswered: tuple[str, ...]
-    """Sample papers neither the agent nor a person has answered in full yet."""
+    """Sample papers the agent has not answered yet."""
     compared: int
     agreement: float | None
     again: tuple[str, ...] = ()
@@ -479,7 +483,7 @@ class ReviewCalibration(BaseModel):
 
     @property
     def complete(self) -> bool:
-        """Every sample paper answered by a person: checked after the agent, or settled alone."""
+        """Every sample paper answered by the agent and checked by a person."""
         return bool(self.sample) and not self.unchecked and not self.unanswered
 
 
@@ -516,15 +520,15 @@ def review_calibration_report(store: ProjectStore, protocol: Protocol) -> Review
         for q in questions
         if q in given.get(p, {}) and q not in human.get(p, {})
     ]
-    wanted = set(questions)
-    by_agent = [p for p in sample if wanted <= agent.get(p, {}).keys()]
-    by_person = [p for p in sample if wanted <= human.get(p, {}).keys()]
-    # a paper a person answered in full is settled even if the agent never did (H8-9): it is
-    # left out of the agreement, which needs both
-    unanswered = [p for p in sample if p not in by_agent and p not in by_person]
-    unchecked = [p for p in by_agent if p not in by_person]
+    unanswered = [p for p in sample if not set(questions) <= agent.get(p, {}).keys()]
+    unchecked = [
+        p for p in sample if p not in unanswered and not set(questions) <= human.get(p, {}).keys()
+    ]
     pairs = [
-        same_answer(agent[p][q], human[p][q]) for p in by_agent if p in by_person for q in questions
+        same_answer(agent[p][q], human[p][q])
+        for p in sample
+        if p not in unanswered and p not in unchecked
+        for q in questions
     ]
     return ReviewCalibration(
         sample=tuple(sample),
