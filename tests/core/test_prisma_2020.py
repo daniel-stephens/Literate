@@ -252,3 +252,6 @@ def test_a_website_import_is_another_method_and_names_are_escaped(flow: ProjectF
     assert counts.records_uploaded == 2
     diagram = render_prisma(counts)
     assert "The #quot;AI#quot; index: 4" in diagram and '"AI"' not in diagram
+    (om,) = [line for line in diagram.splitlines() if line.startswith("    id_om[")]
+    (db,) = [line for line in diagram.splitlines() if line.startswith("    id_db[")]
+    assert "The #quot;AI#quot; index: 4" in om and "AI" not in db

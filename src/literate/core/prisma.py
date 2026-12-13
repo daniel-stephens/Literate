@@ -435,7 +435,10 @@ def _imports(store: ProjectStore) -> list[SearchRun]:
 
 
 def _reason(criterion: str, order: list[str]) -> str:
-    """A full-text exclusion's one reason: the first of its criteria in protocol order (C3)."""
+    """A full-text exclusion's one reason: the first of its criteria in protocol order (C3).
+
+    Ids outside the protocol (``other``, ``manual``) are kept as written, the first one standing;
+    a criterion with no id at all is ``other``."""
     ids = [c.strip() for c in criterion.split(",") if c.strip()]
     known = [c for c in order if c in ids]
     return known[0] if known else (ids[0] if ids else OTHER)
@@ -589,7 +592,16 @@ def render_prisma_2020(counts: Prisma2020) -> str:
     abstract, so that column also shows records screened and excluded, and its arithmetic holds.
     """
     main, other = counts.databases_and_registers, counts.other_methods
-    sources = "".join(f"<br/>{_label(s.source)}: {s.records}" for s in counts.sources)
+    sources = "".join(
+        f"<br/>{_label(s.source)}: {s.records}"
+        for s in counts.sources
+        if s.source_type not in OTHER_SOURCE_TYPES
+    )
+    elsewhere = "".join(
+        f"<br/>{_label(s.source)}: {s.records}"
+        for s in counts.sources
+        if s.source_type in OTHER_SOURCE_TYPES
+    )
     lines = [
         "# PRISMA 2020 flow",
         "",
@@ -610,7 +622,7 @@ def render_prisma_2020(counts: Prisma2020) -> str:
         "    subgraph om [Identification of studies via other methods]",
         f'    id_om["Records identified from:<br/>{_n("Uploads", counts.records_uploaded)}'
         f"<br/>{_n('Citation searching', counts.records_from_citation_searching)}"
-        f'<br/>{_n("Websites and other sources", counts.records_from_other_sources)}"]',
+        f'<br/>{_n("Websites and other sources", counts.records_from_other_sources)}{elsewhere}"]',
         "    id_om --> om_scr",
         *_column_nodes(other, "om", screen=True),
         *(["    id_om --> om_ws"] if other.awaiting_screening else []),
