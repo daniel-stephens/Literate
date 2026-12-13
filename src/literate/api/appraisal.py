@@ -1,0 +1,188 @@
+"""The appraisal checkpoint's endpoints (H8-5, contract C10).
+
+- ``GET  /projects/{slug}/appraisal``: the tool and each included study with its design and
+  current judgements (a person's or the agent's draft), failed quotes and unquoted answers first.
+- ``POST /projects/{slug}/appraisal/run``: run the appraisal agent as a background job.
+- ``POST /projects/{slug}/appraisal/confirm``: a person confirms one judgement as it is.
+- ``POST /projects/{slug}/appraisal/confirm-study``: confirm every judgement of a study, except
+  ones whose quote was not found, which a person opens one by one.
+- ``POST /projects/{slug}/appraisal/override``: a person's own judgement, with a reason.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from literate.api.context import ApiContext
+from literate.core.appraisal import (
+    AppraisalError,
+    confirm,
+    confirm_study,
+    current,
+    included_studies,
+    is_final,
+    override,
+    project_tool,
+)
+from literate.core.appraisal_tools import AppraisalToolError
+from literate.core.decisions import DecisionError
+from literate.core.machine import TransitionError
+from literate.core.models import Appraisal
+from literate.stages.appraisal import CHECKPOINT, run_appraisal
+
+
+class RunAppraisal(BaseModel):
+    """Body of a run: an optional request to the agent, runtime, model and study cap."""
+
+    request: str = Field(default="", max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+    max_studies: int | None = Field(default=None, ge=1)
+
+
+class ConfirmItem(BaseModel):
+    """A person confirming one judgement."""
+
+    by: str
+    study: str
+    item: str
+
+
+class ConfirmStudy(BaseModel):
+    """A person confirming every judgement of a study."""
+
+    by: str
+    study: str
+
+
+class OverrideItem(ConfirmItem):
+    """A person's own judgement: an answer of the tool, a reason, and a quote when it needs one."""
+
+    judgement: str
+    reason: str = Field(min_length=1, max_length=2000)
+    quote: str | None = None
+    paper: str | None = None
+    page: int | None = Field(default=None, ge=1)
+
+
+@contextmanager
+def refused() -> Iterator[None]:
+    """Turn a refused judgement into a 422 with the reason."""
+    try:
+        yield
+    except (AppraisalError, AppraisalToolError, DecisionError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _order(record: Appraisal, place: dict[str, int]) -> tuple[int, int]:
+    """Failed quotes first, then answers without a quote, then the rest, each in tool order."""
+    if record.quote_check in ("not_found", "wrong_page"):
+        rank = 0
+    else:
+        rank = 1 if record.quote is None else 2
+    return rank, place.get(record.item_id, len(place))
+
+
+def router(ctx: ApiContext) -> APIRouter:
+    """The appraisal routes for the app in ``ctx``."""
+    api = APIRouter()
+
+    @api.get("/projects/{slug}/appraisal")
+    def appraisal_view(slug: str) -> dict[str, Any]:
+        """The tool and every included study with its design and current judgements."""
+        with ctx.locked(slug), refused():
+            store = ctx.store(slug)
+            tool = project_tool(store)
+            now = current(store, tool)
+            place = {c.id: n for n, c in enumerate(tool.all_items())}
+            rows = []
+            for study in included_studies(store):
+                items = sorted(now.get(study.study_id, {}).values(), key=lambda r: _order(r, place))
+                rows.append(
+                    {
+                        **study.model_dump(mode="json"),
+                        "judgements": [r.model_dump(mode="json") for r in items],
+                        "confirmed": sum(is_final(r) for r in items),
+                    }
+                )
+            return {"tool": tool.model_dump(mode="json"), "studies": rows}
+
+    @api.post("/projects/{slug}/appraisal/run", status_code=202)
+    def run_job(slug: str, body: RunAppraisal) -> dict[str, Any]:
+        """Start the appraisal agent as a background job (checked under the write lock)."""
+        with ctx.writing(slug):
+            project = ctx.flow(slug)
+            machine = project.machine
+            if machine.current_checkpoint != CHECKPOINT or machine.status in (
+                "awaiting_review",
+                "approved",
+            ):
+                raise TransitionError(
+                    f"cannot run appraisal: the project is at {machine.current_checkpoint} "
+                    f"({machine.status})"
+                )
+            with refused():
+                project_tool(project.store)
+            tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+
+            def job() -> dict[str, Any]:
+                outcome = run_appraisal(
+                    project,
+                    runtime,
+                    tracker,
+                    request=body.request,
+                    model=model,
+                    max_studies=body.max_studies,
+                )
+                return outcome.model_dump()
+
+            ctx.projects.claim(slug)
+            try:
+                job_id = ctx.projects.runner(project.store).submit(
+                    "run appraisal",
+                    job,
+                    on_finish=lambda _: ctx.projects.release(slug),
+                    stage=CHECKPOINT,
+                )
+            except BaseException:
+                ctx.projects.release(slug)
+                raise
+            return {"job_id": job_id}
+
+    @api.post("/projects/{slug}/appraisal/confirm")
+    def confirm_item(slug: str, body: ConfirmItem) -> dict[str, Any]:
+        """A person confirms the agent's current judgement of one item."""
+        with ctx.writing(slug), refused():
+            record = confirm(ctx.store(slug), body.study, body.item, by=body.by)
+        return {"recorded": record.model_dump(mode="json")}
+
+    @api.post("/projects/{slug}/appraisal/confirm-study")
+    def confirm_all(slug: str, body: ConfirmStudy) -> dict[str, Any]:
+        """A person confirms every judgement of a study; not-found quotes are left for them."""
+        with ctx.writing(slug), refused():
+            records, skipped = confirm_study(ctx.store(slug), body.study, by=body.by)
+        return {"recorded": [r.model_dump(mode="json") for r in records], "skipped": skipped}
+
+    @api.post("/projects/{slug}/appraisal/override")
+    def override_item(slug: str, body: OverrideItem) -> dict[str, Any]:
+        """A person's own judgement of one item, with a reason (and its quote, checked)."""
+        with ctx.writing(slug), refused():
+            record = override(
+                ctx.store(slug),
+                body.study,
+                body.item,
+                judgement=body.judgement,
+                reason=body.reason,
+                by=body.by,
+                quote=body.quote,
+                paper_id=body.paper,
+                page=body.page,
+            )
+        return {"recorded": record.model_dump(mode="json")}
+
+    return api

@@ -16,7 +16,9 @@ from typing import Any
 from literate.core.flow import ProjectFlow
 from literate.core.store import ProjectStore
 
-ROUTER_MODULES: tuple[str, ...] = ()
+ROUTER_MODULES: tuple[str, ...] = (
+    "literate.api.appraisal",  # H8-5
+)
 """Modules with a ``router(ctx)`` function; each H8 track adds its own line."""
 
 
