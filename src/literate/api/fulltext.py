@@ -115,7 +115,7 @@ def router(ctx: ApiContext) -> APIRouter:
                         "hidden": paper in withheld,
                     }
                 )
-            counts = fulltext_counts(store)
+            counts = fulltext_counts(store, final)  # hidden verdicts uncounted (H8-15)
         return {"reports": reports, "counts": counts.model_dump()}
 
     @api.post("/projects/{slug}/fulltext/run", status_code=202)

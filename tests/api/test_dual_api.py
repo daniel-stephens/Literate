@@ -165,6 +165,43 @@ def test_the_fulltext_state_and_export_hide_the_verdicts(
     assert [d["paper_id"] for d in phase["disagreements"]] == ["inc"]
 
 
+def _agent_fulltext(flow: Any, verdicts: dict[str, tuple[str, str]]) -> None:
+    for paper, (value, criterion) in verdicts.items():
+        flow.store.append(
+            "decisions",
+            Decision(
+                paper_id=paper,
+                stage=FULLTEXT,
+                decision=value,
+                criterion=criterion,
+                reason=f"agent says {value}{SECRET}",
+                confidence=0.8,
+                by=FULLTEXT_AGENT,
+                protocol_version=flow.store.meta.protocol_version,
+            ),
+        )
+
+
+def test_the_fulltext_counts_hide_the_verdicts(
+    client: TestClient,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    flow = to_fulltext(tmp_path)
+    _agent_fulltext(flow, {"inc": ("include", "I1"), "uns": ("exclude", "E2")})
+    counts = client.get("/projects/sys/fulltext").json()["counts"]
+    assert counts["included_reports"] == 0 and counts["included_studies"] == 0
+    assert counts["excluded"] == {} and counts["assessed"] == 0
+    assert counts["sought"] == 3 and counts["undecided"] == 3
+    decided = client.post(
+        "/projects/sys/fulltext/decisions",
+        json={"by": HUMAN, "paper": "inc", "decision": "include", "reason": "fits"},
+    )
+    assert decided.status_code == 200, decided.text
+    counts = client.get("/projects/sys/fulltext").json()["counts"]
+    assert counts["included_reports"] == 1 and counts["excluded"] == {}
+    assert counts["undecided"] == 2  # uns's verdict is still hidden
+
+
 def test_deciding_reveals_and_adjudicating_settles(
     client: TestClient,  # noqa: F811
     hidden: str,
