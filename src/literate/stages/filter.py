@@ -216,13 +216,7 @@ def paper_message(
 ) -> str:
     """The agent's first message: the person's ``request`` if any, the question, the criteria, the
     adopted screening ``guide`` if any (H3-4a) and what is known of the paper."""
-    criteria = "\n".join(
-        [f"- {c.id} (include if met): {c.text}" for c in protocol.inclusion]
-        + [
-            f"- {c.id} (exclusion; met = exclude the paper for this reason): {c.text}"
-            for c in protocol.exclusion
-        ]
-    )
+    criteria = criteria_text(protocol)
     lines = [f"Paper id: {paper.id}", f"Title: {paper.title}"]
     lines.append(f"Year: {paper.year}" if paper.year else "Year: unknown")
     if paper.venue:
@@ -241,6 +235,17 @@ def paper_message(
     paper_text = data_text("\n".join(lines))
     rules = f"\n\n{data_text(guide_message(guide))}" if guide and guide.guide.rules else ""
     return f"{asks}{question}\n\nCriteria:\n{criteria}{rules}\n\n<paper>\n{paper_text}\n</paper>"
+
+
+def criteria_text(protocol: Protocol) -> str:
+    """The protocol's criteria as the screening agents see them, one line each, in order."""
+    return "\n".join(
+        [f"- {c.id} (include if met): {c.text}" for c in protocol.inclusion]
+        + [
+            f"- {c.id} (exclusion; met = exclude the paper for this reason): {c.text}"
+            for c in protocol.exclusion
+        ]
+    )
 
 
 def _first_text(store: ProjectStore, paper_id: str) -> str:

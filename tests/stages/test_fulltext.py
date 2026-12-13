@@ -1,0 +1,188 @@
+"""Full-text screening with the fake runtime (issue #383, H8-3a)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from literate.core.decisions import FULLTEXT, OTHER, UNSCREENED, latest_agent_decisions
+from literate.core.flow import ProjectFlow
+from literate.core.fulltext import record_retrieval
+from literate.core.machine import TransitionError
+from literate.core.models import PageText, PaperRecord
+from literate.core.protocol import Criterion, Protocol, Question
+from literate.runtime.base import ToolCall
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.fulltext import AGENT_ID, run_fulltext, screen_report
+from tests.stages.test_filter import HUMAN, _to_filter
+
+PROTOCOL = Protocol(
+    review_question="How are LLMs evaluated on long documents?",
+    questions=(Question(id="Q1", text="Which benchmark?"),),
+    inclusion=(Criterion(id="I1", text="Evaluates an LLM"),),
+    exclusion=(Criterion(id="E1", text="Not in English"), Criterion(id="E2", text="No data")),
+)
+TITLE_ABSTRACT = {"inc": "include", "uns": "unsure", "exc": "exclude", "nopdf": "include"}
+
+
+def to_fulltext(tmp_path: Path, slug: str = "sys") -> ProjectFlow:
+    """A systematic project at ``filter.fulltext``: ``inc`` and ``uns`` have text, ``exc`` was
+    excluded at title/abstract, ``nopdf`` has no text."""
+    flow = ProjectFlow.create(tmp_path, slug, "Systematic", "systematic")
+    papers = tuple(PaperRecord(id=p, title=f"Paper {p}", year=2024) for p in TITLE_ABSTRACT)
+    _to_filter(flow, PROTOCOL, start=False, papers=papers)
+    for paper in ("inc", "uns", "exc"):
+        flow.store.write_pages(paper, [PageText(page=1, text=f"Full text of {paper}.")])
+    flow.decide(
+        [(p, d, "manual", "title and abstract") for p, d in TITLE_ABSTRACT.items()], by=HUMAN
+    )
+    machine = flow.machine  # title/abstract screening is not under test
+    machine.start_drafting("filter", by=HUMAN)
+    machine.submit("filter", by=HUMAN)
+    machine.approve("filter", by=HUMAN)
+    assert machine.current_checkpoint == FULLTEXT
+    return flow
+
+
+def out(i1: str = "met", e1: str = "not_met", e2: str = "not_met", other: Any = None) -> Any:
+    return {
+        "checks": [
+            {"id": "I1", "verdict": i1, "reason": "Evaluates GPT-4."},
+            {"id": "E1", "verdict": e1, "reason": "In English."},
+            {"id": "E2", "verdict": e2, "reason": "Reports data."},
+        ],
+        "reason": "Assessed from the full text.",
+        "confidence": 0.8,
+        "other_reason": other,
+    }
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    return to_fulltext(tmp_path)
+
+
+def _screen(flow: ProjectFlow, runtime: FakeRuntime, tracker: CostTracker, paper: str) -> Any:
+    if flow.machine.status != "drafting":
+        flow.start_drafting(FULLTEXT, by=AGENT_ID)
+    return screen_report(flow, runtime, tracker, paper)
+
+
+@pytest.fixture
+def tracker(flow: ProjectFlow) -> CostTracker:
+    return CostTracker(flow.store, budget_usd=5.0)
+
+
+def test_only_title_abstract_include_or_unsure_with_text_are_screened(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    runtime = FakeRuntime([FakeTurn.final(out())], tracker)
+    outcome = run_fulltext(flow, runtime, tracker)
+    assert sorted(latest_agent_decisions(flow.store, FULLTEXT)) == ["inc", "uns"]
+    assert len(runtime.tasks) == 2 and "Full text of inc." in runtime.tasks[0].messages[0].content
+    # nopdf has no text and no retrieval record: it waits for its PDF
+    assert not outcome.ok and outcome.stop_reason == "waiting" and outcome.missing == ("nopdf",)
+    assert flow.machine.status == "failed"
+    record_retrieval(flow.store, "nopdf", "not_retrieved", "paywalled, author did not reply", HUMAN)
+    again = run_fulltext(flow, runtime, tracker)
+    assert again.ok and again.screened == 0 and flow.machine.status == "awaiting_review"
+    assert len(runtime.tasks) == 2  # a not-retrieved report is never assessed
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "criterion", "reason"),
+    [
+        ({"i1": "not_met", "e2": "met"}, "I1", "Assessed from the full text."),
+        ({"e1": "met", "e2": "met"}, "E1", "Assessed from the full text."),
+        ({"other": "A retracted paper."}, OTHER, "A retracted paper."),
+        ({"e2": "met", "other": "Retracted."}, "E2", "Assessed from the full text."),
+    ],
+)
+def test_an_exclusion_names_exactly_one_reason(
+    flow: ProjectFlow,
+    tracker: CostTracker,
+    verdicts: dict[str, str],
+    criterion: str,
+    reason: str,
+) -> None:
+    runtime = FakeRuntime([FakeTurn.final(out(**verdicts))], tracker)
+    outcome = _screen(flow, runtime, tracker, "inc")
+    assert outcome.ok and outcome.decision == "exclude" and outcome.criterion == criterion
+    (decision,) = flow.store.read("decisions")[-1:]
+    assert decision.by == AGENT_ID and decision.stage == FULLTEXT
+    assert decision.criterion == criterion and decision.reason == reason
+
+
+def test_a_checklist_missing_a_criterion_gets_a_correction_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    short = out()
+    short["checks"] = short["checks"][:2]  # E2 not judged
+    runtime = FakeRuntime([FakeTurn.final(short), FakeTurn.final(out(e1="met"))], tracker)
+    outcome = _screen(flow, runtime, tracker, "inc")
+    assert outcome.ok and outcome.criterion == "E1"
+    (run,) = [e for e in flow.store.read("events") if e.kind == "agent.run"]
+    assert run.data["turns"] == 2 and run.data["tool_calls"] == 1  # the rejected submission
+
+
+def test_a_report_still_invalid_after_correction_becomes_unsure_for_a_person(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    bad = out()
+    bad["checks"][0]["id"] = "I9"  # not in the protocol: schema-valid, rule-invalid
+    runtime = FakeRuntime([FakeTurn.final(bad)], tracker)
+    run_fulltext(flow, runtime, tracker)
+    agent = latest_agent_decisions(flow.store, FULLTEXT)
+    assert agent["inc"].decision == "unsure" and agent["inc"].criterion == UNSCREENED
+    assert len(runtime.tasks) == 4  # each report tried twice
+
+
+def test_schema_invalid_output_is_handed_over(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runtime = FakeRuntime([FakeTurn.final({"checks": []})], tracker)
+    run_fulltext(flow, runtime, tracker)
+    agent = latest_agent_decisions(flow.store, FULLTEXT)
+    assert {agent[p].criterion for p in ("inc", "uns")} == {UNSCREENED}
+
+
+def test_a_tool_error_is_seen_by_the_agent_and_a_runtime_error_stops_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    call = ToolCall(id="c1", name="read_paper_pages", arguments={"paper_id": "missing"})
+    runtime = FakeRuntime([FakeTurn.calls(call), FakeTurn.final(out())], tracker)
+    outcome = _screen(flow, runtime, tracker, "inc")
+    assert outcome.ok  # the failed tool call came back as an error; the agent went on
+    broken = FakeRuntime([FakeTurn.failure("503 from the API")], tracker)
+    stopped = run_fulltext(flow, broken, tracker)
+    assert stopped.stop_reason == "unscreened" and "uns" in stopped.missing
+    assert "uns" not in latest_agent_decisions(flow.store, FULLTEXT)  # never a fake decision
+    assert flow.machine.status == "failed"
+
+
+def test_an_exceeded_budget_stops_and_fails_the_checkpoint(flow: ProjectFlow) -> None:
+    tracker = CostTracker(flow.store, budget_usd=0.0)
+    runtime = FakeRuntime([FakeTurn.final(out())], tracker)
+    outcome = run_fulltext(flow, runtime, tracker)
+    assert outcome.stop_reason == "budget" and flow.machine.status == "failed"
+    assert latest_agent_decisions(flow.store, FULLTEXT) == {}
+
+
+def test_a_send_back_voids_the_agents_decisions_and_reaches_the_prompt(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    record_retrieval(flow.store, "nopdf", "not_retrieved", "not available", HUMAN)
+    runtime = FakeRuntime([FakeTurn.final(out())], tracker)
+    assert run_fulltext(flow, runtime, tracker).ok
+    flow.send_back(FULLTEXT, "E2 means no empirical data at all", by=HUMAN)
+    assert latest_agent_decisions(flow.store, FULLTEXT) == {}
+    assert run_fulltext(flow, runtime, tracker).screened == 2
+    assert "E2 means no empirical data at all" in runtime.tasks[-1].system
+
+
+def test_screening_is_refused_off_the_checkpoint(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "s", "Scoping", "scoping")
+    tracker = CostTracker(flow.store, budget_usd=1.0)
+    with pytest.raises(TransitionError):
+        run_fulltext(flow, FakeRuntime([], tracker), tracker)
