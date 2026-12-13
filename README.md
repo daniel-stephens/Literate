@@ -147,6 +147,7 @@ literate approve my-review scoping --by alex                     # adopt the pro
 literate amend my-review amended.yaml --reason "why" --by alex # later: amend the adopted protocol
 literate chat my-review "what is still missing?"                 # ask; it may propose a command
 literate upload my-review papers/*.pdf                           # add PDFs; drives gather.upload
+literate import my-review scopus.ris --source Scopus --query "TITLE-ABS-KEY(...)" --date 2026-12-01  # a search you ran
 literate show my-review gather.upload                            # the library
 literate approve my-review gather.upload --by alex
 literate run my-review gather.search                             # the query agent drafts a plan
