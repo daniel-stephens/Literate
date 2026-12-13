@@ -1628,4 +1628,7 @@ interests in `project.yaml` (PRISMA 2020 items 24a, 25 and 26) for a named perso
 serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/ReportingDetails.tsx` is its form on a
 systematic review's Synthesis page. `literate serve` reads `.env` from its working folder
 (`literate.core.dotenv.load_env_file`, `--env-file`) before building the app; the environment
-wins and only names are printed.
+wins and only names are printed. `literate.export.methods.agent_roles` counts completed `agent.run`
+events per agent id for the methods' "Use of AI" section, and
+`literate.core.prisma.imports_matching_uploads` puts an upload that a later import matched in that
+import's PRISMA 2020 column (its `papers.merged` `merges`).

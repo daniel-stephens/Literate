@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
 from literate.core.calibration import CalibrationReport, calibration_report
+from literate.core.dual import screeners_text
 from literate.core.holdout import KAPPA_THRESHOLD, Check, checks
 from literate.core.prisma import Prisma, prisma
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -302,9 +303,9 @@ def _search(f: _Facts) -> _Filled:
 def _selection(f: _Facts) -> _Filled:
     s, screen = f.settings, f.counts.screening
     text = (
-        f"Settings: {s.reviewers} reviewer(s) per paper; an agent may screen against the "
-        f"criteria but {'may' if s.agent_may_exclude_alone else 'may not'} exclude a paper alone; "
-        f"people must check {_checked(s)}."
+        f"{screeners_text(s.reviewers)} Settings: the agent screens against the criteria but "
+        f"{'may' if s.agent_may_exclude_alone else 'may not'} exclude a paper alone; people must "
+        f"check {_checked(s)}."
     )
     if not screen.screened:
         return "partly", text + " No paper has been screened yet.", []
