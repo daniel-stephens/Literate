@@ -214,7 +214,9 @@ def store(tmp_path: Path) -> ProjectStore:
     s.append(
         "studies", Study(study_id="s-1", report_ids=["p-0", "p-3"], primary_report="p-0", by=HUMAN)
     )
-    # extraction: p-0 by the agent (one verified), p-3 by a person
+    # extraction: p-0 by the agent (one verified), p-3 by a person; p-3 is another report of
+    # p-0's study, so review reads that study once, through p-0, and p-3's answer is not counted
+    # (H8-3: one report per included study)
     s.append(
         "answers",
         Answer(
@@ -344,14 +346,14 @@ def test_every_number_equals_the_value_computed_from_the_log(store: ProjectStore
         "not_retrieved": "1",
         "not_retrieved.1": "1",
         "studies.linked": "1",
-        "answers": "2",
+        "answers": "1",  # p-0 only: p-3 reports the same study
         "answers.found": "1",
         "quotes.exact": "1",
         "quotes.fuzzy": "0",
         "quotes.wrong_page": "0",
         "quotes.not_found": "0",
         "quotes.unchecked": "0",
-        "answers.person": "1",
+        "answers.person": "0",
         "answers.unverified": "0",
         "appraisal.studies": "1",
         "appraisal.agent": "2",
