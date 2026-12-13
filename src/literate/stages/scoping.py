@@ -67,7 +67,12 @@ Draft:
   Every research question needs at least one question serving it.
 - inclusion and exclusion: short, checkable criteria a screener can apply to a title and abstract.
   Each must be usable as written: if one needs a value the person has not given (a year, a
-  language), leave it out and ask for the value in clarifying_questions.
+  language), leave it out and ask for the value in clarifying_questions. An inclusion criterion
+  describes papers to keep; an exclusion criterion describes papers to leave out, as a positive
+  condition a paper can meet ("Studies of systems other than large language models", "Published
+  before 2015"), never in the negative ("Studies not addressing large language models",
+  "Non-empirical studies"): a screener marks an exclusion "met" to exclude a paper. Do not repeat
+  an inclusion criterion as its negation under exclusion.
 - recommendation: the review type that fits ("scoping", "systematic" or "rapid") and why.
 - clarifying_questions: what you would ask the person before going further (at most a few).
 - suggestions: 2 to 5 further questions or criteria the person might want but did not ask for,
@@ -84,6 +89,13 @@ already answered. If the person supplied questions, they are kept as they are: d
 them; add only what is missing. If notes from the reviewer are present, the previous draft was
 sent back: address every note. You may read the previous draft with read_protocol. Submit the
 protocol with submit_output."""
+
+
+OUTCOMES_PROMPT = """This review rates the certainty of evidence for each outcome, so also draft:
+- outcomes: the outcomes or findings the review reports and rates (usually one to five), each with
+  a short "name" ("Attack success rate") and a "description" saying what is measured and how. Name
+  the primary outcome first. Never leave outcomes empty."""
+"""Added to the system prompt in a review type with ``quality_scoring`` (systematic, H8-12)."""
 
 
 class ScopingOutcome(BaseModel):
@@ -150,14 +162,16 @@ def run_scoping(
     if request.strip():  # the chat message that started this draft, shown with the reply
         store = flow.store
         store.append("chat", ChatMessage(role="user", text=request.strip(), stage=CHECKPOINT))
+    rated = flow.store.settings.quality_scoring
+    system = SYSTEM_PROMPT + (f"\n\n{OUTCOMES_PROMPT}" if rated else "")
     task, tools = build_task(
         flow.store,
         CHECKPOINT,
-        SYSTEM_PROMPT + "\n\n# Method\n" + method_for(flow.store.meta.review_type, "drafting"),
+        system + "\n\n# Method\n" + method_for(flow.store.meta.review_type, "drafting"),
         tracker,
         messages=[Message(role="user", content=first)],
         output_schema=SCOPING_OUTPUT_SCHEMA,
-        output_rules=scoping_output_rules(),
+        output_rules=scoping_output_rules(quality_scoring=rated),
         model=model,
         max_turns=max_turns,
         seed=seed,

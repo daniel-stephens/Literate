@@ -4,9 +4,10 @@ PRISMA 2020 (Page et al., BMJ 2021;372:n71, flow diagram and item 16) screens re
 abstract (``filter``), then seeks each remaining report and assesses its full text
 (``filter.fulltext``). A report that could not be obtained is *not retrieved*, which is not an
 exclusion (:class:`~literate.core.models.Retrieval`). A report excluded at full text names exactly
-one reason: :func:`exclusion_reason` takes the first criterion that excludes it, in protocol order
-(inclusion criteria, then exclusion criteria), or :data:`~literate.core.decisions.OTHER` with the
-person's text when no protocol criterion applies. The methods state this priority order.
+one reason: :func:`exclusion_reason` takes the first criterion that excludes it in protocol order
+(exclusion criteria that are met, then inclusion criteria that are not; H8-12), or
+:data:`~literate.core.decisions.OTHER` with the person's text when no protocol criterion applies.
+The methods state this priority order.
 
 Several reports of one study (a preprint, a conference and a journal version) are linked into one
 :class:`~literate.core.models.Study` (PRISMA 2020 glossary): a report of an included study is an
@@ -41,7 +42,12 @@ from literate.core.gates import approval_check
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Decision, Retrieval, Study
 from literate.core.protocol import Protocol, protocol_from_yaml
-from literate.core.screening import SCREENING_OUTPUT_SCHEMA, Screening, criterion_ids
+from literate.core.screening import (
+    SCREENING_OUTPUT_SCHEMA,
+    Screening,
+    criterion_ids,
+    screening_output_rules,
+)
 from literate.core.store import ProjectStore, UnknownRecordError
 from literate.core.studies import studies
 
@@ -64,16 +70,21 @@ def fulltext_output_schema() -> dict[str, Any]:
 
 def fulltext_output_rules(protocol: Protocol) -> dict[str, Any]:
     """Output rules the runtime checks after the schema: every checklist id is a criterion of
-    ``protocol`` and every criterion is judged. A breach gets a correction turn (H6-1)."""
+    ``protocol``, every criterion is judged, and ``excluded_by`` agrees with the verdicts
+    (:func:`~literate.core.screening.screening_output_rules`). A breach gets a correction turn
+    (H6-1)."""
     ids = criterion_ids(protocol)
+    named = screening_output_rules(protocol)
     return {
         "type": "object",
+        "allOf": named["allOf"],
         "properties": {
             "checks": {
                 "type": "array",
                 "items": {"properties": {"id": {"enum": ids}}},
                 "allOf": [{"contains": {"properties": {"id": {"const": i}}}} for i in ids],
-            }
+            },
+            **named["properties"],
         },
     }
 
@@ -81,7 +92,8 @@ def fulltext_output_rules(protocol: Protocol) -> dict[str, Any]:
 def exclusion_reason(screening: Screening, other: str | None) -> tuple[str, str, str]:
     """``(decision, criterion, reason)`` at full text from a checked checklist and the agent's
     ``other`` reason: an exclusion names exactly one reason, the first excluding criterion in
-    protocol order, else :data:`OTHER` with ``other`` as its reason."""
+    protocol order (a met exclusion criterion before a failed inclusion one,
+    :func:`~literate.core.screening.decide`), else :data:`OTHER` with ``other`` as its reason."""
     if screening.decision == "exclude":
         first = screening.criterion.split(",")[0]
         return "exclude", first, screening.reason

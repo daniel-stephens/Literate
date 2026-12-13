@@ -376,6 +376,16 @@ SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
             "additionalProperties": False,
         },
         "clarifying_questions": {"type": "array", "maxItems": MAX_CLARIFYING, "items": _TEXT},
+        "outcomes": {
+            "type": "array",
+            "maxItems": MAX_QUESTIONS,
+            "items": {
+                "type": "object",
+                "properties": {"name": _TEXT, "description": _TEXT},
+                "required": ["name"],
+                "additionalProperties": False,
+            },
+        },
         "suggestions": {
             "type": "object",
             "properties": {
@@ -401,7 +411,9 @@ SCOPING_OUTPUT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 """What the scoping agent submits: texts only; :func:`protocol_from_output` assigns the ids. A
-drafted question's ``serves`` names research questions by position (``RQ1`` is the first)."""
+drafted question's ``serves`` names research questions by position (``RQ1`` is the first).
+``outcomes`` (H8-12) are optional here; :func:`scoping_output_rules` requires them in a review
+type with ``quality_scoring``."""
 
 
 PLACEHOLDER = (
@@ -414,20 +426,45 @@ PLACEHOLDER = (
 a screener cannot apply it, so the scoping agent asks in ``clarifying_questions`` instead."""
 
 
-def scoping_output_rules() -> dict[str, Any]:
-    """The scoping stage's ``output_rules`` (H6-5): no criterion text holds a :data:`PLACEHOLDER`.
+NEGATED = r"(?i)(\b(not|no|without|lack(s|ing)?)\b|n['\u2019]t\b|\bnon-?\w)"
+"""A negation in an exclusion criterion (``Studies not addressing LLMs``, ``Non-empirical
+studies``): "met" on it reads as a double negative, and the H8 end-to-end run found screeners
+judging it the wrong way round, so the scoping agent writes exclusions as positive conditions."""
 
-    Checked by the runtime after :data:`SCOPING_OUTPUT_SCHEMA`, so a placeholder gets a correction
+
+def scoping_output_rules(quality_scoring: bool = False) -> dict[str, Any]:
+    """The scoping stage's ``output_rules``: no criterion text holds a :data:`PLACEHOLDER` (H6-5),
+    no exclusion criterion is :data:`NEGATED`, and with ``quality_scoring`` (a systematic review)
+    the draft proposes at least one outcome, which certainty is rated for (H8-6, H8-12).
+
+    Checked by the runtime after :data:`SCOPING_OUTPUT_SCHEMA`, so a breach gets a correction
     turn with the reason; a person's own edits are not checked.
     """
     criterion = {"not": {"pattern": PLACEHOLDER}}
-    return {
+    positive = {
+        "not": {
+            "pattern": NEGATED,
+            "$comment": "an exclusion criterion is worded in the negative: write it as the "
+            'positive condition that excludes a paper (not "Studies not addressing LLMs" but '
+            '"Studies of systems other than large language models"; not "Non-empirical studies" '
+            'but "Opinion pieces, editorials and narrative reviews")',
+        }
+    }
+    rules: dict[str, Any] = {
         "type": "object",
         "properties": {
             "inclusion": {"items": criterion},
-            "exclusion": {"items": criterion},
+            "exclusion": {"items": {"allOf": [criterion, positive]}},
+            "suggestions": {"properties": {"exclusion": {"items": positive}}},
         },
     }
+    if quality_scoring:
+        rules["required"] = ["outcomes"]
+        rules["properties"]["outcomes"] = {
+            "minItems": 1,
+            "$comment": "a systematic review rates the certainty of its outcomes: propose them",
+        }
+    return rules
 
 
 def protocol_from_output(output: Any) -> Protocol:
@@ -466,6 +503,9 @@ def protocol_from_output(output: Any) -> Protocol:
             "recommendation": output["recommendation"],
             "clarifying_questions": output.get("clarifying_questions", []),
             "suggestions": _suggestions(output.get("suggestions") or {}, output["questions"]),
+            "outcomes": [
+                {"id": f"O{n}", **o} for n, o in enumerate(output.get("outcomes", []), start=1)
+            ],
         },
         "scoping output",
     )

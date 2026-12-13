@@ -603,7 +603,7 @@ def test_protocol_changes_names_each_part_by_text() -> None:
         "Questions: added “Which tasks are measured?”; removed “Which benchmark is used?”; "
         "changed “Is the benchmark released?”",  # its answer type
         "Inclusion: added “Published 2019 or later”",
-        "Exclusion: removed “Not in English”",
+        "Exclusion: removed “Written in a language other than English”",
         "Recommended review type: now systematic",
     )
 

@@ -24,7 +24,7 @@ OUTPUT: dict[str, Any] = {
     "research_questions": ["Which benchmarks are used?"],
     "questions": [{"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT}],
     "inclusion": ["Evaluates an LLM"],
-    "exclusion": ["Not in English"],
+    "exclusion": ["Written in a language other than English"],
     "recommendation": {"review_type": "scoping", "reason": "Mapping question."},
     "clarifying_questions": [],
 }

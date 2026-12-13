@@ -1524,8 +1524,10 @@ text of every report whose final `filter` decision is `include` or `unsure`
 (`fulltext_candidates`). `run_fulltext` screens each one that has page text and no current agent
 decision with the filter agent's checklist (`criteria_text`, `checklist_from_output`) plus
 `other_reason`; `fulltext_output_rules` make the runtime correct a checklist that misses or invents a
-criterion. `exclusion_reason` gives an exclusion exactly one reason: the first excluding criterion in
-protocol order, else `other`. A failure after one retry becomes the agent's `unsure` (`unscreened`);
+criterion, or an `excluded_by` that contradicts the verdicts (`screening_output_rules`, which the
+filter agent and the criteria trial use too, H8-12). `exclusion_reason` gives an exclusion exactly
+one reason: the first excluding criterion in protocol order, an exclusion criterion met before an
+inclusion criterion not met, else `other`. A failure after one retry becomes the agent's `unsure` (`unscreened`);
 a runtime error leaves the report for the next run; the run fails as `waiting` while a report has no
 text and is not marked not retrieved, and submits once every sought report is decided or not
 retrieved.

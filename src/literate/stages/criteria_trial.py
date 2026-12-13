@@ -25,6 +25,7 @@ from literate.core.screening import (
     ScreeningError,
     checklist_from_output,
     criterion_ids,
+    screening_output_rules,
 )
 from literate.core.store import ProjectStore
 from literate.runtime.base import AgentResult, AgentRuntime, Message
@@ -173,6 +174,7 @@ def trial_screen(
                 Message(role="user", content=paper_message(store, protocol, paper, "", guide))
             ],
             output_schema=SCREENING_OUTPUT_SCHEMA,
+            output_rules=screening_output_rules(protocol),
             registry=register_read_tools(ToolRegistry()),  # read only, as the filter agent
             model=model,
             max_turns=8,
