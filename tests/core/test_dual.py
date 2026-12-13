@@ -259,3 +259,34 @@ def test_a_paper_decided_after_a_send_back_voided_its_unseen_verdict_is_blind(
     assert all(d.blind for d in flow.store.read("decisions")[-5:])
     assert agent_before_reveal(flow.store)["p1"].decision == "include"  # the first, unseen
     assert dual_ready(flow.store, FILTER) is None
+
+
+def test_full_text_counts_from_the_shown_decisions_leave_out_hidden_verdicts(
+    tmp_path: Path,
+) -> None:
+    from literate.core.decisions import FULLTEXT, FULLTEXT_AGENT
+    from literate.core.dual import shown_final_decisions
+    from literate.core.fulltext import fulltext_counts, fulltext_exclusions
+    from tests.stages.test_fulltext import to_fulltext
+
+    flow = to_fulltext(tmp_path)
+    for paper, value, criterion in (("inc", "include", "I1"), ("uns", "exclude", "E2")):
+        flow.store.append(
+            "decisions",
+            Decision(
+                paper_id=paper,
+                stage=FULLTEXT,
+                decision=value,  # type: ignore[arg-type]
+                criterion=criterion,
+                reason="agent",
+                confidence=0.8,
+                by=FULLTEXT_AGENT,
+                protocol_version=flow.store.meta.protocol_version,
+            ),
+        )
+    full = fulltext_counts(flow.store)  # the stage's own tally reads every decision
+    assert full.included_reports == 1 and full.excluded == {"E2": 1}
+    shown = shown_final_decisions(flow.store, FULLTEXT)
+    seen = fulltext_counts(flow.store, shown)
+    assert seen.included_reports == 0 and seen.excluded == {} and seen.undecided == 3
+    assert fulltext_exclusions(flow.store, shown) == []
