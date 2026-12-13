@@ -1213,6 +1213,15 @@ page text ("reports not retrieved"), and those with a final answer to every ques
 `render_prisma` draws the flow as a Mermaid flowchart in Markdown; the numbers equal `prisma`.
 A merged plan whose `searches/plan.vNNN.yaml` is gone is named in `identification.missing_plans`, and
 its records come from the merge event's `identified`, with no per-database row.
+A systematic review (its bundle uses `filter.fulltext`) reports the PRISMA 2020 flow instead (H8-7):
+`prisma_flow(store)` returns `prisma_2020(store)`, and `export_all` writes it to the same two files.
+Two columns, databases and registers versus other methods (papers whose `found_via` is `upload` or
+`snowball`, or an import from a website or other source), each with records screened and excluded,
+reports sought (final `filter` decision `include` or `unsure`), reports not retrieved (newest
+`Retrieval` is `not_retrieved`; never assessed), reports assessed, excluded per reason (the first
+criterion in protocol order, or `other`) and included; then studies included (distinct
+`studies(store)` ids) and reports of included studies. Awaiting boxes appear only while screening
+is unfinished. Scoping and rapid reviews keep the flow above, byte for byte.
 `export_all(store)` writes `reports/prisma.json`, `reports/prisma.md`, `reports/references.bib`,
 `reports/papers.csv`, and (H4-6, `export/tables.py`) `reports/screening.csv` and
 `reports/charting.csv` through the store. `screening.csv` has every library paper in library order

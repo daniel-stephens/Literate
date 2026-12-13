@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from literate.core.prisma import Prisma, prisma, render_prisma
+from literate.core.prisma import Prisma, Prisma2020, prisma_flow, render_prisma
 from literate.core.store import ProjectStore
 from literate.export.appraisal import APPRAISAL_ARTIFACT, export_appraisal
 from literate.export.checklist import CHECKLIST_CSV, CHECKLIST_MD, export_checklist
@@ -46,9 +46,13 @@ set as the store's ``REPORT_ARTIFACTS``; ``tests/core/test_prisma_flow.py::
 test_export_all_writes_every_file`` holds them and what :func:`export_all` returns together."""
 
 
-def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
-    """Write all exports; returns the file names (under ``reports/``) and the PRISMA counts."""
-    counts = prisma(store)
+def export_all(store: ProjectStore) -> tuple[list[str], Prisma | Prisma2020]:
+    """Write all exports; returns the file names (under ``reports/``) and the PRISMA counts.
+
+    A systematic review's ``prisma.json`` and ``prisma.md`` hold the PRISMA 2020 two-phase flow
+    (H8-7); any other review's hold the flow of H4-4, unchanged.
+    """
+    counts = prisma_flow(store)
     store.write_report_artifact(
         PRISMA_JSON, json.dumps(counts.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
     )
