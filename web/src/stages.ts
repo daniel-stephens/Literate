@@ -226,6 +226,7 @@ export function aboutStage(stage: string, checkpoint: string, search = true): { 
 
 /** What to do at filter; the Filter page has the queue, the decisions and the run. */
 function filterStep(status: ProjectStatus): NextStep {
+  if (status.checkpoint === "filter.fulltext") return fulltextStep(status);
   switch (status.status) {
     case "awaiting_review":
       return {
@@ -249,6 +250,36 @@ function filterStep(status: ProjectStatus): NextStep {
       return {
         title: "Screen the papers against your criteria",
         body: "First label a few calibration papers yourself, without seeing the agent's verdict. The agent is measured against you, then screens the rest, giving the criterion and the reason for each decision.",
+        tone: "you",
+      };
+  }
+}
+
+/** What to do at full-text screening (H8-3); the Full text step of the Filter page has the controls. */
+function fulltextStep(status: ProjectStatus): NextStep {
+  switch (status.status) {
+    case "awaiting_review":
+      return {
+        title: "Settle every report, then approve",
+        body: "Confirm or change each full-text decision, and mark the reports you could not get as not retrieved. Each exclusion names one reason.",
+        tone: "you",
+      };
+    case "drafting":
+      return {
+        title: "Full-text screening in progress",
+        body: "The agent reads each report kept at title and abstract. A report with no PDF waits: upload it, or mark it not retrieved.",
+        tone: "agent",
+      };
+    case "failed":
+      return {
+        title: "The last full-text run stopped",
+        body: "The reason is below: often a report still waits for its PDF. Upload it, or mark the report not retrieved, then resume. Decisions made so far are kept.",
+        tone: "problem",
+      };
+    default:
+      return {
+        title: "Read the kept papers in full",
+        body: "Every paper included or left unsure at title and abstract is sought. The agent reads each one's full text and gives one reason for every exclusion; you confirm or change each decision.",
         tone: "you",
       };
   }

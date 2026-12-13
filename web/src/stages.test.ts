@@ -20,3 +20,14 @@ describe("stages a review type uses (H8-0)", () => {
     expect(stepLabel("gather.upload", scoping)).toBe("Upload");
   });
 });
+
+describe("the next step at full text (H8-3)", () => {
+  it("speaks of reports and PDFs, not of calibration", async () => {
+    const { nextStep } = await import("./stages");
+    const at = (status: string) =>
+      nextStep({ checkpoint: "filter.fulltext", status, done: false } as unknown as Parameters<typeof nextStep>[0]);
+    expect(at("awaiting_review").title).toBe("Settle every report, then approve");
+    expect(at("failed").body).toMatch(/waits for its PDF/);
+    expect(at("not_started").body).not.toMatch(/calibration/);
+  });
+});

@@ -1348,3 +1348,10 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
   .workspace-panes { grid-template-columns: minmax(0, 1fr); }
   .workspace-paper { position: static; height: 55vh; }
 }
+
+/* Full text step of the Filter page (H8-3) */
+.filter-steps { padding: 0 0 0.6rem; margin-bottom: 1rem; }
+.fulltext-counts { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.6rem; }
+.fulltext-counts div { display: flex; flex-direction: column-reverse; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--sheet); }
+.fulltext-counts dt { font-size: 0.8125rem; color: var(--ink-soft); }
+.fulltext-counts dd { margin: 0; font-size: 1.25rem; font-weight: 700; }

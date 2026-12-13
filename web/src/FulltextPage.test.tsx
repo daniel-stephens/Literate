@@ -1,0 +1,189 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FulltextReport, ProjectStatus } from "./api";
+import { FilterSteps } from "./FulltextPage";
+import { fulltextBlockers, fulltextRows } from "./fulltextView";
+
+const SYSTEMATIC = ["project", "scoping", "gather.upload", "filter", "filter.fulltext", "review", "appraisal", "synthesis", "done"];
+
+function status(checkpoint: string, state: ProjectStatus["status"] = "drafting"): ProjectStatus {
+  return {
+    slug: "demo",
+    name: "Demo review",
+    review_type: "systematic",
+    settings_bundle: "systematic",
+    protocol_version: 1,
+    checkpoint,
+    checkpoints: SYSTEMATIC,
+    status: state,
+    done: false,
+    papers: 4,
+    decisions: 0,
+    answers: 0,
+    spent_usd: 0,
+    send_back_notes: [],
+  };
+}
+
+const CRITERIA = [
+  { id: "I1", kind: "inclusion", text: "Evaluates an LLM" },
+  { id: "E1", kind: "exclusion", text: "Not in English" },
+];
+
+const LIBRARY = [
+  { id: "p-a", title: "Agent excluded" },
+  { id: "p-b", title: "Waiting report" },
+  { id: "p-c", title: "Preprint version" },
+  { id: "p-d", title: "Journal version" },
+];
+
+const agent = (paper_id: string, decision: string, criterion = "I1") => ({
+  paper_id,
+  stage: "filter.fulltext",
+  decision,
+  criterion,
+  confidence: 0.8,
+  reason: `the agent's reason for ${paper_id}`,
+  by: "fulltext-agent",
+  checks: [{ id: "E1", verdict: "met", reason: "written in French" }],
+});
+
+const REPORTS: FulltextReport[] = [
+  { paper: "p-a", retrieval: "retrieved", study: "p-a", agent: agent("p-a", "exclude", "E1") as never, final: { decision: agent("p-a", "exclude", "E1") as never, source: "agent" } },
+  { paper: "p-b", retrieval: "waiting", study: "p-b", agent: null, final: null },
+  { paper: "p-c", retrieval: "retrieved", study: "p-c", agent: null, final: null },
+  { paper: "p-d", retrieval: "retrieved", study: "p-d", agent: null, final: null },
+];
+
+const COUNTS = {
+  sought: 4,
+  not_retrieved: 0,
+  assessed: 1,
+  excluded: { E1: 1 },
+  unsure: 0,
+  waiting: 3,
+  included_reports: 0,
+  included_studies: 0,
+};
+
+type Call = { method: string; path: string; body: unknown };
+
+function server(reports = REPORTS, counts: unknown = COUNTS) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = url.replace(/^\/api/, "");
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
+      const key = `${method} ${path}`;
+      if (key === "GET /projects/demo/fulltext") return json({ reports, counts });
+      if (key === "GET /projects/demo/papers") return json({ papers: LIBRARY });
+      if (key === "GET /projects/demo/checkpoints/filter") return json({ criteria: CRITERIA, decisions: [], human_decisions: [] });
+      if (key === "POST /projects/demo/fulltext/run") return json({ job_id: "j1" }, 202);
+      if (key === "GET /projects/demo/jobs/j1") return json({ id: "j1", state: "done", result: { ok: true } });
+      if (method === "POST" && path.startsWith("/projects/demo/fulltext/")) return json({});
+      return json({ detail: `unexpected ${key}` }, 404);
+    }),
+  );
+  return calls;
+}
+
+function page(checkpoint = "filter.fulltext", state: ProjectStatus["status"] = "drafting", person = "dana") {
+  return render(<FilterSteps slug="demo" person={person} status={status(checkpoint, state)} revision={0} onChanged={() => {}} />);
+}
+
+const posted = (calls: Call[], suffix: string) => calls.filter((c) => c.method === "POST" && c.path.endsWith(suffix));
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("the Filter page's two steps (H8-3)", () => {
+  it("opens on Full text at filter.fulltext and switches to Title & abstract", async () => {
+    server();
+    page();
+    const tabs = screen.getByRole("tablist", { name: "Screening steps" });
+    expect(within(tabs).getByRole("tab", { name: "Full text" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("region", { name: "Full-text counts" })).toBeInTheDocument();
+    await userEvent.click(within(tabs).getByRole("tab", { name: "Title & abstract" }));
+    expect(within(tabs).getByRole("tab", { name: "Title & abstract" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("region", { name: "Full-text counts" })).not.toBeInTheDocument();
+  });
+
+  it("says full text comes later before title and abstract is approved", async () => {
+    server();
+    page("filter");
+    await userEvent.click(screen.getByRole("tab", { name: "Full text" }));
+    expect(screen.getByText(/Full text comes after you approve/)).toBeInTheDocument();
+  });
+
+  it("shows one step, without tabs, for a review type without full text", () => {
+    server();
+    render(
+      <FilterSteps slug="demo" person="dana" status={{ ...status("filter"), checkpoints: undefined }} revision={0} onChanged={() => {}} />,
+    );
+    expect(screen.queryByRole("tablist", { name: "Screening steps" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the Full text step (H8-3)", () => {
+  it("shows the PRISMA 2020 counts, with exclusions by reason", async () => {
+    server(REPORTS, { ...COUNTS, not_retrieved: 2, included_reports: 3, included_studies: 2 });
+    page();
+    const counts = await screen.findByRole("region", { name: "Full-text counts" });
+    const value = (label: string) => within(counts).getByText(label).nextElementSibling?.textContent;
+    expect(value("Reports sought for retrieval")).toBe("4");
+    expect(value("Reports not retrieved")).toBe("2");
+    expect(value("Reports assessed for eligibility")).toBe("1");
+    expect(value("Excluded: E1 Not in English")).toBe("1");
+    expect(value("Reports included")).toBe("3");
+    expect(value("Studies included")).toBe("2");
+  });
+
+  it("uses the paper table with full-text chips and flags", async () => {
+    server();
+    page();
+    const table = await screen.findByRole("region", { name: "Papers" });
+    expect(within(table).getByRole("button", { name: /Waiting for the PDF 1/ })).toBeInTheDocument();
+    expect(within(table).getByText("No PDF")).toBeInTheDocument();
+    expect(within(table).getByText("Agent: Exclude")).toBeInTheDocument();
+  });
+
+  it("runs the full-text agent", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "Resume the full-text agent" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/run")).toHaveLength(1));
+  });
+
+  it("lists what blocks approval while it awaits review", async () => {
+    server();
+    page("filter.fulltext", "awaiting_review");
+    const box = await screen.findByRole("region", { name: "Before you approve" });
+    expect(box).toHaveTextContent("1 report waits for the PDF");
+    expect(box).toHaveTextContent("3 reports need your decision");
+  });
+});
+
+describe("full-text rows", () => {
+  const person = (paper_id: string, decision: string) => ({ ...agent(paper_id, decision), by: "dana" }) as never;
+
+  it("treats the other reports of a study a person included as settled", () => {
+    const reports: FulltextReport[] = [
+      { paper: "p-c", retrieval: "retrieved", study: "p-d", agent: null, final: null },
+      { paper: "p-d", retrieval: "retrieved", study: "p-d", agent: null, final: { decision: person("p-d", "include"), source: "person" } },
+      { paper: "p-a", retrieval: "not_retrieved", study: "p-a", agent: null, final: null },
+      { paper: "p-b", retrieval: "retrieved", study: "p-b", agent: null, final: { decision: person("p-b", "unsure"), source: "person" } },
+    ];
+    const rows = fulltextRows(reports, LIBRARY);
+    const by = (id: string) => rows.find((r) => r.paper.id === id)!;
+    expect(by("p-c").needsYou).toBe(false);
+    expect(by("p-c").linked).toEqual(["p-d"]);
+    expect(by("p-d").primary).toBe(true);
+    expect(by("p-a").needsYou).toBe(false); // not retrieved: never assessed
+    expect(by("p-a").final).toBeNull();
+    expect(by("p-b").needsYou).toBe(true); // unsure does not settle a report
+    expect(fulltextBlockers(rows)).toEqual(["1 report needs your decision (include or exclude)"]);
+  });
+});
