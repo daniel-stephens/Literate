@@ -24,7 +24,10 @@ Check = Callable[[ProjectStore, str], str | None]
 APPROVAL_CHECKS: dict[str, list[Check]] = {}
 """Checks per checkpoint, in registration order."""
 
-CHECK_MODULES: tuple[str, ...] = ("literate.core.screening_checks",)
+CHECK_MODULES: tuple[str, ...] = (
+    "literate.core.screening_checks",  # H8-0: every full-text candidate decided
+    "literate.core.appraisal",  # H8-5: every judgement confirmed or overridden by a person
+)
 """Modules that register checks when imported; each H8 track adds its own line."""
 
 _loaded = False

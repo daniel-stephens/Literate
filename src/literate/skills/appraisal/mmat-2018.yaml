@@ -1,0 +1,124 @@
+# Mixed Methods Appraisal Tool (MMAT), version 2018.
+#
+# Source: Hong QN, Pluye P, Fàbregues S, Bartlett G, Boardman F, Cargo M, Dagenais P, Gagnon M-P,
+# Griffiths F, Nicolau B, O'Cathain A, Rousseau M-C, Vedel I. Mixed Methods Appraisal Tool (MMAT),
+# version 2018. User guide (last update August 1st, 2018). Registration of Copyright (#1148552),
+# Canadian Intellectual Property Office, Industry Canada. Read from the public PDF at
+# mixedmethodsappraisaltoolpublic.pbworks.com (MMAT_2018_criteria-manual_2018-08-01_ENG.pdf).
+# Item text is paraphrased from Part I (the checklist, printed p. 2).
+#
+# What the guide says, and how Literate follows it:
+# - Answers are Yes, No and Can't tell. "Can't tell" means the paper does not report enough
+#   information to answer yes or no, or reports it unclearly ("How to use the MMAT?", step 3,
+#   printed p. 1), so it needs no quote; a person confirms it. Yes and No rest on what the paper
+#   says, so they need a quote.
+# - Two screening questions come first: "Further appraisal may not be feasible or appropriate
+#   when the answer is 'No' or 'Can't tell' to one or both screening questions" (Part I, p. 2).
+# - Rate only the criteria of the category chosen for the study (step 3, p. 1). A mixed methods
+#   study is rated on 5.1-5.5 and, for 5.5, on the qualitative criteria and those of the one
+#   quantitative category that fits its quantitative component (Part II, explanation of 5.5,
+#   printed p. 7).
+# - Overall score: "It is discouraged to calculate an overall score from the ratings of each
+#   criterion. Instead, it is advised to provide a more detailed presentation of the ratings of
+#   each criterion" ("How to score?", printed p. 1). Literate computes none.
+# - Appraisers: "it is advised to have at least two reviewers independently involved in the
+#   appraisal process" ("What are the requirements?", printed p. 1). In Literate the agent
+#   proposes and a person confirms or overrides every judgement; a second independent person is
+#   not yet supported, and the methods must say so.
+id: mmat-2018
+version: "2018"
+name: Mixed Methods Appraisal Tool (MMAT), version 2018
+source: >-
+  Hong QN, Pluye P, Fàbregues S, et al. Mixed Methods Appraisal Tool (MMAT), version 2018. User
+  guide. Registration of Copyright (#1148552), Canadian Intellectual Property Office; Part I.
+overall_score: false
+answers:
+  - id: "yes"
+    label: "Yes"
+    needs_quote: true
+  - id: "no"
+    label: "No"
+    needs_quote: true
+  - id: cant_tell
+    label: "Can't tell"
+    needs_quote: false
+pass_answer: "yes"
+screening:
+  items:
+    - id: S1
+      text: Are the research questions clear?
+    - id: S2
+      text: Do the data collected allow the research questions to be addressed?
+  stop_groups:
+    - [S1]
+    - [S2]
+categories:
+  - id: qualitative
+    name: Qualitative
+    criteria:
+      - id: "1.1"
+        text: Is a qualitative approach appropriate to the research question?
+      - id: "1.2"
+        text: Are the qualitative data collection methods adequate for the research question?
+      - id: "1.3"
+        text: Are the findings adequately derived from the data?
+      - id: "1.4"
+        text: Do the data sufficiently substantiate the interpretation of the results?
+      - id: "1.5"
+        text: Are the qualitative data sources, collection, analysis and interpretation coherent?
+  - id: rct
+    name: Quantitative randomized controlled trial
+    criteria:
+      - id: "2.1"
+        text: Was randomization performed appropriately?
+      - id: "2.2"
+        text: Are the groups comparable at baseline?
+      - id: "2.3"
+        text: Are the outcome data complete?
+      - id: "2.4"
+        text: Are the outcome assessors blinded to the intervention given?
+      - id: "2.5"
+        text: Did the participants adhere to the intervention they were assigned?
+  - id: nonrandomized
+    name: Quantitative non-randomized
+    criteria:
+      - id: "3.1"
+        text: Do the participants represent the target population?
+      - id: "3.2"
+        text: Are the measurements appropriate for both the outcome and the intervention (or exposure)?
+      - id: "3.3"
+        text: Are the outcome data complete?
+      - id: "3.4"
+        text: Are confounders accounted for in the design and the analysis?
+      - id: "3.5"
+        text: During the study, was the intervention given (or the exposure present) as intended?
+  - id: descriptive
+    name: Quantitative descriptive
+    criteria:
+      - id: "4.1"
+        text: Is the sampling strategy relevant to the research question?
+      - id: "4.2"
+        text: Does the sample represent the target population?
+      - id: "4.3"
+        text: Are the measurements appropriate?
+      - id: "4.4"
+        text: Is the risk of nonresponse bias low?
+      - id: "4.5"
+        text: Is the statistical analysis appropriate to the research question?
+  - id: mixed
+    name: Mixed methods
+    requires: [qualitative]
+    requires_one_of: [rct, nonrandomized, descriptive]
+    criteria:
+      - id: "5.1"
+        text: Is the use of a mixed methods design adequately justified for the research question?
+      - id: "5.2"
+        text: Are the components of the study integrated effectively to answer the research question?
+      - id: "5.3"
+        text: Are the outputs of integrating the qualitative and quantitative components interpreted adequately?
+      - id: "5.4"
+        text: Are divergences and inconsistencies between the quantitative and qualitative results addressed adequately?
+        guidance: Rate yes when there is no divergence (Part II, explanation of 5.4).
+      - id: "5.5"
+        text: Does each component of the study meet the quality criteria of its own method's tradition?
+        guidance: Judge from the qualitative component's criteria and the quantitative component's; the study is no better than its weaker component (Part II, explanation of 5.5).

@@ -1445,3 +1445,28 @@ panel's pane) on the left and its answers on the right, from the same rows and A
 (`reviewRows`, `verify`, `answers`). An edit uses the evidence panel's `Correction` form, so it needs a
 quote and a page, and an open edit holds the paper in place. The chosen view is kept in the browser's
 `localStorage`.
+
+## Quality appraisal (`literate.core.appraisal`, `literate.stages.appraisal`, H8-5a)
+
+A systematic review appraises each included study (PRISMA 2020 items 11 and 18) at the `appraisal`
+checkpoint. The tool is a YAML file in `src/literate/skills/appraisal/`, named by the settings
+bundle's `appraisal_tool`; `literate.core.appraisal_tools.load_tool` validates it and refuses a
+malformed one with the reason. A tool lists its answer options, each with `needs_quote`, optional
+screening questions with `stop_groups`, and either flat `criteria` or study `categories` (a category
+may `requires` others and `requires_one_of` a set, as MMAT's mixed methods study does). No tool
+computes an overall score. `se-quality-2008` (Dybå & Dingsøyr 2008) and `mmat-2018` (Hong et al.)
+ship; each file's header cites the source sections its items are paraphrased from.
+
+`run_appraisal` runs `appraise_study` once per included study (`literate.core.studies`; linked
+reports together, any of them quotable). The agent submits a design with its reason, the study's
+categories and one judgement per item; `output_rules` require a quote, report and page for an
+answer that needs one, so a breach gets a correction turn. Every quote is checked
+(`check_quote`) and a `not_found` or `wrong_page` one gets one repair run, as at review. The design
+goes to `studies.jsonl`, the judgements to `appraisals.jsonl` as the agent's drafts (ids
+`<run>:<item>`; a study's current items are its newest agent run's, the newest record per item
+winning). After a send-back every study is appraised again. A person confirms (`confirms` names the
+agent's record) or overrides with a reason; `appraisal_gate`, registered with
+`literate.core.gates`, refuses approval until every current judgement is a person's.
+`literate.api.appraisal` serves `GET /projects/{slug}/appraisal` and `POST …/appraisal/run`,
+`…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
+`literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.

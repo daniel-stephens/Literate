@@ -39,7 +39,7 @@ literate = "literate.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"literate.skills" = ["*.md"]
+"literate.skills" = ["*.md", "appraisal/*.yaml"]
 
 [tool.ruff]
 line-length = 100
