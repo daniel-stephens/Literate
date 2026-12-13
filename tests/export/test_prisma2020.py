@@ -106,8 +106,14 @@ def test_registration_support_appraisal_and_blind_screening(two_phase: ProjectFl
 def test_export_writes_the_2020_checklist_for_a_systematic_review(two_phase: ProjectFlow) -> None:  # noqa: F811
     store = two_phase.store
     files, _ = export_all(store)
-    scr = {"prisma_scr_checklist.md", "prisma_scr_checklist.csv"}
-    expected = [*(f for f in EXPORT_FILES if f not in scr), *CHECKLIST_2020_FILES]
+    swap = dict(
+        zip(
+            ("prisma_scr_checklist.md", "prisma_scr_checklist.csv"),
+            CHECKLIST_2020_FILES,
+            strict=True,
+        )
+    )
+    expected = [swap.get(f, f) for f in EXPORT_FILES]  # in place: the methods bundle stays last
     assert files == list(export_files(store)) == expected
     checklist = prisma_2020_checklist(store)
     md = store.read_report_artifact(CHECKLIST_2020_MD)
