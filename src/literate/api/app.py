@@ -99,7 +99,7 @@ from literate.core.store import (
     UnknownRecordError,
 )
 from literate.core.views import checkpoint_view
-from literate.export.report import EXPORT_FILES, export_all
+from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.ingest.upload import UploadError, library_summary, submit_library, upload_data
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
@@ -1314,7 +1314,7 @@ def create_app(
         has been written, its size and when."""
         store = ProjectStore.open(root, slug)
         files = []
-        for name in (*EXPORT_FILES, REPORT_FILE):
+        for name in (*export_files(store), REPORT_FILE):
             path = _report_path(store, name)
             stat = path.stat() if path is not None else None
             files.append(
@@ -1335,7 +1335,7 @@ def create_app(
     @app.get("/projects/{slug}/reports/{name}")
     def download_report(slug: str, name: str) -> Response:
         """One export file, or ``report.md`` (the latest synthesis report), as a download."""
-        if name not in (*EXPORT_FILES, REPORT_FILE):
+        if name not in (*EXPORT_FILES, *CHECKLIST_2020_FILES, REPORT_FILE):
             raise RecordNotFoundError(f"no report file {name!r}")
         path = _report_path(ProjectStore.open(root, slug), name)
         if path is None:

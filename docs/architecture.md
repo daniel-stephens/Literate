@@ -1222,6 +1222,12 @@ reports sought (final `filter` decision `include` or `unsure`), reports not retr
 criterion in protocol order, or `other`) and included; then studies included (distinct
 `studies(store)` ids) and reports of included studies. Awaiting boxes appear only while screening
 is unfinished. Scoping and rapid reviews keep the flow above, byte for byte.
+Its checklist (`export/prisma2020.py`, H8-7b) is PRISMA 2020's 27 items and sub-items (42 rows,
+named by section and topic, not the checklist's wording), written to `prisma_2020_checklist.md`
+and `.csv` instead of the PRISMA-ScR files when the bundle's `reporting_checklist` is
+`PRISMA-2020+PRISMA-S`; `export_files(store)` lists what a project's export writes. Items backed by
+documents another track writes (synthesis plan, certainty, appraisals) are `partly` with the file,
+since their content is not checked here.
 `export_all(store)` writes `reports/prisma.json`, `reports/prisma.md`, `reports/references.bib`,
 `reports/papers.csv`, and (H4-6, `export/tables.py`) `reports/screening.csv` and
 `reports/charting.csv` through the store. `screening.csv` has every library paper in library order

@@ -134,7 +134,7 @@ def test_a_systematic_review_gets_a_note_not_a_false_checklist(tmp_path: Path) -
     flow = ProjectFlow.create(tmp_path, "sys", "Systematic", "systematic")
     checklist = prisma_scr_checklist(flow.store)
     assert checklist.items == () and checklist.note is not None
-    assert "not implemented yet" in checklist.note and checklist.name != "PRISMA-ScR"
+    assert "prisma_2020_checklist.md" in checklist.note and checklist.name != "PRISMA-ScR"
     md = checklist_md(checklist)
     assert checklist.note in md and "| # |" not in md
     assert checklist_csv(checklist) == ",".join(CHECKLIST_COLUMNS) + "\n"
@@ -283,7 +283,7 @@ def test_a_mismatched_type_and_settings_get_the_note(tmp_path: Path) -> None:
             assert "not implemented" not in checklist.note
             assert "change the review type or the settings" in checklist.note
         else:
-            assert "That checklist is not implemented yet" in checklist.note
+            assert "Its checklist is prisma_2020_checklist.md" in checklist.note
 
 
 def test_citation_searching_is_named_when_its_lookups_cannot_be_read(tmp_path: Path) -> None:
