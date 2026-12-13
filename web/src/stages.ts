@@ -361,7 +361,7 @@ function gatherStep(status: ProjectStatus): NextStep {
       return awaiting
         ? {
             title: "Check the library, then approve",
-            body: "Approve it to move on to screening the papers. Upload more in the Library panel to add papers.",
+            body: "Approve it to move on to screening the papers. Drop more PDFs on the library below to add papers.",
             tone: "you",
           }
         : {

@@ -1,7 +1,8 @@
 // The Gather stage (SPEC §3.8): upload the person's PDFs, search the databases with queries the
 // person approves, then follow citations. Each step's run is a background job on the server; the
 // page polls it and reloads when it ends. Approve and Send back stay in the decision dock.
-// While the server's searching is switched off (H2-16), Gather is the Upload step alone.
+// While the server's searching is switched off (H2-16), Gather is the Upload step alone: a bar with
+// the one decision (move on to screening, or go back) above the library as a full-width table.
 import { useEffect, useState } from "react";
 import {
   api,
@@ -17,7 +18,7 @@ import {
 import GoBack from "./GoBack";
 import ImportExport from "./ImportExport";
 import PaperViewer from "./PaperViewer";
-import { LibraryPanel, PaperLink, Working, type OpenPaper } from "./PaperUpload";
+import { LibraryPanel, LibraryWorkspace, PaperLink, Working, type OpenPaper } from "./PaperUpload";
 import { connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useJob } from "./useJob";
 import { searchOn, stageIndex } from "./stages";
@@ -87,9 +88,75 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
   }
 
   const props = { slug, person, named, status, draft, running: jobId !== null, jobLabel, start, onChanged, setError, onOpen };
+  const viewer = viewing && (
+    <PaperViewer
+      key={viewing.paper.id}
+      slug={slug}
+      paper={viewing.paper}
+      inLibrary={viewing.inLibrary}
+      onClose={() => setViewing(null)}
+    />
+  );
+
+  if (!search) {
+    // Upload alone: the library is the page, with the one decision (move on, or go back) above it.
+    const state = at > 0 ? "done" : at === 0 ? "current" : "ahead";
+    return (
+      <div className="gather-page upload-only">
+        {stranded && (
+          <p className="notice" role="status">
+            Searching is switched off, so papers come in by upload only. Go back to Upload below and approve the library
+            again to move on to screening.
+          </p>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className={`upload-bar ${state}`}>
+          <div className="upload-bar-text">
+            <h2>
+              Upload {state === "done" && <span className="pill approved">Done</span>}
+            </h2>
+            <p>
+              {state === "done"
+                ? `The library of ${status.papers === 1 ? "1 paper" : `${status.papers} papers`} was approved and went on to screening.`
+                : state === "ahead"
+                  ? "Upload opens once the protocol is approved. You can already add the PDFs you have."
+                  : status.status === "awaiting_review"
+                    ? "The library is ready for your check. Papers you add now come back to you to check again."
+                    : "Add the PDFs this review will screen."}
+            </p>
+          </div>
+          {state === "done" && (
+            <GoBack slug={slug} person={person} to="gather.upload" label="Upload" onDone={onWentBack} />
+          )}
+          {current === "gather.upload" && status.papers > 0 && <NextStep {...props} search={false} />}
+        </div>
+        <ImportExport
+          slug={slug}
+          person={person}
+          canImport={current === "gather.upload"}
+          reopens={current === "gather.upload" && status.status === "awaiting_review"}
+          onChanged={onChanged}
+        />
+        <LibraryWorkspace
+          slug={slug}
+          person={person}
+          papers={status.papers}
+          canUpload={stageIndex(current) < stageIndex("filter")}
+          onChanged={onChanged}
+          onOpen={onOpen}
+        />
+        {viewer}
+      </div>
+    );
+  }
+
   return (
     <div className="gather-page">
-      {search && <Databases onConfigure={onConfigure} slug={slug} />}
+      <Databases onConfigure={onConfigure} slug={slug} />
       {stranded && (
         <p className="notice" role="status">
           Searching is switched off, so papers come in by upload only. Go back to Upload below and approve the library
@@ -147,15 +214,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           onOpen={onOpen}
         />
       </div>
-      {viewing && (
-        <PaperViewer
-          key={viewing.paper.id}
-          slug={slug}
-          paper={viewing.paper}
-          inLibrary={viewing.inLibrary}
-          onClose={() => setViewing(null)}
-        />
-      )}
+      {viewer}
     </div>
   );
 }
