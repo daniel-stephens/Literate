@@ -69,7 +69,7 @@ const COUNTS = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(reports = REPORTS, counts: unknown = COUNTS) {
+function server(reports = REPORTS, counts: unknown = COUNTS, job: unknown = { id: "j1", state: "done", result: { ok: true } }) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -83,7 +83,7 @@ function server(reports = REPORTS, counts: unknown = COUNTS) {
       if (key === "GET /projects/demo/papers") return json({ papers: LIBRARY });
       if (key === "GET /projects/demo/checkpoints/filter") return json({ criteria: CRITERIA, decisions: [], human_decisions: [] });
       if (key === "POST /projects/demo/fulltext/run") return json({ job_id: "j1" }, 202);
-      if (key === "GET /projects/demo/jobs/j1") return json({ id: "j1", state: "done", result: { ok: true } });
+      if (key === "GET /projects/demo/jobs/j1") return json(job);
       if (method === "POST" && path.startsWith("/projects/demo/fulltext/")) return json({});
       return json({ detail: `unexpected ${key}` }, 404);
     }),
@@ -155,6 +155,30 @@ describe("the Full text step (H8-3)", () => {
     page();
     await userEvent.click(await screen.findByRole("button", { name: "Resume the full-text agent" }));
     await waitFor(() => expect(posted(calls, "/fulltext/run")).toHaveLength(1));
+  });
+
+  it("offers Run before the agent has read any report, and shows why a run failed", async () => {
+    const calls = server(
+      REPORTS.map((r) => ({ ...r, agent: null, final: null })),
+      COUNTS,
+      { id: "j1", state: "failed", error: "waiting: 1 report has no text" },
+    );
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "Run the full-text agent" }));
+    expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent("waiting: 1 report has no text");
+    expect(posted(calls, "/fulltext/run")).toHaveLength(1);
+  });
+
+  it("offers no run while full text awaits review or is approved", async () => {
+    server();
+    const { unmount } = page("filter.fulltext", "awaiting_review");
+    await screen.findByRole("region", { name: "Full-text counts" });
+    expect(screen.queryByRole("button", { name: /full-text agent/ })).not.toBeInTheDocument();
+    unmount();
+    page("filter.fulltext", "approved");
+    await screen.findByRole("region", { name: "Full-text counts" });
+    expect(screen.queryByRole("button", { name: /full-text agent/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Before you approve" })).not.toBeInTheDocument();
   });
 
   it("lists what blocks approval while it awaits review", async () => {
