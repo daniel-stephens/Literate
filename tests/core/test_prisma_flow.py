@@ -95,6 +95,7 @@ EXPORTS = [
     "search_strategy.md",
     "search_strategy.csv",
     "appraisal.csv",
+    "fulltext_excluded.csv",
     "prisma_scr_checklist.md",
     "prisma_scr_checklist.csv",
     "methods.md",

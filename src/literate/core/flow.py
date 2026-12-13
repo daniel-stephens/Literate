@@ -40,13 +40,13 @@ from literate.core.decisions import (
     DecisionError,
     confirmation,
     human_decision,
-    included_papers,
     is_person,
     latest_agent_decisions,
     latest_human_decisions,
     require_person,
 )
 from literate.core.dedupe import DedupeResult, dedupe, merge_records
+from literate.core.fulltext import review_papers
 from literate.core.gates import blocking_reason
 from literate.core.machine import (
     AUTO_APPROVER,
@@ -989,7 +989,7 @@ class ProjectFlow:
         protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
         questions = {q.id for q in protocol.extract_questions}
         final = final_answers(store)
-        open_ = [p for p in included_papers(store) if not questions <= final.get(p, {}).keys()]
+        open_ = [p for p in review_papers(store) if not questions <= final.get(p, {}).keys()]
         if open_:
             raise TransitionError(
                 f"review cannot be approved: {_count(open_, 'paper')} without an answer to every "
@@ -1030,7 +1030,7 @@ class ProjectFlow:
         protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
         questions = {q.id for q in protocol.extract_questions}
         human = latest_human_answers(store)
-        papers = included_papers(store)
+        papers = review_papers(store)
         open_ = [p for p in papers if not questions <= human.get(p, {}).keys()]
         if open_:
             raise AnswerError(

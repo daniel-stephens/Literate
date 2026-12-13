@@ -16,7 +16,8 @@ from typing import Any, Literal
 import jsonschema
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.decisions import included_papers, is_person, require_person
+from literate.core.decisions import is_person, require_person
+from literate.core.fulltext import review_papers
 from literate.core.models import Answer, Event, PageText, utcnow
 from literate.core.protocol import MAX_QUESTIONS, Protocol, Question, protocol_from_yaml
 from literate.core.quotes import check_quote
@@ -250,7 +251,7 @@ def latest_agent_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
 
 def current_answers(store: ProjectStore) -> list[Answer]:
     """The current agent answers (:func:`latest_agent_answers`) of the included papers only."""
-    included = set(included_papers(store))
+    included = set(review_papers(store))
     return [
         a
         for paper, answers in latest_agent_answers(store).items()
@@ -296,7 +297,7 @@ def final_answers(store: ProjectStore) -> dict[str, dict[str, FinalAnswer]]:
     agent = latest_agent_answers(store)
     human = latest_human_answers(store)
     final: dict[str, dict[str, FinalAnswer]] = {}
-    for paper in included_papers(store):
+    for paper in review_papers(store):
         row: dict[str, FinalAnswer] = {}
         for qid in questions:
             if qid in human.get(paper, {}):
@@ -335,7 +336,7 @@ def human_answer(
             breaks its type, or a found answer has no quote or page.
     """
     require_person(by)
-    if paper_id not in included_papers(store):
+    if paper_id not in review_papers(store):
         raise AnswerError(f"{paper_id} is not an included paper")
     questions = {q.id: q for q in protocol.extract_questions}
     if any(q.id == question_id for q in protocol.gap_questions):
@@ -418,7 +419,7 @@ def review_calibration_sample(store: ProjectStore) -> list[str]:
     seed = f"{store.slug}:review-v{review_base(store)}"
     size = max(1, store.settings.calibration_size // 4)
     ordered = sorted(
-        included_papers(store), key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest()
+        review_papers(store), key=lambda p: hashlib.sha256(f"{seed}:{p}".encode()).hexdigest()
     )
     sample: list[str] = []
     for paper in ordered:  # read pages only until the sample is full

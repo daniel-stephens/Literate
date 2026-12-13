@@ -33,8 +33,8 @@ from literate.core.answers import (
     review_calibration_sample,
     review_output_rules,
 )
-from literate.core.decisions import included_papers
 from literate.core.flow import ProjectFlow
+from literate.core.fulltext import review_papers
 from literate.core.machine import TransitionError
 from literate.core.models import Answer, Event, PageText, PaperRecord, QuoteCheck
 from literate.core.protocol import Protocol, Question, protocol_from_yaml
@@ -166,7 +166,7 @@ def answer_paper(
         raise TransitionError("the project has no adopted protocol; approve scoping first")
     protocol = protocol_from_yaml(store.read_version("protocol", version))
     paper = store.read_paper(paper_id)  # UnknownRecordError for an unknown id
-    if paper_id not in included_papers(store):
+    if paper_id not in review_papers(store):
         raise TransitionError(f"{paper_id} is not included by the filter stage")
     pages = _pages(store, paper_id)
     if not any(p.text.strip() for p in pages):
@@ -446,7 +446,7 @@ def run_review(
     protocol = protocol_from_yaml(store.read_version("protocol", version))
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
-    papers = included_papers(store)
+    papers = review_papers(store)
     if not papers:
         flow.submit(CHECKPOINT, summary="review: no included papers to answer", by=AGENT_ID)
         return ReviewRunOutcome(ok=True, stop_reason="no_papers", quote_checks=_tally(store)[2])
@@ -561,7 +561,7 @@ def _stop(
         found=found,
         not_reported=not_reported,
         quote_checks=checks,
-        missing=tuple(p for p in included_papers(store) if p not in done),
+        missing=tuple(p for p in review_papers(store) if p not in done),
         reason=reason,
         cost_usd=cost,
     )

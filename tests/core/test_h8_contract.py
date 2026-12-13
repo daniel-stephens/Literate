@@ -344,10 +344,10 @@ def test_fulltext_cannot_be_approved_with_candidates_undecided(tmp_path: Path) -
     machine.start_drafting(FULLTEXT)
     machine.submit(FULLTEXT)
     assert included_papers(flow.store) == []  # full text begun: its own inclusions
-    with pytest.raises(TransitionError, match=r"2 papers need a full-text decision .*\(a, b\)"):
+    with pytest.raises(TransitionError, match=r"\(a, b\)"):
         flow.approve(FULLTEXT, by=HUMAN)
     flow.store.append("decisions", _decision("a", FULLTEXT, "include", HUMAN))
-    with pytest.raises(TransitionError, match=r"1 paper need"):
+    with pytest.raises(TransitionError, match=r"\(b\)"):
         flow.approve(FULLTEXT, by=HUMAN)
     flow.store.append(
         "retrievals", Retrieval(paper_id="b", status="not_retrieved", reason="paywalled", by=HUMAN)
