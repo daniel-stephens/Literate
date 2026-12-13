@@ -197,15 +197,84 @@ def output_schema() -> dict[str, Any]:
     return {"type": "object", "properties": {"rows": rows}, "required": ["rows"]}
 
 
+def handles(prefix: str, ids: list[str]) -> dict[str, str]:
+    """Short handles for ``ids``, in order: ``{"S1": ids[0], ...}``. The certainty agent cites
+    studies and appraisal records by these, since a small model miscopies 32-hex record ids
+    (H8-14); :func:`resolve_handles` maps them back before anything is checked or stored."""
+    return {f"{prefix}{n}": real for n, real in enumerate(dict.fromkeys(ids), start=1)}
+
+
+_HANDLE = re.compile(r"\b[SA][1-9]\d*\b")
+_CITED = re.compile(
+    r"\b(table|figure|fig\.|appendix|supplement(ary)?|section|listing|algorithm)\s*$",
+    re.IGNORECASE,
+)
+"""Words before ``S1`` or ``A1`` that make it a label in a paper, not a handle."""
+
+
+def resolve_handles(output: Any, names: dict[str, str], words: dict[str, str] | None = None) -> Any:
+    """``output`` with every handle in ``names`` replaced by the real id in ``study_ids`` and
+    ``appraisal_ids``, and every handle in ``words`` (default ``names``) replaced as a whole word
+    in the finding and the reasons, so prose can name a record readably. Real ids and anything
+    else pass through unchanged."""
+    words = names if words is None else words
+    if not isinstance(output, dict) or not isinstance(output.get("rows"), list):
+        return output
+
+    def text(value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+
+        def swap(m: re.Match[str]) -> str:
+            if _CITED.search(value[: m.start()]):  # "Table S1" names the paper's own table
+                return m.group(0)
+            return words.get(m.group(0), m.group(0))
+
+        return _HANDLE.sub(swap, value)
+
+    def ids(values: Any) -> Any:
+        if not isinstance(values, list):
+            return values
+        return [names.get(v, v) if isinstance(v, str) else v for v in values]
+
+    out = copy.deepcopy(output)
+    for row in out["rows"]:
+        if not isinstance(row, dict):
+            continue
+        row["finding"] = text(row.get("finding"))
+        row["study_ids"] = ids(row.get("study_ids"))
+        for domain in (row.get("domains") or {}).values():
+            if isinstance(domain, dict):
+                domain["reason"] = text(domain.get("reason"))
+                if "appraisal_ids" in domain:
+                    domain["appraisal_ids"] = ids(domain["appraisal_ids"])
+    return out
+
+
+def _allowed(reals: list[str], names: dict[str, str], what: str) -> dict[str, Any]:
+    """An ``enum`` of ``reals`` and their handles in ``names``, whose correction names the
+    handles (or the real ids when there are none). Real ids stay accepted, but a wrong one is
+    told to use a handle: handles are what the agent was shown."""
+    own = [h for h, r in names.items() if r in reals]
+    shown = ", ".join(own or reals)
+    return {"enum": own + sorted(reals), "$comment": f"cite {what} by one of: {shown}"}
+
+
 def output_rules(
-    outcome_ids: list[str], study_ids: list[str], appraisals: dict[str, str]
+    outcome_ids: list[str],
+    study_ids: list[str],
+    appraisals: dict[str, str],
+    names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Rules checked after the schema, so a breach gets a correction turn: one row per outcome,
     known studies; risk of bias ``not_assessed`` when there are no appraisal records and rated
     when there are; a downgrade citing at least one known record; and the study of every cited
-    record among the row's studies."""
+    record among the row's studies. ``names`` are the handles (:func:`handles`) shown to the
+    agent; a handle or the real id is accepted wherever an id is."""
     from literate.core.synthesis import _one_each
 
+    names = names or {}
+    back = {r: h for h, r in names.items()}
     rob: dict[str, Any]
     if not appraisals:
         rob = {"properties": {"rating": {"const": "not_assessed"}}}
@@ -213,7 +282,7 @@ def output_rules(
         rob = {
             "properties": {
                 "rating": {"enum": ["no_serious", "serious", "very_serious"]},
-                "appraisal_ids": {"items": {"enum": sorted(appraisals)}},
+                "appraisal_ids": {"items": _allowed(list(appraisals), names, "appraisal records")},
             },
             "if": {"properties": {"rating": {"enum": ["serious", "very_serious"]}}},
             "then": {
@@ -226,18 +295,38 @@ def output_rules(
         by_study.setdefault(study, []).append(record)
     items: dict[str, Any] = {
         "properties": {
-            "outcome_id": {"enum": outcome_ids},
-            "study_ids": {"items": {"enum": study_ids}},
+            "outcome_id": {
+                "enum": outcome_ids,
+                "$comment": f"rate only these outcomes: {', '.join(outcome_ids)}",
+            },
+            "study_ids": {"items": _allowed(study_ids, names, "studies")},
             "domains": {"properties": {"risk_of_bias": rob}},
         }
     }
     if by_study:  # citing a record of study S puts S among the row's studies
         items["allOf"] = [
             {
-                "if": {"properties": {"domains": {"properties": {"risk_of_bias": _cites(ids)}}}},
+                "if": {
+                    "properties": {
+                        "domains": {
+                            "properties": {
+                                "risk_of_bias": _cites(ids + [back[i] for i in ids if i in back])
+                            }
+                        }
+                    }
+                },
                 "then": {
-                    "$comment": f"cites an appraisal of {study}; list {study} in study_ids",
-                    "properties": {"study_ids": {"contains": {"const": study}}},
+                    "properties": {
+                        "study_ids": {
+                            "contains": {
+                                "$comment": (  # the correction the agent reads
+                                    f"cites an appraisal of {back.get(study, study)}; "
+                                    f"list {back.get(study, study)} in study_ids"
+                                ),
+                                "enum": [x for x in (back.get(study), study) if x],
+                            }
+                        }
+                    },
                 },
             }
             for study, ids in sorted(by_study.items())

@@ -21,6 +21,7 @@ from literate.core.protocol import Outcome, protocol_to_yaml
 from literate.core.synthesis_plan import (
     PlanError,
     SynthesisPlan,
+    adopted_protocol,
     approve_plan,
     approved_plan,
     read_plan,
@@ -28,11 +29,17 @@ from literate.core.synthesis_plan import (
     write_plan,
 )
 from literate.export.methods import methods
+from literate.runtime.base import check_submission
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN
 from literate.stages.synthesis import run_synthesis
-from literate.stages.synthesis_plan import override_certainty, run_certainty, run_plan
+from literate.stages.synthesis_plan import (
+    override_certainty,
+    plan_schema,
+    run_certainty,
+    run_plan,
+)
 from tests.core.test_synthesis import _output
 from tests.stages.test_review import HUMAN, PAPERS, PROTOCOL
 from tests.stages.test_synthesis import to_synthesis
@@ -359,7 +366,8 @@ def test_a_risk_of_bias_downgrade_without_a_record_gets_a_correction_turn(
     good = _rows(_domain("serious", ["ok-p-long"]), consistency=_domain("very_serious"))
     outcome, runtime = _agent(flow, run_certainty, FakeTurn.final(bad), FakeTurn.final(good))
     assert outcome.ok and outcome.version == 1
-    assert len(runtime.tasks) == 1 and "ok-p-long" in runtime.tasks[0].messages[0].content
+    assert len(runtime.tasks) == 1
+    assert "Appraisal A1 (study S1, item 1): no" in runtime.tasks[0].messages[0].content
     (run,) = [e for e in flow.store.read("events") if e.kind == AGENT_RUN]
     assert run.data["turns"] == 2  # the rules refused the first output: a correction turn
     version, doc = cert.latest(flow.store)  # type: ignore[misc]
@@ -469,3 +477,73 @@ def test_rules_catch_risk_of_bias_mistakes_with_a_correction_turn(
     assert outcome.ok
     (run,) = [e for e in flow.store.read("events") if e.kind == AGENT_RUN]
     assert run.data["turns"] == 2
+
+
+def test_handles_are_shown_with_what_they_stand_for_and_stored_as_real_ids(
+    flow: ProjectFlow,
+) -> None:
+    """H8-14: the agent cites S1/A2, which are stored as the real study and record ids; real ids
+    are still accepted."""
+    _approved(flow)
+    rows = _rows(_domain("serious", ["A2"]))
+    for row in rows["rows"]:
+        row["study_ids"] = ["S1", "p-two"]
+        row["finding"] = "S1 and S2 agree (A2)."
+    outcome, runtime = _agent(flow, run_certainty, FakeTurn.final(rows))
+    assert outcome.ok
+    task = runtime.tasks[0]
+    data = task.messages[0].content
+    assert "Study S1 (reports p-long): design randomized" in data
+    assert "Study S2 (reports p-two): design case study" in data
+    assert "Appraisal A2 (study S2, item 1): no: not reported" in data
+    assert "- study_ids: S1, S2\n- appraisal_ids: A1, A2" in task.system
+    assert "- outcome_id, one row each: O1, O2" in task.system
+    row = cert.latest(flow.store)[1].rows[0]  # type: ignore[index]
+    assert row.study_ids == ("p-long", "p-two")
+    assert row.domains["risk_of_bias"].appraisal_ids == ("ok-p-two",)
+    assert row.finding == "p-long and p-two agree (p-two item 1)."
+    kept = cert.resolve_handles(
+        {"rows": [{"finding": "S1, as in Table S1 and Fig. A2"}]}, {"S1": "p-long", "A2": "x"}
+    )
+    assert kept["rows"][0]["finding"] == "p-long, as in Table S1 and Fig. A2"
+
+
+def test_a_wrong_handle_gets_a_correction_listing_the_handles(flow: ProjectFlow) -> None:
+    _approved(flow)
+    names = cert.handles("S", ["p-long", "p-two"]) | cert.handles("A", ["ok-p-long", "ok-p-two"])
+    rules = cert.output_rules(
+        ["O1", "O2"], ["p-long", "p-two"], {"ok-p-long": "p-long", "ok-p-two": "p-two"}, names
+    )
+    bad = _rows(_domain("serious", ["p-9eeb537ebf4b, 6"]))
+    problem = check_submission(bad, cert.output_schema(), rules) or ""
+    assert "is not allowed: cite appraisal records by one of: A1, A2" in problem
+    bad = _rows(_domain("serious", ["A2"]))
+    bad["rows"][0]["study_ids"] = ["S1"]
+    problem = check_submission(bad, cert.output_schema(), rules) or ""
+    assert problem.endswith("cites an appraisal of S2; list S2 in study_ids")
+    bad = _rows(_domain("no_serious"))
+    bad["rows"][0]["study_ids"] = ["S9"]
+    problem = check_submission(bad, cert.output_schema(), rules) or ""
+    assert "'S9' is not allowed: cite studies by one of: S1, S2" in problem
+    good = _rows(_domain("serious", ["A2"]))
+    outcome, _ = _agent(flow, run_certainty, FakeTurn.final(bad), FakeTurn.final(good))
+    assert outcome.ok
+
+
+def test_the_plan_uses_only_the_protocols_outcomes(flow: ProjectFlow) -> None:
+    """H8-14: the allowed outcomes are in the prompt, and an invented one is corrected with the
+    allowed ids named; uncorrected, the reason is a plain sentence."""
+    invented = _plan(groups=[{**_plan()["groups"][0], "outcome_ids": ["O1", "O3"]}])
+    outcome, runtime = _agent(flow, run_plan, FakeTurn.final(invented), FakeTurn.final(_plan()))
+    assert outcome.ok
+    assert "Allowed outcome ids: O1 (Defects), O2 (Effort)." in runtime.tasks[0].system
+    schema = plan_schema(adopted_protocol(flow.store))
+    assert check_submission(invented, schema, None) == (
+        "output does not match the schema at groups/0/outcome_ids/1: 'O3' is not allowed: "
+        "the protocol's outcomes are O1, O2; use only these"
+    )
+    outcome, _ = _agent(flow, run_plan, FakeTurn.final(invented))
+    assert outcome.reason == (
+        "invalid_output: the agent's plan was refused and not corrected: 'O3' is not allowed: "
+        "the protocol's outcomes are O1, O2; use only these (at groups/0/outcome_ids/1)"
+    )
