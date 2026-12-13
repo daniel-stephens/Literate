@@ -539,6 +539,47 @@ export interface ImportRun {
   records_in_file: number | null;
 }
 
+/** A screening decision as the server records it (a full-text one names one reason, H8-3). */
+export interface ScreeningRecord {
+  paper_id: string;
+  stage: string;
+  decision: "include" | "exclude" | "unsure";
+  criterion: string;
+  reason: string;
+  confidence: number;
+  by: string;
+  checks?: { id: string; verdict: "met" | "not_met" | "unclear"; reason: string }[];
+  note?: string | null;
+}
+
+/** One report sought at full text: retrieval, study and decisions (``GET …/fulltext``). */
+export interface FulltextReport {
+  paper: string;
+  retrieval: "retrieved" | "not_retrieved" | "waiting";
+  /** The study the report belongs to: its primary report's id, or its own id when unlinked. */
+  study: string;
+  agent: ScreeningRecord | null;
+  final: { decision: ScreeningRecord; source: "person" | "agent" } | null;
+}
+
+/** The full-text boxes of the PRISMA 2020 flow diagram (core/fulltext.py FulltextCounts). */
+export interface FulltextCounts {
+  sought: number;
+  not_retrieved: number;
+  assessed: number;
+  /** Reports excluded at full text, by reason (criterion id or "other"), in protocol order. */
+  excluded: Record<string, number>;
+  unsure: number;
+  waiting: number;
+  included_reports: number;
+  included_studies: number;
+}
+
+export interface FulltextState {
+  reports: FulltextReport[];
+  counts: FulltextCounts;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -789,4 +830,23 @@ export const api = {
   /** Import a database export at gather.upload; 422 with the reason when refused. */
   importExport: (slug: string, body: ImportIn) =>
     call<ImportReport & { checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/imports`, body),
+  /** Each report sought at full text and the PRISMA 2020 full-text counts (H8-3). */
+  fulltext: (slug: string) => call<FulltextState>("GET", `/projects/${enc(slug)}/fulltext`),
+  /** Start the full-text agent as a job. */
+  runFulltext: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/fulltext/run`, {}),
+  /** A person's full-text decision; an exclusion's ``criterion`` is one criterion id or "other". */
+  decideFulltext: (
+    slug: string,
+    by: string,
+    row: { paper: string; decision: string; criterion: string; reason: string; note?: string },
+  ) => call<{ recorded: ScreeningRecord }>("POST", `/projects/${enc(slug)}/fulltext/decisions`, { by, ...row }),
+  /** Confirm the agent's current full-text decisions on ``papers`` as the person's. */
+  confirmFulltext: (slug: string, by: string, papers: string[]) =>
+    call<{ confirmed: ScreeningRecord[] }>("POST", `/projects/${enc(slug)}/fulltext/confirmations`, { by, papers }),
+  /** Mark a sought report not retrieved (or retrieved after all), with a reason. */
+  markRetrieval: (slug: string, by: string, paper: string, status: "retrieved" | "not_retrieved", reason: string) =>
+    call<{ retrieval: unknown }>("POST", `/projects/${enc(slug)}/fulltext/retrievals`, { by, paper, status, reason }),
+  /** Link reports of one study, naming its primary report; they count as one study. */
+  linkStudy: (slug: string, by: string, reports: string[], primary: string) =>
+    call<{ study: unknown }>("POST", `/projects/${enc(slug)}/fulltext/studies`, { by, reports, primary }),
 };

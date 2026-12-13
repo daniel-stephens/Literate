@@ -9,7 +9,7 @@ import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
 import CriteriaTrial from "./CriteriaTrial";
 import DirectionCards from "./DirectionCards";
-import FilterPage from "./FilterPage";
+import { FilterSteps } from "./FulltextPage";
 import ReportsPanel from "./ReportsPanel";
 import SynthesisPage from "./SynthesisPage";
 import ReviewPage from "./ReviewPage";
@@ -304,7 +304,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           ) : null}
 
           {viewing === "filter" && stageIndex(checkpoint) >= stageIndex("filter") && (
-            <FilterPage
+            <FilterSteps
               slug={slug}
               person={person}
               status={status}

@@ -241,6 +241,16 @@ agent**. On a calibration paper the agent's verdict stays hidden until you have 
 page shows the agreement and Cohen's κ, and says what still blocks approval. Keys: `j`/`k` next and
 previous, `i`/`e`/`u` decide, `a` agree.
 
+In a systematic review the Filter page has two steps, **Title & abstract** and **Full text**. Full
+text lists every paper included or left unsure at title and abstract in the same paper table, with
+the PRISMA 2020 counts above it: reports sought, not retrieved, assessed, excluded by reason, and the
+reports and studies included, and **Run the full-text agent**. Choose a report to see the agent's
+decision, its one reason and its checklist, then **Agree with the agent** or decide yourself: an
+exclusion names exactly one reason, a protocol criterion or "Other" in words. **Mark not retrieved**
+(with a reason) a report you could not get: it is neither assessed nor counted as excluded. **Link
+to study** joins the reports of one study (a preprint and its journal version) under a primary
+report, so they count once. While full text awaits review, the page lists what still blocks approval.
+
 The Review page is the answer grid: a row per included paper, a column per question, each cell the
 answer that stands, its quote check (Exact, Close match, Wrong page, Not found) and who checked it.
 Cells that need you are outlined, and failed quote checks come first. Open a cell to see the

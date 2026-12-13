@@ -37,3 +37,14 @@ describe("the appraisal stage's notes (H8-5b)", () => {
     expect(aboutStage("appraisal", "review").body).toMatch(/published checklist/);
   });
 });
+
+describe("the next step at full text (H8-3)", () => {
+  it("speaks of reports and PDFs, not of calibration", async () => {
+    const { nextStep } = await import("./stages");
+    const at = (status: string) =>
+      nextStep({ checkpoint: "filter.fulltext", status, done: false } as unknown as Parameters<typeof nextStep>[0]);
+    expect(at("awaiting_review").title).toBe("Settle every report, then approve");
+    expect(at("failed").body).toMatch(/waits for its PDF/);
+    expect(at("not_started").body).not.toMatch(/calibration/);
+  });
+});

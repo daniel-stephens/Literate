@@ -1143,6 +1143,13 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .report-doc li { margin-bottom: 0.4rem; }
 .report-doc .report-h1 { font-size: 1.6rem; line-height: 1.25; margin: 0.25rem 0 1rem; }
 .report-doc .report-h2 { font-size: 1.25rem; margin: 2rem 0 0.6rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.report-doc .report-section { border-top: 1px solid var(--line); }
+.report-doc .report-section:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+.report-doc .report-section > summary { cursor: pointer; padding: 0.7rem 0; font-weight: 600; font-size: 1.0625rem; line-height: 1.4; }
+.report-doc .report-section > summary:hover { color: var(--accent); }
+.report-doc .report-section-title { display: inline; margin: 0; font: inherit; color: inherit; }
+.report-doc .report-section[open] > summary { padding-bottom: 0.4rem; }
+.report-doc .report-section > :not(summary):first-of-type { margin-top: 0; }
 .report-doc .report-h3 { font-size: 1.0625rem; margin: 1.5rem 0 0.4rem; }
 .report-doc .report-h4 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); margin: 1rem 0 0.35rem; }
 .cite-group { white-space: normal; }
@@ -1252,3 +1259,11 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .import-form textarea, .import-form input:not([type="file"]) { font-weight: 400; width: 100%; }
 .import-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
 .import-form .actions { display: flex; gap: 0.5rem; }
+/* Full text step of the Filter page (H8-3) */
+.filter-steps { padding: 0 0 0.6rem; margin-bottom: 1rem; }
+.fulltext-counts { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.6rem; }
+.fulltext-counts div { display: flex; flex-direction: column-reverse; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--sheet); }
+.fulltext-counts dt { font-size: 0.8125rem; color: var(--ink-soft); }
+.fulltext-counts dd { margin: 0; font-size: 1.25rem; font-weight: 700; }
+.retrieval, .study { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
+.retrieval p, .study p { margin: 0; }
