@@ -1,0 +1,205 @@
+// The Full text step of the Filter page (H8-3, PRISMA 2020 flow diagram and item 16): every
+// report kept at title and abstract is sought, then read in full. A report that cannot be had is
+// marked not retrieved with a reason, which is not an exclusion; an exclusion names exactly one
+// reason, a protocol criterion or "other" in words; reports of one study are linked under a
+// primary report and count once. The paper table is the title/abstract one (FilterPage `Queue`).
+// `FilterSteps` puts the two steps side by side when the review type has both.
+import { useEffect, useMemo, useState } from "react";
+import { api, type FulltextState, type Paper, type ProjectStatus } from "./api";
+import FilterPage, { Queue } from "./FilterPage";
+import { filterFacts, type Criterion } from "./filterView";
+import {
+  FULLTEXT_CHIPS,
+  OTHER,
+  countLines,
+  fulltextBlockers,
+  fulltextMatches,
+  fulltextRows,
+  type FulltextChip,
+  type FulltextRow,
+} from "./fulltextView";
+import { Working } from "./PaperUpload";
+import { FILTER_STEPS } from "./stages";
+import { useJob } from "./useJob";
+import { Blockers } from "./Workbench";
+
+const FULLTEXT = "filter.fulltext";
+
+interface Props {
+  slug: string;
+  person: string;
+  status: ProjectStatus;
+  /** Bumped by the stage view whenever something changed on the server. */
+  revision: number;
+  onChanged: () => void;
+}
+
+/** The Filter page: one step for a scoping review, "Title & abstract" and "Full text" otherwise. */
+export function FilterSteps(props: Props) {
+  const { status } = props;
+  const checkpoints = status.checkpoints ?? [];
+  const [chosen, setChosen] = useState<string | null>(null);
+  if (!checkpoints.includes(FULLTEXT)) return <FilterPage {...props} />;
+  const step = chosen ?? (status.checkpoint === FULLTEXT ? FULLTEXT : "filter");
+  const at = checkpoints.indexOf(status.checkpoint);
+  const reached = status.done || status.checkpoint === "done" || (at >= 0 && at >= checkpoints.indexOf(FULLTEXT));
+  return (
+    <>
+      <nav className="viewer-tabs filter-steps" role="tablist" aria-label="Screening steps">
+        {Object.entries(FILTER_STEPS).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={step === id}
+            className={step === id ? "chosen" : undefined}
+            onClick={() => setChosen(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div role="tabpanel" aria-label={FILTER_STEPS[step]}>
+        {step === "filter" ? (
+          <FilterPage {...props} />
+        ) : reached ? (
+          <FulltextPage {...props} />
+        ) : (
+          <p className="quiet">
+            Full text comes after you approve the title and abstract screening. Every paper included there, or left
+            unsure, is then read in full.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+export default function FulltextPage({ slug, person, status, revision, onChanged }: Props) {
+  const [state, setState] = useState<FulltextState | null>(null);
+  const [papers, setPapers] = useState<Paper[] | null>(null);
+  const [criteria, setCriteria] = useState<Criterion[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [chip, setChip] = useState<FulltextChip | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
+  const current = status.checkpoint === FULLTEXT;
+  const named = person.trim() !== "";
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([api.fulltext(slug), api.papers(slug), api.draft(slug, "filter").catch(() => null)])
+      .then(([loaded, library, draft]) => {
+        if (!live) return;
+        setState(loaded);
+        setPapers(Array.isArray(library?.papers) ? library.papers : []);
+        setCriteria(filterFacts(draft).criteria);
+      })
+      .catch((err: Error) => {
+        if (live) setError(err.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [slug, revision, reload]);
+
+  useJob(slug, jobId, (message) => {
+    setJobId(null);
+    setError(message);
+    setReload((n) => n + 1);
+    onChanged();
+  });
+
+  const rows = useMemo(() => (state && papers ? fulltextRows(state.reports, papers) : []), [state, papers]);
+  const shownChip: FulltextChip = chip ?? (rows.some((r) => r.needsYou) ? "needs" : "all");
+  const shown = rows.filter((r) => fulltextMatches(r, shownChip));
+  const row = rows.find((r) => r.paper.id === selected) ?? shown[0] ?? null;
+
+  if (state === null || papers === null) {
+    return error ? (
+      <p className="error" role="alert">
+        {error}
+      </p>
+    ) : (
+      <p className="quiet">Loading the full-text screening…</p>
+    );
+  }
+
+  const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
+  const reasonWords = (id: string) => (id === OTHER ? "other reason" : [id, text(id)].filter(Boolean).join(" "));
+  const decided = state.reports.filter((r) => r.agent !== null).length;
+  return (
+    <div className="screen-page">
+      <section className="screen-progress" aria-label="Full-text counts">
+        <dl className="fulltext-counts">
+          {countLines(state.counts, reasonWords).map((line) => (
+            <div key={line.label}>
+              <dt>{line.label}</dt>
+              <dd>{line.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {current &&
+        (jobId !== null ? (
+          <Working text="The agent is reading the full text of each report…" />
+        ) : status.status === "awaiting_review" ? (
+          <Blockers blockers={fulltextBlockers(rows)} ready="Every report is decided by you or marked not retrieved." />
+        ) : status.status !== "approved" ? (
+          <section className="screen-controls" aria-label="Full-text screening">
+            <p>
+              The agent reads each retrieved report in full and gives one reason for every exclusion. A report with no
+              PDF waits: upload it on the Gather page, or mark it not retrieved. You then confirm or change every
+              decision.
+            </p>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={!named}
+                onClick={() => {
+                  setError(null);
+                  api
+                    .runFulltext(slug)
+                    .then((job) => setJobId(job.job_id))
+                    .catch((err: Error) => setError(err.message));
+                }}
+              >
+                {decided > 0 ? "Resume the full-text agent" : "Run the full-text agent"}
+              </button>
+            </div>
+          </section>
+        ) : null)}
+      {rows.length === 0 ? (
+        <p className="quiet">No report is sought: no paper was included, or left unsure, at title and abstract.</p>
+      ) : (
+        <div className="screen-layout">
+          <Queue<FulltextChip, FulltextRow>
+            rows={rows}
+            shown={shown}
+            chip={shownChip}
+            selected={row?.paper.id ?? null}
+            onChip={setChip}
+            onSelect={setSelected}
+            chips={FULLTEXT_CHIPS}
+            match={fulltextMatches}
+            flags={(r) => (
+              <>
+                {r.retrieval === "waiting" && <span className="chip warn">No PDF</span>}
+                {r.retrieval === "not_retrieved" && <span className="chip">Not retrieved</span>}
+                {r.linked.length > 0 && <span className="chip">{r.primary ? "Primary report" : "Linked report"}</span>}
+              </>
+            )}
+            keys="Choose a report to read its full text and decide."
+          />
+        </div>
+      )}
+    </div>
+  );
+}

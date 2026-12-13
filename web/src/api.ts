@@ -537,6 +537,8 @@ export interface ImportRun {
   filters: string | null;
   source_type: ImportSourceType | null;
   records_in_file: number | null;
+}
+
 /** A screening decision as the server records it (a full-text one names one reason, H8-3). */
 export interface ScreeningRecord {
   paper_id: string;
