@@ -19,6 +19,7 @@ from literate.core.store import ProjectStore
 ROUTER_MODULES: tuple[str, ...] = (
     "literate.api.appraisal",  # H8-5
     "literate.api.fulltext",  # H8-3
+    "literate.api.imports",  # H8-2
 )
 """Modules with a ``router(ctx)`` function; each H8 track adds its own line."""
 
