@@ -207,6 +207,8 @@ def _source_key(paper: PaperRecord) -> tuple[str, str]:
         return f"search:{paper.source}", f"Search: {paper.source}"
     if kind == "snowball":
         return "snowball", "Citation searching"
+    if kind == "import":  # an imported database export (H8-2)
+        return f"import:{paper.source}", f"Imported: {paper.source}"
     return "upload", "Uploaded"
 
 
