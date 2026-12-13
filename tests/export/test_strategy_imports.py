@@ -68,4 +68,3 @@ def test_csv_has_a_row_per_import(tmp_path: Path) -> None:
     assert imports[1]["platform"] == "Clarivate"
     upload = [r for r in rows if r["source"] == "upload"]
     assert upload[0]["platform"] == ""  # older rows are padded to the new columns
-
