@@ -147,6 +147,7 @@ def test_fulltext_decisions_are_kept_apart_from_title_abstract(systematic: Proje
     assert last_screening_stage(store) == "filter"  # full-text screening not yet begun
     entered = {"current_stage": FULLTEXT, "current_status": "not_started"}
     store.append("events", Event(kind="stage.approve", stage="filter", by=HUMAN, data=entered))
+    store.update_meta(current_stage=FULLTEXT)
     assert last_screening_stage(store) == FULLTEXT
     assert included_papers(store) == ["a", "d"]  # the full-text inclusions
     assert included_papers(store, "filter") == ["a", "d"]
@@ -310,7 +311,7 @@ def test_linking_reports_makes_one_study(systematic: ProjectStore) -> None:
 def test_a_registered_check_blocks_approval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(gates, "APPROVAL_CHECKS", {})
+    monkeypatch.setitem(gates.APPROVAL_CHECKS, "project", [])  # never replace the whole dict
     flow = ProjectFlow.create(tmp_path, "demo", "Review", "scoping")
 
     @gates.approval_check("project")
@@ -383,3 +384,25 @@ def test_an_import_merge_counts_in_identification(systematic: ProjectStore) -> N
     store.append("events", Event(kind=PAPERS_MERGED, by=HUMAN, data={"added": 1}))
     with pytest.raises(ValueError, match="neither a plan"):
         identification(store)
+
+
+def test_fulltext_ignores_papers_no_longer_candidates(systematic: ProjectStore) -> None:
+    store = systematic
+    for paper in ("a", "b", "c"):
+        store.append("decisions", _decision(paper, "filter", "include", HUMAN))
+        store.append("decisions", _decision(paper, FULLTEXT, "include", HUMAN))
+    entered = {"current_stage": FULLTEXT, "current_status": "not_started"}
+    store.append("events", Event(kind="stage.approve", stage="filter", by=HUMAN, data=entered))
+    store.update_meta(current_stage="review")
+    assert included_papers(store) == ["a", "b", "c"]
+    # a, excluded at title/abstract after a go-back; b, its report later marked not retrieved
+    store.append("decisions", _decision("a", "filter", "exclude", HUMAN, criterion="E1"))
+    store.append(
+        "retrievals", Retrieval(paper_id="b", status="not_retrieved", reason="gone", by=HUMAN)
+    )
+    assert list(final_decisions(store, FULLTEXT)) == ["c"]
+    assert included_papers(store) == ["c"]
+    # back at title/abstract, the review goes on with that phase's inclusions
+    store.update_meta(current_stage="filter")
+    assert last_screening_stage(store) == "filter"
+    assert included_papers(store) == ["b", "c"]

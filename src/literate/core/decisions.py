@@ -17,6 +17,7 @@ from literate.core.machine import RESERVED_APPROVERS, ApprovalError, require_hum
 from literate.core.models import MAX_DECISION_NOTE, Decision
 from literate.core.protocol import Protocol
 from literate.core.review_types import DECISION_VALUES, get_bundle
+from literate.core.stages import CHECKPOINTS
 from literate.core.store import ProjectStore
 from literate.core.versions import screening_versions
 
@@ -117,10 +118,17 @@ def final_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Final
     """Each decided library paper's final decision at ``stage``, in library order.
 
     A person's latest decision wins over the agent's current one, whether it confirms or
-    overturns it; a paper with neither is left out.
+    overturns it; a paper with neither is left out. At ``filter.fulltext`` only the current
+    :func:`fulltext_candidates` count, less the papers whose report was :func:`not_retrieved`: a
+    paper excluded at title/abstract after a go-back, or whose report is gone, has no full-text
+    decision that counts.
     """
     agent = latest_agent_decisions(store, stage)
     human = latest_human_decisions(store, stage)
+    if stage == FULLTEXT:  # only papers still going to full text, with a report to read (C3, C4)
+        eligible = set(fulltext_candidates(store)) - not_retrieved(store)
+        agent = {p: d for p, d in agent.items() if p in eligible}
+        human = {p: d for p, d in human.items() if p in eligible}
     final: dict[str, FinalDecision] = {}
     for paper in store.list_papers():
         if paper in human:
@@ -136,13 +144,18 @@ def last_screening_stage(store: ProjectStore) -> str:
 
     A systematic project that passed ``filter`` before full-text screening existed never entered
     ``filter.fulltext``; its inclusions stay those of ``filter``, so it is unchanged (H8-0). A
-    project at ``filter.fulltext`` or beyond uses the full-text decisions, and approving
+    project gone back before ``filter.fulltext`` uses ``filter``'s too, until full text is
+    reached again. A project at ``filter.fulltext`` or beyond uses the full-text decisions, and
+    approving
     ``filter.fulltext`` requires every candidate to be decided
     (:mod:`literate.core.screening_checks`).
     """
     used = get_bundle(store.meta.settings_bundle).checkpoints
     if FULLTEXT not in used:
         return FILTER
+    current = store.meta.current_stage
+    if current != "done" and CHECKPOINTS.index(current) < CHECKPOINTS.index(FULLTEXT):
+        return FILTER  # back before full text (a go-back): title/abstract's inclusions hold
     entered = any(
         e.kind.startswith("stage.") and e.data.get("current_stage") == FULLTEXT
         for e in store.read("events")
@@ -158,6 +171,15 @@ def included_papers(store: ProjectStore, stage: str | None = None) -> list[str]:
     """
     at = stage or last_screening_stage(store)
     return [p for p, f in final_decisions(store, at).items() if f.decision.decision == "include"]
+
+
+def not_retrieved(store: ProjectStore) -> set[str]:
+    """Papers whose newest :class:`~literate.core.models.Retrieval` record says their report was
+    not retrieved (PRISMA 2020: not assessed, and not an exclusion)."""
+    latest: dict[str, str] = {}
+    for record in store.read("retrievals"):
+        latest[record.paper_id] = record.status
+    return {paper for paper, status in latest.items() if status == "not_retrieved"}
 
 
 def fulltext_candidates(store: ProjectStore) -> list[str]:
