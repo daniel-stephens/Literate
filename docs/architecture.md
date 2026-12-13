@@ -583,6 +583,8 @@ upload that matches nothing counts under PRISMA 2020's other methods. `literate 
 `POST /projects/{slug}/imports` (the file as base64; `GET` lists the imports) call it, and the
 search-strategy appendix lists each import's source, platform, source type, query, date, limits,
 filters, file, SHA-256 and counts.
+On the web (H8-2b) the Gather page mounts `web/src/ImportExport.tsx`: the import form at
+`gather.upload` (the file read as base64 in the browser) and the list of past imports at every step.
 
 ## HTTP API (`literate.api.app`, H1-4a)
 
