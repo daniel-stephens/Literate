@@ -145,7 +145,7 @@ describe("ReportDocument", () => {
   it("shows a <script> in a paper title as text, in the references and the panel", async () => {
     server();
     const { container } = show();
-    const references = screen.getByText("References", { exact: false, selector: "summary" }).closest("details") as HTMLElement;
+    const references = screen.getByRole("heading", { name: /^References/ }).closest("details") as HTMLElement;
     expect(references).toHaveTextContent("<script>alert(1)</script> paper");
     await userEvent.click(within(references).getByRole("button", { name: "Script, 2024" }));
     const panel = screen.getByRole("complementary", { name: "Evidence from Script, 2024" });
@@ -165,7 +165,7 @@ describe("ReportDocument", () => {
     );
     expect(screen.getByText("Papers screened: 4.")).toBeVisible();
     expect(screen.getByText("Short answer.")).toBeVisible();
-    const question = screen.getByText("RQ1. Why?", { selector: "summary" }).closest("details");
+    const question = screen.getByRole("heading", { name: "RQ1. Why?" }).closest("details");
     expect(question).not.toHaveAttribute("open");
     expect(question).toHaveTextContent("Long findings.");
   });
@@ -175,7 +175,7 @@ describe("ReportDocument", () => {
     show();
     // the overview reads at once; the references are one line with their count, folded
     expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
-    const references = screen.getByText("References (2)", { selector: "summary" }).closest("details");
+    const references = screen.getByRole("heading", { name: "References (2)" }).closest("details");
     expect(references).not.toHaveAttribute("open");
     // the long evidence section and the markdown source are not on the page
     expect(screen.queryByRole("heading", { name: "Evidence" })).toBeNull();

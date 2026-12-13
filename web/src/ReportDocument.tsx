@@ -37,8 +37,11 @@ export default function ReportDocument({ slug, version, text, citations }: Props
           ) : (
             <details key={i} className="report-section">
               <summary>
-                <Inlines pieces={section.head.inlines} {...linking} />
-                {plain(section.head.inlines) === "References" && ` (${countItems(section.blocks)})`}
+                {/* still a heading, so the questions stay in the page's outline */}
+                <h2 className="report-section-title">
+                  <Inlines pieces={section.head.inlines} {...linking} />
+                  {plain(section.head.inlines) === "References" && ` (${countItems(section.blocks)})`}
+                </h2>
               </summary>
               <Blocks blocks={section.blocks} {...linking} />
             </details>

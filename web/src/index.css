@@ -1147,6 +1147,7 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .report-doc .report-section:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
 .report-doc .report-section > summary { cursor: pointer; padding: 0.7rem 0; font-weight: 600; font-size: 1.0625rem; line-height: 1.4; }
 .report-doc .report-section > summary:hover { color: var(--accent); }
+.report-doc .report-section-title { display: inline; margin: 0; font: inherit; color: inherit; }
 .report-doc .report-section[open] > summary { padding-bottom: 0.4rem; }
 .report-doc .report-section > :not(summary):first-of-type { margin-top: 0; }
 .report-doc .report-h3 { font-size: 1.0625rem; margin: 1.5rem 0 0.4rem; }
