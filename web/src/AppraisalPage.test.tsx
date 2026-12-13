@@ -358,4 +358,21 @@ describe("Appraisal page", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Save my judgement" }));
     await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")[0]).toMatchObject({ paper: "p-two", page: 1 }));
   });
+
+  it("wraps with k as with j, shows a refused keyboard confirm in the dialog, and never confirms over an open override", async () => {
+    const calls = server("awaiting_review", {
+      "POST /projects/demo/appraisal/confirm": { status: 422, body: { detail: "the project is at 'synthesis'" } },
+    });
+    await open();
+    await openCell(/^4 for Long study/); // the first judgement that needs the person
+    await userEvent.keyboard("k");
+    expect(await screen.findByRole("dialog", { name: "1 for Second study" })).toBeInTheDocument(); // the last one
+    await userEvent.keyboard("c");
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("the project is at 'synthesis'");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Override" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }).previousElementSibling as HTMLElement);
+    await userEvent.keyboard("c");
+    expect(posted(calls, "/projects/demo/appraisal/confirm")).toHaveLength(1);
+    expect(within(screen.getByRole("dialog")).getByRole("form", { name: "Your judgement" })).toBeInTheDocument();
+  });
 });

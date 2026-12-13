@@ -64,7 +64,6 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const [open, setOpen] = useState<Ref | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reload, setReload] = useState(0);
 
   const current = status.checkpoint === "appraisal";
   const named = person.trim() !== "";
@@ -84,7 +83,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     return () => {
       live = false;
     };
-  }, [slug, revision, reload]);
+  }, [slug, revision]);
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
@@ -111,7 +110,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   /** The next (or previous) judgement after ``from`` that a person has not confirmed. */
   function neighbour(from: Ref | null, direction: 1 | -1): Ref | null {
     const at = from ? queue.findIndex((q) => q.study === from.study && q.item === from.item) : -1;
-    const ordered = direction === 1 ? [...queue.slice(at + 1), ...queue.slice(0, at + 1)] : [...queue.slice(0, Math.max(at, 0))].reverse();
+    // both directions wrap around the grid
+    const forward = [...queue.slice(at + 1), ...queue.slice(0, at + 1)];
+    const ordered = direction === 1 ? forward : [...forward].reverse();
     const next = ordered.find((q) => q.open && !(from && q.study === from.study && q.item === from.item));
     return next ? { study: next.study, item: next.item } : null;
   }
@@ -123,23 +124,15 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     try {
       await work();
       setNotice(message);
+      setError(null);
       if (moveOn && done) setOpen(neighbour(done, 1) ?? done);
-      setReload((n) => n + 1);
-      onChanged();
+      onChanged(); // the stage view's revision reloads this page
       return null;
     } catch (err) {
       return (err as Error).message;
     } finally {
       setBusy(false);
     }
-  }
-
-  function confirmOpen() {
-    if (!open) return;
-    const { study, item } = open;
-    void record(() => api.confirmJudgement(slug, person.trim(), study, item), "Confirmed.", true).then((refused) => {
-      if (refused) setError(refused);
-    });
   }
 
   async function confirmStudy(study: AppraisalStudy) {
@@ -152,8 +145,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
         `Confirmed ${count(done.recorded.length, "judgement")} of ${title(study)}.` +
           (left > 0 ? ` Open ${left === 1 ? "the other" : `the other ${left}`} yourself: the quote was not found (${done.skipped.join(", ")}).` : ""),
       );
-      setReload((n) => n + 1);
-      onChanged();
+      onChanged(); // the stage view's revision reloads this page
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -161,20 +153,15 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     }
   }
 
-  // keyboard while the panel is open: j/k next / previous judgement that needs you, c confirm, Esc close
-  const keys = useRef<{ step: (direction: 1 | -1) => void; confirm: () => void; canConfirm: boolean }>({
-    step: () => {},
-    confirm: () => {},
-    canConfirm: false,
-  });
+  // keyboard while the panel is open: j/k next / previous judgement that needs you, Esc close (the
+  // panel itself handles c, so a refusal shows beside the judgement and an open override blocks it)
+  const keys = useRef<{ step: (direction: 1 | -1) => void }>({ step: () => {} });
   useEffect(() => {
     keys.current = {
       step: (direction) => {
         const next = neighbour(open, direction);
         if (next) setOpen(next);
       },
-      confirm: confirmOpen,
-      canConfirm: editable && named && !busy && openRecord !== null && isOpen(openRecord),
     };
   });
   useEffect(() => {
@@ -189,7 +176,6 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
       const key = event.key.toLowerCase();
       if (key === "j") keys.current.step(1);
       else if (key === "k") keys.current.step(-1);
-      else if (key === "c" && keys.current.canConfirm) keys.current.confirm();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -449,6 +435,20 @@ function JudgementPanel({
   const [editing, setEditing] = useState<{ judgement: string; reason: string; quote: string; page: number | null } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const canConfirm = editable && named && !busy && editing === null && isOpen(record);
+  const confirmKey = useRef(() => {});
+  useEffect(() => {
+    confirmKey.current = () => {
+      if (canConfirm) void onConfirm().then(setRefused);
+    };
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "c" && !typing(event)) confirmKey.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const pressedOutside = useRef(false); // a selection dragged out of the panel must not close it
 
   useEffect(() => {
