@@ -75,6 +75,26 @@ BLIND_NOTE = "the agent's verdicts stay hidden until you decide each paper yours
 """What a submission summary says instead of the counts in a two-reviewer review."""
 
 
+def screeners_text(reviewers: int) -> str:
+    """Who screens each record, as the exports report it (PRISMA 2020 item 8, PRISMA-ScR item 9).
+
+    ``reviewers`` is the settings bundle's count. Literate has one local user, so a two-reviewer
+    review is one person screening blind against the agent with a person adjudicating, never two
+    people (#430); the sentence says so rather than "2 reviewers".
+    """
+    if reviewers == 2:
+        return (
+            "Screeners (the review type's method): one person screens each record blind to the "
+            "agent's verdict, the agent screens it independently, and a person adjudicates each "
+            "disagreement. This is not two independent people: the agent's screening guide learns "
+            "from the same person's labels. The counts say what was done."
+        )
+    return (
+        "Screeners (the review type's method): the agent and one person, who checks the agent's "
+        "verdicts with them in view; no record is screened independently by two people."
+    )
+
+
 def is_dual(store: ProjectStore) -> bool:
     """Whether the project's review type screens with two reviewers (``reviewers == 2``)."""
     return store.settings.reviewers == 2

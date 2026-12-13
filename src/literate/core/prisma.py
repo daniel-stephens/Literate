@@ -339,8 +339,8 @@ DATABASES_AND_REGISTERS = "databases_and_registers"
 OTHER_METHODS = "other_methods"
 OTHER_METHOD_VIA = ("upload", "snowball")
 """``found_via`` heads of papers identified by other methods: uploads that matched no imported
-record (an upload that matched one attaches to it and keeps its ``found_via``) and citation
-searching."""
+record (an upload that matched one attaches to it and keeps its ``found_via``; an upload that a
+later import matched counts as that import's) and citation searching."""
 OTHER_SOURCE_TYPES = ("website", "other")
 """Import source types PRISMA 2020 puts in the other-methods column (websites, organisations)."""
 
@@ -403,11 +403,13 @@ class Prisma2020(BaseModel):
     records_from_other_sources: int = 0
     """Imports from websites or other sources (the other-methods column)."""
     records_uploaded: int = 0
-    """Uploads that matched no imported record (other methods)."""
+    """Uploads that matched no imported record (other methods); an upload an import's record
+    matched later counts in that import's column (:func:`imports_matching_uploads`)."""
     records_from_citation_searching: int = 0
     duplicates_removed: int = 0
     """Duplicate records removed before screening: :func:`identification`'s count, which reads
-    the merge events of searches and, once H8-2 (#382) lands, of imports."""
+    the merge events of searches and imports, less the import records that matched an earlier
+    upload (:func:`imports_matching_uploads`): those identified the paper in the import's column."""
     databases_and_registers: FlowColumn
     other_methods: FlowColumn
     studies_included: int = 0
@@ -444,6 +446,28 @@ def _reason(criterion: str, order: list[str]) -> str:
     return known[0] if known else (ids[0] if ids else OTHER)
 
 
+def imports_matching_uploads(store: ProjectStore) -> dict[str, str]:
+    """Uploaded papers that a later import's record matched, each with that import's run id.
+
+    An upload made before the search export that also holds it stays ``found_via: upload`` (the
+    import's record is merged into it as a duplicate, ``papers.merged`` ``merges``), yet the paper
+    was identified by that search: PRISMA 2020 counts it in the search's column, not as an upload
+    that matched no search (#430). The first import that matched it wins.
+    """
+    imported = {r.run_id for r in _imports(store)}
+    uploads = {p for p in store.list_papers() if store.read_paper(p).found_via == "upload"}
+    found: dict[str, str] = {}
+    for event in store.read("events"):
+        run = event.data.get(IMPORT_RUN)
+        if event.kind != PAPERS_MERGED or run not in imported:
+            continue
+        for pair in event.data.get("merges") or []:
+            into = str(pair[1]) if isinstance(pair, list) and len(pair) == 2 else None
+            if into in uploads:
+                found.setdefault(into, str(run))
+    return found
+
+
 def prisma_2020(store: ProjectStore) -> Prisma2020:
     """The PRISMA 2020 flow of ``store``: records per source, duplicates removed, both screening
     phases, reports not retrieved, exclusions per reason, and studies versus reports."""
@@ -476,9 +500,12 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
             by_type[s.source_type] = by_type.get(s.source_type, 0) + s.records
 
     columns: dict[str, list[str]] = {DATABASES_AND_REGISTERS: [], OTHER_METHODS: []}
+    matched = imports_matching_uploads(store)
     uploaded = 0
     for paper_id in store.list_papers():
         via = store.read_paper(paper_id).found_via
+        if via == "upload" and paper_id in matched:
+            via = f"import:{matched[paper_id]}"  # found by that search too: its column, not upload
         head, _, run = via.partition(":")
         uploaded += via == "upload"
         elsewhere = head in OTHER_METHOD_VIA or imported.get(run) in OTHER_SOURCE_TYPES
@@ -530,7 +557,9 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
         records_from_other_sources=sum(by_type.get(t, 0) for t in OTHER_SOURCE_TYPES),
         records_uploaded=uploaded,
         records_from_citation_searching=ident.records_from_citation_searching,
-        duplicates_removed=ident.duplicates_removed,
+        # an import's record that matched an earlier upload is that paper, now in the import's
+        # column: it identified the paper, so it is not a duplicate removed (#430)
+        duplicates_removed=ident.duplicates_removed - len(matched),
         databases_and_registers=main,
         other_methods=other,
         studies_included=len(study_ids),

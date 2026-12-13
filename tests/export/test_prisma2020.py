@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import date
 from pathlib import Path
 
@@ -145,3 +146,23 @@ def test_the_reports_api_lists_and_serves_the_2020_checklist(two_phase: ProjectF
     assert not any(n.startswith("prisma_scr_checklist") for n in names)
     got = client.get(f"/projects/sr/reports/{CHECKLIST_2020_MD}")
     assert got.status_code == 200 and got.text.startswith("# PRISMA 2020 checklist")
+
+
+TWO_PEOPLE = re.compile(r"\b(2|two) (human )?reviewers?\b|reviewer\(s\)", re.IGNORECASE)
+"""What no export may say: one person screened, blind against the agent (#430)."""
+
+
+def test_item_8_says_who_screened(two_phase: ProjectFlow) -> None:  # noqa: F811
+    recorded = _by_item(two_phase)["8"][1]
+    assert recorded.startswith(
+        "Screeners (the review type's method): one person screens each record blind to the "
+        "agent's verdict, the agent screens it independently, and a person adjudicates each "
+        "disagreement. This is not two independent people"
+    )
+    assert "The counts say what was done. Title and abstract:" in recorded
+    assert not TWO_PEOPLE.search(recorded)
+    files, _ = export_all(two_phase.store)
+    for name in files:
+        if name.endswith((".md", ".csv", ".json")):
+            text = two_phase.store.read_report_artifact(name)
+            assert not TWO_PEOPLE.search(text), name

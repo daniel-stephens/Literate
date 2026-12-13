@@ -55,9 +55,51 @@ to $2.24 with gpt-4.1; not every run reached the report, and they predate guide 
 rounds and the blind check, which add calls. Cost grows with the number of papers; a local LLM costs
 nothing.
 
-**Not in this version.** Database search and snowballing are switched off (papers come in by
-upload). Systematic and rapid reviews exist as settings, but their own checklists (PRISMA 2020,
-risk of bias) are not built yet: use the scoping type.
+**Not in this version.** Database search and snowballing are switched off: papers come in by
+upload, or from the export of a search you ran yourself. Rapid reviews exist as settings only.
+
+### A systematic review
+
+Choose **Systematic** when you create the project. The scoping steps above stay; these differ, in
+order (`docs/architecture.md` has the detail):
+
+1. **Your searches.** Run each search in the database yourself and import its export (RIS,
+   MEDLINE `.nbib`, BibTeX or CSV) on the Gather page (**Import a database export**) with the exact
+   query and date. Upload the PDFs you have; a PDF that matches an imported record is attached to it.
+2. **Two screening steps, blind.** At title and abstract, and again at full text, you decide every
+   paper without seeing the agent's verdict ("Hidden until you decide"); the agent screens on its
+   own. This is one person and an agent, not two people, and the reports say so. Where you differ,
+   the **Disagreements** panel shows both reasons and a person (you or a second named person)
+   adjudicates. The **Full text** step runs the full-text agent, takes one reason per exclusion,
+   and lets you mark a report not retrieved or link reports of one study.
+3. **Appraisal.** **Run the appraisal agent**: it judges each included study against the
+   appraisal tool, quoting the paper; you confirm or override every judgement before approving.
+4. **Synthesis plan and certainty.** On the Synthesis page, **Draft the plan with the agent**
+   (which studies are combined, and how), edit it and approve it; then **Rate certainty with the
+   agent** for each outcome and override any level with a reason. The report waits for an approved
+   plan.
+5. **Registration, funding and competing interests.** Record them in the form on the Synthesis
+   page (or `PUT /projects/{slug}/reporting`); the PRISMA 2020 checklist reports them.
+6. **Exports.** As for a scoping review, plus the PRISMA 2020 checklist
+   (`prisma_2020_checklist.md`), the two-phase PRISMA 2020 flow, the full-text exclusions with
+   reasons (`fulltext_excluded.csv`) and the appraisal table (`appraisal.csv`). `methods.md` names
+   every role the agents had, from the log.
+
+From the command line (scoping, full text, appraisal and synthesis are on the web pages above):
+
+```
+literate new my-sr --name "Pair programming and defects" --type systematic
+literate approve my-sr project
+literate import my-sr scopus.ris --source Scopus --query "TITLE-ABS-KEY(pair programming)" --date 2026-12-01
+literate approve my-sr gather.upload
+literate decide my-sr p-1a2b3c exclude --criterion E1 --reason "not empirical"
+literate status my-sr
+literate export my-sr
+```
+
+Keys go in a git-ignored `.env` in the folder you run `literate serve` from (`make web` runs it
+at the repository root; `OPENAI_API_KEY=...`): the server reads it, and a variable already set in
+your shell wins.
 
 ## For developers
 
