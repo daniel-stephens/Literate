@@ -39,6 +39,7 @@ from pathlib import Path
 from literate import __version__
 from literate.core.amend import amendments
 from literate.core.answers import final_answers
+from literate.core.appraisal import APPRAISAL_DESIGN_CORRECTED, included_studies
 from literate.core.calibration import calibration_report, cohen_kappa
 from literate.core.decisions import (
     FILTER,
@@ -501,6 +502,20 @@ def _appraisal(doc: _Doc, store: ProjectStore) -> int:
         f"{doc.n(len(both) - same, src, 'appraisal.overrides')}.",
         "",
     )
+    corrected = {
+        (e.data.get("study_id"), e.data.get("design"))
+        for e in store.read("events")
+        if e.kind == APPRAISAL_DESIGN_CORRECTED and e.by is not None and is_person(e.by)
+    }  # counted while the study still carries the corrected design (a re-run may replace it)
+    designs = [s for s in included_studies(store) if (s.study_id, s.design) in corrected]
+    if designs:
+        doc.add(
+            "Study designs corrected by a person, with a reason: "
+            f"{doc.n(len(designs), '../events.jsonl', 'appraisal.designs_by_person')} "
+            f"({', '.join(_code(f'{s.study_id}: {s.design}') for s in designs[:10])}"
+            f"{', …' if len(designs) > 10 else ''}).",
+            "",
+        )
     return sum(1 for k in agent if k not in person)
 
 
