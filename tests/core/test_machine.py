@@ -58,7 +58,7 @@ def test_new_project_starts_at_project(machine: StageMachine) -> None:
 
 
 def test_happy_path_through_all_checkpoints(machine: StageMachine, store: ProjectStore) -> None:
-    for checkpoint in CHECKPOINTS[:-1]:
+    for checkpoint in machine.checkpoints[:-1]:
         assert machine.current_checkpoint == checkpoint
         assert machine.status == "not_started"
         machine.start_drafting(checkpoint)
@@ -428,14 +428,15 @@ def test_corrupt_last_event_is_rejected_without_touching_meta(
 
 
 def test_done_is_terminal(machine: StageMachine) -> None:
-    for checkpoint in CHECKPOINTS[:-1]:
+    for checkpoint in machine.checkpoints[:-1]:
         _pass(machine, checkpoint)
     assert machine.is_done
     for action in [*NON_APPROVE_ACTIONS, "approve"]:
         with pytest.raises(TransitionError):
             _do(machine, action, "done")
     assert machine.status == "approved"
-    assert len([e for e in machine.history() if e.kind == "stage.approve"]) == len(CHECKPOINTS) - 1
+    approvals = [e for e in machine.history() if e.kind == "stage.approve"]
+    assert len(approvals) == len(machine.checkpoints) - 1
 
 
 # ---- design rule ---------------------------------------------------------------------------------
@@ -532,7 +533,7 @@ def test_go_back_to_an_earlier_checkpoint(machine: StageMachine, store: ProjectS
 
 
 def test_go_back_from_the_end(machine: StageMachine) -> None:
-    for checkpoint in CHECKPOINTS[:-1]:
+    for checkpoint in machine.checkpoints[:-1]:
         _pass(machine, checkpoint)
     assert machine.is_done
     machine.go_back("scoping", "the question changed", by=HUMAN)

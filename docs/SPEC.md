@@ -74,7 +74,10 @@ All writes go through one `ProjectStore` class: append-only for `.jsonl`, new ve
 documents, atomic file replace. Nothing else writes to the project folder.
 
 ### 3.2 Stage machine
-Stages: `project → scoping → gather → filter → review → synthesis → done`.
+Stages: `project → scoping → gather → filter → review → appraisal → synthesis → done`.
+A review type uses only the checkpoints its bundle lists (`ReviewSettings.checkpoints`): a systematic
+review adds `filter.fulltext` (full-text screening, after `filter`, the title/abstract phase) and
+`appraisal`; a scoping review uses neither (H8-0).
 `gather` covers upload, database search and citation snowballing (sub-steps, each with its own
 checkpoint). Checkpoint status per stage: `not_started → drafting → awaiting_review → approved` or
 `→ sent_back → drafting`, plus `failed`. Rules:
@@ -162,8 +165,9 @@ the human labels come from `eval/labels/*.yaml`.
   highlighted.
 
 ## 4. Non-goals for v0
-Accounts and auth beyond a single local user; a hosted database; systematic and rapid review features
-beyond their bundles; paywalled full-text retrieval; deployment.
+Accounts and auth beyond a single local user; a hosted database; rapid review features beyond their
+bundle; paywalled full-text retrieval; deployment; meta-analysis (pooled estimates need checking
+against published meta-analyses first). Systematic review features are H8 (§7).
 
 ## 5. Quality bar
 - `make check` green on every merge.
@@ -396,3 +400,29 @@ pipeline to complete"; taken one at a time, after H2-16; with H3-6, H3-4b and H3
   would exclude the person's own uploaded papers are flagged on the Scoping page (found on *Corpus
   Generation*: I2 excluded the papers closest to the review's subject).
 - H7-3 The Review workspace (H5-10, PR #313) gets the review it is owed and is merged or closed.
+
+**H8 — Systematic review** (owner's request, 2026-12-13: "the systematic literature review
+pipeline … everything needs a good provable reason"). Reported against PRISMA 2020 with PRISMA-S;
+for computing and AI reviews the SEGRESS adaptations (Kitchenham, Madeyski & Budgen, IEEE TSE 2023).
+Each item's reasons and acceptance criteria are in its issue (#381–#388). Order: H8-0 first; then the
+rest in parallel, each split into a (core, agent, API, exports) and b (web) where large.
+- H8-0 The contract (#381): checkpoints per review type (`filter.fulltext` and `appraisal` for
+  systematic only); stage-aware screening decisions; records for reports not retrieved, studies
+  and their reports, appraisals, imported searches, registration, funding and competing interests,
+  protocol outcomes; approval checks and API routers per track; title/abstract-only tools for a
+  systematic review's `filter`.
+- H8-2 Import a database export (RIS, BibTeX, PubMed `.nbib`, CSV) as a reproducible search record
+  with source, platform, query, limits, filters and date; duplicates counted from the log (#382).
+- H8-3 Full-text screening: one reason per exclusion, reports not retrieved kept apart from
+  exclusions, reports linked into studies, the excluded-reports table (#383).
+- H8-4 Blind screening by the person, the agent screening independently, disagreements adjudicated;
+  agreement, kappa with prevalence and the agent's recall reported, claiming no second human (#384).
+- H8-5 Appraisal per study with a published checklist (software-engineering quality criteria after
+  Dybå & Dingsøyr 2008; MMAT 2018 as an alternative); quotes for judgements, "not reported" allowed
+  and confirmed by a person; no overall score (#385).
+- H8-6 A synthesis plan (SWiM) approved before synthesis; certainty per outcome adapted from GRADE
+  for software engineering, labelled as adapted, computed in code with a person's override (#386).
+- H8-7 The PRISMA 2020 checklist (every item and sub-item) and the PRISMA 2020 flow in its terms:
+  records, reports, studies, and an "other methods" column (#387).
+- H8-8 The methods section generated from the log, with the AI's role and its limits, and the data
+  availability bundle (#388).

@@ -128,6 +128,15 @@ class Criterion(_Frozen):
     text: Text
 
 
+class Outcome(_Frozen):
+    """An outcome or finding the review rates the certainty of (H8-6): the key of a certainty
+    row and of the summary-of-findings table (PRISMA 2020 items 10a, 15, 22)."""
+
+    id: str = Field(pattern=r"^O[1-9]\d*$")
+    name: Text
+    description: Text | None = None
+
+
 class Recommendation(_Frozen):
     """The agent's recommended review type and why."""
 
@@ -172,9 +181,14 @@ class Protocol(_Frozen):
     recommendation: Recommendation | None = None
     clarifying_questions: tuple[Text, ...] = Field(default=(), max_length=MAX_CLARIFYING)
     suggestions: tuple[Suggestion, ...] = Field(default=(), max_length=MAX_SUGGESTIONS)
+    outcomes: tuple[Outcome, ...] = Field(default=(), max_length=MAX_QUESTIONS)
+    """The outcomes certainty is rated for (H8-6); empty for a review that rates none."""
 
     @model_validator(mode="after")
     def _ids_consistent(self) -> Protocol:
+        outcome_ids = [o.id for o in self.outcomes]
+        if len(set(outcome_ids)) != len(outcome_ids):
+            raise ValueError("outcome ids must be unique")
         suggestion_ids = [s.id for s in self.suggestions]
         if len(set(suggestion_ids)) != len(suggestion_ids):
             raise ValueError("suggestion ids must be unique")

@@ -32,6 +32,7 @@ from pydantic import ValidationError
 
 from literate.core.models import (
     Answer,
+    Appraisal,
     ChatMessage,
     CostRecord,
     Decision,
@@ -39,8 +40,10 @@ from literate.core.models import (
     PageText,
     PaperRecord,
     ProjectMeta,
+    Retrieval,
     SearchRun,
     StoreModel,
+    Study,
 )
 from literate.core.paths import SLUG_PATTERN, validate_filename, validate_id, validate_slug
 from literate.core.review_types import REVIEW_TYPES, ReviewSettings, get_bundle, validate_bundle
@@ -59,17 +62,33 @@ FILE_MODE = 0o600
 would otherwise follow the umask)."""
 SUBDIRS = ("brief", "protocol", "files", "papers", "text", "searches", "notes", "reports")
 
-LogName = Literal["decisions", "answers", "chat", "events", "costs"]
+LogName = Literal[
+    "decisions", "answers", "chat", "events", "costs", "retrievals", "studies", "appraisals"
+]
 LOGS: dict[str, type[StoreModel]] = {
     "decisions": Decision,
     "answers": Answer,
     "chat": ChatMessage,
     "events": Event,
     "costs": CostRecord,
+    "retrievals": Retrieval,
+    "studies": Study,
+    "appraisals": Appraisal,
 }
+ADDED_LOGS = frozenset({"retrievals", "studies", "appraisals"})
+"""Logs added after projects already existed (H8): a project made before them has no file, so a
+missing one reads as empty and the first append creates it. Every other missing log is damage."""
 
 DocumentKind = Literal[
-    "brief", "protocol", "directions", "report", "query_plan", "snowball", "guide"
+    "brief",
+    "protocol",
+    "directions",
+    "report",
+    "query_plan",
+    "snowball",
+    "guide",
+    "synthesis_plan",
+    "certainty",
 ]
 # kind -> (folder, file name pattern with the version number)
 VERSIONED: dict[str, tuple[str, str]] = {
@@ -80,6 +99,8 @@ VERSIONED: dict[str, tuple[str, str]] = {
     "query_plan": ("searches", "plan.v{n:03d}.yaml"),
     "snowball": ("searches", "snowball.v{n:03d}.yaml"),
     "guide": ("protocol", "screening-guide.v{n:03d}.yaml"),
+    "synthesis_plan": ("reports", "synthesis-plan.v{n:03d}.yaml"),
+    "certainty": ("reports", "certainty.v{n:03d}.yaml"),
 }
 
 
@@ -228,7 +249,9 @@ def _append_line(target: Path, line: str) -> None:
     """Append one line (no newline inside) to ``target`` and flush it to disk."""
     if "\n" in line:
         raise ValueError("a log record must serialise to a single line")
-    with open(target, "a", encoding="utf-8") as handle:
+    # O_CREAT with the owner-only mode: an added log (ADDED_LOGS) is created by its first append.
+    fd = os.open(target, os.O_WRONLY | os.O_APPEND | os.O_CREAT, FILE_MODE)
+    with open(fd, "a", encoding="utf-8") as handle:
         handle.write(line + "\n")
         handle.flush()
         os.fsync(handle.fileno())
@@ -524,6 +547,8 @@ class ProjectStore:
             raise ValueError(f"unknown log {log!r}; expected one of {sorted(LOGS)}")
         target = self._path / f"{log}.jsonl"
         if not target.is_file():
+            if log in ADDED_LOGS and not target.exists():
+                return target, LOGS[log]
             raise CorruptProjectError(f"{target.name} is missing from the project folder")
         return target, LOGS[log]
 
@@ -554,6 +579,12 @@ class ProjectStore:
     def read(self, log: Literal["events"]) -> list[Event]: ...
     @overload
     def read(self, log: Literal["costs"]) -> list[CostRecord]: ...
+    @overload
+    def read(self, log: Literal["retrievals"]) -> list[Retrieval]: ...
+    @overload
+    def read(self, log: Literal["studies"]) -> list[Study]: ...
+    @overload
+    def read(self, log: Literal["appraisals"]) -> list[Appraisal]: ...
 
     def read(self, log: LogName) -> list[Any]:
         """All records of a log, in the order they were appended.
@@ -564,6 +595,8 @@ class ProjectStore:
         """
         target, model = self._log_file(log)
         records: list[StoreModel] = []
+        if not target.exists():  # an added log a project made before it has not written yet
+            return records
         with open(target, encoding="utf-8") as handle:
             for number, line in enumerate(handle, start=1):
                 if not line.strip():

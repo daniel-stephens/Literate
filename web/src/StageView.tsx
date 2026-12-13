@@ -23,12 +23,14 @@ import ProtocolDocument from "./ProtocolDocument";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
 import {
-  GATHER_STEPS,
   STAGES,
   aboutStage,
   nextStep,
+  positionIn,
   searchOn,
   stageIndex,
+  stagesFor,
+  stepLabel,
   stageLabel,
   stageOf,
   stageTitle,
@@ -212,7 +214,12 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
 
   return (
     <div className="stage">
-      <StageRail checkpoint={checkpoint} viewing={viewing} onSelect={setView} />
+      <StageRail
+        checkpoint={checkpoint}
+        checkpoints={status.checkpoints}
+        viewing={viewing}
+        onSelect={setView}
+      />
       <div className="stage-column">
         <header className="stage-head">
           <div>
@@ -631,21 +638,24 @@ function AboutNote({ title, body }: { title: string; body: string }) {
 
 function StageRail({
   checkpoint,
+  checkpoints,
   viewing,
   onSelect,
 }: {
   checkpoint: string;
+  checkpoints?: string[];
   viewing: string;
   onSelect: (stage: string) => void;
 }) {
-  const currentIndex = checkpoint === "" ? -1 : stageIndex(checkpoint);
+  const stages = stagesFor(checkpoints);
+  const currentIndex = checkpoint === "" ? -1 : positionIn(stages, checkpoint);
   return (
     <nav className="rail" aria-label="Review stages">
       <ol>
-        {STAGES.map((stage, index) => {
+        {stages.map((stage, index) => {
           const state = index < currentIndex ? "done" : index === currentIndex ? "current" : "ahead";
           const sub =
-            state === "done" ? "Done" : state === "current" ? (GATHER_STEPS[checkpoint] ?? "Now") : "";
+            state === "done" ? "Done" : state === "current" ? (stepLabel(checkpoint, checkpoints) ?? "Now") : "";
           return (
             <li key={stage.id} className={`${state}${viewing === stage.id ? " viewing" : ""}`}>
               <button

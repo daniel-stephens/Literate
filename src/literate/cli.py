@@ -191,6 +191,9 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("settings_bundle", store.meta.settings_bundle)
     out.fact("protocol_version", store.meta.protocol_version)
     out.fact("checkpoint", machine.current_checkpoint)
+    out.fact(
+        "checkpoints", list(machine.checkpoints), f"checkpoints: {' → '.join(machine.checkpoints)}"
+    )
     out.fact("status", machine.status)
     out.fact("done", machine.is_done)
     out.fact("papers", len(store.list_papers()))

@@ -128,6 +128,14 @@ def _surname(author: str) -> str:
     return author.split()[-1]
 
 
+PENDING_VIEWS: dict[str, str] = {
+    "filter.fulltext": "full-text screening has nothing to show yet (H8-3)",
+    "appraisal": "appraisal has nothing to show yet (H8-5)",
+}
+"""Checkpoints of the systematic review contract whose view their own issue adds; until then,
+``show`` says so instead of falling through to another stage's content."""
+
+
 def checkpoint_view(store: ProjectStore, checkpoint: str) -> View:
     """The facts ``literate show`` prints for ``checkpoint`` (any checkpoint but ``done``)."""
     out = View()
@@ -157,6 +165,9 @@ def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
         return
     if checkpoint == "filter":
         _show_filter(store, out)
+        return
+    if checkpoint in PENDING_VIEWS:  # H8-0: the stage's own view comes with its track
+        out.fact("view", None, PENDING_VIEWS[checkpoint])
         return
     if checkpoint == "review":
         _show_review(store, out)

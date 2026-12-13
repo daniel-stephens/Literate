@@ -218,7 +218,7 @@ class StageTools:
         """
         self._registry = registry
         self._context = context
-        self._allowed = ordered_allowed_tools(context.checkpoint)
+        self._allowed = ordered_allowed_tools(context.checkpoint, context.store.meta.review_type)
 
     @property
     def checkpoint(self) -> str:

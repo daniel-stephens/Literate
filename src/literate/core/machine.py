@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from literate.core.models import Event
+from literate.core.review_types import UnknownBundleError, get_bundle
 from literate.core.stages import (
     CHECKPOINTS,
     STATUSES,
@@ -89,6 +90,15 @@ class StageMachine:
                 store.update_meta(current_stage=stage, stage_status=status)
         self._stage = stage
         self._status: str = status
+        try:
+            self._used: tuple[str, ...] = get_bundle(meta.settings_bundle).checkpoints
+        except UnknownBundleError as exc:
+            raise CorruptProjectError(f"project.yaml names {exc}") from exc
+
+    @property
+    def checkpoints(self) -> tuple[str, ...]:
+        """The checkpoints this project's review type uses, in order (H8-0, contract C2)."""
+        return self._used
 
     @staticmethod
     def _check_state(stage: str, status: str, source: str) -> None:
@@ -227,6 +237,8 @@ class StageMachine:
         self._check_human(by, "go back", allow_auto=False)
         if not is_checkpoint(to) or to == "done":
             raise TransitionError(f"cannot go back to {to!r}: not a checkpoint")
+        if to not in self._used:
+            raise TransitionError(f"cannot go back to {to!r}: this review type does not use it")
         if CHECKPOINTS.index(to) >= CHECKPOINTS.index(self._stage):
             raise TransitionError(
                 f"cannot go back to {to!r}: it is not before the current checkpoint {self._stage!r}"
@@ -282,7 +294,7 @@ class StageMachine:
             )
         current_stage, current_status = stage, to_status
         if advance:
-            following = next_checkpoint(stage)
+            following = next_checkpoint(stage, self._used)
             assert following is not None  # ``done`` is rejected above, so there is always a next
             current_stage = following
             current_status = "approved" if following == "done" else "not_started"

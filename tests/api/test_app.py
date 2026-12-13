@@ -450,8 +450,9 @@ def test_every_checkpoint_view_matches_the_cli(
     to_synthesis(flow)  # people screened and answered; the review is approved
     tracker = CostTracker(flow.store, budget_usd=5.0)
     assert run_synthesis(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker).ok
-    shown = [c for c in CHECKPOINTS if c != "done"]
-    assert len(shown) == 8
+    shown = [c for c in flow.machine.checkpoints if c != "done"]
+    assert len(shown) == 8  # a scoping review: no full-text screening or appraisal
+    assert set(CHECKPOINTS) - set(shown) == {"done", "filter.fulltext", "appraisal"}
     for checkpoint in shown:
         api = client.get(f"/projects/views/checkpoints/{checkpoint}")
         assert api.status_code == 200, checkpoint
