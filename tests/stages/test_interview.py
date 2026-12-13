@@ -209,8 +209,33 @@ def test_a_revised_draft_says_so_in_the_chat(flow: ProjectFlow, tracker: CostTra
         flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker, "Add 2019.", HUMAN
     )
     texts = [m.text for m in flow.store.read("chat")]
-    assert "Draft v2 of the protocol is ready for you to read." in texts
-    assert "Draft v1 of the protocol is ready for you to read." not in texts
+    assert (
+        "Draft v2 of the protocol is ready for you to read. "
+        "Its questions and criteria are the same as v1."
+    ) in texts
+    assert not any(t.startswith("Draft v1 ") for t in texts)
+
+
+def test_a_revised_draft_says_what_changed(flow: ProjectFlow, tracker: CostTracker) -> None:
+    # #224: compared with the version the person last saw
+    run_scoping(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker)
+    revised = _output(inclusion=["Evaluates an LLM", "Published 2019 or later"])
+    revise_scoping(flow, FakeRuntime([FakeTurn.final(revised)], tracker), tracker, "2019+", HUMAN)
+    said = [m.text for m in flow.store.read("chat") if m.text.startswith("Draft v2 ")]
+    assert said == [
+        "Draft v2 of the protocol is ready for you to read. What changed from v1:\n"
+        "- Inclusion: added “Published 2019 or later”"
+    ]
+
+
+def test_a_draft_that_cannot_be_compared_says_why(flow: ProjectFlow, tracker: CostTracker) -> None:
+    run_scoping(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker)
+    flow.store.write_version("protocol", "not: [a protocol")  # a broken v2 on disk
+    revise_scoping(
+        flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker, "Again.", HUMAN
+    )
+    said = [m.text for m in flow.store.read("chat") if m.text.startswith("Draft v3 ")]
+    assert len(said) == 1 and "It could not be compared with v2: " in said[0]
 
 
 # ---- H1-9a: research questions, one question a turn, 10 then up to 5 more ------------------------

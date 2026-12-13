@@ -27,6 +27,7 @@ from literate.core.protocol import (
     Question,
     merge_questions,
     parse_question_list,
+    protocol_changes,
     protocol_from_output,
     protocol_from_yaml,
     protocol_to_yaml,
@@ -175,13 +176,14 @@ def run_scoping(
     except (ProtocolError, ValueError) as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
     store = flow.store
+    previous = store.read_latest("protocol")
     version = store.write_version("protocol", protocol_to_yaml(protocol))
-    if version > 1:  # a later draft: say so, so the conversation shows where it was revised
+    if previous is not None:  # a later draft: say so and what changed, where it was revised
         store.append(
             "chat",
             ChatMessage(
                 role="agent",
-                text=f"Draft v{version} of the protocol is ready for you to read.",
+                text=_revised_text(version, previous, protocol),
                 stage=CHECKPOINT,
             ),
         )
@@ -260,6 +262,20 @@ def _first_message(
     if latest:
         parts.append(f"A previous draft exists: protocol v{latest[-1]} (read_protocol).")
     return "\n\n".join(parts)
+
+
+def _revised_text(version: int, previous: tuple[int, str], protocol: Protocol) -> str:
+    """The chat line for a later draft: that it is ready, and what changed from the version
+    before it, which is the one the person last saw, whether drafted or edited by them (#224)."""
+    ready = f"Draft v{version} of the protocol is ready for you to read."
+    before, text = previous
+    try:
+        changes = protocol_changes(protocol_from_yaml(text), protocol)
+    except (ProtocolError, ValueError) as exc:  # said, not hidden: the draft itself is fine
+        return f"{ready} It could not be compared with v{before}: {exc}"
+    if not changes:
+        return f"{ready} Its questions and criteria are the same as v{before}."
+    return f"{ready} What changed from v{before}:\n" + "\n".join(f"- {c}" for c in changes)
 
 
 def _summary(protocol: Protocol, version: int) -> str:

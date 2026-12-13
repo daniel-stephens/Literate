@@ -662,3 +662,73 @@ def merge_questions(user: Sequence[Question], agent: Sequence[Question]) -> tupl
             q.model_copy(update={"id": f"Q{len(out) + 1}", "source": "agent", "duplicate_of": twin})
         )
     return tuple(Question.model_validate(q.model_dump()) for q in out)
+
+
+CHANGES_SHOWN = 3
+"""How many added or removed items a line of :func:`protocol_changes` names before "and N more"."""
+_QUOTE_CHARS = 60
+
+
+def protocol_changes(old: Protocol, new: Protocol) -> tuple[str, ...]:
+    """What changed from ``old`` to ``new``, one short line per part that changed (#224).
+
+    Items are matched by their text, not their id, because ids are renumbered when one is removed:
+    a reworded item reads as one removed and one added. A question whose text is kept but whose
+    answer type, categories or kind changed reads as changed. Empty when nothing a reader of the
+    draft would see changed."""
+    lines: list[str] = []
+    if old.review_question != new.review_question:
+        lines.append(f"Review question: now {_quoted(new.review_question)}")
+    lines += _set_change(
+        "Research questions",
+        [r.text for r in old.research_questions],
+        [r.text for r in new.research_questions],
+    )
+    old_q = {q.text: q for q in old.questions}
+    new_q = {q.text: q for q in new.questions}
+    changed = [
+        text
+        for text, q in new_q.items()
+        if text in old_q
+        and (q.answer_type, q.categories, q.kind)
+        != (old_q[text].answer_type, old_q[text].categories, old_q[text].kind)
+    ]
+    lines += _set_change("Questions", list(old_q), list(new_q), changed)
+    lines += _set_change(
+        "Inclusion", [c.text for c in old.inclusion], [c.text for c in new.inclusion]
+    )
+    lines += _set_change(
+        "Exclusion", [c.text for c in old.exclusion], [c.text for c in new.exclusion]
+    )
+    lines += _set_change("Outcomes", [o.name for o in old.outcomes], [o.name for o in new.outcomes])
+    old_type = old.recommendation.review_type if old.recommendation else None
+    new_type = new.recommendation.review_type if new.recommendation else None
+    if old_type != new_type and new_type is not None:
+        lines.append(f"Recommended review type: now {new_type}")
+    return tuple(lines)
+
+
+def _set_change(
+    part: str, old: Sequence[str], new: Sequence[str], changed: Sequence[str] = ()
+) -> list[str]:
+    added = [t for t in new if t not in old]
+    removed = [t for t in old if t not in new]
+    said = [
+        f"{verb} {_some(items)}"
+        for verb, items in (("added", added), ("removed", removed), ("changed", changed))
+        if items
+    ]
+    return [f"{part}: " + "; ".join(said)] if said else []
+
+
+def _some(items: Sequence[str]) -> str:
+    shown = ", ".join(_quoted(t) for t in items[:CHANGES_SHOWN])
+    more = len(items) - CHANGES_SHOWN
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
+def _quoted(text: str) -> str:
+    text = " ".join(text.split())
+    if len(text) > _QUOTE_CHARS:
+        text = text[: _QUOTE_CHARS - 1].rstrip() + "…"
+    return f"“{text}”"
