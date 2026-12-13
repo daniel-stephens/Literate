@@ -63,7 +63,14 @@ export function Retrieval({
             <button type="submit" disabled={!named || busy || markReason.trim() === ""}>
               {gone ? "Mark retrieved" : "Mark not retrieved"}
             </button>
-            <button type="button" className="secondary" onClick={() => setMarking(false)}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setMarking(false);
+                setMarkReason("");
+              }}
+            >
               Cancel
             </button>
           </div>
@@ -89,6 +96,10 @@ export function StudyLink({
   const chosen = [row.paper.id, ...others];
   // the primary report the form will send: the one chosen, or this report once that is unticked
   const lead = chosen.includes(primary) ? primary : row.paper.id;
+  // the link as it stands already: saving it again would change nothing
+  const same =
+    lead === row.study && others.length === row.linked.length && others.every((id) => row.linked.includes(id));
+  const canLink = named && !busy && others.length > 0 && !same;
   return (
     <section className="study" aria-label="Study">
       <h3>Study</h3>
@@ -111,7 +122,7 @@ export function StudyLink({
           className="decide-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (named && !busy && others.length > 0) onLink(chosen, lead);
+            if (canLink) onLink(chosen, lead);
           }}
         >
           <p className="hint">
@@ -145,7 +156,7 @@ export function StudyLink({
             ))}
           </fieldset>
           <div className="actions">
-            <button type="submit" disabled={!named || busy || others.length === 0}>
+            <button type="submit" disabled={!canLink}>
               Link the reports
             </button>
             <button type="button" className="secondary" onClick={() => setLinking(false)}>
