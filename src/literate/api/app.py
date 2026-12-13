@@ -98,6 +98,7 @@ from literate.core.store import (
     StoreError,
     UnknownRecordError,
 )
+from literate.core.synthesis_plan import require_plan
 from literate.core.views import checkpoint_view
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.ingest.upload import UploadError, library_summary, submit_library, upload_data
@@ -979,6 +980,8 @@ def create_app(
                     f"cannot run {checkpoint}: the project is at {machine.current_checkpoint} "
                     f"({machine.status})"
                 )
+            if checkpoint == "synthesis":
+                require_plan(project.store)  # H8-6: systematic reviews need an approved plan
             if checkpoint == "gather.search" and queries_ready(project):
                 if body.request or body.runtime or body.model:
                     raise InputError(

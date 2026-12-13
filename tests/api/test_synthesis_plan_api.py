@@ -1,0 +1,72 @@
+"""The synthesis plan endpoints (issue #412, H8-6a1, from #386)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from literate.api.app import create_app
+from literate.core.machine import AUTO_APPROVE_ENV
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.test_appraisal_api import _wait_sys
+from tests.stages import test_synthesis_plan as stage
+
+HUMAN = stage.HUMAN
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.delenv(AUTO_APPROVE_ENV, raising=False)
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+    stage.at_synthesis(tmp_path)
+
+    def factory(name: str, tracker: CostTracker) -> Any:
+        def turn(messages: Any) -> FakeTurn:
+            if "<plan>" in (messages[0].content or ""):
+                return FakeTurn.final(stage._output())
+            return FakeTurn.final(stage._plan())
+
+        return FakeRuntime(turn, tracker)
+
+    return TestClient(create_app(tmp_path, runtime_factory=factory), raise_server_exceptions=False)
+
+
+def _job(client: TestClient, path: str) -> dict[str, Any]:
+    started = client.post(path, json={})
+    assert started.status_code == 202, started.text
+    return _wait_sys(client, started.json()["job_id"])
+
+
+def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None:
+    refused = client.post("/projects/sys/checkpoints/synthesis/run", json={})
+    assert refused.status_code == 409 and "approve a synthesis plan" in refused.text
+    assert _job(client, "/projects/sys/synthesis-plan/run")["result"]["version"] == 1
+    edited = {**stage._plan(), "sensitivity": "None planned."}
+    put = client.put("/projects/sys/synthesis-plan", json={"by": HUMAN, "plan": edited})
+    assert put.json() == {"version": 2}
+    bad = client.put("/projects/sys/synthesis-plan", json={"by": HUMAN, "plan": {"groups": []}})
+    assert bad.status_code == 422
+    approve = client.post("/projects/sys/synthesis-plan/approve", json={"by": HUMAN, "version": 2})
+    assert approve.json()["approved"]["after_extraction"] is True
+    assert _job(client, "/projects/sys/checkpoints/synthesis/run")["result"]["ok"] is True
+    view = client.get("/projects/sys/synthesis-plan").json()
+    assert view["latest"]["version"] == 2 and view["approved"]["version"] == 2
+    assert view["latest"]["plan"]["sensitivity"] == "None planned."
+    wrong = client.post("/projects/sys/synthesis-plan/approve", json={"by": "agent", "version": 2})
+    assert wrong.status_code == 422
+    assert client.post("/projects/sys/checkpoints/synthesis/approve", json={"by": HUMAN}).is_success
+
+
+def test_a_scoping_project_has_no_plan(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path), raise_server_exceptions=False)
+    client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
+    run = client.post("/projects/demo/synthesis-plan/run", json={})
+    assert run.status_code == 409 and "no synthesis plan" in run.text
+    plan = {"by": HUMAN, "plan": stage._plan()}
+    assert client.put("/projects/demo/synthesis-plan", json=plan).status_code == 409
+    approve = client.post("/projects/demo/synthesis-plan/approve", json={"by": HUMAN, "version": 1})
+    assert approve.status_code == 409

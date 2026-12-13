@@ -297,6 +297,9 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
         """``text`` as plain text with each included paper's id turned into its ``[key]``."""
         return _cite_prose(_plain(text), keys, citable)[0]
 
+    from literate.core.synthesis_plan import report_sections
+
+    methods, summary = report_sections(store, protocol)  # both empty unless quality_scoring
     lines = [
         f"# {_plain(store.meta.name)}: literature review report",
         "",
@@ -311,6 +314,7 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
             f"{counts.records_after_duplicates_removed} records after duplicates removed. "
             f"Papers screened: {screened}. Papers included: {included}."
         ),
+        *methods,
         "",
         "## Overview",
         "",
@@ -360,7 +364,7 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
             for q in unmapped:
                 lines += findings_of(findings[q.id], "###")
     cited = sorted(cited_papers(synthesis, included_ids), key=lambda p: keys[p])
-    lines += ["", "## Evidence", ""]
+    lines += [*summary, "", "## Evidence", ""]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
         for question in protocol.extract_questions:

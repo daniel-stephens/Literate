@@ -1,0 +1,119 @@
+"""The synthesis plan endpoints (H8-6, contract C10).
+
+- ``GET  /projects/{slug}/synthesis-plan``: the latest plan and the approved one.
+- ``POST /projects/{slug}/synthesis-plan/run``: draft a plan with the agent (a background job).
+- ``PUT  /projects/{slug}/synthesis-plan``: a person's edited plan, as the next version.
+- ``POST /projects/{slug}/synthesis-plan/approve``: a person approves a plan version.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field, ValidationError
+
+from literate.api.context import ApiContext
+from literate.core.decisions import DecisionError, require_person
+from literate.core.machine import TransitionError
+from literate.core.synthesis_plan import (
+    PlanError,
+    SynthesisPlan,
+    adopted_protocol,
+    approve_plan,
+    not_closed,
+    plan_view,
+    write_plan,
+)
+from literate.stages.synthesis_plan import CHECKPOINT, run_plan
+
+
+class RunAgent(BaseModel):
+    """Body of an agent run: an optional request, runtime and model."""
+
+    request: str = Field(default="", max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class EditPlan(BaseModel):
+    """A person's plan, written as the next version."""
+
+    by: str
+    plan: dict[str, Any]
+
+
+class ApprovePlan(BaseModel):
+    """A person approving one plan version."""
+
+    by: str
+    version: int = Field(ge=1)
+
+
+@contextmanager
+def refused() -> Iterator[None]:
+    """Turn a refused plan or approval into a 422 with the reason."""
+    try:
+        yield
+    except (PlanError, DecisionError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail=" ".join(str(exc).split())[:500]) from exc
+
+
+def router(ctx: ApiContext) -> APIRouter:
+    """The synthesis plan routes for the app in ``ctx``."""
+    api = APIRouter()
+
+    def start(slug: str, name: str, run: Callable[..., Any], body: RunAgent) -> dict[str, Any]:
+        """Check under the write lock that the run may start (a 409 if not), then queue it."""
+        with ctx.writing(slug):
+            store = ctx.flow(slug).store
+            if not store.settings.quality_scoring:
+                raise TransitionError(f"a {store.meta.review_type} review has no synthesis plan")
+            adopted_protocol(store)
+            not_closed(store)
+            tracker, runtime, model = ctx.runtime_for(store, body.runtime, body.model)
+
+            def job() -> dict[str, Any]:
+                outcome = run(store, runtime, tracker, request=body.request, model=model)
+                return dict(outcome.model_dump())
+
+            ctx.projects.claim(slug)
+            try:
+                job_id = ctx.projects.runner(store).submit(
+                    name, job, on_finish=lambda _: ctx.projects.release(slug), stage=CHECKPOINT
+                )
+            except BaseException:
+                ctx.projects.release(slug)
+                raise
+            return {"job_id": job_id}
+
+    @api.get("/projects/{slug}/synthesis-plan")
+    def view(slug: str) -> dict[str, Any]:
+        """The latest plan and the approved plan."""
+        with ctx.locked(slug):
+            return plan_view(ctx.store(slug))
+
+    @api.post("/projects/{slug}/synthesis-plan/run", status_code=202)
+    def run_plan_job(slug: str, body: RunAgent) -> dict[str, Any]:
+        """Draft the next plan version with the agent, as a background job."""
+        return start(slug, "run synthesis plan", run_plan, body)
+
+    @api.put("/projects/{slug}/synthesis-plan")
+    def edit(slug: str, body: EditPlan) -> dict[str, Any]:
+        """A person's edited plan, checked and written as the next version."""
+        with ctx.writing(slug), refused():
+            require_person(body.by)
+            store = ctx.store(slug)
+            version = write_plan(store, SynthesisPlan.model_validate(body.plan), by=body.by)
+        return {"version": version}
+
+    @api.post("/projects/{slug}/synthesis-plan/approve")
+    def approve(slug: str, body: ApprovePlan) -> dict[str, Any]:
+        """A person approves a plan version."""
+        with ctx.writing(slug), refused():
+            approved = approve_plan(ctx.store(slug), body.version, by=body.by)
+        return {"approved": approved.model_dump(mode="json")}
+
+    return api

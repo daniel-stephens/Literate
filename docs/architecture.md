@@ -1572,3 +1572,15 @@ paper in the filter view's `hidden` fact or a full-text report with `hidden: tru
 `Disagreements` panel (both decisions with their reasons, the phase figures, the adjudication form,
 and the API's message when `StageView` had an approval refused). Each disagreement carries
 `person_reason`, `agent_reason` and `adjudication_reason` (and the criteria) for it.
+
+## Synthesis plan (`literate.core.synthesis_plan`, H8-6a)
+
+In a review type with `quality_scoring`, `run_synthesis` (and the run endpoint) refuses to draft
+until a person approves a `synthesis_plan` version (`reports/synthesis-plan.vNNN.yaml`; event
+`synthesis_plan.approved` with the version and `after_extraction`). `plan_problems` checks a plan
+against the protocol's outcomes, or the outcomes the plan proposes when the protocol has none.
+`literate.stages.synthesis_plan.run_plan` drafts a version with the agent. The report renders a
+"Synthesis methods" paragraph from the approved plan (`report_sections`), and
+`synthesis_plan_gate` (registered with `core/gates.py`) refuses to approve `synthesis` without an
+approved plan. `literate.api.synthesis_plan` serves the endpoints. Certainty per outcome and the
+summary-of-findings table follow in H8-6a2.

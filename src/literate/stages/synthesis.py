@@ -35,6 +35,7 @@ from literate.core.synthesis import (
     synthesis_output_rules,
     synthesis_output_schema,
 )
+from literate.core.synthesis_plan import approved_plan, methods_lines, require_plan
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, data_text, record_agent_run, run_agent
@@ -101,7 +102,8 @@ def run_synthesis(
 
     Raises:
         TransitionError: the project is not at ``synthesis``, ``synthesis`` awaits review or is
-            approved, or the project has no adopted protocol. Nothing is written.
+            approved, the project has no adopted protocol, or (in a review type with
+            ``quality_scoring``) no synthesis plan is approved. Nothing is written.
     """
     machine = flow.machine
     store = flow.store
@@ -113,6 +115,7 @@ def run_synthesis(
     if version < 1:
         raise TransitionError("the project has no adopted protocol; approve scoping first")
     protocol = protocol_from_yaml(store.read_version("protocol", version))
+    require_plan(store)  # a systematic review synthesises only under an approved plan (H8-6)
     if machine.status != "drafting":  # a crashed run left it drafting: resume as is
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
     included = included_papers(store)
@@ -214,6 +217,10 @@ def synthesis_message(store: ProjectStore, protocol: Protocol, request: str = ""
     if request.strip():
         parts.append(f"The person asks:\n{request.strip()}")
     parts.append(f"Review question: {protocol.review_question}")
+    approved = approved_plan(store) if store.settings.quality_scoring else None
+    if approved is not None:  # H8-6: follow the approved plan; scoping never reaches here
+        plan = data_text("\n".join(methods_lines(approved)))
+        parts.append(f"Follow the approved synthesis plan:\n<plan>\n{plan}\n</plan>")
     parts.append(f"<papers>\n{body}\n</papers>")
     latest = store.read_latest("report")
     if latest is not None:

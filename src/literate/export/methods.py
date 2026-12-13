@@ -56,6 +56,7 @@ from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
 from literate.core.store import DocumentKind, ProjectStore, UnknownRecordError
 from literate.core.studies import studies
+from literate.core.synthesis_plan import approved_plan, plan_version_of
 from literate.core.versions import screening_versions
 
 METHODS_MD = "methods.md"
@@ -516,6 +517,16 @@ def _synthesis(doc: _Doc, store: ProjectStore) -> None:
             continue
         v = versions[-1]
         doc.add(f"{name}: version {doc.n(v, f'{file}.v{v:03d}.yaml', kind + '.version')}.")
+        if kind == "synthesis_plan" and (approved := approved_plan(store)) is not None:
+            a = approved.version
+            after = ", after data extraction" if approved.after_extraction else ""
+            report = store.read_latest("report")
+            followed = report is not None and plan_version_of(report[1]) == a
+            doc.add(
+                ("Synthesis followed the approved version " if followed else "Approved: version ")
+                + f"{doc.n(a, '../events.jsonl', 'synthesis_plan.approved')}, approved by "
+                f"{_code(approved.by)} on {approved.time.date().isoformat()}{after}."
+            )
     doc.add("")
 
 
