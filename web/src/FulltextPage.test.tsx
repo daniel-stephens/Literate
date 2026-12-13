@@ -69,7 +69,13 @@ const COUNTS = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(reports = REPORTS, counts: unknown = COUNTS, job: unknown = { id: "j1", state: "done", result: { ok: true } }) {
+function server(
+  reports = REPORTS,
+  counts: unknown = COUNTS,
+  job: unknown = { id: "j1", state: "done", result: { ok: true } },
+  after: FulltextReport[] | null = null, // what the server says once anything was posted
+) {
+  let changed = false;
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -79,12 +85,15 @@ function server(reports = REPORTS, counts: unknown = COUNTS, job: unknown = { id
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
       const key = `${method} ${path}`;
-      if (key === "GET /projects/demo/fulltext") return json({ reports, counts });
+      if (key === "GET /projects/demo/fulltext") return json({ reports: changed && after ? after : reports, counts });
       if (key === "GET /projects/demo/papers") return json({ papers: LIBRARY });
       if (key === "GET /projects/demo/checkpoints/filter") return json({ criteria: CRITERIA, decisions: [], human_decisions: [] });
       if (key === "POST /projects/demo/fulltext/run") return json({ job_id: "j1" }, 202);
       if (key === "GET /projects/demo/jobs/j1") return json(job);
-      if (method === "POST" && path.startsWith("/projects/demo/fulltext/")) return json({});
+      if (method === "POST" && path.startsWith("/projects/demo/fulltext/")) {
+        changed = true;
+        return json({});
+      }
       return json({ detail: `unexpected ${key}` }, 404);
     }),
   );
@@ -245,6 +254,34 @@ describe("the Full text step (H8-3)", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
     await waitFor(() => expect(posted(calls, "/fulltext/decisions")).toHaveLength(1));
     expect(posted(calls, "/fulltext/decisions")[0].body).toMatchObject({ decision: "include", criterion: "manual" });
+  });
+
+  it("closes the form and shows the new decision once a change is saved", async () => {
+    const mine = { ...agent("p-d", "exclude", "other"), by: "dana", reason: "a retracted paper" };
+    const now = { ...mine, decision: "include", criterion: "manual", reason: "the retraction was withdrawn" };
+    server([{ ...REPORTS[3], final: { decision: mine as never, source: "person" } }], COUNTS, undefined, [
+      { ...REPORTS[3], final: { decision: now as never, source: "person" } },
+    ]);
+    page();
+    const panel = await screen.findByRole("region", { name: "Your decision" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Change" }));
+    await userEvent.click(within(panel).getByRole("radio", { name: "Include" }));
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Reason" }), "the retraction was withdrawn");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Your decision" })).toHaveTextContent("the retraction was withdrawn"),
+    );
+    expect(screen.queryByRole("button", { name: "Save decision" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  });
+
+  it("does not preselect an agent's reason the protocol no longer has", async () => {
+    const gone = agent("p-a", "exclude", "E9");
+    server([{ ...REPORTS[0], agent: gone as never, final: { decision: gone as never, source: "agent" } }]);
+    page();
+    await userEvent.click(await screen.findByRole("radio", { name: "Exclude" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Reason" }), "out of scope");
+    expect(screen.getByRole("button", { name: "Save decision" })).toBeDisabled();
   });
 
   it("lists what blocks approval while it awaits review", async () => {

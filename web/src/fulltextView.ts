@@ -122,3 +122,12 @@ export function fulltextBlockers(rows: FulltextRow[]): string[] {
     open > 0 && `${reports(open)} ${open === 1 ? "needs" : "need"} your decision (include or exclude)`,
   ].filter(Boolean) as string[];
 }
+
+/**
+ * A key that changes whenever what the server says about a report changes (its retrieval, study,
+ * links or decisions), so the report's panel starts afresh after a save: an open form closes and
+ * its typed text goes. A failed save changes nothing, so what the person typed stays.
+ */
+export function rowVersion(row: FulltextRow): string {
+  return JSON.stringify([row.paper.id, row.retrieval, row.study, row.linked, row.person, row.agent?.decision, row.agent?.reason]);
+}

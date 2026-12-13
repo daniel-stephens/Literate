@@ -41,7 +41,10 @@ export default function FulltextReport({
 
   function choose(value: DecisionValue) {
     setDecision(value);
-    setBecause(value === "exclude" && row.agent?.decision === "exclude" ? row.agent.criterion : null);
+    // the agent's reason, if it is still one of the protocol's (an amendment may have dropped it)
+    const agents = row.agent?.decision === "exclude" ? row.agent.criterion : null;
+    const valid = agents !== null && (agents === OTHER || criteria.some((c) => c.id === agents));
+    setBecause(value === "exclude" && valid ? agents : null);
   }
 
   return (
@@ -160,7 +163,16 @@ export default function FulltextReport({
                 </button>
               )}
               {changing && (
-                <button type="button" className="secondary" onClick={() => setChanging(false)}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setChanging(false);
+                    setDecision(null);
+                    setBecause(null);
+                    setReason("");
+                  }}
+                >
                   Cancel
                 </button>
               )}

@@ -16,6 +16,7 @@ import {
   fulltextBlockers,
   fulltextMatches,
   fulltextRows,
+  rowVersion,
   type FulltextChip,
   type FulltextRow,
 } from "./fulltextView";
@@ -228,7 +229,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
           />
           {row && (
             <FulltextReport
-              key={row.paper.id}
+              key={rowVersion(row)}
               row={row}
               criteria={criteria}
               reasonWords={reasonWords}
