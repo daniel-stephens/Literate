@@ -1251,6 +1251,15 @@ unchecked agent decisions as starting points. Items 9 and 10 say what the
 settings permit and then what the data shows (who screened, who answered), so a review done by hand
 is not described as the agent's. Report items are `partly` until the sign-off. A review whose type
 or settings are not scoping gets a note and no items. It is written as `prisma_scr_checklist.md` and `.csv`.
+Then (H8-8, `export/methods.py`) `methods.md`: the methods section generated from the log, each number
+written as `[value](../<source file> "key")` so a test reads every one back and compares it with the
+log; a stage not run is said to be not run. Agreement uses the agent's decision as it stood before a
+`screening.revealed` event; the agent's recall is the share of final includes it did not exclude. The
+AI-use statement follows PRISMA 2020 items 8, 9 and 23c and the 2025 joint position statement
+(Cochrane, Campbell, JBI, CEE). Last, `availability.zip` (PRISMA 2020 item 27): the logs, protocol,
+search and report files laid out as in the project, and `manifest.json` with each file's SHA-256 and
+Literate's version and commit; `files/` (uploaded PDFs, search exports) is listed by hash only, and
+hidden files and `chat.jsonl` are left out.
 `literate export <slug>` runs it all at any checkpoint.
 Approving `synthesis` runs it after the sign-off and records `export.done` (the files) or
 `export.failed` (the error); the sign-off stands either way.

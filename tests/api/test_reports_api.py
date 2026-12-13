@@ -59,6 +59,8 @@ def test_an_export_is_listed_and_each_file_downloads(client: TestClient, flow: P
         "prisma.md": "text/markdown",
         "references.bib": "application/x-bibtex",
         "charting.csv": "text/csv",
+        "methods.md": "text/markdown",
+        "availability.zip": "application/zip",
     }
     for name, kind in kinds.items():
         assert client.get(f"/projects/rev/reports/{name}").headers["content-type"].startswith(kind)
