@@ -15,7 +15,8 @@ Certainty rows key on the protocol's ``outcomes``. When the protocol has none, t
 them and a person approves them with the plan (DECISIONS 2026-12-13). Approval is an event
 ``synthesis_plan.approved`` naming the version and whether extraction (``review``) was already
 approved, which the methods paragraph states. :func:`synthesis_plan_gate` refuses to approve
-``synthesis`` without an approved plan.
+``synthesis`` without an approved plan, a certainty version under it for every outcome, and a
+report rendered from that certainty version.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from literate.core import certainty as cert
 from literate.core.decisions import require_person
 from literate.core.gates import approval_check
 from literate.core.machine import StageMachine, TransitionError
@@ -262,27 +264,36 @@ def methods_lines(approved: ApprovedPlan) -> list[str]:
             f"v{approved.version}, approved by {_plain(approved.by)} on {when}.{after} "
             f"Groups: {groups} Heterogeneity: {_plain(plan.heterogeneity)} "
             f"Sensitivity: {_plain(plan.sensitivity)} "
-            f"Reporting bias: {_plain(plan.reporting_bias)}"
+            f"Reporting bias: {_plain(plan.reporting_bias)} Certainty of each outcome was rated "
+            f"with GRADE as adapted for software engineering by Dybå and Dingsøyr (2008): the "
+            f"starting level comes from study design and is lowered for study quality, "
+            f"consistency, directness, imprecise or sparse data and reporting bias."
         ),
     ]
 
 
 def report_sections(store: ProjectStore, protocol: Protocol) -> tuple[list[str], list[str]]:
     """The methods paragraph and the summary-of-findings table a ``quality_scoring`` report
-    adds; both empty for other review types, so their reports are unchanged. (The table comes
-    with certainty, H8-6a2.)"""
+    adds; both empty for other review types, so their reports are unchanged."""
     if not store.settings.quality_scoring:
         return [], []
     approved = approved_plan(store)
     if approved is None:
         return [], []
-    return ["", *methods_lines(approved)], []
+    names = {o.id: o.name for o in outcomes_of(protocol, approved.plan)}
+    found = cert.latest(store)
+    if found is None or found[1].plan_version != approved.version:
+        sof = [f"## Summary of findings ({cert.LABEL})", "", "Certainty is not yet rated."]
+    else:
+        sof = cert.summary_of_findings(found[1], found[0], names)
+    return ["", *methods_lines(approved)], ["", *sof]
 
 
 @approval_check("synthesis")
 def synthesis_plan_gate(store: ProjectStore, by: str) -> str | None:
     """Refuse to approve ``synthesis`` in a ``quality_scoring`` review without an approved plan
-    that fits the adopted protocol, or when the latest report followed another plan version."""
+    that fits the adopted protocol or when the latest report followed another plan version, and
+    without a certainty version under it rating every outcome and a report showing it."""
     if not store.settings.quality_scoring:
         return None
     approved = approved_plan(store)
@@ -297,6 +308,15 @@ def synthesis_plan_gate(store: ProjectStore, by: str) -> str | None:
             f"report v{report[0]} follows synthesis plan v{followed}, but v{approved.version} "
             f"is approved; run synthesis again"
         )
+    found = cert.latest(store)
+    if found is None or found[1].plan_version != approved.version:
+        return f"certainty is not rated under synthesis plan v{approved.version}"
+    protocol = adopted_protocol(store)
+    wanted = {o.id for o in outcomes_of(protocol, approved.plan)}
+    if missing := sorted(wanted - {r.outcome_id for r in found[1].rows}):
+        return f"certainty does not rate {missing}"
+    if report is None or cert.report_version_of(report[1]) != found[0]:
+        return f"the report does not show certainty v{found[0]}; run synthesis again"
     return None
 
 
@@ -311,13 +331,35 @@ def plan_version_of(report: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def refresh_report(store: ProjectStore, protocol: Protocol) -> int | None:
+    """Write the latest report again with its summary of findings re-rendered from the newest
+    certainty version, so a rating or override shows without a new synthesis run; returns the
+    new version, or ``None`` when there is no report with that section."""
+    found = store.read_latest("report")
+    if found is None:
+        return None
+    text = found[1]
+    head = f"\n## Summary of findings ({cert.LABEL})"
+    start = text.find(head)
+    end = text.find("\n## Evidence", start)
+    if start < 0 or end < 0:
+        return None
+    _, sof = report_sections(store, protocol)
+    return store.write_version("report", text[:start] + "\n".join(sof) + "\n" + text[end:])
+
+
 def plan_view(store: ProjectStore) -> dict[str, Any]:
-    """The plan state for the API: the latest plan version and the approved one."""
+    """The plan and certainty state for the API: the latest plan, the approved one, the outcomes
+    and the latest certainty version."""
     latest = store.read_latest("synthesis_plan")
     approved = approved_plan(store)
+    found = cert.latest(store)
     return {
         "latest": None
         if latest is None
         else {"version": latest[0], "plan": read_plan(store, latest[0]).model_dump(mode="json")},
         "approved": None if approved is None else approved.model_dump(mode="json"),
+        "certainty": None
+        if found is None
+        else {"version": found[0], **found[1].model_dump(mode="json")},
     }

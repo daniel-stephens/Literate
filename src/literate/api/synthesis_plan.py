@@ -1,9 +1,12 @@
-"""The synthesis plan endpoints (H8-6, contract C10).
+"""The synthesis plan and certainty endpoints (H8-6, contract C10).
 
-- ``GET  /projects/{slug}/synthesis-plan``: the latest plan and the approved one.
+- ``GET  /projects/{slug}/synthesis-plan``: the latest plan, the approved one and the latest
+  certainty version.
 - ``POST /projects/{slug}/synthesis-plan/run``: draft a plan with the agent (a background job).
 - ``PUT  /projects/{slug}/synthesis-plan``: a person's edited plan, as the next version.
 - ``POST /projects/{slug}/synthesis-plan/approve``: a person approves a plan version.
+- ``POST /projects/{slug}/certainty/run``: rate certainty with the agent (a background job).
+- ``POST /projects/{slug}/certainty/override``: a person's overall level for one outcome.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from literate.api.context import ApiContext
+from literate.core.certainty import CertaintyError, Level
 from literate.core.decisions import DecisionError, require_person
 from literate.core.machine import TransitionError
 from literate.core.synthesis_plan import (
@@ -25,9 +29,15 @@ from literate.core.synthesis_plan import (
     approve_plan,
     not_closed,
     plan_view,
+    require_plan,
     write_plan,
 )
-from literate.stages.synthesis_plan import CHECKPOINT, run_plan
+from literate.stages.synthesis_plan import (
+    CHECKPOINT,
+    override_certainty,
+    run_certainty,
+    run_plan,
+)
 
 
 class RunAgent(BaseModel):
@@ -52,17 +62,27 @@ class ApprovePlan(BaseModel):
     version: int = Field(ge=1)
 
 
+class OverrideCertainty(BaseModel):
+    """A person's overall certainty for one outcome, with the reason."""
+
+    by: str
+    outcome: str
+    level: Level | None
+    """``None`` clears the override."""
+    reason: str = Field(min_length=1, max_length=2000)
+
+
 @contextmanager
 def refused() -> Iterator[None]:
-    """Turn a refused plan or approval into a 422 with the reason."""
+    """Turn a refused plan, approval or override into a 422 with the reason."""
     try:
         yield
-    except (PlanError, DecisionError, ValidationError) as exc:
+    except (PlanError, CertaintyError, DecisionError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail=" ".join(str(exc).split())[:500]) from exc
 
 
 def router(ctx: ApiContext) -> APIRouter:
-    """The synthesis plan routes for the app in ``ctx``."""
+    """The synthesis plan and certainty routes for the app in ``ctx``."""
     api = APIRouter()
 
     def start(slug: str, name: str, run: Callable[..., Any], body: RunAgent) -> dict[str, Any]:
@@ -73,6 +93,8 @@ def router(ctx: ApiContext) -> APIRouter:
                 raise TransitionError(f"a {store.meta.review_type} review has no synthesis plan")
             adopted_protocol(store)
             not_closed(store)
+            if run is run_certainty:
+                require_plan(store)
             tracker, runtime, model = ctx.runtime_for(store, body.runtime, body.model)
 
             def job() -> dict[str, Any]:
@@ -91,7 +113,7 @@ def router(ctx: ApiContext) -> APIRouter:
 
     @api.get("/projects/{slug}/synthesis-plan")
     def view(slug: str) -> dict[str, Any]:
-        """The latest plan and the approved plan."""
+        """The latest plan, the approved plan and the latest certainty version."""
         with ctx.locked(slug):
             return plan_view(ctx.store(slug))
 
@@ -115,5 +137,19 @@ def router(ctx: ApiContext) -> APIRouter:
         with ctx.writing(slug), refused():
             approved = approve_plan(ctx.store(slug), body.version, by=body.by)
         return {"approved": approved.model_dump(mode="json")}
+
+    @api.post("/projects/{slug}/certainty/run", status_code=202)
+    def run_certainty_job(slug: str, body: RunAgent) -> dict[str, Any]:
+        """Rate certainty per outcome with the agent, as a background job."""
+        return start(slug, "run certainty", run_certainty, body)
+
+    @api.post("/projects/{slug}/certainty/override")
+    def override(slug: str, body: OverrideCertainty) -> dict[str, Any]:
+        """A person's overall level for one outcome, recorded with the reason and who."""
+        with ctx.writing(slug), refused():
+            version = override_certainty(
+                ctx.store(slug), body.outcome, body.level, body.reason, by=body.by
+            )
+        return {"version": version}
 
     return api

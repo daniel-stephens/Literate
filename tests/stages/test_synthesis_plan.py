@@ -1,6 +1,7 @@
-"""The synthesis plan (issue #412, H8-6a1, from #386): drafted, edited and approved by a person
-before synthesis in a systematic review, stated in the report's methods, and a scoping project
-left exactly as it was."""
+"""The synthesis plan and certainty (issues #412 and #411, H8-6a, from #386): a plan approved by
+a person before synthesis in a systematic review and stated in the report's methods; certainty
+per outcome with every domain rated with a reason, levels computed in code, overrides with a
+reason and the report's summary of findings; and a scoping project left exactly as it was."""
 
 from __future__ import annotations
 
@@ -10,11 +11,12 @@ from typing import Any
 
 import pytest
 
+from literate.core import certainty as cert
 from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.gates import blocking_reason
 from literate.core.machine import TransitionError
-from literate.core.models import Decision, Study
+from literate.core.models import Appraisal, Decision, Study
 from literate.core.protocol import Outcome, protocol_to_yaml
 from literate.core.synthesis_plan import (
     PlanError,
@@ -30,7 +32,7 @@ from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN
 from literate.stages.synthesis import run_synthesis
-from literate.stages.synthesis_plan import run_plan
+from literate.stages.synthesis_plan import override_certainty, run_certainty, run_plan
 from tests.core.test_synthesis import _output
 from tests.stages.test_review import HUMAN, PAPERS, PROTOCOL
 from tests.stages.test_synthesis import to_synthesis
@@ -58,9 +60,33 @@ def _plan(**changes: Any) -> dict[str, Any]:
     }
 
 
-def at_synthesis(tmp_path: Path, *, outcomes: bool = True, until: str = "synthesis") -> ProjectFlow:
+def _domain(rating: str = "no_serious", ids: list[str] | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"rating": rating, "reason": "p-long and p-two agree."}
+    if ids is not None:
+        out["appraisal_ids"] = ids
+    return out
+
+
+def _rows(rob: dict[str, Any], **domains: dict[str, Any]) -> dict[str, Any]:
+    def row(oid: str) -> dict[str, Any]:
+        rated = {d: domains.get(d, _domain()) for d in cert.DOMAINS}
+        rated["risk_of_bias"] = rob
+        return {
+            "outcome_id": oid,
+            "finding": "Fewer defects.",
+            "study_ids": ["p-long", "p-two"],
+            "domains": rated,
+        }
+
+    return {"rows": [row("O1"), row("O2")]}
+
+
+def at_synthesis(
+    tmp_path: Path, *, outcomes: bool = True, appraised: bool = True, until: str = "synthesis"
+) -> ProjectFlow:
     """A systematic review at ``until``: p-long (randomized) and p-two (case study) included at
-    both screening phases, with the protocol's outcomes when ``outcomes``."""
+    both screening phases, with the protocol's outcomes when ``outcomes``, each study appraised
+    and confirmed by a person when ``appraised``."""
     flow = ProjectFlow.create(tmp_path, "sys", "Systematic demo", "systematic")
     store = flow.store
     flow.approve("project", by=HUMAN)
@@ -97,6 +123,21 @@ def at_synthesis(tmp_path: Path, *, outcomes: bool = True, until: str = "synthes
                 by="appraisal-agent",
             ),
         )
+        if appraised:
+            fields = {
+                "study_id": sid,
+                "paper_id": sid,
+                "tool": "se-quality-2008",
+                "tool_version": "2008",
+                "item_id": "1",
+                "judgement": "no",
+                "reason": "not reported",
+            }
+            agent = Appraisal(id=f"run-{sid}:1", by="appraisal-agent", **fields)
+            store.append("appraisals", agent)
+            store.append(
+                "appraisals", Appraisal(id=f"ok-{sid}", by=HUMAN, confirms=agent.id, **fields)
+            )
     return advance(flow, until)
 
 
@@ -202,7 +243,9 @@ def test_the_report_states_the_approved_plan_and_approval_waits_for_it(
     assert report.index("### Synthesis methods") < report.index("## Overview")
     assert "Synthesis followed the approved version [1](../events.jsonl" in methods(flow.store)[0]
     assert ", after data extraction." in methods(flow.store)[0]
-    assert blocking_reason(flow.store, "synthesis", HUMAN) is None
+    assert blocking_reason(flow.store, "synthesis", HUMAN) == (
+        "certainty is not rated under synthesis plan v1"
+    )
     write_plan(flow.store, SynthesisPlan.model_validate(_plan(sensitivity="None.")), by=HUMAN)
     with pytest.raises(TransitionError, match="send it back before"):
         approve_plan(flow.store, 2, by=HUMAN)  # the report under review followed v1
@@ -214,17 +257,9 @@ def test_the_report_states_the_approved_plan_and_approval_waits_for_it(
     runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="fake-1")
     assert run_synthesis(flow, runtime, tracker).ok
     assert "following synthesis plan v2," in flow.store.read_version("report", 2)
-    assert blocking_reason(flow.store, "synthesis", HUMAN) is None
-    flow.approve("synthesis", by=HUMAN)
-    with pytest.raises(TransitionError, match="can no longer change"):
-        approve_plan(flow.store, 1, by=HUMAN)
-    with pytest.raises(TransitionError, match="can no longer change"):
-        _agent(flow, run_plan)  # refused before the agent runs: nothing spent
-    assert not [
-        e
-        for e in flow.store.read("events")
-        if e.kind == AGENT_RUN and e.stage == "synthesis" and e.by == "synthesis-plan-agent"
-    ]
+    assert blocking_reason(flow.store, "synthesis", HUMAN) == (
+        "certainty is not rated under synthesis plan v2"
+    )
 
 
 def test_a_plan_approved_before_extraction_says_nothing_of_it(tmp_path: Path) -> None:
@@ -272,3 +307,165 @@ def test_a_failed_plan_run_writes_only_its_reason(
     (failed,) = [e for e in flow.store.read("events") if e.kind == "synthesis_plan.failed"]
     assert failed.data["reason"] == outcome.reason
     assert flow.store.list_versions("synthesis_plan") == []
+
+
+@pytest.mark.parametrize(
+    ("designs", "start"),
+    [
+        ({"a": "Randomised controlled trial", "b": "RCT"}, "high"),
+        ({"a": "randomized experiment", "b": "quasi-randomized experiment"}, "low"),
+        ({"a": "observational, not randomized"}, "low"),
+        ({"a": "non-RCT comparison"}, "low"),
+        ({"a": "pseudo-randomized experiment"}, "low"),
+        ({"a": "randomized experiment; randomization unclear"}, "low"),
+        ({"a": "randomized"}, "low"),  # no design word: not counted
+        ({"a": "case study"}, "low"),
+        ({"a": None}, "low"),
+    ],
+)
+def test_the_starting_level_comes_from_study_design(
+    designs: dict[str, str | None], start: str
+) -> None:
+    level, reason = cert.starting_level(designs)
+    assert level == start
+    assert ("no design recorded for a" in reason) == (designs == {"a": None})
+
+
+@pytest.mark.parametrize(
+    ("start", "ratings", "expected"),
+    [
+        ("high", [], "high"),
+        ("high", ["serious"], "moderate"),
+        ("high", ["serious", "very_serious"], "very_low"),
+        ("low", ["very_serious", "serious"], "very_low"),  # never below very low
+        ("low", ["not_assessed"], "low"),
+    ],
+)
+def test_the_default_is_computed_from_start_and_domains(
+    start: cert.Level, ratings: list[str], expected: str
+) -> None:
+    domains = dict.fromkeys(cert.DOMAINS, cert.DomainRating(rating="no_serious", reason="ok"))
+    for name, rating in zip(cert.DOMAINS, ratings, strict=False):
+        ids = ("x",) if name == "risk_of_bias" and rating != "not_assessed" else ()
+        domains[name] = cert.DomainRating(rating=rating, reason="r", appraisal_ids=ids)  # type: ignore[arg-type]
+    assert cert.default_level(start, domains) == expected  # type: ignore[arg-type]
+
+
+def test_a_risk_of_bias_downgrade_without_a_record_gets_a_correction_turn(
+    flow: ProjectFlow,
+) -> None:
+    _approved(flow)
+    bad = _rows(_domain("serious"))
+    good = _rows(_domain("serious", ["ok-p-long"]), consistency=_domain("very_serious"))
+    outcome, runtime = _agent(flow, run_certainty, FakeTurn.final(bad), FakeTurn.final(good))
+    assert outcome.ok and outcome.version == 1
+    assert len(runtime.tasks) == 1 and "ok-p-long" in runtime.tasks[0].messages[0].content
+    (run,) = [e for e in flow.store.read("events") if e.kind == AGENT_RUN]
+    assert run.data["turns"] == 2  # the rules refused the first output: a correction turn
+    version, doc = cert.latest(flow.store)  # type: ignore[misc]
+    row = doc.rows[0]
+    assert (row.start, row.default) == ("low", "very_low")  # p-two is not randomized
+    assert row.domains["risk_of_bias"].appraisal_ids == ("ok-p-long",)
+    with pytest.raises(ValueError, match="cites appraisals"):
+        cert.CertaintyRow.model_validate(
+            {
+                **row.model_dump(),
+                "domains": {**row.model_dump()["domains"], "risk_of_bias": _domain("serious")},
+            }
+        )
+
+
+def test_without_appraisal_records_risk_of_bias_is_not_assessed(tmp_path: Path) -> None:
+    flow = at_synthesis(tmp_path, appraised=False)
+    _approved(flow)
+    assert cert.output_rules(["O1"], ["p-long"], {})["properties"]["rows"]["items"]["properties"][
+        "domains"
+    ]["properties"]["risk_of_bias"] == {"properties": {"rating": {"const": "not_assessed"}}}
+    with pytest.raises(cert.CertaintyError, match="not_assessed"):
+        cert.certainty_from_output(
+            _rows(_domain("serious", ["x"])), flow.store, 1, ["O1", "O2"], {}
+        )
+    outcome, _ = _agent(flow, run_certainty, FakeTurn.final(_rows(_domain("not_assessed"))))
+    assert outcome.ok
+    assert cert.latest(flow.store)[1].rows[0].domains["risk_of_bias"].rating == "not_assessed"  # type: ignore[index]
+
+
+def test_summary_of_findings_override_and_gate(flow: ProjectFlow) -> None:
+    _approved(flow)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="fake-1")
+    assert run_synthesis(flow, runtime, tracker).ok
+    assert "Follow the approved synthesis plan" in runtime.tasks[0].messages[0].content
+    report = flow.store.read_version("report", 1)
+    assert "### Synthesis methods" in report and "vote counting based on direction" in report
+    assert "Certainty is not yet rated." in report
+    assert blocking_reason(flow.store, "synthesis", HUMAN) == (
+        "certainty is not rated under synthesis plan v1"
+    )
+    outcome, _ = _agent(
+        flow, run_certainty, FakeTurn.final(_rows(_domain("serious", ["ok-p-two"])))
+    )
+    assert outcome.ok
+    report = flow.store.read_version("report", 2)  # re-rendered from certainty v1
+    assert "Ratings from certainty v1, under synthesis plan v1." in report
+    assert (
+        "| O1. Defects | Fewer defects. | 2 | Low (1 of 2 studies are not randomized) |" in report
+    )
+    assert "| Very low |" in report
+    written = [e for e in flow.store.read("events") if e.kind == "certainty.written"]
+    assert written[0].data == {"version": 1, "overrides_kept": [], "report_version": 2}
+    with pytest.raises(DecisionError):
+        override_certainty(flow.store, "O1", "moderate", "two large experiments", by="agent")
+    with pytest.raises(cert.CertaintyError):
+        override_certainty(flow.store, "O9", "moderate", "why", by=HUMAN)
+    assert override_certainty(flow.store, "O1", "moderate", "two large experiments", by=HUMAN) == 2
+    row = cert.latest(flow.store)[1].rows[0]  # type: ignore[index]
+    assert row.level == "moderate" and row.override.by == HUMAN  # type: ignore[union-attr]
+    assert row.override.reason == "two large experiments"  # type: ignore[union-attr]
+    events = [e for e in flow.store.read("events") if e.kind == "certainty.overridden"]
+    assert events[0].by == HUMAN and events[0].data["reason"] == "two large experiments"
+    assert events[0].data["report_version"] == 3
+    report = flow.store.read_version("report", 3)
+    assert f"Moderate (set by {HUMAN}: two large experiments)" in report
+    assert report.count("## Summary of findings") == 1 and report.count("## Evidence") == 1
+    # a new rating keeps the person's override; clearing it goes back to the default
+    rerun = _rows(_domain("serious", ["ok-p-two"]))
+    assert _agent(flow, run_certainty, FakeTurn.final(rerun))[0].version == 3
+    assert cert.latest(flow.store)[1].rows[0].level == "moderate"  # type: ignore[index]
+    written = [e for e in flow.store.read("events") if e.kind == "certainty.written"]
+    assert written[-1].data["overrides_kept"] == ["O1"]
+    assert override_certainty(flow.store, "O1", None, "the default is right", by=HUMAN) == 4
+    assert cert.latest(flow.store)[1].rows[0].level == "very_low"  # type: ignore[index]
+    assert blocking_reason(flow.store, "synthesis", HUMAN) is None
+    flow.approve("synthesis", by=HUMAN)
+    with pytest.raises(TransitionError):
+        override_certainty(flow.store, "O1", "low", "why", by=HUMAN)
+    with pytest.raises(TransitionError, match="can no longer change"):
+        approve_plan(flow.store, 1, by=HUMAN)
+    with pytest.raises(TransitionError, match="can no longer change"):
+        _agent(flow, run_plan)  # refused before the agent runs: nothing spent
+    assert not [e for e in flow.store.read("events") if e.by == "synthesis-plan-agent"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        _rows(_domain("not_assessed")),  # records exist, so risk of bias is rated
+        _rows(_domain("serious", ["ok-p-two"]), consistency=_domain("not_assessed")),
+        {  # cites p-two's record on a row that lists only p-long
+            "rows": [
+                {**row, "study_ids": ["p-long"]}
+                for row in _rows(_domain("serious", ["ok-p-two"]))["rows"]
+            ]
+        },
+    ],
+)
+def test_rules_catch_risk_of_bias_mistakes_with_a_correction_turn(
+    flow: ProjectFlow, bad: dict[str, Any]
+) -> None:
+    _approved(flow)
+    good = _rows(_domain("serious", ["ok-p-two"]))
+    outcome, _ = _agent(flow, run_certainty, FakeTurn.final(bad), FakeTurn.final(good))
+    assert outcome.ok
+    (run,) = [e for e in flow.store.read("events") if e.kind == AGENT_RUN]
+    assert run.data["turns"] == 2
