@@ -734,6 +734,35 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/projects/demo/files/new.pdf?by=dana"]);
   });
 
+  it("uploads nothing without a name, dropped or chosen", async () => {
+    const calls = server({
+      status: { ...off("gather.upload", "not_started"), papers: 1 },
+      draft: null,
+      library: [{ id: "p-1", title: "Kept", year: 2020, pages: 3, has_pdf: true, has_text: true, source: "upload", found_via: "upload" }],
+    });
+    await openGather("");
+    const region = screen.getByRole("region", { name: "Your library" });
+    await within(region).findByRole("table");
+    expect(within(region).getByLabelText("PDF files")).toBeDisabled();
+    fireEvent.drop(region, { dataTransfer: { files: [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" })], types: ["Files"] } });
+    expect(calls.filter((c) => c.method === "PUT")).toEqual([]);
+  });
+
+  it("lists the library without an upload once the review is past Gather", async () => {
+    const calls = server({
+      status: { ...off("filter", "not_started"), papers: 1 },
+      draft: { slug: "demo", checkpoint: "filter" },
+      library: [{ id: "p-1", title: "Kept paper", year: 2022, pages: 3, has_pdf: true, has_text: true, source: "upload", found_via: "upload" }],
+    });
+    await openGather();
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    const region = await screen.findByRole("region", { name: "Your library" });
+    expect(await within(region).findByText("Kept paper")).toBeInTheDocument();
+    expect(within(region).queryByLabelText("PDF files")).toBeNull();
+    fireEvent.drop(region, { dataTransfer: { files: [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" })], types: ["Files"] } });
+    expect(calls.filter((c) => c.method === "PUT")).toEqual([]);
+  });
+
   it("approves the library and moves on to screening, with no search run", async () => {
     const project = {
       status: off("gather.upload", "not_started"),
