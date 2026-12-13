@@ -472,6 +472,47 @@ export interface Reports {
   report_version: number | null;
 }
 
+/** A screening decision as the server records it (a full-text one names one reason, H8-3). */
+export interface ScreeningRecord {
+  paper_id: string;
+  stage: string;
+  decision: "include" | "exclude" | "unsure";
+  criterion: string;
+  reason: string;
+  confidence: number;
+  by: string;
+  checks?: { id: string; verdict: "met" | "not_met" | "unclear"; reason: string }[];
+  note?: string | null;
+}
+
+/** One report sought at full text: retrieval, study and decisions (``GET …/fulltext``). */
+export interface FulltextReport {
+  paper: string;
+  retrieval: "retrieved" | "not_retrieved" | "waiting";
+  /** The study the report belongs to: its primary report's id, or its own id when unlinked. */
+  study: string;
+  agent: ScreeningRecord | null;
+  final: { decision: ScreeningRecord; source: "person" | "agent" } | null;
+}
+
+/** The full-text boxes of the PRISMA 2020 flow diagram (core/fulltext.py FulltextCounts). */
+export interface FulltextCounts {
+  sought: number;
+  not_retrieved: number;
+  assessed: number;
+  /** Reports excluded at full text, by reason (criterion id or "other"), in protocol order. */
+  excluded: Record<string, number>;
+  unsure: number;
+  waiting: number;
+  included_reports: number;
+  included_studies: number;
+}
+
+export interface FulltextState {
+  reports: FulltextReport[];
+  counts: FulltextCounts;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -702,4 +743,8 @@ export const api = {
     ),
   amendments: (slug: string) =>
     call<{ amendments: Amendment[] }>("GET", `/projects/${enc(slug)}/protocol/amendments`),
+  /** Each report sought at full text and the PRISMA 2020 full-text counts (H8-3). */
+  fulltext: (slug: string) => call<FulltextState>("GET", `/projects/${enc(slug)}/fulltext`),
+  /** Start the full-text agent as a job. */
+  runFulltext: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/fulltext/run`, {}),
 };
