@@ -1538,3 +1538,8 @@ reports of one study (`link_reports`, `studies.jsonl`). Each takes the screening
 person's include or exclude on every sought report not marked not retrieved or linked to an included
 study. `fulltext_counts` gives the PRISMA 2020 full-text boxes, and `literate.export.fulltext` writes
 `reports/fulltext_excluded.csv` (item 16b). The routes are in `literate.api.fulltext`.
+
+On the web (H8-3b) `FilterSteps` (`web/src/FulltextPage.tsx`) shows the Filter page as two steps when
+the project's `checkpoints` include `filter.fulltext`. The Full text step draws its reports in the
+title/abstract page's `Queue`, which takes the step's own chips and flags; `web/src/fulltextView.ts`
+turns `GET …/fulltext` into its rows and mirrors `every_report_settled` for what needs the person.
