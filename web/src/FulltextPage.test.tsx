@@ -69,7 +69,13 @@ const COUNTS = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(reports = REPORTS, counts: unknown = COUNTS, job: unknown = { id: "j1", state: "done", result: { ok: true } }) {
+function server(
+  reports = REPORTS,
+  counts: unknown = COUNTS,
+  job: unknown = { id: "j1", state: "done", result: { ok: true } },
+  after: FulltextReport[] | null = null, // what the server says once anything was posted
+) {
+  let changed = false;
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -79,12 +85,15 @@ function server(reports = REPORTS, counts: unknown = COUNTS, job: unknown = { id
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
       const key = `${method} ${path}`;
-      if (key === "GET /projects/demo/fulltext") return json({ reports, counts });
+      if (key === "GET /projects/demo/fulltext") return json({ reports: changed && after ? after : reports, counts });
       if (key === "GET /projects/demo/papers") return json({ papers: LIBRARY });
       if (key === "GET /projects/demo/checkpoints/filter") return json({ criteria: CRITERIA, decisions: [], human_decisions: [] });
       if (key === "POST /projects/demo/fulltext/run") return json({ job_id: "j1" }, 202);
       if (key === "GET /projects/demo/jobs/j1") return json(job);
-      if (method === "POST" && path.startsWith("/projects/demo/fulltext/")) return json({});
+      if (method === "POST" && path.startsWith("/projects/demo/fulltext/")) {
+        changed = true;
+        return json({});
+      }
       return json({ detail: `unexpected ${key}` }, 404);
     }),
   );
@@ -179,6 +188,226 @@ describe("the Full text step (H8-3)", () => {
     await screen.findByRole("region", { name: "Full-text counts" });
     expect(screen.queryByRole("button", { name: /full-text agent/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Before you approve" })).not.toBeInTheDocument();
+  });
+
+  it("confirms the agent's decision", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Agent excluded/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Agree with the agent" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/confirmations")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/confirmations")[0].body).toEqual({ by: "dana", papers: ["p-a"] });
+  });
+
+  it("records an exclusion with exactly one protocol reason", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Journal version/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "Exclude" }));
+    const save = screen.getByRole("button", { name: "Save decision" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Reason" }), "the full text is in French");
+    expect(save).toBeDisabled(); // no reason picked yet
+    await userEvent.click(screen.getByRole("radio", { name: /Not in English/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /Evaluates an LLM/ })); // radios: one reason only
+    await userEvent.click(save);
+    await waitFor(() => expect(posted(calls, "/fulltext/decisions")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/decisions")[0].body).toEqual({
+      by: "dana",
+      paper: "p-d",
+      decision: "exclude",
+      criterion: "I1",
+      reason: "the full text is in French",
+    });
+  });
+
+  it("records an exclusion for another reason, in words", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Journal version/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "Exclude" }));
+    await userEvent.click(screen.getByRole("radio", { name: /Other: no protocol criterion/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "The reason, in words" }), "a retracted paper");
+    await userEvent.click(screen.getByRole("button", { name: "Save decision" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/decisions")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/decisions")[0].body).toMatchObject({ criterion: "other", reason: "a retracted paper" });
+  });
+
+  it("shows a not-retrieved report without a decision form", async () => {
+    server([{ ...REPORTS[1], retrieval: "not_retrieved" }]);
+    page();
+    expect(await screen.findByText("Not retrieved", { selector: ".chip" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save decision" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Marked not retrieved: it is not assessed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark retrieved after all" })).toBeInTheDocument();
+  });
+
+  it("shows a person's decision and lets them change it to include", async () => {
+    const mine = { ...agent("p-d", "exclude", "other"), by: "dana", reason: "a retracted paper" };
+    const calls = server([{ ...REPORTS[3], final: { decision: mine as never, source: "person" } }]);
+    page();
+    const panel = await screen.findByRole("region", { name: "Your decision" });
+    expect(panel).toHaveTextContent("Reason: other reason · by dana");
+    expect(panel).toHaveTextContent("a retracted paper");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change" }));
+    await userEvent.click(within(panel).getByRole("radio", { name: "Include" }));
+    expect(within(panel).queryByRole("group", { name: "Excluded for one reason" })).not.toBeInTheDocument();
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Reason" }), "the retraction was withdrawn");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/decisions")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/decisions")[0].body).toMatchObject({ decision: "include", criterion: "manual" });
+  });
+
+  it("closes the form and shows the new decision once a change is saved", async () => {
+    const mine = { ...agent("p-d", "exclude", "other"), by: "dana", reason: "a retracted paper" };
+    const now = { ...mine, decision: "include", criterion: "manual", reason: "the retraction was withdrawn" };
+    server([{ ...REPORTS[3], final: { decision: mine as never, source: "person" } }], COUNTS, undefined, [
+      { ...REPORTS[3], final: { decision: now as never, source: "person" } },
+    ]);
+    page();
+    const panel = await screen.findByRole("region", { name: "Your decision" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Change" }));
+    await userEvent.click(within(panel).getByRole("radio", { name: "Include" }));
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Reason" }), "the retraction was withdrawn");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Your decision" })).toHaveTextContent("the retraction was withdrawn"),
+    );
+    expect(screen.queryByRole("button", { name: "Save decision" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  });
+
+  it("does not preselect an agent's reason the protocol no longer has", async () => {
+    const gone = agent("p-a", "exclude", "E9");
+    server([{ ...REPORTS[0], agent: gone as never, final: { decision: gone as never, source: "agent" } }]);
+    page();
+    await userEvent.click(await screen.findByRole("radio", { name: "Exclude" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Reason" }), "out of scope");
+    expect(screen.getByRole("button", { name: "Save decision" })).toBeDisabled();
+  });
+
+  it("marks a report not retrieved, with a reason", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Waiting report/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    const submit = screen.getByRole("button", { name: "Mark not retrieved" });
+    expect(submit).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Why it could not be retrieved" }), "no access");
+    await userEvent.click(submit);
+    await waitFor(() => expect(posted(calls, "/fulltext/retrievals")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/retrievals")[0].body).toEqual({
+      by: "dana",
+      paper: "p-b",
+      status: "not_retrieved",
+      reason: "no access",
+    });
+  });
+
+  it("links reports of one study and names the primary report", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" }));
+    await userEvent.click(within(screen.getByRole("group", { name: "Primary report" })).getByRole("radio", { name: "Journal version" }));
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/studies")[0].body).toEqual({ by: "dana", reports: ["p-c", "p-d"], primary: "p-d" });
+  });
+
+  it("marks a not-retrieved report retrieved after all", async () => {
+    const calls = server([{ ...REPORTS[1], retrieval: "not_retrieved" }]);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "Mark retrieved after all" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Why it is retrieved now" }), "the authors sent it");
+    await userEvent.click(screen.getByRole("button", { name: "Mark retrieved" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/retrievals")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/retrievals")[0].body).toMatchObject({ status: "retrieved", reason: "the authors sent it" });
+  });
+
+  it("closes the retrieval form once the report is marked not retrieved", async () => {
+    server(REPORTS, COUNTS, undefined, REPORTS.map((r) => (r.paper === "p-b" ? { ...r, retrieval: "not_retrieved" as const } : r)));
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Waiting report/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Why it could not be retrieved" }), "no access");
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    expect(await screen.findByRole("button", { name: "Mark retrieved after all" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /retrieved/ })).not.toBeInTheDocument();
+  });
+
+  it("closes the link form once the reports are linked", async () => {
+    const linked = REPORTS.map((r) => (r.paper === "p-c" || r.paper === "p-d" ? { ...r, study: "p-d" } : r));
+    server(REPORTS, COUNTS, undefined, linked);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" }));
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Study" })).toHaveTextContent("One of 2 reports"));
+    expect(screen.queryByRole("button", { name: "Link the reports" })).not.toBeInTheDocument();
+  });
+
+  it("checks this report as primary when the chosen primary is unticked", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Agent excluded" }));
+    const primary = screen.getByRole("group", { name: "Primary report" });
+    await userEvent.click(within(primary).getByRole("radio", { name: "Journal version" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" }));
+    expect(within(primary).getByRole("radio", { name: "Preprint version" })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-c", "p-a"], primary: "p-c" });
+  });
+
+  it("keeps the form and shows the reason when marking is refused", async () => {
+    server();
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url).endsWith("/fulltext/retrievals")
+        ? new Response(JSON.stringify({ detail: "p-b was excluded at title and abstract" }), { status: 422 })
+        : base(url, init),
+    );
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Waiting report/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Why it could not be retrieved" }), "no access");
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("p-b was excluded at title and abstract");
+    expect(screen.getByRole("textbox", { name: "Why it could not be retrieved" })).toHaveValue("no access");
+  });
+
+  it("offers no link that would change nothing, and Cancel clears the retrieval reason", async () => {
+    server([
+      { ...REPORTS[2], study: "p-d" },
+      { ...REPORTS[3], study: "p-d" },
+    ]);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    expect(screen.getByRole("button", { name: "Link the reports" })).toBeDisabled(); // already linked, same primary
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Why it could not be retrieved" }), "no access");
+    await userEvent.click(within(screen.getByRole("region", { name: "Retrieval" })).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    expect(screen.getByRole("textbox", { name: "Why it could not be retrieved" })).toHaveValue("");
+  });
+
+  it("says which study a linked report belongs to", async () => {
+    server([
+      { ...REPORTS[2], study: "p-d" },
+      { ...REPORTS[3], study: "p-d" },
+    ]);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    expect(screen.getByRole("region", { name: "Study" })).toHaveTextContent(
+      "One of 2 reports of one study, counted once. Primary report: Journal version.",
+    );
+    expect(screen.getAllByText("Linked report").length).toBeGreaterThan(0);
   });
 
   it("lists what blocks approval while it awaits review", async () => {

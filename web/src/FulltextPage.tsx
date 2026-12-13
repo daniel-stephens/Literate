@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type FulltextState, type Paper, type ProjectStatus } from "./api";
 import FilterPage, { Queue } from "./FilterPage";
-import { filterFacts, type Criterion } from "./filterView";
+import { DECISION_WORDS, filterFacts, type Criterion } from "./filterView";
+import FulltextReport from "./FulltextReport";
 import {
   FULLTEXT_CHIPS,
   OTHER,
@@ -15,10 +16,13 @@ import {
   fulltextBlockers,
   fulltextMatches,
   fulltextRows,
+  rowVersion,
   type FulltextChip,
   type FulltextRow,
 } from "./fulltextView";
+import PaperViewer from "./PaperViewer";
 import { Working } from "./PaperUpload";
+import { Retrieval, StudyLink } from "./ReportRecords";
 import { FILTER_STEPS } from "./stages";
 import { useJob } from "./useJob";
 import { Blockers } from "./Workbench";
@@ -80,13 +84,18 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [criteria, setCriteria] = useState<Criterion[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<FulltextChip | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<Paper | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
 
   const current = status.checkpoint === FULLTEXT;
+  const editable = current && status.status !== "approved";
   const named = person.trim() !== "";
+  const by = person.trim();
 
   useEffect(() => {
     let live = true;
@@ -118,6 +127,21 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
   const shown = rows.filter((r) => fulltextMatches(r, shownChip));
   const row = rows.find((r) => r.paper.id === selected) ?? shown[0] ?? null;
 
+  async function act(work: () => Promise<unknown>, message: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      setNotice(message);
+      setReload((n) => n + 1);
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (state === null || papers === null) {
     return error ? (
       <p className="error" role="alert">
@@ -143,6 +167,11 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
           ))}
         </dl>
       </section>
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -163,7 +192,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
             <div className="actions">
               <button
                 type="button"
-                disabled={!named}
+                disabled={!named || busy}
                 onClick={() => {
                   setError(null);
                   api
@@ -199,7 +228,54 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
             )}
             keys="Choose a report to read its full text and decide."
           />
+          {row && (
+            <FulltextReport
+              key={rowVersion(row)}
+              row={row}
+              criteria={criteria}
+              reasonWords={reasonWords}
+              editable={editable}
+              named={named}
+              busy={busy}
+              onOpen={() => setViewing(row.paper)}
+              onDecide={(decision, criterion, reason) =>
+                void act(
+                  () => api.decideFulltext(slug, by, { paper: row.paper.id, decision, criterion, reason }),
+                  `Recorded: ${DECISION_WORDS[decision].toLowerCase()}.`,
+                )
+              }
+              onAgree={() =>
+                void act(() => api.confirmFulltext(slug, by, [row.paper.id]), "Recorded: you agree with the agent.")
+              }
+            >
+              <Retrieval
+                row={row}
+                editable={editable}
+                named={named}
+                busy={busy}
+                onSave={(value, reason) =>
+                  void act(
+                    () => api.markRetrieval(slug, by, row.paper.id, value, reason),
+                    value === "not_retrieved" ? "Marked not retrieved." : "Marked retrieved.",
+                  )
+                }
+              />
+              <StudyLink
+                row={row}
+                rows={rows}
+                editable={editable}
+                named={named}
+                busy={busy}
+                onLink={(reports, primary) =>
+                  void act(() => api.linkStudy(slug, by, reports, primary), `Linked ${reports.length} reports as one study.`)
+                }
+              />
+            </FulltextReport>
+          )}
         </div>
+      )}
+      {viewing && (
+        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />
       )}
     </div>
   );
