@@ -228,3 +228,27 @@ def test_the_cli_summary_adds_both_columns(flow: ProjectFlow) -> None:
     assert "records screened: 9; excluded: 2" in line
     assert "reports sought: 7; not retrieved: 1; assessed: 5; excluded: 2 (E1: 1, other: 1)" in line
     assert line.endswith("included: 2 studies in 3 reports")
+
+
+def test_a_website_import_is_another_method_and_names_are_escaped(flow: ProjectFlow) -> None:
+    store = flow.store
+    store.write_search_run(
+        SearchRun(
+            run_id="imp-3",
+            database='The "AI" index',
+            query="llm",
+            kind="import",
+            source_type="website",
+            records_in_file=4,
+        )
+    )
+    store.write_paper(PaperRecord(id="w-0", title="From a website", found_via="import:imp-3"))
+    _decide(flow, "w-0", "filter", "include")
+    _decide(flow, "w-0", "filter.fulltext", "exclude", ",")  # no id: the reason is "other"
+    counts = prisma_2020(flow.store)
+    assert counts.records_from_other_sources == 4 and counts.records_from_databases == 7 + 3
+    assert counts.other_methods.records_identified == 4  # u-0, u-1, u-2 and w-0
+    assert counts.other_methods.reports_excluded_by_reason == {"other": 1}
+    assert counts.records_uploaded == 2
+    diagram = render_prisma(counts)
+    assert "The #quot;AI#quot; index: 4" in diagram and '"AI"' not in diagram

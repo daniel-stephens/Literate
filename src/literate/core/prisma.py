@@ -18,6 +18,7 @@ from literate.core.answers import adopted_questions, final_answers
 from literate.core.decisions import (
     FILTER,
     FULLTEXT,
+    OTHER,
     final_decisions,
     included_papers,
     latest_agent_decisions,
@@ -437,7 +438,7 @@ def _reason(criterion: str, order: list[str]) -> str:
     """A full-text exclusion's one reason: the first of its criteria in protocol order (C3)."""
     ids = [c.strip() for c in criterion.split(",") if c.strip()]
     known = [c for c in order if c in ids]
-    return known[0] if known else ids[0]
+    return known[0] if known else (ids[0] if ids else OTHER)
 
 
 def prisma_2020(store: ProjectStore) -> Prisma2020:
@@ -472,8 +473,11 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
             by_type[s.source_type] = by_type.get(s.source_type, 0) + s.records
 
     columns: dict[str, list[str]] = {DATABASES_AND_REGISTERS: [], OTHER_METHODS: []}
+    uploaded = 0
     for paper_id in store.list_papers():
-        head, _, run = store.read_paper(paper_id).found_via.partition(":")
+        via = store.read_paper(paper_id).found_via
+        head, _, run = via.partition(":")
+        uploaded += via == "upload"
         elsewhere = head in OTHER_METHOD_VIA or imported.get(run) in OTHER_SOURCE_TYPES
         columns[OTHER_METHODS if elsewhere else DATABASES_AND_REGISTERS].append(paper_id)
 
@@ -521,9 +525,7 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
         records_from_databases=searched + by_type.get("database", 0),
         records_from_registers=by_type.get("register", 0),
         records_from_other_sources=sum(by_type.get(t, 0) for t in OTHER_SOURCE_TYPES),
-        records_uploaded=sum(
-            1 for p in columns[OTHER_METHODS] if store.read_paper(p).found_via == "upload"
-        ),
+        records_uploaded=uploaded,
         records_from_citation_searching=ident.records_from_citation_searching,
         duplicates_removed=ident.duplicates_removed,
         databases_and_registers=main,
@@ -538,13 +540,18 @@ def _protocol(store: ProjectStore) -> Protocol:
     return protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
 
 
+def _label(text: str) -> str:
+    """User-supplied text made safe inside a double-quoted Mermaid label."""
+    return " ".join(text.split()).replace("&", "&amp;").replace('"', "#quot;").replace("<", "&lt;")
+
+
 def _n(label: str, n: int) -> str:
     return f"{label} (n = {n})"
 
 
 def _column_nodes(c: FlowColumn, key: str, screen: bool) -> list[str]:
     """The screening boxes of one column; ``screen`` draws title/abstract screening."""
-    reasons = "".join(f"<br/>{r}: {n}" for r, n in c.reports_excluded_by_reason.items())
+    reasons = "".join(f"<br/>{_label(r)}: {n}" for r, n in c.reports_excluded_by_reason.items())
     nodes = []
     if screen:
         nodes += [
@@ -582,7 +589,7 @@ def render_prisma_2020(counts: Prisma2020) -> str:
     abstract, so that column also shows records screened and excluded, and its arithmetic holds.
     """
     main, other = counts.databases_and_registers, counts.other_methods
-    sources = "".join(f"<br/>{s.source}: {s.records}" for s in counts.sources)
+    sources = "".join(f"<br/>{_label(s.source)}: {s.records}" for s in counts.sources)
     lines = [
         "# PRISMA 2020 flow",
         "",
