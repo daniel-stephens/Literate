@@ -11,6 +11,7 @@ failure, writes only ``synthesis_plan.failed`` or ``certainty.failed`` with the 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -84,7 +85,10 @@ def plan_schema(protocol: Protocol) -> dict[str, Any]:
     known = [o.id for o in protocol.outcomes]
     outcome_ids: dict[str, Any] = {"type": "array", "minItems": 1, "items": {"type": "string"}}
     if known:
-        outcome_ids["items"] = {"enum": known}
+        outcome_ids["items"] = {
+            "enum": known,
+            "$comment": f"the protocol's outcomes are {', '.join(known)}; use only these",
+        }
     group = {
         "type": "object",
         "properties": {
@@ -163,7 +167,7 @@ def run_plan(
         store,
         runtime,
         tracker,
-        PLAN_PROMPT,
+        PLAN_PROMPT + _outcomes_line(protocol),
         message,
         plan_schema(protocol),
         None,
@@ -172,7 +176,7 @@ def run_plan(
         PLAN_AGENT,
     )
     if not result.ok:
-        return _failed(store, "synthesis_plan", f"{result.stop_reason}: {result.error}", result)
+        return _failed(store, "synthesis_plan", _why(result, "plan"), result)
     try:
         version = write_plan(store, SynthesisPlan.model_validate(result.output), by=PLAN_AGENT)
     except (ValidationError, PlanError) as exc:
@@ -208,28 +212,40 @@ def run_certainty(
     appraisals = cert.appraisal_index(store)
     included = included_studies(store)
     answers = final_answers(store)
+    study_names = cert.handles("S", [s.study_id for s in included])
+    record_names = cert.handles("A", list(appraisals))
+    study_handle = {real: h for h, real in study_names.items()}
     lines = [to_yaml(approved.plan)]
     lines += [f"Outcome {o.id}: {o.name}. {o.description or ''}" for o in outcomes]
     for study in included:
-        lines.append(f"Study {study.study_id}: design {study.design or 'not recorded'}")
+        lines.append(
+            f"Study {study_handle[study.study_id]} (reports {', '.join(study.report_ids)}): "
+            f"design {study.design or 'not recorded'}"
+        )
         for paper in study.report_ids:
             for qid, final in answers.get(paper, {}).items():
                 found = final.answer.answer if final.answer.found else "not reported"
                 lines.append(f"  {paper} {qid}: {found}")
     records = {r.id: r for r in store.read("appraisals")}
     lines += [
-        f"Appraisal {rid} (study {sid}, {records[rid].item_id}): {records[rid].judgement}: "
-        f"{records[rid].reason}"
-        for rid, sid in appraisals.items()
+        f"Appraisal {handle} (study {study_handle.get(appraisals[rid], appraisals[rid])}, "
+        f"item {records[rid].item_id}): {records[rid].judgement}: {records[rid].reason}"
+        for handle, rid in record_names.items()
     ]
     if not appraisals:
         lines.append("There are no appraisal records: risk of bias is not_assessed.")
-    rules = cert.output_rules([o.id for o in outcomes], [s.study_id for s in included], appraisals)
+    names = study_names | record_names
+    readable = {  # how prose names a record: its study and item, not a 32-hex id
+        h: f"{appraisals[rid]} item {records[rid].item_id}" for h, rid in record_names.items()
+    }
+    rules = cert.output_rules(
+        [o.id for o in outcomes], [s.study_id for s in included], appraisals, names
+    )
     result = _run(
         store,
         runtime,
         tracker,
-        CERTAINTY_PROMPT,
+        CERTAINTY_PROMPT + _ids_line([o.id for o in outcomes], study_names, record_names),
         _message(request, lines),
         cert.output_schema(),
         rules,
@@ -238,10 +254,14 @@ def run_certainty(
         CERTAINTY_AGENT,
     )
     if not result.ok:
-        return _failed(store, "certainty", f"{result.stop_reason}: {result.error}", result)
+        return _failed(store, "certainty", _why(result, "certainty"), result)
     try:
         doc = cert.certainty_from_output(
-            result.output, store, approved.version, [o.id for o in outcomes], appraisals
+            cert.resolve_handles(result.output, names, study_names | readable),
+            store,
+            approved.version,
+            [o.id for o in outcomes],
+            appraisals,
         )
     except cert.CertaintyError as exc:
         return _failed(store, "certainty", f"invalid_output: {exc}", result)
@@ -303,6 +323,47 @@ def override_certainty(
     }
     store.append("events", Event(kind="certainty.overridden", stage=CHECKPOINT, by=by, data=data))
     return version
+
+
+def _outcomes_line(protocol: Protocol) -> str:
+    """The plan prompt's closing line on outcomes: the protocol's own, and nothing else, when it
+    has some (H8-14: a small model otherwise invents O3)."""
+    if not protocol.outcomes:
+        return "\n\nThe protocol lists no outcomes: propose them as O1, O2, ..."
+    known = ", ".join(f"{o.id} ({o.name})" for o in protocol.outcomes)
+    return (
+        f"\n\nAllowed outcome ids: {known}. Every group's outcome_ids uses only these; "
+        "do not add outcomes and leave outcomes out."
+    )
+
+
+def _ids_line(
+    outcome_ids: list[str], study_names: dict[str, str], record_names: dict[str, str]
+) -> str:
+    """The certainty prompt's closing lines: the only outcome ids, study handles and appraisal
+    handles the agent may cite (H8-14)."""
+    lines = [
+        "",
+        "",
+        "Cite studies and appraisal records by their handles, exactly as listed:",
+        f"- outcome_id, one row each: {', '.join(outcome_ids)}",
+        f"- study_ids: {', '.join(study_names) or 'none'}",
+        f"- appraisal_ids: {', '.join(record_names) or 'none (no appraisal records)'}",
+    ]
+    return "\n".join(lines)
+
+
+def _why(result: Any, what: str) -> str:
+    """A failed run's reason as a plain sentence: a rejected submission says what was wrong in
+    words, not as a raw schema error."""
+    error = str(result.error or "")
+    found = re.match(r"output does not match the schema at (\S+): (.*)", error, re.DOTALL)
+    if result.stop_reason == "invalid_output" and found:
+        return (
+            f"{result.stop_reason}: the agent's {what} was refused and not corrected: "
+            f"{found.group(2)} (at {found.group(1)})"
+        )
+    return f"{result.stop_reason}: {error}"
 
 
 def _message(request: str, lines: list[str]) -> str:

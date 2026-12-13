@@ -28,7 +28,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         def turn(messages: Any) -> FakeTurn:
             if "<plan>" in (messages[0].content or ""):
                 return FakeTurn.final(stage._output())
-            if "Appraisal ok-p-long" in (messages[0].content or ""):
+            if "Appraisal A1 (study S1" in (messages[0].content or ""):
                 return FakeTurn.final(stage._rows(stage._domain("serious", ["ok-p-long"])))
             return FakeTurn.final(stage._plan())
 
