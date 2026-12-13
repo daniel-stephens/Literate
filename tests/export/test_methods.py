@@ -36,13 +36,29 @@ from literate.core.models import (
 from literate.core.protocol import protocol_to_yaml
 from literate.core.store import ProjectStore
 from literate.export.methods import (
+    AGENT_ROLES,
+    AGENT_RUN_EVENT,
     AVAILABILITY_ZIP,
     MANIFEST,
     METHODS_MD,
+    agent_roles,
     export_methods,
     methods,
 )
 from literate.export.report import EXPORT_FILES, export_all
+from literate.stages import (
+    appraisal,
+    chat,
+    criteria_trial,
+    guide_agent,
+    review,
+    scoping,
+    search,
+    snowball,
+    synthesis,
+    synthesis_plan,
+)
+from literate.stages.base import AGENT_RUN
 from tests.stages.test_filter import HUMAN, PROTOCOL, _to_filter
 
 PAPERS = tuple(PaperRecord(id=f"p-{n}", title=f"Paper {n}") for n in range(7))
@@ -477,3 +493,67 @@ def test_the_export_run_bundles_every_report(tmp_path: Path) -> None:
     assert files[-2:] == [METHODS_MD, AVAILABILITY_ZIP]
     _, names, _ = _bundle(flow.store)
     assert {f"reports/{f}" for f in EXPORT_FILES if f != AVAILABILITY_ZIP} <= names
+
+
+def _run(store: ProjectStore, by: str, stage: str, stop: str = "completed") -> None:
+    store.append("events", Event(kind=AGENT_RUN, stage=stage, by=by, data={"stop_reason": stop}))
+
+
+def test_the_ai_statement_names_every_agent_role_in_the_log(tmp_path: Path) -> None:
+    """#430 (B7): every role the log holds, not only screening."""
+    store = ProjectStore.create(tmp_path, "sr", "SR", "systematic")
+    for by, stage in (
+        (scoping.AGENT_ID, "scoping"),
+        (criteria_trial.AGENT_ID, criteria_trial.CHECKPOINT),
+        (FILTER_AGENT, "filter"),
+        (FILTER_AGENT, "filter"),
+        (FULLTEXT_AGENT, "filter.fulltext"),
+        (review.AGENT_ID, "review"),
+        (appraisal.AGENT_ID, "appraisal"),
+        (synthesis_plan.PLAN_AGENT, "synthesis"),
+        (synthesis_plan.CERTAINTY_AGENT, "synthesis"),
+        (synthesis.AGENT_ID, "synthesis"),
+        ("new-agent", "synthesis"),
+    ):
+        _run(store, by, stage)
+    _run(store, guide_agent.AGENT_ID, "filter", stop="error")  # produced nothing: not a use
+    assert agent_roles(store) == {
+        "scoping-agent": 1,
+        "criteria-trial": 1,
+        FILTER_AGENT: 2,
+        FULLTEXT_AGENT: 1,
+        "review-agent": 1,
+        "appraisal-agent": 1,
+        "synthesis-plan-agent": 1,
+        "certainty-agent": 1,
+        "synthesis-agent": 1,
+        "new-agent": 1,
+    }
+    text, numbers = methods(store)
+    ai = text.split("## Use of AI and its limits")[1]
+    for role in (
+        "drafting the protocol",
+        "trying the draft criteria on uploaded papers",
+        "screening titles and abstracts",
+        "screening full texts",
+        "drafting extraction answers",
+        "drafting appraisal judgements",
+        "drafting the synthesis plan",
+        "drafting certainty ratings",
+        "drafting the report",
+        "`new-agent`",
+    ):
+        assert role in ai, role
+    assert "drafting the screening guide" not in ai
+    assert numbers[f"ai.role.{FILTER_AGENT}"] == "2" and _parsed(text) == numbers
+
+
+def test_the_role_table_uses_the_agents_own_ids() -> None:
+    assert AGENT_RUN_EVENT == AGENT_RUN
+    assert criteria_trial.AGENT_ID == FILTER_AGENT and criteria_trial.CHECKPOINT == "scoping"
+    ids = {
+        scoping.AGENT_ID, search.AGENT_ID, snowball.AGENT_ID, FILTER_AGENT, guide_agent.AGENT_ID,
+        FULLTEXT_AGENT, review.AGENT_ID, appraisal.AGENT_ID, synthesis_plan.PLAN_AGENT,
+        synthesis_plan.CERTAINTY_AGENT, synthesis.AGENT_ID, chat.AGENT_ID,
+    }  # fmt: skip
+    assert {role for role, _ in AGENT_ROLES} == ids | {"criteria-trial"}

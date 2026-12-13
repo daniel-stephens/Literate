@@ -358,3 +358,14 @@ def test_a_lost_plan_beside_one_that_ran_is_named_in_both_items(tmp_path: Path) 
     for status, text, _ in (_sources(both), _search(both)):
         assert status == "partly" and sentence in text
     assert "(2 ran)" in _search(both)[1]
+
+
+def test_the_selection_item_does_not_count_reviewers(tmp_path: Path) -> None:
+    """#430: one person and the agent, never "N reviewer(s) per paper"."""
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_review(flow)
+    recorded = _items(flow)[9].recorded
+    assert recorded.startswith(
+        "Screeners (the review type's method): the agent and one person, who checks"
+    )
+    assert "reviewer(s)" not in recorded
