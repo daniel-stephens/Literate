@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { ProjectStatus } from "./api";
 
-import { positionIn, stagesFor, stepLabel } from "./stages";
+import { aboutStage, nextStep, positionIn, stagesFor, stepLabel } from "./stages";
 
 describe("stages a review type uses (H8-0)", () => {
   it("leaves appraisal out of a scoping review and keeps it in a systematic one", () => {
@@ -18,5 +19,21 @@ describe("stages a review type uses (H8-0)", () => {
     expect(stepLabel("filter", systematic)).toBe("Title & abstract");
     expect(stepLabel("filter", scoping)).toBeUndefined();
     expect(stepLabel("gather.upload", scoping)).toBe("Upload");
+  });
+});
+
+describe("the appraisal stage's notes (H8-5b)", () => {
+  const at = (state: ProjectStatus["status"]) =>
+    ({ slug: "s", name: "s", checkpoint: "appraisal", status: state, done: false }) as ProjectStatus;
+
+  it("says what to do at each status", () => {
+    expect(nextStep(at("awaiting_review"))).toMatchObject({ title: "Check the judgements, then decide", tone: "you" });
+    expect(nextStep(at("drafting")).tone).toBe("agent");
+    expect(nextStep(at("failed")).tone).toBe("problem");
+    expect(nextStep(at("not_started")).title).toBe("Appraise each included study");
+  });
+
+  it("describes appraisal when it comes later", () => {
+    expect(aboutStage("appraisal", "review").body).toMatch(/published checklist/);
   });
 });

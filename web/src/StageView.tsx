@@ -3,6 +3,7 @@
 // person's id; the API (and behind it the stage machine) still decides.
 import { useEffect, useState } from "react";
 import AmendProtocol from "./AmendProtocol";
+import AppraisalPage from "./AppraisalPage";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
@@ -325,6 +326,16 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             />
           )}
 
+          {viewing === "appraisal" && stageIndex(checkpoint) >= stageIndex("appraisal") && (
+            <AppraisalPage
+              slug={slug}
+              person={person}
+              status={status}
+              revision={revision}
+              onChanged={() => setRevision((n) => n + 1)}
+            />
+          )}
+
           {/* after sign-off the done view keeps the signed-off report and its downloads */}
           {(viewing === "synthesis" || viewing === "done") && stageIndex(checkpoint) >= stageIndex("synthesis") && (
             <SynthesisPage
@@ -600,11 +611,12 @@ const APPROVE_WHAT: Record<string, string> = {
   "gather.snowball": "the selection",
   filter: "the screening",
   review: "the review",
+  appraisal: "the appraisal",
   synthesis: "the report",
 };
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
-const OWN_PAGES = new Set(["gather", "filter", "review", "synthesis", "insights"]);
+const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis", "insights"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 
