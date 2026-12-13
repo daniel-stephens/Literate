@@ -27,6 +27,7 @@ const REPORT = { slug: "demo", checkpoint: "synthesis", document: "report", vers
 const NO_REPORT = { slug: "demo", checkpoint: "synthesis", version: null };
 
 type Call = { method: string; path: string };
+let planFails = false;
 
 /** A fake API; ``after`` is the status once a run has started. */
 function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = first, jobState = "running", result: unknown = null) {
@@ -47,6 +48,8 @@ function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = fir
       }
       if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: jobState, result });
       if (path === "/projects/demo/reports") return json({ files: [], report_version: null });
+      if (path === "/projects/demo/synthesis-plan" && planFails) return json({ detail: "plan view failed" }, 409);
+      if (path === "/projects/demo/synthesis-plan") return json({ quality_scoring: false, outcomes: [], blocked: null, latest: null, approved: null, certainty: null });
       if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
       if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
       if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
@@ -56,7 +59,10 @@ function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = fir
   return calls;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  planFails = false;
+});
 
 async function open(person = "dana") {
   render(<StageView slug="demo" person={person} />);
@@ -127,6 +133,26 @@ describe("Synthesis page", () => {
     expect(within(dock).getByRole("button", { name: "Approve the report" })).toBeEnabled();
     expect(within(dock).getByText(/writes the exports/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
+  });
+
+  it("a scoping review has no synthesis plan or certainty table (H8-6b)", async () => {
+    const calls = server(status("not_started"), NO_REPORT);
+    await open();
+    expect(await screen.findByRole("button", { name: "Write the report" })).toBeEnabled();
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/demo/synthesis-plan")).toBe(true));
+    expect(screen.queryByRole("region", { name: "Synthesis plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Certainty (adapted from GRADE)" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("synthesis-blocked")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("a failed plan request raises no alert on a scoping review", async () => {
+    planFails = true;
+    const calls = server(status("not_started"), NO_REPORT);
+    await open();
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/demo/synthesis-plan")).toBe(true));
+    expect(await screen.findByRole("button", { name: "Write the report" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("needs a name before it runs", async () => {

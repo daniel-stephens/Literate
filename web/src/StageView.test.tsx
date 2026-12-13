@@ -101,6 +101,9 @@ describe("StageView", () => {
       if (method === "GET" && path === "/projects/demo/reports") {
         return [200, { files: [{ name: "report.md", exists: true, modified: null, bytes: 10 }], report_version: 1 }];
       }
+      if (method === "GET" && path === "/projects/demo/synthesis-plan") {
+        return [200, { quality_scoring: false, outcomes: [], blocked: null, latest: null, approved: null, certainty: null }];
+      }
       return [422, { detail: "unknown checkpoint" }];
     });
     render(<StageView slug="demo" person="dana" />);

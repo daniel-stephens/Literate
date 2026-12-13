@@ -1,7 +1,8 @@
 """The synthesis plan and certainty endpoints (H8-6, contract C10).
 
 - ``GET  /projects/{slug}/synthesis-plan``: the latest plan, the approved one and the latest
-  certainty version.
+  certainty version, with whether the review type has a plan, the protocol's outcomes and why
+  synthesis is blocked (for the Synthesis page, H8-6b).
 - ``POST /projects/{slug}/synthesis-plan/run``: draft a plan with the agent (a background job).
 - ``PUT  /projects/{slug}/synthesis-plan``: a person's edited plan, as the next version.
 - ``POST /projects/{slug}/synthesis-plan/approve``: a person approves a plan version.
@@ -113,9 +114,24 @@ def router(ctx: ApiContext) -> APIRouter:
 
     @api.get("/projects/{slug}/synthesis-plan")
     def view(slug: str) -> dict[str, Any]:
-        """The latest plan, the approved plan and the latest certainty version."""
+        """The latest plan, the approved plan and the latest certainty version, with whether the
+        review type has a plan, the adopted protocol's outcomes, and why synthesis may not be
+        drafted yet (``blocked``; ``None`` when it may)."""
         with ctx.locked(slug):
-            return plan_view(ctx.store(slug))
+            store = ctx.store(slug)
+            protocol = adopted_protocol(store) if store.meta.protocol_version >= 1 else None
+            blocked = None
+            if protocol is not None:
+                try:
+                    require_plan(store)
+                except TransitionError as exc:
+                    blocked = str(exc)
+            return {
+                **plan_view(store),
+                "quality_scoring": store.settings.quality_scoring,
+                "outcomes": [] if protocol is None else [o.model_dump() for o in protocol.outcomes],
+                "blocked": blocked,
+            }
 
     @api.post("/projects/{slug}/synthesis-plan/run", status_code=202)
     def run_plan_job(slug: str, body: RunAgent) -> dict[str, Any]:
