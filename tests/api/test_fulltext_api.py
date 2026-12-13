@@ -1,0 +1,87 @@
+"""Full-text screening over the API (issue #383, H8-3a)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from literate.runtime.fake import FakeTurn
+from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)
+from tests.stages.test_filter import HUMAN
+from tests.stages.test_fulltext import out, to_fulltext
+
+
+def _poll(api: TestClient, job_id: str) -> dict:  # type: ignore[type-arg]
+    import time
+
+    for _ in range(500):
+        state = api.get(f"/projects/sys/jobs/{job_id}").json()
+        if state["state"] != "running":
+            return dict(state)
+        time.sleep(0.01)
+    raise AssertionError("the job did not finish")
+
+
+def test_run_decide_retrieve_link_and_read_the_counts(
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    to_fulltext(tmp_path)
+    factory.scripts.append([FakeTurn.final(out(e2="met"))])
+    started = client.post("/projects/sys/fulltext/run", json={})
+    assert started.status_code == 202, started.text
+    done = _poll(client, started.json()["job_id"])
+    assert done["state"] == "done" and done["result"]["stop_reason"] == "waiting", done
+    gone = client.post(
+        "/projects/sys/fulltext/retrievals",
+        json={"by": HUMAN, "paper": "nopdf", "reason": "no copy anywhere"},
+    )
+    assert gone.status_code == 200 and gone.json()["retrieval"]["status"] == "not_retrieved"
+    confirmed = client.post(
+        "/projects/sys/fulltext/confirmations", json={"by": HUMAN, "papers": ["uns"]}
+    )
+    assert confirmed.json()["confirmed"][0]["criterion"] == "E2"
+    decided = client.post(
+        "/projects/sys/fulltext/decisions",
+        json={"by": HUMAN, "paper": "inc", "decision": "include", "reason": "fits"},
+    )
+    assert decided.status_code == 200, decided.text
+    linked = client.post(
+        "/projects/sys/fulltext/studies",
+        json={"by": HUMAN, "reports": ["inc", "uns"], "primary": "inc"},
+    )
+    assert linked.json()["study"]["study_id"] == "inc"
+    state = client.get("/projects/sys/fulltext").json()
+    assert [(r["paper"], r["retrieval"], r["study"]) for r in state["reports"]] == [
+        ("inc", "retrieved", "inc"),
+        ("nopdf", "not_retrieved", "nopdf"),
+        ("uns", "retrieved", "inc"),
+    ]
+    counts = state["counts"]
+    assert counts["sought"] == 3 and counts["not_retrieved"] == 1 and counts["excluded"] == {}
+    assert counts["included_reports"] == 2 and counts["included_studies"] == 1
+
+
+def test_refusals_write_nothing(client: TestClient, tmp_path: Path) -> None:  # noqa: F811
+    to_fulltext(tmp_path)
+    two = client.post(
+        "/projects/sys/fulltext/decisions",
+        json={
+            "by": HUMAN,
+            "paper": "inc",
+            "decision": "exclude",
+            "criterion": "I1,E1",
+            "reason": "two reasons",
+        },
+    )
+    assert two.status_code == 422 and "exactly one reason" in two.json()["detail"]
+    off = client.post(
+        "/projects/demo/fulltext/retrievals",
+        json={"by": HUMAN, "paper": "x", "reason": "gone"},
+    )
+    assert off.status_code == 409
+    run_off = client.post("/projects/demo/fulltext/run", json={})
+    assert run_off.status_code == 409
+    assert client.get("/projects/sys/fulltext").json()["counts"]["assessed"] == 0
