@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
 import StageView from "./StageView";
-import { STAGES, stageIndex, summary } from "./stages";
+import { positionIn, stagesFor, summary } from "./stages";
 
 export const PERSON_KEY = "literate.person";
 
@@ -218,7 +218,8 @@ function ProjectCard({
   onOpen: (slug: string) => void;
 }) {
   const title = status?.name && status.name !== slug ? status.name : slug;
-  const here = status ? stageIndex(status.checkpoint) : -1;
+  const rail = stagesFor(status?.checkpoints);
+  const here = status ? positionIn(rail, status.checkpoint) : -1;
   const waiting = status?.status === "awaiting_review";
   return (
     <li>
@@ -239,7 +240,7 @@ function ProjectCard({
         </span>
         {status && (
           <span className="mini-rail" aria-hidden="true">
-            {STAGES.map((stage, index) => (
+            {rail.map((stage, index) => (
               <span
                 key={stage.id}
                 className={index < here ? "done" : index === here ? "current" : undefined}

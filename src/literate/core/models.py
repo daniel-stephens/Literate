@@ -9,7 +9,7 @@ Decisions, answers and LLM calls carry the protocol version they were made under
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -26,6 +26,17 @@ class StoreModel(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
 
+class Registration(StoreModel):
+    """A review's registration (PRISMA 2020 item 24a): registry, identifier and date.
+
+    Outside health research the usual registry is OSF Registries; PROSPERO accepts health reviews.
+    """
+
+    registry: str = Field(min_length=1)
+    id: str = Field(min_length=1)
+    registered_on: date
+
+
 class ProjectMeta(StoreModel):
     """Contents of ``project.yaml``: identity, review type and the current stage position."""
 
@@ -37,6 +48,12 @@ class ProjectMeta(StoreModel):
     created: datetime = Field(default_factory=utcnow)
     current_stage: str = "project"
     stage_status: str = "not_started"
+    registration: Registration | None = None
+    """Where the protocol is registered (PRISMA 2020 item 24a); ``None``: not registered."""
+    funding: str | None = Field(default=None, min_length=1)
+    """Sources of support for the review (PRISMA 2020 item 25)."""
+    competing_interests: str | None = Field(default=None, min_length=1)
+    """The authors' competing interests (PRISMA 2020 item 26)."""
 
 
 class PaperRecord(StoreModel):
@@ -90,9 +107,10 @@ class SearchRun(StoreModel):
     hits: int = Field(default=0, ge=0)
     """How many records this run returned."""
     raw_ids: list[str] = Field(default_factory=list)
-    kind: Literal["pilot", "full", "references", "citations"] = "full"
+    kind: Literal["pilot", "full", "references", "citations", "import"] = "full"
     """``pilot``: a query agent's trial search for counts; ``full``: an approved query's run;
-    ``references`` / ``citations``: a snowballing lookup for :attr:`seed_paper`."""
+    ``references`` / ``citations``: a snowballing lookup for :attr:`seed_paper`; ``import``: the
+    export of a search a person ran themselves, imported from :attr:`file` (H8-2)."""
     total: int | None = Field(default=None, ge=0)
     """The database's total hit count for the query, when it reports one."""
     by: str | None = None
@@ -105,6 +123,22 @@ class SearchRun(StoreModel):
     """The library paper whose references or citations a snowballing run looked up."""
     limit: int | None = Field(default=None, ge=1)
     """The most records the run asked for; ``None`` on runs written before it was recorded."""
+    file: str | None = None
+    """An ``import``: the export file's name under ``files/``."""
+    file_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    """An ``import``: the export file's SHA-256, proving which file was imported."""
+    searched_on: date | None = None
+    """An ``import``: the date the person ran the search (PRISMA-S: date of search)."""
+    platform: str | None = None
+    """The interface the source was searched on, e.g. Ovid or EBSCOhost (PRISMA-S)."""
+    limits: str | None = None
+    """Limits applied in the search, e.g. years or languages (PRISMA-S)."""
+    filters: str | None = None
+    """Published or own search filters applied (PRISMA-S)."""
+    source_type: Literal["database", "register", "website", "other"] | None = None
+    """What kind of source was searched (PRISMA 2020 item 6)."""
+    records_in_file: int | None = Field(default=None, ge=0)
+    """An ``import``: how many records the file held, before any deduplication."""
 
 
 DecisionValue = Literal["include", "exclude", "unsure"]
@@ -146,11 +180,19 @@ class Decision(StoreModel):
     """A person's own thinking on the paper, beyond the reason (H3-4a); never on an agent's."""
     guide_version: int | None = Field(default=None, ge=1)
     """The adopted screening guide the agent read when it decided (H3-4a); ``None`` for none."""
+    blind: bool = False
+    """A person's decision made without seeing the agent's verdict on the paper (H8-4). Set by
+    the server, never by a client."""
+    role: Literal["screen", "adjudicate"] = "screen"
+    """``adjudicate``: a person settling a disagreement between a blind decision and the agent's
+    on this paper and stage (H8-4); the adjudicator may be a second named person."""
 
     @model_validator(mode="after")
     def _no_agent_note(self) -> Decision:
         if self.note is not None and self.by.endswith("-agent"):
             raise ValueError(f"a note is a person's; {self.by!r} cannot add one")
+        if self.by.endswith("-agent") and (self.blind or self.role != "screen"):
+            raise ValueError(f"blind and adjudicate are a person's; {self.by!r} cannot set them")
         return self
 
 
@@ -223,3 +265,82 @@ class CostRecord(StoreModel):
     """``fallback`` when the model was not in the price table and the conservative rate was used;
     ``free`` for a model run on the person's own machine (the ``local`` runtime)."""
     time: datetime = Field(default_factory=utcnow)
+
+
+class Retrieval(StoreModel):
+    """Whether a report's full text was obtained, in ``retrievals.jsonl`` (H8-3).
+
+    PRISMA 2020 counts reports *not retrieved* before assessment, apart from exclusions: a
+    not-retrieved report is neither assessed nor excluded. A paper with page text counts as
+    retrieved without a record; the newest record per paper wins.
+    """
+
+    paper_id: str
+    status: Literal["retrieved", "not_retrieved"]
+    reason: str = Field(min_length=1, max_length=1000)
+    by: str
+    time: datetime = Field(default_factory=utcnow)
+
+
+class Study(StoreModel):
+    """A study and the reports of it, in ``studies.jsonl`` (H8-3, H8-5).
+
+    PRISMA 2020 counts studies and reports apart: one study may have several reports (a preprint,
+    a conference and a journal version). A paper with no record is its own study (``study_id`` is
+    its paper id); the newest record per ``study_id`` wins. The study's design lives here so that
+    appraisal and certainty read the same value.
+    """
+
+    study_id: str = Field(min_length=1)
+    report_ids: list[str] = Field(min_length=1)
+    primary_report: str
+    design: str | None = Field(default=None, min_length=1)
+    design_reason: str | None = Field(default=None, min_length=1)
+    by: str
+    time: datetime = Field(default_factory=utcnow)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Study:
+        if len(set(self.report_ids)) != len(self.report_ids):
+            raise ValueError("report_ids has duplicates")
+        if self.primary_report not in self.report_ids:
+            raise ValueError("primary_report must be one of report_ids")
+        if (self.design is None) != (self.design_reason is None):
+            raise ValueError("a design needs its reason, and a reason its design")
+        return self
+
+
+class Appraisal(StoreModel):
+    """One criterion of a quality appraisal of one study, in ``appraisals.jsonl`` (H8-5).
+
+    The tool file (``skills/appraisal/<tool>.yaml``) says which answers need a quote; ``quote``
+    and ``page`` are set together or not at all, and a quote carries its :data:`QuoteCheck`.
+    A person's record that ``confirms`` an agent's names that record's ``id``.
+    """
+
+    id: str = Field(min_length=1)
+    study_id: str = Field(min_length=1)
+    paper_id: str
+    """The report the judgement was read from (the study's primary report if none is quoted)."""
+    tool: str = Field(min_length=1)
+    tool_version: str = Field(min_length=1)
+    category: str | None = None
+    """The tool's study category the criterion belongs to, for tools that have categories."""
+    item_id: str = Field(min_length=1)
+    judgement: str = Field(min_length=1)
+    reason: str = Field(min_length=1, max_length=2000)
+    quote: str | None = Field(default=None, min_length=1)
+    page: int | None = Field(default=None, ge=1)
+    quote_check: QuoteCheck | None = None
+    by: str
+    protocol_version: int = Field(default=0, ge=0)
+    time: datetime = Field(default_factory=utcnow)
+    confirms: str | None = None
+
+    @model_validator(mode="after")
+    def _quote_and_page(self) -> Appraisal:
+        if (self.quote is None) != (self.page is None):
+            raise ValueError("quote and page are set together or not at all")
+        if self.quote is None and self.quote_check is not None:
+            raise ValueError("a quote check needs a quote")
+        return self

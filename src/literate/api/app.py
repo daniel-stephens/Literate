@@ -23,6 +23,7 @@ authentication; ``literate serve`` binds to 127.0.0.1. Later stages add routes h
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import threading
 from collections.abc import AsyncIterator, Iterator
@@ -38,6 +39,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
+from literate.api.context import ROUTER_MODULES, ApiContext
 from literate.connectors.base import FACTORIES, searching_enabled
 from literate.core.amend import AmendError, amend_protocol, amendments
 from literate.core.answers import AnswerError
@@ -1489,6 +1491,17 @@ def create_app(
             headers={"Cache-Control": "no-cache"},
         )
 
+    context = ApiContext(
+        root=root,
+        locked=locked,
+        writing=writing,
+        flow=flow,
+        runtime_for=runtime_for,
+        projects=projects,
+    )
+    for module in ROUTER_MODULES:  # each H8 track's endpoints (contract C10)
+        app.include_router(importlib.import_module(module).router(context))
+
     return app
 
 
@@ -1502,6 +1515,7 @@ def status_view(store: ProjectStore) -> dict[str, Any]:
         "settings_bundle": store.meta.settings_bundle,
         "protocol_version": store.meta.protocol_version,
         "checkpoint": machine.current_checkpoint,
+        "checkpoints": list(machine.checkpoints),
         "status": machine.status,
         "done": machine.is_done,
         "papers": len(store.list_papers()),

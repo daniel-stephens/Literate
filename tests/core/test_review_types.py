@@ -13,6 +13,7 @@ from literate.core.review_types import (
     get_bundle,
     validate_bundle,
 )
+from literate.core.stages import CHECKPOINTS
 
 SCOPING = dict(
     name="scoping",
@@ -28,7 +29,8 @@ SCOPING = dict(
 
 def test_fields_and_validation() -> None:
     settings = ReviewSettings(**SCOPING)
-    assert set(ReviewSettings.model_fields) == set(SCOPING)  # exactly the SPEC §3.3 fields
+    # the SPEC §3.3 fields, plus the H8 checkpoints and appraisal tool (contract C2, C7)
+    assert set(ReviewSettings.model_fields) == set(SCOPING) | {"checkpoints", "appraisal_tool"}
     assert settings.calibration_size == 20
     assert ReviewSettings(**{**SCOPING, "calibration_size": 5}).calibration_size == 5
     assert ReviewSettings.model_fields["calibration_size"].default == 20
@@ -47,6 +49,10 @@ def test_fields_and_validation() -> None:
         {"reporting_checklist": "PRISMA-2020"},
         {"calibration_size": 0},
         {"name": ""},
+        {"checkpoints": ("project", "scoping")},  # missing the core path
+        {"checkpoints": ("nowhere",)},
+        {"checkpoints": tuple(reversed(get_bundle("systematic").checkpoints))},  # out of order
+        {"appraisal_tool": "mmat-2018"},  # a tool without the appraisal checkpoint
     ]
     for change in bad_values:
         with pytest.raises(ValidationError):
@@ -123,6 +129,10 @@ def test_builtin_bundles() -> None:
     for name, bundle in BUNDLES.items():
         assert bundle.name == name
     assert BUNDLES["scoping"] == ReviewSettings(**SCOPING)
+    assert "filter.fulltext" not in BUNDLES["scoping"].checkpoints
+    assert "appraisal" not in BUNDLES["rapid"].checkpoints
+    assert BUNDLES["systematic"].checkpoints == CHECKPOINTS
+    assert BUNDLES["systematic"].appraisal_tool == "se-quality-2008"
     assert BUNDLES["systematic"] == ReviewSettings(
         name="systematic",
         reviewers=2,
@@ -132,6 +142,8 @@ def test_builtin_bundles() -> None:
         required_fields=("title", "year", "source", "doi"),
         reporting_checklist="PRISMA-2020+PRISMA-S",
         calibration_size=20,
+        checkpoints=CHECKPOINTS,
+        appraisal_tool="se-quality-2008",
     )
     assert BUNDLES["rapid"] == ReviewSettings(
         name="rapid",

@@ -47,6 +47,7 @@ from literate.core.decisions import (
     require_person,
 )
 from literate.core.dedupe import DedupeResult, dedupe, merge_records
+from literate.core.gates import blocking_reason
 from literate.core.machine import (
     AUTO_APPROVER,
     ApprovalError,
@@ -352,6 +353,9 @@ class ProjectFlow:
         self._check_review(checkpoint, by)
         self._check_review_answers(checkpoint)
         self._check_synthesis(checkpoint)
+        refused = blocking_reason(self._store, checkpoint, by)  # the H8 tracks' checks (C10)
+        if refused is not None:
+            raise TransitionError(f"cannot approve {checkpoint}: {refused}")
         self._machine.approve(checkpoint, by=by)
         if checkpoint == REVIEW:  # note a calibration completed since the last run, once
             protocol = protocol_from_yaml(

@@ -20,11 +20,22 @@ def test_checkpoint_order() -> None:
         "gather.search",
         "gather.snowball",
         "filter",
+        "filter.fulltext",
         "review",
+        "appraisal",
         "synthesis",
         "done",
     )
-    assert STAGES == ("project", "scoping", "gather", "filter", "review", "synthesis", "done")
+    assert STAGES == (
+        "project",
+        "scoping",
+        "gather",
+        "filter",
+        "review",
+        "appraisal",
+        "synthesis",
+        "done",
+    )
     assert tuple(dict.fromkeys(stage_of(c) for c in CHECKPOINTS)) == STAGES
     assert next_checkpoint("project") == "scoping"
     assert next_checkpoint("scoping") == "gather.upload"
@@ -51,3 +62,13 @@ def test_stage_of() -> None:
         stage_of("gather")
     with pytest.raises(ValueError, match="unknown checkpoint"):
         next_checkpoint("nope")
+
+
+def test_next_checkpoint_skips_what_the_review_type_does_not_use() -> None:
+    scoping = [c for c in CHECKPOINTS if c not in ("filter.fulltext", "appraisal")]
+    assert next_checkpoint("filter", scoping) == "review"
+    assert next_checkpoint("review", scoping) == "synthesis"
+    assert next_checkpoint("filter") == "filter.fulltext"
+    assert next_checkpoint("review") == "appraisal"
+    assert next_checkpoint("synthesis", ["project"]) == "done"  # done always follows
+    assert stage_of("filter.fulltext") == "filter"

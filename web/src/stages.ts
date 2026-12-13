@@ -8,8 +8,33 @@ export const STAGES = [
   { id: "gather", label: "Gather", title: "Gather papers" },
   { id: "filter", label: "Filter", title: "Filter papers" },
   { id: "review", label: "Review", title: "Review papers" },
+  { id: "appraisal", label: "Appraisal", title: "Appraise the studies" },
   { id: "synthesis", label: "Synthesis", title: "Synthesis" },
 ] as const;
+
+/** The two screening phases of a systematic review; a scoping review has only `filter`. */
+export const FILTER_STEPS: Record<string, string> = {
+  filter: "Title & abstract",
+  "filter.fulltext": "Full text",
+};
+
+/** Stages a review type does not use unless its checkpoints say so (older servers send none). */
+const OPTIONAL_STAGES = new Set(["appraisal"]);
+
+/**
+ * The stages a project's review type uses, in order: every stage with a checkpoint in
+ * `checkpoints` (the status API's list). Without a list, the scoping stages.
+ */
+export function stagesFor(checkpoints?: readonly string[]) {
+  const used = checkpoints ? new Set(checkpoints.map(stageOf)) : null;
+  return STAGES.filter((s) => (used ? used.has(s.id) : !OPTIONAL_STAGES.has(s.id)));
+}
+
+/** Position of a checkpoint in `stages`; past the end for "done". */
+export function positionIn(stages: readonly { id: string }[], checkpoint: string): number {
+  if (checkpoint === "done") return stages.length;
+  return stages.findIndex((s) => s.id === stageOf(checkpoint));
+}
 
 export const GATHER_STEPS: Record<string, string> = {
   "gather.upload": "Upload",

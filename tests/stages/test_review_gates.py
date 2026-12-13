@@ -47,6 +47,24 @@ def _flow(tmp_path: Path, papers: int = 8, review_type: str = "scoping") -> Proj
     flow.decide([(p, "include", "I1", "fits") for p in ids], by=HUMAN)
     flow.submit_manual_filter(by=HUMAN)
     flow.approve("filter", by=HUMAN)
+    if "filter.fulltext" in machine.checkpoints:  # a systematic review screens full text too
+        for paper in ids:
+            flow.store.append(
+                "decisions",
+                Decision(
+                    paper_id=paper,
+                    stage="filter.fulltext",
+                    decision="include",
+                    criterion="I1",
+                    reason="fits on full text",
+                    confidence=1.0,
+                    by=HUMAN,
+                    protocol_version=1,
+                ),
+            )
+        machine.start_drafting("filter.fulltext", by=HUMAN)
+        machine.submit("filter.fulltext", by=HUMAN)
+        machine.approve("filter.fulltext", by=HUMAN)
     return flow
 
 

@@ -23,12 +23,15 @@ import ProtocolDocument from "./ProtocolDocument";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
 import {
+  FILTER_STEPS,
   GATHER_STEPS,
   STAGES,
   aboutStage,
   nextStep,
+  positionIn,
   searchOn,
   stageIndex,
+  stagesFor,
   stageLabel,
   stageOf,
   stageTitle,
@@ -212,7 +215,12 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
 
   return (
     <div className="stage">
-      <StageRail checkpoint={checkpoint} viewing={viewing} onSelect={setView} />
+      <StageRail
+        checkpoint={checkpoint}
+        checkpoints={status.checkpoints}
+        viewing={viewing}
+        onSelect={setView}
+      />
       <div className="stage-column">
         <header className="stage-head">
           <div>
@@ -631,21 +639,25 @@ function AboutNote({ title, body }: { title: string; body: string }) {
 
 function StageRail({
   checkpoint,
+  checkpoints,
   viewing,
   onSelect,
 }: {
   checkpoint: string;
+  checkpoints?: string[];
   viewing: string;
   onSelect: (stage: string) => void;
 }) {
-  const currentIndex = checkpoint === "" ? -1 : stageIndex(checkpoint);
+  const stages = stagesFor(checkpoints);
+  const currentIndex = checkpoint === "" ? -1 : positionIn(stages, checkpoint);
   return (
     <nav className="rail" aria-label="Review stages">
       <ol>
-        {STAGES.map((stage, index) => {
+        {stages.map((stage, index) => {
           const state = index < currentIndex ? "done" : index === currentIndex ? "current" : "ahead";
-          const sub =
-            state === "done" ? "Done" : state === "current" ? (GATHER_STEPS[checkpoint] ?? "Now") : "";
+          const step =
+            GATHER_STEPS[checkpoint] ?? (checkpoints?.includes("filter.fulltext") ? FILTER_STEPS[checkpoint] : undefined);
+          const sub = state === "done" ? "Done" : state === "current" ? (step ?? "Now") : "";
           return (
             <li key={stage.id} className={`${state}${viewing === stage.id ? " viewing" : ""}`}>
               <button

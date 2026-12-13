@@ -16,6 +16,8 @@ export interface ProjectStatus {
   settings_bundle: string;
   protocol_version: number;
   checkpoint: string;
+  /** The checkpoints the project's review type uses, in order (absent from older servers). */
+  checkpoints?: string[];
   status: Status;
   done: boolean;
   papers: number;
