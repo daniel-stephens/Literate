@@ -1582,5 +1582,15 @@ against the protocol's outcomes, or the outcomes the plan proposes when the prot
 `literate.stages.synthesis_plan.run_plan` drafts a version with the agent. The report renders a
 "Synthesis methods" paragraph from the approved plan (`report_sections`), and
 `synthesis_plan_gate` (registered with `core/gates.py`) refuses to approve `synthesis` without an
-approved plan. `literate.api.synthesis_plan` serves the endpoints. Certainty per outcome and the
-summary-of-findings table follow in H8-6a2.
+approved plan. `literate.api.synthesis_plan` serves the endpoints.
+
+## Certainty of evidence (`literate.core.certainty`, H8-6a2)
+
+With an approved plan, `literate.stages.synthesis_plan.run_certainty` drafts a `certainty`
+version (`reports/certainty.vNNN.yaml`). For each outcome it records a finding, the studies and
+every domain rated with a reason. Risk of bias cites the person-confirmed records of
+`appraisals.jsonl` (`certainty.appraisal_index`), or is `not_assessed` when there are none.
+`certainty.starting_level` (from `studies.jsonl` designs) and `certainty.default_level` compute
+the levels in code. `override_certainty` records a person's level with a reason. Each new version
+re-renders the latest report's summary-of-findings table (`synthesis_plan.refresh_report`), and
+`synthesis_plan_gate` refuses to approve `synthesis` until the report shows the latest version.

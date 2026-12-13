@@ -1,4 +1,4 @@
-"""The synthesis plan endpoints (issue #412, H8-6a1, from #386)."""
+"""The synthesis plan and certainty endpoints (issues #412 and #411, H8-6a, from #386)."""
 
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         def turn(messages: Any) -> FakeTurn:
             if "<plan>" in (messages[0].content or ""):
                 return FakeTurn.final(stage._output())
+            if "Appraisal ok-p-long" in (messages[0].content or ""):
+                return FakeTurn.final(stage._rows(stage._domain("serious", ["ok-p-long"])))
             return FakeTurn.final(stage._plan())
 
         return FakeRuntime(turn, tracker)
@@ -44,6 +46,7 @@ def _job(client: TestClient, path: str) -> dict[str, Any]:
 def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None:
     refused = client.post("/projects/sys/checkpoints/synthesis/run", json={})
     assert refused.status_code == 409 and "approve a synthesis plan" in refused.text
+    assert client.post("/projects/sys/certainty/run", json={}).status_code == 409
     assert _job(client, "/projects/sys/synthesis-plan/run")["result"]["version"] == 1
     edited = {**stage._plan(), "sensitivity": "None planned."}
     put = client.put("/projects/sys/synthesis-plan", json={"by": HUMAN, "plan": edited})
@@ -58,6 +61,14 @@ def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None
     assert view["latest"]["plan"]["sensitivity"] == "None planned."
     wrong = client.post("/projects/sys/synthesis-plan/approve", json={"by": "agent", "version": 2})
     assert wrong.status_code == 422
+    assert _job(client, "/projects/sys/certainty/run")["result"]["version"] == 1
+    body = {"by": HUMAN, "outcome": "O2", "level": "low", "reason": "small samples"}
+    assert client.post("/projects/sys/certainty/override", json=body).json() == {"version": 2}
+    view = client.get("/projects/sys/synthesis-plan").json()
+    assert view["certainty"]["version"] == 2
+    assert view["certainty"]["rows"][1]["override"]["reason"] == "small samples"
+    lowest = client.post("/projects/sys/certainty/override", json={**body, "level": "lowest"})
+    assert lowest.status_code == 422
     assert client.post("/projects/sys/checkpoints/synthesis/approve", json={"by": HUMAN}).is_success
 
 
