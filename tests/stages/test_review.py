@@ -52,13 +52,15 @@ PAPERS = (
 )
 
 
-def _to_review(flow: ProjectFlow, *, start: bool = True, blank: bool = True) -> None:
+def _to_review(
+    flow: ProjectFlow, *, start: bool = True, blank: bool = True, protocol: Protocol = PROTOCOL
+) -> None:
     """At ``review``: p-long and p-two included with text, p-out excluded, p-blank (no text)
     included when ``blank``."""
     machine = flow.machine
     flow.approve("project", by=HUMAN)
     flow.start_drafting("scoping", by="scoping-agent")
-    flow.store.write_version("protocol", protocol_to_yaml(PROTOCOL))
+    flow.store.write_version("protocol", protocol_to_yaml(protocol))
     flow.submit("scoping", by="scoping-agent")
     flow.approve("scoping", by=HUMAN)
     for paper in PAPERS:
@@ -616,3 +618,125 @@ def test_the_repair_costs_are_counted(flow: ProjectFlow, tracker: CostTracker) -
     runs = _events(flow, AGENT_RUN)
     assert len(runs) == 2 and all(r.data["cost_usd"] > 0 for r in runs)
     assert outcome.cost_usd == pytest.approx(sum(r.data["cost_usd"] for r in runs))
+
+
+# ---- the live gpt-4o-mini shapes and a person's answers (H8-9) -----------------------------------
+
+NUMBER_PROTOCOL = PROTOCOL.model_copy(
+    update={
+        "questions": (
+            *PROTOCOL.questions,
+            Question(id="Q4", text="How many tasks?", answer_type="number"),
+        )
+    }
+)
+
+
+def test_a_json_number_and_a_bare_found_false_are_accepted(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "num", "Numbers", "scoping")
+    _to_review(flow, protocol=NUMBER_PROTOCOL)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    q4 = {"question_id": "Q4", "found": True, "answer": 0, "quote": "Results are", "page": 3}
+    output = _output(Q3={"question_id": "Q3", "found": False}, Q4=q4)  # as gpt-4o-mini gave it
+    outcome, runtime = _answer(flow, tracker, FakeTurn.final(output))
+    assert outcome.ok and _events(flow, REVIEW_FAILED) == []
+    answers = {a.question_id: a for a in flow.store.read("answers")}
+    assert answers["Q4"].answer == "0" and answers["Q4"].found
+    assert answers["Q3"].answer == "not reported" and not answers["Q3"].found
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 1  # no correction turn was needed
+
+
+def test_a_json_number_for_a_text_question_is_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    first = FakeTurn.final(_output(Q1={**_output()["answers"][0], "answer": 80}))
+    outcome, _ = _answer(flow, tracker, first, FakeTurn.final(_output()))
+    assert outcome.ok
+    assert {a.question_id: a.answer for a in flow.store.read("answers")}["Q1"] == "LongBench"
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 2
+
+
+def _one_paper_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    import literate.core.answers
+    import literate.stages.review
+
+    for module in (literate.core.answers, literate.stages.review):
+        monkeypatch.setattr(module, "review_calibration_sample", lambda store: ["p-long"])
+
+
+def _person_answers(flow: ProjectFlow, paper: str) -> None:
+    flow.machine.start_drafting("review", by=AGENT_ID)
+    flow.answer(
+        [
+            (paper, "Q1", True, "LongBench", "We introduce LongBench", 1),
+            (paper, "Q2", False, "", None, None),
+            (paper, "Q3", True, "QA", "a benchmark for long-context understanding", 1),
+        ],
+        by=HUMAN,
+    )
+
+
+def test_a_paper_a_person_answered_does_not_block_the_run(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _one_paper_sample(monkeypatch)
+    _person_answers(fresh, "p-two")  # outside the sample
+    outcome, runtime = _review(fresh, FakeTurn.final(_output()), FakeTurn.final(_output()))
+    (task,) = runtime.tasks  # the agent is asked about the sample paper only
+    assert "Paper id: p-long" in task.messages[0].content
+    assert outcome.stop_reason == "needs_verification"  # the sample waits for a check, as before
+    verify_all(fresh)
+    outcome, runtime = _review(fresh)
+    assert runtime.tasks == []
+    assert outcome.ok and outcome.stop_reason == "completed" and outcome.missing == ()
+    assert fresh.machine.status == "awaiting_review"
+
+
+def test_a_sample_paper_a_person_answered_is_still_answered_by_the_agent(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.answers import review_calibration_report
+
+    _one_paper_sample(monkeypatch)
+    _person_answers(fresh, "p-long")  # the sample: the agent must be compared with the person
+    outcome, runtime = _review(fresh, FakeTurn.final(_output()), FakeTurn.final(_output()))
+    assert [t.messages[0].content.count("Paper id: p-long") for t in runtime.tasks] == [1, 0]
+    assert outcome.ok and outcome.stop_reason == "completed"
+    assert review_calibration_report(fresh.store, PROTOCOL).compared == 3
+
+
+def test_a_person_alone_on_the_sample_does_not_let_the_agent_work_alone(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core.answers import review_calibration_report
+
+    _one_paper_sample(monkeypatch)
+    _person_answers(fresh, "p-long")
+    failed = FakeTurn.failure("HTTP 500")
+    outcome, runtime = _review(fresh, failed, failed, FakeTurn.final(_output()))
+    assert len(runtime.tasks) == 2  # p-long twice; p-two waits for the calibration
+    assert not outcome.ok and outcome.stop_reason == "unanswered"
+    assert outcome.missing == ("p-long", "p-two")
+    assert (outcome.reason or "").endswith("wait for the calibration sample, which failed: p-long")
+    report = review_calibration_report(fresh.store, PROTOCOL)
+    assert not report.complete and report.unanswered == ("p-long",) and report.compared == 0
+
+
+def test_a_failed_sample_paper_a_person_answered_is_not_a_success(
+    fresh: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import literate.core.answers
+    import literate.stages.review
+
+    for module in (literate.core.answers, literate.stages.review):  # every paper is in the sample
+        monkeypatch.setattr(module, "review_calibration_sample", lambda store: ["p-long", "p-two"])
+    _person_answers(fresh, "p-two")
+    failed = FakeTurn.failure("HTTP 500")
+    outcome, runtime = _review(fresh, FakeTurn.final(_output()), failed, failed)
+    assert len(runtime.tasks) == 3
+    assert not outcome.ok and outcome.stop_reason == "unanswered"
+    assert outcome.missing == ("p-two",) and fresh.machine.status == "failed"
+    outcome, _ = _review(fresh, FakeTurn.final(_output()), max_papers=1)
+    assert outcome.ok and outcome.stop_reason == "completed"

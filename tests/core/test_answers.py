@@ -146,12 +146,12 @@ def test_whatever_the_rules_accept_answers_from_output_accepts() -> None:
     valid = {
         "Q1": ["LongBench", "  x\n y "],
         "Q2": ["yes", "No", " YES "],
-        "Q3": ["128,000", " -0.5 ", "+7"],
+        "Q3": ["128,000", " -0.5 ", "+7", 0, 80, -0.5, 1e-05],
         "Q4": ["QA", "Summarisation"],
     }
     invalid = {
-        "Q1": ["", "  "],
-        "Q2": ["maybe", "y", ""],
+        "Q1": ["", "  ", 42],
+        "Q2": ["maybe", "y", "", 1],
         "Q3": ["1e5", "12 000", "1,23", "0.", ""],
         "Q4": ["qa", " QA", "Other", ""],
     }
@@ -164,6 +164,8 @@ def test_whatever_the_rules_accept_answers_from_output_accepts() -> None:
                 "found": rng.random() < 0.8,
                 "answer": rng.choice(valid[qid] if rng.random() < 0.9 else invalid[qid]),
             }
+            if rng.random() < 0.05:
+                del entry["answer"]
             if rng.random() < 0.95:
                 entry["quote"] = rng.choice(["a quote", "q", "a quote", " "])
             if rng.random() < 0.95:
@@ -176,3 +178,39 @@ def test_whatever_the_rules_accept_answers_from_output_accepts() -> None:
         else:
             rejected += 1
     assert accepted > 100 and rejected > 100  # both sides were exercised
+
+
+# ---- JSON numbers and found: false without an answer (H8-9) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("number", "stored"), [(0, "0"), (80, "80"), (-0.5, "-0.5"), (1e-05, "0.00001"), (2.0, "2.0")]
+)
+def test_a_json_number_is_stored_as_its_text(number: float, stored: str) -> None:
+    output = _output(Q3={**_found("Q3", "x"), "answer": number})
+    assert _rules_problem(output) is None
+    assert answers_from_output(output, PROTOCOL)[2].answer == stored
+
+
+@pytest.mark.parametrize("qid", ["Q1", "Q2", "Q4"])
+def test_a_json_number_is_refused_for_other_questions(qid: str) -> None:
+    output = _output(**{qid: {**_found(qid, "x"), "answer": 1}})
+    problem = _rules_problem(output)
+    assert problem is not None  # a correction turn: Q4's enum, the others' string type
+    assert ("is not of type 'string'" if qid != "Q4" else "is not one of") in problem
+    with pytest.raises(AnswerError, match=f"{qid}: .* answer is text, not 1"):
+        answers_from_output(output, PROTOCOL)
+
+
+def test_found_false_needs_no_answer() -> None:
+    output = _output(Q4={"question_id": "Q4", "found": False})
+    assert _rules_problem(output) is None
+    assert answers_from_output(output, PROTOCOL)[3].answer == NOT_REPORTED
+
+
+def test_found_true_still_needs_an_answer() -> None:
+    output = _output(Q1={"question_id": "Q1", "found": True, "quote": "a quote", "page": 2})
+    problem = _rules_problem(output)
+    assert problem is not None and "'answer' is a required property" in problem
+    with pytest.raises(AnswerError, match="Q1: a found answer needs an answer"):
+        answers_from_output(output, PROTOCOL)
