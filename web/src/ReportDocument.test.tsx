@@ -28,6 +28,7 @@ const TEXT = [
   "## References",
   "",
   "- [ka] Smith (2024). Alpha paper.",
+  "- [ks] Script (2024). &lt;script&gt;alert(1)&lt;/script&gt; paper.",
 ].join("\n");
 
 const CITATIONS: Citation[] = [
@@ -141,25 +142,49 @@ describe("ReportDocument", () => {
     expect(screen.getByRole("complementary")).toBeInTheDocument();
   });
 
-  it("shows a <script> in a paper title as text, in the panel and the folded evidence", async () => {
+  it("shows a <script> in a paper title as text, in the references and the panel", async () => {
     server();
     const { container } = show();
-    const folded = screen.getByText("Evidence and references").closest("details") as HTMLElement;
-    expect(within(folded).getByRole("heading", { name: /<script>alert\(1\)<\/script> paper/ })).toBeInTheDocument();
-    await userEvent.click(within(folded).getByRole("button", { name: "Script, 2024" }));
+    const references = screen.getByText("References", { exact: false, selector: "summary" }).closest("details") as HTMLElement;
+    expect(references).toHaveTextContent("<script>alert(1)</script> paper");
+    await userEvent.click(within(references).getByRole("button", { name: "Script, 2024" }));
     const panel = screen.getByRole("complementary", { name: "Evidence from Script, 2024" });
     expect(within(panel).getByRole("heading", { name: "<script>alert(1)</script> paper" })).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
   });
 
-  it("folds the evidence and references", () => {
+  it("folds each question but keeps the methods and overview open", () => {
+    server();
+    render(
+      <ReportDocument
+        slug="demo"
+        version={1}
+        text={["# R", "", "## Methods", "", "Papers screened: 4.", "", "## Overview", "", "Short answer.", "", "## RQ1. Why?", "", "Long findings."].join("\n")}
+        citations={[]}
+      />,
+    );
+    expect(screen.getByText("Papers screened: 4.")).toBeVisible();
+    expect(screen.getByText("Short answer.")).toBeVisible();
+    const question = screen.getByText("RQ1. Why?", { selector: "summary" }).closest("details");
+    expect(question).not.toHaveAttribute("open");
+    expect(question).toHaveTextContent("Long findings.");
+  });
+
+  it("shows the references, and leaves each paper's evidence to its citation", async () => {
     server();
     show();
-    const folded = screen.getByText("Evidence and references").closest("details");
-    expect(folded).not.toHaveAttribute("open");
-    expect(within(folded as HTMLElement).getByRole("heading", { name: "References" })).toBeInTheDocument();
-    // the evidence is read as data: the quote shows as written, without render_report's escape
-    expect(within(folded as HTMLElement).getByText("“-0.3 dB drop, p<0.05*”", { exact: false })).toBeInTheDocument();
-    expect(folded).not.toHaveTextContent("\\-0.3");
+    // the overview reads at once; the references are one line with their count, folded
+    expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    const references = screen.getByText("References (2)", { selector: "summary" }).closest("details");
+    expect(references).not.toHaveAttribute("open");
+    // the long evidence section and the markdown source are not on the page
+    expect(screen.queryByRole("heading", { name: "Evidence" })).toBeNull();
+    expect(screen.queryByText("Markdown source")).toBeNull();
+    expect(screen.queryByText("We introduce LongBench", { exact: false })).toBeNull();
+    // the evidence is still read as data: the quote shows as written, without render_report's escape
+    await userEvent.click(screen.getAllByRole("button", { name: "Smith, 2024" })[0]);
+    const panel = screen.getByRole("complementary", { name: "Evidence from Smith, 2024" });
+    expect(within(panel).getByText("“-0.3 dB drop, p<0.05*”", { exact: false })).toBeInTheDocument();
+    expect(panel).not.toHaveTextContent("\\-0.3");
   });
 });

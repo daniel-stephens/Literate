@@ -24,21 +24,25 @@ export default function ReportDocument({ slug, version, text, citations }: Props
 
   const cite = (key: string) => setOpen(byKey.get(key) ?? null);
   const close = useCallback(() => setOpen(null), []); // stable, so the panel's key listener stays put
+  const linking = { byKey, onCite: cite, open: open?.key ?? null };
   return (
     <div className={`report-layout${open ? " with-panel" : ""}`}>
       <article className="report-doc" aria-label={`Report v${version}`}>
         <p className="eyebrow">Report v{version}</p>
-        <Blocks blocks={report.body} byKey={byKey} onCite={cite} open={open?.key ?? null} />
-        {report.appendix.length > 0 && (
-          <details className="report-appendix">
-            <summary>Evidence and references</summary>
-            <Appendix blocks={report.appendix} evidence={report.evidence} byKey={byKey} onCite={cite} open={open?.key ?? null} />
-          </details>
+        {/* the summary reads at a glance; each question and the references open on a click */}
+        {sections([...report.body, ...referencesOf(report.appendix)]).map((section, i) =>
+          section.head === null || ALWAYS_OPEN.has(plain(section.head.inlines)) ? (
+            <Blocks key={i} blocks={section.head ? [section.head, ...section.blocks] : section.blocks} {...linking} />
+          ) : (
+            <details key={i} className="report-section">
+              <summary>
+                <Inlines pieces={section.head.inlines} {...linking} />
+                {plain(section.head.inlines) === "References" && ` (${countItems(section.blocks)})`}
+              </summary>
+              <Blocks blocks={section.blocks} {...linking} />
+            </details>
+          ),
         )}
-        <details className="source">
-          <summary>Markdown source</summary>
-          <pre data-testid="draft">{text}</pre>
-        </details>
       </article>
       {open && (
         <EvidenceAside
@@ -264,25 +268,37 @@ function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
 }
 
 /** The folded Evidence and References: each paper's answers read as data, so a quote shows as written. */
-function Appendix({ blocks, evidence, ...linking }: { blocks: Block[]; evidence: Record<string, EvidenceLine[]> } & Linking) {
-  return (
-    <>
-      {blocks.map((block, i) => {
-        const key = paperOf(blocks, i);
-        if (block.kind === "list" && key !== null && evidence[key]) return <EvidenceList key={i} lines={evidence[key]} />;
-        return <Blocks key={i} blocks={[block]} {...linking} />;
-      })}
-    </>
-  );
+/** The report's sections shown open: the methods and the overview. */
+const ALWAYS_OPEN = new Set(["Methods", "Overview"]);
+
+interface Section {
+  head: Extract<Block, { kind: "heading" }> | null;
+  blocks: Block[];
 }
 
-/** The citation key of the `### [key] title` section block ``i`` is in, or null. */
-function paperOf(blocks: Block[], i: number): string | null {
-  for (let j = i - 1; j >= 0; j--) {
-    const block = blocks[j];
-    if (block.kind !== "heading") continue;
-    const first = block.inlines[0];
-    return block.level === 3 && first?.kind === "cite" ? first.keys[0] : null;
+/** The blocks split at each level-2 heading; what comes before the first has no head. */
+function sections(blocks: Block[]): Section[] {
+  const out: Section[] = [{ head: null, blocks: [] }];
+  for (const block of blocks) {
+    if (block.kind === "heading" && block.level === 2) out.push({ head: block, blocks: [] });
+    else out[out.length - 1].blocks.push(block);
   }
-  return null;
+  return out.filter((s) => s.head !== null || s.blocks.length > 0);
 }
+
+function plain(inlines: Inline[]): string {
+  return inlines.map((i) => (i.kind === "text" ? i.text : "children" in i ? plain(i.children) : "")).join("").trim();
+}
+
+function countItems(blocks: Block[]): number {
+  return blocks.reduce((n, b) => n + (b.kind === "list" ? b.items.length : 0), 0);
+}
+
+/** The References section of the appendix: its heading and what follows, without the Evidence before it. */
+function referencesOf(blocks: Block[]): Block[] {
+  const start = blocks.findIndex(
+    (b) => b.kind === "heading" && b.level === 2 && plain(b.inlines) === "References",
+  );
+  return start === -1 ? [] : blocks.slice(start);
+}
+
