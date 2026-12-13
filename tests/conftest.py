@@ -39,7 +39,7 @@ def _blind_check(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     of screening itself run without it, and a test marked ``blind_check`` runs with it."""
     if request.node.get_closest_marker("blind_check") is not None:
         return
-    from literate.core import holdout, views
+    from literate.core import dual, holdout
     from literate.core.holdout import CheckState
     from literate.stages import filter as filter_stage
     from literate.stages import guide_agent
@@ -47,5 +47,5 @@ def _blind_check(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(
         filter_stage, "check_state", lambda store, sample: CheckState(status="none")
     )
-    for module in (holdout, views, guide_agent):  # no check is pending: confirm, show, the guide
+    for module in (holdout, dual, guide_agent):  # no check pending: confirm, hidden verdicts, guide
         monkeypatch.setattr(module, "pending_check", lambda store: ())

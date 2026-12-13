@@ -1,0 +1,261 @@
+"""Independent blind screening and adjudication (issue #384, H8-4a)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from literate.core.decisions import FILTER, FILTER_AGENT, DecisionError
+from literate.core.dual import (
+    REVEALED,
+    adjudicate,
+    agent_before_reveal,
+    dual_ready,
+    hidden_verdicts,
+    phase_report,
+)
+from literate.core.flow import ProjectFlow
+from literate.core.gates import APPROVAL_CHECKS, blocking_reason
+from literate.core.machine import TransitionError
+from literate.core.models import Decision, PaperRecord
+from tests.stages.test_filter import HUMAN, _to_filter
+
+SECOND = "riley"
+"""A second named person who adjudicates."""
+# agent's verdict, then the person's blind decision
+FIXTURE = {
+    "p1": ("include", "include"),
+    "p2": ("include", "exclude"),
+    "p3": ("exclude", "exclude"),
+    "p4": ("exclude", "include"),
+    "p5": ("unsure", "include"),
+    "p6": ("exclude", "exclude"),
+}
+
+
+def project(tmp_path: Path, review_type: str = "systematic", slug: str = "sys") -> ProjectFlow:
+    """A project at ``filter`` with papers p1-p6, none decided."""
+    flow = ProjectFlow.create(tmp_path, slug, "Dual", review_type)
+    papers = tuple(PaperRecord(id=p, title=f"Paper {p}", year=2024) for p in FIXTURE)
+    _to_filter(flow, start=False, papers=papers)
+    return flow
+
+
+def agent_screens(flow: ProjectFlow, verdicts: dict[str, str], tag: str = "") -> None:
+    """The filter agent's decisions, appended as the stage writes them."""
+    for paper, value in verdicts.items():
+        flow.store.append(
+            "decisions",
+            Decision(
+                paper_id=paper,
+                stage=FILTER,
+                decision=value,  # type: ignore[arg-type]
+                criterion="I1",
+                reason=f"agent says {value}{tag}",
+                confidence=0.8,
+                by=FILTER_AGENT,
+                protocol_version=flow.store.meta.protocol_version,
+            ),
+        )
+
+
+def person_screens(flow: ProjectFlow, verdicts: dict[str, str], by: str = HUMAN) -> None:
+    flow.decide([(p, v, "manual", "my own reading") for p, v in verdicts.items()], by=by)
+
+
+def screened(tmp_path: Path) -> ProjectFlow:
+    flow = project(tmp_path)
+    agent_screens(flow, {p: a for p, (a, _) in FIXTURE.items()})
+    person_screens(flow, {p: h for p, (_, h) in FIXTURE.items()})
+    return flow
+
+
+def test_agreement_kappa_prevalence_and_recall_match_the_hand_computed_fixture(
+    tmp_path: Path,
+) -> None:
+    flow = screened(tmp_path)
+    report = phase_report(flow.store, FILTER)
+    assert report.pairs == 6 and report.candidates == 6 and report.without_blind == ()
+    assert report.agreement == pytest.approx(3 / 6)
+    # agent marginals include 2, exclude 3, unsure 1; person include 3, exclude 3
+    # pe = (2*3 + 3*3 + 1*0) / 36 = 15/36; kappa = (18/36 - 15/36) / (21/36) = 1/7
+    assert report.kappa == pytest.approx(1 / 7)
+    assert report.prevalence == pytest.approx(3 / 6)
+    # final includes by the person: p1, p4, p5; the agent did not exclude p1 and p5
+    assert report.final_includes == 3 and report.recall == pytest.approx(2 / 3)
+    # unsure disagrees with include
+    assert [(d.paper_id, d.agent, d.person) for d in report.disagreements] == [
+        ("p2", "include", "exclude"),
+        ("p4", "exclude", "include"),
+        ("p5", "unsure", "include"),
+    ]
+    assert report.unsettled == 3
+
+
+def test_a_rescreen_after_the_reveal_changes_nothing(tmp_path: Path) -> None:
+    flow = screened(tmp_path)
+    before = phase_report(flow.store, FILTER)
+    agent_screens(flow, {"p2": "exclude", "p4": "include", "p5": "include"}, tag=" again")
+    assert phase_report(flow.store, FILTER) == before
+    person_screens(flow, {"p2": "include"})  # after seeing the verdict: not blind
+    assert flow.store.read("decisions")[-1].blind is False
+    assert phase_report(flow.store, FILTER).disagreements == before.disagreements
+
+
+def test_the_server_sets_blind_and_logs_one_reveal_per_paper(tmp_path: Path) -> None:
+    flow = project(tmp_path)
+    agent_screens(flow, {"p1": "include"})
+    person_screens(flow, {"p1": "exclude", "p2": "include"})
+    p1, p2 = flow.store.read("decisions")[-2:]
+    assert p1.blind and p2.blind  # p2: the agent has not screened it at all
+    reveals = [e for e in flow.store.read("events") if e.kind == REVEALED]
+    assert [(e.stage, e.data, e.by) for e in reveals] == [
+        (FILTER, {"paper_id": "p1", "protocol_version": 1}, HUMAN)
+    ]
+    person_screens(flow, {"p1": "include"})
+    assert flow.store.read("decisions")[-1].blind is False
+    assert len([e for e in flow.store.read("events") if e.kind == REVEALED]) == 1
+
+
+def test_a_verdict_given_after_the_blind_decision_is_compared_as_first_given(
+    tmp_path: Path,
+) -> None:
+    flow = project(tmp_path)
+    person_screens(flow, {"p1": "include"})
+    agent_screens(flow, {"p1": "exclude"})
+    agent_screens(flow, {"p1": "include"}, tag=" again")
+    assert agent_before_reveal(flow.store)["p1"].decision == "exclude"
+    assert [d.paper_id for d in phase_report(flow.store, FILTER).disagreements] == ["p1"]
+
+
+def test_verdicts_stay_hidden_until_the_person_decides(tmp_path: Path) -> None:
+    flow = project(tmp_path)
+    agent_screens(flow, {p: a for p, (a, _) in FIXTURE.items()})
+    assert hidden_verdicts(flow.store, FILTER) == set(FIXTURE)
+    person_screens(flow, {"p1": "include"})
+    assert hidden_verdicts(flow.store, FILTER) == set(FIXTURE) - {"p1"}
+
+
+def test_an_adjudication_settles_a_disagreement_and_may_be_a_second_person(
+    tmp_path: Path,
+) -> None:
+    flow = screened(tmp_path)
+    flow.start_drafting(FILTER, by=HUMAN)
+    record = adjudicate(flow.store, FILTER, "p4", "exclude", "I1", "not an LLM", by=SECOND)
+    assert (record.role, record.by, record.blind) == ("adjudicate", SECOND, False)
+    report = phase_report(flow.store, FILTER)
+    settled = {d.paper_id: d for d in report.disagreements}["p4"]
+    assert settled.settled and settled.adjudicated_by == SECOND
+    assert report.unsettled == 2
+    assert report.final_includes == 2 and report.recall == pytest.approx(1.0)  # p4 now excluded
+
+
+def test_adjudication_refusals_write_nothing(tmp_path: Path) -> None:
+    flow = screened(tmp_path)
+    before = len(flow.store.read("decisions"))
+    with pytest.raises(DecisionError, match="no disagreement"):
+        adjudicate(flow.store, FILTER, "p1", "include", "I1", "agree", by=HUMAN)
+    with pytest.raises(DecisionError):
+        adjudicate(flow.store, FILTER, "p2", "include", "I1", "x", by="filter-agent")
+    with pytest.raises(DecisionError, match="criterion"):
+        adjudicate(flow.store, FILTER, "p2", "include", "Z9", "x", by=HUMAN)
+    with pytest.raises(TransitionError, match="filter.fulltext"):
+        adjudicate(flow.store, "filter.fulltext", "p2", "include", "I1", "x", by=HUMAN)
+    assert len(flow.store.read("decisions")) == before
+
+
+def test_approval_is_refused_with_the_counts(tmp_path: Path) -> None:
+    flow = project(tmp_path)
+    assert APPROVAL_CHECKS[FILTER] and blocking_reason(flow.store, FILTER, HUMAN) is not None
+    agent_screens(flow, {p: a for p, (a, _) in FIXTURE.items()})
+    person_screens(flow, {"p1": "include", "p2": "exclude"})
+    reason = blocking_reason(flow.store, FILTER, HUMAN)
+    assert reason == (
+        "filter cannot be approved: 4 papers have no blind decision (p3, p4, p5, p6); "
+        "1 disagreements are unsettled (p2)"
+    )
+    person_screens(flow, {p: h for p, (_, h) in FIXTURE.items() if p not in ("p1", "p2")})
+    assert blocking_reason(flow.store, FILTER, HUMAN) == (
+        "filter cannot be approved: 3 disagreements are unsettled (p2, p4, p5)"
+    )
+    flow.start_drafting(FILTER, by=HUMAN)
+    for paper in ("p2", "p4", "p5"):
+        adjudicate(flow.store, FILTER, paper, "include", "I1", "settled", by=SECOND)
+    assert dual_ready(flow.store, FILTER) is None
+
+
+def test_one_click_confirmation_is_unavailable_in_a_systematic_review(tmp_path: Path) -> None:
+    flow = project(tmp_path)
+    agent_screens(flow, {"p1": "include"})
+    with pytest.raises(DecisionError, match="screens blind"):
+        flow.confirm(["p1"], by=HUMAN)
+    with pytest.raises(DecisionError, match="screens blind"):
+        flow.confirm(None, by=HUMAN)
+    assert [d.by for d in flow.store.read("decisions")] == [FILTER_AGENT]
+
+
+def test_a_scoping_project_is_unchanged(tmp_path: Path) -> None:
+    flow = project(tmp_path, review_type="scoping", slug="scope")
+    agent_screens(flow, {"p1": "include", "p2": "exclude"})
+    assert hidden_verdicts(flow.store, FILTER) == set()  # the verdicts show at once
+    records, _ = flow.confirm(["p1"], by=HUMAN)  # one-click confirmation still works
+    assert records[0].blind is False and records[0].role == "screen"
+    person_screens(flow, {"p2": "include"})  # an overturn after seeing the verdict
+    assert flow.store.read("decisions")[-1].blind is False
+    assert not [e for e in flow.store.read("events") if e.kind == REVEALED]
+    assert dual_ready(flow.store, FILTER) is None
+    assert blocking_reason(flow.store, FILTER, HUMAN) is None
+    person_screens(flow, {"p3": "exclude"})  # only a two-reviewer review marks blind
+    assert flow.store.read("decisions")[-1].blind is False
+
+
+def test_after_a_criteria_change_the_person_decides_blind_again(tmp_path: Path) -> None:
+    from literate.core.protocol import Criterion, protocol_to_yaml
+    from tests.stages.test_filter import PROTOCOL
+
+    flow = screened(tmp_path)
+    new = PROTOCOL.model_copy(
+        update={"inclusion": (Criterion(id="I1", text="Evaluates a large model"),)}
+    )
+    flow.store.write_version("protocol", protocol_to_yaml(new))
+    flow.store.update_meta(protocol_version=2)  # as an amendment adopts it
+    report = phase_report(flow.store, FILTER)
+    assert report.pairs == 0 and len(report.without_blind) == len(FIXTURE)
+    agent_screens(flow, {p: a for p, (a, _) in FIXTURE.items()})  # screened again under v2
+    assert hidden_verdicts(flow.store, FILTER) == set(FIXTURE)
+    person_screens(flow, {p: a for p, (a, _) in FIXTURE.items()})  # agrees, blind, this time
+    assert all(d.blind for d in flow.store.read("decisions")[-len(FIXTURE) :])
+    revealed = [e for e in flow.store.read("events") if e.kind == REVEALED]
+    assert {e.data["protocol_version"] for e in revealed} == {1, 2}
+    assert dual_ready(flow.store, FILTER) is None
+
+
+def _send_back(flow: ProjectFlow) -> None:
+    flow.start_drafting(FILTER, by=HUMAN)
+    flow.submit(FILTER, by=HUMAN)
+    flow.send_back(FILTER, "you were wrong on p2 and p4", by=HUMAN)
+
+
+def test_a_send_back_rescreen_does_not_change_the_comparison(tmp_path: Path) -> None:
+    flow = screened(tmp_path)
+    before = phase_report(flow.store, FILTER)
+    _send_back(flow)
+    agent_screens(flow, {p: h for p, (_, h) in FIXTURE.items()}, tag=" after the note")
+    assert phase_report(flow.store, FILTER) == before
+
+
+def test_a_paper_decided_after_a_send_back_voided_its_unseen_verdict_is_blind(
+    tmp_path: Path,
+) -> None:
+    flow = project(tmp_path)
+    agent_screens(flow, {p: a for p, (a, _) in FIXTURE.items()})  # all hidden, none decided
+    _send_back(flow)
+    person_screens(flow, {"p1": "include"})  # before the re-run reaches p1
+    assert flow.store.read("decisions")[-1].blind is True
+    assert not [e for e in flow.store.read("events") if e.kind == REVEALED]
+    agent_screens(flow, {"p1": "exclude"}, tag=" re-run")
+    person_screens(flow, {p: a for p, (a, _) in FIXTURE.items() if p != "p1"})
+    assert all(d.blind for d in flow.store.read("decisions")[-5:])
+    assert agent_before_reveal(flow.store)["p1"].decision == "include"  # the first, unseen
+    assert dual_ready(flow.store, FILTER) is None

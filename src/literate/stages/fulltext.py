@@ -23,6 +23,7 @@ from literate.core.decisions import (
     fulltext_candidates,
     latest_agent_decisions,
 )
+from literate.core.dual import BLIND_NOTE, is_dual
 from literate.core.flow import ProjectFlow
 from literate.core.fulltext import (
     exclusion_reason,
@@ -243,6 +244,8 @@ def run_fulltext(
         f"{tally.included_reports} included ({tally.included_studies} studies), {excluded} "
         f"excluded, {tally.unsure} unsure"
     )
+    if is_dual(store):  # the counts would show hidden verdicts (H8-4)
+        summary = f"filter.fulltext: {tally.sought} reports sought; {BLIND_NOTE}"
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(
         ok=True, stop_reason="completed", screened=screened, counts=counts, cost_usd=cost

@@ -42,7 +42,12 @@ def test_run_decide_retrieve_link_and_read_the_counts(
     confirmed = client.post(
         "/projects/sys/fulltext/confirmations", json={"by": HUMAN, "papers": ["uns"]}
     )
-    assert confirmed.json()["confirmed"][0]["criterion"] == "E2"
+    assert confirmed.status_code == 422 and "screens blind" in confirmed.json()["detail"]
+    blind = client.post(  # a systematic review decides blind, never by confirming (H8-4)
+        "/projects/sys/fulltext/decisions",
+        json={"by": HUMAN, "paper": "uns", "decision": "exclude", "criterion": "E2", "reason": "x"},
+    )
+    assert blind.json()["recorded"]["blind"] is True
     decided = client.post(
         "/projects/sys/fulltext/decisions",
         json={"by": HUMAN, "paper": "inc", "decision": "include", "reason": "fits"},

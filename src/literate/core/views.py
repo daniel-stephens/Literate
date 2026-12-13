@@ -21,13 +21,13 @@ from literate.core.answers import (
 )
 from literate.core.calibration import calibration_report, checks_due
 from literate.core.decisions import (
-    final_decisions,
     included_papers,
     latest_agent_decisions,
     latest_human_decisions,
 )
+from literate.core.dual import hidden_verdicts, is_dual, shown_final_decisions
 from literate.core.flow import full_runs, queries_approval
-from literate.core.holdout import check_state, pending_check
+from literate.core.holdout import check_state
 from literate.core.learning import learning_needs
 from literate.core.models import PaperRecord
 from literate.core.prisma import identification
@@ -318,8 +318,8 @@ def _show_filter(store: ProjectStore, out: View) -> None:
     out.data("criteria", _adopted_criteria(store))
     current = latest_agent_decisions(store)
     papers = store.list_papers()
-    labelled = latest_human_decisions(store)
-    blind = [p for p in pending_check(store) if p not in labelled and p in current]
+    hidden = hidden_verdicts(store)  # a blind check paper, or not yet decided blind (H8-4)
+    blind = [p for p in papers if p in hidden]
     rows = sorted(
         (current[p] for p in papers if p in current and p not in blind),
         key=lambda d: (_FILTER_ORDER[d.decision], d.paper_id),
@@ -343,11 +343,12 @@ def _show_filter(store: ProjectStore, out: View) -> None:
         )
         or "no decisions yet (literate run … filter)",
     )
-    if blind:  # a blind check paper's verdict waits for the person's label (H3-6)
+    if blind:  # the verdict waits for the person's own decision (H3-6, H8-4)
         out.fact(
             "hidden",
             blind,
-            f"hidden until you label them (blind check): {', '.join(blind)}",
+            f"hidden until you label them ({'blind screening' if is_dual(store) else 'blind check'}"
+            f"): {', '.join(blind)}",
         )
     unscreened = [p for p in papers if p not in current]
     if unscreened:
@@ -401,7 +402,7 @@ def _show_filter(store: ProjectStore, out: View) -> None:
                 else f", latest kappa {state.latest.kappa:.2f}"
             ),
         )
-    final = final_decisions(store)
+    final = shown_final_decisions(store)
     totals = {"include": 0, "exclude": 0, "unsure": 0}
     for item in final.values():
         totals[item.decision.decision] += 1

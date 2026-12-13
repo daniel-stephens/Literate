@@ -13,12 +13,8 @@ from collections.abc import Iterable
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.answers import NOT_REPORTED, FinalAnswer, final_answers
-from literate.core.decisions import (
-    MANUAL,
-    FinalDecision,
-    final_decisions,
-    latest_agent_decisions,
-)
+from literate.core.decisions import MANUAL, FinalDecision
+from literate.core.dual import shown_agent_decisions, shown_final_decisions
 from literate.core.models import Decision, PaperRecord
 from literate.core.prisma import Identification, identification
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -270,11 +266,11 @@ def _quote_checks(answers: dict[str, dict[str, FinalAnswer]]) -> tuple[Bucket, .
 
 def insights(store: ProjectStore) -> Insights:
     """The flow and chart data of ``store``'s review as it stands."""
-    final = final_decisions(store)
+    final = shown_final_decisions(store)  # no hidden agent verdict (H3-6, H8-4)
     protocol = _adopted(store)
     library = store.list_papers()
     papers = [store.read_paper(paper) for paper in library]
-    agent = latest_agent_decisions(store)
+    agent = shown_agent_decisions(store)
     answers = final_answers(store)
     flow = _flow(library, agent, final)
     return Insights(

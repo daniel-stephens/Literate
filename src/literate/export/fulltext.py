@@ -10,7 +10,8 @@ gets the header alone.
 
 from __future__ import annotations
 
-from literate.core.decisions import OTHER
+from literate.core.decisions import FULLTEXT, OTHER
+from literate.core.dual import hidden_verdicts
 from literate.core.fulltext import fulltext_exclusions
 from literate.core.protocol import protocol_from_yaml
 from literate.core.store import ProjectStore
@@ -40,7 +41,8 @@ def fulltext_excluded_csv(store: ProjectStore) -> str:
     if version >= 1:
         protocol = protocol_from_yaml(store.read_version("protocol", version))
         criteria = {c.id: c.text for c in (*protocol.inclusion, *protocol.exclusion)}
-    excluded = fulltext_exclusions(store)
+    hidden = hidden_verdicts(store, FULLTEXT)  # an agent verdict not yet shown (H8-4)
+    excluded = [d for d in fulltext_exclusions(store) if d.paper_id not in hidden]
     keys = citation_keys([store.read_paper(p) for p in store.list_papers()])
     rows = []
     for decision in excluded:

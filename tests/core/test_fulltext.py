@@ -192,7 +192,9 @@ def test_an_agent_decision_alone_never_settles_a_report(flow: ProjectFlow) -> No
     with pytest.raises(TransitionError, match="2 sought reports need a person.*inc.*uns"):
         flow.approve(FULLTEXT, by=HUMAN)
     with pytest.raises(DecisionError, match="not retrieved"):
-        confirm_fulltext(flow.store, ["nopdf"], HUMAN)
-    confirm_fulltext(flow.store, ["inc"], HUMAN)  # a person's include settles the linked "uns"
+        decide_fulltext(flow.store, "nopdf", "include", "manual", "fits", HUMAN)
+    with pytest.raises(DecisionError, match="screens blind"):  # one-click confirm is off (H8-4)
+        confirm_fulltext(flow.store, ["inc"], HUMAN)
+    decide_fulltext(flow.store, "inc", "include", "manual", "fits", HUMAN)  # settles linked "uns"
     flow.approve(FULLTEXT, by=HUMAN)
     assert flow.machine.current_checkpoint == "review"
