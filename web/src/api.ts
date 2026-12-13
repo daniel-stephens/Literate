@@ -747,4 +747,13 @@ export const api = {
   fulltext: (slug: string) => call<FulltextState>("GET", `/projects/${enc(slug)}/fulltext`),
   /** Start the full-text agent as a job. */
   runFulltext: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/fulltext/run`, {}),
+  /** A person's full-text decision; an exclusion's ``criterion`` is one criterion id or "other". */
+  decideFulltext: (
+    slug: string,
+    by: string,
+    row: { paper: string; decision: string; criterion: string; reason: string; note?: string },
+  ) => call<{ recorded: ScreeningRecord }>("POST", `/projects/${enc(slug)}/fulltext/decisions`, { by, ...row }),
+  /** Confirm the agent's current full-text decisions on ``papers`` as the person's. */
+  confirmFulltext: (slug: string, by: string, papers: string[]) =>
+    call<{ confirmed: ScreeningRecord[] }>("POST", `/projects/${enc(slug)}/fulltext/confirmations`, { by, papers }),
 };

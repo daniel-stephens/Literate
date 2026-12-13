@@ -181,6 +181,72 @@ describe("the Full text step (H8-3)", () => {
     expect(screen.queryByRole("region", { name: "Before you approve" })).not.toBeInTheDocument();
   });
 
+  it("confirms the agent's decision", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Agent excluded/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Agree with the agent" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/confirmations")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/confirmations")[0].body).toEqual({ by: "dana", papers: ["p-a"] });
+  });
+
+  it("records an exclusion with exactly one protocol reason", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Journal version/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "Exclude" }));
+    const save = screen.getByRole("button", { name: "Save decision" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Reason" }), "the full text is in French");
+    expect(save).toBeDisabled(); // no reason picked yet
+    await userEvent.click(screen.getByRole("radio", { name: /Not in English/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /Evaluates an LLM/ })); // radios: one reason only
+    await userEvent.click(save);
+    await waitFor(() => expect(posted(calls, "/fulltext/decisions")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/decisions")[0].body).toEqual({
+      by: "dana",
+      paper: "p-d",
+      decision: "exclude",
+      criterion: "I1",
+      reason: "the full text is in French",
+    });
+  });
+
+  it("records an exclusion for another reason, in words", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Journal version/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "Exclude" }));
+    await userEvent.click(screen.getByRole("radio", { name: /Other: no protocol criterion/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "The reason, in words" }), "a retracted paper");
+    await userEvent.click(screen.getByRole("button", { name: "Save decision" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/decisions")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/decisions")[0].body).toMatchObject({ criterion: "other", reason: "a retracted paper" });
+  });
+
+  it("shows a not-retrieved report without a decision form", async () => {
+    server([{ ...REPORTS[1], retrieval: "not_retrieved" }]);
+    page();
+    expect(await screen.findByText("Not retrieved", { selector: ".chip" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save decision" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Marked not retrieved: it is not assessed/)).toBeInTheDocument();
+  });
+
+  it("shows a person's decision and lets them change it to include", async () => {
+    const mine = { ...agent("p-d", "exclude", "other"), by: "dana", reason: "a retracted paper" };
+    const calls = server([{ ...REPORTS[3], final: { decision: mine as never, source: "person" } }]);
+    page();
+    const panel = await screen.findByRole("region", { name: "Your decision" });
+    expect(panel).toHaveTextContent("Reason: other reason · by dana");
+    expect(panel).toHaveTextContent("a retracted paper");
+    await userEvent.click(within(panel).getByRole("button", { name: "Change" }));
+    await userEvent.click(within(panel).getByRole("radio", { name: "Include" }));
+    expect(within(panel).queryByRole("group", { name: "Excluded for one reason" })).not.toBeInTheDocument();
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Reason" }), "the retraction was withdrawn");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/decisions")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/decisions")[0].body).toMatchObject({ decision: "include", criterion: "manual" });
+  });
+
   it("lists what blocks approval while it awaits review", async () => {
     server();
     page("filter.fulltext", "awaiting_review");
