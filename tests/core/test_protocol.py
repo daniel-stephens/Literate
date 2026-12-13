@@ -565,3 +565,88 @@ def test_a_protocol_needs_an_extract_question() -> None:
     both = Protocol.model_validate(_with_rqs())
     assert [q.id for q in both.extract_questions] == ["Q1"]
     assert [q.id for q in both.gap_questions] == ["Q2"]
+
+
+# ---- #224: what changed between two drafts ------------------------------------------------------
+
+
+def _draft(**changes: Any) -> Any:
+    from tests.stages.test_scoping import _output
+
+    return protocol_from_output(_output(**changes))
+
+
+def test_protocol_changes_nothing_changed() -> None:
+    from literate.core.protocol import protocol_changes
+
+    assert protocol_changes(_draft(), _draft()) == ()
+    # clarifying questions are asked in the chat, not part of what the draft says
+    assert protocol_changes(_draft(), _draft(clarifying_questions=[])) == ()
+
+
+def test_protocol_changes_names_each_part_by_text() -> None:
+    from literate.core.protocol import protocol_changes
+
+    old = _draft()
+    new = _draft(
+        review_question="How are LLMs evaluated on long documents?",
+        questions=[  # the first question removed: ids shift, but texts match
+            {"text": "Is the benchmark released?", "answer_type": "text", **EXTRACT},
+            {"text": "Which tasks are measured?", "answer_type": "text", **EXTRACT},
+        ],
+        inclusion=["Evaluates an LLM", "Published 2019 or later"],
+        exclusion=[],
+        recommendation={"review_type": "systematic", "reason": "Effects."},
+    )
+    assert protocol_changes(old, new) == (
+        "Review question: now “How are LLMs evaluated on long documents?”",
+        "Questions: added “Which tasks are measured?”; removed “Which benchmark is used?”; "
+        "changed “Is the benchmark released?”",  # its answer type
+        "Inclusion: added “Published 2019 or later”",
+        "Exclusion: removed “Not in English”",
+        "Recommended review type: now systematic",
+    )
+
+
+def test_protocol_changes_shortens_long_lists_and_texts() -> None:
+    from literate.core.protocol import protocol_changes
+
+    long = "A criterion " + "that goes on " * 10
+    new = _draft(inclusion=["Evaluates an LLM", *(f"Criterion {n}" for n in range(5)), long])
+    (line,) = protocol_changes(_draft(), new)
+    assert line.startswith(
+        "Inclusion: added “Criterion 0”, “Criterion 1”, “Criterion 2” and 3 more"
+    )
+    rq = protocol_changes(_draft(), _draft(research_questions=[long]))
+    assert rq[0].startswith("Research questions: added “A criterion that goes on")
+    assert "…”" in rq[0] and "removed “Which benchmarks are used, and are they open?”" in rq[0]
+
+
+def test_protocol_changes_serves_recommendation_and_outcome_descriptions() -> None:
+    # #425 R1-1, R1-2: what a reader sees, even when no text changed
+    from literate.core.protocol import Outcome, protocol_changes
+
+    old = _draft(
+        research_questions=["Which benchmarks?", "Are they open?"],
+        questions=[
+            {"text": "Which benchmark is used?", "answer_type": "text", **EXTRACT},
+            {
+                "text": "Is the benchmark released?",
+                "answer_type": "text",
+                "kind": "extract",
+                "serves": ["RQ1", "RQ2"],
+            },
+        ],
+    )
+    moved = old.questions[0].model_copy(update={"serves": ("RQ1", "RQ2")})
+    new = old.model_copy(update={"questions": (moved, old.questions[1]), "recommendation": None})
+    assert protocol_changes(old, new) == (
+        "Questions: changed “Which benchmark is used?”",
+        "Recommended review type: none recommended now",
+    )
+    with_outcome = old.model_copy(update={"outcomes": (Outcome(id="O1", name="Accuracy"),)})
+    described = with_outcome.model_copy(
+        update={"outcomes": (Outcome(id="O1", name="Accuracy", description="Exact match"),)}
+    )
+    assert protocol_changes(with_outcome, described) == ("Outcomes: changed “Accuracy”",)
+    assert protocol_changes(old, with_outcome) == ("Outcomes: added “Accuracy”",)
