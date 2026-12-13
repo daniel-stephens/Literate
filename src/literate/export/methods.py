@@ -133,12 +133,19 @@ def _quote(text: str) -> str:
     return "“" + " ".join(text.split()) + "”"
 
 
+_CHECKOUT = Path(__file__).resolve().parents[3]
+"""The repository root when Literate runs from its own checkout (``src/literate/export``)."""
+
+
 def git_commit() -> str:
-    """The git commit Literate runs from, or ``unknown`` outside a checkout."""
+    """The git commit Literate runs from, or ``unknown`` outside its own checkout (an install
+    inside another repository must not report that repository's commit)."""
+    if not (_CHECKOUT / ".git").exists() or not (_CHECKOUT / "src" / "literate").is_dir():
+        return "unknown"
     try:
         out = subprocess.run(
             ["git", "rev-parse", "HEAD"],
-            cwd=Path(__file__).parent,
+            cwd=_CHECKOUT,
             capture_output=True,
             text=True,
             timeout=5,
@@ -205,7 +212,11 @@ def _search(doc: _Doc, store: ProjectStore) -> None:
             if r.searched_on is None
             else doc.n(r.searched_on.isoformat(), src, f"search.{r.run_id}.date")
         )
-        held = doc.n(r.records_in_file or 0, src, f"search.{r.run_id}.records")
+        held = (
+            "an unrecorded number of"
+            if r.records_in_file is None
+            else doc.n(r.records_in_file, src, f"search.{r.run_id}.records")
+        )
         parts = [f"- {r.database}" + (f" via {r.platform}" if r.platform else "")]
         parts.append(f", searched on {when}: {held} records. Query: {_code(r.query)}.")
         if r.limits:
@@ -216,9 +227,15 @@ def _search(doc: _Doc, store: ProjectStore) -> None:
     for r in searches:
         src = f"../searches/{r.run_id}.json"
         hits = doc.n(len(r.records), src, f"search.{r.run_id}.records")
+        when = doc.n(r.time.date().isoformat(), src, f"search.{r.run_id}.date")
+        limit = (
+            "no recorded limit on records"
+            if r.limit is None
+            else f"at most {doc.n(r.limit, src, f'search.{r.run_id}.limit')} records asked for"
+        )
         doc.add(
-            f"- {r.database} ({r.status}), run by Literate: {hits} records. "
-            f"Query: {_code(r.query)}."
+            f"- {r.database} ({r.status}), run by Literate on {when}: {hits} records "
+            f"({limit}). Query: {_code(r.query)}."
         )
     duplicates = 0
     seen: set[str] = set()
@@ -312,7 +329,12 @@ def _screening(doc: _Doc, store: ProjectStore, stage: str) -> dict[str, int]:
         f"(by the person) of {num(_pct(prevalence, len(pairs)), 'prevalence')}.",
         "",
     )
-    included = [p for p, f in final.items() if f.decision.decision == "include" and p in agent]
+    # against decisions a person made: an agent's own unchecked include would count itself
+    included = [
+        p
+        for p, f in final.items()
+        if f.decision.decision == "include" and f.source == "person" and p in agent
+    ]
     kept = sum(1 for p in included if agent[p].decision != "exclude")
     overturned = sum(
         1
@@ -321,7 +343,8 @@ def _screening(doc: _Doc, store: ProjectStore, stage: str) -> dict[str, int]:
     )
     by = sorted({d.by for d in adjudications.values()})
     doc.add(
-        f"The agent's recall on the final includes (the share it did not exclude): "
+        "The agent's recall on the final includes a person made or checked (the share the "
+        f"agent did not exclude): "
         f"{num(_pct(kept, len(included)), 'recall')} of "
         f"{num(len(included), 'final_includes')}. Overturns of the agent's decision by a "
         f"person who saw it: {num(overturned, 'overturns')}. Adjudications: "

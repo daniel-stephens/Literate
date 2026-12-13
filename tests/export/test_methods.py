@@ -8,7 +8,7 @@ import itertools
 import json
 import re
 import zipfile
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +123,16 @@ def store(tmp_path: Path) -> ProjectStore:
     s.append(
         "events", Event(kind="papers.merged", data={"import_run_id": "imp-1", "duplicates": 5})
     )  # retry
+    s.create_search_run(
+        SearchRun(
+            run_id="run-1",
+            database="openalex",
+            query="llm",
+            kind="full",
+            limit=50,
+            time=datetime(2026, 10, 2, 12, tzinfo=UTC),
+        )
+    )
     s.append("events", Event(kind="ingest.done", data={"paper_id": "p-5"}))
     # title and abstract
     for paper, value in (
@@ -283,6 +293,9 @@ def test_every_number_equals_the_value_computed_from_the_log(store: ProjectStore
         "amendment.1.to": "2",
         "search.imp-1.date": "2026-10-01",
         "search.imp-1.records": "8",
+        "search.run-1.date": "2026-10-02",
+        "search.run-1.records": "0",
+        "search.run-1.limit": "50",
         "duplicates": "2",
         "uploads": "1",  # a retried merge of one import counts once
         # filter: 7 screened; agent on 6; latest person screens on p-0,1,2,3,5,6 (p-6 not blind)
@@ -297,9 +310,10 @@ def test_every_number_equals_the_value_computed_from_the_log(store: ProjectStore
         "filter.agreement": "40.0%",
         "filter.kappa": "0.00",
         "filter.prevalence": "60.0%",
-        # final includes with an agent decision: p-0, p-1 (adjudicated), p-3, p-4, p-6
-        "filter.recall": "80.0%",
-        "filter.final_includes": "5",
+        # final includes a person made, with an agent decision: p-0, p-1 (adjudicated), p-3, p-6;
+        # p-4, the agent's unchecked include, would count itself and make it 80.0% of 5
+        "filter.recall": "75.0%",
+        "filter.final_includes": "4",
         "filter.overturns": "1",
         "filter.adjudications": "1",
         "calibration.labelled": str(len(cal.labelled)),
@@ -323,7 +337,7 @@ def test_every_number_equals_the_value_computed_from_the_log(store: ProjectStore
         "filter.fulltext.kappa": "1.00",
         "filter.fulltext.prevalence": "50.0%",
         "filter.fulltext.recall": "100.0%",
-        "filter.fulltext.final_includes": "2",
+        "filter.fulltext.final_includes": "1",
         "filter.fulltext.overturns": "0",
         "filter.fulltext.adjudications": "0",
         "filter.fulltext.excluded.E1": "1",
@@ -393,10 +407,11 @@ def test_the_ai_statement_is_plain_and_cites_its_sources(store: ProjectStore) ->
 
 def test_a_stage_not_run_is_stated_as_not_run(tmp_path: Path) -> None:
     store = ProjectStore.create(tmp_path, "empty", "Empty", "scoping")
+    store.create_search_run(SearchRun(run_id="imp", database="ACM DL", query="q", kind="import"))
     text, numbers = methods(store)
+    assert "searched on an unrecorded date: an unrecorded number of records." in text
     for line in (
         "No protocol was adopted: not run.",
-        "No database search was recorded: not run.",
         "## Title and abstract screening\n\nNo paper was screened in this phase: not run.",
         "## Full-text screening\n\nNot part of a scoping review's method: not run.",
         "No answers were extracted: not run.",
