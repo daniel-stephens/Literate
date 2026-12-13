@@ -23,8 +23,6 @@ import ProtocolDocument from "./ProtocolDocument";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
 import {
-  FILTER_STEPS,
-  GATHER_STEPS,
   STAGES,
   aboutStage,
   nextStep,
@@ -32,6 +30,7 @@ import {
   searchOn,
   stageIndex,
   stagesFor,
+  stepLabel,
   stageLabel,
   stageOf,
   stageTitle,
@@ -655,9 +654,8 @@ function StageRail({
       <ol>
         {stages.map((stage, index) => {
           const state = index < currentIndex ? "done" : index === currentIndex ? "current" : "ahead";
-          const step =
-            GATHER_STEPS[checkpoint] ?? (checkpoints?.includes("filter.fulltext") ? FILTER_STEPS[checkpoint] : undefined);
-          const sub = state === "done" ? "Done" : state === "current" ? (step ?? "Now") : "";
+          const sub =
+            state === "done" ? "Done" : state === "current" ? (stepLabel(checkpoint, checkpoints) ?? "Now") : "";
           return (
             <li key={stage.id} className={`${state}${viewing === stage.id ? " viewing" : ""}`}>
               <button

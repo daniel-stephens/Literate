@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { positionIn, stagesFor } from "./stages";
+import { positionIn, stagesFor, stepLabel } from "./stages";
 
 describe("stages a review type uses (H8-0)", () => {
   it("leaves appraisal out of a scoping review and keeps it in a systematic one", () => {
@@ -14,5 +14,9 @@ describe("stages a review type uses (H8-0)", () => {
     expect(positionIn(stagesFor(scoping), "synthesis")).toBe(5);
     expect(positionIn(stagesFor(systematic), "filter.fulltext")).toBe(3);
     expect(positionIn(stagesFor(systematic), "done")).toBe(7);
+    expect(stepLabel("filter.fulltext", systematic)).toBe("Full text");
+    expect(stepLabel("filter", systematic)).toBe("Title & abstract");
+    expect(stepLabel("filter", scoping)).toBeUndefined();
+    expect(stepLabel("gather.upload", scoping)).toBe("Upload");
   });
 });

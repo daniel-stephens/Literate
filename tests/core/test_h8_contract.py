@@ -144,6 +144,9 @@ def test_fulltext_decisions_are_kept_apart_from_title_abstract(systematic: Proje
     assert set(latest_human_decisions(store, FULLTEXT)) == {"d"}
     assert set(latest_agent_decisions(store)) == {"a", "b", "c", "d"}  # filter by default
     assert final_decisions(store, FULLTEXT)["d"].source == "person"
+    assert last_screening_stage(store) == "filter"  # full-text screening not yet begun
+    entered = {"current_stage": FULLTEXT, "current_status": "not_started"}
+    store.append("events", Event(kind="stage.approve", stage="filter", by=HUMAN, data=entered))
     assert last_screening_stage(store) == FULLTEXT
     assert included_papers(store) == ["a", "d"]  # the full-text inclusions
     assert included_papers(store, "filter") == ["a", "d"]
@@ -322,3 +325,61 @@ def test_a_registered_check_blocks_approval(
     assert len(flow.store.read("events")) == events  # nothing written
     flow.approve("project", by="lee")
     assert flow.machine.current_checkpoint == "scoping"
+
+
+def test_fulltext_cannot_be_approved_with_candidates_undecided(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "sys", "Review", "systematic")
+    machine = flow.machine
+    for paper in ("a", "b", "c"):
+        flow.store.write_paper(PaperRecord(id=paper, title=f"Paper {paper}"))
+    flow.approve("project", by=HUMAN)  # created awaiting review
+    while machine.current_checkpoint != "filter":
+        _pass(machine, machine.current_checkpoint)
+    flow.store.append("decisions", _decision("a", "filter", "include", HUMAN))
+    flow.store.append("decisions", _decision("b", "filter", "unsure", HUMAN))
+    flow.store.append("decisions", _decision("c", "filter", "exclude", HUMAN, criterion="E1"))
+    assert included_papers(flow.store) == ["a"]  # full text not begun: title/abstract's
+    _pass(machine, "filter")
+    machine.start_drafting(FULLTEXT)
+    machine.submit(FULLTEXT)
+    assert included_papers(flow.store) == []  # full text begun: its own inclusions
+    with pytest.raises(TransitionError, match=r"2 papers need a full-text decision .*\(a, b\)"):
+        flow.approve(FULLTEXT, by=HUMAN)
+    flow.store.append("decisions", _decision("a", FULLTEXT, "include", HUMAN))
+    with pytest.raises(TransitionError, match=r"1 paper need"):
+        flow.approve(FULLTEXT, by=HUMAN)
+    flow.store.append(
+        "retrievals", Retrieval(paper_id="b", status="not_retrieved", reason="paywalled", by=HUMAN)
+    )
+    flow.approve(FULLTEXT, by=HUMAN)
+    assert machine.current_checkpoint == "review"
+    assert included_papers(flow.store) == ["a"]
+
+
+def test_an_import_merge_counts_in_identification(systematic: ProjectStore) -> None:
+    from literate.core.flow import PAPERS_MERGED
+    from literate.core.prisma import IMPORT_RUN, identification
+
+    store = systematic
+    run = SearchRun(
+        run_id="imp1",
+        database="Scopus",
+        query="llm",
+        kind="import",
+        file="s.ris",
+        searched_on=date(2026, 12, 1),
+        records_in_file=12,
+    )
+    store.write_search_run(run)
+    merged = {IMPORT_RUN: "imp1", "added": 9, "duplicates": 3}
+    store.append("events", Event(kind=PAPERS_MERGED, by=HUMAN, data=merged))
+    store.append("events", Event(kind=PAPERS_MERGED, by=HUMAN, data=merged))  # a retry
+    counts = identification(store)
+    assert counts.records_from_databases == 12
+    assert counts.duplicates_removed == 3
+    assert [(d.database, d.plan_version, d.records) for d in counts.databases] == [
+        ("Scopus", 0, 12)
+    ]
+    store.append("events", Event(kind=PAPERS_MERGED, by=HUMAN, data={"added": 1}))
+    with pytest.raises(ValueError, match="neither a plan"):
+        identification(store)

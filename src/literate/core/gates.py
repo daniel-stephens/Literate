@@ -6,7 +6,9 @@ takes the project store and the approver and returns ``None`` when approval may 
 reason it may not; :func:`blocking_reason` runs them in registration order.
 
 Modules holding checks are listed in :data:`CHECK_MODULES` and imported the first time checks run,
-so a check is registered whether or not its module was imported elsewhere.
+so a check is registered whether or not its module was imported elsewhere. A module registers its
+checks once per process, into this dict: a test must never replace :data:`APPROVAL_CHECKS`; it
+replaces one checkpoint's list instead (``monkeypatch.setitem(APPROVAL_CHECKS, "project", [])``).
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ Check = Callable[[ProjectStore, str], str | None]
 APPROVAL_CHECKS: dict[str, list[Check]] = {}
 """Checks per checkpoint, in registration order."""
 
-CHECK_MODULES: tuple[str, ...] = ()
+CHECK_MODULES: tuple[str, ...] = ("literate.core.screening_checks",)
 """Modules that register checks when imported; each H8 track adds its own line."""
 
 _loaded = False

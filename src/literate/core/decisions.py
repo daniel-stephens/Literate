@@ -131,10 +131,23 @@ def final_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Final
 
 
 def last_screening_stage(store: ProjectStore) -> str:
-    """The last screening checkpoint the project's review type uses: ``filter.fulltext`` for a
-    systematic review, ``filter`` otherwise."""
+    """The screening checkpoint whose inclusions the review goes on with: ``filter.fulltext`` once
+    a review type that uses it has reached it, ``filter`` otherwise.
+
+    A systematic project that passed ``filter`` before full-text screening existed never entered
+    ``filter.fulltext``; its inclusions stay those of ``filter``, so it is unchanged (H8-0). A
+    project at ``filter.fulltext`` or beyond uses the full-text decisions, and approving
+    ``filter.fulltext`` requires every candidate to be decided
+    (:mod:`literate.core.screening_checks`).
+    """
     used = get_bundle(store.meta.settings_bundle).checkpoints
-    return FULLTEXT if FULLTEXT in used else FILTER
+    if FULLTEXT not in used:
+        return FILTER
+    entered = any(
+        e.kind.startswith("stage.") and e.data.get("current_stage") == FULLTEXT
+        for e in store.read("events")
+    )
+    return FULLTEXT if entered else FILTER
 
 
 def included_papers(store: ProjectStore, stage: str | None = None) -> list[str]:

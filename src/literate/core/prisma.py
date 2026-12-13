@@ -16,6 +16,9 @@ from literate.core.decisions import final_decisions, included_papers, latest_age
 from literate.core.flow import PAPERS_MERGED, plan_runs
 from literate.core.store import ProjectStore, UnknownRecordError
 
+IMPORT_RUN = "import_run_id"
+"""The key of a ``papers.merged`` event that merged an imported search export (H8-0, contract C8);
+its value is the import's :class:`~literate.core.models.SearchRun` id."""
 INGEST_DONE = "ingest.done"
 """The upload event (``literate.ingest.ingest.INGEST_DONE``; core does not import ingest)."""
 
@@ -27,6 +30,7 @@ class DatabaseCount(BaseModel):
 
     database: str
     plan_version: int
+    """The query plan the run executed; ``0`` for a search a person ran and imported (H8-2)."""
     run_id: str
     status: str
     records: int
@@ -62,8 +66,9 @@ def identification(store: ProjectStore) -> Identification:
     }
     # the first merge of each version counts: a later one (a retry) finds only duplicates of it
     merges = []
+    imports = []
     snowball_added = 0
-    seen: set[tuple[str, int]] = set()
+    seen: set[tuple[str, int | str]] = set()
     for event in events:
         if event.kind != PAPERS_MERGED:
             continue
@@ -71,9 +76,18 @@ def identification(store: ProjectStore) -> Identification:
             key = "plan_version"
         elif "snowball_version" in event.data:
             key = "snowball_version"
+        elif IMPORT_RUN in event.data:
+            run_marker: tuple[str, int | str] = (IMPORT_RUN, str(event.data[IMPORT_RUN]))
+            if run_marker not in seen:
+                seen.add(run_marker)
+                imports.append(event)
+            continue
         else:
-            raise ValueError(f"a {PAPERS_MERGED} event names neither a plan nor a snowball version")
-        marker = (key, int(event.data[key]))
+            raise ValueError(
+                f"a {PAPERS_MERGED} event names neither a plan nor a snowball version, "
+                "nor an import"
+            )
+        marker: tuple[str, int | str] = (key, int(event.data[key]))
         if marker in seen:
             continue
         seen.add(marker)
@@ -107,6 +121,23 @@ def identification(store: ProjectStore) -> Identification:
                 reason=run.reason,
             )
             for run in runs
+        )
+    for merge in imports:  # a person's own search, imported from its export (H8-2)
+        duplicates += int(merge.data.get("duplicates", 0))
+        added += int(merge.data.get("added", 0))
+        run = store.read_search_run(str(merge.data[IMPORT_RUN]))
+        databases.append(
+            DatabaseCount(
+                database=run.database,
+                plan_version=0,
+                run_id=run.run_id,
+                status=run.status,
+                records=run.records_in_file
+                if run.records_in_file is not None
+                else len(run.records),
+                total=run.total,
+                reason=run.reason,
+            )
         )
     from_databases = sum(d.records for d in databases) + from_missing_plans
     return Identification(

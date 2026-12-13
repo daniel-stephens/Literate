@@ -30,6 +30,13 @@ export function stagesFor(checkpoints?: readonly string[]) {
   return STAGES.filter((s) => (used ? used.has(s.id) : !OPTIONAL_STAGES.has(s.id)));
 }
 
+/** The sub-step a checkpoint is at, for the stage bar: a Gather step, or a screening phase when
+ * the review has two; `undefined` for a stage without sub-steps. */
+export function stepLabel(checkpoint: string, checkpoints?: readonly string[]): string | undefined {
+  if (GATHER_STEPS[checkpoint]) return GATHER_STEPS[checkpoint];
+  return checkpoints?.includes("filter.fulltext") ? FILTER_STEPS[checkpoint] : undefined;
+}
+
 /** Position of a checkpoint in `stages`; past the end for "done". */
 export function positionIn(stages: readonly { id: string }[], checkpoint: string): number {
   if (checkpoint === "done") return stages.length;
