@@ -1,0 +1,93 @@
+PMID- 39900001
+OWN - NLM
+STAT- MEDLINE
+DCOM- 20220915
+LR  - 20221002
+IS  - 2555-5020 (Electronic)
+IS  - 2555-5020 (Linking)
+VI  - 14
+IP  - 4
+DP  - 2022 Aug
+TI  - Machine learning tools for clinical evidence synthesis: a scoping review of
+      reported performance.
+PG  - 412-425
+LID - 10.5555/jesm.2022.0412 [doi]
+AB  - BACKGROUND: Machine learning tools are offered for every step of evidence
+      synthesis. METHODS: We searched four databases for evaluations of such tools.
+      RESULTS: Sixty-one evaluations met our criteria. CONCLUSIONS: Reported
+      performance varies widely and is rarely compared with a human baseline.
+FAU - Moreau, Lea
+AU  - Moreau L
+AD  - Example Institute of Evidence Methods, Example City.
+FAU - Brandt, Karl
+AU  - Brandt K
+LA  - eng
+PT  - Journal Article
+PT  - Review
+DEP - 20220801
+PL  - England
+TA  - J Evid Synth Methods
+JT  - Journal of evidence synthesis methods
+JID - 101555020
+SB  - IM
+EDAT- 2022/08/02 06:00
+MHDA- 2022/09/16 06:00
+CRDT- 2022/08/01 23:12
+PHST- 2022/03/01 00:00 [received]
+PHST- 2022/08/02 06:00 [pubmed]
+AID - 10.5555/jesm.2022.0412 [doi]
+AID - jesm.2022.0412 [pii]
+PST - ppublish
+SO  - J Evid Synth Methods. 2022 Aug;14(4):412-425. doi: 10.5555/jesm.2022.0412. Epub
+      2022 Aug 1.
+
+PMID- 39900002
+OWN - NLM
+STAT- Publisher
+LR  - 20231110
+IS  - 2555-5020 (Electronic)
+DP  - 2023 Nov 9
+TI  - Automated risk of bias assessment with transformer models.
+LID - S2555-5020(23)00123-4 [pii]
+AB  - We fine-tune transformer models to judge risk of bias in randomised trials and
+      compare their judgements with two reviewers.
+FAU - Ishikawa, Yuki
+AU  - Ishikawa Y
+FAU - Okafor, Nneka
+AU  - Okafor N
+LA  - eng
+PT  - Journal Article
+DEP - 20231109
+PL  - England
+TA  - J Evid Synth Methods
+JT  - Journal of evidence synthesis methods
+JID - 101555020
+SB  - IM
+EDAT- 2023/11/10 06:00
+CRDT- 2023/11/09 20:40
+AID - S2555-5020(23)00123-4 [pii]
+AID - 10.5555/jesm.2023.0123 [doi]
+PST - aheadofprint
+SO  - J Evid Synth Methods. 2023 Nov 9:S2555-5020(23)00123-4. doi:
+      10.5555/jesm.2023.0123.
+
+PMID- 39900003
+OWN - NLM
+STAT- MEDLINE
+DP  - 2023
+TI  - Large language models as title and abstract screeners: a benchmark.
+LID - 10.5555/jra.2023.0007 [doi]
+AB  - We benchmark six large language models as title and abstract screeners against
+      two human reviewers on eight software engineering reviews.
+FAU - Okafor, Nneka
+AU  - Okafor N
+FAU - Lindqvist, Maja
+AU  - Lindqvist M
+FAU - Ellery, Rowan
+AU  - Ellery R
+LA  - eng
+PT  - Journal Article
+TA  - J Rev Autom
+JT  - Journal of review automation
+JID - 101555012
+SO  - J Rev Autom. 2023;9(1). doi: 10.5555/jra.2023.0007.

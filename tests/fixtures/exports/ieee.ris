@@ -1,0 +1,50 @@
+TY  - CONF
+TI  - Neural Ranking for Evidence Retrieval in Engineering Literature
+T2  - 2022 International Conference on Example Software Engineering (ICESE)
+SP  - 1
+EP  - 8
+AU  - P. Varga
+AU  - Y. Ishikawa
+PY  - 2022
+KW  - Information retrieval
+KW  - Neural ranking
+DO  - 10.5555/icese.2022.0042
+JO  - 2022 International Conference on Example Software Engineering (ICESE)
+IS  - 
+SN  - 
+VO  - 
+VL  - 
+JA  - 2022 International Conference on Example Software Engineering (ICESE)
+Y1  - 10-13 Oct. 2022
+AB  - We train a neural ranker on engineering abstracts and compare it with BM25 for evidence retrieval.
+ER  - 
+
+TY  - CONF
+TI  - A Testbed for Reproducible Literature Searches
+T2  - 2021 International Conference on Example Software Engineering (ICESE)
+SP  - 77
+EP  - 84
+AU  - S. Haddad
+PY  - 2021
+KW  - Reproducibility
+DO  - 10.5555/icese.2021.0017
+JO  - 2021 International Conference on Example Software Engineering (ICESE)
+Y1  - 4-7 Oct. 2021
+AB  - A testbed that replays a recorded search against archived database snapshots.
+ER  - 
+
+TY  - JOUR
+TI  - Screening prioritisation for systematic reviews with active learning
+T2  - Journal of Review Automation
+SP  - 101
+EP  - 118
+AU  - R. Ellery
+AU  - I. Tarrant
+PY  - 2021
+DO  - 10.5555/JRA.2021.0101
+JO  - Journal of Review Automation
+IS  - 2
+VL  - 7
+Y1  - June 2021
+ER  - 
+
