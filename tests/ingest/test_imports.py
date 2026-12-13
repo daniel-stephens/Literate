@@ -235,7 +235,11 @@ def test_a_pdf_with_another_doi_does_not_attach_by_title(flow: ProjectFlow, tmp_
         ],
     )
     (item,) = upload_files(flow, [preprint], by=HUMAN).items
-    assert not item.paper_id or flow.store.read_paper(item.paper_id).found_via == "upload"
+    assert item.ok and item.paper_id
+    assert flow.store.read_paper(item.paper_id).found_via == "upload"
+    papers = [flow.store.read_paper(i) for i in flow.store.list_papers()]
+    (imported,) = [p for p in papers if p.doi == "10.5555/eml.2022.0011"]
+    assert imported.text_path is None
 
 
 def test_a_failed_merge_is_recorded_and_a_retry_counts_cleanly(
