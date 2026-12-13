@@ -217,45 +217,6 @@ export interface Paper {
   has_text?: boolean;
 }
 
-/** One number and the papers behind it (quote checks count answers, so may exceed the papers). */
-export interface InsightBucket {
-  key: string;
-  label: string;
-  count: number;
-  paper_ids: string[];
-}
-
-/** The papers' flow and chart counts (GET /projects/{slug}/insights), all from the log. */
-export interface Insights {
-  protocol_version: number;
-  identification: {
-    records_from_databases: number;
-    records_from_uploads: number;
-    records_from_citation_searching: number;
-    duplicates_removed: number;
-    missing_plans: number[];
-  };
-  flow: Record<
-    | "library"
-    | "agent_screened"
-    | "agent_removed"
-    | "after_agent"
-    | "person_removed"
-    | "person_restored"
-    | "after_person"
-    | "included"
-    | "unsure"
-    | "undecided",
-    InsightBucket
-  >;
-  exclusion_reasons: InsightBucket[];
-  deciders: InsightBucket[];
-  years: { year: string; library: InsightBucket; included: InsightBucket }[];
-  sources: InsightBucket[];
-  answers: { question_id: string; text: string; answer_type: string; buckets: InsightBucket[] }[];
-  quote_checks: InsightBucket[];
-}
-
 export interface SearchRunRecords {
   run_id: string;
   database: string;
@@ -692,7 +653,6 @@ export const api = {
     call<{ pages: { page: number; text: string }[] }>("GET", `/projects/${enc(slug)}/papers/${enc(id)}/pages`),
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
   /** The papers' flow and chart counts. */
-  insights: (slug: string) => call<Insights>("GET", `/projects/${enc(slug)}/insights`),
   /** The export files and the latest report, with whether each has been written. */
   reports: (slug: string) => call<Reports>("GET", `/projects/${enc(slug)}/reports`),
   /** Write every export file now (PRISMA, BibTeX and the CSV tables). */

@@ -10,7 +10,6 @@ import DatabaseConnection from "./DatabaseConnection";
 import CriteriaTrial from "./CriteriaTrial";
 import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
-import Insights from "./Insights";
 import ReportsPanel from "./ReportsPanel";
 import SynthesisPage from "./SynthesisPage";
 import ReviewPage from "./ReviewPage";
@@ -259,15 +258,13 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </div>
           )}
 
-          {viewing === "insights" ? (
-            <Insights slug={slug} revision={revision} />
-          ) : showingCurrent ? (
+          {showingCurrent ? (
             <NextStepNote step={step} />
           ) : (
             <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
           )}
 
-          {!showingCurrent && viewing !== "gather" && viewing !== "insights" && stageIndex(viewing) < stageIndex(checkpoint) && (
+          {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
             <GoBack
               slug={slug}
               person={person}
@@ -616,7 +613,7 @@ const APPROVE_WHAT: Record<string, string> = {
 };
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
-const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis", "insights"]);
+const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 
@@ -689,16 +686,6 @@ function StageRail({
           );
         })}
       </ol>
-      {checkpoint !== "" && (
-        <button
-          type="button"
-          className={`rail-insights${viewing === "insights" ? " viewing" : ""}`}
-          aria-pressed={viewing === "insights"}
-          onClick={() => onSelect("insights")}
-        >
-          Insights
-        </button>
-      )}
     </nav>
   );
 }
