@@ -652,7 +652,6 @@ export const api = {
   pages: (slug: string, id: string) =>
     call<{ pages: { page: number; text: string }[] }>("GET", `/projects/${enc(slug)}/papers/${enc(id)}/pages`),
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
-  /** The papers' flow and chart counts. */
   /** The export files and the latest report, with whether each has been written. */
   reports: (slug: string) => call<Reports>("GET", `/projects/${enc(slug)}/reports`),
   /** Write every export file now (PRISMA, BibTeX and the CSV tables). */

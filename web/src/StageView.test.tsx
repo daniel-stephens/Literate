@@ -112,6 +112,19 @@ describe("StageView", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("offers no Insights view and asks for no flow counts (H5-17)", async () => {
+    const current = { status: status({ checkpoint: "review", status: "drafting" }) };
+    mockApi((method, path) => {
+      if (method === "GET" && path === "/projects/demo") return [200, current.status];
+      if (method === "GET" && path === "/projects/demo/checkpoints/review") return [200, { slug: "demo", checkpoint: "review" }];
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("button", { name: /Review/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Insights" })).toBeNull();
+    expect(calls.some((c) => c.path.endsWith("/insights"))).toBe(false);
+  });
+
   it("shows the project settings at the project checkpoint", async () => {
     const calls: [string, string, unknown][] = [];
     mockApi((method, path, body) => {
