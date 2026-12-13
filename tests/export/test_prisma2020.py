@@ -26,10 +26,11 @@ from tests.core.test_prisma_2020 import HUMAN, PAPERS, PROTOCOL
 from tests.core.test_prisma_2020 import flow as two_phase  # noqa: F401  (a fixture)
 from tests.stages.test_filter import _to_filter
 
-EXPECTED = (
-    "1 2 3 4 5 6 7 8 9 10a 10b 11 12 13a 13b 13c 13d 13e 13f 14 15 16a 16b 17 18 19 "
-    "20a 20b 20c 20d 21 22 23a 23b 23c 23d 24a 24b 24c 25 26 27"
-).split()
+EXPECTED = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10a", "10b", "11", "12", "13a", "13b",
+    "13c", "13d", "13e", "13f", "14", "15", "16a", "16b", "17", "18", "19", "20a", "20b",
+    "20c", "20d", "21", "22", "23a", "23b", "23c", "23d", "24a", "24b", "24c", "25", "26", "27",
+]  # fmt: skip
 """Every PRISMA 2020 item and sub-item in order (Page et al., BMJ 2021;372:n71, table 1)."""
 
 
