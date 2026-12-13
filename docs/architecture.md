@@ -1619,3 +1619,13 @@ When `quality_scoring` is on, `SynthesisPlanPanel` (draft, edit as a new version
 and `CertaintyPanel` (one row per outcome, override or clear with a reason) come before the
 report, and "Write the report" is disabled with the `blocked` reason. Otherwise the page is as it
 was.
+
+## Reporting details and the server's `.env` (H8-13)
+
+`literate.core.reporting.record_reporting` replaces the registration, funding and competing
+interests in `project.yaml` (PRISMA 2020 items 24a, 25 and 26) for a named person and logs
+`reporting.updated` with the changed field names; blank text clears a field. `literate.api.reporting`
+serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/ReportingDetails.tsx` is its form on a
+systematic review's Synthesis page. `literate serve` reads `.env` from its working folder
+(`literate.core.dotenv.load_env_file`, `--env-file`) before building the app; the environment
+wins and only names are printed.

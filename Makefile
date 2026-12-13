@@ -66,7 +66,7 @@ eval:
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)"
 
-## web: the API (literate serve, 127.0.0.1:8000) and the web UI dev server together; Ctrl-C stops both
+## web: the API (literate serve, 127.0.0.1:8000, which reads .env) and the web UI dev server together; Ctrl-C stops both
 web:
 	@trap 'kill 0' INT TERM EXIT; \
 	$(VENV)/bin/literate serve & \

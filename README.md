@@ -80,7 +80,10 @@ make eval     # the live, budget-capped evaluation (SPEC §6); never part of `ma
 ```
 
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
-`tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5).
+`tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5):
+`literate serve` and `make web` read `.env` (plain `KEY=value` lines) from the folder they start
+in, and a variable already set in your shell wins (`make eval` sources `.env` as shell, so there
+the file wins).
 `docs/extending.md` explains how to add a stage, a tool, a runtime or a review type.
 
 ## A review from start to finish

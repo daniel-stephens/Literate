@@ -2,11 +2,13 @@
 // stopped, and read the report the decision dock signs off. The exports are listed below it by
 // ReportsPanel. A report on disk is not always the current draft: after the review goes back, the
 // newest report predates it and is labelled as earlier. A systematic review (H8-6b) shows its
-// synthesis plan and certainty table first; the report waits for an approved plan.
+// synthesis plan and certainty table first, then its registration, funding and competing
+// interests (H8-13); the report waits for an approved plan.
 import { useEffect, useState } from "react";
 import { api, type Citation, type Draft, type ProjectStatus, type SynthesisPlanView } from "./api";
 import CertaintyPanel from "./CertaintyPanel";
 import ReportDocument from "./ReportDocument";
+import ReportingDetails from "./ReportingDetails";
 import SynthesisPlanPanel from "./SynthesisPlanPanel";
 import { useJob } from "./useJob";
 
@@ -99,6 +101,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
         <>
           <SynthesisPlanPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
           <CertaintyPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
+          <ReportingDetails slug={slug} person={person} />
         </>
       )}
 
