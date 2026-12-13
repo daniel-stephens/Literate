@@ -124,6 +124,13 @@ def _to_signed_off(flow: ProjectFlow) -> None:
         machine.submit(checkpoint, by=HUMAN)
         if checkpoint != "synthesis":
             machine.approve(checkpoint, by=HUMAN)
+    from literate.core.decisions import included_papers
+    from literate.export.citations import citation_keys
+
+    store = flow.store  # a report citing the included papers, as approval needs (H8-11)
+    keys = citation_keys([store.read_paper(p) for p in store.list_papers()])
+    refs = "\n".join(f"- [{keys[p]}] A paper." for p in included_papers(store))
+    store.write_version("report", f"# Report\n\n## References\n\n{refs}\n")
 
 
 def test_signing_off_writes_the_exports(flow: ProjectFlow) -> None:

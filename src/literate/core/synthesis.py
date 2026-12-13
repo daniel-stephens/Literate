@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from literate.core.answers import final_answers
 from literate.core.decisions import final_decisions, included_papers
+from literate.core.gates import approval_check
 from literate.core.models import PaperRecord
 from literate.core.prisma import identification
 from literate.core.protocol import MAX_RESEARCH_QUESTIONS, Protocol
@@ -181,8 +182,10 @@ def synthesis_output_schema(protocol: Protocol) -> dict[str, Any]:
 def synthesis_output_rules(protocol: Protocol, included: Collection[str]) -> dict[str, Any]:
     """The protocol's rules for a synthesis, as a JSON schema the runtime checks after the output
     schema (``output_rules``), so a breach gets a correction turn instead of failing the stage:
-    one entry per protocol question and per research question, by their ids, and citations of
-    included papers only. :func:`synthesis_from_output` stays the final check."""
+    one entry per protocol question and per research question, by their ids, citations of
+    included papers only and, when there are included papers, at least one citation of one, in a
+    theme, a contradiction or the prose (H8-11). :func:`synthesis_from_output` stays the final
+    check."""
     cited: dict[str, Any] = {"items": {"enum": sorted(included)}}
     question_items: dict[str, Any] = {
         "properties": {
@@ -191,16 +194,46 @@ def synthesis_output_rules(protocol: Protocol, included: Collection[str]) -> dic
             "contradictions": {"items": {"properties": {"papers": cited}}},
         }
     }
-    properties: dict[str, Any] = {
-        "questions": _one_each(
-            [q.id for q in protocol.questions], "question_id", question_items, "synthesise"
-        )
-    }
+    questions = _one_each(
+        [q.id for q in protocol.questions], "question_id", question_items, "synthesise"
+    )
+    properties: dict[str, Any] = {"questions": questions}
     if protocol.research_questions:
         ids = [r.id for r in protocol.research_questions]
         items = {"properties": {"research_question_id": {"enum": ids}}}
         properties["research_questions"] = _one_each(ids, "research_question_id", items, "answer")
-    return {"type": "object", "properties": properties}
+    rules: dict[str, Any] = {"type": "object", "properties": properties}
+    pattern = _citable(sorted(included))
+    if pattern is not None:  # H8-11: a synthesis of included papers cites at least one
+        rules["not"] = _uncited(pattern.pattern)
+    return rules
+
+
+def _uncited(pattern: str) -> dict[str, Any]:
+    """A schema an output matches when it cites no paper: no theme, no contradiction and no
+    included paper's id (``pattern``, :func:`_citable`'s) in any prose. Used under ``not``; its
+    ``$comment`` is the correction the agent reads."""
+    free = {"not": {"pattern": pattern}}
+    return {
+        "$comment": (
+            "cites none of the included papers: give themes naming the papers they rest on "
+            "(or name papers by id in the text)"
+        ),
+        "properties": {
+            "overview": free,
+            "questions": {
+                "items": {
+                    "properties": {
+                        "summary": free,
+                        "gaps": {"items": free},
+                        "themes": {"maxItems": 0},
+                        "contradictions": {"maxItems": 0},
+                    }
+                }
+            },
+            "research_questions": {"items": {"properties": {"answer": free}}},
+        },
+    }
 
 
 def _one_each(ids: list[str], key: str, items: dict[str, Any], verb: str) -> dict[str, Any]:
@@ -230,7 +263,9 @@ def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -
 
     Raises:
         SynthesisError: the output breaks the schema; a question or research question is missing,
-            unknown or repeated; or a cited paper is not one of ``included``.
+            unknown or repeated; a cited paper is not one of ``included``; or ``included`` is not
+            empty and the synthesis cites none of them, in themes, contradictions or prose
+            (H8-11).
     """
     try:
         jsonschema.validate(output, synthesis_output_schema(protocol))
@@ -263,6 +298,8 @@ def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -
     strangers = [p for p in synthesis.cited() if p not in included]
     if strangers:
         problems.append(f"cites papers that are not included: {', '.join(strangers[:5])}")
+    elif included and not cited_papers(synthesis, sorted(included)):
+        problems.append(f"cites none of the {len(included)} included papers")
     if problems:
         raise SynthesisError("invalid synthesis: " + "; ".join(problems))
     order = {qid: n for n, qid in enumerate(wanted)}
@@ -449,6 +486,42 @@ def cited_papers(synthesis: Synthesis, included: list[str]) -> list[str]:
     """Every paper the report cites: theme and contradiction citations, then papers named in
     the prose (:func:`prose_citations`), once each. Evidence and References list these."""
     return list(dict.fromkeys([*synthesis.cited(), *prose_citations(synthesis, included)]))
+
+
+def report_cited(store: ProjectStore, report: str) -> list[str]:
+    """The included papers a rendered report lists under References, in library order: the
+    report's citations, as :func:`render_report` writes them (keep the two in step)."""
+    _, found, references = report.rpartition("\n## References\n")
+    if not found:
+        return []
+    included = included_papers(store)
+    keys = citation_keys([store.read_paper(pid) for pid in store.list_papers()])
+    listed = set(re.findall(r"^- \[([^\]]+)\]", references, re.MULTILINE))
+    return [pid for pid in included if keys[pid] in listed]
+
+
+@approval_check("synthesis")
+def report_cites_included_papers(store: ProjectStore, by: str) -> str | None:
+    """Refuse to approve ``synthesis`` while papers are included and the latest report cites none
+    of them (H8-11): a synthesis with no citations is not a synthesis of the evidence. With no
+    included papers, the "nothing to synthesise" report may be approved."""
+    included = included_papers(store)
+    if not included:
+        return None
+    latest = store.read_latest("report")
+    if latest is None:
+        return f"there is no report to approve; {_papers(len(included))} included"
+    cited = report_cited(store, latest[1])
+    if cited:
+        return None
+    return (
+        f"report v{latest[0]} cites none of the {_papers(len(included))} included; "
+        "run synthesis again"
+    )
+
+
+def _papers(n: int) -> str:
+    return f"{n} paper{'' if n == 1 else 's'}"
 
 
 def _reference(paper: PaperRecord) -> str:

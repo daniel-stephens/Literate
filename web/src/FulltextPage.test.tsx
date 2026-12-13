@@ -62,7 +62,7 @@ const COUNTS = {
   assessed: 1,
   excluded: { E1: 1 },
   unsure: 0,
-  waiting: 3,
+  undecided: 3,
   included_reports: 0,
   included_studies: 0,
 };

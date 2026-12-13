@@ -65,8 +65,10 @@ def test_run_decide_retrieve_link_and_read_the_counts(
         ("uns", "retrieved", "inc"),
     ]
     counts = state["counts"]
-    assert counts["sought"] == 3 and counts["not_retrieved"] == 1 and counts["excluded"] == {}
-    assert counts["included_reports"] == 2 and counts["included_studies"] == 1
+    assert counts["sought"] == 3 and counts["not_retrieved"] == 1
+    assert counts["excluded"] == {"E2": 1}  # the person's exclusion of a linked report (H8-11)
+    assert counts["included_reports"] == 1 and counts["included_studies"] == 1
+    assert counts["undecided"] == 0 and "waiting" not in counts
 
 
 def test_refusals_write_nothing(client: TestClient, tmp_path: Path) -> None:  # noqa: F811
@@ -89,4 +91,10 @@ def test_refusals_write_nothing(client: TestClient, tmp_path: Path) -> None:  # 
     assert off.status_code == 409
     run_off = client.post("/projects/demo/fulltext/run", json={})
     assert run_off.status_code == 409
+    waiting = client.post(  # no text and not marked not retrieved (H8-11)
+        "/projects/sys/fulltext/decisions",
+        json={"by": HUMAN, "paper": "nopdf", "decision": "include", "reason": "fits"},
+    )
+    assert waiting.status_code == 409
+    assert "nopdf is waiting for its full text" in waiting.json()["detail"]
     assert client.get("/projects/sys/fulltext").json()["counts"]["assessed"] == 0

@@ -237,6 +237,8 @@ def _schema_message(exc: jsonschema.ValidationError) -> str:
         return f"{shown} is not one of {bound!r}"
     if rule == "contains" and isinstance(bound, dict) and isinstance(bound.get("$comment"), str):
         return str(bound["$comment"])  # a rule that names what is missing says it in its comment
+    if rule == "not" and isinstance(bound, dict) and isinstance(bound.get("$comment"), str):
+        return str(bound["$comment"])  # a rule that says what must not hold, in its comment
     if rule == "not" and isinstance(bound, dict) and set(bound) == {"pattern"}:
         return f"{shown} must not match {bound['pattern']!r}"
     return str(exc.message)

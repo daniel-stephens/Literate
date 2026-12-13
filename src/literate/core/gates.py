@@ -30,6 +30,7 @@ CHECK_MODULES: tuple[str, ...] = (
     "literate.core.fulltext",  # H8-3
     "literate.core.dual",  # H8-4
     "literate.core.synthesis_plan",  # H8-6: an approved synthesis plan; certainty in the report
+    "literate.core.synthesis",  # H8-11: the report cites the included papers
 )
 """Modules that register checks when imported; each H8 track adds its own line."""
 
