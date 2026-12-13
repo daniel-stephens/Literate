@@ -752,6 +752,11 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     const region = screen.getByRole("region", { name: "Your library" });
     await within(region).findByRole("table");
     expect(within(region).getByLabelText("PDF files")).toBeDisabled();
+    // the drag is not cancelled (a "none" dropEffect would stop the drop, and its reason, in a browser)
+    const over = createEvent.dragOver(region, { dataTransfer: { types: ["Files"], dropEffect: "copy" } });
+    fireEvent(region, over);
+    expect(over.defaultPrevented).toBe(true);
+    expect((over as DragEvent).dataTransfer?.dropEffect).toBe("copy");
     const dropped = createEvent.drop(region, { dataTransfer: { files: [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" })], types: ["Files"] } });
     fireEvent(region, dropped);
     expect(dropped.defaultPrevented).toBe(true); // the browser does not open the PDF in place of the app

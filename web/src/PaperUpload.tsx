@@ -321,12 +321,10 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
       aria-labelledby={id}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
-        e.preventDefault(); // a file dropped here never opens in the tab in place of the app
-        if (!droppable) {
-          e.dataTransfer.dropEffect = "none";
-          return;
-        }
-        setDragging(true);
+        // a file dropped here never opens in the tab in place of the app; a refused drop still
+        // arrives (no dropEffect "none", which would cancel it), so the drop can say why
+        e.preventDefault();
+        if (droppable) setDragging(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
