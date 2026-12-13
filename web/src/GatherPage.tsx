@@ -134,6 +134,13 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           )}
           {current === "gather.upload" && status.papers > 0 && <NextStep {...props} search={false} />}
         </div>
+        <ImportExport
+          slug={slug}
+          person={person}
+          canImport={current === "gather.upload"}
+          reopens={current === "gather.upload" && status.status === "awaiting_review"}
+          onChanged={onChanged}
+        />
         <LibraryWorkspace
           slug={slug}
           person={person}
