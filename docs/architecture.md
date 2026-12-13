@@ -1509,6 +1509,20 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
 
+Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged
+invalidly (no quote for an answer that needs one, an unknown answer) or not at all is a `Gap` with
+its reason, and the valid items are kept, also from output the runtime refused (`invalid_output`
+carries the raw output). An id with a prefix the model added (`Q1`) is read as the tool's id. The
+run records its gaps in an `appraisal.needs_person` event (written before its judgements, so it
+marks the run's start; `runs` finds each study's newest run from both logs) and
+`needs_person` lists the ones no person has judged. A person judges such an item through
+`…/override`, with the same rules (a reason, and a quote and page when the answer needs one), and
+`appraisal_gate` counts it. An output that keeps no item fails and is retried with the error; the
+retry keeps whatever it can, and a study whose output stays unreadable is left whole to a person
+when the tool has no categories. The checkpoint's failure names each missing study's real reason.
+`POST …/appraisal/design` (`correct_design`) lets a person correct a study's design with a reason:
+a newer `studies.jsonl` record, which the appraisal and methods exports read.
+
 In the web UI (H8-5b) `AppraisalPage.tsx` reads `GET …/appraisal` and the library and draws the
 study × criterion grid: columns are the tool's items that any study was judged on, in tool order;
 rows are studies, those with an unconfirmed failed quote first, then those with an unconfirmed
@@ -1516,6 +1530,8 @@ unquoted judgement, then the rest, and fully confirmed studies last. A cell open
 `PaperSource` (the Review page's paper pane), fed the judgement as an `AnswerFact` so its quote is
 found and highlighted; an override's quote is checked against the report shown. Approve and Send
 back are the stage view's own decision dock.
+An item in a study's `needs_person` (H8-10) is a "Needs you" cell that opens on the person's own
+judgement (`…/override`); **Correct design** on a row posts `…/appraisal/design` with a reason.
 
 ## Full-text screening (`literate.core.fulltext`, `literate.stages.fulltext`, H8-3a)
 
@@ -1603,3 +1619,16 @@ When `quality_scoring` is on, `SynthesisPlanPanel` (draft, edit as a new version
 and `CertaintyPanel` (one row per outcome, override or clear with a reason) come before the
 report, and "Write the report" is disabled with the `blocked` reason. Otherwise the page is as it
 was.
+
+## Reporting details and the server's `.env` (H8-13)
+
+`literate.core.reporting.record_reporting` replaces the registration, funding and competing
+interests in `project.yaml` (PRISMA 2020 items 24a, 25 and 26) for a named person and logs
+`reporting.updated` with the changed field names; blank text clears a field. `literate.api.reporting`
+serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/ReportingDetails.tsx` is its form on a
+systematic review's Synthesis page. `literate serve` reads `.env` from its working folder
+(`literate.core.dotenv.load_env_file`, `--env-file`) before building the app; the environment
+wins and only names are printed. `literate.export.methods.agent_roles` counts completed `agent.run`
+events per agent id for the methods' "Use of AI" section, and
+`literate.core.prisma.imports_matching_uploads` puts an upload that a later import matched in that
+import's PRISMA 2020 column (its `papers.merged` `merges`).

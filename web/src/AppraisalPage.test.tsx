@@ -287,7 +287,7 @@ describe("Appraisal page", () => {
     await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/confirm-study")).toEqual([{ by: "dana", study: "p-long" }]));
     expect(await screen.findByText(/Confirmed 2 judgements of Long study. Open the other yourself: the quote was not found \(4\)/)).toBeInTheDocument();
     // a study with nothing left to confirm offers no such button
-    expect(within(within(grid).getAllByRole("rowheader")[2]).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(within(grid).getAllByRole("rowheader")[2]).queryByRole("button", { name: "Confirm all for this study" })).not.toBeInTheDocument();
   });
 
   it("runs the appraisal agent and reports a run that stopped", async () => {
@@ -374,5 +374,68 @@ describe("Appraisal page", () => {
     await userEvent.keyboard("c");
     expect(posted(calls, "/projects/demo/appraisal/confirm")).toHaveLength(1);
     expect(within(screen.getByRole("dialog")).getByRole("form", { name: "Your judgement" })).toBeInTheDocument();
+  });
+
+  it("shows an item the agent could not judge as needing the person, who judges it with a reason", async () => {
+    const left = {
+      tool: TOOL,
+      studies: [
+        study("p-long", [judgement("p-long", "1", { by: "dana", confirms: "x" })], {
+          needs_person: [{ item_id: "4", category: null, reason: "the answer 'yes' needs a quote from the paper" }],
+        }),
+      ],
+    };
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, left);
+    const grid = await open();
+    const cell = within(grid).getByRole("button", { name: "4 for Long study, needs your check" });
+    expect(cell).toHaveTextContent("Needs you");
+    expect(cell).toHaveTextContent("Agent could not judge");
+    expect(screen.getByRole("region", { name: "Before you approve" })).toHaveTextContent("1 judgement not confirmed or overridden by you");
+    const panel = await openCell(/^4 for Long study/);
+    expect(within(panel).getByText(/Why: the answer 'yes' needs a quote from the paper/)).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /Confirm/ })).not.toBeInTheDocument();
+    const form = within(panel).getByRole("form", { name: "Your judgement" }); // opens on the person's own judgement
+    await userEvent.selectOptions(within(form).getByLabelText("Judgement"), "no");
+    await userEvent.type(within(form).getByLabelText("Reason (required)"), "The paper does not say.");
+    await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
+    await waitFor(() =>
+      expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([
+        { by: "dana", study: "p-long", item: "4", judgement: "no", reason: "The paper does not say.", quote: null, paper: null, page: null },
+      ]),
+    );
+  });
+
+  it("corrects a study's design with a reason", async () => {
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/design": { recorded: {} } });
+    const grid = await open();
+    const row = within(grid).getAllByRole("rowheader")[1];
+    await userEvent.click(within(row).getByRole("button", { name: "Correct design" }));
+    const form = within(row).getByRole("form", { name: "Design of Second study" });
+    const save = within(form).getByRole("button", { name: "Save design" });
+    await userEvent.clear(within(form).getByLabelText("Design"));
+    await userEvent.type(within(form).getByLabelText("Design"), "survey");
+    expect(save).toBeDisabled(); // a reason is required
+    await userEvent.type(within(form).getByLabelText("Why (required)"), "A questionnaire, no intervention.");
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(posted(calls, "/projects/demo/appraisal/design")).toEqual([
+        { by: "dana", study: "p-two", design: "survey", reason: "A questionnaire, no intervention." },
+      ]),
+    );
+    expect(await screen.findByText("The design is corrected.")).toBeInTheDocument();
+  });
+
+  it("shows the API's refusal of a design correction and keeps the form", async () => {
+    server("awaiting_review", {
+      "POST /projects/demo/appraisal/design": { status: 422, body: { detail: "judgements are recorded at 'appraisal'" } },
+    });
+    const grid = await open();
+    const row = within(grid).getAllByRole("rowheader")[0];
+    await userEvent.click(within(row).getByRole("button", { name: "Correct design" }));
+    const form = within(row).getByRole("form", { name: "Design of Long study" });
+    await userEvent.type(within(form).getByLabelText("Why (required)"), "No control group.");
+    await userEvent.click(within(form).getByRole("button", { name: "Save design" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("judgements are recorded at 'appraisal'");
+    expect(within(row).getByRole("form", { name: "Design of Long study" })).toBeInTheDocument();
   });
 });

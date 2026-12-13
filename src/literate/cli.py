@@ -39,6 +39,7 @@ from literate.core.decisions import (
     MANUAL,
     DecisionError,
 )
+from literate.core.dotenv import ENV_FILE, load_env_file
 from literate.core.flow import ProjectFlow, require_searching
 from literate.core.guide import GuideError, adopt_guide
 from literate.core.holdout import accept_check
@@ -1111,11 +1112,25 @@ def cmd_import(args: argparse.Namespace, out: Output) -> int:
 
 
 def cmd_serve(args: argparse.Namespace, out: Output) -> int:
-    """Serve the HTTP API for the web UI until interrupted (127.0.0.1 by default)."""
+    """Serve the HTTP API for the web UI until interrupted (127.0.0.1 by default).
+
+    Variables in the ``.env`` file of the working folder (``--env-file``) that the environment
+    does not already set are read first, so keys kept there reach the runtimes; only their names
+    are printed, never their values.
+    """
     import uvicorn  # only this command needs the server
 
     from literate.api.app import create_app
 
+    env_file = Path(args.env_file)
+    if args.env_file != ENV_FILE and not env_file.is_file():
+        raise CliError(f"no env file at {env_file}")
+    try:
+        loaded = load_env_file(env_file, os.environ)
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CliError(f"cannot read {env_file}: {exc}") from exc
+    if loaded:
+        sys.stderr.write(f"literate: read {', '.join(loaded)} from {env_file}\n")
     uvicorn.run(create_app(_root(args)), host=args.host, port=args.port, log_level="info")
     return EXIT_OK
 
@@ -1306,6 +1321,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="serve the HTTP API for the web UI")
     serve.add_argument("--host", default="127.0.0.1", help="address to bind (default 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8000, help="port (default 8000)")
+    serve.add_argument(
+        "--env-file",
+        default=ENV_FILE,
+        help="KEY=value file read before serving; the environment wins (default .env)",
+    )
     serve.set_defaults(func=cmd_serve)
 
     chat = sub.add_parser("chat", help="talk to the project; the chat may propose a stage action")

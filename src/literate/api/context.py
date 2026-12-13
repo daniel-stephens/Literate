@@ -22,6 +22,7 @@ ROUTER_MODULES: tuple[str, ...] = (
     "literate.api.imports",  # H8-2
     "literate.api.dual",  # H8-4
     "literate.api.synthesis_plan",  # H8-6
+    "literate.api.reporting",  # H8-13
 )
 """Modules with a ``router(ctx)`` function; each H8 track adds its own line."""
 

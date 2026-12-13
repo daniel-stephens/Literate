@@ -476,6 +476,13 @@ export interface AppraisalRecord {
   confirms: string | null;
 }
 
+/** An item the agent did not judge validly (H8-10): a person judges it, as in an override. */
+export interface AppraisalGap {
+  item_id: string;
+  category: string | null;
+  reason: string;
+}
+
 /** An included study with its design and its judgements, failed quotes and unquoted answers first. */
 export interface AppraisalStudy {
   study_id: string;
@@ -485,6 +492,8 @@ export interface AppraisalStudy {
   design_reason: string | null;
   judgements: AppraisalRecord[];
   confirmed: number;
+  /** Items the agent left for a person, each with the reason; absent from older servers. */
+  needs_person?: AppraisalGap[];
 }
 
 export interface AppraisalView {
@@ -664,6 +673,21 @@ export interface CertaintyRow {
   start_reason: string;
   default: CertaintyLevel;
   override: { level: CertaintyLevel; reason: string; by: string; time: string } | null;
+}
+
+/** A review's registration (PRISMA 2020 item 24a). */
+export interface Registration {
+  registry: string;
+  id: string;
+  /** YYYY-MM-DD */
+  registered_on: string;
+}
+
+/** The registration, funding and competing interests on record (H8-13); null where none. */
+export interface ReportingDetails {
+  registration: Registration | null;
+  funding: string | null;
+  competing_interests: string | null;
 }
 
 /** The Synthesis page's plan and certainty state (GET /projects/{slug}/synthesis-plan). */
@@ -923,6 +947,9 @@ export const api = {
     by: string,
     row: { study: string; item: string; judgement: string; reason: string; quote: string | null; paper: string | null; page: number | null },
   ) => call<{ recorded: AppraisalRecord }>("POST", `/projects/${enc(slug)}/appraisal/override`, { by, ...row }),
+  /** A person corrects a study's design, with the reason (H8-10). */
+  correctDesign: (slug: string, by: string, study: string, design: string, reason: string) =>
+    call<{ recorded: unknown }>("POST", `/projects/${enc(slug)}/appraisal/design`, { by, study, design, reason }),
   /** The merged imports of database exports, and any whose record cannot be read (H8-2). */
   imports: (slug: string) =>
     call<{ imports: ImportRun[]; missing: { run_id: string; reason: string }[] }>("GET", `/projects/${enc(slug)}/imports`),
@@ -970,4 +997,9 @@ export const api = {
   /** A person's overall level for one outcome; a null level clears the override. */
   overrideCertainty: (slug: string, by: string, outcome: string, level: CertaintyLevel | null, reason: string) =>
     call<{ version: number }>("POST", `/projects/${enc(slug)}/certainty/override`, { by, outcome, level, reason }),
+  /** Registration, funding and competing interests (PRISMA 2020 items 24a, 25, 26; H8-13). */
+  reporting: (slug: string) => call<ReportingDetails>("GET", `/projects/${enc(slug)}/reporting`),
+  /** Replace the three details; null or blank text clears one. */
+  saveReporting: (slug: string, by: string, details: ReportingDetails) =>
+    call<ReportingDetails>("PUT", `/projects/${enc(slug)}/reporting`, { by, ...details }),
 };

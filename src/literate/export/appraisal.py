@@ -3,14 +3,22 @@
 
 :func:`appraisal_csv` gives one row per study and item of its current appraisal, with the
 judgement, its reason, the quote with its report, page and quote check, and who made it (a person,
-or still only the agent). No overall score is computed: each criterion is reported on its own
-(the MMAT 2018 user guide discourages an overall score, "How to score?"). :func:`appraisal_table`
-is the per-study summary for the report, studies as rows and items as columns.
+or still only the agent); an item the agent left for a person and no person has judged yet is a
+row with no judgement, the reason, and status ``needs_person``. No overall score is computed:
+each criterion is reported on its own (the MMAT 2018 user guide discourages an overall score,
+"How to score?"). :func:`appraisal_table` is the per-study summary for the report, studies as
+rows and items as columns.
 """
 
 from __future__ import annotations
 
-from literate.core.appraisal import current, included_studies, is_final, project_tool
+from literate.core.appraisal import (
+    current,
+    included_studies,
+    is_final,
+    needs_person,
+    project_tool,
+)
 from literate.core.store import ProjectStore
 from literate.export.tables import table
 
@@ -42,6 +50,7 @@ def appraisal_csv(store: ProjectStore) -> str:
     tool = project_tool(store)
     texts = {c.id: c.text for c in tool.all_items()}
     now = current(store, tool)
+    left = needs_person(store, tool)
     rows = []
     for study in included_studies(store):
         for record in now.get(study.study_id, {}).values():
@@ -63,6 +72,23 @@ def appraisal_csv(store: ProjectStore) -> str:
                     record.quote_check or "",
                     record.by,
                     "final" if is_final(record) else "draft",
+                ]
+            )
+        for gap in left.get(study.study_id, []):
+            rows.append(
+                [
+                    study.study_id,
+                    "; ".join(study.report_ids),
+                    study.design or "",
+                    study.design_reason or "",
+                    f"{tool.id} ({tool.version})",
+                    gap.category or "",
+                    gap.item_id,
+                    texts.get(gap.item_id, ""),
+                    "",
+                    gap.reason,
+                    *([""] * 5),
+                    "needs_person",
                 ]
             )
     return table(APPRAISAL_COLUMNS, rows)

@@ -16,6 +16,7 @@ from literate.core.appraisal import (
     confirm,
     confirm_study,
     current,
+    needs_person,
     override,
     project_tool,
 )
@@ -282,7 +283,7 @@ def test_a_tool_error_fails_the_checkpoint_after_one_retry(flow: ProjectFlow) ->
     assert outcome.ok and len(runtime.tasks) == 1
 
 
-def test_schema_invalid_output_records_nothing(flow: ProjectFlow) -> None:
+def test_items_not_judged_are_left_for_a_person(flow: ProjectFlow) -> None:
     def script(study: str, turn: int) -> dict[str, Any]:
         output = _output(study)
         if study == "c":
@@ -290,12 +291,12 @@ def test_schema_invalid_output_records_nothing(flow: ProjectFlow) -> None:
         return output
 
     outcome, runtime = _run(flow, script)
-    assert not outcome.ok and outcome.missing == ("c",)
-    retry = runtime.tasks[-1].messages[0].content or ""
-    assert "Your last submission was refused: invalid_output: not judged" in retry
-    failed = [e for e in flow.store.read("events") if e.kind == APPRAISAL_FAILED]
-    assert failed and "not judged" in failed[0].data["reason"]
-    assert "c" not in current(flow.store, project_tool(flow.store))
+    assert outcome.ok and len(runtime.tasks) == 2  # kept, not retried
+    tool = project_tool(flow.store)
+    assert list(current(flow.store, tool)["c"]) == ["1", "2", "3", "4", "5"]
+    left = needs_person(flow.store, tool)["c"]
+    assert [g.item_id for g in left] == [str(n) for n in range(6, 12)]
+    assert {g.reason for g in left} == {"not judged"}
 
 
 def test_an_exceeded_budget_stops_the_run(flow: ProjectFlow) -> None:
@@ -321,5 +322,7 @@ def test_the_tool_text_lists_answers_needing_quotes() -> None:
     from literate.core.appraisal_tools import load_tool
 
     text = tool_text(load_tool("mmat-2018"))
-    assert '"yes" (Yes, needs a quote)' in text and '"cant_tell" (Can\'t tell)' in text
+    assert '"yes" means Yes (requires a quote, its report id and page)' in text
+    assert '"cant_tell" means Can\'t tell' in text and "needs a quote" not in text
+    assert '- "1.1": ' in text
     assert "Category mixed: Mixed methods (with qualitative and one of rct" in text

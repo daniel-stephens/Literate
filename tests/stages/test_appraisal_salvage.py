@@ -1,0 +1,235 @@
+"""Appraisal keeps what it can (issue #427, H8-10): valid items are kept when others fail, a
+person judges the items the agent could not, the failure names the real error, and a person can
+correct a study's design."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from literate.core.appraisal import (
+    APPRAISAL_NEEDS_PERSON,
+    AppraisalError,
+    appraisal_gate,
+    confirm,
+    confirm_study,
+    correct_design,
+    current,
+    item_id_of,
+    needs_person,
+    override,
+    project_tool,
+)
+from literate.core.decisions import DecisionError
+from literate.core.flow import ProjectFlow
+from literate.core.studies import studies
+from literate.export.appraisal import appraisal_csv, appraisal_table
+from literate.export.methods import methods
+from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.appraisal import APPRAISAL_FAILED, appraise_study
+from tests.stages.test_appraisal import HUMAN, _output, _run, at_appraisal
+
+NO_QUOTE = {"answer": "yes", "reason": "it is of value"}
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> ProjectFlow:
+    return at_appraisal(tmp_path)
+
+
+def _salvaged(study: str, turn: int) -> dict[str, Any]:
+    """c: item 11 a "yes" without its quote, item 10 a literal label, ids written as Q<n>."""
+    output = _output(study)
+    if study == "c":
+        output = _output(
+            study, **{"11": NO_QUOTE, "10": {"answer": "needs a quote", "reason": "r"}}
+        )
+        for j in output["judgements"]:
+            j["item_id"] = "Q" + j["item_id"]
+    return output
+
+
+def test_one_item_without_its_quote_keeps_the_others(flow: ProjectFlow) -> None:
+    outcome, runtime = _run(flow, _salvaged)
+    assert (
+        outcome.ok
+        and outcome.stop_reason == "completed"
+        and flow.machine.status == ("awaiting_review")
+    )
+    assert len(runtime.tasks) == 2  # every turn was refused, yet c is not retried
+    tool = project_tool(flow.store)
+    kept = current(flow.store, tool)["c"]
+    assert sorted(kept, key=int) == [str(n) for n in range(1, 10)]  # Q1 read as 1
+    left = {g.item_id: g.reason for g in needs_person(flow.store, tool)["c"]}
+    assert set(left) == {"10", "11"}
+    assert "needs a quote" in left["11"] and "is not one of" in left["10"]
+    event = next(e for e in flow.store.read("events") if e.kind == APPRAISAL_NEEDS_PERSON)
+    assert event.data["study_id"] == "c" and len(event.data["items"]) == 2
+    assert studies(flow.store)["c"].design == "controlled experiment"
+    assert not [e for e in flow.store.read("events") if e.kind == APPRAISAL_FAILED]
+
+
+def test_a_salvaged_study_reports_completed_with_the_runtimes_refusal(flow: ProjectFlow) -> None:
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(lambda messages: FakeTurn.final(_salvaged("c", 0)), tracker)
+    flow.start_drafting("appraisal", by=HUMAN)
+    outcome = appraise_study(flow, runtime, tracker, studies(flow.store)["c"])
+    assert outcome.ok and outcome.stop_reason == "completed" and outcome.needs_person == 2
+    assert outcome.reason is not None and "the runtime refused the output" in outcome.reason
+
+
+def test_a_person_judges_an_item_the_agent_left_and_the_gate_counts_it(
+    flow: ProjectFlow,
+) -> None:
+    _run(flow, _salvaged)
+    for study in ("s1", "c"):
+        confirm_study(flow.store, study, by=HUMAN)
+    refusal = appraisal_gate(flow.store, HUMAN) or ""
+    assert "2 judgements" in refusal and "c 10 (not judged by the agent)" in refusal
+    with pytest.raises(AppraisalError, match="give your own judgement"):
+        confirm(flow.store, "c", "11", by=HUMAN)
+    with pytest.raises(AppraisalError, match="needs a quote"):
+        override(flow.store, "c", "11", judgement="yes", reason="valuable", by=HUMAN)
+    with pytest.raises(DecisionError):
+        override(flow.store, "c", "11", judgement="no", reason="r", by="appraisal-agent")
+    with pytest.raises(AppraisalError, match="no current appraisal of 1.1"):
+        override(flow.store, "c", "1.1", judgement="no", reason="r", by=HUMAN)
+    made = override(
+        flow.store,
+        "c",
+        "11",
+        judgement="yes",
+        reason="the authors discuss practical value",
+        quote="We ran a controlled experiment",
+        paper_id="c",
+        page=1,
+        by=HUMAN,
+    )
+    assert made.quote_check == "exact" and made.category is None
+    no = override(flow.store, "c", "10", judgement="no", reason="not discussed", by=HUMAN)
+    assert no.paper_id == "c" and no.quote is None
+    tool = project_tool(flow.store)
+    assert needs_person(flow.store, tool)["c"] == []
+    assert current(flow.store, tool)["c"]["11"].by == HUMAN
+    assert appraisal_gate(flow.store, HUMAN) is None
+    flow.approve("appraisal", by=HUMAN)
+
+
+def test_the_exports_show_an_item_left_for_a_person(flow: ProjectFlow) -> None:
+    _run(flow, _salvaged)
+    rows = [
+        line for line in appraisal_csv(flow.store).splitlines() if line.endswith("needs_person")
+    ]
+    assert len(rows) == 2 and rows[0].startswith("c,c,controlled experiment,")
+    assert "| c | controlled experiment |" in appraisal_table(flow.store)
+
+
+def test_an_output_with_no_valid_item_is_retried_with_the_real_error(flow: ProjectFlow) -> None:
+    runs = {"c": 0}
+
+    def script(study: str, turn: int) -> dict[str, Any]:
+        output = _output(study)
+        runs["c"] += study == "c" and turn == 0
+        if study == "c" and runs["c"] == 1:  # the first run's turns: every id unknown
+            for j in output["judgements"]:
+                j["item_id"] = "criterion-x" + j["item_id"]
+        return output
+
+    outcome, runtime = _run(flow, script)
+    assert outcome.ok and len(runtime.tasks) == 3
+    failed = next(e for e in flow.store.read("events") if e.kind == APPRAISAL_FAILED)
+    assert "no item kept: 1: not judged" in failed.data["reason"]
+    assert "not items of this study" in failed.data["reason"]
+    retry = runtime.tasks[-1].messages[0].content or ""
+    assert "Your last submission was refused: invalid_output: no item kept" in retry
+    assert needs_person(flow.store, project_tool(flow.store))["c"] == []
+
+
+def test_a_retry_with_a_design_but_no_valid_item_leaves_every_item_to_a_person(
+    flow: ProjectFlow,
+) -> None:
+    def script(study: str, turn: int) -> dict[str, Any]:
+        output = _output(study)
+        if study == "c":
+            output["judgements"] = [{"item_id": "Q99", "answer": "no", "reason": "r"}]
+        return output
+
+    outcome, runtime = _run(flow, script)
+    assert outcome.ok and len(runtime.tasks) == 3  # s1, c, c kept on the retry
+    assert studies(flow.store)["c"].design == "controlled experiment"
+    tool = project_tool(flow.store)
+    left = needs_person(flow.store, tool)["c"]
+    assert [g.item_id for g in left] == [str(n) for n in range(1, 12)]
+    assert current(flow.store, tool)["c"] == {}
+    confirm_study(flow.store, "s1", by=HUMAN)
+    assert "11 judgements" in (appraisal_gate(flow.store, HUMAN) or "")
+    for n in range(1, 12):
+        override(flow.store, "c", str(n), judgement="no", reason="not reported", by=HUMAN)
+    assert appraisal_gate(flow.store, HUMAN) is None
+
+
+def test_an_unreadable_study_is_left_whole_to_a_person(flow: ProjectFlow) -> None:
+    def script(study: str, turn: int) -> dict[str, Any]:
+        output = _output(study)
+        if study == "c":
+            del output["design"]
+        return output
+
+    outcome, runtime = _run(flow, script)
+    assert outcome.ok and len(runtime.tasks) == 3
+    reasons = [e.data["reason"] for e in flow.store.read("events") if e.kind == APPRAISAL_FAILED]
+    assert reasons and "'design' is a required property" in reasons[0]
+    tool = project_tool(flow.store)
+    left = needs_person(flow.store, tool)["c"]
+    assert [g.item_id for g in left] == [str(n) for n in range(1, 12)]
+    assert "'design' is a required property" in left[0].reason
+    assert current(flow.store, tool)["c"] == {}
+    for n in range(1, 12):
+        override(flow.store, "c", str(n), judgement="no", reason="not reported", by=HUMAN)
+    confirm_study(flow.store, "s1", by=HUMAN)
+    assert appraisal_gate(flow.store, HUMAN) is None
+
+
+def test_the_failure_names_each_studys_real_reason(flow: ProjectFlow) -> None:
+    outcome, _ = _run(flow, lambda s, n: None if s == "c" else _output(s))
+    assert not outcome.ok and outcome.reason is not None
+    assert "(c: error: HTTP 500)" in outcome.reason
+    assert "page text" not in outcome.reason
+    flow.store.write_pages("c", [])
+    outcome, _ = _run(flow)
+    assert outcome.reason is not None and "c: no report of it has page text" in outcome.reason
+
+
+def test_a_person_corrects_a_studys_design(flow: ProjectFlow) -> None:
+    _run(flow)
+    with pytest.raises(AppraisalError, match="needs a reason"):
+        correct_design(flow.store, "c", design="case study", reason=" ", by=HUMAN)
+    with pytest.raises(AppraisalError, match="not an included study"):
+        correct_design(flow.store, "x", design="case study", reason="r", by=HUMAN)
+    with pytest.raises(DecisionError):
+        correct_design(flow.store, "c", design="case study", reason="r", by="appraisal-agent")
+    study = correct_design(
+        flow.store, "c", design="  case   study ", reason="one team, no control group", by=HUMAN
+    )
+    assert study.design == "case study" and study.by == HUMAN
+    assert studies(flow.store)["c"].design_reason == "one team, no control group"
+    assert ',case study,"one team, no control group",' in appraisal_csv(flow.store)
+    assert "| c | case study |" in appraisal_table(flow.store)
+    text, _ = methods(flow.store)
+    assert "Study designs corrected by a person" in text and "c: case study" in text
+    line = next(x for x in text.splitlines() if x.startswith("Study designs corrected by a person"))
+    assert "(`c: case study`)" in line  # only c: s1's link record is not a correction
+    flow.send_back("appraisal", "appraise again", by=HUMAN)
+    _run(flow)  # the agent's new design replaces the correction
+    assert "Study designs corrected by a person" not in methods(flow.store)[0]
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [("1", "1"), ("Q1", "1"), ("q 11", "11"), ("Item 3", "3"), ("Q1.1", "1.1"), ("Q99", None)],
+)
+def test_item_ids_with_a_prefix_are_read(given: str, expected: str | None) -> None:
+    assert item_id_of(given, {"1", "3", "11", "1.1"}) == expected

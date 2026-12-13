@@ -10,15 +10,22 @@ stand on the paper not reporting the point needs none. Every quote is checked
 
 Records go to ``appraisals.jsonl``. An agent run on a study writes ids ``<run>:<item>``; the
 study's current items are those of its newest agent run, and per item the newest record holds.
+An item of the run that the agent did not judge validly (no quote for a "yes", an unknown answer,
+not judged at all) is not dropped with the rest of the study: the run lists it, with the reason, in
+an :data:`APPRAISAL_NEEDS_PERSON` event, and a person judges it as they would override one (H8-10).
 Nothing the agent writes is final: a person confirms (``confirms`` names the agent's record) or
 overrides it with a reason, and :func:`appraisal_gate` refuses approval until every current
-judgement is a person's. PRISMA 2020 items 11 and 18 ask for the appraisal of each study.
+judgement is a person's. A person may also correct a study's design (:func:`correct_design`).
+PRISMA 2020 items 11 and 18 ask for the appraisal of each study.
 """
 
 from __future__ import annotations
 
+import re
 import uuid
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import jsonschema
@@ -27,7 +34,7 @@ from literate.core.appraisal_tools import AppraisalTool, load_tool
 from literate.core.decisions import included_papers, require_person
 from literate.core.gates import approval_check
 from literate.core.machine import StageMachine, TransitionError
-from literate.core.models import Appraisal, PageText, QuoteCheck, Study, utcnow
+from literate.core.models import Appraisal, Event, PageText, QuoteCheck, Study, utcnow
 from literate.core.quotes import check_quote
 from literate.core.stages import APPRAISAL
 from literate.core.store import ProjectStore, UnknownRecordError
@@ -38,6 +45,12 @@ APPRAISAL_AGENT = "appraisal-agent"
 MAX_REASON = 2000
 MAX_QUOTE = 1000
 MAX_DESIGN = 200
+APPRAISAL_NEEDS_PERSON = "appraisal.needs_person"
+"""The event that lists the items of an agent run a person must judge, each with the reason: data
+``study_id``, ``run``, ``tool``, ``tool_version``, ``items`` (``item_id``, ``category``,
+``reason``)."""
+APPRAISAL_DESIGN_CORRECTED = "appraisal.design_corrected"
+"""A person's correction of a study's design: data ``study_id``, ``design``, ``reason``."""
 
 
 class AppraisalError(ValueError):
@@ -146,58 +159,146 @@ class Draft:
 
 
 @dataclass(frozen=True)
+class Gap:
+    """An item of a study the agent did not judge validly: a person judges it."""
+
+    item_id: str
+    category: str | None
+    reason: str
+
+
+@dataclass(frozen=True)
 class StudyOutput:
-    """A study's checked output: design, categories and one draft per expected item."""
+    """A study's checked output: design, categories, one draft per item judged validly and one
+    gap per expected item that was not; ``ignored`` lists given item ids that are not expected."""
 
     design: str
     design_reason: str
     categories: list[str]
     drafts: list[Draft]
+    gaps: list[Gap] = field(default_factory=list)
+    ignored: list[str] = field(default_factory=list)
+
+
+_PREFIX = re.compile(r"^(?:item|criterion|question|q)\s*[-_.#:]?\s*", re.IGNORECASE)
+
+
+def item_id_of(given: str, known: Collection[str]) -> str | None:
+    """The tool's item id ``given`` names: itself, or itself without a prefix a model adds
+    (``Q1``, ``item 1``) when that leaves a known id; ``None`` otherwise."""
+    text = given.strip()
+    if text in known:
+        return text
+    bare = _PREFIX.sub("", text)
+    return bare if bare in known else None
 
 
 def study_output(output: Any, tool: AppraisalTool, report_ids: list[str]) -> StudyOutput:
-    """The agent's output for one study, checked against the tool.
+    """The agent's output for one study, checked against the tool, item by item.
 
     The expected items are the screening items, then (unless screening stops the appraisal) the
-    criteria of the chosen categories, or every criterion of a tool without categories.
+    criteria of the chosen categories, or every criterion of a tool without categories. A
+    screening item that is a gap counts as passed, so it never stops the appraisal by itself.
+    Each expected item judged validly is a draft; one missing, repeated or invalid (an unknown
+    answer, a report not of this study, no quote for an answer that needs one) is a gap with
+    its reason, and the other items are kept.
 
     Raises:
-        AppraisalError: the output breaks the schema or the tool: categories, a missing, unknown
-            or repeated item, an unknown answer, a report not of this study, or a needed quote.
+        AppraisalError: the design, its reason or the categories break the schema or the tool;
+            then nothing of the output can be kept.
     """
+    schema = output_schema(tool)
+    top = {**schema, "properties": {**schema["properties"], "judgements": {"type": "array"}}}
     try:
-        jsonschema.validate(output, output_schema(tool))
+        jsonschema.validate(output, top)
     except jsonschema.ValidationError as exc:
         raise AppraisalError(f"invalid appraisal output: {_short(exc.message)}") from exc
     categories = [str(c) for c in output.get("categories", [])]
     problem = tool.category_problem(categories)
     if problem:
         raise AppraisalError(f"categories: {problem}")
-    raw = {j["item_id"]: j for j in output["judgements"]}
-    given = [j["item_id"] for j in output["judgements"]]
+    item_schema = schema["properties"]["judgements"]["items"]
+    known = {c.id for c in tool.all_items()}
+    given: dict[str, list[Any]] = {}
+    ignored: list[str] = []
+    for raw in output["judgements"]:
+        named = raw.get("item_id") if isinstance(raw, dict) else None
+        item_id = item_id_of(named, known) if isinstance(named, str) else None
+        if item_id is None:
+            ignored.append(_short(str(named), 40))
+        else:
+            given.setdefault(item_id, []).append({**raw, "item_id": item_id})
+    drafts: dict[str, Draft] = {}
+    gaps: dict[str, Gap] = {}
+
+    def judge(category: str | None, item_id: str) -> None:
+        raws = given.get(item_id, [])
+        if len(raws) != 1:
+            gaps[item_id] = Gap(
+                item_id, category, "judged more than once" if raws else "not judged"
+            )
+            return
+        try:
+            jsonschema.validate(raws[0], item_schema)
+            drafts[item_id] = draft(tool, item_id, category, raws[0], report_ids)
+        except jsonschema.ValidationError as exc:
+            gaps[item_id] = Gap(item_id, category, _short(exc.message))
+        except AppraisalError as exc:
+            gaps[item_id] = Gap(item_id, category, str(exc).removeprefix(f"{item_id}: "))
+
     screening = [(None, c) for c in tool.screening.items] if tool.screening else []
-    answers = {i: raw[i]["answer"] for i, _ in ((c.id, c) for _, c in screening) if i in raw}
+    for category, item in screening:
+        judge(category, item.id)
+    answers = {i: d.answer for i, d in drafts.items()} | {i: tool.pass_answer for i in gaps}
     expected = screening + ([] if tool.stops(answers) else tool.criteria_for(categories))
-    ids = [c.id for _, c in expected]
-    problems = []
-    if len(set(given)) != len(given):
-        problems.append(
-            f"judged more than once: {sorted({i for i in given if given.count(i) > 1})}"
-        )
-    if unexpected := [i for i in given if i not in ids]:
-        problems.append(f"not expected for this study: {unexpected}")
-    if missing := [i for i in ids if i not in raw]:
-        problems.append(f"not judged: {missing}")
-    if problems:
-        raise AppraisalError("; ".join(problems))
-    drafts = [
-        draft(tool, item.id, category, raw[item.id], report_ids) for category, item in expected
-    ]
+    for category, item in expected[len(screening) :]:
+        judge(category, item.id)
+    order = [c.id for _, c in expected]
+    ignored += [i for i in given if i not in order]
     return StudyOutput(
         " ".join(output["design"].split()),
         " ".join(output["design_reason"].split()),
         categories,
-        drafts,
+        [drafts[i] for i in order if i in drafts],
+        [gaps[i] for i in order if i in gaps],
+        ignored,
+    )
+
+
+def all_gaps(tool: AppraisalTool, reason: str) -> list[Gap]:
+    """Every item of a tool without categories, each a gap with ``reason``: what a person judges
+    for a study the agent could not appraise at all.
+
+    Raises:
+        AppraisalError: the tool has categories, so its items depend on the study's category.
+    """
+    if tool.categories:
+        raise AppraisalError(f"{tool.id} has categories: the agent must choose the study's")
+    screening = list(tool.screening.items) if tool.screening else []
+    return [Gap(c.id, None, reason) for c in [*screening, *tool.criteria]]
+
+
+def record_gaps(
+    store: ProjectStore, tool: AppraisalTool, study_id: str, run: str, gaps: list[Gap]
+) -> None:
+    """Record that agent run ``run`` on a study left ``gaps`` for a person (written before the
+    run's judgements, so it marks the run's start)."""
+    store.append(
+        "events",
+        Event(
+            kind=APPRAISAL_NEEDS_PERSON,
+            stage=APPRAISAL,
+            by=APPRAISAL_AGENT,
+            data={
+                "study_id": study_id,
+                "run": run,
+                "tool": tool.id,
+                "tool_version": tool.version,
+                "items": [
+                    {"item_id": g.item_id, "category": g.category, "reason": g.reason} for g in gaps
+                ],
+            },
+        ),
     )
 
 
@@ -262,28 +363,79 @@ def run_of(record: Appraisal) -> str:
     return record.id.split(":", 1)[0]
 
 
-def current(store: ProjectStore, tool: AppraisalTool) -> dict[str, dict[str, Appraisal]]:
-    """Each study's current judgements under ``tool``: the items of its newest agent run, each
-    with the newest record for it (the agent's, or a person's made after it)."""
-    records = [
-        r for r in store.read("appraisals") if r.tool == tool.id and r.tool_version == tool.version
-    ]
-    latest_run: dict[str, str] = {}
-    for r in records:
-        if r.by == APPRAISAL_AGENT:
-            latest_run[r.study_id] = run_of(r)
-    result: dict[str, dict[str, Appraisal]] = {}
-    for r in records:
-        run = latest_run.get(r.study_id)
-        if run is None:
+@dataclass(frozen=True)
+class Run:
+    """A study's newest agent run: its id, when it started, and the items it left for a person."""
+
+    id: str
+    start: datetime
+    gaps: dict[str, Gap]
+
+
+def runs(store: ProjectStore, tool: AppraisalTool) -> dict[str, Run]:
+    """Each study's newest agent run under ``tool``, from its judgements and its
+    :data:`APPRAISAL_NEEDS_PERSON` event (a run may have only the latter)."""
+    starts: dict[tuple[str, str], datetime] = {}
+    gaps: dict[tuple[str, str], dict[str, Gap]] = {}
+    for r in store.read("appraisals"):
+        if r.by == APPRAISAL_AGENT and r.tool == tool.id and r.tool_version == tool.version:
+            key = (r.study_id, run_of(r))
+            starts[key] = min(starts.get(key, r.time), r.time)
+    for e in store.read("events"):
+        data = e.data
+        if (
+            e.kind != APPRAISAL_NEEDS_PERSON
+            or data.get("tool") != tool.id
+            or data.get("tool_version") != tool.version
+        ):
             continue
-        items = result.setdefault(r.study_id, {})
+        key = (str(data.get("study_id")), str(data.get("run")))
+        starts[key] = min(starts.get(key, e.time), e.time)
+        gaps[key] = {
+            str(g["item_id"]): Gap(str(g["item_id"]), g.get("category"), str(g.get("reason", "")))
+            for g in data.get("items", [])
+            if isinstance(g, dict) and "item_id" in g
+        }
+    latest: dict[str, Run] = {}
+    for (study, run), start in starts.items():
+        if study not in latest or start >= latest[study].start:
+            latest[study] = Run(run, start, gaps.get((study, run), {}))
+    return latest
+
+
+def current(store: ProjectStore, tool: AppraisalTool) -> dict[str, dict[str, Appraisal]]:
+    """Each appraised study's current judgements under ``tool``: the items of its newest agent
+    run, each with the newest record for it (the agent's, or a person's made after it), and a
+    person's judgement of an item the run left for a person. A study whose run left every item
+    to a person, none judged yet, has an empty dict."""
+    return _state(store, tool)[1]
+
+
+def needs_person(store: ProjectStore, tool: AppraisalTool) -> dict[str, list[Gap]]:
+    """Per study, the items its newest agent run left for a person that no person has judged."""
+    latest, now = _state(store, tool)
+    return {
+        study: [g for g in run.gaps.values() if g.item_id not in now[study]]
+        for study, run in latest.items()
+    }
+
+
+def _state(
+    store: ProjectStore, tool: AppraisalTool
+) -> tuple[dict[str, Run], dict[str, dict[str, Appraisal]]]:
+    latest = runs(store, tool)
+    result: dict[str, dict[str, Appraisal]] = {study: {} for study in latest}
+    for r in store.read("appraisals"):
+        run = latest.get(r.study_id)
+        if run is None or r.tool != tool.id or r.tool_version != tool.version:
+            continue
+        items = result[r.study_id]
         if r.by == APPRAISAL_AGENT:
-            if run_of(r) == run:
+            if run_of(r) == run.id:
                 items[r.item_id] = r
-        elif r.item_id in items:  # a person's record after the current agent run's
-            items[r.item_id] = r
-    return result
+        elif r.time >= run.start and (r.item_id in items or r.item_id in run.gaps):
+            items[r.item_id] = r  # a person's record after the current run started
+    return latest, result
 
 
 def is_final(record: Appraisal) -> bool:
@@ -303,8 +455,13 @@ def _at_appraisal(store: ProjectStore) -> None:
 
 def _current_item(store: ProjectStore, study_id: str, item_id: str) -> Appraisal:
     tool = project_tool(store)
-    record = current(store, tool).get(study_id, {}).get(item_id)
+    latest, now = _state(store, tool)
+    record = now.get(study_id, {}).get(item_id)
     if record is None:
+        if item_id in (latest[study_id].gaps if study_id in latest else {}):
+            raise AppraisalError(
+                f"the agent did not judge {study_id} {item_id}: give your own judgement"
+            )
         raise AppraisalError(f"{study_id} has no current appraisal of {item_id}")
     return record
 
@@ -366,19 +523,26 @@ def override(
     paper_id: str | None = None,
     page: int | None = None,
 ) -> Appraisal:
-    """Append a person's own judgement of a current item, with a reason and, when the answer
-    needs one, a quote (which is checked).
+    """Append a person's own judgement of a current item, or of an item the agent's run left
+    for a person, with a reason and, when the answer needs one, a quote (which is checked).
 
     Raises:
         DecisionError: ``by`` is not a person.
-        AppraisalError: no current item, an invalid answer, no reason, or a missing quote.
+        AppraisalError: not an item of the study's current run, an invalid answer, no reason, or
+            a missing quote.
     """
     require_person(by)
     _at_appraisal(store)
     tool = project_tool(store)
-    record = _current_item(store, study_id, item_id)
+    latest, now = _state(store, tool)
     study = studies(store).get(study_id)
-    reports = study.report_ids if study is not None else [record.paper_id]
+    found = now.get(study_id, {}).get(item_id)
+    gap = latest[study_id].gaps.get(item_id) if study_id in latest else None
+    if found is None and (gap is None or study is None):
+        raise AppraisalError(f"{study_id} has no current appraisal of {item_id}")
+    category = found.category if found is not None else gap.category if gap else None
+    fallback = found.paper_id if found is not None else study.primary_report if study else ""
+    reports = study.report_ids if study is not None else [fallback]
     raw = {
         "answer": judgement,
         "reason": reason,
@@ -386,14 +550,14 @@ def override(
         "paper_id": paper_id,
         "page": page,
     }
-    item = draft(tool, item_id, record.category, raw, reports)
+    item = draft(tool, item_id, category, raw, reports)
     made = Appraisal(
         id=uuid.uuid4().hex,
         study_id=study_id,
-        paper_id=item.paper_id or record.paper_id,
+        paper_id=item.paper_id or fallback,
         tool=tool.id,
         tool_version=tool.version,
-        category=record.category,
+        category=category,
         item_id=item_id,
         judgement=item.answer,
         reason=item.reason,
@@ -407,20 +571,58 @@ def override(
     return made
 
 
+def correct_design(
+    store: ProjectStore, study_id: str, *, design: str, reason: str, by: str
+) -> Study:
+    """Append a person's correction of an included study's design, with the reason; the newest
+    study record holds, so the appraisal export reads it, and an
+    :data:`APPRAISAL_DESIGN_CORRECTED` event marks it as a person's for the methods export.
+
+    Raises:
+        DecisionError: ``by`` is not a person.
+        AppraisalError: not an included study, or a blank or too long design or reason.
+    """
+    require_person(by)
+    _at_appraisal(store)
+    study = next((s for s in included_studies(store) if s.study_id == study_id), None)
+    if study is None:
+        raise AppraisalError(f"{study_id} is not an included study")
+    design, reason = " ".join(design.split()), " ".join(reason.split())
+    if not design or len(design) > MAX_DESIGN:
+        raise AppraisalError(f"a design is 1 to {MAX_DESIGN} characters")
+    if not reason or len(reason) > MAX_REASON:
+        raise AppraisalError(f"a design correction needs a reason of 1 to {MAX_REASON} characters")
+    corrected = study.model_copy(
+        update={"design": design, "design_reason": reason, "by": by, "time": utcnow()}
+    )
+    store.append("studies", corrected)
+    store.append(
+        "events",
+        Event(
+            kind=APPRAISAL_DESIGN_CORRECTED,
+            stage=APPRAISAL,
+            by=by,
+            data={"study_id": study_id, "design": design, "reason": reason},
+        ),
+    )
+    return corrected
+
+
 # ---- the approval check
 
 
 @approval_check(APPRAISAL)
 def appraisal_gate(store: ProjectStore, by: str) -> str | None:
-    """Refuse approval while an included study is unappraised or any current judgement is still
-    only the agent's: a person confirms or overrides each one (a not-found quote included).
+    """Refuse approval while an included study is unappraised, any current judgement is still
+    only the agent's, or an item the agent left for a person is unjudged: a person confirms or
+    overrides each one (a not-found quote included) and judges each left one.
     A review type without appraisal never reaches the checkpoint; the machine refuses it."""
     if store.settings.appraisal_tool is None:
         return None
     tool = project_tool(store)
-    now = current(store, tool)
+    latest, now = _state(store, tool)
     included = [s.study_id for s in included_studies(store)]
-    unappraised = [s for s in included if s not in now]
+    unappraised = [s for s in included if s not in latest]
     if unappraised:
         return f"{len(unappraised)} included studies are not appraised ({_first(unappraised)})"
     open_items = [
@@ -428,6 +630,11 @@ def appraisal_gate(store: ProjectStore, by: str) -> str | None:
         for study in included
         for item, record in now[study].items()
         if not is_final(record)
+    ] + [
+        f"{study} {gap} (not judged by the agent)"
+        for study in included
+        for gap in latest[study].gaps
+        if gap not in now[study]
     ]
     if open_items:
         return (
