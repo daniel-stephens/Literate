@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -48,7 +48,8 @@ MAX_DESIGN = 200
 APPRAISAL_NEEDS_PERSON = "appraisal.needs_person"
 """The event that lists the items of an agent run a person must judge, each with the reason: data
 ``study_id``, ``run``, ``tool``, ``tool_version``, ``items`` (``item_id``, ``category``,
-``reason``)."""
+``reason``) and, for a tool with categories, the study's ``categories``. A run of such a tool
+writes it even with no item left, so its categories are known."""
 APPRAISAL_DESIGN_CORRECTED = "appraisal.design_corrected"
 """A person's correction of a study's design: data ``study_id``, ``design``, ``reason``."""
 
@@ -279,10 +280,16 @@ def all_gaps(tool: AppraisalTool, reason: str) -> list[Gap]:
 
 
 def record_gaps(
-    store: ProjectStore, tool: AppraisalTool, study_id: str, run: str, gaps: list[Gap]
+    store: ProjectStore,
+    tool: AppraisalTool,
+    study_id: str,
+    run: str,
+    gaps: list[Gap],
+    categories: list[str] | None = None,
 ) -> None:
-    """Record that agent run ``run`` on a study left ``gaps`` for a person (written before the
-    run's judgements, so it marks the run's start)."""
+    """Record that agent run ``run`` on a study left ``gaps`` for a person, and the study's
+    ``categories`` when the tool has them, so the criteria a person's screening answers
+    un-stop are known (written before the run's judgements, so it marks the run's start)."""
     store.append(
         "events",
         Event(
@@ -297,6 +304,7 @@ def record_gaps(
                 "items": [
                     {"item_id": g.item_id, "category": g.category, "reason": g.reason} for g in gaps
                 ],
+                **({"categories": categories} if categories else {}),
             },
         ),
     )
@@ -365,11 +373,20 @@ def run_of(record: Appraisal) -> str:
 
 @dataclass(frozen=True)
 class Run:
-    """A study's newest agent run: its id, when it started, and the items it left for a person."""
+    """A study's newest agent run: its id, when it started, the items it left for a person and,
+    when its event recorded them, the study's categories. ``stuck`` says why the study cannot be
+    finished without a new agent run (its categories are unknown), else ``None``."""
 
     id: str
     start: datetime
     gaps: dict[str, Gap]
+    categories: tuple[str, ...] | None = None
+    stuck: str | None = None
+
+
+UNSTOPPED = "the screening answers no longer stop the appraisal"
+"""The reason on an item a person must judge because a person's screening answers un-stopped
+the appraisal the agent's run had stopped."""
 
 
 def runs(store: ProjectStore, tool: AppraisalTool) -> dict[str, Run]:
@@ -377,6 +394,7 @@ def runs(store: ProjectStore, tool: AppraisalTool) -> dict[str, Run]:
     :data:`APPRAISAL_NEEDS_PERSON` event (a run may have only the latter)."""
     starts: dict[tuple[str, str], datetime] = {}
     gaps: dict[tuple[str, str], dict[str, Gap]] = {}
+    chosen: dict[tuple[str, str], tuple[str, ...]] = {}
     for r in store.read("appraisals"):
         if r.by == APPRAISAL_AGENT and r.tool == tool.id and r.tool_version == tool.version:
             key = (r.study_id, run_of(r))
@@ -396,10 +414,13 @@ def runs(store: ProjectStore, tool: AppraisalTool) -> dict[str, Run]:
             for g in data.get("items", [])
             if isinstance(g, dict) and "item_id" in g
         }
+        if isinstance(data.get("categories"), list):
+            chosen[key] = tuple(str(c) for c in data["categories"])
     latest: dict[str, Run] = {}
     for (study, run), start in starts.items():
         if study not in latest or start >= latest[study].start:
-            latest[study] = Run(run, start, gaps.get((study, run), {}))
+            key = (study, run)
+            latest[study] = Run(run, start, gaps.get(key, {}), chosen.get(key))
     return latest
 
 
@@ -423,8 +444,11 @@ def needs_person(store: ProjectStore, tool: AppraisalTool) -> dict[str, list[Gap
 def _state(
     store: ProjectStore, tool: AppraisalTool
 ) -> tuple[dict[str, Run], dict[str, dict[str, Appraisal]]]:
+    """The newest runs, with the items a person's screening answers un-stopped added to their
+    gaps (:func:`unstopped`), and each study's current judgements."""
     latest = runs(store, tool)
     result: dict[str, dict[str, Appraisal]] = {study: {} for study in latest}
+    later: list[Appraisal] = []
     for r in store.read("appraisals"):
         run = latest.get(r.study_id)
         if run is None or r.tool != tool.id or r.tool_version != tool.version:
@@ -433,9 +457,49 @@ def _state(
         if r.by == APPRAISAL_AGENT:
             if run_of(r) == run.id:
                 items[r.item_id] = r
-        elif r.time >= run.start and (r.item_id in items or r.item_id in run.gaps):
-            items[r.item_id] = r  # a person's record after the current run started
+        elif r.time >= run.start:  # a person's record after the current run started
+            if r.item_id in items or r.item_id in run.gaps:
+                items[r.item_id] = r
+            else:
+                later.append(r)
+    for study, run in list(latest.items()):
+        latest[study] = unstopped(tool, run, result[study])
+    for r in later:  # a person's judgement of an item un-stopped by their screening answers
+        if r.item_id in latest[r.study_id].gaps:
+            result[r.study_id][r.item_id] = r
     return latest, result
+
+
+def unstopped(tool: AppraisalTool, run: Run, items: dict[str, Appraisal]) -> Run:
+    """``run`` with a gap (reason :data:`UNSTOPPED`) for each criterion it did not judge or
+    leave for a person although the study's current screening answers (``items``, a screening
+    gap not yet judged counting as passed, as in :func:`study_output`) do not stop the
+    appraisal: the agent stopped at screening and a person's answer un-stopped it. The criteria
+    are those of the run's categories, from its event or else its judgements; when a tool with
+    categories has neither, the run is ``stuck``."""
+    if tool.screening is None:
+        return run
+    answers = {i: tool.pass_answer for i in run.gaps} | {i: r.judgement for i, r in items.items()}
+    screening = {c.id for c in tool.screening.items}
+    if tool.stops({i: a for i, a in answers.items() if i in screening}):
+        return run
+    categories = run.categories
+    if categories is None:
+        seen = [r.category for r in items.values() if r.category is not None]
+        seen += [g.category for g in run.gaps.values() if g.category is not None]
+        categories = tuple(dict.fromkeys(seen))
+    if tool.categories and not categories:
+        return replace(
+            run,
+            stuck="its screening answers no longer stop the appraisal, but the agent recorded "
+            "no categories for it: send appraisal back so the agent appraises it again",
+        )
+    added = {
+        c.id: Gap(c.id, category, UNSTOPPED)
+        for category, c in tool.criteria_for(list(categories))
+        if c.id not in answers
+    }
+    return replace(run, gaps={**run.gaps, **added}) if added else run
 
 
 def is_final(record: Appraisal) -> bool:
@@ -625,6 +689,9 @@ def appraisal_gate(store: ProjectStore, by: str) -> str | None:
     unappraised = [s for s in included if s not in latest]
     if unappraised:
         return f"{len(unappraised)} included studies are not appraised ({_first(unappraised)})"
+    stuck = [f"{study}: {latest[study].stuck}" for study in included if latest[study].stuck]
+    if stuck:
+        return f"{len(stuck)} studies cannot be finished ({_first(stuck, 2)})"
     open_items = [
         f"{study} {item}"
         for study in included
