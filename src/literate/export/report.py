@@ -3,9 +3,9 @@
 :func:`export_all` writes ``reports/prisma.json``, ``reports/prisma.md``,
 ``reports/references.bib``, ``reports/papers.csv``, and the screening record and charting table
 (``reports/screening.csv``, ``reports/charting.csv``, H4-6), and the search-strategy appendix
-(``reports/search_strategy.md`` and ``.csv``, H4-7), and the methods section generated from the log
-and the data bundle (``reports/methods.md``, ``reports/availability.zip``, H8-8) through the store,
-which is the only writer.
+(``reports/search_strategy.md`` and ``.csv``, H4-7), the appraisal table (``reports/appraisal.csv``,
+H8-5), and the methods section generated from the log and the data bundle (``reports/methods.md``,
+``reports/availability.zip``, H8-8) through the store, which is the only writer.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import json
 
 from literate.core.prisma import Prisma, prisma, render_prisma
 from literate.core.store import ProjectStore
+from literate.export.appraisal import APPRAISAL_ARTIFACT, export_appraisal
 from literate.export.checklist import CHECKLIST_CSV, CHECKLIST_MD, export_checklist
 from literate.export.citations import BIBTEX_ARTIFACT, CSV_ARTIFACT, export_library
 from literate.export.methods import AVAILABILITY_ZIP, METHODS_MD, export_methods
@@ -31,6 +32,7 @@ EXPORT_FILES = (
     CHARTING_ARTIFACT,
     STRATEGY_MD,
     STRATEGY_CSV,
+    APPRAISAL_ARTIFACT,
     CHECKLIST_MD,
     CHECKLIST_CSV,
     METHODS_MD,
@@ -51,7 +53,16 @@ def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
     export_library(store)
     tables = export_tables(store)
     strategy = export_strategy(store)
+    appraisal = export_appraisal(store)
     checklist = export_checklist(store)
     methods = export_methods(store)  # last: the bundle holds every file before it
-    files = [PRISMA_JSON, PRISMA_DIAGRAM, BIBTEX_ARTIFACT, CSV_ARTIFACT, *tables, *strategy]
+    files = [
+        PRISMA_JSON,
+        PRISMA_DIAGRAM,
+        BIBTEX_ARTIFACT,
+        CSV_ARTIFACT,
+        *tables,
+        *strategy,
+        *appraisal,
+    ]
     return [*files, *checklist, *methods], counts

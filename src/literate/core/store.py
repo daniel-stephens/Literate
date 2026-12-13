@@ -124,6 +124,7 @@ REPORT_ARTIFACTS = frozenset(
         "search_strategy.csv",
         "prisma_scr_checklist.md",
         "prisma_scr_checklist.csv",
+        "appraisal.csv",
         "methods.md",
         "availability.zip",
     }
