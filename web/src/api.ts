@@ -756,4 +756,10 @@ export const api = {
   /** Confirm the agent's current full-text decisions on ``papers`` as the person's. */
   confirmFulltext: (slug: string, by: string, papers: string[]) =>
     call<{ confirmed: ScreeningRecord[] }>("POST", `/projects/${enc(slug)}/fulltext/confirmations`, { by, papers }),
+  /** Mark a sought report not retrieved (or retrieved after all), with a reason. */
+  markRetrieval: (slug: string, by: string, paper: string, status: "retrieved" | "not_retrieved", reason: string) =>
+    call<{ retrieval: unknown }>("POST", `/projects/${enc(slug)}/fulltext/retrievals`, { by, paper, status, reason }),
+  /** Link reports of one study, naming its primary report; they count as one study. */
+  linkStudy: (slug: string, by: string, reports: string[], primary: string) =>
+    call<{ study: unknown }>("POST", `/projects/${enc(slug)}/fulltext/studies`, { by, reports, primary }),
 };
