@@ -1,7 +1,7 @@
 // One report at full text (H8-3): the agent's verdict with its one reason, and the person's
 // decision. An exclusion names exactly one reason, a protocol criterion or "other" in words
 // (PRISMA 2020 item 16b); a report marked not retrieved is never assessed, so it has no form.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DECISION_WORDS, VERDICT_WORDS, type Criterion, type DecisionValue } from "./filterView";
 import { OTHER, type FulltextRow } from "./fulltextView";
 import { MAX_REASON } from "./reasonLines";
@@ -16,6 +16,7 @@ export default function FulltextReport({
   onOpen,
   onDecide,
   onAgree,
+  children,
 }: {
   row: FulltextRow;
   criteria: Criterion[];
@@ -26,6 +27,8 @@ export default function FulltextReport({
   onOpen: () => void;
   onDecide: (decision: DecisionValue, criterion: string, reason: string) => void;
   onAgree: () => void;
+  /** The report's retrieval and study, between its head and the agent's verdict. */
+  children?: ReactNode;
 }) {
   const [changing, setChanging] = useState(false);
   const [decision, setDecision] = useState<DecisionValue | null>(null);
@@ -58,6 +61,8 @@ export default function FulltextReport({
           Open paper
         </button>
       </header>
+
+      {children}
 
       <section className="agent-verdict" aria-label="The agent's full-text screening">
         <h3>The agent</h3>
@@ -102,7 +107,6 @@ export default function FulltextReport({
             )}
           </div>
         )}
-        {gone && <p className="quiet">Marked not retrieved: it is not assessed, and not counted as excluded.</p>}
         {!gone && !deciding && row.person === null && <p className="quiet">No decision by a person.</p>}
         {deciding && (
           <form

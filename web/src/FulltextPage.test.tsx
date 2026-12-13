@@ -238,6 +238,7 @@ describe("the Full text step (H8-3)", () => {
     expect(await screen.findByText("Not retrieved", { selector: ".chip" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save decision" })).not.toBeInTheDocument();
     expect(screen.getByText(/Marked not retrieved: it is not assessed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark retrieved after all" })).toBeInTheDocument();
   });
 
   it("shows a person's decision and lets them change it to include", async () => {
@@ -282,6 +283,59 @@ describe("the Full text step (H8-3)", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Exclude" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Reason" }), "out of scope");
     expect(screen.getByRole("button", { name: "Save decision" })).toBeDisabled();
+  });
+
+  it("marks a report not retrieved, with a reason", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Waiting report/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark not retrieved" }));
+    const submit = screen.getByRole("button", { name: "Mark not retrieved" });
+    expect(submit).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Why it could not be retrieved" }), "no access");
+    await userEvent.click(submit);
+    await waitFor(() => expect(posted(calls, "/fulltext/retrievals")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/retrievals")[0].body).toEqual({
+      by: "dana",
+      paper: "p-b",
+      status: "not_retrieved",
+      reason: "no access",
+    });
+  });
+
+  it("links reports of one study and names the primary report", async () => {
+    const calls = server();
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" }));
+    await userEvent.click(within(screen.getByRole("group", { name: "Primary report" })).getByRole("radio", { name: "Journal version" }));
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/studies")[0].body).toEqual({ by: "dana", reports: ["p-c", "p-d"], primary: "p-d" });
+  });
+
+  it("marks a not-retrieved report retrieved after all", async () => {
+    const calls = server([{ ...REPORTS[1], retrieval: "not_retrieved" }]);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: "Mark retrieved after all" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Why it is retrieved now" }), "the authors sent it");
+    await userEvent.click(screen.getByRole("button", { name: "Mark retrieved" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/retrievals")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/retrievals")[0].body).toMatchObject({ status: "retrieved", reason: "the authors sent it" });
+  });
+
+  it("says which study a linked report belongs to", async () => {
+    server([
+      { ...REPORTS[2], study: "p-d" },
+      { ...REPORTS[3], study: "p-d" },
+    ]);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    expect(screen.getByRole("region", { name: "Study" })).toHaveTextContent(
+      "One of 2 reports of one study, counted once. Primary report: Journal version.",
+    );
+    expect(screen.getAllByText("Linked report").length).toBeGreaterThan(0);
   });
 
   it("lists what blocks approval while it awaits review", async () => {

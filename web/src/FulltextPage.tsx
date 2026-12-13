@@ -22,6 +22,7 @@ import {
 } from "./fulltextView";
 import PaperViewer from "./PaperViewer";
 import { Working } from "./PaperUpload";
+import { Retrieval, StudyLink } from "./ReportRecords";
 import { FILTER_STEPS } from "./stages";
 import { useJob } from "./useJob";
 import { Blockers } from "./Workbench";
@@ -246,7 +247,30 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
               onAgree={() =>
                 void act(() => api.confirmFulltext(slug, by, [row.paper.id]), "Recorded: you agree with the agent.")
               }
-            />
+            >
+              <Retrieval
+                row={row}
+                editable={editable}
+                named={named}
+                busy={busy}
+                onSave={(value, reason) =>
+                  void act(
+                    () => api.markRetrieval(slug, by, row.paper.id, value, reason),
+                    value === "not_retrieved" ? "Marked not retrieved." : "Marked retrieved.",
+                  )
+                }
+              />
+              <StudyLink
+                row={row}
+                rows={rows}
+                editable={editable}
+                named={named}
+                busy={busy}
+                onLink={(reports, primary) =>
+                  void act(() => api.linkStudy(slug, by, reports, primary), `Linked ${reports.length} reports as one study.`)
+                }
+              />
+            </FulltextReport>
           )}
         </div>
       )}
