@@ -16,7 +16,8 @@ Field assumptions (computing and AI; PRISMA 2020 + PRISMA-S with SEGRESS adaptat
 after Dybå & Dingsøyr 2008; certainty adapted from GRADE; the person is the adjudicator) are in DECISIONS.
 
 **Merged: 26 H8 PRs** (#389 to #446) closing H8-0 to H8-8 (#381 to #388) and the fixes H8-9 to H8-15
-(#426 to #430, #442, #443). The owner merged #410, #413, #416, #421 and #425 in parallel.
+(#426 to #430, #442, #443). The owner merged #410, #413, #416, #421 and #425 in parallel; their rows
+belong to the owner's own sessions.
 - Import of database exports (RIS, MEDLINE, BibTeX, CSV) as search records (#396, #401).
 - Two screening phases; reports not retrieved and reports linked to studies (#393, #400, #402, #403).
 - Blind screening with adjudication, agreement, kappa and the agent's recall per phase (#408, #422).
@@ -37,7 +38,9 @@ after) and appraisal approvable half done (fixed in #445).
 - Rebase the scoping work: `GatherPage.tsx` gains a 7-line Import mount (#401); `StageView.tsx`, `api.ts`
   and `index.css` gained lines.
 
-**Next.** Tech debt from today: #395, #397, #398, #414, #415, #419, #420, #431, #435, #439, #441, #444,
+**Next.** The H8 backlog in SPEC §7 is done. First, the owner's evening test and anything it finds. Then
+the review stage's active learning, if the owner wants it before the hand-over (see session 6). Then the
+tech debt from today: #395, #397, #398, #414, #415, #419, #420, #431, #435, #439, #441, #444,
 #447, #448.
 
 ## Run summary, session 6 (2026-11-24, with the owner)
@@ -330,9 +333,9 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-13 20:29Z | #426 H8-9 | #432 | 3 | Found by the first live end-to-end run (B1). | 8.54 |
 | 2026-12-13 20:42Z | #428 H8-11 | #436 | 2 | Found by the first live run (B3, B4, B5). | 8.54 |
 | 2026-12-13 20:50Z | #429 H8-12 | #438 | 2 | Found by the first live run (B6): recall 44%/50% then; 78%/100% in the second run on reworded criteria. | 8.54 |
-| 2026-12-13 20:53Z | #430 H8-13b | #437 | 2 | systematic README walkthrough; honest reviewer and AI-use wording; item 6 count | 8.54 |
-| 2026-12-13 20:54Z | #430 H8-13a | #434 | 2 | .env for the server; record registration, funding and competing interests | 8.54 |
-| 2026-12-13 20:54Z | #427 H8-10b | #440 | 2 | the Appraisal page lets a person judge items the agent could not, and correct a design | 8.54 |
+| 2026-12-13 20:53Z | #430 H8-13b | #437 | 2 | Merged via #433 (folded in stack order). systematic README walkthrough; honest reviewer and AI-use wording; item 6 count | 8.54 |
+| 2026-12-13 20:54Z | #430 H8-13a | #434 | 2 | Merged via #433 (folded in stack order). .env for the server; record registration, funding and competing interests | 8.54 |
+| 2026-12-13 20:54Z | #427 H8-10b | #440 | 2 | Merged via #433 (folded in stack order). the Appraisal page lets a person judge items the agent could not, and correct a design | 8.54 |
 | 2026-12-13 21:01Z | #427 H8-10a | #433 | 4 | Carried #440, #434 and #437, folded in stack order; a 4th verdict was an environment re-run after a load timeout. | 8.54 |
 | 2026-12-13 21:51Z | #443 H8-15 | #445 | 2 | Found by the second live run (N1, N3). | 8.94 |
 | 2026-12-13 22:01Z | #442 H8-14 | #446 | 2 | Found by the second live run (N4): plan and certainty failed without a steer; 4 of 4 succeeded after. | 8.94 |
