@@ -112,21 +112,17 @@ describe("StageView", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("opens Insights from the rail without moving the stage or offering to go back", async () => {
+  it("offers no Insights view and asks for no flow counts (H5-17)", async () => {
     const current = { status: status({ checkpoint: "review", status: "drafting" }) };
     mockApi((method, path) => {
       if (method === "GET" && path === "/projects/demo") return [200, current.status];
       if (method === "GET" && path === "/projects/demo/checkpoints/review") return [200, { slug: "demo", checkpoint: "review" }];
-      return [404, { detail: "the counts cannot be read" }];
+      return [404, { detail: `unexpected ${method} ${path}` }];
     });
-    const user = userEvent.setup();
     render(<StageView slug="demo" person="dana" />);
-    await user.click(await screen.findByRole("button", { name: "Insights" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Insights" })).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("the counts cannot be read");
-    expect(calls.some((c) => c.path === "/projects/demo/insights")).toBe(true);
-    expect(calls.filter((c) => c.method !== "GET" && c.path.startsWith("/projects/")).map((c) => c.path)).toEqual([]);
-    expect(screen.queryByRole("button", { name: /go back/i })).toBeNull();
+    expect(await screen.findByRole("button", { name: /Review/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Insights" })).toBeNull();
+    expect(calls.some((c) => c.path.endsWith("/insights"))).toBe(false);
   });
 
   it("shows the project settings at the project checkpoint", async () => {

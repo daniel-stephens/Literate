@@ -334,6 +334,7 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H5-10 Web UI: a Review workspace, one paper on the left and its answers on the right (owner's request).
 - H5-11 Web UI: the answer grid moves to Synthesis as the read-only summary (owner's request).
 - H5-12 The chat knows the paper on screen in the Review workspace (owner's request).
+- H5-17 Web UI: remove the Insights view (owner's change, 2026-12-06); `GET /projects/{slug}/insights` stays.
 
 **H6 — Findings from the first live eval** (run `eval-benchmarks-20261020`, #106; in order). H6 comes
 before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in progress.
