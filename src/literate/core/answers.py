@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Literal
 
 import jsonschema
@@ -52,11 +53,11 @@ REVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "question_id": {"type": "string", "pattern": r"^Q[1-9]\d*$"},
                     "found": {"type": "boolean"},
-                    "answer": {"type": "string", "maxLength": MAX_ANSWER},
+                    "answer": {"type": ["string", "number"], "maxLength": MAX_ANSWER},
                     "quote": {"type": "string", "maxLength": MAX_QUOTE},
                     "page": {"type": "integer", "minimum": 1, "maximum": 10_000},
                 },
-                "required": ["question_id", "found", "answer"],
+                "required": ["question_id", "found"],
                 "additionalProperties": False,
             },
         },
@@ -64,7 +65,10 @@ REVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
     "required": ["answers"],
     "additionalProperties": False,
 }
-"""What the review agent submits for one paper: one entry per question."""
+"""What the review agent submits for one paper: one entry per question.
+
+``answer`` may be a JSON number, which the rules allow only for a ``number`` question and which is
+stored as its text; a ``found: false`` entry may leave ``answer`` out (H8-9)."""
 
 
 YES_NO_PATTERN = r"^\s*(?i:yes|no)\s*$"
@@ -79,8 +83,9 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
     The runtime checks them after :data:`REVIEW_OUTPUT_SCHEMA`, so a breach gets a correction turn
     instead of failing the paper (H6-1b): exactly one entry per protocol question, ids from the
     protocol, and for a found answer a non-blank answer, quote and page, with the answer of a
-    ``category`` question one of its categories, of a ``yes_no`` question yes or no, and of a
-    ``number`` question a plain number. A ``found: false`` entry's answer text is not checked.
+    ``category`` question one of its categories, of a ``yes_no`` question yes or no, of a
+    ``number`` question a plain number (a JSON number or its text) and of any other question text.
+    A ``found: false`` entry's answer is not checked and may be left out.
     :func:`answers_from_output` stays the final check.
     """
     found = {"properties": {"found": {"const": True}}, "required": ["found"]}
@@ -88,7 +93,7 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
         {
             "if": found,
             "then": {
-                "required": ["quote", "page"],
+                "required": ["answer", "quote", "page"],
                 "properties": {
                     "answer": {"pattern": _NOT_BLANK},
                     "quote": {"pattern": _NOT_BLANK},
@@ -98,8 +103,6 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
     ]
     for question in protocol.extract_questions:
         answer = _answer_rule(question)
-        if answer is None:
-            continue
         rules.append(
             {
                 "if": {
@@ -131,14 +134,14 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
     }
 
 
-def _answer_rule(question: Question) -> dict[str, Any] | None:
+def _answer_rule(question: Question) -> dict[str, Any]:
     if question.answer_type == "category":
         return {"enum": list(question.categories)}
     if question.answer_type == "yes_no":
-        return {"pattern": YES_NO_PATTERN}
+        return {"type": "string", "pattern": YES_NO_PATTERN}
     if question.answer_type == "number":
-        return {"pattern": NUMBER_PATTERN}
-    return None
+        return {"pattern": NUMBER_PATTERN}  # a JSON number passes; its text is checked later
+    return {"type": "string"}
 
 
 @dataclass(frozen=True)
@@ -188,7 +191,23 @@ def _checked(question: Question, raw: dict[str, Any]) -> DraftAnswer:
     page = raw.get("page")
     if not quote or page is None:
         raise AnswerError(f"{question.id}: a found answer needs a quote and a page")
-    return DraftAnswer(question.id, True, typed_answer(question, raw["answer"]), quote, page)
+    if "answer" not in raw:
+        raise AnswerError(f"{question.id}: a found answer needs an answer")
+    return DraftAnswer(
+        question.id, True, typed_answer(question, _answer_text(question, raw)), quote, page
+    )
+
+
+def _answer_text(question: Question, raw: dict[str, Any]) -> str:
+    """The agent's answer as text: a JSON number is allowed for a ``number`` question only."""
+    answer = raw["answer"]
+    if isinstance(answer, str):
+        return answer
+    if question.answer_type != "number":
+        raise AnswerError(f"{question.id}: a {question.answer_type} answer is text, not {answer!r}")
+    if isinstance(answer, float):
+        return format(Decimal(repr(answer)), "f")  # 1e-05 -> 0.00001, never an exponent
+    return str(answer)
 
 
 def typed_answer(question: Question, answer: str) -> str:
@@ -261,9 +280,19 @@ def current_answers(store: ProjectStore) -> list[Answer]:
 
 
 def answered_papers(store: ProjectStore, protocol: Protocol) -> set[str]:
-    """Papers whose current agent answers cover every question of ``protocol``."""
+    """Papers whose every question of ``protocol`` has a current agent answer or a person's.
+
+    A person's answer settles its question (it is the final answer, :func:`final_answers`), so a
+    paper a person answered needs no agent run (H8-9).
+    """
     wanted = {q.id for q in protocol.extract_questions}
-    return {p for p, answers in latest_agent_answers(store).items() if wanted <= answers.keys()}
+    agent = latest_agent_answers(store)
+    human = latest_human_answers(store)
+    return {
+        p
+        for p in agent.keys() | human.keys()
+        if wanted <= agent.get(p, {}).keys() | human.get(p, {}).keys()
+    }
 
 
 def latest_human_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
@@ -440,7 +469,7 @@ class ReviewCalibration(BaseModel):
     """Sample papers with a question the agent answered and no person has answered on this
     sample's line of versions (see :attr:`again`)."""
     unanswered: tuple[str, ...]
-    """Sample papers the agent has not answered yet."""
+    """Sample papers neither the agent nor a person has answered in full yet."""
     compared: int
     agreement: float | None
     again: tuple[str, ...] = ()
@@ -450,7 +479,7 @@ class ReviewCalibration(BaseModel):
 
     @property
     def complete(self) -> bool:
-        """Every sample paper answered by the agent and checked by a person."""
+        """Every sample paper answered by a person: checked after the agent, or settled alone."""
         return bool(self.sample) and not self.unchecked and not self.unanswered
 
 
@@ -487,15 +516,15 @@ def review_calibration_report(store: ProjectStore, protocol: Protocol) -> Review
         for q in questions
         if q in given.get(p, {}) and q not in human.get(p, {})
     ]
-    unanswered = [p for p in sample if not set(questions) <= agent.get(p, {}).keys()]
-    unchecked = [
-        p for p in sample if p not in unanswered and not set(questions) <= human.get(p, {}).keys()
-    ]
+    wanted = set(questions)
+    by_agent = [p for p in sample if wanted <= agent.get(p, {}).keys()]
+    by_person = [p for p in sample if wanted <= human.get(p, {}).keys()]
+    # a paper a person answered in full is settled even if the agent never did (H8-9): it is
+    # left out of the agreement, which needs both
+    unanswered = [p for p in sample if p not in by_agent and p not in by_person]
+    unchecked = [p for p in by_agent if p not in by_person]
     pairs = [
-        same_answer(agent[p][q], human[p][q])
-        for p in sample
-        if p not in unanswered and p not in unchecked
-        for q in questions
+        same_answer(agent[p][q], human[p][q]) for p in by_agent if p in by_person for q in questions
     ]
     return ReviewCalibration(
         sample=tuple(sample),
