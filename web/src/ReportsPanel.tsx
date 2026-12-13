@@ -22,6 +22,8 @@ const ABOUT: Record<string, string> = {
   "search_strategy.csv": "Search strategy appendix as a table, one row per search (CSV)",
   "prisma_scr_checklist.md": "PRISMA-ScR checklist: what the project recorded for each item, and what is left to write (Markdown)",
   "prisma_scr_checklist.csv": "PRISMA-ScR checklist as a table (CSV)",
+  "methods.md": "Methods section generated from the log: who decided what, agreement, models and cost; every number links to its source (Markdown)",
+  "availability.zip": "Data bundle (PRISMA 2020 item 27): protocol versions, decisions, searches, answers, appraisals and reports, with a SHA-256 manifest (zip)",
   "report.md": "Synthesis report (Markdown)",
 };
 

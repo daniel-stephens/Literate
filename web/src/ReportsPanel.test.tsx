@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ReportsPanel from "./ReportsPanel";
 import type { ReportFile } from "./api";
 
-const NAMES = ["prisma.json", "prisma.md", "references.bib", "papers.csv", "screening.csv", "charting.csv", "search_strategy.md", "search_strategy.csv", "prisma_scr_checklist.md", "prisma_scr_checklist.csv", "report.md"];
+const NAMES = ["prisma.json", "prisma.md", "references.bib", "papers.csv", "screening.csv", "charting.csv", "search_strategy.md", "search_strategy.csv", "prisma_scr_checklist.md", "prisma_scr_checklist.csv", "methods.md", "availability.zip", "report.md"];
 
 function files(written: boolean): ReportFile[] {
   return NAMES.map((name) => ({

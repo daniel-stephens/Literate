@@ -71,7 +71,7 @@ def test_a_new_project_says_not_reported_and_still_exports(tmp_path: Path) -> No
         assert items[n].recorded.startswith("Not recorded by the project:")
     assert items[9].status == "partly" and "No paper has been screened yet." in items[9].recorded
     files, _ = export_all(flow.store)
-    assert files[-2:] == ["prisma_scr_checklist.md", "prisma_scr_checklist.csv"]
+    assert files[-4:-2] == ["prisma_scr_checklist.md", "prisma_scr_checklist.csv"]
     md = flow.store.read_report_artifact("prisma_scr_checklist.md")
     assert md.startswith("# PRISMA-ScR checklist\n") and md.count("| not reported |") >= 14
     rows = list(

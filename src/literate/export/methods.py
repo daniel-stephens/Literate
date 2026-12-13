@@ -1,0 +1,673 @@
+"""The methods section, generated from the log (H8-8), and the data bundle (PRISMA 2020 item 27).
+
+:func:`methods_md` writes ``reports/methods.md``: what the review did, in the order of a methods
+section, with every number a link to the file it was computed from. A number is written as
+``[value](source "key")``; the key names the fact, so a test parses each one back out and
+compares it with the log. A stage the project did not run is stated as not run, never left out.
+
+Standards it reports against:
+
+* PRISMA 2020 (Page MJ et al., BMJ 2021;372:n71): item 8 (selection process, including automation
+  tools), item 9 (data collection process, including automation tools), item 23c (limitations of
+  the review processes) and item 27 (availability of data, code and other materials).
+* Flemyng E, Noel-Storr A, Macura B, Gartlehner G, Thomas J, et al. *Position statement on
+  artificial intelligence (AI) use in evidence synthesis across Cochrane, the Campbell
+  Collaboration, JBI, and the Collaboration for Environmental Evidence 2025.* JBI Evid Synth.
+  2025;23(11):2162-2166 (PMC12594113): authors are accountable for their synthesis, AI is used
+  with human oversight, and AI that makes or suggests judgements is fully and transparently
+  reported.
+
+:func:`availability_zip` writes ``reports/availability.zip``: the records themselves, laid out as
+in the project folder so ``methods.md``'s links resolve inside it, and a ``manifest.json`` with
+each file's SHA-256 and Literate's version and git commit. Uploaded files (PDFs and search
+exports) may be copyrighted: they are listed by name and hash only. Hidden files such as ``.env``
+are never read.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import subprocess
+import zipfile
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from datetime import datetime
+from pathlib import Path
+
+from literate import __version__
+from literate.core.amend import amendments
+from literate.core.answers import final_answers
+from literate.core.calibration import calibration_report, cohen_kappa
+from literate.core.decisions import (
+    FILTER,
+    FULLTEXT,
+    SCREENING_AGENTS,
+    final_decisions,
+    fulltext_candidates,
+    is_person,
+    latest_agent_decisions,
+)
+from literate.core.guide import GUIDE_ADOPTED, adopted_guide
+from literate.core.holdout import KAPPA_THRESHOLD, checks
+from literate.core.learning import learning_rounds
+from literate.core.models import CostRecord, Decision
+from literate.core.overturns import GUIDE_AGENT
+from literate.core.store import DocumentKind, ProjectStore, UnknownRecordError
+from literate.core.studies import studies
+from literate.core.versions import screening_versions
+
+METHODS_MD = "methods.md"
+AVAILABILITY_ZIP = "availability.zip"
+MANIFEST = "manifest.json"
+REVEALED = "screening.revealed"
+"""A verdict shown to the person (contract C6): agreement uses the agent's decision before it."""
+PHASES = {FILTER: "Title and abstract screening", FULLTEXT: "Full-text screening"}
+POSITION_STATEMENT = (
+    "Flemyng E, Noel-Storr A, Macura B, Gartlehner G, Thomas J, et al. Position statement on "
+    "artificial intelligence (AI) use in evidence synthesis across Cochrane, the Campbell "
+    "Collaboration, JBI, and the Collaboration for Environmental Evidence 2025. JBI Evid Synth. "
+    "2025;23(11):2162-2166. PMC12594113."
+)
+PRISMA_2020 = (
+    "Page MJ, McKenzie JE, Bossuyt PM, et al. The PRISMA 2020 statement: an updated guideline "
+    "for reporting systematic reviews. BMJ. 2021;372:n71."
+)
+BUNDLED = (
+    "project.yaml",
+    "config.yaml",
+    "decisions.jsonl",
+    "retrievals.jsonl",
+    "studies.jsonl",
+    "answers.jsonl",
+    "appraisals.jsonl",
+    "events.jsonl",
+    "costs.jsonl",
+)
+"""Top-level files in the bundle (``chat.jsonl`` is conversation, not a record of the method)."""
+BUNDLED_DIRS = ("protocol", "searches", "reports")
+WITHHELD_DIRS = ("files",)
+"""Uploaded PDFs and search exports: listed by name and hash, never copied (copyright)."""
+
+
+class _Doc:
+    """Markdown lines, and every linked number with its key (the test reads them back)."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.numbers: dict[str, str] = {}
+
+    def n(self, value: object, source: str, key: str) -> str:
+        text = _fmt(value)
+        if key in self.numbers:
+            raise ValueError(f"number key {key!r} used twice")
+        self.numbers[key] = text
+        return f'[{text}]({source} "{key}")'
+
+    def add(self, *lines: str) -> None:
+        self.lines.extend(lines)
+
+
+def _fmt(value: object) -> str:
+    if value is None:
+        return "undefined"
+    if isinstance(value, float):
+        return f"{value:.2f}"
+    return str(value)
+
+
+def _pct(part: int, whole: int) -> str | None:
+    return None if whole == 0 else f"{100 * part / whole:.1f}%"
+
+
+def _share(value: float | None) -> str | None:
+    return None if value is None else f"{100 * value:.1f}%"
+
+
+def _code(text: str) -> str:
+    return "`" + text.replace("`", "'") + "`"
+
+
+def _quote(text: str) -> str:
+    return "“" + " ".join(text.split()) + "”"
+
+
+def git_commit() -> str:
+    """The git commit Literate runs from, or ``unknown`` outside a checkout."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).parent,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return out.stdout.strip() or "unknown"
+
+
+# ---- sections ------------------------------------------------------------------------------------
+
+
+def _protocol(doc: _Doc, store: ProjectStore) -> None:
+    meta = store.meta
+    doc.add("## Protocol and registration", "")
+    if meta.protocol_version == 0:
+        doc.add("No protocol was adopted: not run.", "")
+        return
+    src = f"../protocol/questions.v{meta.protocol_version:03d}.yaml"
+    text = (
+        f"The protocol in force is version {doc.n(meta.protocol_version, src, 'protocol.version')}."
+    )
+    reg = meta.registration
+    if reg is None:
+        text += " The protocol was not registered."
+    else:
+        when = doc.n(reg.registered_on.isoformat(), "../project.yaml", "registration.date")
+        text += f" It was registered with {reg.registry} as {_code(reg.id)} on {when}."
+    doc.add(text, "")
+    found = amendments(store)
+    count = doc.n(len(found), "../events.jsonl", "amendments")
+    if not found:
+        doc.add(f"Amendments: {count}.", "")
+        return
+    doc.add(f"Amendments: {count}.", "")
+    for i, a in enumerate(found, 1):
+        old = doc.n(a.from_version, "../events.jsonl", f"amendment.{i}.from")
+        new = doc.n(a.version, "../events.jsonl", f"amendment.{i}.to")
+        back = f"; the review went back to {_code(a.went_back_to)}" if a.went_back_to else ""
+        doc.add(f"- Version {old} to {new}, by {a.by}: {_quote(a.reason)}{back}.")
+    doc.add("")
+
+
+def _search(doc: _Doc, store: ProjectStore) -> None:
+    doc.add("## Search", "")
+    runs = []
+    for run_id in store.list_search_runs():
+        try:
+            runs.append(store.read_search_run(run_id))
+        except UnknownRecordError:
+            continue
+    imports = [r for r in runs if r.kind == "import"]
+    searches = [r for r in runs if r.kind == "full"]
+    uploads = len(
+        {e.data.get("paper_id") for e in store.read("events") if e.kind == "ingest.done"} - {None}
+    )
+    if not imports and not searches:
+        doc.add("No database search was recorded: not run.", "")
+    for r in imports:
+        src = f"../searches/{r.run_id}.json"
+        when = (
+            "an unrecorded date"
+            if r.searched_on is None
+            else doc.n(r.searched_on.isoformat(), src, f"search.{r.run_id}.date")
+        )
+        held = doc.n(r.records_in_file or 0, src, f"search.{r.run_id}.records")
+        parts = [f"- {r.database}" + (f" via {r.platform}" if r.platform else "")]
+        parts.append(f", searched on {when}: {held} records. Query: {_code(r.query)}.")
+        if r.limits:
+            parts.append(f" Limits: {_code(r.limits)}.")
+        if r.filters:
+            parts.append(f" Filters: {_code(r.filters)}.")
+        doc.add("".join(parts))
+    for r in searches:
+        src = f"../searches/{r.run_id}.json"
+        hits = doc.n(len(r.records), src, f"search.{r.run_id}.records")
+        doc.add(
+            f"- {r.database} ({r.status}), run by Literate: {hits} records. "
+            f"Query: {_code(r.query)}."
+        )
+    duplicates = 0
+    seen: set[str] = set()
+    for e in store.read("events"):
+        # the first merge of each import or plan counts; a retry finds only its own records again
+        run, plan = e.data.get("import_run_id"), e.data.get("plan_version")
+        key = f"import:{run}" if run is not None else f"plan:{plan}"
+        if e.kind == "papers.merged" and (run, plan) != (None, None) and key not in seen:
+            seen.add(key)
+            duplicates += int(e.data.get("duplicates", 0))
+    doc.add(
+        "",
+        "Duplicates removed when merging searches: "
+        f"{doc.n(duplicates, '../events.jsonl', 'duplicates')}. "
+        f"Papers uploaded directly: {doc.n(uploads, '../events.jsonl', 'uploads')}.",
+        "",
+    )
+
+
+def _before_reveal(store: ProjectStore, stage: str) -> dict[str, Decision]:
+    """The agent's decision per paper as it stood when the person first saw a verdict."""
+    current = latest_agent_decisions(store, stage)
+    revealed: dict[str, datetime] = {}
+    for e in store.read("events"):
+        paper = e.data.get("paper_id")
+        if e.kind == REVEALED and e.stage == stage and isinstance(paper, str):
+            revealed.setdefault(paper, e.time)
+    agent = SCREENING_AGENTS[stage]
+    earlier: dict[str, Decision] = {}
+    for d in store.read("decisions"):
+        late = d.paper_id not in revealed or d.time > revealed[d.paper_id]
+        if d.stage == stage and d.by == agent and not late:
+            earlier[d.paper_id] = d
+    return {p: earlier.get(p, d) for p, d in current.items()}
+
+
+def _screening(doc: _Doc, store: ProjectStore, stage: str) -> dict[str, int]:
+    """One phase's paragraph; returns the counts the AI statement needs."""
+    k = f"{stage}."
+    doc.add(f"## {PHASES[stage]}", "")
+    if stage not in store.settings.checkpoints:
+        doc.add(f"Not part of a {store.meta.review_type} review's method: not run.", "")
+        return {}
+    versions = screening_versions(store)
+    allowed = set(fulltext_candidates(store) if stage == FULLTEXT else store.list_papers())
+    mine = [
+        d
+        for d in store.read("decisions")
+        if d.stage == stage and d.protocol_version in versions and d.paper_id in allowed
+    ]
+    agent = {p: d for p, d in _before_reveal(store, stage).items() if p in allowed}
+    screens: dict[str, Decision] = {}
+    adjudications: dict[str, Decision] = {}
+    screeners: dict[str, set[str]] = defaultdict(set)
+    for d in mine:
+        if not is_person(d.by):
+            continue
+        if d.role == "adjudicate":
+            adjudications[d.paper_id] = d
+        else:
+            screens[d.paper_id] = d
+            screeners[d.paper_id].add(d.by)
+    final = {p: f for p, f in final_decisions(store, stage).items() if p in allowed}
+    if not final:
+        doc.add("No paper was screened in this phase: not run.", "")
+        return {}
+
+    def num(value: object, key: str) -> str:
+        return doc.n(value, "../decisions.jsonl", k + key)
+
+    blind = sum(1 for d in screens.values() if d.blind)
+    people = sorted({d.by for d in screens.values()})
+    two = sum(1 for names in screeners.values() if len(names) > 1)
+    unchecked = sum(1 for f in final.values() if f.source == "agent")
+    doc.add(
+        f"Papers screened: {num(len(final), 'screened')}. The agent decided "
+        f"{num(len(agent), 'agent')}; a person decided {num(len(screens), 'person')}"
+        f" ({num(blind, 'blind')} of them blind, without seeing the agent's verdict), "
+        f"by {', '.join(people) or 'nobody'}. Papers screened by two different people: "
+        f"{num(two, 'two_people')}. Papers whose decision is the agent's, unchecked by "
+        f"a person: {num(unchecked, 'unchecked')}.",
+        "",
+    )
+    pairs = [(agent[p].decision, d.decision) for p, d in screens.items() if p in agent]
+    agree = sum(a == h for a, h in pairs)
+    prevalence = sum(h == "include" for _, h in pairs)
+    doc.add(
+        f"Agreement between the agent (before any verdict was shown) and the person on "
+        f"{num(len(pairs), 'pairs')} papers: {num(_pct(agree, len(pairs)), 'agreement')}"
+        f", Cohen's kappa {num(cohen_kappa(pairs), 'kappa')} at a prevalence of includes "
+        f"(by the person) of {num(_pct(prevalence, len(pairs)), 'prevalence')}.",
+        "",
+    )
+    included = [p for p, f in final.items() if f.decision.decision == "include" and p in agent]
+    kept = sum(1 for p in included if agent[p].decision != "exclude")
+    overturned = sum(
+        1
+        for p, d in screens.items()
+        if p in agent and not d.blind and d.time > agent[p].time and d.decision != agent[p].decision
+    )
+    by = sorted({d.by for d in adjudications.values()})
+    doc.add(
+        f"The agent's recall on the final includes (the share it did not exclude): "
+        f"{num(_pct(kept, len(included)), 'recall')} of "
+        f"{num(len(included), 'final_includes')}. Overturns of the agent's decision by a "
+        f"person who saw it: {num(overturned, 'overturns')}. Adjudications: "
+        f"{num(len(adjudications), 'adjudications')}" + (f", by {', '.join(by)}." if by else "."),
+        "",
+    )
+    if stage == FULLTEXT:
+        reasons = Counter(
+            f.decision.criterion for f in final.values() if f.decision.decision == "exclude"
+        )
+        listed = ", ".join(
+            f"{_code(c)} {num(n, f'excluded.{c}')}" for c, n in sorted(reasons.items())
+        )
+        doc.add(
+            "Each full-text exclusion names one reason: the first exclusion criterion that "
+            f"applies, in protocol order, or {_code('other')} with the person's own words. "
+            f"Exclusions by reason: {listed or 'none'}.",
+            "",
+        )
+    if stage == FILTER:
+        _calibration(doc, store)
+    return {"agent": len(agent), "unchecked": unchecked, "overturns": overturned}
+
+
+def _calibration(doc: _Doc, store: ProjectStore) -> None:
+    cal = calibration_report(store)
+    ev = "../decisions.jsonl"
+    if not cal.labelled:
+        doc.add("Calibration: not run.", "")
+    else:
+        doc.add(
+            "Calibration: a person labelled "
+            f"{doc.n(len(cal.labelled), ev, 'calibration.labelled')} papers; on the "
+            f"{doc.n(cal.n, ev, 'calibration.n')} the agent also screened, agreement "
+            f"{doc.n(_share(cal.agreement), ev, 'calibration.agreement')}, "
+            f"Cohen's kappa {doc.n(cal.kappa, ev, 'calibration.kappa')}. Learning rounds: "
+            f"{doc.n(len(learning_rounds(store)), ev, 'learning.rounds')}.",
+            "",
+        )
+    done = checks(store)
+    if not done:
+        doc.add("Blind check: not run.", "")
+    for i, c in enumerate(done, 1):  # i keys the numbers; the text does not show it
+        bar = doc.n(KAPPA_THRESHOLD, "../events.jsonl", f"check.{i}.threshold")
+        if c.passed:
+            end = f"at or above {bar}, so the agent screened the rest"
+        elif c.accepted is not None:
+            end = f"below {bar}; a person chose to go ahead: {_quote(c.accepted)}"
+        else:
+            end = f"below {bar}; the person did not go ahead with the agent"
+        doc.add(
+            f"- Blind check: {doc.n(c.n, '../events.jsonl', f'check.{i}.n')} papers labelled "
+            f"before the agent saw them, Cohen's kappa "
+            f"{doc.n(c.kappa, '../events.jsonl', f'check.{i}.kappa')}, {end}."
+        )
+    if done:
+        doc.add("")
+    guide = adopted_guide(store)
+    if guide is None:
+        doc.add("No screening guide was adopted: the agent screened from the protocol alone.", "")
+        return
+    adopter = next(
+        (
+            e.by
+            for e in reversed(store.read("events"))
+            if e.kind == GUIDE_ADOPTED and e.data.get("version") == guide.version
+        ),
+        None,
+    )
+    src = f"../protocol/screening-guide.v{guide.version:03d}.yaml"
+    learned = (
+        "drafted by the guide agent from the reviewer's labels and notes (H3-4, H3-5)"
+        if guide.guide.by == GUIDE_AGENT
+        else f"written by {guide.guide.by} from their own labels"
+    )
+    doc.add(
+        f"The agent read screening guide version {doc.n(guide.version, src, 'guide.version')} "
+        f"({doc.n(len(guide.guide.rules), src, 'guide.rules')} rules), {learned}, adopted by "
+        f"{adopter or 'a person'}. The agent's screening was therefore learned from the reviewer's "
+        "labels, and its agreement with that reviewer is not independent of them.",
+        "",
+    )
+
+
+def _retrieval(doc: _Doc, store: ProjectStore) -> None:
+    doc.add("## Reports not retrieved", "")
+    latest = {r.paper_id: r for r in store.read("retrievals")}
+    missing = [r for r in latest.values() if r.status == "not_retrieved"]
+    src = "../retrievals.jsonl"
+    doc.add(f"Reports sought but not retrieved: {doc.n(len(missing), src, 'not_retrieved')}.")
+    for i, (reason, count) in enumerate(sorted(Counter(r.reason for r in missing).items()), 1):
+        doc.add(f"- {_quote(reason)}: {doc.n(count, src, f'not_retrieved.{i}')}")
+    found = studies(store)
+    multi = sum(1 for s in found.values() if len(s.report_ids) > 1)
+    doc.add(
+        "",
+        f"Reports linked as one study: {doc.n(multi, '../studies.jsonl', 'studies.linked')} "
+        "studies have more than one report.",
+        "",
+    )
+
+
+def _extraction(doc: _Doc, store: ProjectStore) -> int:
+    doc.add("## Data extraction", "")
+    rows = [a for row in final_answers(store).values() for a in row.values()]
+    if not rows:
+        doc.add("No answers were extracted: not run.", "")
+        return 0
+    src = "../answers.jsonl"
+    found = [r.answer for r in rows if r.answer.found]
+    checks_: Counter[str] = Counter(a.quote_check or "unchecked" for a in found)
+    by_person = sum(1 for r in rows if r.source == "person")
+    verified = sum(1 for r in rows if r.source == "agent" and r.answer.verified_by)
+    parts = ", ".join(
+        f"{name} {doc.n(checks_.get(name, 0), src, 'quotes.' + name)}"
+        for name in ("exact", "fuzzy", "wrong_page", "not_found", "unchecked")
+    )
+    doc.add(
+        f"Answers: {doc.n(len(rows), src, 'answers')}, of which "
+        f"{doc.n(len(found), src, 'answers.found')} quote the paper; the automatic quote check "
+        f"found them: {parts}. Answers given or corrected by a person: "
+        f"{doc.n(by_person, src, 'answers.person')}. The agent's answers left unverified: "
+        f"{doc.n(len(rows) - by_person - verified, src, 'answers.unverified')}.",
+        "",
+    )
+    return len(rows) - by_person
+
+
+def _appraisal(doc: _Doc, store: ProjectStore) -> int:
+    doc.add("## Quality appraisal", "")
+    records = store.read("appraisals")
+    if store.settings.appraisal_tool is None and not records:
+        doc.add(f"Not part of a {store.meta.review_type} review's method: not run.", "")
+        return 0
+    if not records:
+        doc.add("No study was appraised: not run.", "")
+        return 0
+    src = "../appraisals.jsonl"
+    tools = sorted({f"{r.tool} {r.tool_version}" for r in records})
+    agent: dict[tuple[str, str], str] = {}
+    person: dict[tuple[str, str], str] = {}
+    for r in records:
+        (person if is_person(r.by) else agent)[(r.study_id, r.item_id)] = r.judgement
+    both = [k for k in agent if k in person]
+    same = sum(agent[k] == person[k] for k in both)
+    doc.add(
+        f"Tool: {', '.join(_code(t) for t in tools)}. Studies appraised: "
+        f"{doc.n(len({r.study_id for r in records}), src, 'appraisal.studies')}. The agent judged "
+        f"{doc.n(len(agent), src, 'appraisal.agent')} items and a person "
+        f"{doc.n(len(person), src, 'appraisal.person')}; on the "
+        f"{doc.n(len(both), src, 'appraisal.both')} judged by both they agreed on "
+        f"{doc.n(_pct(same, len(both)), src, 'appraisal.agreement')}, and the person overrode "
+        f"{doc.n(len(both) - same, src, 'appraisal.overrides')}.",
+        "",
+    )
+    return sum(1 for k in agent if k not in person)
+
+
+def _synthesis(doc: _Doc, store: ProjectStore) -> None:
+    doc.add("## Synthesis plan and certainty", "")
+    documents: tuple[tuple[DocumentKind, str, str], ...] = (
+        ("synthesis_plan", "Synthesis plan", "synthesis-plan"),
+        ("certainty", "Certainty assessment", "certainty"),
+    )
+    for kind, name, file in documents:
+        versions = store.list_versions(kind)
+        if not versions:
+            doc.add(f"{name}: not run.")
+            continue
+        v = versions[-1]
+        doc.add(f"{name}: version {doc.n(v, f'{file}.v{v:03d}.yaml', kind + '.version')}.")
+    doc.add("")
+
+
+def _costs(doc: _Doc, store: ProjectStore) -> None:
+    doc.add("## Models, runtime and cost", "")
+    costs = store.read("costs")
+    src = "../costs.jsonl"
+    if not costs:
+        doc.add("No language model was called.", "")
+        return
+    doc.add(
+        "| runtime | model | calls | tokens in | tokens out | USD |", "|---|---|---|---|---|---|"
+    )
+    groups: dict[tuple[str, str], list[CostRecord]] = defaultdict(list)
+    for c in costs:
+        groups[(c.runtime, c.model)].append(c)
+    for (runtime, model), rows in sorted(groups.items()):
+        key = f"model.{runtime}.{model}"
+        doc.add(
+            f"| {_code(runtime)} | {_code(model)} | {doc.n(len(rows), src, key + '.calls')} | "
+            f"{doc.n(sum(r.tokens_in for r in rows), src, key + '.in')} | "
+            f"{doc.n(sum(r.tokens_out for r in rows), src, key + '.out')} | "
+            f"{doc.n(f'{sum(r.usd for r in rows):.4f}', src, key + '.usd')} |"
+        )
+    by_stage: dict[str, float] = defaultdict(float)
+    for c in costs:
+        by_stage[c.stage or "none"] += c.usd
+    stages = ", ".join(
+        f"{_code(s)} {doc.n(f'{usd:.4f}', src, 'stage.' + s)}"
+        for s, usd in sorted(by_stage.items())
+    )
+    hashes = len({c.prompt_hash for c in costs})
+    doc.add(
+        "",
+        f"Total: {doc.n(len(costs), src, 'calls')} calls, "
+        f"USD {doc.n(f'{sum(c.usd for c in costs):.4f}', src, 'usd')}. By stage (USD): {stages}. "
+        f"Distinct prompts: {doc.n(hashes, src, 'prompt_hashes')}; each call's prompt hash, model "
+        "and tokens are in the cost log.",
+        "",
+    )
+
+
+def _ai_statement(
+    doc: _Doc, screening: dict[str, dict[str, int]], answers: int, appraised: int
+) -> None:
+    doc.add("## Use of AI and its limits", "")
+    src = "../decisions.jsonl"
+    made = [
+        f"drafted screening decisions on {doc.n(c['agent'], src, f'ai.{stage}.agent')} papers at "
+        + _code(stage)
+        for stage, c in screening.items()
+        if c
+    ]
+    if answers:
+        made.append(f"gave {doc.n(answers, '../answers.jsonl', 'ai.answers')} extraction answers")
+    if appraised:
+        made.append(
+            f"made {doc.n(appraised, '../appraisals.jsonl', 'ai.appraisals')} appraisal "
+            "judgements no person reviewed"
+        )
+    unchecked = sum(c.get("unchecked", 0) for c in screening.values())
+    doc.add(
+        "A language-model agent run by Literate "
+        + ("; ".join(made) if made else "made no decision that stands in this review")
+        + ". The sections above say which decisions were the agent's and which a person made, "
+        "checked, overturned or adjudicated. The agent is not a second human reviewer: a paper "
+        "screened by one person was screened by that person and the agent, not by two people. "
+        "Screening decisions that stand as the agent's with no person's check: "
+        f"{doc.n(unchecked, src, 'ai.unchecked')}. Agreement and kappa are measured only on papers "
+        "a person decided, and the agent's recall only against final decisions that people made "
+        "or checked. Where a screening guide was adopted, the agent was taught by the reviewer it "
+        "is compared with. The model's outputs can differ between runs; every call is logged with "
+        "its model and prompt hash. The quote check matches text, not meaning. The authors are "
+        "accountable for every decision and report this use of AI as the joint position "
+        "statement on AI in evidence synthesis asks [2], under PRISMA 2020 items 8, 9 and 23c [1].",
+        "",
+    )
+
+
+def methods(store: ProjectStore) -> tuple[str, dict[str, str]]:
+    """``methods.md`` for ``store``, and each linked number by its key."""
+    doc = _Doc()
+    doc.add(
+        "# Methods",
+        "",
+        f"Generated from the project log by Literate {_code(__version__)} at commit "
+        f"{_code(git_commit())}. Every number links to the file it was computed from; the files "
+        f"are in {AVAILABILITY_ZIP} (PRISMA 2020 item 27 [1]).",
+        "",
+    )
+    _protocol(doc, store)
+    _search(doc, store)
+    screening = {stage: _screening(doc, store, stage) for stage in PHASES}
+    _retrieval(doc, store)
+    answers = _extraction(doc, store)
+    appraised = _appraisal(doc, store)
+    _synthesis(doc, store)
+    _costs(doc, store)
+    _ai_statement(doc, screening, answers, appraised)
+    doc.add("## References", "", f"1. {PRISMA_2020}", f"2. {POSITION_STATEMENT}", "")
+    return "\n".join(doc.lines), doc.numbers
+
+
+# ---- the data bundle -----------------------------------------------------------------------------
+
+
+def _files(root: Path, names: Iterable[str]) -> list[Path]:
+    """Regular, non-hidden files under ``names`` (files or folders), sorted; links are skipped."""
+    found: list[Path] = []
+    for name in names:
+        path = root / name
+        if path.is_symlink():
+            continue
+        if path.is_file():
+            found.append(path)
+        elif path.is_dir():
+            found.extend(
+                p
+                for p in path.rglob("*")
+                if p.is_file()
+                and not p.is_symlink()
+                and not any(part.startswith(".") for part in p.relative_to(root).parts)
+            )
+    return sorted(found)
+
+
+def _entry(name: str) -> zipfile.ZipInfo:
+    """A zip entry with a fixed time, so the same records give the same bundle."""
+    info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
+def availability_zip(store: ProjectStore) -> bytes:
+    """The data bundle: records, protocol versions, searches and reports, with a manifest."""
+    root = store.path
+    entries, withheld = [], []
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in _files(root, (*BUNDLED, *BUNDLED_DIRS)):
+            rel = path.relative_to(root).as_posix()
+            if rel == f"reports/{AVAILABILITY_ZIP}":
+                continue
+            data = path.read_bytes()
+            entries.append(
+                {"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            )
+            archive.writestr(_entry(rel), data)
+        for path in _files(root, WITHHELD_DIRS):
+            data = path.read_bytes()
+            withheld.append(
+                {
+                    "path": path.relative_to(root).as_posix(),
+                    "bytes": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "why": "uploaded file; may be copyrighted, so listed by hash only",
+                }
+            )
+        manifest = {
+            "project": store.slug,
+            "literate_version": __version__,
+            "git_commit": git_commit(),
+            "files": entries,
+            "withheld": withheld,
+        }
+        archive.writestr(
+            _entry(MANIFEST),
+            json.dumps(manifest, indent=2) + "\n",
+        )
+    return buffer.getvalue()
+
+
+def export_methods(store: ProjectStore) -> list[str]:
+    """Write ``reports/methods.md``, then ``reports/availability.zip`` (which holds it)."""
+    text, _ = methods(store)
+    store.write_report_artifact(METHODS_MD, text)
+    store.write_report_artifact(AVAILABILITY_ZIP, availability_zip(store))
+    return [METHODS_MD, AVAILABILITY_ZIP]

@@ -127,7 +127,9 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
 9. `literate export my-review` writes `reports/prisma.json`, `prisma.md`, `references.bib`,
    `papers.csv`, the screening record `screening.csv`, the charting table `charting.csv` and the
    search-strategy appendix `search_strategy.md` (and as a table, `search_strategy.csv`), and the PRISMA-ScR checklist filled from the project
-   (`prisma_scr_checklist.md` and `.csv`) at any time. In the web UI, the Synthesis view's **Reports** panel exports and downloads them.
+   (`prisma_scr_checklist.md` and `.csv`), the methods section generated from the log (`methods.md`: who decided
+   what, agreement, kappa, the agent's recall, models and cost, each number linked to its source file) and the data
+   bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Reports** panel exports and downloads them.
 
 `literate serve` exposes the same operations over HTTP (`docs/architecture.md`, API sections).
 
