@@ -1353,3 +1353,12 @@ button.pbox-head:disabled { opacity: 1; color: var(--ink-faint); cursor: default
 .appraisal-page .answer-grid tbody th.paper-col { display: table-cell; }
 .appraisal-page .design-reason { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0.25rem 0 0.4rem; font-size: 0.75rem; }
 .appraisal-page .cell-empty { display: block; padding: 0.5rem 0.6rem; }
+/* Import a database export on the Gather page (H8-2) */
+.import-export { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem 1.15rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.import-export h2 { font-size: 1.125rem; margin: 0; }
+.import-form { display: flex; flex-direction: column; gap: 0.75rem; }
+.import-form h3 { font-size: 1rem; margin: 0; }
+.import-form p { margin: 0; }
+.import-form textarea, .import-form input:not([type="file"]) { font-weight: 400; width: 100%; }
+.import-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.import-form .actions { display: flex; gap: 0.5rem; }
