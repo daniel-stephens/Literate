@@ -26,6 +26,7 @@ from literate.core.decisions import (
 from literate.core.flow import ProjectFlow
 from literate.core.fulltext import (
     exclusion_reason,
+    fulltext_counts,
     fulltext_output_rules,
     fulltext_output_schema,
     has_text,
@@ -235,10 +236,12 @@ def run_fulltext(
         reason = _listed("have no full text yet: add the PDF or mark it not retrieved", waiting)
         return _stop(flow, "waiting", reason, screened, cost)
     counts = _counts(store)
-    not_retrieved = sum(1 for s in states.values() if s == "not_retrieved")
+    tally = fulltext_counts(store)
+    excluded = sum(tally.excluded.values())
     summary = (
-        f"filter.fulltext: {len(candidates)} reports sought, {not_retrieved} not retrieved; "
-        f"{counts['include']} include, {counts['exclude']} exclude, {counts['unsure']} unsure"
+        f"filter.fulltext: {tally.sought} reports sought, {tally.not_retrieved} not retrieved; "
+        f"{tally.included_reports} included ({tally.included_studies} studies), {excluded} "
+        f"excluded, {tally.unsure} unsure"
     )
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(

@@ -17,6 +17,7 @@ from literate.core.decisions import (
 )
 from literate.core.flow import ProjectFlow
 from literate.core.fulltext import (
+    confirm_fulltext,
     decide_fulltext,
     fulltext_counts,
     link_reports,
@@ -177,3 +178,21 @@ def test_linking_is_checked(flow: ProjectFlow) -> None:
     with pytest.raises(DecisionError):
         link_reports(flow.store, ["inc", "uns"], primary="inc", by="fulltext-agent")
     assert flow.store.read("studies") == []
+
+
+def test_an_agent_decision_alone_never_settles_a_report(flow: ProjectFlow) -> None:
+    from literate.runtime.fake import FakeTurn
+    from literate.stages.fulltext import run_fulltext
+    from tests.stages.test_fulltext import out
+
+    record_retrieval(flow.store, "nopdf", "not_retrieved", "not available", HUMAN)
+    tracker = CostTracker(flow.store, budget_usd=1.0)
+    assert run_fulltext(flow, FakeRuntime([FakeTurn.final(out())], tracker), tracker).ok
+    link_reports(flow.store, ["inc", "uns"], primary="inc", by=HUMAN)  # included by the agent
+    with pytest.raises(TransitionError, match="2 sought reports need a person.*inc.*uns"):
+        flow.approve(FULLTEXT, by=HUMAN)
+    with pytest.raises(DecisionError, match="not retrieved"):
+        confirm_fulltext(flow.store, ["nopdf"], HUMAN)
+    confirm_fulltext(flow.store, ["inc"], HUMAN)  # a person's include settles the linked "uns"
+    flow.approve(FULLTEXT, by=HUMAN)
+    assert flow.machine.current_checkpoint == "review"

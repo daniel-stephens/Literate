@@ -23,12 +23,13 @@ from literate.core.fulltext import (
     confirm_fulltext,
     decide_fulltext,
     fulltext_counts,
+    has_text,
     link_reports,
     record_retrieval,
-    retrieval_state,
+    retrievals,
 )
 from literate.core.machine import TransitionError
-from literate.core.studies import study_of
+from literate.core.studies import studies
 from literate.stages.fulltext import run_fulltext
 
 
@@ -90,13 +91,24 @@ def router(ctx: ApiContext) -> APIRouter:
             store = ctx.store(slug)
             agent = latest_agent_decisions(store, FULLTEXT)
             final = final_decisions(store, FULLTEXT)
+            study = {r: s.study_id for s in studies(store).values() for r in s.report_ids}
+            records = retrievals(store)
             reports = []
             for paper in fulltext_candidates(store):
+                record = records.get(paper)
+                if record is not None and record.status == "not_retrieved":
+                    state = "not_retrieved"
+                elif (record is not None and record.status == "retrieved") or has_text(
+                    store, paper
+                ):
+                    state = "retrieved"
+                else:
+                    state = "waiting"
                 reports.append(
                     {
                         "paper": paper,
-                        "retrieval": retrieval_state(store, paper),
-                        "study": study_of(store, paper).study_id,
+                        "retrieval": state,
+                        "study": study.get(paper, paper),
                         "agent": agent[paper].model_dump(mode="json") if paper in agent else None,
                         "final": final[paper].model_dump(mode="json") if paper in final else None,
                     }

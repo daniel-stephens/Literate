@@ -207,13 +207,18 @@ def confirm_fulltext(
     """Confirm the agent's current full-text decisions on ``paper_ids`` as the person's.
 
     Raises:
-        DecisionError: a paper has no current agent decision or cannot be confirmed
-            (:func:`~literate.core.decisions.confirmation`), or ``by`` is not a person.
+        DecisionError: a paper is not sought, is marked not retrieved, has no current agent
+            decision or cannot be confirmed (:func:`~literate.core.decisions.confirmation`), or
+            ``by`` is not a person.
         TransitionError: the project is not at ``stage``. Nothing is written.
     """
     require_person(by)
     _require_stage(store, stage)
     agent = latest_agent_decisions(store, stage)
+    for paper in paper_ids:
+        _require_candidate(store, paper)
+        if retrieval_state(store, paper) == "not_retrieved":
+            raise DecisionError(f"{paper} is marked not retrieved: it cannot be assessed")
     missing = [p for p in paper_ids if p not in agent]
     if missing:
         raise DecisionError(f"no current agent decision to confirm for {missing[0]}")
@@ -378,16 +383,18 @@ def _rank(order: list[str], reason: str) -> int:
 @approval_check(FULLTEXT)
 def every_report_settled(store: ProjectStore, by: str) -> str | None:
     """Refuse approving ``filter.fulltext`` while a sought report is neither marked not retrieved
-    nor settled by a person as ``include`` or ``exclude`` (``human_checks: all``); a report of an
-    included study is settled by the link."""
-    candidates, state, in_study = _resolution(store)
+    nor settled by a person as ``include`` or ``exclude`` (``human_checks: all``). The only
+    exemption is another report of a linked study that has a report a person included: the
+    person's link settles it. An agent's decision alone never settles a report."""
+    candidates = fulltext_candidates(store)
+    records = retrievals(store)
     human = latest_human_decisions(store, FULLTEXT)
+    sought = [p for p in candidates if p not in records or records[p].status != "not_retrieved"]
+    by_person = {p for p in sought if p in human and human[p].decision == "include"}
+    linked = [s for s in studies(store).values() if len(s.report_ids) > 1]
+    exempt = {r for s in linked if by_person & set(s.report_ids) for r in s.report_ids}
     open_ = [
-        p
-        for p in candidates
-        if state[p] != "not_retrieved"
-        and p not in in_study
-        and (p not in human or human[p].decision == "unsure")
+        p for p in sought if p not in exempt and (p not in human or human[p].decision == "unsure")
     ]
     if not open_:
         return None
