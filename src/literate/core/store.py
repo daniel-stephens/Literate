@@ -127,6 +127,7 @@ REPORT_ARTIFACTS = frozenset(
         "appraisal.csv",
         "methods.md",
         "availability.zip",
+        "fulltext_excluded.csv",
     }
 )
 

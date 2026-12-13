@@ -4,7 +4,8 @@
 ``reports/references.bib``, ``reports/papers.csv``, and the screening record and charting table
 (``reports/screening.csv``, ``reports/charting.csv``, H4-6), and the search-strategy appendix
 (``reports/search_strategy.md`` and ``.csv``, H4-7), the appraisal table (``reports/appraisal.csv``,
-H8-5), and the methods section generated from the log and the data bundle (``reports/methods.md``,
+H8-5), the reports excluded at full text (``reports/fulltext_excluded.csv``, H8-3), and the methods
+section generated from the log and the data bundle (``reports/methods.md``,
 ``reports/availability.zip``, H8-8) through the store, which is the only writer.
 """
 
@@ -17,6 +18,7 @@ from literate.core.store import ProjectStore
 from literate.export.appraisal import APPRAISAL_ARTIFACT, export_appraisal
 from literate.export.checklist import CHECKLIST_CSV, CHECKLIST_MD, export_checklist
 from literate.export.citations import BIBTEX_ARTIFACT, CSV_ARTIFACT, export_library
+from literate.export.fulltext import FULLTEXT_EXCLUDED, export_fulltext
 from literate.export.methods import AVAILABILITY_ZIP, METHODS_MD, export_methods
 from literate.export.strategy import STRATEGY_CSV, STRATEGY_MD, export_strategy
 from literate.export.tables import CHARTING_ARTIFACT, SCREENING_ARTIFACT, export_tables
@@ -33,6 +35,7 @@ EXPORT_FILES = (
     STRATEGY_MD,
     STRATEGY_CSV,
     APPRAISAL_ARTIFACT,
+    FULLTEXT_EXCLUDED,
     CHECKLIST_MD,
     CHECKLIST_CSV,
     METHODS_MD,
@@ -54,6 +57,7 @@ def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
     tables = export_tables(store)
     strategy = export_strategy(store)
     appraisal = export_appraisal(store)
+    fulltext = export_fulltext(store)
     checklist = export_checklist(store)
     methods = export_methods(store)  # last: the bundle holds every file before it
     files = [
@@ -65,4 +69,4 @@ def export_all(store: ProjectStore) -> tuple[list[str], Prisma]:
         *strategy,
         *appraisal,
     ]
-    return [*files, *checklist, *methods], counts
+    return [*files, *fulltext, *checklist, *methods], counts
