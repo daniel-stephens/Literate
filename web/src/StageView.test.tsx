@@ -236,7 +236,7 @@ describe("StageView", () => {
     render(<StageView slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Project" }));
     expect(screen.getByText("Settings approved")).toBeInTheDocument();
-    expect(await screen.findByText("Two people, independently (not built yet)")).toBeInTheDocument();
+    expect(await screen.findByText("You, blind to the agent; disagreements adjudicated")).toBeInTheDocument();
   });
 
   it("shows what the agent understood only while no protocol is drafted", async () => {

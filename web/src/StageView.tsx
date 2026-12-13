@@ -75,6 +75,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // a refused approval of a screening step, which its Disagreements panel explains (H8-4)
+  const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -159,15 +161,17 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
     return () => clearTimeout(timer);
   }, [notice]);
 
-  async function act<T>(action: () => Promise<T>, after?: (result: T) => void) {
+  async function act<T>(action: () => Promise<T>, after?: (result: T) => void, failed?: (message: string) => void) {
     setBusy(true);
     try {
       const result = await action();
       after?.(result);
       setError(null);
+      setRefusal(null);
       setRevision((n) => n + 1);
     } catch (err) {
       setError((err as Error).message); // the API's own message
+      failed?.((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -309,7 +313,11 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               person={person}
               status={status}
               revision={revision}
-              onChanged={() => setRevision((n) => n + 1)}
+              onChanged={() => {
+                setRevision((n) => n + 1);
+                setRefusal(null); // what was refused may be settled now; approving again tells
+              }}
+              refusal={refusal}
             />
           )}
 
@@ -537,6 +545,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                                 : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
                             );
                           },
+                          (message) => setRefusal({ checkpoint, message }),
                         )
                       }
                     >
@@ -702,7 +711,7 @@ const SETTING_LABEL: Record<string, string> = {
 
 function settingValue(key: string, value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
-  if (key === "reviewers") return value === 2 ? "Two people, independently (not built yet)" : "One person";
+  if (key === "reviewers") return value === 2 ? "You, blind to the agent; disagreements adjudicated" : "One person";
   if (key === "agent_may_exclude_alone") return value ? "Yes" : "No. A person confirms every exclusion.";
   if (key === "quality_scoring") return value ? "On (not built yet)" : "Off";
   if (key === "calibration_size") return `The agent is checked against your labels on ${String(value)} papers first`;

@@ -243,6 +243,13 @@ class Disagreement(BaseModel):
     """The agent's decision before the reveal."""
     adjudication: DecisionValue | None = None
     adjudicated_by: str | None = None
+    person_criterion: str = ""
+    person_reason: str = ""
+    """The criterion ids and reason of the person's blind decision."""
+    agent_criterion: str = ""
+    agent_reason: str = ""
+    """The criterion ids and reason of the agent's decision before the reveal."""
+    adjudication_reason: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -307,6 +314,11 @@ def phase_report(store: ProjectStore, stage: str = FILTER) -> PhaseReport:
             agent=agent[p].decision,
             adjudication=settled[p].decision if p in settled else None,
             adjudicated_by=settled[p].by if p in settled else None,
+            person_criterion=blind[p].criterion,
+            person_reason=blind[p].reason,
+            agent_criterion=agent[p].criterion,
+            agent_reason=agent[p].reason,
+            adjudication_reason=settled[p].reason if p in settled else None,
         )
         for p in both
         if agent[p].decision != blind[p].decision

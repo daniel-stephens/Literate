@@ -8,6 +8,7 @@ import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import BlindCheck from "./BlindCheck";
+import { Disagreements, HiddenVerdict, dualPhase, useDual } from "./DualScreening";
 import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
 import { Working } from "./PaperUpload";
@@ -42,9 +43,11 @@ interface Props {
   /** Bumped by the stage view whenever something changed on the server. */
   revision: number;
   onChanged: () => void;
+  /** The API's message when approving a screening step was refused (H8-4). */
+  refusal?: { checkpoint: string; message: string } | null;
 }
 
-export default function FilterPage({ slug, person, status, revision, onChanged }: Props) {
+export default function FilterPage({ slug, person, status, revision, onChanged, refusal = null }: Props) {
   const [facts, setFacts] = useState<FilterFacts | null>(null);
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +62,9 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
   const current = status.checkpoint === "filter";
   const editable = current && status.status !== "approved";
   const named = person.trim() !== "";
+  const [dual, dualError] = useDual(slug, revision + reload);
+  const blindAll = dual?.dual === true; // a two-reviewer review: every paper decided blind (H8-4)
+  const phase = dualPhase(dual, "filter");
 
   useEffect(() => {
     let live = true;
@@ -92,7 +98,9 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const rows = useMemo(() => (facts && papers ? filterRows(papers, facts) : []), [facts, papers]);
+  const rows = useMemo(() => (facts && papers ? filterRows(papers, facts, blindAll) : []), [facts, papers, blindAll]);
+  // a verdict withheld for blind screening; a blind check's (H3-6) keeps its own wording
+  const withheld = new Set(blindAll ? (facts?.hidden ?? []) : []);
   const anyNeeds = rows.some((r) => r.needsYou);
   const shownChip: Chip = chip ?? (anyNeeds ? "needs" : "all");
   const shown = rows.filter((r) => matches(r, shownChip));
@@ -140,7 +148,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
   const ready = readiness(rows, facts);
   return (
     <div className="screen-page">
-      <Progress rows={rows} facts={facts} onShow={(id, c) => { setChip(c); setSelected(id); }} />
+      <Progress rows={rows} facts={facts} blindAll={blindAll} onShow={(id, c) => { setChip(c); setSelected(id); }} />
       {notice && (
         <p className="notice" role="status">
           {notice}
@@ -156,7 +164,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
           status={status}
           ready={ready}
           sample={facts.calibration.sample.length}
-          screened={facts.decisions.length}
+          screened={facts.decisions.length + facts.hidden.length}
           papers={rows.length}
           named={named}
           busy={busy}
@@ -179,6 +187,30 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
           check={facts.check}
           labelled={new Set(rows.filter((r) => r.person !== null).map((r) => r.paper.id))}
           titles={new Map(papers.map((p) => [p.id, p.title]))}
+          onOpen={(id) => {
+            setChip("all");
+            setSelected(id);
+          }}
+          onChanged={() => {
+            setReload((n) => n + 1);
+            onChanged();
+          }}
+        />
+      )}
+      {dualError && (
+        <p className="error" role="alert">
+          {dualError}
+        </p>
+      )}
+      {phase && (
+        <Disagreements
+          slug={slug}
+          person={person}
+          phase={phase}
+          titles={new Map(papers.map((p) => [p.id, p.title]))}
+          criteria={facts.criteria}
+          editable={editable}
+          refusal={refusal?.checkpoint === "filter" ? refusal.message : null}
           onOpen={(id) => {
             setChip("all");
             setSelected(id);
@@ -215,6 +247,14 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
             selected={row?.paper.id ?? null}
             onChip={setChip}
             onSelect={setSelected}
+            flags={(r) => withheld.has(r.paper.id) && <span className="verdict hidden">Agent: hidden</span>}
+            keys={
+              blindAll ? (
+                <>
+                  <kbd>j</kbd> <kbd>k</kbd> next / previous · <kbd>i</kbd> <kbd>e</kbd> <kbd>u</kbd> decide
+                </>
+              ) : undefined
+            }
           />
           {row && (
             <Screen
@@ -225,6 +265,8 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
               editable={editable}
               named={named}
               busy={busy}
+              blindAll={blindAll}
+              withheld={withheld.has(row.paper.id)}
               onOpen={() => setViewing(row.paper)}
               onMove={move}
               onDecide={(decision, ids, reason, note) =>
@@ -239,8 +281,11 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
                         ...(note ? { note } : {}),
                       },
                     ]),
-                  `Recorded: ${DECISION_WORDS[decision].toLowerCase()}.`,
-                  () => advance(row.paper.id),
+                  blindAll
+                    ? `Recorded: ${DECISION_WORDS[decision].toLowerCase()}. The agent's verdict now shows.`
+                    : `Recorded: ${DECISION_WORDS[decision].toLowerCase()}.`,
+                  // in a blind review the panel stays on the paper, so its revealed verdict shows
+                  blindAll ? undefined : () => advance(row.paper.id),
                 )
               }
               onAgree={() =>
@@ -278,10 +323,21 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
 
 // ---- progress ---------------------------------------------------------------------------------
 
-function Progress({ rows, facts, onShow }: { rows: Row[]; facts: FilterFacts; onShow: (id: string, chip: Chip) => void }) {
+function Progress({
+  rows,
+  facts,
+  blindAll,
+  onShow,
+}: {
+  rows: Row[];
+  facts: FilterFacts;
+  blindAll: boolean;
+  onShow: (id: string, chip: Chip) => void;
+}) {
   const sample = facts.calibration.sample;
   const labelled = rows.filter((r) => r.inSample && r.person).length;
-  const screened = rows.filter((r) => r.agent).length;
+  const withheld = new Set(blindAll ? facts.hidden : []); // screened, the verdict waiting for the person (H8-4)
+  const screened = rows.filter((r) => r.agent || withheld.has(r.paper.id)).length;
   const due = facts.checks_due.length;
   const manual = screened === 0 && rows.length > 0 && rows.every((r) => r.person);
   // a hidden verdict stays out of the totals too, or the counts would give it away
@@ -291,7 +347,8 @@ function Progress({ rows, facts, onShow }: { rows: Row[]; facts: FilterFacts; on
     if (blind(r)) waiting += 1;
     else if (r.final) counts[r.final] += 1;
   }
-  const unscreened = rows.length - waiting - counts.include - counts.exclude - counts.unsure;
+  const blindWaiting = rows.filter((r) => !r.final && withheld.has(r.paper.id)).length;
+  const unscreened = rows.length - waiting - blindWaiting - counts.include - counts.exclude - counts.unsure;
   const { agreement, kappa, n, disagreements } = facts.calibration;
   const steps = [
     {
@@ -318,6 +375,7 @@ function Progress({ rows, facts, onShow }: { rows: Row[]; facts: FilterFacts; on
         <span className="tally exclude">{counts.exclude} exclude</span>
         <span className="tally unsure">{counts.unsure} unsure</span>
         {waiting > 0 && <span className="tally">{waiting} awaiting your calibration label</span>}
+        {blindWaiting > 0 && <span className="tally">{blindWaiting} hidden until you decide</span>}
         {unscreened > 0 && <span className="tally">{unscreened} not screened</span>}
       </div>
       {n > 0 && (
@@ -523,6 +581,8 @@ function Screen({
   onMove,
   onDecide,
   onAgree,
+  blindAll = false,
+  withheld = false,
 }: {
   slug: string;
   row: Row;
@@ -530,6 +590,10 @@ function Screen({
   editable: boolean;
   named: boolean;
   busy: boolean;
+  /** A two-reviewer review: the person decides blind, so there is no one-click agreement (H8-4). */
+  blindAll?: boolean;
+  /** The server withholds the agent's verdict on this paper until the person decides. */
+  withheld?: boolean;
   onOpen: () => void;
   onMove: (step: number) => void;
   onDecide: (decision: DecisionValue, ids: string[], reason: string, note: string) => void;
@@ -547,7 +611,7 @@ function Screen({
   const deciding = editable && (row.person === null || changing);
   // a paper the agent could not screen (criterion "unscreened", H7-1) has nothing to agree with
   const canAgree =
-    editable && row.agent !== null && row.agent.criterion !== "unscreened" && !hidden && row.person === null;
+    editable && !blindAll && row.agent !== null && row.agent.criterion !== "unscreened" && !hidden && row.person === null;
 
   useEffect(() => {
     let live = true;
@@ -644,7 +708,9 @@ function Screen({
 
       <section className="agent-verdict" aria-label="The agent's screening">
         <h3>The agent</h3>
-        {row.agent === null ? (
+        {row.agent === null && withheld ? (
+          <HiddenVerdict />
+        ) : row.agent === null ? (
           <p className="quiet">The agent has not screened this paper yet.</p>
         ) : hidden ? (
           <div className="blind">

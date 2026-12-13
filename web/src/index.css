@@ -1307,3 +1307,14 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .fulltext-counts dd { margin: 0; font-size: 1.25rem; font-weight: 700; }
 .retrieval, .study { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
 .retrieval p, .study p { margin: 0; }
+
+/* Independent blind screening (H8-4): the Disagreements panel. */
+.dual { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem 1.15rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); }
+.dual h3, .dual p { margin: 0; }
+.dual-figures { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.6rem; }
+.dual-figures div { display: flex; flex-direction: column-reverse; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 0.6rem; }
+.dual-figures dt { font-size: 0.8125rem; color: var(--ink-soft); }
+.dual-figures dd { margin: 0; font-weight: 700; }
+.dual-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.75rem; }
+.dual-item { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+.dual-item .verdict-line { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; }

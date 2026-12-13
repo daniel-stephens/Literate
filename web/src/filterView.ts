@@ -74,6 +74,8 @@ export interface FilterFacts {
   calibration: Calibration;
   checks_due: string[];
   check: BlindCheckFact | null;
+  /** Papers whose agent verdict the server withholds until the person decides (H3-6, H8-4). */
+  hidden: string[];
 }
 
 /** The filter facts of a draft, with empty defaults for anything missing. */
@@ -95,6 +97,7 @@ export function filterFacts(draft: Record<string, unknown> | null): FilterFacts 
     },
     checks_due: list<string>(draft?.checks_due),
     check: (draft?.check as BlindCheckFact | undefined) ?? null,
+    hidden: list<string>(draft?.hidden),
   };
 }
 
@@ -121,8 +124,10 @@ export interface Row {
 
 const ORDER: Record<string, number> = { unsure: 0, include: 1, exclude: 2 };
 
-/** One row per library paper: what waits for the person first, then unsure, include, exclude. */
-export function filterRows(papers: Paper[], facts: FilterFacts): Row[] {
+/** One row per library paper: what waits for the person first, then unsure, include, exclude.
+ * With ``blindAll`` (a two-reviewer review, H8-4) every paper without the person's decision needs
+ * them, since each must be decided blind. */
+export function filterRows(papers: Paper[], facts: FilterFacts, blindAll = false): Row[] {
   const agent = new Map(facts.decisions.map((d) => [d.paper_id, d]));
   const person = new Map(facts.human_decisions.map((d) => [d.paper_id, d]));
   const sample = new Set(facts.calibration.sample);
@@ -144,7 +149,7 @@ export function filterRows(papers: Paper[], facts: FilterFacts): Row[] {
       inCheck,
       due: isDue,
       disagrees: a !== null && p !== null && a.decision !== p.decision,
-      needsYou: ((inSample || inCheck) && p === null) || isDue,
+      needsYou: ((inSample || inCheck || blindAll) && p === null) || isDue,
       final,
       shown: hidden ? null : final,
     };

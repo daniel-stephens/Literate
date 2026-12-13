@@ -560,6 +560,8 @@ export interface FulltextReport {
   study: string;
   agent: ScreeningRecord | null;
   final: { decision: ScreeningRecord; source: "person" | "agent" } | null;
+  /** The agent's verdict exists but waits for the person's blind decision (H8-4; older servers omit it). */
+  hidden?: boolean;
 }
 
 /** The full-text boxes of the PRISMA 2020 flow diagram (core/fulltext.py FulltextCounts). */
@@ -578,6 +580,44 @@ export interface FulltextCounts {
 export interface FulltextState {
   reports: FulltextReport[];
   counts: FulltextCounts;
+}
+
+/** A paper on which the person's blind decision and the agent's differ (core/dual.py Disagreement). */
+export interface DualDisagreement {
+  paper_id: string;
+  /** The person's blind decision. */
+  person: "include" | "exclude" | "unsure";
+  person_criterion?: string;
+  person_reason?: string;
+  /** The agent's decision as it stood before the reveal. */
+  agent: "include" | "exclude" | "unsure";
+  agent_criterion?: string;
+  agent_reason?: string;
+  adjudication: "include" | "exclude" | "unsure" | null;
+  adjudicated_by: string | null;
+  adjudication_reason?: string | null;
+  settled: boolean;
+}
+
+/** Independent blind screening at one screening checkpoint (core/dual.py PhaseReport). */
+export interface DualPhase {
+  stage: string;
+  candidates: number;
+  without_blind: string[];
+  pairs: number;
+  agreement: number | null;
+  kappa: number | null;
+  prevalence: number | null;
+  final_includes: number;
+  recall: number | null;
+  disagreements: DualDisagreement[];
+  unsettled: number;
+}
+
+/** ``GET /dual``: whether the review screens blind with two reviewers, and each phase (H8-4). */
+export interface DualState {
+  dual: boolean;
+  phases: DualPhase[];
 }
 
 export class ApiError extends Error {
@@ -849,4 +889,11 @@ export const api = {
   /** Link reports of one study, naming its primary report; they count as one study. */
   linkStudy: (slug: string, by: string, reports: string[], primary: string) =>
     call<{ study: unknown }>("POST", `/projects/${enc(slug)}/fulltext/studies`, { by, reports, primary }),
+  /** Independent blind screening: agreement and disagreements per screening phase (H8-4). */
+  dual: (slug: string) => call<DualState>("GET", `/projects/${enc(slug)}/dual`),
+  /** Settle a disagreement; ``by`` names the adjudicator, who may differ from the screener. */
+  adjudicate: (
+    slug: string,
+    body: { by: string; stage: string; paper: string; decision: string; criterion: string; reason: string },
+  ) => call<{ adjudication: ScreeningRecord }>("POST", `/projects/${enc(slug)}/dual/adjudications`, body),
 };
