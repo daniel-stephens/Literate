@@ -8,15 +8,18 @@ A scoping review reports its information sources and full search strategy (PRISM
   ``plan.vNNN.yaml`` and the newest full run of each query (:func:`~literate.core.flow.plan_runs`);
   a planned query with no run is reported as not run, never left out;
 - each merged snowball round comes from its draft and its lookup runs;
+- each imported database export (H8-2) comes from its import run: source, platform, source type,
+  query, date of search, limits, filters, file and SHA-256, and hits, as PRISMA-S items 1-3, 8, 9
+  and 13 ask (Rethlefsen et al., Syst Rev 2021;10:39);
 - the upload and deduplication counts are :func:`~literate.core.prisma.identification`'s, so they
   match ``prisma.json``.
 
 :func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has its
 searches by row: one per database search, one per plan whose file is missing, one per
 snowball round (papers added, and why its draft or runs could not be read), one per citation source
-and direction, and one for uploads. Only the Markdown has the concepts, the seed check, the
-results approver, the seed-paper, candidate, shown and selected counts, the deduplication counts
-and the limits of the search.
+and direction, one per imported export, and one for uploads. Only the Markdown has the concepts,
+the seed check, the results approver, the seed-paper, candidate, shown and selected counts, the
+deduplication counts and the limits of the search.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 
@@ -38,7 +41,7 @@ from literate.core.flow import (
     plan_runs,
 )
 from literate.core.models import Event, SearchRun
-from literate.core.prisma import Identification, identification
+from literate.core.prisma import IMPORT_RUN, Identification, identification
 from literate.core.queryplan import plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
@@ -60,13 +63,23 @@ STRATEGY_COLUMNS = (
     "limit",
     "run_id",
     "approved_by",
+    "platform",
+    "limits",
+    "filters",
+    "source_type",
+    "file",
+    "file_sha256",
 )
 """The CSV's columns. ``source`` is ``database``, ``plan`` (a plan whose file is missing),
 ``snowball`` (a round: papers added in ``records``), ``references`` or ``citations`` (citation
-searching) or ``upload``; ``version`` is the plan's or the snowball round's. ``approved_by`` is who
-approved the queries on ``plan`` and ``database`` rows, and who approved the selection on
-``snowball``, ``references`` and ``citations`` rows."""
+searching), ``import`` (an imported database export) or ``upload``; ``version`` is the plan's or the
+snowball round's. ``approved_by`` is who approved the queries on ``plan`` and ``database`` rows, who
+approved the selection on ``snowball``, ``references`` and ``citations`` rows, and who imported the
+file on ``import`` rows. The last six columns are filled on ``import`` rows only; there
+``searched_at`` is the date the person ran the search and ``records`` the records in the file."""
 NOT_RUN = "not run"
+INGEST_ATTACHED = "ingest.attached"
+"""``literate.ingest.ingest.INGEST_ATTACHED``: an upload that became an imported record's text."""
 
 
 class _Frozen(BaseModel):
@@ -144,12 +157,40 @@ class CitationSearch(_Frozen):
     """Lookup runs named by the draft that could not be read (left out of the table)."""
 
 
+class ImportSearch(_Frozen):
+    """A database export a person imported (H8-2), with their account of the search."""
+
+    run_id: str
+    source: str | None
+    source_type: str | None
+    platform: str | None = None
+    query: str | None = None
+    searched_on: date | None = None
+    limits: str | None = None
+    filters: str | None = None
+    file: str | None = None
+    file_sha256: str | None = None
+    records: int
+    """Records in the file, before any deduplication."""
+    duplicates: int
+    within_file_duplicates: int
+    added: int
+    imported_by: str | None = None
+    imported_at: datetime | None = None
+    protocol_version: int | None = None
+    run_missing: str | None = None
+    """Why the import run could not be read; the counts then come from its merge event."""
+
+
 class SearchStrategy(_Frozen):
     """Everything the appendix reports."""
 
     plans: tuple[PlanSearch, ...]
     citation_searches: tuple[CitationSearch, ...]
     identification: Identification
+    imports: tuple[ImportSearch, ...] = ()
+    uploads_attached: int = 0
+    """Uploaded PDFs that became the full text of an imported record (``ingest.attached``)."""
 
 
 def search_strategy(store: ProjectStore) -> SearchStrategy:
@@ -163,8 +204,59 @@ def search_strategy(store: ProjectStore) -> SearchStrategy:
         else:
             rounds.append(_round(store, events, merge))
     return SearchStrategy(
-        plans=tuple(plans), citation_searches=tuple(rounds), identification=identification(store)
+        plans=tuple(plans),
+        citation_searches=tuple(rounds),
+        identification=identification(store),
+        imports=_imports(store, events),
+        uploads_attached=sum(1 for e in events if e.kind == INGEST_ATTACHED),
     )
+
+
+def _imports(store: ProjectStore, events: list[Event]) -> tuple[ImportSearch, ...]:
+    """The first ``papers.merged`` of each import run (H8-2), with the run's search details."""
+    found: list[ImportSearch] = []
+    seen: set[str] = set()
+    for event in events:
+        run_id = event.data.get(IMPORT_RUN)
+        if event.kind != PAPERS_MERGED or not isinstance(run_id, str) or run_id in seen:
+            continue
+        seen.add(run_id)
+        counted = ImportSearch(
+            run_id=run_id,
+            source=None,
+            source_type=None,
+            records=int(event.data.get("identified", 0)),
+            duplicates=int(event.data.get("duplicates", 0)),
+            within_file_duplicates=int(event.data.get("within_file_duplicates", 0)),
+            added=int(event.data.get("added", 0)),
+        )
+        try:
+            run = store.read_search_run(run_id)
+        except (UnknownRecordError, CorruptProjectError) as exc:
+            found.append(counted.model_copy(update={"run_missing": str(exc)}))
+            continue
+        found.append(
+            counted.model_copy(
+                update={
+                    "source": run.database,
+                    "source_type": run.source_type,
+                    "platform": run.platform,
+                    "query": run.query,
+                    "searched_on": run.searched_on,
+                    "limits": run.limits,
+                    "filters": run.filters,
+                    "file": run.file,
+                    "file_sha256": run.file_sha256,
+                    "records": run.records_in_file
+                    if run.records_in_file is not None
+                    else len(run.records),
+                    "imported_by": run.by,
+                    "imported_at": run.time,
+                    "protocol_version": run.protocol_version,
+                }
+            )
+        )
+    return tuple(found)
 
 
 def _first_merges(events: Iterable[Event]) -> list[Event]:
@@ -355,6 +447,16 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         ]
     for plan in strategy.plans:
         out += _plan_md(plan)
+    if strategy.imports:
+        out += [
+            "## Imported database exports",
+            "",
+            "Searches a person ran in the source's own interface and imported as the export file "
+            "the source gave; the details below are theirs, recorded at import.",
+            "",
+        ]
+        for imported in strategy.imports:
+            out += _import_md(imported)
     out += ["## Citation searching", ""]
     if not strategy.citation_searches:
         out += ["No citation searching (snowballing) was added to the library.", ""]
@@ -365,6 +467,14 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         "## Other sources",
         "",
         f"Papers uploaded by hand: {ident.records_from_uploads}.",
+        *(
+            [
+                f"Uploaded PDFs that were the full text of an imported record (not counted "
+                f"again): {strategy.uploads_attached}."
+            ]
+            if strategy.uploads_attached
+            else []
+        ),
         "",
         "## Deduplication",
         "",
@@ -436,6 +546,43 @@ def _search_md(search: DatabaseSearch) -> list[str]:
         facts += f"; run `{search.run_id}`."
     fence = _fence(search.query)
     return [head, "", facts, "", f"{fence}text", search.query, fence, ""]
+
+
+def _import_md(found: ImportSearch) -> list[str]:
+    out = [f"### {found.source or 'Source not recorded'} (import `{found.run_id}`)", ""]
+    counts = (
+        f"{_n(found.records, 'record')} in the file; duplicates removed: {found.duplicates} "
+        f"({found.within_file_duplicates} within the file); added: {found.added}."
+    )
+    if found.run_missing is not None:
+        return [*out, f"The import run could not be read ({found.run_missing}). {counts}", ""]
+    out += [
+        "| Field | Value |",
+        "|---|---|",
+        f"| Source | {_cell(found.source)} |",
+        f"| Source type | {_cell(found.source_type)} |",
+        f"| Platform | {_cell(found.platform)} |",
+        f"| Date of search | {found.searched_on or 'not recorded'} |",
+        f"| Limits | {_cell(found.limits)} |",
+        f"| Filters | {_cell(found.filters)} |",
+        f"| File | {_cell(found.file)} |",
+        f"| SHA-256 | {_cell(found.file_sha256)} |",
+        f"| Imported | {_when(found.imported_at)} by {found.imported_by or 'not recorded'} "
+        f"({_protocol(found.protocol_version)}) |",
+        "",
+        counts,
+        "",
+    ]
+    query = found.query or ""
+    fence = _fence(query)
+    return [*out, f"{fence}text", query, fence, ""]
+
+
+def _cell(value: str | None) -> str:
+    """A Markdown table cell: ``none recorded`` when empty, pipes and newlines escaped."""
+    if not value:
+        return "none recorded"
+    return " ".join(value.split()).replace("|", "\\|")
 
 
 def _code(text: str) -> str:
@@ -613,9 +760,34 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
                     found.approved_by or "",
                 ]
             )
+    for imp in strategy.imports:
+        rows.append(
+            [
+                "import",
+                "",
+                _num(imp.protocol_version),
+                imp.source or "",
+                imp.query or "",
+                imp.searched_on.isoformat() if imp.searched_on else "",
+                "not recorded" if imp.run_missing else "imported",
+                f"import run could not be read ({imp.run_missing})" if imp.run_missing else "",
+                str(imp.records),
+                "",
+                "",
+                imp.run_id,
+                imp.imported_by or "",
+                imp.platform or "",
+                imp.limits or "",
+                imp.filters or "",
+                imp.source_type or "",
+                imp.file or "",
+                imp.file_sha256 or "",
+            ]
+        )
     uploads = strategy.identification.records_from_uploads
     rows.append(["upload", "", "", "", "", "", "", "", str(uploads), "", "", "", ""])
-    return table(STRATEGY_COLUMNS, rows)
+    width = len(STRATEGY_COLUMNS)
+    return table(STRATEGY_COLUMNS, [row + [""] * (width - len(row)) for row in rows])
 
 
 def _iso(time: datetime | None) -> str:
