@@ -355,6 +355,6 @@ function NewReview({ onCreated }: { onCreated: (slug: string) => void }) {
 
 const REVIEW_TYPES = [
   { id: "scoping", label: "Scoping", text: "Map what has been studied. Fully supported." },
-  { id: "systematic", label: "Systematic", text: "Answer a focused question with two reviewers. Settings only for now." },
+  { id: "systematic", label: "Systematic", text: "Answer a focused question: blind screening at two steps, appraisal and certainty." },
   { id: "rapid", label: "Rapid", text: "A faster, lighter systematic review. Settings only for now." },
 ] as const;
