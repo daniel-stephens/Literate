@@ -340,6 +340,7 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - H5-11 Web UI: the answer grid moves to Synthesis as the read-only summary (owner's request).
 - H5-12 The chat knows the paper on screen in the Review workspace (owner's request).
 - H5-17 Web UI: remove the Insights view (owner's change, 2026-12-06); `GET /projects/{slug}/insights` stays.
+- H5-19 Web UI: the New review form no longer calls Systematic "settings only"; every file in Downloads says what it holds (owner's test, 2026-12-14).
 
 **H6 — Findings from the first live eval** (run `eval-benchmarks-20261020`, #106; in order). H6 comes
 before the remaining H5 items: H5-2 and H5-3 are the owner's web UI work in progress.

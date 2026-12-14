@@ -81,6 +81,16 @@ describe("Projects", () => {
     );
   });
 
+  it("offers Systematic as a working review type and Rapid as settings only (H5-19)", async () => {
+    stubFetch(() => [200, { projects: [] }]);
+    render(<App />);
+    const option = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}`) }).closest("label");
+    expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
+    expect(option("Systematic")).toHaveTextContent("blind screening at two steps, appraisal and certainty");
+    expect(option("Systematic")).not.toHaveTextContent("Settings only");
+    expect(option("Rapid")).toHaveTextContent("Settings only for now.");
+  });
+
   it("shows the first-run steps inside the reviews column when there are no reviews", async () => {
     stubFetch(() => [200, { projects: [] }]);
     render(<App />);
