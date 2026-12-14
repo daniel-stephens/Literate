@@ -868,6 +868,21 @@ export const api = {
   /** Write every export file now (PRISMA, BibTeX and the CSV tables). */
   exportAll: (slug: string) => call<{ files: string[] }>("POST", `/projects/${enc(slug)}/export`),
   reportUrl: (slug: string, name: string) => `/api/projects/${enc(slug)}/reports/${enc(name)}`,
+  /** One export file's text, for the Downloads panel's viewer; errors carry the API's message. */
+  reportText: async (slug: string, name: string): Promise<string> => {
+    let response: Response;
+    try {
+      response = await fetch(`/api/projects/${enc(slug)}/reports/${enc(name)}`);
+    } catch {
+      throw new ApiError(0, OFFLINE);
+    }
+    if (!response.ok) {
+      const data: unknown = await response.json().catch(() => null);
+      if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE);
+      throw new ApiError(response.status, detail(data) ?? `GET ${name}: HTTP ${response.status}`);
+    }
+    return response.text();
+  },
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
   /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */

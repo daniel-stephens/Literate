@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ReportsPanel from "./ReportsPanel";
@@ -72,5 +72,106 @@ describe("ReportsPanel", () => {
     await screen.findByText("charting.csv");
     await userEvent.click(screen.getByRole("button", { name: "Export now" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("disk full"));
+  });
+});
+
+/** A server with every file written; GET of a file returns `contents[name]`, or a 404 detail. */
+function serving(contents: Record<string, string>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url === "/api/projects/demo/reports") {
+        return new Response(JSON.stringify({ files: files(true).map((f) => ({ ...f, exists: f.name !== "report.md" })), report_version: null }));
+      }
+      const name = decodeURIComponent(url.replace("/api/projects/demo/reports/", ""));
+      if (name in contents) return new Response(contents[name]);
+      return new Response(JSON.stringify({ detail: `${name} has not been written yet; export first` }), { status: 404 });
+    }),
+  );
+}
+
+describe("ReportsPanel viewer (H5-18)", () => {
+  it("offers View on every written file but the zip, and none on a file not written yet", async () => {
+    serving({});
+    render(<ReportsPanel slug="demo" revision={0} />);
+    await screen.findByText("charting.csv");
+    const viewable = NAMES.filter((n) => n !== "availability.zip" && n !== "report.md");
+    for (const name of viewable) expect(screen.getByRole("button", { name: `View ${name}` })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View availability.zip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "View report.md" })).toBeNull(); // not written yet
+    expect(screen.getAllByRole("button", { name: /^View / })).toHaveLength(viewable.length);
+  });
+
+  it("shows a Markdown file's headings, lists, tables and code, and never its HTML", async () => {
+    serving({
+      "methods.md": [
+        "# Methods",
+        "",
+        "Version [2](../protocol/q.yaml \"protocol.version\") <script>alert(1)</script>",
+        "",
+        "- one",
+        "",
+        "| runtime | USD |",
+        "|---|---|",
+        "| `openai` | 0.40 |",
+        "",
+        "```mermaid",
+        "flowchart TD",
+        "```",
+      ].join("\n"),
+    });
+    const { container } = render(<ReportsPanel slug="demo" revision={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "View methods.md" }));
+    const view = await screen.findByRole("region", { name: "Viewing methods.md" });
+    expect(await within(view).findByRole("heading", { name: "Methods" })).toBeInTheDocument();
+    expect(within(view).getByRole("listitem")).toHaveTextContent("one");
+    expect(within(view).getByRole("columnheader", { name: "runtime" })).toBeInTheDocument();
+    expect(within(view).getByRole("cell", { name: "openai" }).querySelector("code")).not.toBeNull();
+    expect(within(view).getByText("flowchart TD")).toBeInTheDocument();
+    expect(within(view).getByText(/<script>alert\(1\)<\/script>/)).toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
+    expect(within(view).getByText("2")).toHaveAttribute("title", "protocol.version");
+    // the Download link stays, and View toggles to Hide
+    expect(within(view).getByRole("link", { name: "Download" })).toHaveAttribute("href", "/api/projects/demo/reports/methods.md");
+    expect(within(view).getByRole("link", { name: "Download" })).toHaveAttribute("download");
+    expect(screen.getByRole("button", { name: "View methods.md" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(view).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Viewing methods.md" })).toBeNull();
+  });
+
+  it("shows a CSV file as a table with quoted commas, quotes and line breaks in their cells", async () => {
+    serving({ "screening.csv": 'id,reason\np-1,"Off topic, ""clearly""\nsecond line"\np-2,fine\n' });
+    render(<ReportsPanel slug="demo" revision={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "View screening.csv" }));
+    const view = await screen.findByRole("region", { name: "Viewing screening.csv" });
+    const table = await within(view).findByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["id", "reason"]);
+    const cells = within(table).getAllByRole("cell").map((td) => td.textContent);
+    expect(cells).toEqual(["p-1", 'Off topic, "clearly"\nsecond line', "p-2", "fine"]);
+    expect(within(view).getByText("2 rows")).toBeInTheDocument();
+  });
+
+  it("draws at most 500 rows of a CSV and says how many more the download holds", async () => {
+    const rows = Array.from({ length: 503 }, (_, i) => `p-${i},x`).join("\n");
+    serving({ "papers.csv": `id,title\n${rows}\n` });
+    render(<ReportsPanel slug="demo" revision={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "View papers.csv" }));
+    const view = await screen.findByRole("region", { name: "Viewing papers.csv" });
+    await within(view).findByRole("table");
+    expect(within(view).getAllByRole("row")).toHaveLength(501); // the header and 500 rows
+    expect(within(view).getByText("3 more rows are in the download.")).toBeInTheDocument();
+  });
+
+  it("indents JSON, and shows the error when a file fails to load", async () => {
+    serving({ "prisma.json": '{"screened":12,"included":[1,2]}' });
+    render(<ReportsPanel slug="demo" revision={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "View prisma.json" }));
+    const view = await screen.findByRole("region", { name: "Viewing prisma.json" });
+    await waitFor(() => expect(view.querySelector("pre")?.textContent).toBe('{\n  "screened": 12,\n  "included": [\n    1,\n    2\n  ]\n}'));
+    // one viewer at a time: opening another file replaces it
+    await userEvent.click(screen.getByRole("button", { name: "View references.bib" }));
+    const failed = await screen.findByRole("region", { name: "Viewing references.bib" });
+    expect(screen.queryByRole("region", { name: "Viewing prisma.json" })).toBeNull();
+    expect(await within(failed).findByRole("alert")).toHaveTextContent("references.bib has not been written yet; export first");
   });
 });
