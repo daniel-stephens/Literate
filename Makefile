@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test web-check eval web clean
+.PHONY: setup install-dev web-setup check format lint type test web-check eval web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -47,9 +47,11 @@ lint:
 type:
 	$(VENV)/bin/mypy src
 
-## test: unit tests only; they never call a real LLM or the network
+## test: unit tests only; they never call a real LLM or the network. The server's tests need Postgres:
+## with no DATABASE_URL set, scripts/dev-db.sh starts the db service of compose.dev.yaml (needs Docker).
+WITH_DB = if [ -z "$$DATABASE_URL" ]; then DATABASE_URL=$$(scripts/dev-db.sh) || exit 1; export DATABASE_URL; fi;
 test:
-	$(VENV)/bin/pytest
+	@$(WITH_DB) $(VENV)/bin/pytest
 
 ## web-check: the web UI's lint, type-checked build and tests (AGENTS.md §3)
 web-check:
@@ -71,6 +73,11 @@ web:
 	@trap 'kill 0' INT TERM EXIT; \
 	$(VENV)/bin/literate serve & \
 	cd web && npm run dev
+
+## server: the Django server (SPEC §3.10) on 127.0.0.1:8001, after its migrations; Postgres as for `test`
+server:
+	@$(WITH_DB) $(PY) -m literate_server migrate --noinput && \
+		$(PY) -m literate_server runserver 127.0.0.1:8001
 
 clean:
 	rm -rf $(VENV) .mypy_cache .ruff_cache .pytest_cache build *.egg-info src/*.egg-info
