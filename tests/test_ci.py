@@ -26,3 +26,11 @@ def test_ci_has_node_for_the_web_ui() -> None:
     assert node and int(str(node[0]["with"]["node-version"])) >= 24  # web/package.json engines
     names = [str(s.get("uses", "")) + str(s.get("run", "")) for s in steps]
     assert names.index(str(node[0]["uses"])) < names.index("make setup")
+
+
+def test_ci_runs_the_browser_tests_in_their_own_job() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    runs = [step.get("run", "").strip() for step in workflow["jobs"]["e2e"]["steps"]]
+    assert "make setup" in runs and "make e2e" in runs  # H9-3
+    assert runs.index("make setup") < runs.index("make e2e")
+    assert all("e2e" not in step.get("run", "") for step in workflow["jobs"]["check"]["steps"])
