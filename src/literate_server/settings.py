@@ -41,7 +41,7 @@ ROOT_URLCONF = "literate_server.urls"
 ASGI_APPLICATION = "literate_server.asgi.application"
 WSGI_APPLICATION = "literate_server.wsgi.application"
 
-_database: dict[str, Any] = dict(dj_database_url.parse(CONFIG.database_url, conn_max_age=60))
+_database: dict[str, Any] = dict(dj_database_url.parse(CONFIG.database_url, conn_max_age=0))
 _database.setdefault("OPTIONS", {})["connect_timeout"] = 5
 DATABASES = {"default": _database}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

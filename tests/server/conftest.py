@@ -10,7 +10,7 @@ import pytest
 
 if os.environ.get("DATABASE_URL"):
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "literate_server.settings")
-    os.environ.setdefault("LITERATE_ENV", "dev")
+    os.environ["LITERATE_ENV"] = "dev"  # a shell exporting staging or production must not leak in
     # pytest-django configured itself before this conftest was read; set Django up now.
     django.setup()
 
