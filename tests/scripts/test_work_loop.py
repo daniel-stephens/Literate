@@ -243,6 +243,8 @@ def test_review_reads_ci_by_default_and_runs_make_check_only_when_asked() -> Non
     assert "CHECK_STATUS -ne 8" in script and "exit status: n/a" in script
     assert script.index("no checks reported") < script.index("SECONDS >= APPEAR_BY")
     assert "--watch" not in script
+    assert "(pass|fail|skipping|cancel)" in script  # a GitHub error is not a CI result
+    assert "pushed during the wait" in script
     prompt = (ROOT / "prompts" / "review.md").read_text()
     assert "REVIEW_CHECK=local" in prompt and "no further round" in prompt
 

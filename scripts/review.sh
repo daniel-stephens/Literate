@@ -80,9 +80,18 @@ if [[ "$CHECK_MODE" == ci ]]; then
     set -e
     if [[ ! -s "$CHECK_LOG" ]] || grep -qi 'no checks reported' "$CHECK_LOG"; then
       if (( SECONDS >= APPEAR_BY )); then CHECK_MODE=local; break; fi
-    elif [[ $CHECK_STATUS -ne 8 ]]; then
+    elif [[ $CHECK_STATUS -ne 8 ]] && grep -qE $'\t(pass|fail|skipping|cancel)' "$CHECK_LOG"; then
       { echo "source: CI (gh pr checks $PR); make check was not run in this checkout"
+        REVIEWED_SHA="$(git -C "$WT" rev-parse HEAD)"
+        NOW_SHA="$(gh pr view "$PR" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
+        if [[ -n "$NOW_SHA" && "$NOW_SHA" != "$REVIEWED_SHA" ]]; then
+          echo "warning: CI's result is for $NOW_SHA, but this checkout is $REVIEWED_SHA (pushed during the wait)"
+        fi
         echo "exit status: $CHECK_STATUS"; } >> "$CHECK_LOG"
+      break
+    elif [[ $CHECK_STATUS -ne 8 && $CHECK_STATUS -ne 0 ]] && (( SECONDS >= FINISH_BY )); then
+      { echo "source: gh pr checks failed without check rows (a GitHub error, not a CI result)"
+        echo "exit status: n/a"; } >> "$CHECK_LOG"
       break
     elif (( SECONDS >= FINISH_BY )); then
       { echo "source: CI (gh pr checks $PR); still pending when review.sh stopped waiting"
