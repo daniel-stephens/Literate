@@ -79,7 +79,7 @@ _LOG_CORE = {"id", "project", "seq", "record", "recorded_at"}
 """The columns every log table has; the others are copied from the record."""
 
 
-def _lock(*key: object) -> None:
+def advisory_xact_lock(*key: object) -> None:
     """Take an advisory lock on ``key`` until the current transaction ends (call inside one)."""
     with connection.cursor() as cursor:
         cursor.execute(
@@ -284,7 +284,7 @@ class PostgresStore:
         number = 0
         try:
             with transaction.atomic():
-                _lock("document_versions", self._id, kind)
+                advisory_xact_lock("document_versions", self._id, kind)
                 number = (versions.aggregate(n=Max("number"))["n"] or 0) + 1
                 m.DocumentVersion.objects.create(
                     project_id=self._id, kind=kind, number=number, text=text
@@ -339,7 +339,7 @@ class PostgresStore:
         rows = table.objects.filter(project_id=self._id)
         try:
             with transaction.atomic():
-                _lock(table._meta.db_table, self._id)
+                advisory_xact_lock(table._meta.db_table, self._id)
                 seq = (rows.aggregate(n=Max("seq"))["n"] or 0) + 1
                 table.objects.create(project_id=self._id, seq=seq, record=data, **columns)
         except IntegrityError as exc:  # only if a writer bypassed the lock
@@ -520,7 +520,7 @@ class PostgresStore:
         name = validate_filename(name)
         blob = self._put(data)
         with transaction.atomic():
-            _lock("files", self._id)
+            advisory_xact_lock("files", self._id)
             names = self._keys(m.FileRow, "name")
             clash = [f for f in names if f != name and f.casefold() == name.casefold()]
             if clash and name not in names:
@@ -594,7 +594,7 @@ class PostgresStore:
         """Stop listing an attachment; it is kept as ``<nnn>-<name>``, ``nnn`` one above the
         project's highest. UnknownRecordError: none listed."""
         with transaction.atomic():
-            _lock("attachments", self._id)
+            advisory_xact_lock("attachments", self._id)
             row = self._attachment(name)
             kept_names = self._keys(m.AttachmentRow, "withdrawn_as", withdrawn_as__isnull=False)
             numbers = [int(k.group(1)) for n in kept_names if (k := _WITHDRAWN.match(n))]

@@ -9,8 +9,11 @@ from typing import Any
 
 import pytest
 from _pytest.outcomes import Skipped
+from pydantic import BaseModel, Field
 
+from literate.api.context import InputError
 from literate.core.machine import TransitionError
+from literate.core.models import CostRecord
 from literate.core.paths import InvalidNameError
 from literate.core.store import StoreError
 from tests.api.backends import UNPORTED, ApiBackend, ApiClient, route_of, route_table
@@ -140,6 +143,132 @@ def test_a_write_to_a_slug_that_cannot_be_a_project_is_a_422(backend: ApiBackend
     client = backend.client()
     _hold_route(client, [])
     assert client.post("/hold/Bad.Slug/w").status_code == 422
+
+
+def test_a_job_started_under_the_lock_sees_what_the_request_wrote(backend: ApiBackend) -> None:
+    """The lock holds no transaction: a job thread reads a file the request has just added (on
+    Django a transaction around the work would hide the row and make the job wait for ever)."""
+    backend.create("demo")
+    client = backend.client()
+
+    def add_and_read(slug: str) -> dict[str, Any]:
+        with client.context.writing(slug):
+            store = client.context.store(slug)
+            store.add_file("note.txt", b"written by the request")
+            runner = client.context.projects.runner(store)
+            job_id = runner.submit("read", lambda: store.read_file("note.txt").decode())
+            deadline = time.monotonic() + 10
+            while (outcome := runner.outcome(job_id)) is None:
+                assert time.monotonic() < deadline, "the job did not finish"
+                time.sleep(0.01)
+        return {"ok": outcome.ok, "result": outcome.result, "error": outcome.error}
+
+    client.add_route("POST", "/add-and-read/{slug}", add_and_read)
+    response = client.post("/add-and-read/demo")
+    assert response.json() == {"ok": True, "result": "written by the request", "error": None}
+
+
+def test_a_write_before_an_error_is_kept(backend: ApiBackend) -> None:
+    """A paid call's cost recorded under the lock survives an error after it (AGENTS §4)."""
+    backend.create("demo")
+    client = backend.client()
+
+    def cost_then_fail(slug: str) -> dict[str, str]:
+        with client.context.writing(slug):
+            cost = CostRecord(
+                runtime="fake", model="m", tokens_in=1, tokens_out=1, usd=0.5, prompt_hash="h"
+            )
+            client.context.store(slug).append("costs", cost)
+            raise InputError("the reply could not be stored")
+
+    client.add_route("POST", "/cost-then-fail/{slug}", cost_then_fail)
+    response = client.post("/cost-then-fail/demo")
+    assert response.status_code == 422
+    assert [c.usd for c in backend.open("demo").read("costs")] == [0.5]
+
+
+def test_the_lock_is_released_when_the_work_under_it_raises(backend: ApiBackend) -> None:
+    client = backend.client()
+    _hold_route(client, [])
+
+    def fail(slug: str) -> dict[str, str]:
+        with client.context.writing(slug):
+            raise TransitionError("refused")
+
+    client.add_route("POST", "/fail/{slug}", fail)
+    assert client.post("/fail/demo").status_code == 409
+    started = time.monotonic()
+    assert client.post("/hold/demo/after").status_code == 200  # not left waiting
+    assert time.monotonic() - started < HOLD_SECONDS + 5
+
+
+def test_a_dropped_connection_releases_the_lock(backend: ApiBackend) -> None:
+    """On Django the lock belongs to the database session: when the connection goes, so does the
+    lock, and the next write to the project is not left waiting."""
+    client = backend.client()
+    _hold_route(client, [])
+
+    def drop(slug: str) -> dict[str, str]:
+        with client.context.writing(slug):
+            if backend.is_django:
+                from django.db import connection
+
+                connection.close()  # as if the connection had broken under the lock
+        return {"dropped": slug}
+
+    client.add_route("POST", "/drop/{slug}", drop)
+    assert client.post("/drop/demo").status_code == 200
+    started = time.monotonic()
+    assert client.post("/hold/demo/after").status_code == 200
+    assert time.monotonic() - started < HOLD_SECONDS + 5
+
+
+# ---- what the framework itself answers -----------------------------------------------------------
+
+
+class Body(BaseModel):
+    by: str
+    count: int = Field(ge=1)
+
+
+def _body_route(client: ApiClient) -> None:
+    def echo(body: Body) -> dict[str, Any]:
+        return body.model_dump()
+
+    client.add_route("POST", "/echo", echo)
+
+
+def test_a_body_is_read_and_checked_alike(backend: ApiBackend) -> None:
+    client = backend.client()
+    _body_route(client)
+    assert client.post("/echo", json={"by": "dana", "count": 2}).json() == {
+        "by": "dana",
+        "count": 2,
+    }
+    for bad in ({"by": "dana"}, {"by": "dana", "count": 0}, {"count": 2}):
+        response = client.post("/echo", json=bad)
+        assert response.status_code == 422, bad
+        assert list(response.json()) == ["detail"] and response.json()["detail"], bad
+
+
+def test_a_body_that_is_not_json_is_a_422(backend: ApiBackend) -> None:
+    client = backend.client()
+    _body_route(client)
+    response = client.post(
+        "/echo", content=b"{not json", headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 422
+    assert list(response.json()) == ["detail"] and response.json()["detail"]
+
+
+def test_a_wrong_method_and_an_unknown_path_answer_with_a_detail(backend: ApiBackend) -> None:
+    client = backend.client()
+    _body_route(client)
+    wrong = client.get("/echo")
+    assert wrong.status_code == 405 and wrong.json() == {"detail": "Method Not Allowed"}
+    assert "POST" in wrong.headers["allow"]
+    unknown = client.get("/no/such/path")
+    assert unknown.status_code == 404 and unknown.json() == {"detail": "Not Found"}
 
 
 # ---- the harness ---------------------------------------------------------------------------------

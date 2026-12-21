@@ -9,7 +9,9 @@ as a Postgres advisory lock (:mod:`literate_server.locks`). Errors answer as the
 
 from __future__ import annotations
 
+import atexit
 import importlib
+import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +20,7 @@ from django.conf import settings
 from django.db import DatabaseError, connection, connections
 from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Status
+from ninja.errors import HttpError
 
 from literate.api.context import (
     ERROR_STATUS,
@@ -85,6 +88,20 @@ def _internal_error(request: HttpRequest, exc: Exception | type[Exception]) -> H
     return HttpResponse("Internal Server Error", status=500, content_type="text/plain")
 
 
+PARSE_ERROR = "Cannot parse request body"
+"""What django-ninja says when a body is not valid JSON (an ``HttpError`` with status 400)."""
+
+
+def _http_error(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
+    """django-ninja's own errors, as ``{"detail"}``; a body that does not parse is a 422, as in
+    the FastAPI app."""
+    assert isinstance(exc, HttpError)
+    status = 422 if exc.status_code == 400 and str(exc).startswith(PARSE_ERROR) else exc.status_code
+    return HttpResponse(
+        json.dumps({"detail": str(exc)}), status=status, content_type="application/json"
+    )
+
+
 def create_api(
     files_dir: Path | None = None,
     runtime_factory: RuntimeFactory | None = None,
@@ -113,6 +130,7 @@ def create_api(
     api.get("/health", response={200: dict[str, str], 503: dict[str, str]})(health)
     for error, status in ERROR_STATUS.items():  # the same codes as the FastAPI app
         api.add_exception_handler(error, _error_handler(api, status))
+    api.add_exception_handler(HttpError, _http_error)
     api.add_exception_handler(Exception, _internal_error)
     for module in ROUTE_MODULES:
         importlib.import_module(module).register(api, context)
@@ -121,3 +139,6 @@ def create_api(
 
 api = create_api()
 """The server's API (``literate_server.urls``)."""
+# Django under ASGI has no shutdown hook of its own: when the process exits (uvicorn stops on
+# SIGTERM), let the running and queued jobs finish first, as the FastAPI app's lifespan does.
+atexit.register(api.context.projects.close)

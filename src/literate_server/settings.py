@@ -36,6 +36,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "literate_server.middleware.JsonErrors",  # 404 and 405 under /api as {"detail"}
 ]
 
 ROOT_URLCONF = "literate_server.urls"
