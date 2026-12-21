@@ -162,12 +162,12 @@ def test_editing_queries_is_refused_while_off(flow: ProjectFlow) -> None:
 
 @pytest.mark.search_off
 def test_the_project_status_says_searching_is_off(flow: ProjectFlow) -> None:
-    from literate.api.app import status_view
+    from literate.api.projects import status_view
 
     assert status_view(flow.store)["search"] is False
 
 
 def test_the_project_status_says_searching_is_on(flow: ProjectFlow) -> None:
-    from literate.api.app import status_view
+    from literate.api.projects import status_view
 
     assert status_view(flow.store)["search"] is True

@@ -18,7 +18,7 @@ from literate.export.methods import BUNDLED, BUNDLED_DIRS
 SRC = Path(__file__).resolve().parents[2] / "src" / "literate"
 OWN = {SRC / "core" / "store.py", SRC / "core" / "store_api.py"}
 STORE_TYPES = {"ProjectStore", "Store"}
-STORE_NAMES = {"store", "_store"}
+STORE_NAMES = {"store", "_store", "store_type"}  # store_type: a store class (ApiContext)
 """Names that hold a store by convention, whether a variable, a parameter or an attribute."""
 PROJECT_STORE_MEMBERS = {n for n in dir(ProjectStore) if not n.startswith("__")}
 STORE_MEMBERS = {n for n in vars(Store) if not n.startswith("_")}

@@ -22,9 +22,7 @@ authentication; ``literate serve`` binds to 127.0.0.1. Later stages add routes h
 
 from __future__ import annotations
 
-import asyncio
 import importlib
-import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -39,20 +37,29 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
 from literate import __version__
+from literate.api import projects as project_routes
 from literate.api.config import check_all, check_llm, server_config
 from literate.api.context import (
     ERROR_STATUS,
     ROUTER_MODULES,
     ApiContext,
     InputError,
-    JobNotFoundError,
     Projects,
     RecordNotFoundError,
     RuntimeFactory,
     runtime_chooser,
     thread_locks,
 )
-from literate.connectors.base import FACTORIES, searching_enabled
+from literate.api.projects import (
+    GoBack,
+    HumanAction,
+    NewProject,
+    RunAgent,
+    SendBack,
+    checkpoint_name,
+    event_stream,
+)
+from literate.connectors.base import FACTORIES
 from literate.core.amend import amend_protocol, amendments
 from literate.core.attachments import (
     MAX_ATTACHMENT_BYTES,
@@ -62,7 +69,7 @@ from literate.core.attachments import (
 )
 from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
-from literate.core.flow import ProjectFlow, require_searching
+from literate.core.flow import ProjectFlow
 from literate.core.guide import (
     GuideNotFoundError,
     add_screening_note,
@@ -76,36 +83,33 @@ from literate.core.guide import (
 from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
 from literate.core.holdout import accept_check
 from literate.core.insights import insights
-from literate.core.machine import ApprovalError, StageMachine, TransitionError
-from literate.core.models import Event, PaperRecord
+from literate.core.machine import ApprovalError, TransitionError
+from literate.core.models import PaperRecord
 from literate.core.overturns import (
     OVERTURN_BATCH,
     overturns,
     overturns_since_guide,
     stale_decisions,
 )
-from literate.core.paths import InvalidNameError, projects_root, validate_id, validate_slug
+from literate.core.paths import projects_root, validate_id
 from literate.core.review_config import (
     ReviewConfigError,
     http_url,
     load_config,
     save_config,
 )
-from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import (
     ProjectStore,
     UnknownRecordError,
 )
 from literate.core.store_api import Store, StoredFile
-from literate.core.synthesis_plan import require_plan
-from literate.core.views import checkpoint_view
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
-from literate.ingest.upload import UploadError, library_summary, submit_library, upload_data
+from literate.ingest.upload import UploadError, upload_data
 from literate.runtime.select import make_runtime
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
 from literate.stages.explore import explore_scoping
-from literate.stages.filter import check_rescreen, rescreen_with_guide, run_filter
+from literate.stages.filter import check_rescreen, rescreen_with_guide
 from literate.stages.guide_agent import check_draft, draft_guide
 from literate.stages.interview import (
     interview_ready,
@@ -115,7 +119,6 @@ from literate.stages.interview import (
     scoping_interview,
 )
 from literate.stages.learning import check_round, rounds_view, start_next_round
-from literate.stages.review import run_review
 from literate.stages.scoping import (
     accept_suggestion,
     load_question_lists,
@@ -125,43 +128,7 @@ from literate.stages.scoping import (
 from literate.stages.search import (
     edit_query_plan,
     prepare_plan_edit,
-    queries_ready,
-    run_query_agent,
-    run_searches,
 )
-from literate.stages.snowball import run_snowball
-from literate.stages.synthesis import run_synthesis
-
-API_ACTOR = "literate-api"
-"""The ``by`` on the project-creation transitions the API makes itself (never approvals)."""
-POLL_SECONDS = 0.5
-"""How often the event stream looks for new lines in ``events.jsonl``."""
-HEARTBEAT_SECONDS = 15.0
-"""Quiet time after which a followed stream sends a ``ping``, so a client can tell it is alive."""
-PING = "event: ping\ndata: \n\n"
-"""The heartbeat: a named event without an id, so the browser's ``Last-Event-ID`` is unchanged."""
-
-
-class NewProject(BaseModel):
-    """Body of ``POST /projects``."""
-
-    slug: str
-    name: str = Field(min_length=1, pattern=r"\S")
-    review_type: str
-    settings_bundle: str | None = None
-
-
-class HumanAction(BaseModel):
-    """Body of approve: the person's id (no default: an approval must name a person)."""
-
-    by: str
-
-
-class GoBack(HumanAction):
-    """Body of go-back: the person's id, the earlier checkpoint and why."""
-
-    to: str
-    note: str = ""
 
 
 class QueryEdit(BaseModel):
@@ -175,12 +142,6 @@ class PlanEdit(HumanAction):
     """Body of a query plan edit: the person's id and the queries they changed or added."""
 
     queries: list[QueryEdit] = Field(min_length=1)
-
-
-class SendBack(HumanAction):
-    """Body of send-back: the person's id and what the agent should change."""
-
-    note: str = Field(min_length=1, pattern=r"\S")
 
 
 class ProtocolEdit(HumanAction):
@@ -232,20 +193,6 @@ class TryCriteria(BaseModel):
 
     runtime: str | None = None
     model: str | None = None
-
-
-class RunAgent(BaseModel):
-    """Body of a run at a later checkpoint: like ``literate run <slug> <checkpoint>``."""
-
-    request: str = Field(default="", max_length=4000)
-    runtime: str | None = None
-    model: str | None = None
-    max_papers: int | None = Field(default=None, ge=1)
-    """For ``filter`` and ``review`` only: the most papers one run tries."""
-
-
-RUNNABLE = ("gather.search", "gather.snowball", "filter", "review", "synthesis")
-"""Checkpoints the generic run route runs; ``scoping`` has its own route (question files)."""
 
 
 class DecisionRow(BaseModel):
@@ -486,18 +433,7 @@ def create_app(
     @app.post("/projects", status_code=201)
     def create_project(body: NewProject) -> dict[str, Any]:
         """Create a project and submit its settings for the person's approval (like ``new``)."""
-        validate_slug(body.slug)  # no lock is created for a name that cannot be a project
-        with writing(body.slug):
-            created = ProjectFlow.create(
-                root,
-                body.slug,
-                body.name,
-                body.review_type,
-                body.settings_bundle or body.review_type,
-                by=API_ACTOR,
-                store_type=context.store_type,
-            )
-            return status_view(created.store)
+        return project_routes.create_project(context, body)
 
     @app.get("/config")
     def config() -> dict[str, Any]:
@@ -540,57 +476,32 @@ def create_app(
     @app.get("/projects")
     def list_projects() -> dict[str, Any]:
         """The slugs of every project."""
-        return {"projects": ProjectStore.list_projects(root)}
+        return project_routes.list_projects(context)
 
     @app.get("/projects/{slug}")
     def status(slug: str) -> dict[str, Any]:
         """Where the project is and what it has done and spent (like ``status --json``)."""
-        validate_slug(slug)  # no lock is created for a name that cannot be a project
-        with locked(slug):  # building the machine may repair project.yaml: serialise it
-            return status_view(ProjectStore.open(root, slug))
+        return project_routes.status(context, slug)
 
     @app.get("/projects/{slug}/checkpoints/{checkpoint}")
     def show(slug: str, checkpoint: str) -> dict[str, Any]:
         """The latest draft of a checkpoint (like ``show --json``)."""
-        return draft_view(ProjectStore.open(root, slug), _checkpoint(checkpoint))
+        return project_routes.show(context, slug, checkpoint)
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/approve")
     def approve(slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
         """Approve the checkpoint awaiting review, as a person; the only way a stage advances."""
-        with writing(slug):
-            project = flow(slug)  # built under the lock: it replays the log it will write to
-            brief_version = project.approve(_checkpoint(checkpoint), by=body.by)
-        return {
-            "approved": checkpoint,
-            "checkpoint": project.machine.current_checkpoint,
-            "status": project.machine.status,
-            "done": project.machine.is_done,
-            "brief_version": brief_version,
-        }
+        return project_routes.approve(context, slug, checkpoint, body)
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/send-back")
     def send_back(slug: str, checkpoint: str, body: SendBack) -> dict[str, Any]:
         """Send the draft awaiting review back to its agent with a note."""
-        with writing(slug):
-            project = flow(slug)
-            project.send_back(_checkpoint(checkpoint), body.note, by=body.by)
-        return {
-            "sent_back": checkpoint,
-            "checkpoint": project.machine.current_checkpoint,
-            "status": project.machine.status,
-            "note": body.note,
-        }
+        return project_routes.send_back(context, slug, checkpoint, body)
 
     @app.post("/projects/{slug}/go-back")
     def go_back(slug: str, body: GoBack) -> dict[str, Any]:
         """Return the review to an earlier checkpoint, which awaits the person's review again."""
-        with writing(slug):
-            project = flow(slug)
-            project.go_back(body.to, body.note.strip(), by=body.by)
-        return {
-            "checkpoint": project.machine.current_checkpoint,
-            "status": project.machine.status,
-        }
+        return project_routes.go_back(context, slug, body)
 
     @app.put("/projects/{slug}/checkpoints/scoping/protocol")
     def edit_protocol(slug: str, body: ProtocolEdit) -> dict[str, Any]:
@@ -625,20 +536,7 @@ def create_app(
     def start_job(
         slug: str, project: ProjectFlow, name: str, job: Any, *, stage: str
     ) -> dict[str, Any]:
-        """Mark the project busy and run ``job`` on its runner, its events under ``stage``.
-
-        Released only once the outcome is stored and ``job.done`` is written, so no write can land
-        between the run and the job's own record of it.
-        """
-        projects.claim(slug)
-        try:
-            job_id = projects.runner(project.store).submit(
-                name, job, on_finish=lambda _: projects.release(slug), stage=stage
-            )
-        except BaseException:
-            projects.release(slug)
-            raise
-        return {"job_id": job_id}
+        return project_routes.start_job(context, slug, project, name, job, stage=stage)
 
     @app.post("/projects/{slug}/checkpoints/scoping/run", status_code=202)
     def run_scoping_job(slug: str, body: RunScoping) -> dict[str, Any]:
@@ -856,65 +754,8 @@ def create_app(
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/run", status_code=202)
     def run_agent_job(slug: str, checkpoint: str, body: RunAgent) -> dict[str, Any]:
-        """Run a later checkpoint's agent (or the approved queries) as a background job.
-
-        Checks run under the write lock before anything is written, as for scoping.
-        """
-        checkpoint = _checkpoint(checkpoint)
-        if checkpoint == "scoping":  # defensive: the scoping route is registered first
-            raise InputError("run scoping with POST /projects/{slug}/checkpoints/scoping/run")
-        if checkpoint not in RUNNABLE:
-            raise InputError(f"{checkpoint} has no agent to run; a person completes it")
-        with writing(slug):
-            project = flow(slug)  # 404 for an unknown project, before input checks
-            require_searching(checkpoint)
-            if body.max_papers is not None and checkpoint not in ("filter", "review"):
-                raise InputError("max_papers is for filter and review only")
-            machine = project.machine
-            # "approved" cannot match here (approval moves the project on); kept as a guard
-            if machine.current_checkpoint != checkpoint or machine.status in (
-                "awaiting_review",
-                "approved",
-            ):
-                raise TransitionError(
-                    f"cannot run {checkpoint}: the project is at {machine.current_checkpoint} "
-                    f"({machine.status})"
-                )
-            if checkpoint == "synthesis":
-                require_plan(project.store)  # H8-6: systematic reviews need an approved plan
-            if checkpoint == "gather.search" and queries_ready(project):
-                if body.request or body.runtime or body.model:
-                    raise InputError(
-                        "the approved queries run without a model; request, runtime and model "
-                        "are for drafting a plan"
-                    )
-                return start_job(
-                    slug,
-                    project,
-                    "run gather.search",
-                    lambda: run_searches(project).model_dump(),
-                    stage=checkpoint,
-                )
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                kw: dict[str, Any] = {"request": body.request, "model": model}
-                if checkpoint == "gather.search":
-                    return run_query_agent(project, runtime, tracker, **kw).model_dump()
-                if checkpoint == "gather.snowball":
-                    return run_snowball(project, runtime, tracker, **kw).model_dump()
-                if checkpoint == "filter":
-                    outcome = run_filter(
-                        project, runtime, tracker, max_papers=body.max_papers, **kw
-                    )
-                    return outcome.model_dump()
-                if checkpoint == "review":
-                    return run_review(
-                        project, runtime, tracker, max_papers=body.max_papers, **kw
-                    ).model_dump()
-                return run_synthesis(project, runtime, tracker, **kw).model_dump()
-
-            return start_job(slug, project, f"run {checkpoint}", job, stage=checkpoint)
+        """Run a later checkpoint's agent (or the approved queries) as a background job."""
+        return project_routes.run_agent_job(context, slug, checkpoint, body)
 
     @app.put("/projects/{slug}/files/{name}")
     async def upload(slug: str, name: str, by: str, request: Request) -> dict[str, Any]:
@@ -1151,24 +992,7 @@ def create_app(
     def submit_manual(slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
         """Submit ``filter`` or ``review`` done by people alone, or ``gather.upload`` with the
         papers already in the library, like ``literate submit``."""
-        checkpoint = _checkpoint(checkpoint)
-        if checkpoint not in ("filter", "review", "gather.upload"):
-            raise InputError(
-                f"only filter, review and gather.upload are submitted by hand, not {checkpoint}"
-            )
-        with writing(slug):
-            project = flow(slug)
-            if checkpoint == "gather.upload":
-                try:
-                    report = submit_library(project, by=body.by)
-                except ApprovalError as exc:  # a non-person id is a bad input (422), as on upload
-                    raise UploadError(str(exc)) from exc
-                summary = library_summary(report.library_size)
-            elif checkpoint == "filter":
-                summary = project.submit_manual_filter(by=body.by)
-            else:
-                summary = project.submit_manual_review(by=body.by)
-        return {"summary": summary, "status": project.machine.status}
+        return project_routes.submit_manual(context, slug, checkpoint, body)
 
     @app.post("/projects/{slug}/answers")
     def answer(slug: str, body: Answers) -> dict[str, Any]:
@@ -1248,11 +1072,7 @@ def create_app(
     @app.post("/projects/{slug}/merges")
     def retry_merges(slug: str, body: HumanAction) -> dict[str, Any]:
         """Retry library merges that failed after an approval, like ``literate merge``."""
-        with writing(slug):  # refused while a job is running
-            outcomes = flow(slug).retry_merges(by=body.by)
-        return {
-            "merges": [{"key": k, "version": v, "merged": ok} for k, v, ok in outcomes],
-        }
+        return project_routes.retry_merges(context, slug, body)
 
     def paper_of(store: Store, paper_id: str) -> PaperRecord:
         validate_id(paper_id, "paper id")  # 422 for a name that cannot be a paper
@@ -1313,24 +1133,7 @@ def create_app(
     @app.get("/projects/{slug}/jobs/{job_id}")
     def job_status(slug: str, job_id: str) -> dict[str, Any]:
         """A job's state (``running``, ``done`` or ``failed``) and, once finished, its result."""
-        ProjectStore.open(root, slug)  # 404 for an unknown project
-        runner = projects.find(slug)
-        try:
-            if runner is None:
-                raise KeyError(job_id)
-            outcome = runner.outcome(job_id)
-        except KeyError:
-            raise JobNotFoundError(f"no job {job_id!r} in project {slug!r}") from None
-        if outcome is None or projects.is_busy(slug):
-            # "done" only once the project accepts writes again, so a UI that waits for it can
-            # act at once; the outcome is stored a moment before job.done and the release
-            return {"job_id": job_id, "state": "running"}
-        return {
-            "job_id": job_id,
-            "state": "done" if outcome.ok else "failed",
-            "result": outcome.result,
-            "error": outcome.error,
-        }
+        return project_routes.job_status(context, slug, job_id)
 
     @app.post("/projects/{slug}/chat")
     def chat(slug: str, body: ChatIn) -> dict[str, Any]:
@@ -1364,23 +1167,12 @@ def create_app(
         new_only: bool = False,
         last_event_id: str | None = Header(default=None),
     ) -> StreamingResponse:
-        """Every event as server-sent events, then new ones as they are recorded.
-
-        Where to start: after event ``after``; else after ``Last-Event-ID`` (what a browser sends
-        when it reconnects, so nothing is missed); else, with ``new_only``, after the events already
-        there when the request arrives (a UI that has just loaded the current state); else line 1.
-        """
-        store = ProjectStore.open(root, slug)  # 404 before the stream starts
-        start = after
-        if start is None and last_event_id is not None:
-            try:
-                start = max(0, int(last_event_id))
-            except ValueError:
-                start = None  # an id this server never sent: fall through
-        if start is None and new_only:
-            start = store.last_event_number()
+        """Every event as server-sent events, then new ones as they are recorded (where it starts:
+        :func:`~literate.api.projects.event_start`)."""
+        store = context.store(slug)  # 404 before the stream starts
+        start = project_routes.event_start(store, after, new_only, last_event_id)
         return StreamingResponse(
-            _event_stream(store, start or 0, follow),
+            _event_stream(store, start, follow),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
@@ -1389,32 +1181,6 @@ def create_app(
         app.include_router(importlib.import_module(module).router(context))
 
     return app
-
-
-def status_view(store: Store) -> dict[str, Any]:
-    """The facts of ``literate status --json``."""
-    machine = StageMachine(store)
-    return {
-        "slug": store.slug,
-        "name": store.meta.name,
-        "review_type": store.meta.review_type,
-        "settings_bundle": store.meta.settings_bundle,
-        "protocol_version": store.meta.protocol_version,
-        "checkpoint": machine.current_checkpoint,
-        "checkpoints": list(machine.checkpoints),
-        "status": machine.status,
-        "done": machine.is_done,
-        "papers": len(store.list_papers()),
-        "decisions": len(store.read("decisions")),
-        "answers": len(store.read("answers")),
-        "spent_usd": sum(c.usd for c in store.read("costs")),
-        "send_back_notes": machine.send_back_notes(machine.current_checkpoint),
-        "failure_reason": machine.failure_reason(),
-        "search": searching_enabled(),
-        "failed_merges": [
-            f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()
-        ],
-    }
 
 
 def paper_summary(paper: PaperRecord) -> dict[str, Any]:
@@ -1436,47 +1202,5 @@ def paper_summary(paper: PaperRecord) -> dict[str, Any]:
     }
 
 
-def draft_view(store: Store, checkpoint: str) -> dict[str, Any]:
-    """The facts of ``literate show --json`` for ``checkpoint`` (:func:`checkpoint_view`)."""
-    return checkpoint_view(store, checkpoint).facts
-
-
-def _checkpoint(name: str) -> str:
-    if not is_checkpoint(name) or name == "done":
-        expected = ", ".join(c for c in CHECKPOINTS if c != "done")
-        raise InvalidNameError(f"unknown checkpoint {name!r}; expected one of {expected}")
-    return name
-
-
-def _sse(number: int, event: Event) -> str:
-    """One server-sent event: the event's number as the id, its kind, and the record as JSON in
-    the form the store writes it (sorted keys), so a valid event goes out as it was written."""
-    line = json.dumps(event.model_dump(mode="json"), sort_keys=True)
-    return f"id: {number}\nevent: {event.kind}\ndata: {line}\n\n"
-
-
-async def _event_stream(store: Store, after: int, follow: bool) -> AsyncIterator[str]:
-    """The project's events after event ``after`` (ids are the store's event numbers), then new
-    ones.
-
-    :meth:`~literate.core.store_api.Store.read_events_since` gives only complete records, so a
-    poll that lands in the middle of a write just waits for the rest; numbers it skips (a blank
-    line, a record that does not validate) are not sent. With ``follow`` false the stream ends
-    after the events already there; with it, a ``ping`` goes out after ``HEARTBEAT_SECONDS``
-    without an event.
-    """
-    cursor = after
-    quiet = 0.0
-    while True:
-        # off the event loop: a large log (or a database store) must not stall other requests
-        for number, event in await asyncio.to_thread(store.read_events_since, cursor):
-            cursor = number
-            quiet = 0.0
-            yield _sse(number, event)
-        if not follow:
-            return
-        if quiet >= HEARTBEAT_SECONDS:
-            quiet = 0.0
-            yield PING
-        await asyncio.sleep(POLL_SECONDS)
-        quiet += POLL_SECONDS
+_checkpoint = checkpoint_name
+_event_stream = event_stream
