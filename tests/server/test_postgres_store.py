@@ -278,6 +278,19 @@ def test_a_nul_is_refused_before_anything_is_written(db: None, tmp_path: Path) -
     assert _store_type().list_projects(tmp_path) == ["demo"]
 
 
+def test_nan_is_stored_as_null_and_a_lone_surrogate_is_refused(db: None, tmp_path: Path) -> None:
+    """Records turn NaN and Infinity into null, as the folder store writes them; jsonb refuses a
+    lone surrogate, and the store says so plainly before writing."""
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    store.append("events", Event(kind="x", data={"score": float("nan")}))
+    assert store.read("events")[0].data == {"score": None}
+    with pytest.raises(StoreError, match="cannot store"):
+        store.append("events", Event(kind="x", data={"quote": "a\ud800b"}))
+    with pytest.raises(StoreError, match="cannot store"):
+        store.write_note("p1", "a\ud800b")
+    assert len(store.read("events")) == 1 and store.list_notes() == []
+
+
 def test_an_attachment_with_a_nul_is_stored_without_it(db: None, tmp_path: Path) -> None:
     store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
     add_attachment(store, "notes.txt", b"first", by="dana")

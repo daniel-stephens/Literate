@@ -87,6 +87,10 @@ def _lock(*key: object) -> None:
         )
 
 
+class UnstorableValueError(StoreError):
+    """A value holds NaN, Infinity or a lone surrogate, which Postgres JSON cannot store."""
+
+
 class NulCharacterError(StoreError):
     """A value holds U+0000, which Postgres cannot store in text or JSON; nothing is written."""
 
@@ -95,6 +99,14 @@ def _storable(value: object, what: str) -> None:
     """Refuse ``value`` (a string, or JSON) if it holds a NUL, before anything is written."""
     if contains_nul(value):
         raise NulCharacterError(f"{what} contains a NUL character, which the database cannot store")
+    try:  # jsonb also refuses NaN, Infinity and lone surrogates; refuse them as plainly
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except (ValueError, UnicodeEncodeError, TypeError) as exc:
+        if isinstance(exc, TypeError):
+            return  # not JSON-shaped here; the record's own validation covers it
+        raise UnstorableValueError(
+            f"{what} holds a value the database cannot store: {exc}"
+        ) from exc
 
 
 def _is_unique_violation(exc: IntegrityError, constraint: str | None = None) -> bool:
