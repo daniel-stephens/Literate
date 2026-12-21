@@ -26,6 +26,7 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from literate.core.models import PageText, PaperRecord, ProjectMeta, SearchRun, StoreModel
+from literate.core.nul import contains_nul
 from literate.core.paths import validate_filename, validate_id, validate_slug
 from literate.core.review_types import REVIEW_TYPES, ReviewSettings, get_bundle, validate_bundle
 from literate.core.store import (
@@ -34,6 +35,7 @@ from literate.core.store import (
     ProjectExistsError,
     ProjectNotFoundError,
     RecordExistsError,
+    StoreError,
     UnknownRecordError,
     _atomic_write,  # the folder store's writers, so both stores write the same bytes
     _dump_json,
@@ -55,6 +57,29 @@ def _lock(*key: object) -> None:
         )
 
 
+class NulCharacterError(StoreError):
+    """A value holds U+0000, which Postgres cannot store in text or JSON; nothing is written."""
+
+
+def _storable(value: object, what: str) -> None:
+    """Refuse ``value`` (a string, or JSON) if it holds a NUL, before anything is written."""
+    if contains_nul(value):
+        raise NulCharacterError(f"{what} contains a NUL character, which the database cannot store")
+
+
+def _is_unique_violation(exc: IntegrityError, constraint: str | None = None) -> bool:
+    """Whether ``exc`` is a unique violation (of ``constraint``, when given); any other integrity
+    error (a foreign key, a not-null column) is re-raised by the callers, never reported as a
+    duplicate."""
+    cause = exc.__cause__
+    if getattr(cause, "sqlstate", None) != "23505":
+        return False
+    return (
+        constraint is None
+        or getattr(getattr(cause, "diag", None), "constraint_name", None) == constraint
+    )
+
+
 def _load_meta(project: m.Project) -> ProjectMeta:
     """A project's meta, checked as the folder store checks ``project.yaml``."""
     try:
@@ -71,6 +96,12 @@ def _load_meta(project: m.Project) -> ProjectMeta:
             f"{', '.join(REVIEW_TYPES)}"
         )
     return meta
+
+
+def _sha256_of(path: Path) -> str:
+    """The SHA-256 of a file's bytes, read in chunks."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _valid(model: type[_M], raw: Any, what: str) -> _M:
@@ -112,13 +143,15 @@ class PostgresStore:
             review_type=review_type,
             settings_bundle=settings_bundle or review_type,
         )
+        data = meta.model_dump(mode="json")
+        _storable(data, f"project {slug!r}")
         Path(root).mkdir(parents=True, exist_ok=True)
         try:
             with transaction.atomic():
-                project = m.Project.objects.create(
-                    slug=slug, meta=meta.model_dump(mode="json"), created=meta.created
-                )
+                project = m.Project.objects.create(slug=slug, meta=data, created=meta.created)
         except IntegrityError as exc:
+            if not _is_unique_violation(exc):  # the slug is the projects table's one unique key
+                raise
             raise ProjectExistsError(f"project {slug!r} already exists") from exc
         return cls(root, project)
 
@@ -173,6 +206,7 @@ class PostgresStore:
             current = _load_meta(project)
             meta = ProjectMeta.model_validate({**current.model_dump(), **changes})
             project.meta = meta.model_dump(mode="json")
+            _storable(project.meta, "the project meta")
             project.save(update_fields=["meta"])
         self._meta = meta
         return self.meta
@@ -186,12 +220,14 @@ class PostgresStore:
 
     def write_config_text(self, text: str) -> None:
         """Replace the review config's text."""
+        _storable(text, "the review config")
         m.Project.objects.filter(pk=self._id).update(config_text=text)
 
     # ---- replaceable records ---------------------------------------------------------------------
 
     def _upsert(self, table: type[Model], key: str, value: str, **fields: object) -> None:
         """Create or replace the row ``key = value`` in one ``INSERT … ON CONFLICT DO UPDATE``."""
+        _storable(fields, f"{table._meta.db_table} {value!r}")
         fields["updated"] = timezone.now()
         table.objects.bulk_create(
             [table(project_id=self._id, **{key: value}, **fields)],
@@ -214,7 +250,7 @@ class PostgresStore:
         sha = hashlib.sha256(data).hexdigest()
         rel = f"{self.slug}/blobs/{sha}"
         target = self._root / rel
-        if not target.is_file():
+        if not (target.is_file() and _sha256_of(target) == sha):  # a damaged copy is rewritten
             target.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write(target, data)
         return {"volume_path": rel, "bytes": len(data), "sha256": sha}
@@ -288,10 +324,13 @@ class PostgresStore:
         """Insert a search run; RecordExistsError if the id exists, even by a racing writer."""
         run_id = validate_id(run.run_id, "run id")
         data = _validated(run)
+        _storable(data, f"search run {run_id!r}")
         try:
             with transaction.atomic():
                 m.SearchRunRow.objects.create(project_id=self._id, run_id=run_id, record=data)
         except IntegrityError as exc:
+            if not _is_unique_violation(exc, "search_runs_key"):
+                raise
             raise RecordExistsError(f"search run {run_id!r} exists") from exc
 
     def list_notes(self) -> list[str]:
@@ -340,23 +379,34 @@ class PostgresStore:
         return self._get(self._file(name), f"file {name}")
 
     def open_file(self, name: str) -> BinaryIO:
-        """An upload opened for binary reading; the caller closes it. UnknownRecordError: none."""
+        """An upload opened for binary reading, checked against its hash first; the caller closes
+        it. UnknownRecordError: none; CorruptProjectError: missing or damaged."""
         row = self._file(name)
         try:
-            return (self._root / row.volume_path).open("rb")
+            handle = (self._root / row.volume_path).open("rb")
         except FileNotFoundError as exc:
             raise CorruptProjectError(
                 f"file {name}: its bytes are missing from the volume"
             ) from exc
+        if hashlib.file_digest(handle, "sha256").hexdigest() != row.sha256:
+            handle.close()
+            raise CorruptProjectError(
+                f"file {name}: its bytes on the volume do not match their hash"
+            )
+        handle.seek(0)
+        return handle
 
     def add_attachment(self, name: str, data: bytes, text: str) -> str:
         """Store an attachment and its text. RecordExistsError: one of that name is listed."""
         name = validate_filename(name)
+        _storable(text, f"the text of attachment {name!r}")
         blob = self._put(data)
         try:
             with transaction.atomic():
                 m.AttachmentRow.objects.create(project_id=self._id, name=name, text=text, **blob)
         except IntegrityError as exc:
+            if not _is_unique_violation(exc, "attachments_listed"):
+                raise
             raise RecordExistsError(f"attachment {name!r} exists; withdraw it first") from exc
         return name
 
