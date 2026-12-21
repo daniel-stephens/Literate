@@ -133,7 +133,11 @@ Then: `gh pr merge <PR> --squash --delete-branch`, `git switch main && git pull`
 
 - Acceptance criteria met and each one tested.
 - `make check` is clean: `ruff format --check`, `ruff check`, `mypy` on `src/`, `pytest`, and for the web
-  UI `npm run lint && npm run build && npm test`.
+  UI `npm run lint && npm run build && npm test`. From H10-1 the server's tests are part of `pytest` and
+  need Postgres: `make check` starts the `db` service of `compose.dev.yaml` (Docker must be running) and
+  CI uses a Postgres service.
+- `make e2e` (from H9-3) runs the browser tests on the fake runtime. It is not part of `make check`; it
+  must pass, and the PR must say so, for every PR that changes an API route, the store or a page it walks.
 - Unit tests never call a real LLM or a real network service: they use the fake runtime and recorded
   fixtures. Live calls only happen in `make eval`, which is never part of `make check`.
 - Public functions and classes have type hints and a docstring.
@@ -148,6 +152,11 @@ Then: `gh pr merge <PR> --squash --delete-branch`, `git switch main && git pull`
   is unavailable). Dependencies pinned in `pyproject.toml`.
 - **Frontend:** `web/`, React + TypeScript + Vite. Keep it small; no global state library until needed.
 - **Layout:** `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}`, `tests/` mirrors it.
+  The Django server is `src/literate_server/` with its tests in `tests/server/` (SPEC §3.10); `literate`
+  never imports `literate_server` or Django, and `src/literate/api` (FastAPI) is removed when H10 ends.
+  Docker and compose files live at the repository root; browser tests in `web/e2e/`.
+- **Database:** every schema change is a Django migration in the same PR; a migration never edits or
+  deletes rows of an append-only record.
 - **Errors:** never swallow an exception silently. Agent and tool failures become recorded events with a
   reason, and the stage returns to `drafting` or `failed`, never to a fake success.
 - **Logging:** structured (JSON lines) to the project's `audit.jsonl` for anything a reviewer of the
@@ -180,7 +189,7 @@ Then: `gh pr merge <PR> --squash --delete-branch`, `git switch main && git pull`
   history.
 - One issue per PR, one PR per branch.
 - Labels: `feature`, `bug`, `chore`, `docs`, `test`, `tech-debt`, `needs-human`, and one `stage:*` label for
-  stage work. Milestones mirror the backlog's milestones (H0–H5).
+  stage work. Milestones mirror the backlog's milestones (H0–H14).
 - If `gh` is not authenticated or there is no remote, stop at preflight (section 7) and say what is needed.
 
 ---
