@@ -40,6 +40,8 @@ def _names_type(annotation: ast.expr | None) -> bool:
         return annotation.value.split("|")[0].strip() in STORE_TYPES
     if isinstance(annotation, ast.BinOp):
         return _names_type(annotation.left) or _names_type(annotation.right)
+    if isinstance(annotation, ast.Subscript) and getattr(annotation.value, "id", None) == "type":
+        return _names_type(annotation.slice)  # a store class: type[Store]
     return isinstance(annotation, ast.Name) and annotation.id in STORE_TYPES
 
 
@@ -135,6 +137,7 @@ def _scan_src() -> dict[str, set[str]]:
             {"report_artifact_path"},
         ),
         ("def f(store):\n    store._write_meta(m)\n", {"_write_meta"}),
+        ("def f(kind: type[Store]):\n    kind.create(r, 'a')\n", {"create"}),
         ("def f(paper, other: Path):\n    paper.path\n    other.read\n", set()),
     ],
 )
