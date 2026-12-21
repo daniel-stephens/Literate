@@ -43,7 +43,7 @@ services:
     command: >
       sh -c "python -m literate_server migrate --noinput &&
              uvicorn literate_server.asgi:application --host 0.0.0.0 --port 8001
-             --reload --reload-dir /app/src"
+             --reload --reload-dir /app/src --timeout-graceful-shutdown 5"
     ports:
       - "127.0.0.1:${LITERATE_WEB_PORT:-8001}:8001"
     depends_on:

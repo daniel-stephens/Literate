@@ -634,7 +634,7 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
             connections.close_all()
 
     async def follow() -> tuple[int, bytes]:
-        disconnect, late = asyncio.Event(), asyncio.Event()
+        disconnect, late, started = asyncio.Event(), asyncio.Event(), asyncio.Event()
         sent = {"request": False}
         status: list[int] = []
         body = bytearray()
@@ -649,6 +649,7 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
         async def send(message: dict[str, Any]) -> None:
             if message["type"] == "http.response.start":
                 status.append(message["status"])
+                started.set()
             elif message["type"] == "http.response.body":
                 body.extend(message.get("body", b""))
                 if b"event: late" in body:
@@ -670,7 +671,8 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
             "server": ("testserver", 80),
         }
         served = asyncio.ensure_future(client.app(scope, receive, send))
-        await asyncio.sleep(0.2)  # the stream has started, and sent nothing: no event is new
+        await asyncio.wait_for(started.wait(), 10)  # the stream has started (after new_only's start)
+        await asyncio.sleep(0.05)  # and sent nothing: no event is new
         assert not body.strip()
         await asyncio.to_thread(record_late)
         await asyncio.wait_for(late.wait(), 10)

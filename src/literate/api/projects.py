@@ -361,7 +361,7 @@ def sse(number: int, event: Event) -> str:
 
 ReadEvents = Callable[[Callable[[int], list[tuple[int, Event]]], int], Awaitable[list[Any]]]
 """How the stream runs a store read off the event loop: ``asyncio.to_thread`` by default; the
-Django server runs it on the request's own thread, whose connection closes with the request."""
+Django server runs it on the request's own thread, whose connection is closed after each read."""
 
 
 async def event_stream(

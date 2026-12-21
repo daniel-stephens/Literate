@@ -32,4 +32,4 @@ COPY --from=web /web/dist /app/web/dist
 WORKDIR /app
 USER literate
 EXPOSE 8000
-CMD ["uvicorn", "literate_server.asgi:application", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "literate_server.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "10"]

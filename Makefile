@@ -88,7 +88,7 @@ web:
 server:
 	@$(WITH_DB) $(PY) -m literate_server migrate --noinput && \
 		$(VENV)/bin/uvicorn literate_server.asgi:application --host 127.0.0.1 --port 8001 \
-		--reload --reload-dir src
+		--reload --reload-dir src --timeout-graceful-shutdown 5
 
 clean:
 	rm -rf $(VENV) .mypy_cache .ruff_cache .pytest_cache build *.egg-info src/*.egg-info
