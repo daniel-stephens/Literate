@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from django.db import IntegrityError
 
-from literate.core.store import CorruptProjectError
+from literate.core.models import SearchRun
+from literate.core.store import CorruptProjectError, RecordExistsError, StoreError
 from literate.core.store_api import Store
-from tests.core.store_suite import StoreSuite
+from tests.core.store_suite import StoreSuite, paper
 
 pytestmark = pytest.mark.postgres
 
@@ -70,3 +72,98 @@ def test_the_migrations_match_the_models(db: None) -> None:
     from django.core.management import call_command
 
     call_command("makemigrations", "--check", "--dry-run", verbosity=0)  # SystemExit on a change
+
+
+def test_writing_the_right_bytes_repairs_a_damaged_blob(db: None, tmp_path: Path) -> None:
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    store.add_file("a.pdf", b"one")
+    [blob] = (tmp_path / "demo" / "blobs").iterdir()
+    blob.write_bytes(b"on")
+    with pytest.raises(CorruptProjectError, match="hash"):
+        store.open_file("a.pdf")
+    store.add_file("a.pdf", b"one")
+    assert store.read_file("a.pdf") == b"one"
+    with store.open_file("a.pdf") as handle:
+        assert handle.read() == b"one"  # checked, then handed over from the start
+
+
+def _rows() -> Any:
+    from literate_server.store import models
+
+    return models
+
+
+def test_a_stored_meta_that_does_not_validate_is_corrupt(db: None, tmp_path: Path) -> None:
+    store_type = _store_type()
+    store = store_type.create(tmp_path, "demo", "Demo", "scoping")
+    project = _rows().Project.objects.get(slug="demo")
+    good = dict(project.meta)
+    for meta, message in [
+        ({**good, "protocol_version": -1}, "not valid"),
+        ({**good, "slug": "other"}, "names slug"),
+        ({**good, "review_type": "umbrella"}, "review type"),
+    ]:
+        _rows().Project.objects.filter(pk=project.pk).update(meta=meta)
+        with pytest.raises(CorruptProjectError, match=message):
+            store_type.open(tmp_path, "demo")
+        with pytest.raises(CorruptProjectError, match=message):
+            store.update_meta(stage_status="drafting")
+
+
+def test_stored_records_that_do_not_validate_are_corrupt(db: None, tmp_path: Path) -> None:
+    from literate.core.models import PageText
+
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    rows = _rows()
+    store.write_paper(paper("p1"))
+    rows.PaperRow.objects.update(record={"id": "p1"})
+    with pytest.raises(CorruptProjectError, match="paper p1"):
+        store.read_paper("p1")
+    store.write_search_run(SearchRun(run_id="r1", database="arxiv", query="x"))
+    rows.SearchRunRow.objects.update(record={"run_id": "r1", "hits": "many"})
+    with pytest.raises(CorruptProjectError, match="search run r1"):
+        store.read_search_run("r1")
+    store.write_pages("p1", [PageText(page=1, text="x")])
+    for raw, message in [(b"{}", "not a list"), (b'[{"page": "one"}]', "not a valid PageText")]:
+        rows.PageTextRow.objects.update(**store._put(raw))
+        with pytest.raises(CorruptProjectError, match=message):
+            store.read_pages("p1")
+    store.write_report_artifact("prisma.md", b"\xff")
+    with pytest.raises(CorruptProjectError, match="UTF-8"):
+        store.read_report_artifact("prisma.md")
+
+
+def test_a_nul_is_refused_before_anything_is_written(db: None, tmp_path: Path) -> None:
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    refusals = [
+        lambda: store.write_note("p1", "a\x00b"),
+        lambda: store.write_paper(paper("p1", abstract="a\x00b")),
+        lambda: store.write_search_run(SearchRun(run_id="r1", database="a", query="\x00")),
+        lambda: store.create_search_run(SearchRun(run_id="r1", database="a", query="\x00")),
+        lambda: store.write_config_text("runtime: \x00"),
+        lambda: store.update_meta(name="a\x00b"),
+        lambda: store.add_attachment("a.md", b"x", "a\x00b"),
+    ]
+    for refuse in refusals:
+        with pytest.raises(StoreError, match="NUL character"):
+            refuse()
+    assert store.list_notes() == store.list_papers() == store.list_search_runs() == []
+    assert store.read_config_text() is None and store.list_attachments() == []
+    assert _store_type().open(tmp_path, "demo").meta.name == "Demo"
+    with pytest.raises(StoreError, match="NUL character"):
+        _store_type().create(tmp_path, "other", "a\x00b", "scoping")
+    assert _store_type().list_projects(tmp_path) == ["demo"]
+
+
+def test_only_a_duplicate_key_is_reported_as_existing(
+    transactional_db: None, tmp_path: Path
+) -> None:
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    store.create_search_run(SearchRun(run_id="r1", database="a", query="x"))
+    with pytest.raises(RecordExistsError):
+        store.create_search_run(SearchRun(run_id="r1", database="a", query="y"))
+    store._id = 10**9  # no such project: a foreign-key failure is not "exists"
+    with pytest.raises(IntegrityError):
+        store.create_search_run(SearchRun(run_id="r2", database="a", query="x"))
+    with pytest.raises(IntegrityError):
+        store.add_attachment("a.md", b"x", "text")
