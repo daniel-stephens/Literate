@@ -512,6 +512,8 @@ depend on each other may be built in parallel.
   same in `prisma.json`, the PRISMA 2020 flow, the Filter page's numbers, the exports and the methods text.
 - H9-3 Browser tests (`make e2e`, Playwright, fake runtime): a scoping review and a systematic review
   from a new project to the exports. They run against the FastAPI app first and gate the port.
+- H9-3b The systematic-review journey of the browser tests (#467), split from H9-3 when it did not
+  fit one PR: full text, appraisal, the synthesis plan and certainty, two reviewers, PRISMA 2020.
 
 **H10 — Django, Postgres and Docker, with no change in behaviour**
 - H10-1 The Django project (`src/literate_server`), settings from the environment, django-ninja under

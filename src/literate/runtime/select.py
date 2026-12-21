@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from literate.runtime.base import AgentRuntime
+from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 
 RUNTIME_ENV = "LITERATE_RUNTIME"
@@ -62,6 +62,10 @@ def make_runtime(name: str, tracker: CostTracker, **options: Any) -> AgentRuntim
         if "script" not in options:  # a server: only with LITERATE_FAKE_SCRIPT (browser tests)
             from literate.runtime.scripted import ScriptedRuntime
 
+            if options:
+                raise RuntimeConfigError(
+                    f"the scripted fake runtime takes no options, got {sorted(options)}"
+                )
             return ScriptedRuntime(tracker)
         from literate.runtime.fake import FakeRuntime
 

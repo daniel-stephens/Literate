@@ -12,7 +12,7 @@ from literate.api.config import check_llm
 from literate.core.store import ProjectStore
 from literate.runtime.base import AgentTask, Message, RuntimeConfigError, ToolCall, ToolResult
 from literate.runtime.cost import CostTracker
-from literate.runtime.scripted import SCRIPT_ENV
+from literate.runtime.scripted import SCRIPT_ENV, script_reason
 from literate.runtime.select import RUNTIME_ENV, make_runtime
 
 RULES: list[dict[str, Any]] = [
@@ -87,3 +87,16 @@ def test_unusable_script_file_is_refused(
     monkeypatch.setenv(SCRIPT_ENV, str(path))
     with pytest.raises(RuntimeConfigError, match="cannot read the fake script"):
         make_runtime("fake", tracker)
+    reason = script_reason()  # what GET /config and the LLM check report: not ready, and why
+    assert reason is not None and "cannot read the fake script" in reason
+
+
+def test_the_scripted_runtime_refuses_options_it_would_ignore(
+    tracker: CostTracker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "script.json"
+    path.write_text("[]")
+    monkeypatch.setenv(SCRIPT_ENV, str(path))
+    assert script_reason() is None
+    with pytest.raises(RuntimeConfigError, match="takes no options"):
+        make_runtime("fake", tracker, model="x")

@@ -41,8 +41,22 @@ class Rule(RuntimeModel):
 
 
 def script_reason() -> str | None:
-    """Why the ``fake`` runtime cannot start from the environment (``None`` when it can)."""
-    return None if os.environ.get(SCRIPT_ENV, "").strip() else f"{SCRIPT_ENV} is not set"
+    """Why the ``fake`` runtime cannot start from the environment (``None`` when it can): the
+    variable is not set, or the file it names is missing or not a list of rules."""
+    if not os.environ.get(SCRIPT_ENV, "").strip():
+        return f"{SCRIPT_ENV} is not set"
+    try:
+        _read(Path(os.environ[SCRIPT_ENV].strip()))
+    except RuntimeConfigError as exc:
+        return str(exc)
+    return None
+
+
+def _read(path: Path) -> list[Rule]:
+    try:
+        return [Rule.model_validate(item) for item in json.loads(path.read_text("utf-8"))]
+    except (OSError, ValueError, TypeError) as exc:  # ValidationError is a ValueError
+        raise RuntimeConfigError(f"cannot read the fake script {path}: {exc}") from exc
 
 
 def load_rules() -> tuple[Path, list[Rule]]:
@@ -51,14 +65,10 @@ def load_rules() -> tuple[Path, list[Rule]]:
     Raises:
         RuntimeConfigError: The variable is not set, or the file is missing or not a rule list.
     """
-    reason = script_reason()
-    if reason is not None:
-        raise RuntimeConfigError(f"the fake runtime only plays a script: {reason}")
+    if not os.environ.get(SCRIPT_ENV, "").strip():
+        raise RuntimeConfigError(f"the fake runtime only plays a script: {SCRIPT_ENV} is not set")
     path = Path(os.environ[SCRIPT_ENV].strip())
-    try:
-        return path, [Rule.model_validate(item) for item in json.loads(path.read_text("utf-8"))]
-    except (OSError, ValueError, TypeError) as exc:  # ValidationError is a ValueError
-        raise RuntimeConfigError(f"cannot read the fake script {path}: {exc}") from exc
+    return path, _read(path)
 
 
 class ScriptedRuntime:

@@ -72,6 +72,7 @@ eval:
 ## part of `check`. LITERATE_API=<address> tests a server that is already running instead.
 e2e:
 	@test -x $(VENV)/bin/literate || { echo "Run make setup first"; exit 1; }
+	@# downloads Chromium only on the first run (network); later runs find it cached
 	@cd web && npx playwright install chromium
 	cd web && npx playwright test
 
