@@ -3,7 +3,7 @@
 import type { ProjectStatus, Status } from "./api";
 
 export const STAGES = [
-  { id: "project", label: "Project", title: "Project settings" },
+  { id: "project", label: "Project", title: "Start the review" },
   { id: "scoping", label: "Scoping", title: "Scoping" },
   { id: "gather", label: "Gather", title: "Gather papers" },
   { id: "filter", label: "Filter", title: "Filter papers" },
@@ -28,8 +28,17 @@ export function stageLabel(stage: string): string {
 
 export function stageTitle(stage: string): string {
   if (stage === "done") return "Review complete";
-  if (stage === "insights") return "Insights";
   return STAGES.find((s) => s.id === stage)?.title ?? stage;
+}
+
+/** The stages the rail and the project cards show: the settings step is not one of them (the web UI
+ * approves it when a review is created), so a review still in it shows as at the start of Scoping. */
+export const RAIL_STAGES = STAGES.filter((s) => s.id !== "project");
+
+/** Position in the rail; the settings step counts as Scoping, and "done" is past the last stage. */
+export function railIndex(checkpoint: string): number {
+  if (checkpoint === "done") return RAIL_STAGES.length;
+  return Math.max(0, RAIL_STAGES.findIndex((s) => s.id === stageOf(checkpoint)));
 }
 
 /** Position in the stage bar; "done" is past the last stage. */
@@ -52,7 +61,7 @@ export function summary(status: ProjectStatus): string {
   if (status.done || status.checkpoint === "done") return "Review complete";
   const stage = stageOf(status.checkpoint);
   const where = GATHER_STEPS[status.checkpoint] ? `Gather · ${GATHER_STEPS[status.checkpoint]}` : stageLabel(stage);
-  if (stage === "project" && status.status === "awaiting_review") return "Waiting for you to approve the settings";
+  if (stage === "project" && status.status === "awaiting_review") return "Waiting for you to start scoping";
   if (stage === "scoping") {
     if (status.status === "awaiting_review") return "Waiting for you to approve the protocol";
     if (status.status === "drafting") return "The agent is drafting the protocol";
@@ -83,11 +92,11 @@ export function nextStep(status: ProjectStatus): NextStep {
   if (stage === "project") {
     return status.status === "awaiting_review"
       ? {
-          title: "Check the setup, then start",
-          body: "Pick the LLM, the databases and the budget below. Start scoping when they look right: you and the agent then write the protocol together.",
+          title: "Start scoping",
+          body: "You and the agent write the protocol together: the review question, what to extract from each paper, and what to include or exclude. You can add the PDFs you already have below.",
           tone: "you",
         }
-      : { title: "Project settings", body: "The setup and the rules this review follows.", tone: "info" };
+      : { title: "Start the review", body: "Start scoping to write the protocol with the agent.", tone: "info" };
   }
   if (stage === "scoping") {
     switch (status.status) {
@@ -171,7 +180,7 @@ function synthesisStep(status: ProjectStatus): NextStep {
 }
 
 const LATER: Record<string, string> = {
-  project: "The review's rules: who reviews, what a person must check, and the reporting checklist.",
+  project: "The review was created and its settings approved.",
   scoping: "You and the agent write the protocol: the review question, the questions to answer from each paper, and what to include or exclude.",
   gather: "Papers come in three ways: your own PDFs, database searches built from the protocol, and the references of papers you include.",
   filter: "Each paper is included or excluded against the criteria you approved, with the criterion and the reason. The agent is checked against your own labels first.",
@@ -181,7 +190,7 @@ const LATER: Record<string, string> = {
 
 const DONE_TITLE: Record<string, string> = { project: "Settings approved", scoping: "Protocol approved" };
 
-const GATHER_UPLOAD_ONLY = "Papers come in by upload: the PDFs you add. Searching the databases is switched off.";
+const GATHER_UPLOAD_ONLY = "Papers come in by upload: the PDFs you add.";
 
 /** A stage the person is looking at that is not the current one; ``search`` is the server's switch. */
 export function aboutStage(stage: string, checkpoint: string, search = true): { title: string; body: string } {
@@ -267,18 +276,18 @@ function gatherStep(status: ProjectStatus): NextStep {
       return awaiting
         ? {
             title: "Check the library, then approve",
-            body: "Approve it to move on to screening the papers. Upload more in the Library panel to add papers.",
+            body: "Approve it to move on to screening the papers. Drop more PDFs on the library below to add papers.",
             tone: "you",
           }
         : {
             title: "Add your PDFs",
-            body: "Upload the papers for this review below. Papers come in by upload only: searching the databases is switched off.",
+            body: "Upload the papers for this review below.",
             tone: "you",
           };
     }
     return {
-      title: "Searching is switched off",
-      body: "Papers come in by upload only. Go back to Upload on this page and approve the library again to move on to screening.",
+      title: "Go back to Upload",
+      body: "Go back to Upload on this page and approve the library again to move on to screening.",
       tone: "problem",
     };
   }

@@ -494,3 +494,50 @@ def test_adopting_a_guide_for_changed_criteria_is_refused(
     response = client.post("/projects/filt/screening/guide/adopt", json={"by": HUMAN, "version": 1})
     assert response.status_code == 422 and "criteria have changed" in response.text
     assert client.get("/projects/filt/screening/guide").json()["adopted"] is None
+
+
+def test_abstract_typed_in_by_the_person(client: TestClient, tmp_path: Path) -> None:
+    flow = _at_filter(tmp_path)
+    before = flow.store.read_paper("p-text")
+    flow.store.write_paper(before.model_copy(update={"abstract": None}))
+    put = client.put(
+        "/projects/filt/papers/p-text/abstract",
+        json={"by": HUMAN, "text": "  We study agents\n that break rules.  "},
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["abstract"] == "We study agents that break rules."
+    assert client.get("/projects/filt/papers/p-text").json()["abstract"] == put.json()["abstract"]
+    event = [e for e in flow.store.read("events") if e.kind == "paper.abstract_set"][-1]
+    assert event.by == HUMAN and event.data == {
+        "paper_id": "p-text",
+        "chars": 33,
+        "replaced": False,
+    }
+    again = client.put(
+        "/projects/filt/papers/p-text/abstract", json={"by": HUMAN, "text": "Fixed."}
+    )
+    assert again.json()["abstract"] == "Fixed."
+    replaced = [e for e in flow.store.read("events") if e.kind == "paper.abstract_set"][-1]
+    assert replaced.data["replaced"] is True
+    # blank text, an unknown paper and a missing name are refused, and change nothing
+    blank = client.put("/projects/filt/papers/p-text/abstract", json={"by": HUMAN, "text": "   "})
+    assert blank.status_code == 422
+    unknown = client.put("/projects/filt/papers/p-none/abstract", json={"by": HUMAN, "text": "x"})
+    assert unknown.status_code == 422
+    nameless = client.put("/projects/filt/papers/p-text/abstract", json={"by": "", "text": "x"})
+    assert nameless.status_code == 422
+    assert flow.store.read_paper("p-text").abstract == "Fixed."
+
+
+def test_skipping_the_calibration_route(client: TestClient, tmp_path: Path) -> None:
+    _at_filter(tmp_path)
+    put = client.put("/projects/filt/screening/calibration", json={"by": HUMAN})
+    assert put.status_code == 200 and put.json() == {"skipped": True}
+    facts = client.get("/projects/filt/checkpoints/filter").json()
+    assert facts["calibration_skipped"]["by"] == HUMAN
+    assert facts["calibration"]["sample"] == []
+    back = client.put("/projects/filt/screening/calibration", json={"by": HUMAN, "skip": False})
+    assert back.status_code == 200
+    assert client.get("/projects/filt/checkpoints/filter").json()["calibration_skipped"] is None
+    nameless = client.put("/projects/filt/screening/calibration", json={"by": "", "skip": True})
+    assert nameless.status_code == 422

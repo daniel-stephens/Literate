@@ -358,3 +358,25 @@ def test_a_lost_plan_beside_one_that_ran_is_named_in_both_items(tmp_path: Path) 
     for status, text, _ in (_sources(both), _search(both)):
         assert status == "partly" and sentence in text
     assert "(2 ran)" in _search(both)[1]
+
+
+def test_a_skipped_calibration_is_reported(tmp_path: Path) -> None:
+    from literate.core.calibration import CALIBRATION_SKIPPED
+    from literate.core.models import Event
+
+    flow = _flow(tmp_path)
+    flow.store.append(
+        "events",
+        Event(
+            kind=CALIBRATION_SKIPPED,
+            stage="filter",
+            by=PERSON,
+            data={"protocol_version": 1, "skipped": True},
+        ),
+    )
+    _screened(flow)
+    nine = _items(flow)[9]
+    assert f"Calibration was skipped by {PERSON}: the agent screened without being measured" in (
+        nine.recorded
+    )
+    assert "Calibration on" not in nine.recorded and "Calibration sample" not in nine.recorded

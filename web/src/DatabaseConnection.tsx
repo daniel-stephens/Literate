@@ -1,4 +1,4 @@
-// The review's databases, shown like its LLM connection: one status bar on the Project page (how
+// The review's databases, shown like its LLM connection: one status bar in the Settings panel (how
 // many are in use, how many answered their last test, Test all, Manage…) and a modal with the
 // list, where databases are turned on or off and tested one at a time. The choice is saved on the
 // server for this review (config.yaml); searches and citation lookups use only these databases.

@@ -10,7 +10,18 @@ const OLD_SERVER =
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
-export default function ProjectConfig({ slug, person, spent }: { slug: string; person: string; spent: number }) {
+/** ``budget`` false shows only the server's warnings (auto-approve, settings to fix), or nothing. */
+export default function ProjectConfig({
+  slug,
+  person,
+  spent,
+  budget: showBudget = true,
+}: {
+  slug: string;
+  person: string;
+  spent: number;
+  budget?: boolean;
+}) {
   const [server, setServer] = useState<ServerConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
@@ -34,6 +45,7 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
   }, []);
 
   if (server === null) {
+    if (!showBudget) return null;
     return (
       <section className="config">
         <h2>Configuration</h2>
@@ -46,6 +58,8 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
   // the review's own budget, never above the server's ceiling (which may have been lowered since)
   const budget = ceiling === null ? null : own === null ? ceiling : Math.min(own, ceiling);
   const share = budget && budget > 0 ? Math.min(1, spent / budget) : 0;
+
+  if (!showBudget && server.problems.length === 0 && !server.auto_approve) return null;
 
   return (
     <section className="config" aria-labelledby="config-title">
@@ -68,6 +82,7 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
           for the evaluation run only.
         </p>
       )}
+      {showBudget && (
       <fieldset className="config-group">
         <legend>Budget</legend>
         {budget === null ? (
@@ -106,7 +121,8 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
           </button>
         </div>
       </fieldset>
-      {changing && config !== null && ceiling !== null && (
+      )}
+      {showBudget && changing && config !== null && ceiling !== null && (
         <BudgetModal
           slug={slug}
           person={person}

@@ -53,6 +53,12 @@ function stub(found: Directions | { version: null; directions: [] }, job: unknow
 
 afterEach(() => vi.unstubAllGlobals());
 
+function cleanupAndRender(found: Directions) {
+  document.body.innerHTML = "";
+  stub(found);
+  render(<DirectionCards {...props} />);
+}
+
 const props = { slug: "demo", person: "dana", revision: 0, canDraft: true, folded: false, onStarted: vi.fn(), onError: vi.fn() };
 
 describe("DirectionCards", () => {
@@ -66,6 +72,32 @@ describe("DirectionCards", () => {
     await userEvent.click(screen.getByRole("button", { name: "A chatbot study" }));
     expect(screen.getByRole("dialog", { name: "A chatbot study" })).toBeInTheDocument();
     expect(screen.getByText("About grades.")).toBeInTheDocument();
+  });
+
+  it("minimizes the directions to one line, remembered until a new explore", async () => {
+    localStorage.clear();
+    stub(FOUND);
+    const { unmount } = render(<DirectionCards {...props} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Hide" }));
+    expect(screen.queryByText("Academic performance")).not.toBeInTheDocument();
+    expect(screen.getByText("2 directions, hidden")).toBeInTheDocument();
+    unmount();
+    // still minimized after a reload
+    render(<DirectionCards {...props} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Show" }));
+    expect(screen.getByText("Academic performance")).toBeInTheDocument();
+    // hidden again, then a new explore (version 2) shows the new directions
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    cleanupAndRender({ ...FOUND, version: 2 });
+    expect(await screen.findByText("Academic performance")).toBeInTheDocument();
+    localStorage.clear();
+  });
+
+  it("mentions counts only when a direction has one", async () => {
+    stub({ ...FOUND, directions: FOUND.directions.map((d) => ({ ...d, pilot: { ...d.pilot!, total: null, examples: [] } })) });
+    render(<DirectionCards {...props} />);
+    expect(await screen.findByText("Academic performance")).toBeInTheDocument();
+    expect(screen.queryByText(/The counts are rough/)).not.toBeInTheDocument();
   });
 
   it("drafts the chosen direction", async () => {
@@ -105,10 +137,10 @@ describe("DirectionCards", () => {
 });
 
 describe("pilotNote (H2-16b)", () => {
-  it("reads searching switched off as one short line, and other reasons as they are", () => {
+  it("says nothing when searching is switched off, and gives other reasons as they are", () => {
     expect(
       pilotNote("searching is switched off: papers are added by upload (set LITERATE_SEARCH=on to search the databases)"),
-    ).toBe("Quick search off: papers are added by upload");
+    ).toBe("");
     expect(pilotNote("arxiv: HTTP 429")).toBe("Quick search not run: arxiv: HTTP 429");
     expect(pilotNote(null)).toBe("Quick search not run: no pilot");
   });

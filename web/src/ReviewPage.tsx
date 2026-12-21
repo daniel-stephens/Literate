@@ -45,6 +45,16 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<ReviewChip | null>(null);
   const [open, setOpen] = useState<CellRef | null>(null);
+  // the answers table over the whole window; Esc leaves it (once no evidence panel is open)
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full || open !== null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full, open]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
@@ -86,6 +96,25 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   }, [notice]);
 
   const rows = useMemo(() => (facts && papers ? reviewRows(papers, facts) : []), [facts, papers]);
+  // the table's own scroll box fills what the page shows of the stage, so its header and its
+  // horizontal scrollbar are on screen together once the table is scrolled into view
+  const gridCard = useRef<HTMLElement>(null);
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    const card = gridCard.current;
+    const stage = card?.closest<HTMLElement>(".stage-scroll");
+    if (!card || !stage) return;
+    // less the sticky decision bar at the stage's foot, which would cover the table's last rows
+    const fit = () => {
+      const dock = stage.querySelector<HTMLElement>(":scope > .dock");
+      card.style.setProperty("--grid-room", `${stage.clientHeight - (dock?.offsetHeight ?? 0)}px`);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return; // older browsers and tests: sized once
+    const watch = new ResizeObserver(fit);
+    watch.observe(stage);
+    return () => watch.disconnect();
+  }, [hasRows]);
   const anyNeeds = rows.some((r) => r.needsYou);
   const shownChip: ReviewChip = chip ?? (anyNeeds ? "needs" : "all");
   const shown = rows.filter((r) => rowMatches(r, shownChip));
@@ -212,13 +241,18 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
       {rows.length === 0 ? (
         <p className="quiet">No paper is included, so there is nothing to review.</p>
       ) : (
-        <section className="grid-card" aria-label="Answers">
-          <Chips
-            chips={REVIEW_CHIPS}
-            chosen={shownChip}
-            count={(id) => rows.filter((r) => rowMatches(r, id)).length}
-            onChoose={setChip}
-          />
+        <section ref={gridCard} className={`grid-card${full ? " full" : ""}`} aria-label="Answers">
+          <div className="grid-tools">
+            <Chips
+              chips={REVIEW_CHIPS}
+              chosen={shownChip}
+              count={(id) => rows.filter((r) => rowMatches(r, id)).length}
+              onChoose={setChip}
+            />
+            <button type="button" className="secondary small" aria-pressed={full} onClick={() => setFull((on) => !on)}>
+              {full ? "Exit full screen" : "Full screen"}
+            </button>
+          </div>
           {shown.length === 0 ? (
             <p className="quiet">{shownChip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
           ) : (

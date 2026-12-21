@@ -74,6 +74,8 @@ export interface FilterFacts {
   calibration: Calibration;
   checks_due: string[];
   check: BlindCheckFact | null;
+  /** A person let the agent screen without a calibration: who, and when. */
+  calibration_skipped: { by: string; time: string } | null;
 }
 
 /** The filter facts of a draft, with empty defaults for anything missing. */
@@ -95,6 +97,7 @@ export function filterFacts(draft: Record<string, unknown> | null): FilterFacts 
     },
     checks_due: list<string>(draft?.checks_due),
     check: (draft?.check as BlindCheckFact | undefined) ?? null,
+    calibration_skipped: (draft?.calibration_skipped as FilterFacts["calibration_skipped"] | undefined) ?? null,
   };
 }
 

@@ -10,8 +10,9 @@ A scoping review in the web UI, from a question to a report you can cite. You de
 step; the agents draft, and nothing moves on until you approve it.
 
 1. **Start the app.** `make setup` once, then `make web`, and open the address it prints (usually
-   http://localhost:5173). Create a project and type your name in the header: every decision is
-   recorded under it. The Project page shows the LLM in use and the spending so far.
+   http://localhost:5173). Type your name in the header (every decision is recorded under it), then
+   create a review: it opens at Scoping. The header shows the spending so far, and its **LLM** pill
+   opens the review's settings.
 2. **Scoping: the protocol.** Describe your review in the chat; the agent asks a few questions,
    then **Draft the protocol** writes the research questions, what to extract from each paper, and
    the inclusion and exclusion criteria. Edit it with **Edit protocol** or send it back. Before
@@ -49,7 +50,8 @@ the PRISMA flow and counts, the screening record and the charting table (CSV), t
 (BibTeX), the search-strategy appendix, and the PRISMA-ScR checklist filled from what the project
 recorded, including the calibration and the blind check.
 
-**Cost.** Each agent call is costed and capped by the budget on the Project page. The recorded
+**Cost.** Each agent call is costed and capped by the review's budget (`budget_usd` in the
+project's `config.yaml`, at most the server's `LITERATE_BUDGET_USD`). The recorded
 evaluation runs (`eval/results/`) cost $0.09 to $0.15 each with gpt-4o-mini on 20 papers, and $1.62
 to $2.24 with gpt-4.1; not every run reached the report, and they predate guide drafting, learning
 rounds and the blind check, which add calls. Cost grows with the number of papers; a local LLM costs
@@ -195,20 +197,20 @@ draft of the current checkpoint, run the scoping agent, and use the chat beside 
 installs the UI's pinned packages (`npm ci`; Node 22.22+ or 24.15+, which the pinned Vite, Vitest and
 jsdom need); `make check` runs its lint, build and tests too.
 
-Each review has its own configuration on the Project page, saved in the project's `config.yaml`:
+Each review has its own configuration, in the **Settings** panel the header's **LLM** pill opens, saved in the project's `config.yaml`:
 the runtime and model every agent in the review uses, and the databases searches and citation
 lookups may call. The Databases bar under it says how many answered their last test; **Test all** runs a
 one-record live search on each, and **Manage…** opens the list to choose them and test one. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
 keys stay in the server's `.env`. While searching is switched off (the default, see step 3 above)
 the web UI's Gather page shows the Upload step alone, its **Next: screen the papers** approves the
-library and moves on to Filter, and the Project page shows no database panel.
+library and moves on to Filter, and the Settings panel shows no database panel.
 
 **Not sure what to review?** In the scoping chat, say what interests you and press **Explore**: the
 agent proposes a few directions, each with a quick search showing roughly how much has been
 published and some example papers. **Draft this** turns one into a protocol. A draft also lists
 suggested questions and criteria, kept out of the protocol until you **+ Add** them.
 
-**Your own LLM.** The Project page shows whether the review's LLM connection is active; **Change…**
+**Your own LLM.** The Settings panel (the header's **LLM** pill) shows whether the review's LLM connection is active; **Change…**
 picks the provider (OpenAI, Anthropic, a **Local LLM**, …) and the model, and **Test connection**
 asks the provider for its models. A local LLM is any server with an OpenAI-compatible API (Ollama
 `http://localhost:11434/v1`, LM Studio `http://localhost:1234/v1`, vLLM, llama.cpp); its calls cost

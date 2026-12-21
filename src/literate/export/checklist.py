@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
-from literate.core.calibration import CalibrationReport, calibration_report
+from literate.core.calibration import CalibrationReport, calibration_report, calibration_skipped
 from literate.core.holdout import KAPPA_THRESHOLD, Check, checks
 from literate.core.prisma import Prisma, prisma
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -103,6 +103,8 @@ class _Facts(BaseModel):
     strategy: SearchStrategy
     counts: Prisma
     calibration: CalibrationReport | None
+    calibration_skipped: str | None
+    """Who skipped the filter calibration, if someone did."""
     checks: tuple[Check, ...] = ()
     """The blind checks under the current criteria (H3-6)."""
     answers_by: tuple[int, int]
@@ -162,6 +164,7 @@ def _facts(store: ProjectStore) -> _Facts:
         strategy=search_strategy(store),
         counts=counts,
         calibration=calibration_report(store) if counts.screening.screened else None,
+        calibration_skipped=(skip.by if (skip := calibration_skipped(store)) else None),
         checks=tuple(checks(store)),
         answers_by=(sources.count("person"), sources.count("agent")),
         report=f"report.v{reports[-1]:03d}.md" if reports else None,
@@ -308,7 +311,12 @@ def _selection(f: _Facts) -> _Filled:
         "only."
     )
     cal = f.calibration
-    if cal is not None and cal.n:
+    if f.calibration_skipped is not None:
+        text += (
+            f" Calibration was skipped by {f.calibration_skipped}: the agent screened without "
+            "being measured against a person's labels."
+        )
+    elif cal is not None and cal.n:
         kappa = "undefined" if cal.kappa is None else f"{cal.kappa:.2f}"
         agree = 0.0 if cal.agreement is None else cal.agreement
         text += (

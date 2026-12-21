@@ -170,6 +170,23 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
           }}
           onSubmit={() => void act(() => api.submit(slug, "filter", person.trim()), "Submitted. Approve the screening below.")}
           onShowCalibration={() => setChip("calibration")}
+          skipped={facts.calibration_skipped}
+          onSkip={(skip, thenRun) =>
+            void act(
+              () => api.skipCalibration(slug, person.trim(), skip),
+              skip
+                ? "Calibration skipped. The agent screens every paper without being measured against your labels."
+                : "Calibration is back on: label the calibration papers first.",
+              thenRun
+                ? () => {
+                    api
+                      .run(slug, "filter")
+                      .then((job) => setJobId(job.job_id))
+                      .catch((err: Error) => setError(err.message));
+                  }
+                : undefined,
+            )
+          }
         />
       )}
       {current && facts.check && (
@@ -189,7 +206,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
           }}
         />
       )}
-      {current && rows.length > 0 && (
+      {current && rows.length > 0 && !facts.calibration_skipped && (
         <LearningRounds
           slug={slug}
           titles={new Map(papers.map((p) => [p.id, p.title]))}
@@ -270,7 +287,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged }
         />
       )}
       {viewing && (
-        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />
+        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} person={person} />
       )}
     </div>
   );
@@ -296,8 +313,12 @@ function Progress({ rows, facts, onShow }: { rows: Row[]; facts: FilterFacts; on
   const steps = [
     {
       title: "Calibrate",
-      body: manual ? "Not needed: people screened every paper" : `${labelled} of ${sample.length} labelled by you`,
-      done: manual || (sample.length > 0 && labelled === sample.length),
+      body: manual
+        ? "Not needed: people screened every paper"
+        : facts.calibration_skipped
+          ? `Skipped by ${facts.calibration_skipped.by}`
+          : `${labelled} of ${sample.length} labelled by you`,
+      done: manual || facts.calibration_skipped !== null || (sample.length > 0 && labelled === sample.length),
     },
     {
       title: "Agent screens",
@@ -361,6 +382,8 @@ function Controls({
   onRun,
   onSubmit,
   onShowCalibration,
+  skipped,
+  onSkip,
 }: {
   status: ProjectStatus;
   ready: ReturnType<typeof readiness>;
@@ -373,7 +396,11 @@ function Controls({
   onRun: () => void;
   onSubmit: () => void;
   onShowCalibration: () => void;
+  skipped: FilterFacts["calibration_skipped"];
+  /** Skip the calibration (or take that back); ``thenRun`` starts the agent once it is recorded. */
+  onSkip: (skip: boolean, thenRun: boolean) => void;
 }) {
+  const [confirmSkip, setConfirmSkip] = useState(false);
   if (running) return <Working text="The agent is screening the papers against the criteria…" />;
   if (status.status === "awaiting_review") {
     const unlabelled = new Set(ready.unlabelled);
@@ -403,12 +430,49 @@ function Controls({
             Show them
           </button>
         </p>
+      ) : skipped ? (
+        <p>
+          <strong>Calibration skipped</strong> by {skipped.by}.{" "}
+          {resume
+            ? `The agent screened ${screened} of ${papers} papers before it stopped. Resume to screen the rest.`
+            : "The agent screens every paper straight away, without being measured against your labels."}{" "}
+          {screened === 0 && (
+            <button type="button" className="link" disabled={!named || busy} onClick={() => onSkip(false, false)}>
+              Calibrate after all
+            </button>
+          )}
+        </p>
       ) : (
         <p>
           {resume
             ? `The agent screened ${screened} of ${papers} papers before it stopped. Resume to screen the rest.`
             : "Your labels are in. The agent now screens every paper against the criteria, with a reason for each."}
         </p>
+      )}
+      {needLabels && !confirmSkip && (
+        <p className="hint">
+          Trust the agent straight away?{" "}
+          <button type="button" className="link" disabled={!named || busy} onClick={() => setConfirmSkip(true)}>
+            Skip calibration
+          </button>
+        </p>
+      )}
+      {needLabels && confirmSkip && (
+        <div className="skip-confirm" role="group" aria-label="Skip calibration">
+          <p>
+            The agent screens all {papers} papers without first being measured against your labels, so there is no
+            agreement score to report. Your name is recorded, and the report says calibration was skipped. Checking
+            its decisions afterwards still applies.
+          </p>
+          <div className="actions">
+            <button type="button" disabled={!named || busy} onClick={() => onSkip(true, true)}>
+              Skip calibration and run the agent
+            </button>
+            <button type="button" className="secondary" onClick={() => setConfirmSkip(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
       )}
       <div className="actions">
         <button type="button" disabled={!named || busy || needLabels} onClick={onRun}>

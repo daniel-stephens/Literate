@@ -152,6 +152,14 @@ export interface ChatMessage {
   text: string;
   stage: string | null;
   time: string;
+  /** On the scoping agent's restatement: the person's own words it restates. */
+  quote?: string | null;
+  /** On the scoping agent's question: why the answer matters for the review. */
+  why?: string | null;
+  /** On the scoping agent's question: a sample answer showing the kind of detail that helps. */
+  example?: string | null;
+  /** The first wording of an answer the person changed later; `text` is the new one. */
+  edited_from?: string | null;
 }
 
 export interface ProposedAction {
@@ -213,46 +221,12 @@ export interface Paper {
   has_pdf?: boolean;
   /** Page text extracted from that PDF. */
   has_text?: boolean;
+  /** The record has an abstract (the filter agent screens on the title and the abstract). */
+  has_abstract?: boolean;
 }
 
-/** One number and the papers behind it (quote checks count answers, so may exceed the papers). */
-export interface InsightBucket {
-  key: string;
-  label: string;
-  count: number;
-  paper_ids: string[];
-}
-
-/** The papers' flow and chart counts (GET /projects/{slug}/insights), all from the log. */
-export interface Insights {
-  protocol_version: number;
-  identification: {
-    records_from_databases: number;
-    records_from_uploads: number;
-    records_from_citation_searching: number;
-    duplicates_removed: number;
-    missing_plans: number[];
-  };
-  flow: Record<
-    | "library"
-    | "agent_screened"
-    | "agent_removed"
-    | "after_agent"
-    | "person_removed"
-    | "person_restored"
-    | "after_person"
-    | "included"
-    | "unsure"
-    | "undecided",
-    InsightBucket
-  >;
-  exclusion_reasons: InsightBucket[];
-  deciders: InsightBucket[];
-  years: { year: string; library: InsightBucket; included: InsightBucket }[];
-  sources: InsightBucket[];
-  answers: { question_id: string; text: string; answer_type: string; buckets: InsightBucket[] }[];
-  quote_checks: InsightBucket[];
-}
+/** Sent on ``window`` when a paper's record changed in the viewer, so open library lists reload. */
+export const PAPER_CHANGED = "literate:paper-changed";
 
 export interface SearchRunRecords {
   run_id: string;
@@ -400,6 +374,10 @@ export interface ServerConfig {
 export interface Understood {
   label: string;
   value: string;
+  /** The person's own words this line rests on, exactly as they wrote them; "" when none. */
+  quote?: string;
+  /** The person wrote this line themselves on the page. */
+  edited?: boolean;
 }
 
 /** One interview turn before the draft (H1-8). */
@@ -408,6 +386,8 @@ export interface TalkReply {
   reply: string | null;
   understanding: Understood[];
   ready: boolean;
+  /** The next question, held until the person confirms the restatement; null when asked at once. */
+  pending?: string | null;
   /** Questions asked so far; a check-in is not counted (H1-9a). */
   questions_asked: number;
   /** The most it may ask now: 10, or 15 after the check-in at 10. */
@@ -629,9 +609,12 @@ export const api = {
   paper: (slug: string, id: string) => call<Paper>("GET", `/projects/${enc(slug)}/papers/${enc(id)}`),
   pages: (slug: string, id: string) =>
     call<{ pages: { page: number; text: string }[] }>("GET", `/projects/${enc(slug)}/papers/${enc(id)}/pages`),
+  skipCalibration: (slug: string, by: string, skip: boolean) =>
+    call<{ skipped: boolean }>("PUT", `/projects/${enc(slug)}/screening/calibration`, { by, skip }),
+  setAbstract: (slug: string, by: string, id: string, text: string) =>
+    call<Paper>("PUT", `/projects/${enc(slug)}/papers/${enc(id)}/abstract`, { by, text }),
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
   /** The papers' flow and chart counts. */
-  insights: (slug: string) => call<Insights>("GET", `/projects/${enc(slug)}/insights`),
   /** The export files and the latest report, with whether each has been written. */
   reports: (slug: string) => call<Reports>("GET", `/projects/${enc(slug)}/reports`),
   /** Write every export file now (PRISMA, BibTeX and the CSV tables). */
@@ -639,14 +622,34 @@ export const api = {
   reportUrl: (slug: string, name: string) => `/api/projects/${enc(slug)}/reports/${enc(name)}`,
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
-  /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */
-  talk: (slug: string, text: string) =>
-    call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, { text }),
+  /** Post the interview's opening messages if the scoping chat has not started (no model call). */
+  openInterview: (slug: string) =>
+    call<{ opened: boolean; messages: string[] }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/open`, {}),
+  /**
+   * One interview turn before the draft: the reply, the summary so far and whether it can draft.
+   * ``edit`` (the time of one of the person's earlier answers) replaces that answer: the
+   * conversation after it is set aside and the agent replies again from there.
+   */
+  /** An interview turn; with `edit` (an earlier answer's time), `text` is that answer's new wording. */
+  talk: (slug: string, text: string, edit?: string) =>
+    call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, edit ? { text, edit } : { text }),
+  /** The person agrees with the agent's restatement: the question it held is posted (no model call). */
+  confirmAnswer: (slug: string) =>
+    call<{ question: string | null }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/confirm`, {}),
+  /** Change, add or (with an empty value) remove one line of the interview's summary. */
+  editUnderstanding: (slug: string, by: string, label: string, value: string) =>
+    call<{ understanding: Understood[] }>("PUT", `/projects/${enc(slug)}/checkpoints/scoping/understanding`, {
+      by,
+      label,
+      value,
+    }),
   /** What the scoping agent understood in the interview, and whether it can draft. */
   understanding: (slug: string) =>
     call<{
       understanding: Understood[];
       ready: boolean;
+      /** The agent restated the last answer and holds its next question for the person's yes. */
+      pending?: boolean;
       questions_asked: number;
       question_limit: number;
     }>(

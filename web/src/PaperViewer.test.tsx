@@ -93,3 +93,50 @@ describe("PaperViewer", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("PaperViewer: typing in a missing abstract", () => {
+  const BARE: Paper = { id: "p-2", title: "A paper with no abstract", has_pdf: false, has_abstract: false };
+
+  it("adds the abstract with the person's name and tells the library", async () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const path = url.replace(/^\/api/, "");
+        const method = init?.method ?? "GET";
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push({ method, path, body });
+        if (method === "PUT") return new Response(JSON.stringify({ ...BARE, abstract: "We study agents.", has_abstract: true }));
+        return new Response(JSON.stringify(BARE));
+      }),
+    );
+    const changed = vi.fn();
+    window.addEventListener("literate:paper-changed", changed);
+    render(<PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
+    const save = screen.getByRole("button", { name: "Save the abstract" });
+    expect(save).toBeDisabled(); // nothing typed yet
+    await userEvent.type(screen.getByLabelText("Abstract"), "We study agents.");
+    await userEvent.click(save);
+    expect(await screen.findByText("We study agents.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PUT")).toEqual([
+      { method: "PUT", path: "/projects/demo/papers/p-2/abstract", body: { by: "dana", text: "We study agents." } },
+    ]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    window.removeEventListener("literate:paper-changed", changed);
+  });
+
+  it("asks for a name before saving, and offers nothing to edit outside the library", async () => {
+    stub({ "/projects/demo/papers/p-2": BARE });
+    const { unmount } = render(<PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
+    await userEvent.type(screen.getByLabelText("Abstract"), "Text");
+    expect(screen.getByRole("button", { name: "Save the abstract" })).toBeDisabled();
+    expect(screen.getByText(/Enter your name at the top of the page/)).toBeInTheDocument();
+    unmount();
+    render(<PaperViewer slug="demo" paper={BARE} inLibrary={false} onClose={() => {}} person="dana" />);
+    expect(screen.getByText("The database gave no abstract.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add the abstract" })).not.toBeInTheDocument();
+  });
+});

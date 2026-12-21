@@ -20,7 +20,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.calibration import calibration_sample, record_calibration
+from literate.core.calibration import calibration_sample, calibration_skipped, record_calibration
 from literate.core.decisions import (
     FILTER_AGENT,
     UNSCREENED,
@@ -351,10 +351,13 @@ def run_filter(
                 f"person's decision before the agent screens ({shown})"
             ),
         )
+    skipped = calibration_skipped(store) is not None  # a person let the agent screen straight
     check = check_state(store, sample)  # the blind check (H3-6)
+    if skipped:
+        check = check.model_copy(update={"status": "none", "papers": ()})
     if check.status == "failed" and check.latest is not None:
         return _stop(flow, "below_threshold", below_message(check.latest), 0, 0.0)
-    waiting = learning_needs(store, sample)  # rounds under way, the sample not full (H3-5)
+    waiting = None if skipped else learning_needs(store, sample)  # rounds under way (H3-5)
     if waiting is not None:
         return FilterOutcome(
             ok=False,

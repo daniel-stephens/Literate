@@ -131,6 +131,17 @@ describe("Review page", () => {
     expect(within(grid).getByRole("button", { name: "Q2 for Second paper" })).toHaveTextContent("✓ dana");
   });
 
+  it("shows the answers table full screen and leaves it with Esc", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const card = screen.getByRole("region", { name: "Answers" });
+    await userEvent.click(within(card).getByRole("button", { name: "Full screen" }));
+    expect(card).toHaveClass("full");
+    await userEvent.keyboard("{Escape}");
+    expect(card).not.toHaveClass("full");
+    expect(within(card).getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("filters rows with the chips", async () => {
     server("awaiting_review", { ...ANSWERED, checks_due: ["p-two Q1"] });
     const grid = await open();

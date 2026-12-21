@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
 import StageView from "./StageView";
-import { STAGES, stageIndex, summary } from "./stages";
+import { RAIL_STAGES, railIndex, summary } from "./stages";
 
 export const PERSON_KEY = "literate.person";
 
@@ -203,7 +203,7 @@ function Home({
           </ul>
         )}
       </section>
-      <NewReview onCreated={onCreated} />
+      <NewReview person={person} onCreated={onCreated} />
     </main>
   );
 }
@@ -218,7 +218,7 @@ function ProjectCard({
   onOpen: (slug: string) => void;
 }) {
   const title = status?.name && status.name !== slug ? status.name : slug;
-  const here = status ? stageIndex(status.checkpoint) : -1;
+  const here = status ? railIndex(status.checkpoint) : -1;
   const waiting = status?.status === "awaiting_review";
   return (
     <li>
@@ -239,7 +239,7 @@ function ProjectCard({
         </span>
         {status && (
           <span className="mini-rail" aria-hidden="true">
-            {STAGES.map((stage, index) => (
+            {RAIL_STAGES.map((stage, index) => (
               <span
                 key={stage.id}
                 className={index < here ? "done" : index === here ? "current" : undefined}
@@ -264,7 +264,8 @@ function ProjectCard({
   );
 }
 
-function NewReview({ onCreated }: { onCreated: (slug: string) => void }) {
+/** Create a review and approve its settings in the person's name, so it opens at Scoping. */
+function NewReview({ person, onCreated }: { person: string; onCreated: (slug: string) => void }) {
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [name, setName] = useState("");
@@ -275,10 +276,22 @@ function NewReview({ onCreated }: { onCreated: (slug: string) => void }) {
   async function create(event: FormEvent) {
     event.preventDefault();
     setCreating(true);
+    setError(null);
     try {
       await api.createProject(slug, name, type);
+    } catch (err) {
+      setError((err as Error).message);
+      setCreating(false);
+      return;
+    }
+    try {
+      // the settings checkpoint is approved here, recorded with the person's name (DECISIONS.md)
+      await api.approve(slug, "project", person.trim());
       onCreated(slug);
     } catch (err) {
+      // the review exists, so it still opens, at a Start scoping button instead of Scoping
+      console.warn(`Created ${slug} but could not start scoping: ${(err as Error).message}`);
+      onCreated(slug);
       setError((err as Error).message);
     } finally {
       setCreating(false);
@@ -340,7 +353,8 @@ function NewReview({ onCreated }: { onCreated: (slug: string) => void }) {
           </label>
         ))}
       </fieldset>
-      <button type="submit" disabled={creating}>
+      {person.trim() === "" && <p className="hint">Enter your name at the top of the page to create a review.</p>}
+      <button type="submit" disabled={creating || person.trim() === ""}>
         {creating ? "Creating…" : "Create"}
       </button>
       {error && (

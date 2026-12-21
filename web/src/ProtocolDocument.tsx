@@ -6,6 +6,7 @@ export default function ProtocolDocument({
   text,
   note,
   onAddSuggestion,
+  onEdit,
 }: {
   title: string;
   version: number;
@@ -13,14 +14,23 @@ export default function ProtocolDocument({
   note?: string;
   /** Given while the draft awaits review: adds one suggestion as the person's new version. */
   onAddSuggestion?: (id: string) => void;
+  /** Given while the person may change the draft: opens it for editing. */
+  onEdit?: () => void;
 }) {
   const protocol = title === "Protocol" ? readProtocol(text) : null;
   return (
     <article className="document">
       <header className="doc-head">
-        <h2>
-          {title} v{version}
-        </h2>
+        <div className="doc-title">
+          <h2>
+            {title} v{version}
+          </h2>
+          {onEdit && (
+            <button type="button" className="secondary small" onClick={onEdit}>
+              Edit
+            </button>
+          )}
+        </div>
         {note && <p className="doc-note">{note}</p>}
       </header>
       {protocol ? <Readable protocol={protocol} onAddSuggestion={onAddSuggestion} /> : <div className="prose">{text}</div>}

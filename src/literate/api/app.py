@@ -108,8 +108,14 @@ from literate.stages.explore import explore_scoping
 from literate.stages.filter import check_rescreen, rescreen_with_guide, run_filter
 from literate.stages.guide_agent import check_draft, draft_guide
 from literate.stages.interview import (
+    EditError,
+    chat_view,
+    confirm_answer,
+    edit_understanding,
     interview_ready,
     latest_understanding,
+    open_interview,
+    pending_question,
     question_limit,
     questions_asked,
     scoping_interview,
@@ -211,6 +217,9 @@ class TalkIn(BaseModel):
     text: str = Field(max_length=4000)
     runtime: str | None = None
     model: str | None = None
+    edit: datetime | None = None
+    """The time of one of the person's earlier answers: ``text`` becomes its new wording, and the
+    agent replies to the change (the conversation is not rewound)."""
 
 
 class ReviseIn(HumanAction):
@@ -219,6 +228,14 @@ class ReviseIn(HumanAction):
     text: str = Field(max_length=4000)
     runtime: str | None = None
     model: str | None = None
+
+
+class UnderstandingEditIn(HumanAction):
+    """Body of a change to one line of the interview's summary: its label and new value ("" removes
+    it)."""
+
+    label: str = Field(max_length=60)
+    value: str = Field(max_length=400)
 
 
 class RunScoping(BaseModel):
@@ -294,6 +311,12 @@ class GuideAdoption(HumanAction):
     version: int = Field(ge=1)
 
 
+class CalibrationSkipIn(HumanAction):
+    """Body of ``PUT /screening/calibration``: whether the person skips the calibration."""
+
+    skip: bool = True
+
+
 class ScreeningNoteIn(HumanAction):
     """Body of ``POST /screening/notes``: a person's note on the screening as a whole."""
 
@@ -329,6 +352,12 @@ class Verify(HumanAction):
 
     paper: str
     question: str
+
+
+class AbstractIn(HumanAction):
+    """Body of ``PUT /papers/{paper}/abstract``: the abstract the person typed in."""
+
+    text: str = Field(max_length=20_000)
 
 
 class Note(HumanAction):
@@ -521,6 +550,7 @@ def create_app(
         QueryPlanError,
         InputError,
         AmendError,
+        EditError,
     ):
 
         @app.exception_handler(error)
@@ -778,8 +808,26 @@ def create_app(
         with writing(slug):  # the turn writes the chat, events and costs
             project = flow(slug)
             tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            reply = scoping_interview(project, runtime, tracker, body.text, model=model)
+            reply = scoping_interview(
+                project, runtime, tracker, body.text, edit=body.edit, model=model
+            )
         return reply.model_dump(mode="json")
+
+    @app.post("/projects/{slug}/checkpoints/scoping/open")
+    def open_scoping_chat(slug: str) -> dict[str, Any]:
+        """Post the interview's opening messages if the scoping chat has not started (no model
+        call); ``opened`` says whether they were posted now, and calling again changes nothing."""
+        with writing(slug):
+            posted = open_interview(flow(slug))
+        return {"opened": posted is not None, "messages": list(posted or ())}
+
+    @app.post("/projects/{slug}/checkpoints/scoping/confirm")
+    def confirm_scoping_answer(slug: str) -> dict[str, Any]:
+        """The person agrees with the agent's restatement of their answer: the held question is
+        posted (no model call). ``question`` is ``None`` when none was held; nothing changes."""
+        with writing(slug):
+            question = confirm_answer(flow(slug))
+        return {"question": question}
 
     @app.get("/projects/{slug}/checkpoints/scoping/understanding")
     def understanding(slug: str) -> dict[str, Any]:
@@ -789,9 +837,22 @@ def create_app(
         return {
             "understanding": [i.model_dump() for i in latest_understanding(store)],
             "ready": interview_ready(store),
+            # the agent restated the last answer and holds its next question for the person's yes
+            "pending": pending_question(store) is not None,
             "questions_asked": questions_asked(store),
             "question_limit": question_limit(store),
         }
+
+    @app.put("/projects/{slug}/checkpoints/scoping/understanding")
+    def edit_scoping_understanding(slug: str, body: UnderstandingEditIn) -> dict[str, Any]:
+        """The person changes, adds or (with an empty value) removes one line of the summary; the
+        agent keeps it as they wrote it. Returns the new summary."""
+        with writing(slug):
+            try:
+                items = edit_understanding(flow(slug), body.label, body.value, by=body.by)
+            except ValueError as err:
+                raise InputError(str(err)) from err
+        return {"understanding": [i.model_dump() for i in items]}
 
     @app.post("/projects/{slug}/checkpoints/scoping/revise", status_code=202)
     def revise_job(slug: str, body: ReviseIn) -> dict[str, Any]:
@@ -1227,6 +1288,13 @@ def create_app(
         notes = screening_notes(ProjectStore.open(root, slug))
         return {"notes": [n.model_dump(mode="json") for n in notes]}
 
+    @app.put("/projects/{slug}/screening/calibration")
+    def skip_calibration(slug: str, body: CalibrationSkipIn) -> dict[str, Any]:
+        """Let the filter agent screen without a calibration (``skip``), or take that back."""
+        with writing(slug):
+            flow(slug).skip_calibration(body.by, skip=body.skip)
+        return {"skipped": body.skip}
+
     @app.post("/projects/{slug}/screening/notes")
     def post_screening_note(slug: str, body: ScreeningNoteIn) -> dict[str, Any]:
         """A person adds a note on the screening as a whole."""
@@ -1372,6 +1440,15 @@ def create_app(
         paper = paper_of(ProjectStore.open(root, slug), paper_id)
         return {**paper.model_dump(mode="json"), **paper_summary(paper)}
 
+    @app.put("/projects/{slug}/papers/{paper_id}/abstract")
+    def set_abstract(slug: str, paper_id: str, body: AbstractIn) -> dict[str, Any]:
+        """Put in the abstract of a paper whose record has none (or correct one), with the
+        person's name recorded; returns the paper's whole record, as ``GET`` does."""
+        validate_id(paper_id, "paper id")
+        with writing(slug):
+            paper = flow(slug).set_abstract(paper_id, body.text, by=body.by)
+        return {**paper.model_dump(mode="json"), **paper_summary(paper)}
+
     @app.get("/projects/{slug}/papers/{paper_id}/pdf")
     def get_paper_pdf(slug: str, paper_id: str) -> FileResponse:
         """The uploaded PDF of a paper, shown inline in the browser."""
@@ -1456,8 +1533,9 @@ def create_app(
 
     @app.get("/projects/{slug}/chat")
     def chat_history(slug: str, limit: int = Query(default=50, ge=1, le=500)) -> dict[str, Any]:
-        """The most recent chat messages, oldest first."""
-        messages = ProjectStore.open(root, slug).read("chat")[-limit:]
+        """The most recent chat messages, oldest first; an answer the person changed shows its
+        new wording, with ``edited_from`` its first."""
+        messages = chat_view(ProjectStore.open(root, slug))[-limit:]
         return {"messages": [m.model_dump(mode="json") for m in messages]}
 
     @app.get("/projects/{slug}/events")
@@ -1531,6 +1609,7 @@ def paper_summary(paper: PaperRecord) -> dict[str, Any]:
         "pages": paper.page_count,
         "has_pdf": paper.file is not None,
         "has_text": paper.text_path is not None,
+        "has_abstract": bool(paper.abstract and paper.abstract.strip()),
         "url": paper.url,
         "pdf_url": paper.pdf_url,
     }

@@ -75,6 +75,8 @@ def calibration_sample(store: ProjectStore) -> list[str]:
     round has started (H3-5), the sample is round 1 (the first papers of this order) and the
     papers the rounds chose (:func:`~literate.core.learning.rounds_sample`).
     """
+    if calibration_skipped(store) is not None:
+        return []  # a person chose to let the agent screen without a calibration
     seed = f"{store.slug}:protocol-v{screening_base(store)}"
     papers = sorted(store.list_papers(), key=lambda p: _rank(seed, p))
     chosen = rounds_sample(store, papers)  # active learning rounds (H3-5), once one has started
@@ -137,6 +139,26 @@ def calibration_report(store: ProjectStore) -> CalibrationReport:
             if agent[p].decision != human[p].decision
         ),
     )
+
+
+CALIBRATION_SKIPPED = "calibration.skipped"
+"""A person chose to let the filter agent screen without a calibration (``skipped`` true), or
+took that back (``skipped`` false): the latest event for the current criteria counts."""
+
+
+def calibration_skipped(store: ProjectStore) -> Event | None:
+    """The event in force if a person skipped the filter calibration, else ``None``.
+
+    The owner's request of 2026-12-14: a person who trusts the agent can let it screen straight
+    away. The choice holds for the current criteria (:func:`screening_versions`): a protocol that
+    changes them needs a new choice. Human checks after screening (the bundle's) still apply.
+    """
+    versions = screening_versions(store)
+    latest = None
+    for event in store.read("events"):
+        if event.kind == CALIBRATION_SKIPPED and event.data.get("protocol_version") in versions:
+            latest = event
+    return latest if latest is not None and latest.data.get("skipped") else None
 
 
 CALIBRATION_DONE = "calibration.done"

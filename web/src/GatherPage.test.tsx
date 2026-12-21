@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
@@ -112,8 +112,8 @@ describe("Gather page", () => {
     await openGather();
     expect(await screen.findByText("OpenAlex")).toBeInTheDocument();
     expect(screen.getByText(/Searches can use/)).toHaveTextContent(/can still\s+refuse requests; Test connections shows which answer/);
-    await userEvent.click(screen.getByRole("button", { name: "Choose and test them on the Project page" }));
-    expect(await screen.findByText(/Loading what this server can run|Configuration/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Choose and test them in Settings" }));
+    expect(await screen.findByRole("region", { name: "Settings" })).toBeInTheDocument();
   });
 
   it("uploads PDFs one at a time and shows the library", async () => {
@@ -275,7 +275,7 @@ describe("Gather page", () => {
   it("keeps the early upload card off the Project and Scoping pages once Gather has started", async () => {
     server({ status: status("gather.search", "not_started"), draft: null });
     const { unmount } = render(<StageView slug="demo" person="dana" view="project" onView={() => {}} />);
-    expect(await screen.findByRole("button", { name: "Change budget…" })).toBeInTheDocument();
+    expect(await screen.findByTestId("position")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^Your papers/ })).not.toBeInTheDocument();
     unmount();
     render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
@@ -677,14 +677,62 @@ describe("Gather page with searching switched off (H2-16b)", () => {
   it("shows the Upload step alone and no databases line", async () => {
     server({ status: off("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather();
-    await screen.findByRole("heading", { name: "Upload" });
-    const steps = document.querySelector("ol.gather") as HTMLElement;
-    expect(steps.querySelectorAll(":scope > li")).toHaveLength(1);
-    expect(within(steps).getByRole("heading", { name: "Upload" })).toBeInTheDocument();
-    expect(within(steps).queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
-    expect(within(steps).queryByRole("heading", { name: "Snowball" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Upload" })).toBeInTheDocument();
+    expect(document.querySelector("ol.gather")).toBeNull(); // no step list: the library is the page
+    expect(screen.queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Snowball" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Searches can use/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Papers come in by upload only: searching the databases is switched off/)).toBeInTheDocument();
+    expect(screen.getByText("Upload the papers for this review below.")).toBeInTheDocument();
+    expect(screen.queryByText(/switched off/)).not.toBeInTheDocument();
+    const library = screen.getByRole("region", { name: "Your library" });
+    expect(await within(library).findByText(/Drop your PDFs here, or use Add PDFs/)).toBeInTheDocument();
+  });
+
+  it("lists the library as a table with totals, sorted by any column", async () => {
+    const library = [
+      { id: "p-1", title: "Beta study", year: 2021, pages: 30, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
+      { id: "p-2", title: "Alpha study", year: 2024, pages: 10, has_pdf: true, has_text: false, source: "upload", found_via: "upload" },
+      { id: "p-3", title: "Gamma study", year: null, pages: 5, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
+    ];
+    server({ status: { ...off("gather.upload", "not_started"), papers: 3 }, draft: null, library });
+    await openGather();
+    const region = screen.getByRole("region", { name: "Your library" });
+    const table = await within(region).findByRole("table");
+    const titles = () => within(table).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(titles()).toEqual(["Alpha study", "Beta study", "Gamma study"]);
+    expect(region).toHaveTextContent("3 papers · 45 pages read · 2021–2024 · 1 without text");
+    expect(within(table).getByText("Not read")).toBeInTheDocument();
+    await userEvent.click(within(table).getByRole("button", { name: "Year" }));
+    expect(titles()).toEqual(["Alpha study", "Beta study", "Gamma study"]); // newest first, unknown year last
+    await userEvent.click(within(table).getByRole("button", { name: /Year/ }));
+    expect(titles()).toEqual(["Beta study", "Alpha study", "Gamma study"]);
+    await userEvent.type(within(region).getByLabelText("Find in the library"), "gam");
+    expect(titles()).toEqual(["Gamma study"]);
+  });
+
+  it("uploads PDFs dropped on the library and leaves other files out", async () => {
+    const project = {
+      status: { ...off("gather.upload", "not_started"), papers: 1 },
+      draft: null,
+      library: [{ id: "p-1", title: "Kept", year: 2020, pages: 3, has_pdf: true, has_text: true, source: "upload", found_via: "upload" }] as unknown[],
+    };
+    const calls = server(project, {
+      "PUT /projects/demo/files/new.pdf": {
+        items: [{ file: "new.pdf", ok: true, paper_id: "p-2", title: "New one", duplicate: false, error: null }],
+        library_size: 2,
+        submitted: false,
+        checkpoint: "gather.upload",
+        status: "not_started",
+      },
+    });
+    await openGather();
+    const region = screen.getByRole("region", { name: "Your library" });
+    await within(region).findByRole("table");
+    const files = [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" }), new File(["x"], "notes.txt", { type: "text/plain" })];
+    fireEvent.drop(region, { dataTransfer: { files, types: ["Files"] } });
+    expect(await screen.findByText("1 added")).toBeInTheDocument();
+    expect(screen.getByText(/1 of the dropped files is not a PDF and was left out/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/projects/demo/files/new.pdf?by=dana"]);
   });
 
   it("approves the library and moves on to screening, with no search run", async () => {
@@ -711,14 +759,42 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
   });
 
+  it("marks the papers without an abstract and can show only those", async () => {
+    server({
+      status: { ...off("gather.upload", "not_started"), papers: 2 },
+      draft: { slug: "demo", checkpoint: "gather.upload" },
+      library: [
+        { id: "p-1", title: "Has one", has_pdf: true, has_text: true, has_abstract: true },
+        { id: "p-2", title: "Lacks one", has_pdf: true, has_text: true, has_abstract: false },
+      ],
+    });
+    await openGather();
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByText("No abstract")).toHaveLength(1);
+    const only = screen.getByRole("button", { name: "1 without an abstract" });
+    await userEvent.click(only);
+    expect(only).toHaveAttribute("aria-pressed", "true");
+    expect(within(table).queryByText("Has one")).not.toBeInTheDocument();
+    expect(within(table).getByText("Lacks one")).toBeInTheDocument();
+  });
+
+  it("goes on to the Filter page from a Gather page that is done", async () => {
+    server({ status: off("filter", "not_started"), draft: { slug: "demo", checkpoint: "filter" } });
+    await openGather();
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Go to Filter/ }));
+    expect(screen.getByRole("button", { name: "Filter" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /Go to Filter/ })).not.toBeInTheDocument();
+  });
+
   it("says so at a search step left current and goes back to Upload", async () => {
     const calls = server(
       { status: off("gather.search", "drafting"), draft: { slug: "demo", checkpoint: "gather.search" } },
       { "POST /projects/demo/go-back": { checkpoint: "gather.upload", status: "awaiting_review" } },
     );
     await openGather();
-    expect(await screen.findByText(/Go back to Upload below and approve the library\s+again/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Searching is switched off" })).toBeInTheDocument();
+    expect(await screen.findByText(/go back to Upload below and approve the library again/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Go back to Upload" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Resume drafting the queries/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Go back to Upload/ }));
     const confirm = screen.getByRole("group", { name: "Go back to Upload" });

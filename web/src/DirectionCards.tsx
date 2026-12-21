@@ -28,6 +28,10 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<Paper | null>(null);
   const [job, setJob] = useState<{ id: string; what: string } | null>(null);
+  // the directions the person minimized (their version): they stay minimized across reloads, and a
+  // new explore (a new version) shows again
+  const [hidden, setHidden] = useState<{ slug: string; version: string | null } | null>(null);
+  const hiddenVersion = hidden?.slug === slug ? hidden.version : readHidden(slug);
   const named = person.trim() !== "";
 
   // a failed explore leaves the stage as it was, so only the job says why: report it
@@ -83,9 +87,9 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
         <div>
           <h2>Not sure what to review yet?</h2>
           <p className="hint">
-            The agent can suggest a few directions, each with a quick search showing how much has been
-            published. Say what interests you in the chat and press <strong>Explore</strong>, or start from
-            the project brief alone.
+            The agent can suggest a few directions the review could take, each with its question, what it would
+            cover and who it would help. Say what interests you in the chat and press <strong>Explore</strong>, or
+            start from the project brief alone.
           </p>
         </div>
         <button type="button" className="secondary" disabled={busy || job !== null} onClick={() => void explore()}>
@@ -117,7 +121,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
                 <span className="hint">for “{d.query}”</span>
               </p>
             ) : (
-              <p className="hint">{pilotNote(d.pilot?.reason ?? null)}</p>
+              pilotNote(d.pilot?.reason ?? null) && <p className="hint">{pilotNote(d.pilot?.reason ?? null)}</p>
             )}
             {d.pilot && d.pilot.examples.length > 0 && (
               <ul className="examples">
@@ -149,6 +153,33 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
     </ul>
   );
 
+  function hide(version: string | null) {
+    setHidden({ slug, version });
+    try {
+      if (version === null) localStorage.removeItem(hiddenKey(slug));
+      else localStorage.setItem(hiddenKey(slug), version);
+    } catch {
+      // storage unavailable: they stay minimized until the page reloads
+    }
+  }
+
+  const count = found.directions.length;
+  if (!folded && hiddenVersion === String(found.version)) {
+    return (
+      <section className="directions minimized" aria-label="Directions">
+        <span>
+          <strong>Directions the review could take</strong>{" "}
+          <span className="hint">
+            {count} {count === 1 ? "direction" : "directions"}, hidden
+          </span>
+        </span>
+        <button type="button" className="secondary small" onClick={() => hide(null)}>
+          Show
+        </button>
+      </section>
+    );
+  }
+
   return (
     <section className="directions" aria-label="Directions">
       {folded ? (
@@ -160,15 +191,21 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
         <>
           <div className="directions-head">
             <h2>Directions the review could take</h2>
-            <button type="button" className="secondary small" disabled={busy || job !== null} onClick={() => void explore()}>
-              Explore again
-            </button>
+            <span className="directions-actions">
+              <button type="button" className="secondary small" disabled={busy || job !== null} onClick={() => void explore()}>
+                Explore again
+              </button>
+              <button type="button" className="secondary small" onClick={() => hide(String(found.version))}>
+                Hide
+              </button>
+            </span>
           </div>
           {found.request && <p className="hint">You asked: “{found.request}”</p>}
           {found.notes && <p className="doc-note">{found.notes}</p>}
           <p className="hint">
-            Pick one to draft its protocol, or tell the chat how to change them and press Explore. The counts
-            are rough: they compare directions, they do not size a review.
+            Pick one to draft its protocol, or tell the chat how to change them and press Explore.
+            {found.directions.some((d) => d.pilot?.total != null) &&
+              " The counts are rough: they compare directions, they do not size a review."}
           </p>
           {cards}
         </>
@@ -178,8 +215,21 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
   );
 }
 
-/** Why a direction has no pilot; searching switched off (H2-16) reads as one short line. */
+function hiddenKey(slug: string): string {
+  return `literate:directions-hidden:${slug}`;
+}
+
+/** The directions version the person minimized in this project, if any. */
+function readHidden(slug: string): string | null {
+  try {
+    return localStorage.getItem(hiddenKey(slug));
+  } catch {
+    return null;
+  }
+}
+
+/** Why a direction has no pilot; with searching switched off (H2-16) there is nothing to say: "". */
 export function pilotNote(reason: string | null): string {
-  if (reason?.startsWith("searching is switched off")) return "Quick search off: papers are added by upload";
+  if (reason?.startsWith("searching is switched off")) return "";
   return `Quick search not run: ${reason ?? "no pilot"}`;
 }

@@ -19,7 +19,7 @@ from literate.core.answers import (
     final_answers,
     review_calibration_report,
 )
-from literate.core.calibration import calibration_report, checks_due
+from literate.core.calibration import calibration_report, calibration_skipped, checks_due
 from literate.core.decisions import (
     final_decisions,
     included_papers,
@@ -360,6 +360,15 @@ def _show_filter(store: ProjectStore, out: View) -> None:
         )
         or "no decisions by a person yet",
     )
+    skip = calibration_skipped(store)
+    if skip is None:
+        out.data("calibration_skipped", None)
+    else:
+        out.fact(
+            "calibration_skipped",
+            {"by": skip.by, "time": skip.time.isoformat()},
+            f"calibration: skipped by {skip.by}; the agent screens without one",
+        )
     report = calibration_report(store)
     agreement = "-" if report.agreement is None else f"{report.agreement:.2f}"
     kappa = "-" if report.kappa is None else f"{report.kappa:.2f}"

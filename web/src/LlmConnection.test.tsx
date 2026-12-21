@@ -65,10 +65,13 @@ describe("LlmConnection", () => {
   it("checks the review's connection and says it is active", async () => {
     const { checks } = stub(DEFAULT_CONFIG, () => answer());
     render(<LlmConnection slug="demo" person="dana" />);
-    expect(await screen.findByText("LLM connection: Active")).toBeInTheDocument();
+    expect(await screen.findByLabelText("LLM connection: Active")).toBeInTheDocument();
     expect(screen.getByText(/OpenAI API \(server default\) · gpt-4o-mini/)).toBeInTheDocument();
     expect(checks).toEqual([{ runtime: null, model: null, base_url: null }]);
     expect(screen.queryByRole("list")).not.toBeInTheDocument(); // a status, not a list of runtimes
+    // one quiet line when it works: no test button, no reason
+    expect(screen.queryByRole("button", { name: "Test again" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change…" })).toBeInTheDocument();
   });
 
   it("says why it is not connected, and tests again on request", async () => {
@@ -78,10 +81,10 @@ describe("LlmConnection", () => {
       return calls === 1 ? answer({ active: false, reason: "OPENAI_API_KEY is not set", models: [] }) : answer();
     });
     render(<LlmConnection slug="demo" person="dana" />);
-    expect(await screen.findByText("LLM connection: Not connected")).toBeInTheDocument();
+    expect(await screen.findByLabelText("LLM connection: Not connected")).toBeInTheDocument();
     expect(screen.getByText(/OPENAI_API_KEY is not set/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Test" }));
-    expect(await screen.findByText("LLM connection: Active")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Test again" }));
+    expect(await screen.findByLabelText("LLM connection: Active")).toBeInTheDocument();
     expect(checks).toHaveLength(2);
   });
 
@@ -128,7 +131,7 @@ describe("LlmConnection", () => {
       }),
     );
     render(<LlmConnection slug="demo" person="dana" />);
-    expect(await screen.findByText("LLM connection: Check failed")).toBeInTheDocument();
+    expect(await screen.findByLabelText("LLM connection: Check failed")).toBeInTheDocument();
   });
 
   it("shows only the newest test when models are picked quickly", async () => {
@@ -147,7 +150,7 @@ describe("LlmConnection", () => {
     );
     const done = (model: string, tools: boolean) => answer({ runtime: "local", model, models: ["aa", "bb"], tools });
     render(<LlmConnection slug="demo" person="dana" />);
-    await screen.findByText("LLM connection: Active");
+    await screen.findByLabelText("LLM connection: Active");
     await userEvent.click(screen.getByRole("button", { name: "Change…" }));
     const dialog = screen.getByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
@@ -253,7 +256,7 @@ describe("LlmConnection", () => {
       answer({ runtime: "local", model: "gpt-oss", model_listed: false, models: ["llama3.1"] }),
     );
     render(<LlmConnection slug="demo" person="dana" />);
-    expect(await screen.findByText("LLM connection: Connected, model not found")).toBeInTheDocument();
+    expect(await screen.findByLabelText("LLM connection: Connected, model not found")).toBeInTheDocument();
     expect(screen.getByText(/does not list gpt-oss/)).toBeInTheDocument();
   });
 
@@ -262,7 +265,7 @@ describe("LlmConnection", () => {
       answer({ runtime: "local", model: "gemma3:4b", model_listed: true, models: ["gemma3:4b"], tools: false }),
     );
     render(<LlmConnection slug="demo" person="dana" />);
-    expect(await screen.findByText("LLM connection: Connected, model cannot call tools")).toBeInTheDocument();
+    expect(await screen.findByLabelText("LLM connection: Connected, model cannot call tools")).toBeInTheDocument();
     expect(screen.getByText(/cannot call tools, which every Literate agent needs/)).toBeInTheDocument();
   });
 

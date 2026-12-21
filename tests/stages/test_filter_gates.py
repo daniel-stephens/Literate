@@ -197,3 +197,62 @@ def test_an_empty_library_approves(tmp_path: Path) -> None:
     assert _run(flow)[0].ok
     flow.approve("filter", by=HUMAN)
     assert flow.machine.current_checkpoint == "review"
+
+
+# ---- calibration skipped (the owner's request of 2026-12-14) -------------------------------------
+
+
+def test_skipping_the_calibration_screens_every_paper_at_once(tmp_path: Path) -> None:
+    from literate.core.calibration import calibration_report, calibration_skipped
+
+    flow = _flow(tmp_path)
+    flow.skip_calibration(HUMAN)
+    flow.skip_calibration(HUMAN)  # already skipped: nothing more is recorded
+    skips = _events(flow, "calibration.skipped")
+    assert [(e.by, e.data) for e in skips] == [(HUMAN, {"protocol_version": 1, "skipped": True})]
+    assert calibration_sample(flow.store) == []
+    outcome, _, seen = _run(flow)
+    assert outcome.ok and outcome.stop_reason == "completed"  # no labels were asked for
+    assert sorted(seen) == [p.id for p in MANY]
+    assert _events(flow, CALIBRATION_DONE) == []  # nothing was measured, so nothing is claimed
+    assert calibration_report(flow.store).n == 0 and calibration_skipped(flow.store) is not None
+    # the bundle's human checks still apply before approving
+    with pytest.raises(TransitionError, match="need a person's check"):
+        flow.approve("filter", by=HUMAN)
+    _decide_all(flow, checks_due(flow.store))
+    flow.approve("filter", by=HUMAN)
+    assert flow.machine.current_checkpoint == "review"
+
+
+def test_taking_the_skip_back_before_the_agent_screens(tmp_path: Path) -> None:
+    flow = _flow(tmp_path)
+    flow.skip_calibration(HUMAN)
+    flow.skip_calibration(HUMAN, skip=False)
+    assert len(calibration_sample(flow.store)) == 20
+    outcome, runtime, _ = _run(flow)
+    assert outcome.stop_reason == "needs_labels" and runtime.tasks == []
+
+
+def test_the_skip_cannot_be_taken_back_once_the_agent_screened(tmp_path: Path) -> None:
+    flow = _flow(tmp_path, papers=MANY[:3])
+    flow.skip_calibration(HUMAN)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(lambda messages: FakeTurn.final(_output()), tracker)
+    cut = run_filter(flow, runtime, tracker, max_papers=1)  # a run cut short: one paper screened
+    assert cut.stop_reason == "unscreened" and len(latest_agent_decisions(flow.store)) == 1
+    with pytest.raises(TransitionError, match="send filter back to calibrate"):
+        flow.skip_calibration(HUMAN, skip=False)
+    _run(flow)
+    flow.send_back("filter", by=HUMAN, note="look again")  # drafting again, decisions voided
+    flow.skip_calibration(HUMAN, skip=False)  # after a send-back the agent's screening is void
+    assert len(calibration_sample(flow.store)) == 3
+
+
+def test_skipping_is_refused_outside_an_open_filter(tmp_path: Path) -> None:
+    flow = _flow(tmp_path, papers=MANY[:3])
+    with pytest.raises(ValueError):
+        flow.skip_calibration("")
+    flow.skip_calibration(HUMAN)
+    _run(flow)  # awaiting review now
+    with pytest.raises(TransitionError, match="awaiting_review"):
+        flow.skip_calibration(HUMAN, skip=False)

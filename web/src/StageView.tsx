@@ -1,7 +1,7 @@
 // Screen 1 (SPEC §3.9): where the project is, its current draft, and the person's decisions.
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AmendProtocol from "./AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
@@ -9,7 +9,6 @@ import DatabaseConnection from "./DatabaseConnection";
 import CriteriaTrial from "./CriteriaTrial";
 import DirectionCards from "./DirectionCards";
 import FilterPage from "./FilterPage";
-import Insights from "./Insights";
 import ReportsPanel from "./ReportsPanel";
 import SynthesisPage from "./SynthesisPage";
 import ReviewPage from "./ReviewPage";
@@ -24,9 +23,11 @@ import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
 import {
   GATHER_STEPS,
+  RAIL_STAGES,
   STAGES,
   aboutStage,
   nextStep,
+  railIndex,
   searchOn,
   stageIndex,
   stageLabel,
@@ -76,9 +77,16 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const [notice, setNotice] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
+  // the form opens below the page's other sections: bring it into view when it opens
+  const formRef = useRef<HTMLDivElement>(null);
+  const formOpen = editing !== null;
+  useEffect(() => {
+    if (formOpen) formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [formOpen]);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0); // bump to reload after an action
   const [ownView, setOwnView] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false); // the LLM pill's settings panel
   const view = onView ? (shownView ?? null) : ownView;
   const setView = onView ?? setOwnView;
 
@@ -119,6 +127,24 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const [past, setPast] = useState<{ stage: string; draft: Draft } | null>(null);
   // the adopted protocol, kept once read so an open Amend form survives a look at another stage
   const [adopted, setAdopted] = useState<Draft | null>(null);
+  // the approved protocol, readable from every stage's page
+  const [protocolOpen, setProtocolOpen] = useState(false);
+  const [approved, setApproved] = useState<Draft | null>(null);
+  useEffect(() => {
+    if (!protocolOpen) return;
+    let current = true;
+    api
+      .draft(slug, "scoping")
+      .then((loaded) => {
+        if (current) setApproved(loaded);
+      })
+      .catch((err: Error) => {
+        if (current) setError(`The protocol could not be read: ${err.message}`);
+      });
+    return () => {
+      current = false;
+    };
+  }, [slug, protocolOpen, status?.protocol_version]);
   const keepsAdopted = adopted !== null;
   useEffect(() => {
     // re-read it on every recorded event, on any stage: an amendment made elsewhere while the form
@@ -223,14 +249,49 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position">
               {checkpoint} · {status.status.replaceAll("_", " ")}
             </span>
-            <span>protocol v{status.protocol_version}</span>
+            {status.protocol_version > 0 ? (
+              <button
+                type="button"
+                className="link protocol-link"
+                aria-expanded={protocolOpen}
+                title="Read the approved protocol"
+                onClick={() => setProtocolOpen((open) => !open)}
+              >
+                protocol v{status.protocol_version}
+              </button>
+            ) : (
+              <span>protocol v{status.protocol_version}</span>
+            )}
             <span>
               {status.papers} {status.papers === 1 ? "paper" : "papers"}
             </span>
             <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
-            <LlmPill slug={slug} onOpen={() => setView("project")} />
+            <LlmPill slug={slug} onOpen={() => setSettingsOpen((open) => !open)} />
           </p>
         </header>
+        {protocolOpen && (
+          <aside
+            className="protocol-drawer"
+            aria-label="Approved protocol"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setProtocolOpen(false);
+            }}
+          >
+            <div className="protocol-drawer-head">
+              <h2>Approved protocol</h2>
+              <button type="button" className="secondary small" autoFocus onClick={() => setProtocolOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="protocol-drawer-body">
+              {approved?.version != null && typeof approved.text === "string" ? (
+                <ProtocolDocument title="Protocol" version={approved.version} text={approved.text} />
+              ) : (
+                <p className="hint">Reading the protocol…</p>
+              )}
+            </div>
+          </aside>
+        )}
         <div className="stage-scroll">
           {notice && (
             <p className="notice" role="status">
@@ -244,22 +305,29 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </p>
           )}
 
-          {viewing === "project" && (
-            <div className="connections">
-              <LlmConnection slug={slug} person={person} />
-              {searchOn(status) && <DatabaseConnection slug={slug} person={person} />}
-            </div>
-          )}
-
-          {viewing === "insights" ? (
-            <Insights slug={slug} revision={revision} />
-          ) : showingCurrent ? (
+          {showingCurrent ? (
             <NextStepNote step={step} />
           ) : (
             <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
           )}
 
-          {!showingCurrent && viewing !== "gather" && viewing !== "insights" && stageIndex(viewing) < stageIndex(checkpoint) && (
+          {settingsOpen && (
+            <section className="settings-panel" aria-labelledby="settings-title">
+              <div className="settings-panel-head">
+                <h2 id="settings-title">Settings</h2>
+                <button type="button" className="secondary small" onClick={() => setSettingsOpen(false)}>
+                  Close
+                </button>
+              </div>
+              <div className="connections">
+                <LlmConnection slug={slug} person={person} />
+                {searchOn(status) && <DatabaseConnection slug={slug} person={person} />}
+              </div>
+              <ProjectConfig slug={slug} person={person} spent={status.spent_usd} budget={false} />
+            </section>
+          )}
+
+          {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
             <GoBack
               slug={slug}
               person={person}
@@ -290,11 +358,12 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               status={status}
               draft={showingCurrent ? draft : null}
               onChanged={() => setRevision((n) => n + 1)}
-              onConfigure={() => setView("project")}
+              onConfigure={() => setSettingsOpen(true)}
               onWentBack={(message) => {
                 setNotice(message);
                 setRevision((n) => n + 1);
               }}
+              onOpenStage={setView}
             />
           ) : null}
 
@@ -334,7 +403,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
           {viewing === "scoping" &&
             currentStage === "scoping" &&
             draft?.version == null &&
-            status.status !== "drafting" && <Understanding slug={slug} revision={revision} />}
+            status.status !== "drafting" && <Understanding slug={slug} revision={revision} person={person} />}
 
           {viewing === "scoping" && currentStage === "scoping" && (
             <DirectionCards
@@ -367,7 +436,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               </div>
             )}
 
-          {OWN_PAGES.has(viewing) ? null : showingCurrent ? (
+          {/* the project view is settings only: the review type's rules are not shown there */}
+          {OWN_PAGES.has(viewing) || viewing === "project" ? null : showingCurrent ? (
             currentStage === "scoping" && status.status === "drafting" ? (
               <div className="skeleton tall" aria-hidden="true">
                 <span />
@@ -375,7 +445,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                 <span />
                 <span />
               </div>
-            ) : (
+            ) : editing !== null ? null /* the editor below takes the protocol's place */ : (
               <DraftPanel
                 draft={draft}
                 onAddSuggestion={
@@ -387,53 +457,21 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                         )
                     : undefined
                 }
+                onEdit={
+                  // the same as Edit protocol in the decision bar, where the protocol is read
+                  checkpoint === "scoping" && awaiting && named && !busy && editing === null
+                    ? () => setEditing(openForm(draft, false))
+                    : undefined
+                }
               />
             )
           ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
             <DraftPanel draft={past.draft} />
           ) : null}
 
-          {viewing === "scoping" && checkpoint === "scoping" && awaiting && draft?.version != null && (
-            <CriteriaTrial
-              slug={slug}
-              papers={status.papers}
-              version={draft.version}
-              criteria={(() => {
-                const parsed = fromDraft(draft.protocol);
-                return parsed ? [...parsed.inclusion, ...parsed.exclusion] : [];
-              })()}
-              revision={revision}
-            />
-          )}
-
-          {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
-
-          {(viewing === "project" || viewing === "scoping") && (currentStage === "project" || currentStage === "scoping") && (
-            <PaperUpload slug={slug} person={person} papers={status.papers} onChanged={() => setRevision((n) => n + 1)} />
-          )}
-
-          {showingCurrent && canWrite && editing === null && (
-            <section className="write-own" aria-label="Write the protocol yourself">
-              <p>
-                {status.status === "not_started"
-                  ? "Know your questions and criteria already? Write the protocol yourself instead of drafting it with the agent."
-                  : "You can also write the protocol yourself, starting from the last draft."}
-              </p>
-              <button
-                type="button"
-                className="secondary"
-                disabled={!named || busy}
-                title={named ? undefined : "Enter your name above first"}
-                onClick={() => setEditing(openForm(draft, true))}
-              >
-                Write the protocol yourself
-              </button>
-            </section>
-          )}
-
-          {/* kept mounted while open, hidden on another stage: leaving and coming back keeps the work */}
+          {/* in the protocol's place; kept mounted while open, hidden on another stage: leaving and coming back keeps the work */}
           {editing !== null && (
-            <div hidden={!showingCurrent}>
+            <div hidden={!showingCurrent} ref={formRef}>
             <ProtocolForm
               key={`${editing.writing ? "write" : "edit"}-${editing.version ?? "new"}`}
               initial={editing.start}
@@ -476,6 +514,43 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </div>
           )}
 
+          {viewing === "scoping" && checkpoint === "scoping" && awaiting && draft?.version != null && (
+            <CriteriaTrial
+              slug={slug}
+              papers={status.papers}
+              version={draft.version}
+              criteria={(() => {
+                const parsed = fromDraft(draft.protocol);
+                return parsed ? [...parsed.inclusion, ...parsed.exclusion] : [];
+              })()}
+              revision={revision}
+            />
+          )}
+
+          {(viewing === "project" || viewing === "scoping") && (currentStage === "project" || currentStage === "scoping") && (
+            <PaperUpload slug={slug} person={person} papers={status.papers} onChanged={() => setRevision((n) => n + 1)} />
+          )}
+
+          {showingCurrent && canWrite && editing === null && (
+            <section className="write-own" aria-label="Write the protocol yourself">
+              <p>
+                {status.status === "not_started"
+                  ? "Know your questions and criteria already? Write the protocol yourself instead of drafting it with the agent."
+                  : "You can also write the protocol yourself, starting from the last draft."}
+              </p>
+              <button
+                type="button"
+                className="secondary"
+                disabled={!named || busy}
+                title={named ? undefined : "Enter your name above first"}
+                onClick={() => setEditing(openForm(draft, true))}
+              >
+                Write the protocol yourself
+              </button>
+            </section>
+          )}
+
+
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
           {showingCurrent && awaiting && (
@@ -510,7 +585,8 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                     <button
                       type="button"
                       className="approve"
-                      disabled={!canDecide}
+                      disabled={!canDecide || editing !== null}
+                      title={editing !== null ? "Save or cancel your edits first" : undefined}
                       onClick={() =>
                         void act(
                           () => api.approve(slug, checkpoint, person.trim()),
@@ -541,7 +617,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                 </div>
                 <p className="hint dock-note">
                   {checkpoint === "project"
-                    ? "Uses the LLM, databases and budget above; you can change them later. Recorded with your name."
+                    ? "Recorded with your name. The LLM pill at the top opens the settings."
                     : checkpoint === "synthesis"
                       ? "Signs off the report and writes the exports below. Recorded with your name."
                       : "Your approval is recorded with your name."}
@@ -597,7 +673,7 @@ const APPROVE_WHAT: Record<string, string> = {
 };
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
-const OWN_PAGES = new Set(["gather", "filter", "review", "synthesis", "insights"]);
+const OWN_PAGES = new Set(["gather", "filter", "review", "synthesis"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 
@@ -638,22 +714,30 @@ function StageRail({
   viewing: string;
   onSelect: (stage: string) => void;
 }) {
-  const currentIndex = checkpoint === "" ? -1 : stageIndex(checkpoint);
+  const currentIndex = checkpoint === "" ? -1 : railIndex(checkpoint);
+  // the settings step has no place on the rail: a review still in it is shown at Scoping
+  const shown = viewing === "project" ? "scoping" : viewing;
   return (
     <nav className="rail" aria-label="Review stages">
       <ol>
-        {STAGES.map((stage, index) => {
+        {RAIL_STAGES.map((stage, index) => {
           const state = index < currentIndex ? "done" : index === currentIndex ? "current" : "ahead";
           const sub =
-            state === "done" ? "Done" : state === "current" ? (GATHER_STEPS[checkpoint] ?? "Now") : "";
+            state === "done"
+              ? "Done"
+              : state === "current"
+                ? checkpoint === "project"
+                  ? "Start"
+                  : (GATHER_STEPS[checkpoint] ?? "Now")
+                : "";
           return (
-            <li key={stage.id} className={`${state}${viewing === stage.id ? " viewing" : ""}`}>
+            <li key={stage.id} className={`${state}${shown === stage.id ? " viewing" : ""}`}>
               <button
                 type="button"
                 aria-label={stage.label}
                 aria-current={state === "current" ? "step" : undefined}
-                aria-pressed={viewing === stage.id}
-                onClick={() => onSelect(stage.id)}
+                aria-pressed={shown === stage.id}
+                onClick={() => onSelect(checkpoint === "project" && stage.id === "scoping" ? "project" : stage.id)}
               >
                 <span className="rail-mark" aria-hidden="true">
                   {state === "done" ? "✓" : index + 1}
@@ -667,16 +751,6 @@ function StageRail({
           );
         })}
       </ol>
-      {checkpoint !== "" && (
-        <button
-          type="button"
-          className={`rail-insights${viewing === "insights" ? " viewing" : ""}`}
-          aria-pressed={viewing === "insights"}
-          onClick={() => onSelect("insights")}
-        >
-          Insights
-        </button>
-      )}
     </nav>
   );
 }
@@ -707,7 +781,15 @@ function settingValue(key: string, value: unknown): string {
   return String(value).replaceAll("_", " ");
 }
 
-function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSuggestion?: (id: string) => void }) {
+function DraftPanel({
+  draft,
+  onAddSuggestion,
+  onEdit,
+}: {
+  draft: Draft | null;
+  onAddSuggestion?: (id: string) => void;
+  onEdit?: () => void;
+}) {
   if (draft === null) return null;
   if (draft.settings) {
     return (
@@ -740,6 +822,7 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
         text={draft.text}
         note={draft.note}
         onAddSuggestion={onAddSuggestion}
+        onEdit={onEdit}
       />
     );
   }

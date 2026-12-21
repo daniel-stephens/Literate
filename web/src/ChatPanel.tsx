@@ -33,10 +33,15 @@ export default function ChatPanel({
   const [exploring, setExploring] = useState(false); // the job running is an explore, not a draft
   const [revising, setRevising] = useState(false); // the job running revises a draft awaiting review
   const [ready, setReady] = useState(false); // the interview says it has enough to draft
+  const [pending, setPending] = useState(false); // the agent restated the answer and waits for a yes
+  const [correcting, setCorrecting] = useState(false); // "Not quite": the message box asks what to change
+  // an earlier answer being changed: its time (which names it to the server) and the new wording
+  const [editing, setEditing] = useState<{ time: string; text: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(0); // messages already read while the widget was open
   const list = useRef<HTMLOListElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const [attached, setAttached] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(false);
   const named = person.trim() !== "";
@@ -44,13 +49,17 @@ export default function ChatPanel({
   const loadedOnce = useRef(false);
   const showingNow = useRef(false);
 
-  // docked beside the Scoping page whenever it is shown: before, during and after scoping
+  // docked beside the Scoping page whenever it is shown, unless the person minimized it: then it is
+  // the corner button and pop-up it is on the other pages, and the page takes the full width
+  const [minimized, setMinimized] = useState(() => readMinimized());
   const shown = viewing ?? (place ? stageOf(place.checkpoint) : null);
-  const docked = place !== null && shown === "scoping";
+  const canDock = place !== null && shown === "scoping";
+  const docked = canDock && !minimized;
   const scoping =
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
   // a draft awaiting review: a message asks for changes, and the agent drafts the next version
   const revisable = place?.checkpoint === "scoping" && place.status === "awaiting_review";
+  const busy = sending || jobId !== null; // a turn or a run is under way: nothing else starts
 
   useEffect(() => {
     let current = true;
@@ -78,6 +87,20 @@ export default function ChatPanel({
       current = false;
     };
   }, [slug, revision]);
+
+  // a scoping chat that has not started opens with the agent's first question; the server posts it
+  // at most once, so asking on every visit to a fresh scoping is safe
+  const openAsked = useRef(false);
+  useEffect(() => {
+    if (openAsked.current || place?.checkpoint !== "scoping" || place.status !== "not_started") return;
+    openAsked.current = true;
+    api
+      .openInterview(slug)
+      .then((answer) => {
+        if (answer.opened) setRevision((n) => n + 1);
+      })
+      .catch((err: Error) => setError(`The chat could not start: ${err.message}`));
+  }, [slug, place]);
 
   // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
   // "open" covers anything recorded before the stream started
@@ -134,7 +157,7 @@ export default function ChatPanel({
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
-  }, [showing, messages.length, jobId]);
+  }, [showing, messages.length, jobId, pending]); // the Yes / Not quite buttons arrive after the messages
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
@@ -161,10 +184,14 @@ export default function ChatPanel({
     api
       .understanding(slug)
       .then((data) => {
-        if (current) setReady(data?.ready === true);
+        if (!current) return;
+        setReady(data?.ready === true);
+        setPending(data?.pending === true);
       })
       .catch(() => {
-        if (current) setReady(false); // an older server without the interview: no hint
+        if (!current) return;
+        setReady(false); // an older server without the interview: no hint
+        setPending(false);
       });
     return () => {
       current = false;
@@ -198,6 +225,42 @@ export default function ChatPanel({
     }
   }
 
+  /** Yes to the agent's restatement: the question it held comes next. */
+  async function confirm() {
+    if (sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await api.confirmAnswer(slug);
+      setPending(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSending(false);
+      setRevision((n) => n + 1);
+    }
+  }
+
+  /** Change an earlier answer: it shows the new wording, and the agent replies to the change. */
+  async function saveEdit() {
+    if (editing === null || sending || editing.text.trim() === "") return;
+    const { time, text: changed } = editing;
+    setSending(true);
+    setError(null);
+    setEditing(null);
+    try {
+      const reply = await api.talk(slug, changed.trim(), time);
+      setReady(reply.ok && reply.ready);
+      setPending(reply.ok && !!reply.pending);
+      if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSending(false);
+      setRevision((n) => n + 1);
+    }
+  }
+
   function close() {
     setOpen(false);
     setSeen(messages.length);
@@ -221,6 +284,8 @@ export default function ChatPanel({
         setText("");
         const reply = await api.talk(slug, message);
         setReady(reply.ok && reply.ready);
+        setPending(reply.ok && !!reply.pending);
+        setCorrecting(false);
         if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
         setRevision((n) => n + 1);
       } else if (revisable) {
@@ -293,6 +358,7 @@ export default function ChatPanel({
         : "Ask anything. You run any suggestion.";
 
   if (place === null && error === null) return null; // docked or widget is not known yet
+  if (shown === "project") return null; // a review not yet at Scoping has only Start scoping: no chat there
 
   const unread = showing ? 0 : messages.slice(seen).filter((m) => m.role !== "user").length;
   if (!docked && !open) {
@@ -324,11 +390,40 @@ export default function ChatPanel({
           <h2>Chat</h2>
           <p className="lead">{lead}</p>
         </div>
-        {!docked && (
-          <button type="button" className="icon" aria-label="Close chat" onClick={close}>
-            ×
-          </button>
-        )}
+        <span className="chat-head-actions">
+          {docked && (
+            <button
+              type="button"
+              className="secondary small"
+              title="Hide the chat to give the page the full width; the Chat button brings it back"
+              onClick={() => {
+                setMinimized(true);
+                saveMinimized(true);
+                setOpen(false);
+              }}
+            >
+              Minimize
+            </button>
+          )}
+          {!docked && canDock && (
+            <button
+              type="button"
+              className="secondary small"
+              title="Put the chat back beside the page"
+              onClick={() => {
+                setMinimized(false);
+                saveMinimized(false);
+              }}
+            >
+              Dock
+            </button>
+          )}
+          {!docked && (
+            <button type="button" className="icon" aria-label="Close chat" onClick={close}>
+              ×
+            </button>
+          )}
+        </span>
       </header>
       <ol className="messages" ref={list}>
         {messages.length === 0 && jobId === null && (
@@ -353,14 +448,110 @@ export default function ChatPanel({
             )}
           </li>
         )}
-        {messages.map((m, i) => (
-          <li key={i} className={`message ${m.role}`}>
-            <span className="who" title={m.time ? new Date(m.time).toLocaleString() : undefined}>
-              {ROLE_LABEL[m.role]}
-            </span>
-            <p>{m.text}</p>
-          </li>
-        ))}
+        {messages.map((m, i) => {
+          // short messages from the same speaker read as one run: the name shows once, on the first
+          const follows = i > 0 && messages[i - 1].role === m.role;
+          // the person's own answers in the interview can be changed; the conversation goes on
+          const editable = scoping && !busy && editing === null && isAnswer(m);
+          const beingEdited = editing !== null && m.role === "user" && editing.time === m.time;
+          // the agent restated the last answer: the person says yes, or corrects it
+          const asking = pending && i === messages.length - 1 && m.role === "agent" && !busy;
+          // the agent has enough: the draft can start from right here
+          const offering = scoping && ready && !pending && i === messages.length - 1 && m.role === "agent" && !busy;
+          return (
+            <li key={i} className={`message ${m.role}${follows ? " follows" : ""}`}>
+              {!follows && (
+                <span className="who" title={m.time ? new Date(m.time).toLocaleString() : undefined}>
+                  {ROLE_LABEL[m.role]}
+                </span>
+              )}
+              {m.quote && (
+                <blockquote className="said">
+                  <cite>You said</cite>“{m.quote}”
+                </blockquote>
+              )}
+              {beingEdited ? (
+                <form
+                  className="edit-answer"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void saveEdit();
+                  }}
+                >
+                  <textarea
+                    aria-label="Change your answer"
+                    value={editing.text}
+                    autoFocus
+                    onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+                  />
+                  <span className="hint">The agent sees the change and carries on from here.</span>
+                  <span className="edit-actions">
+                    <button type="button" className="secondary small" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                    <button type="submit" className="small" disabled={editing.text.trim() === ""}>
+                      Save
+                    </button>
+                  </span>
+                </form>
+              ) : (
+                <p title={follows && m.time ? new Date(m.time).toLocaleString() : undefined}>{m.text}</p>
+              )}
+              {!beingEdited && (m.edited_from || editable) && (
+                <span className="answer-tools">
+                  {m.edited_from && (
+                    <span className="edited" title={`First answer: ${m.edited_from}`}>
+                      edited
+                    </span>
+                  )}
+                  {editable && (
+                    <button type="button" className="link" onClick={() => setEditing({ time: m.time, text: m.text })}>
+                      Edit
+                    </button>
+                  )}
+                </span>
+              )}
+              {(m.why || m.example) && (
+                <div className="question-note">
+                  {m.why && (
+                    <p>
+                      <strong>Why I ask:</strong> {m.why}
+                    </p>
+                  )}
+                  {m.example && (
+                    <p>
+                      <strong>For example:</strong> “{m.example}”
+                    </p>
+                  )}
+                </div>
+              )}
+              {offering && (
+                <span className="confirm-actions">
+                  <button type="button" className="small" onClick={() => void draft()}>
+                    Draft the protocol now
+                  </button>
+                </span>
+              )}
+              {asking && (
+                <span className="confirm-actions" role="group" aria-label="Did the agent get it right?">
+                  <button type="button" className="small" onClick={() => void confirm()}>
+                    Yes, that&apos;s right
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary small"
+                    onClick={() => {
+                      setCorrecting(true);
+                      box.current?.focus();
+                    }}
+                  >
+                    Not quite
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
         {(jobId !== null || (sending && scoping)) && (
           <li className="message agent typing">
             <span className="who">Literate</span>
@@ -404,12 +595,15 @@ export default function ChatPanel({
         <textarea
           aria-label="Message"
           className="message-input"
+          ref={box}
           placeholder={
-            scoping
-              ? "Say what this review should cover, or answer the agent"
-              : revisable
-                ? "What should change in the draft?"
-                : "Ask about the brief, the protocol, or what to do next"
+            scoping && correcting
+              ? "Say what the agent got wrong, about this answer or any earlier one"
+              : scoping
+                ? "Say what this review should cover, or answer the agent"
+                : revisable
+                  ? "What should change in the draft?"
+                  : "Ask about the brief, the protocol, or what to do next"
           }
           value={text}
           autoFocus={!docked}
@@ -464,7 +658,7 @@ export default function ChatPanel({
                 type="button"
                 className="secondary"
                 disabled={sending || jobId !== null}
-                title="Not sure yet? Get a few directions to choose from, each with a quick search"
+                title="Not sure yet? Get a few directions the review could take, each with its question, what it would cover and who it helps"
                 onClick={() => void explore()}
               >
                 {jobId !== null && exploring ? "Exploring…" : "Explore"}
@@ -515,6 +709,37 @@ function ChatIcon() {
 }
 
 const ROLE_LABEL = { user: "You", agent: "Literate", system: "Notice" };
+
+const MINIMIZED_KEY = "literate.chat.minimized";
+
+/** Whether the person minimized the chat beside the Scoping page, in this browser. */
+function readMinimized(): boolean {
+  try {
+    return localStorage.getItem(MINIMIZED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveMinimized(minimized: boolean) {
+  try {
+    if (minimized) localStorage.setItem(MINIMIZED_KEY, "true");
+    else localStorage.removeItem(MINIMIZED_KEY);
+  } catch {
+    // storage unavailable: it stays minimized until the page reloads
+  }
+}
+
+/** One of the person's answers in the scoping interview: not their yes, not a note about a change. */
+function isAnswer(m: ChatMessage): boolean {
+  return (
+    m.role === "user" &&
+    m.stage === "scoping" &&
+    m.time !== "" &&
+    m.text !== "Yes, that's right." &&
+    !m.text.startsWith("I changed an earlier answer to:")
+  );
+}
 
 const EXAMPLES = [
   "How are LLMs evaluated on whole books? Peer-reviewed, 2020 onward, English only.",

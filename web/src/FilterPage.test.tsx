@@ -285,6 +285,47 @@ describe("Filter page", () => {
     expect(screen.getByRole("button", { name: "Calibration 2" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("lets the person skip the calibration and run the agent straight away", async () => {
+    const draft = { ...SCREENED, decisions: [], human_decisions: [], checks_due: [], calibration: { ...SCREENED.calibration, labelled: [], screened: [], n: 0 } };
+    const calls = server("not_started", draft, {
+      "PUT /projects/demo/screening/calibration": { skipped: true },
+      "POST /projects/demo/checkpoints/filter/run": { job_id: "job-1" },
+      "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "running" },
+    });
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Skip calibration" }));
+    const confirm = screen.getByRole("group", { name: "Skip calibration" });
+    expect(confirm).toHaveTextContent("without first being measured against your labels");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Skip calibration and run the agent" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.path])).toEqual([
+        ["PUT", "/projects/demo/screening/calibration"],
+        ["POST", "/projects/demo/checkpoints/filter/run"],
+      ]),
+    );
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ by: "dana", skip: true });
+  });
+
+  it("says the calibration was skipped and can turn it back on before the agent screens", async () => {
+    const draft = {
+      ...SCREENED,
+      decisions: [],
+      human_decisions: [],
+      checks_due: [],
+      calibration: { ...SCREENED.calibration, sample: [], labelled: [], screened: [], n: 0 },
+      calibration_skipped: { by: "dana", time: "2026-12-14T10:00:00Z" },
+    };
+    const calls = server("not_started", draft, { "PUT /projects/demo/screening/calibration": { skipped: false } });
+    await open();
+    expect(screen.getByText("Skipped by dana")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run the filter agent" })).toBeEnabled();
+    expect(screen.queryByRole("region", { name: /Learning rounds/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Calibrate after all" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ by: "dana", skip: false }]),
+    );
+  });
+
   it("runs the agent once the sample is labelled, and resumes a stopped run", async () => {
     const labelled = { ...SCREENED, decisions: [], checks_due: [], calibration: { ...SCREENED.calibration, labelled: ["p-cal", "p-done"], screened: [] }, human_decisions: ["p-cal", "p-done"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })) };
     const calls = server("not_started", labelled, {

@@ -14,6 +14,9 @@ let attachments: { name: string; chars: number }[] = [];
 let posted: unknown[] = [];
 let checkpoint = "gather";
 let stageStatus = "not_started";
+let opens = 0;
+let openPosts = true; // false: the server posts no opening question (an older server, or a failure)
+const OPENING = "First: what will this review feed into, and who will read it?";
 
 let reviewConfig: { runtime: string | null; model: string | null; databases: string[] | null } = {
   runtime: null,
@@ -38,6 +41,13 @@ function stub(reply: (text: string) => [number, unknown]) {
       if (url === "/api/projects/demo/attachments") {
         return new Response(JSON.stringify({ attachments }), { status: 200 });
       }
+      if (url === "/api/projects/demo/checkpoints/scoping/open") {
+        opens += 1;
+        const fresh =
+          openPosts && !history.some((m) => m.role === "user") && !history.some((m) => m.text === OPENING);
+        if (fresh) history = [...history, message("agent", OPENING)];
+        return new Response(JSON.stringify({ opened: fresh, messages: fresh ? [OPENING] : [] }), { status: 200 });
+      }
       if ((init?.method ?? "GET") === "POST" && url.endsWith("/chat")) {
         const body = JSON.parse(String(init?.body));
         posted.push(body);
@@ -57,6 +67,8 @@ afterEach(() => {
   attachments = [];
   checkpoint = "gather";
   stageStatus = "not_started";
+  opens = 0;
+  openPosts = true;
 });
 
 async function openChat() {
@@ -249,8 +261,9 @@ describe("ChatPanel", () => {
     expect(await screen.findByText("Exploring directions failed: the budget would be passed", {}, { timeout: 4000 })).toBeInTheDocument();
   });
 
-  it("offers example requests that fill the message without sending it", async () => {
+  it("offers example requests in an empty scoping chat, filling the message without sending it", async () => {
     checkpoint = "scoping";
+    openPosts = false; // with no opening question the chat stays empty and shows the examples
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" />);
     const examples = await screen.findAllByRole("button", { name: /review|LLMs|nurses|misinformation/i });
@@ -407,6 +420,8 @@ describe("ChatPanel", () => {
     expect(talked).toEqual([{ text: "2020 to date, every dataset" }]);
     expect(posted).toEqual([]); // the general chat was not used
     await waitFor(() => expect(screen.getByRole("button", { name: "Draft the protocol" })).not.toHaveClass("secondary"));
+    // the agent has enough: the draft can start from the chat itself
+    expect(screen.getByRole("button", { name: "Draft the protocol now" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toHaveClass("secondary");
   });
 
@@ -463,5 +478,160 @@ describe("ChatPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("the project is busy with a run");
     expect(screen.getByLabelText("Message")).toHaveValue("2020 to date");
     await waitFor(() => expect(screen.queryByText("2020 to date", { selector: "p" })).not.toBeInTheDocument());
+  });
+
+  it("opens a fresh scoping chat with the agent's first question, once", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    expect(await screen.findByText(OPENING)).toBeInTheDocument();
+    expect(opens).toBe(1);
+    unmount();
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    expect(await screen.findByText(OPENING)).toBeInTheDocument();
+    expect(screen.getAllByText(OPENING)).toHaveLength(1); // the server posts it at most once
+  });
+
+  it("does not ask for the opening question outside a fresh scoping", async () => {
+    for (const [where, state] of [
+      ["scoping", "awaiting_review"],
+      ["gather.upload", "not_started"],
+    ] as const) {
+      checkpoint = where;
+      stageStatus = state;
+      opens = 0;
+      stub(() => [200, {}]);
+      const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+      await screen.findByRole("region", { name: /chat/i }).catch(() => null);
+      await waitFor(() => expect(opens).toBe(0));
+      unmount();
+    }
+  });
+
+  it("waits for a yes before the next question, and Not quite asks for the correction in the chat", async () => {
+    checkpoint = "scoping";
+    const answer = { ...message("user", "A blog post."), time: "2026-12-13T10:00:00Z" };
+    history = [
+      message("agent", "What will it feed into?"),
+      answer,
+      { ...message("agent", "A blog post. Is that right?"), quote: "A blog post" },
+    ];
+    let pending = true;
+    const talked: unknown[] = [];
+    let confirms = 0;
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith("/scoping/understanding")) {
+        return new Response(JSON.stringify({ understanding: [], ready: false, pending }), { status: 200 });
+      }
+      if (path.endsWith("/scoping/confirm")) {
+        confirms += 1;
+        pending = false;
+        history = [
+          ...history,
+          {
+            ...message("agent", "What is the main question?"),
+            why: "It decides what every paper is read for.",
+            example: "How do agents switch?",
+          },
+        ];
+        return new Response(JSON.stringify({ question: "What is the main question?" }), { status: 200 });
+      }
+      if (path.endsWith("/scoping/talk")) {
+        const body = JSON.parse(String(init?.body));
+        talked.push(body);
+        history = [...history, message("user", body.text), message("agent", "A NIST report. Is that right?")];
+        return new Response(
+          JSON.stringify({ ok: true, reply: "A NIST report. Is that right?", pending: "Main question?", understanding: [], ready: false, stop_reason: "completed", reason: null, cost_usd: 0 }),
+          { status: 200 },
+        );
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    expect(await screen.findByRole("group", { name: "Did the agent get it right?" })).toBeInTheDocument();
+    // the restatement shows the person's own words it rests on
+    expect(screen.getByText("You said").closest("blockquote")).toHaveTextContent("You said“A blog post”");
+    // Not quite: the message box asks what to change, and the correction is an ordinary message
+    await userEvent.click(screen.getByRole("button", { name: "Not quite" }));
+    const box = screen.getByLabelText("Message");
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute("placeholder", expect.stringMatching(/got wrong/));
+    await userEvent.type(box, "No, a NIST report.");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("A NIST report. Is that right?")).toBeInTheDocument();
+    expect(talked).toEqual([{ text: "No, a NIST report." }]);
+    expect(screen.getByText("A blog post.")).toBeInTheDocument(); // nothing is rewound
+    // yes: the held question comes next, and the buttons go
+    await userEvent.click(await screen.findByRole("button", { name: "Yes, that's right" }));
+    expect(await screen.findByText("What is the main question?")).toBeInTheDocument();
+    expect(screen.getByText("It decides what every paper is read for.")).toBeInTheDocument();
+    expect(screen.getByText(/“How do agents switch\?”/)).toBeInTheDocument();
+    expect(confirms).toBe(1);
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Did the agent get it right?" })).not.toBeInTheDocument());
+  });
+
+  it("changes an earlier answer in place and the conversation goes on", async () => {
+    checkpoint = "scoping";
+    const first = { ...message("user", "A blog post."), time: "2026-12-13T10:00:00Z" };
+    history = [message("agent", "What will it feed into?"), first, message("agent", "Which agents?")];
+    const talked: unknown[] = [];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith("/scoping/talk")) {
+        const body = JSON.parse(String(init?.body));
+        talked.push(body);
+        history = [
+          history[0],
+          { ...first, text: body.text, edited_from: "A blog post." },
+          history[2],
+          message("user", `I changed an earlier answer to: “${body.text}”`),
+          message("agent", "A NIST report, then. Which agents?"),
+        ];
+        return new Response(
+          JSON.stringify({ ok: true, reply: "A NIST report, then. Which agents?", pending: null, understanding: [], ready: false, stop_reason: "completed", reason: null, cost_usd: 0 }),
+          { status: 200 },
+        );
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    expect(await screen.findByText("A blog post.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const box = screen.getByLabelText("Change your answer");
+    expect(box).toHaveValue("A blog post.");
+    await userEvent.clear(box);
+    await userEvent.type(box, "A NIST report.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("A NIST report, then. Which agents?")).toBeInTheDocument();
+    expect(talked).toEqual([{ text: "A NIST report.", edit: "2026-12-13T10:00:00Z" }]);
+    // the answer shows its new wording, marked edited; everything after it is still there
+    expect(screen.getByText("A NIST report.")).toBeInTheDocument();
+    expect(screen.getByText("edited")).toHaveAttribute("title", "First answer: A blog post.");
+    expect(screen.getByText("Which agents?")).toBeInTheDocument();
+    // the note about the change cannot itself be edited
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+  });
+
+  it("minimizes the chat beside the Scoping page to the Chat button, and docks it again", async () => {
+    localStorage.clear();
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Minimize" }));
+    expect(screen.queryByRole("complementary", { name: "Project chat" })).not.toBeInTheDocument();
+    unmount();
+    // remembered: still minimized next time
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
+    const chat = screen.getByRole("complementary", { name: "Project chat" });
+    expect(chat).toHaveClass("widget");
+    await userEvent.click(screen.getByRole("button", { name: "Dock" }));
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
+    localStorage.clear();
   });
 });

@@ -33,7 +33,12 @@ from literate.core.brief import (
     replace_section,
     review_question_body,
 )
-from literate.core.calibration import calibration_report, checks_due
+from literate.core.calibration import (
+    CALIBRATION_SKIPPED,
+    calibration_report,
+    calibration_skipped,
+    checks_due,
+)
 from literate.core.decisions import (
     FILTER,
     UNSCREENED,
@@ -86,6 +91,8 @@ GATHER_SKIP_FAILED = "gather.skip_failed"
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
 NOTE_WRITTEN = "note.written"
+ABSTRACT_SET = "paper.abstract_set"
+"""A person typed or changed a paper's abstract (one the database or the PDF did not give)."""
 SYNTHESIS = "synthesis"
 """Approving this checkpoint (the sign-off) writes every export (``literate.export.report``)."""
 EXPORT_DONE = "export.done"
@@ -676,6 +683,77 @@ class ProjectFlow:
         self._store.append("answers", record)
         return record
 
+    def skip_calibration(self, by: str, *, skip: bool = True) -> None:
+        """Let the filter agent screen without a calibration (``skip``), or take that back.
+
+        For a person who trusts the agent straight away (the owner's request of 2026-12-14):
+        the calibration sample is empty while skipped, so the run screens every paper at once.
+        The ``calibration.skipped`` event names the person and the protocol version, so the
+        audit trail and the PRISMA checklist show the agent was not measured. The bundle's human
+        checks after screening still apply.
+
+        Raises:
+            DecisionError: ``by`` is not a person's id.
+            TransitionError: the project is not at ``filter``, ``filter`` awaits review or is
+                approved, or (taking it back) the agent has already screened without one.
+        """
+        require_person(by)
+        machine = self._machine
+        if machine.current_checkpoint != FILTER:
+            raise TransitionError(f"the project is at {machine.current_checkpoint!r}, not 'filter'")
+        if machine.status in ("awaiting_review", "approved"):
+            raise TransitionError(f"cannot change the calibration: filter is {machine.status}")
+        skipped = calibration_skipped(self._store) is not None
+        if skipped == skip:
+            return  # already so: nothing to record
+        if not skip and latest_agent_decisions(self._store):
+            raise TransitionError(
+                "the agent has already screened without a calibration; send filter back to "
+                "calibrate after all"
+            )
+        self._store.append(
+            "events",
+            Event(
+                kind=CALIBRATION_SKIPPED,
+                stage=FILTER,
+                by=by,
+                data={"protocol_version": self._store.meta.protocol_version, "skipped": skip},
+            ),
+        )
+
+    def set_abstract(self, paper_id: str, text: str, by: str) -> PaperRecord:
+        """Put the person's ``text`` in as the abstract of ``paper_id``, replacing any there.
+
+        For a paper whose record came without one: the filter agent screens on the title and the
+        abstract. Allowed at any checkpoint, like a note; the ``paper.abstract_set`` event names the
+        checkpoint, the person and whether an abstract was replaced, so the audit trail shows which
+        abstracts a person typed. A paper already screened is not screened again by this.
+
+        Raises:
+            DecisionError: ``by`` is not a person's id.
+            AnswerError: the paper is unknown or the text is blank.
+        """
+        require_person(by)
+        if not self._store.has_paper(paper_id):
+            raise AnswerError(f"no paper {paper_id!r} in the library")
+        abstract = " ".join(text.split())
+        if not abstract:
+            raise AnswerError("the abstract must not be blank")
+        record = self._store.read_paper(paper_id)
+        replaced = bool(record.abstract and record.abstract.strip())
+        updated = record.model_copy(update={"abstract": abstract})
+        self._store.write_paper(updated)
+        self._store.append(
+            "events",
+            Event(
+                kind=ABSTRACT_SET,
+                stage=self._machine.current_checkpoint,
+                by=by,
+                data={"paper_id": paper_id, "chars": len(abstract), "replaced": replaced},
+            ),
+        )
+        return updated
+
     def write_note(self, paper_id: str, text: str, by: str) -> None:
         """Store a person's review note for ``paper_id`` (``notes/<paper>.md``, latest wins).
 
@@ -1059,7 +1137,8 @@ class ProjectFlow:
             )
         report = calibration_report(store)
         agent_screened = bool(latest_agent_decisions(store))  # a manual screening needs none
-        if papers and agent_screened and not report.complete:
+        skipped = calibration_skipped(store) is not None  # a person let the agent screen straight
+        if papers and agent_screened and not report.complete and not skipped:
             both = set(report.labelled) & set(report.screened)
             open_ = [p for p in report.sample if p not in both]
             raise TransitionError(

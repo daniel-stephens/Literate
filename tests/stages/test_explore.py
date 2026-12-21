@@ -12,11 +12,12 @@ from literate.core.attachments import add_attachment
 from literate.core.directions import directions_from_yaml
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
-from literate.core.models import PaperRecord
+from literate.core.models import ChatMessage, Event, PaperRecord
 from literate.core.protocol import ProtocolError, protocol_from_yaml
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.explore import EXPLORED, explore_scoping
+from literate.stages.interview import UNDERSTOOD
 from literate.stages.scoping import accept_suggestion, run_scoping
 from tests.stages.test_scoping import HUMAN
 from tests.stages.test_scoping import _output as scoping_output
@@ -279,3 +280,45 @@ def test_explore_reads_the_persons_documents(flow: ProjectFlow, tracker: CostTra
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
     assert "## idea.md\nSomething about feedback in writing" in first
+
+
+def test_explore_reads_the_scoping_conversation_and_summary(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    store = flow.store
+    store.append(
+        "chat", ChatMessage(role="user", text="I teach writing to nurses.", stage="scoping")
+    )
+    store.append("chat", ChatMessage(role="agent", text="Which outcomes matter?", stage="scoping"))
+    store.append(
+        "events",
+        Event(
+            kind=UNDERSTOOD,
+            stage="scoping",
+            by="scoping-agent",
+            data={
+                "understanding": [{"label": "Population", "value": "nursing students", "quote": ""}]
+            },
+        ),
+    )
+    runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
+    outcome = explore_scoping(
+        flow,
+        runtime,
+        tracker,
+        request="something on feedback",
+        provider=lambda name: Stub(name),  # type: ignore[arg-type]
+    )
+    assert outcome.ok
+    first = runtime.tasks[0].messages[0].content
+    assert "Person: I teach writing to nurses." in first
+    assert "You: Which outcomes matter?" in first
+    assert "- Population: nursing students" in first
+    # the request is in the message once: it joins the chat only after the conversation is read
+    assert first.count("something on feedback") == 1
+
+
+def test_explore_without_a_conversation_has_none(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
+    explore_scoping(flow, runtime, tracker, provider=lambda name: Stub(name))  # type: ignore[arg-type]
+    assert "The conversation so far" not in runtime.tasks[0].messages[0].content

@@ -1,9 +1,12 @@
 // The review's outputs (SPEC §3.8 synthesis output, H5-7): the PRISMA counts and diagram, the
 // references, the library, screening and charting tables, the search-strategy appendix (H4-7), and
-// the latest synthesis report, each a download. "Export now" writes the export files from the review
+// the latest synthesis report, each a download, and each viewable first in a preview. "Export now" writes the export files from the review
 // as it stands; it never moves a stage.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type ReportFile } from "./api";
+import FileView from "./FileViews";
+
+export { parseCsv } from "./fileReaders";
 
 interface Props {
   slug: string;
@@ -32,6 +35,7 @@ export default function ReportsPanel({ slug, revision }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
+  const [viewing, setViewing] = useState<ReportFile | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -79,18 +83,21 @@ export default function ReportsPanel({ slug, revision }: Props) {
       )}
       {files && (
         <>
-          {written(files).length > 0 && <FileList slug={slug} files={written(files)} version={version} />}
+          {written(files).length > 0 && (
+            <FileList slug={slug} files={written(files)} version={version} onView={setViewing} />
+          )}
           {unwritten(files).length > 0 && (
             <details className="report-missing">
               <summary>
                 {unwritten(files).length === 1 ? "1 file not written yet" : `${unwritten(files).length} files not written yet`}
                 {": Export now writes them; the report is written when the synthesis agent runs."}
               </summary>
-              <FileList slug={slug} files={unwritten(files)} version={version} />
+              <FileList slug={slug} files={unwritten(files)} version={version} onView={setViewing} />
             </details>
           )}
         </>
       )}
+      {viewing && <FilePreview key={viewing.name} slug={slug} file={viewing} onClose={() => setViewing(null)} />}
     </section>
   );
 }
@@ -98,15 +105,25 @@ export default function ReportsPanel({ slug, revision }: Props) {
 const written = (files: ReportFile[]) => files.filter((f) => f.exists);
 const unwritten = (files: ReportFile[]) => files.filter((f) => !f.exists);
 
-function FileList({ slug, files, version }: { slug: string; files: ReportFile[]; version: number | null }) {
+function FileList({
+  slug,
+  files,
+  version,
+  onView,
+}: {
+  slug: string;
+  files: ReportFile[];
+  version: number | null;
+  onView: (file: ReportFile) => void;
+}) {
   return (
     <ul className="report-files">
       {files.map((file) => (
         <li key={file.name}>
           {file.exists ? (
-            <a href={api.reportUrl(slug, file.name)} download>
+            <button type="button" className="link file-name" title={`View ${file.name}`} onClick={() => onView(file)}>
               {file.name}
-            </a>
+            </button>
           ) : (
             <span className="missing">{file.name}</span>
           )}
@@ -115,6 +132,23 @@ function FileList({ slug, files, version }: { slug: string; files: ReportFile[];
             {file.name === "report.md" && version !== null ? ` · v${version}` : ""}
           </span>
           <span className="when">{file.exists ? writtenAt(file) : "not written yet"}</span>
+          <span className="report-file-actions">
+            {file.exists && (
+              <>
+                <button type="button" className="secondary small" aria-label={`View ${file.name}`} onClick={() => onView(file)}>
+                  View
+                </button>
+                <a
+                  className="button secondary small"
+                  href={api.reportUrl(slug, file.name)}
+                  download
+                  aria-label={`Download ${file.name}`}
+                >
+                  Download
+                </a>
+              </>
+            )}
+          </span>
         </li>
       ))}
     </ul>
@@ -125,4 +159,73 @@ function writtenAt(file: ReportFile): string {
   const when = file.modified ? new Date(file.modified).toLocaleString() : "";
   const size = file.bytes === null ? "" : file.bytes < 1024 ? `${file.bytes} B` : `${Math.round(file.bytes / 1024)} KB`;
   return [when, size].filter(Boolean).join(" · ");
+}
+
+/** A report file shown in a dialog before it is downloaded, drawn as what it is (FileViews). */
+function FilePreview({ slug, file, onClose }: { slug: string; file: ReportFile; onClose: () => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const close = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    close.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    let current = true;
+    fetch(api.reportUrl(slug, file.name))
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`${file.name} could not be read (${response.status})`);
+        return response.text();
+      })
+      .then((loaded) => current && setText(loaded))
+      .catch((err: Error) => current && setError(err.message));
+    return () => {
+      current = false;
+    };
+  }, [slug, file.name]);
+
+  let body: React.ReactNode = <p className="hint">Reading {file.name}…</p>;
+  if (error) {
+    body = (
+      <p className="error" role="alert">
+        {error}
+      </p>
+    );
+  } else if (text !== null) {
+    body = <FileView name={file.name} text={text} />;
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal file-preview"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="file-preview-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="file-preview-head">
+          <div>
+            <h2 id="file-preview-title">{file.name}</h2>
+            <p className="hint">{ABOUT[file.name] ?? file.name}</p>
+          </div>
+          <div className="modal-actions">
+            <a className="button" href={api.reportUrl(slug, file.name)} download>
+              Download
+            </a>
+            <button ref={close} type="button" className="secondary" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+        <div className="file-preview-body">{body}</div>
+      </div>
+    </div>
+  );
 }

@@ -34,12 +34,17 @@ describe("App", () => {
     expect(localStorage.getItem(PERSON_KEY)).toBe("dana");
   });
 
-  it("creates a project and shows the API's error", async () => {
+  it("creates a project, starts scoping in the person's name, and shows the API's error", async () => {
+    const calls: [string, string, unknown][] = [];
     stubFetch((method, path, body) => {
+      calls.push([method, path, body]);
       if (method === "POST" && path === "/projects") {
         const slug = (body as { slug: string }).slug;
         if (slug === "Bad") return [422, { detail: "invalid project slug 'Bad'" }];
         return [201, {}];
+      }
+      if (method === "POST" && path === "/projects/demo/checkpoints/project/approve") {
+        return [200, { approved: "project", checkpoint: "scoping", status: "not_started", done: false }];
       }
       if (path === "/projects") return [200, { projects: [] }];
       return [404, { detail: "not in this test" }];
@@ -47,12 +52,18 @@ describe("App", () => {
     render(<App />);
     await userEvent.type(screen.getByLabelText("Project id"), "Bad");
     await userEvent.type(screen.getByLabelText("Review title"), "Demo");
+    // a review is created in a person's name: no name, no Create
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    expect(screen.getByText("Enter your name at the top of the page to create a review.")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Your name"), "dana");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("invalid project slug");
     await userEvent.clear(screen.getByLabelText("Project id"));
     await userEvent.type(screen.getByLabelText("Project id"), "demo");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(window.location.hash).toBe("#demo"));
+    expect(calls).toContainEqual(["POST", "/projects/demo/checkpoints/project/approve", { by: "dana" }]);
+    expect(calls.some(([, path]) => path === "/projects/Bad/checkpoints/project/approve")).toBe(false);
   });
 
   it("fills the project id from the review title until it is edited", async () => {
@@ -116,11 +127,11 @@ describe("Projects", () => {
     });
     render(<App />);
     expect(await screen.findByRole("button", { name: "ui-preview" })).toBeInTheDocument();
-    expect(await screen.findByText("Waiting for you to approve the settings")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for you to start scoping")).toBeInTheDocument();
     expect(screen.getByText("1 review is waiting for you.")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Demo" }));
     await waitFor(() => expect(window.location.hash).toBe("#demo"));
-    expect(await screen.findByText("Check the setup, then start")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Start the review" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
     expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ui-preview" })).toBeInTheDocument();

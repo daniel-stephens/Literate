@@ -1,5 +1,5 @@
-// The review's LLM connection: a status bar on the Project page (active or not, which provider and
-// model, Test and Change) and a modal to change it, with a provider dropdown, the address of a
+// The review's LLM connection: one line in the Settings panel (which provider and model, active or
+// not, Change, and Test again with the reason when it is not) and a modal to change it, with a provider dropdown, the address of a
 // local server, a model dropdown filled from what the provider lists, and Test connection.
 // LlmPill is the same status, small, for the stage header.
 import { useEffect, useRef, useState } from "react";
@@ -52,7 +52,7 @@ function useServerConfig(): ServerConfig | null {
   return server;
 }
 
-/** The small status for the stage header; clicking it opens the Project page. */
+/** The small status for the stage header; clicking it opens the Settings panel. */
 export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void }) {
   const { config } = useReviewConfig(slug);
   const { result, checking, error } = useLlmStatus(config);
@@ -72,7 +72,7 @@ export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void })
   );
 }
 
-/** The status bar for the Project page, with the modal that changes the connection. */
+/** The one-line status for the Settings panel, with the modal that changes the connection. */
 export default function LlmConnection({ slug, person }: { slug: string; person: string }) {
   const { config, error: configError } = useReviewConfig(slug);
   const server = useServerConfig();
@@ -86,23 +86,29 @@ export default function LlmConnection({ slug, person }: { slug: string; person: 
     );
   }
   const { tone, word } = stateOf(result, checking, error);
+  // the reason only when something is wrong; a working connection is one quiet line
+  const problem =
+    error ??
+    (result && !result.active ? result.reason : null) ??
+    (result?.active && result.model_listed === false ? `the provider does not list ${result.model}` : null) ??
+    (result?.active && result.tools === false ? NO_TOOLS : null);
   return (
     <section className={`llm-bar ${tone}`} aria-label="LLM connection">
       <span className="dot" aria-hidden="true" />
-      <div className="llm-bar-text">
-        <strong>LLM connection: {word}</strong>
-        <span className="hint">
-          {config ? describe(config, server) : "Loading…"}
-          {result && !result.active && result.reason ? ` — ${result.reason}` : ""}
-          {result?.active && result.model_listed === false ? ` — the provider does not list ${result.model}` : ""}
-          {result?.active && result.tools === false ? ` — ${NO_TOOLS}` : ""}
-          {error ? ` — ${error}` : ""}
+      <p className="llm-bar-text">
+        <strong>LLM</strong>
+        <span className="llm-bar-model">{config ? describe(config, server) : "Loading…"}</span>
+        <span className="llm-bar-state" aria-label={`LLM connection: ${word}`}>
+          {word}
         </span>
-      </div>
-      <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
-        {checking ? "Testing…" : "Test"}
-      </button>
-      <button type="button" className="small" disabled={config === null} onClick={() => setOpen(true)}>
+        {problem && <span className="hint llm-bar-problem">{problem}</span>}
+      </p>
+      {tone !== "on" && tone !== "checking" && (
+        <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
+          Test again
+        </button>
+      )}
+      <button type="button" className="secondary small" disabled={config === null} onClick={() => setOpen(true)}>
         Change…
       </button>
       {open && config && (

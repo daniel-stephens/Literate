@@ -200,6 +200,8 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("POST", "/projects/{slug}/answers"),
         ("POST", "/projects/{slug}/answers/verify"),
         ("PUT", "/projects/{slug}/notes/{paper}"),
+        ("PUT", "/projects/{slug}/papers/{paper_id}/abstract"),
+        ("PUT", "/projects/{slug}/screening/calibration"),
         ("POST", "/projects/{slug}/export"),
         ("POST", "/projects/{slug}/merges"),  # a person's retry; no stage moves
         ("PUT", "/projects/{slug}/config"),  # the review's model and databases
@@ -211,6 +213,9 @@ def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
         ("PUT", "/projects/{slug}/attachments/{name}"),  # the person's documents (H1-7a)
         ("DELETE", "/projects/{slug}/attachments/{name}"),  # withdrawn, never deleted
         ("POST", "/projects/{slug}/checkpoints/scoping/talk"),  # interview; no stage moves
+        ("POST", "/projects/{slug}/checkpoints/scoping/open"),  # the opening question; no move
+        ("POST", "/projects/{slug}/checkpoints/scoping/confirm"),  # the held question; no move
+        ("PUT", "/projects/{slug}/checkpoints/scoping/understanding"),  # the person's summary line
         ("POST", "/projects/{slug}/checkpoints/scoping/revise"),  # send-back, then a draft
         # a person's new protocol version; may move back to an approved stage, never forward
         ("POST", "/projects/{slug}/protocol/amendments"),
