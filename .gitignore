@@ -39,3 +39,7 @@ web/*.tsbuildinfo
 .run-setup.log
 .check.log
 .review-*.log
+
+# browser tests
+web/test-results/
+web/playwright-report/
