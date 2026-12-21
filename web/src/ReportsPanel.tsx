@@ -51,6 +51,9 @@ export default function ReportsPanel({ slug, revision }: Props) {
       .then((loaded) => {
         if (!current) return;
         setFiles(loaded.files);
+        // a file that is no longer written (or no longer listed) closes, and stays closed if it is
+        // written again
+        setViewing((name) => (loaded.files.some((f) => f.name === name && f.exists) ? name : null));
         setVersion(loaded.report_version);
       })
       .catch((err: Error) => current && setError(err.message));
@@ -72,7 +75,6 @@ export default function ReportsPanel({ slug, revision }: Props) {
     }
   }
 
-  // a file that is no longer written (or no longer listed) closes
   const open = files?.find((f) => f.name === viewing && f.exists) ?? null;
 
   return (
@@ -162,7 +164,7 @@ function FileList({ slug, files, version, viewing = null, onView }: ListProps) {
               aria-label={`View ${file.name}`}
               onClick={() => onView(file.name)}
             >
-              {viewing === file.name ? "Hide" : "View"}
+              View
             </button>
           ) : (
             <span />

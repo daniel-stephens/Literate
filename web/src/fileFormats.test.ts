@@ -110,6 +110,15 @@ describe("markdown", () => {
     ]);
   });
 
+  it("splits a table row at every pipe after a lone or escaped backtick", () => {
+    const source = ["| a | b |", "| --- | --- |", "| x ` y | z |", "| \\` w | v |"].join("\n");
+    const [table] = markdown(source);
+    expect(table.kind === "table" && table.rows).toEqual([
+      [[{ kind: "text", text: "x ` y" }], [{ kind: "text", text: "z" }]],
+      [[{ kind: "text", text: "` w" }], [{ kind: "text", text: "v" }]],
+    ]);
+  });
+
   it("reads a line starting with a pipe but no separator as text", () => {
     expect(markdown("| not a table")).toEqual([{ kind: "para", inlines: [{ kind: "text", text: "| not a table" }] }]);
   });

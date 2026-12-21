@@ -127,11 +127,11 @@ describe("ReportsPanel viewer (H5-18)", () => {
     expect(within(view).getByRole("listitem")).toHaveTextContent("one");
     expect(within(view).getByRole("columnheader", { name: "runtime" })).toBeInTheDocument();
     expect(within(view).getByRole("cell", { name: "openai" }).querySelector("code")).not.toBeNull();
-    expect(within(view).getByText("flowchart TD")).toBeInTheDocument();
+    expect(within(view).getByText("flowchart TD").tagName).toBe("PRE"); // a fence is code, not a paragraph
     expect(within(view).getByText(/<script>alert\(1\)<\/script>/)).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     expect(within(view).getByText("2")).toHaveAttribute("title", "protocol.version");
-    // the Download link stays, and View toggles to Hide
+    // the Download link stays, and View shows it is pressed (its name stays "View", WCAG 2.5.3)
     expect(within(view).getByRole("link", { name: "Download" })).toHaveAttribute("href", "/api/projects/demo/reports/methods.md");
     expect(within(view).getByRole("link", { name: "Download" })).toHaveAttribute("download");
     expect(screen.getByRole("button", { name: "View methods.md" })).toHaveAttribute("aria-pressed", "true");

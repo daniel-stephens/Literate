@@ -127,10 +127,14 @@ function cells(line: string): string[] {
     if (ch === "\\" && body[i + 1] === "|") {
       cell += code ? "|" : "\\|";
       i += 1;
+    } else if (ch === "\\" && body[i + 1] === "`" && !code) {
+      cell += "\\`"; // an escaped backtick opens no code, as in inlines()
+      i += 1;
     } else if (ch === "`") {
       let run = 1;
       while (body[i + run] === "`") run += 1;
-      if (!code) code = run;
+      // as in inlines(), a run opens code only when a run of the same length closes it later
+      if (!code && closingRun(body, i + run, run)) code = run;
       else if (run === code) code = 0;
       cell += body.slice(i, i + run);
       i += run - 1;
@@ -143,6 +147,18 @@ function cells(line: string): string[] {
   }
   out.push(cell.trim());
   return out;
+}
+
+/** Whether a run of exactly `length` backticks starts at or after `from`. */
+function closingRun(text: string, from: number, length: number): boolean {
+  for (let i = from; i < text.length; i++) {
+    if (text[i] !== "`") continue;
+    let run = 1;
+    while (text[i + run] === "`") run += 1;
+    if (run === length) return true;
+    i += run - 1;
+  }
+  return false;
 }
 
 const SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
