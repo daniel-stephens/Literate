@@ -25,7 +25,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.models import Event
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 JOB_QUEUED = "job.queued"
 JOB_STARTED = "job.started"
@@ -37,13 +37,13 @@ _SUBMIT_LOCKS: dict[str, threading.Lock] = {}
 _SUBMIT_LOCKS_GUARD = threading.Lock()
 
 
-def _submit_lock(store: ProjectStore) -> threading.Lock:
+def _submit_lock(store: Store) -> threading.Lock:
     """The lock every runner on one project holds while it picks an id and writes job.queued."""
     with _SUBMIT_LOCKS_GUARD:
         return _SUBMIT_LOCKS.setdefault(store.location, threading.Lock())
 
 
-def next_job_number(store: ProjectStore) -> int:
+def next_job_number(store: Store) -> int:
     """One more than the highest ``job-NNNN`` id queued in the project so far (1 for none)."""
     numbers = [
         int(match.group(1))
@@ -73,7 +73,7 @@ _Item = tuple[str, str, Callable[[], Any], Callable[[JobOutcome], None] | None]
 class JobRunner:
     """One worker thread running jobs in submission order, each recorded as events."""
 
-    def __init__(self, store: ProjectStore, stage: str | None = None) -> None:
+    def __init__(self, store: Store, stage: str | None = None) -> None:
         """
         Args:
             store: Where the job events go.

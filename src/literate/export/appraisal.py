@@ -19,7 +19,7 @@ from literate.core.appraisal import (
     needs_person,
     project_tool,
 )
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.tables import table
 
 APPRAISAL_ARTIFACT = "appraisal.csv"
@@ -43,7 +43,7 @@ APPRAISAL_COLUMNS = (
 )
 
 
-def appraisal_csv(store: ProjectStore) -> str:
+def appraisal_csv(store: Store) -> str:
     """The appraisal table as CSV; only the header for a review type that does not appraise."""
     if store.settings.appraisal_tool is None:
         return table(APPRAISAL_COLUMNS, [])
@@ -94,7 +94,7 @@ def appraisal_csv(store: ProjectStore) -> str:
     return table(APPRAISAL_COLUMNS, rows)
 
 
-def appraisal_table(store: ProjectStore) -> str:
+def appraisal_table(store: Store) -> str:
     """A Markdown table for the report: one row per included study, its design, and each item's
     judgement (``*`` marks one a person has not yet confirmed); empty when nothing is appraised."""
     if store.settings.appraisal_tool is None:
@@ -121,7 +121,7 @@ def appraisal_table(store: ProjectStore) -> str:
     return "\n".join(lines) + "\n"
 
 
-def export_appraisal(store: ProjectStore) -> list[str]:
+def export_appraisal(store: Store) -> list[str]:
     """Write ``appraisal.csv`` under ``reports/``; returns its name."""
     store.write_report_artifact(APPRAISAL_ARTIFACT, appraisal_csv(store))
     return [APPRAISAL_ARTIFACT]

@@ -27,7 +27,8 @@ from literate.core.flow import PAPERS_MERGED, plan_runs
 from literate.core.fulltext import report_states
 from literate.core.models import SearchRun
 from literate.core.protocol import Protocol, protocol_from_yaml
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 from literate.core.studies import studies
 
 IMPORT_RUN = "import_run_id"
@@ -72,7 +73,7 @@ class Identification(BaseModel):
     per-database breakdown (a project restored from a partial copy)."""
 
 
-def identification(store: ProjectStore) -> Identification:
+def identification(store: Store) -> Identification:
     """The identification counts of ``store``'s review so far."""
     events = store.read("events")
     uploads = {
@@ -210,7 +211,7 @@ class Prisma(BaseModel):
     inclusion: Inclusion
 
 
-def prisma(store: ProjectStore) -> Prisma:
+def prisma(store: Store) -> Prisma:
     """The PRISMA counts of ``store``, computed from the log and the decision record."""
     final = final_decisions(store)
     agent = latest_agent_decisions(store)
@@ -419,20 +420,20 @@ class Prisma2020(BaseModel):
     included_study_ids: tuple[str, ...] = ()
 
 
-def uses_prisma_2020(store: ProjectStore) -> bool:
+def uses_prisma_2020(store: Store) -> bool:
     """Whether ``store``'s review is reported with the two-phase PRISMA 2020 flow: its review type
     screens full text (``filter.fulltext``, contract C2). Scoping and rapid reviews keep the
     one-phase flow of :func:`prisma`, unchanged."""
     return FULLTEXT in store.settings.checkpoints
 
 
-def prisma_flow(store: ProjectStore) -> Prisma | Prisma2020:
+def prisma_flow(store: Store) -> Prisma | Prisma2020:
     """The flow ``store``'s review reports: PRISMA 2020 for a systematic review, else
     :func:`prisma`."""
     return prisma_2020(store) if uses_prisma_2020(store) else prisma(store)
 
 
-def _imports(store: ProjectStore) -> list[SearchRun]:
+def _imports(store: Store) -> list[SearchRun]:
     runs = (store.read_search_run(r) for r in store.list_search_runs())
     return [r for r in runs if r.kind == "import"]
 
@@ -447,7 +448,7 @@ def _reason(criterion: str, order: list[str]) -> str:
     return known[0] if known else (ids[0] if ids else OTHER)
 
 
-def imports_matching_uploads(store: ProjectStore) -> dict[str, str]:
+def imports_matching_uploads(store: Store) -> dict[str, str]:
     """Uploaded papers that a later import's record matched, each with that import's run id.
 
     An upload made before the search export that also holds it stays ``found_via: upload`` (the
@@ -469,7 +470,7 @@ def imports_matching_uploads(store: ProjectStore) -> dict[str, str]:
     return found
 
 
-def prisma_2020(store: ProjectStore) -> Prisma2020:
+def prisma_2020(store: Store) -> Prisma2020:
     """The PRISMA 2020 flow of ``store``: records per source, duplicates removed, both screening
     phases, reports not retrieved, exclusions per reason, and studies versus reports."""
     ident = identification(store)
@@ -570,7 +571,7 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
     )
 
 
-def reported_identification(store: ProjectStore) -> Identification:
+def reported_identification(store: Store) -> Identification:
     """:func:`identification` as ``store``'s review reports it in its texts (the report's
     Methods, ``methods.md``, the search-strategy appendix), so they match ``prisma.json``.
 
@@ -596,7 +597,7 @@ def reported_identification(store: ProjectStore) -> Identification:
     )
 
 
-def _protocol(store: ProjectStore) -> Protocol:
+def _protocol(store: Store) -> Protocol:
     return protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
 
 

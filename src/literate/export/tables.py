@@ -26,7 +26,7 @@ from literate.core.dual import (
     shown_final_decisions,
 )
 from literate.core.protocol import Protocol, protocol_from_yaml
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.citations import citation_keys, csv_cell
 
 SCREENING_ARTIFACT = "screening.csv"
@@ -55,7 +55,7 @@ CHARTING_FIXED = ("id", "citation_key", "title", "year")
 """The charting table's first columns; two per extract question follow."""
 
 
-def screening_csv(store: ProjectStore) -> str:
+def screening_csv(store: Store) -> str:
     """Every library paper (library order) with its final screening decision, if any.
 
     ``decided_as`` is ``person`` or ``agent``. ``criterion`` holds one or more criterion ids joined
@@ -110,7 +110,7 @@ def screening_csv(store: ProjectStore) -> str:
     return table((*SCREENING_COLUMNS, *DUAL_COLUMNS) if dual else SCREENING_COLUMNS, rows)
 
 
-def charting_csv(store: ProjectStore) -> str:
+def charting_csv(store: Store) -> str:
     """Every included paper (library order) with its final answer to each extract question.
 
     Each question has two columns, ``Qn: <question>`` (the answer, or ``not reported``) and
@@ -139,7 +139,7 @@ def charting_csv(store: ProjectStore) -> str:
     return table(header, rows)
 
 
-def export_tables(store: ProjectStore) -> list[str]:
+def export_tables(store: Store) -> list[str]:
     """Write ``screening.csv`` and ``charting.csv`` under ``reports/``; returns their names."""
     store.write_report_artifact(SCREENING_ARTIFACT, screening_csv(store))
     store.write_report_artifact(CHARTING_ARTIFACT, charting_csv(store))
@@ -154,7 +154,7 @@ def _evidence(final: FinalAnswer) -> str:
     return f'p. {answer.page}: "{answer.quote}" ({check}; {final.source})'
 
 
-def _adopted(store: ProjectStore) -> Protocol | None:
+def _adopted(store: Store) -> Protocol | None:
     version = store.meta.protocol_version
     if version < 1:
         return None

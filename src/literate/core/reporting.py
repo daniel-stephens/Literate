@@ -12,7 +12,7 @@ from typing import Any
 
 from literate.core.machine import ApprovalError, require_human
 from literate.core.models import Event, ProjectMeta, Registration
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 REPORTING_UPDATED = "reporting.updated"
 """The event a change to the reporting details leaves (the changed field names, no values)."""
@@ -41,7 +41,7 @@ def _text(value: str | None) -> str | None:
 
 
 def record_reporting(
-    store: ProjectStore,
+    store: Store,
     *,
     registration: Registration | None,
     funding: str | None,

@@ -10,13 +10,13 @@ paper id as the study id.
 from __future__ import annotations
 
 from literate.core.models import Study
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 SYSTEM = "literate"
 """The ``by`` of a study that no record made: an unlinked paper as a study of one report."""
 
 
-def studies(store: ProjectStore) -> dict[str, Study]:
+def studies(store: Store) -> dict[str, Study]:
     """Every study of the library, by study id.
 
     The newest record per study id holds; a paper belongs to the study whose record listed it
@@ -50,7 +50,7 @@ def studies(store: ProjectStore) -> dict[str, Study]:
     return result
 
 
-def study_of(store: ProjectStore, paper_id: str) -> Study:
+def study_of(store: Store, paper_id: str) -> Study:
     """The study ``paper_id`` reports: its linked study, else itself as a study of one report."""
     for record in studies(store).values():
         if paper_id in record.report_ids:

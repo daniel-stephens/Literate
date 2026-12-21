@@ -18,7 +18,7 @@ from literate.core.models import MAX_DECISION_NOTE, Decision
 from literate.core.protocol import Protocol
 from literate.core.review_types import DECISION_VALUES, get_bundle
 from literate.core.stages import CHECKPOINTS
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.versions import screening_versions
 
 FILTER = "filter"
@@ -56,7 +56,7 @@ def _agent_of(stage: str) -> str:
         ) from None
 
 
-def latest_agent_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Decision]:
+def latest_agent_decisions(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """Each paper's current agent decision at screening checkpoint ``stage``, by paper id.
 
     Current means by that checkpoint's agent (:data:`SCREENING_AGENTS`), for the adopted protocol
@@ -84,7 +84,7 @@ def latest_agent_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str
     return current
 
 
-def latest_human_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Decision]:
+def latest_human_decisions(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """Each paper's newest decision by a person at ``stage`` for the adopted protocol version.
 
     A send-back does not void them: it asks the agent, not the person, to look again.
@@ -114,7 +114,7 @@ class FinalDecision(BaseModel):
     source: Literal["person", "agent"]
 
 
-def final_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, FinalDecision]:
+def final_decisions(store: Store, stage: str = FILTER) -> dict[str, FinalDecision]:
     """Each decided library paper's final decision at ``stage``, in library order.
 
     A person's latest decision wins over the agent's current one, whether it confirms or
@@ -138,7 +138,7 @@ def final_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Final
     return final
 
 
-def last_screening_stage(store: ProjectStore) -> str:
+def last_screening_stage(store: Store) -> str:
     """The screening checkpoint whose inclusions the review goes on with: ``filter.fulltext`` once
     a review type that uses it has reached it, ``filter`` otherwise.
 
@@ -163,7 +163,7 @@ def last_screening_stage(store: ProjectStore) -> str:
     return FULLTEXT if entered else FILTER
 
 
-def included_papers(store: ProjectStore, stage: str | None = None) -> list[str]:
+def included_papers(store: Store, stage: str | None = None) -> list[str]:
     """The library papers whose final decision at ``stage`` is ``include``, in library order.
 
     ``stage`` defaults to :func:`last_screening_stage`, so the papers the review goes on with are
@@ -173,7 +173,7 @@ def included_papers(store: ProjectStore, stage: str | None = None) -> list[str]:
     return [p for p, f in final_decisions(store, at).items() if f.decision.decision == "include"]
 
 
-def not_retrieved(store: ProjectStore) -> set[str]:
+def not_retrieved(store: Store) -> set[str]:
     """Papers whose newest :class:`~literate.core.models.Retrieval` record says their report was
     not retrieved (PRISMA 2020: not assessed, and not an exclusion)."""
     latest: dict[str, str] = {}
@@ -182,7 +182,7 @@ def not_retrieved(store: ProjectStore) -> set[str]:
     return {paper for paper, status in latest.items() if status == "not_retrieved"}
 
 
-def fulltext_candidates(store: ProjectStore) -> list[str]:
+def fulltext_candidates(store: Store) -> list[str]:
     """The papers that go on to full-text screening, in library order: those whose final
     title/abstract decision is ``include`` or ``unsure`` (H8-0, contract C3: uncertain records go
     on to full text). A paper no longer included after a go-back drops out."""
@@ -219,7 +219,7 @@ def confirmation(decision: Decision, by: str) -> Decision:
 
 
 def human_decision(
-    store: ProjectStore,
+    store: Store,
     protocol: Protocol,
     paper_id: str,
     decision: str,

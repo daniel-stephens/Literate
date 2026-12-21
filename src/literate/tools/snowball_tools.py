@@ -23,7 +23,8 @@ from literate.connectors.base import (
 )
 from literate.core.models import PaperRecord, SearchRun
 from literate.core.paths import validate_id
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 from literate.tools.registry import Tool, ToolContext, ToolError, ToolRegistry, shorten
 from literate.tools.search_tools import ConnectorProvider, create_run, run_id_for
 
@@ -37,7 +38,7 @@ LOOKUP_LIMIT_MAX = 50
 
 
 def run_citation_lookup(
-    store: ProjectStore,
+    store: Store,
     provider: ConnectorProvider,
     database: str,
     paper_id: str,

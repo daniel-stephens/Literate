@@ -34,7 +34,8 @@ from literate.core.gates import approval_check
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Event
 from literate.core.protocol import Outcome, Protocol, protocol_from_yaml
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 
 APPROVED = "synthesis_plan.approved"
 """The event kind of a person's approval of a plan version."""
@@ -116,7 +117,7 @@ def outcomes_of(protocol: Protocol, plan: SynthesisPlan) -> tuple[Outcome, ...]:
     return protocol.outcomes or plan.outcomes
 
 
-def adopted_protocol(store: ProjectStore) -> Protocol:
+def adopted_protocol(store: Store) -> Protocol:
     """The adopted protocol.
 
     Raises:
@@ -132,7 +133,7 @@ def to_yaml(plan: SynthesisPlan) -> str:
     return yaml.safe_dump(plan.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
 
 
-def read_plan(store: ProjectStore, version: int) -> SynthesisPlan:
+def read_plan(store: Store, version: int) -> SynthesisPlan:
     """One plan version.
 
     Raises:
@@ -145,7 +146,7 @@ def read_plan(store: ProjectStore, version: int) -> SynthesisPlan:
     return SynthesisPlan.model_validate(yaml.safe_load(text))
 
 
-def write_plan(store: ProjectStore, plan: SynthesisPlan, by: str) -> int:
+def write_plan(store: Store, plan: SynthesisPlan, by: str) -> int:
     """Check ``plan`` against the adopted protocol and write it as the next version.
 
     Raises:
@@ -161,7 +162,7 @@ def write_plan(store: ProjectStore, plan: SynthesisPlan, by: str) -> int:
     return version
 
 
-def approve_plan(store: ProjectStore, version: int, by: str) -> ApprovedPlan:
+def approve_plan(store: Store, version: int, by: str) -> ApprovedPlan:
     """Record a person's approval of plan ``version``.
 
     Raises:
@@ -189,7 +190,7 @@ def approve_plan(store: ProjectStore, version: int, by: str) -> ApprovedPlan:
     return ApprovedPlan(version=version, plan=plan, by=by, time=event.time, after_extraction=after)
 
 
-def approved_plan(store: ProjectStore) -> ApprovedPlan | None:
+def approved_plan(store: Store) -> ApprovedPlan | None:
     """The plan version most recently approved, or ``None``."""
     for event in reversed(store.read("events")):
         if event.kind == APPROVED:
@@ -204,7 +205,7 @@ def approved_plan(store: ProjectStore) -> ApprovedPlan | None:
     return None
 
 
-def require_plan(store: ProjectStore) -> ApprovedPlan | None:
+def require_plan(store: Store) -> ApprovedPlan | None:
     """The approved plan of a review type with ``quality_scoring``; ``None`` for other types.
 
     Raises:
@@ -220,7 +221,7 @@ def require_plan(store: ProjectStore) -> ApprovedPlan | None:
     return approved
 
 
-def _stale(store: ProjectStore, approved: ApprovedPlan) -> str | None:
+def _stale(store: Store, approved: ApprovedPlan) -> str | None:
     """Why the approved plan no longer fits the adopted protocol (an amendment changed its
     outcomes), or ``None``."""
     if problems := plan_problems(approved.plan, adopted_protocol(store)):
@@ -231,7 +232,7 @@ def _stale(store: ProjectStore, approved: ApprovedPlan) -> str | None:
     return None
 
 
-def not_closed(store: ProjectStore) -> None:
+def not_closed(store: Store) -> None:
     """Refuse a change to the plan in a review type without one, or once synthesis is approved.
 
     Raises:
@@ -272,7 +273,7 @@ def methods_lines(approved: ApprovedPlan) -> list[str]:
     ]
 
 
-def report_sections(store: ProjectStore, protocol: Protocol) -> tuple[list[str], list[str]]:
+def report_sections(store: Store, protocol: Protocol) -> tuple[list[str], list[str]]:
     """The methods paragraph and the summary-of-findings table a ``quality_scoring`` report
     adds; both empty for other review types, so their reports are unchanged."""
     if not store.settings.quality_scoring:
@@ -290,7 +291,7 @@ def report_sections(store: ProjectStore, protocol: Protocol) -> tuple[list[str],
 
 
 @approval_check("synthesis")
-def synthesis_plan_gate(store: ProjectStore, by: str) -> str | None:
+def synthesis_plan_gate(store: Store, by: str) -> str | None:
     """Refuse to approve ``synthesis`` in a ``quality_scoring`` review without an approved plan
     that fits the adopted protocol or when the latest report followed another plan version, and
     without a certainty version under it rating every outcome and a report showing it."""
@@ -331,7 +332,7 @@ def plan_version_of(report: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def refresh_report(store: ProjectStore, protocol: Protocol) -> int | None:
+def refresh_report(store: Store, protocol: Protocol) -> int | None:
     """Write the latest report again with its summary of findings re-rendered from the newest
     certainty version, so a rating or override shows without a new synthesis run; returns the
     new version, or ``None`` when there is no report with that section."""
@@ -348,7 +349,7 @@ def refresh_report(store: ProjectStore, protocol: Protocol) -> int | None:
     return store.write_version("report", text[:start] + "\n".join(sof) + "\n" + text[end:])
 
 
-def plan_view(store: ProjectStore) -> dict[str, Any]:
+def plan_view(store: Store) -> dict[str, Any]:
     """The plan and certainty state for the API: the latest plan, the approved one, the outcomes
     and the latest certainty version."""
     latest = store.read_latest("synthesis_plan")

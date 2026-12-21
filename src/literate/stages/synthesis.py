@@ -23,7 +23,7 @@ from literate.core.decisions import included_papers
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.protocol import Protocol, protocol_from_yaml
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.synthesis import (
     QuestionSynthesis,
     ResearchAnswer,
@@ -163,7 +163,7 @@ def run_synthesis(
     return _write_and_submit(flow, protocol, synthesis, result.stop_reason, result, version)
 
 
-def synthesis_message(store: ProjectStore, protocol: Protocol, request: str = "") -> str:
+def synthesis_message(store: Store, protocol: Protocol, request: str = "") -> str:
     """The agent's first message: the questions, the final answers by question, the paper notes.
 
     The research questions (with the questions serving each) and the gap questions come first,

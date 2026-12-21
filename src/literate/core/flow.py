@@ -61,6 +61,7 @@ from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.stages import CHECKPOINTS
 from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 _log = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ def require_searching(checkpoint: str) -> None:
         raise TransitionError(f"cannot run {checkpoint}: {SEARCH_OFF}")
 
 
-def queries_approval(store: ProjectStore) -> tuple[int, str] | None:
+def queries_approval(store: Store) -> tuple[int, str] | None:
     """The approved query plan version and who approved it, while that approval is current.
 
     A send-back of ``gather.search`` after the approval voids it: the person rejected the results,
@@ -145,13 +146,13 @@ def queries_approval(store: ProjectStore) -> tuple[int, str] | None:
     return approval
 
 
-def full_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
+def full_runs(store: Store, plan_version: int) -> list[SearchRun]:
     """The ``full`` search runs of ``plan_version``, oldest id first."""
     runs = [store.read_search_run(run_id) for run_id in store.list_search_runs()]
     return [r for r in runs if r.kind == "full" and r.plan_version == plan_version]
 
 
-def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
+def plan_runs(store: Store, plan_version: int) -> list[SearchRun]:
     """The newest full run of each query of ``plan_version``, in the plan's order.
 
     A query whose run failed and was retried counts once, by its last run. Keyed by database
@@ -162,7 +163,7 @@ def plan_runs(store: ProjectStore, plan_version: int) -> list[SearchRun]:
     return [newest[q.database] for q in plan.queries if q.database in newest]
 
 
-def snowball_selection(store: ProjectStore, version: int) -> list[PaperRecord]:
+def snowball_selection(store: Store, version: int) -> list[PaperRecord]:
     """The selected candidates of snowball draft ``version`` as records, ``found_via: snowball``.
 
     The records are read back from the draft's lookup runs and merged across their copies
@@ -190,7 +191,7 @@ def snowball_selection(store: ProjectStore, version: int) -> list[PaperRecord]:
     return [merged[i].model_copy(update={"found_via": "snowball"}) for i in chosen]
 
 
-def preview_merge(store: ProjectStore, plan_version: int) -> DedupeResult:
+def preview_merge(store: Store, plan_version: int) -> DedupeResult:
     """What merging ``plan_version``'s results (:func:`plan_runs`) would do; writes nothing."""
     library = [store.read_paper(paper_id) for paper_id in store.list_papers()]
     incoming = [record for run in plan_runs(store, plan_version) for record in run.records]
@@ -200,7 +201,7 @@ def preview_merge(store: ProjectStore, plan_version: int) -> DedupeResult:
 class ProjectFlow:
     """A project's store and stage machine, with the brief kept in step with approvals."""
 
-    def __init__(self, store: ProjectStore) -> None:
+    def __init__(self, store: Store) -> None:
         self._store = store
         self._machine = StageMachine(store)
 
@@ -233,7 +234,7 @@ class ProjectFlow:
         return cls(ProjectStore.open(root, slug))
 
     @property
-    def store(self) -> ProjectStore:
+    def store(self) -> Store:
         """The project's store."""
         return self._store
 

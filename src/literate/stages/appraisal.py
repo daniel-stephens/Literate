@@ -50,7 +50,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import Appraisal, Event, QuoteCheck, Study, utcnow
 from literate.core.stages import APPRAISAL
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, data_text, record_agent_run, run_agent
@@ -386,15 +386,13 @@ def tool_text(tool: AppraisalTool) -> str:
     return "\n".join(lines)
 
 
-def study_message(
-    store: ProjectStore, tool: AppraisalTool, reports: list[str], request: str = ""
-) -> str:
+def study_message(store: Store, tool: AppraisalTool, reports: list[str], request: str = "") -> str:
     """The agent's first message: the request if any, the checklist and the reports' text."""
     asks = f"The person asks:\n{request.strip()}\n\n" if request.strip() else ""
     return f"{asks}{tool_text(tool)}\n\n" + _reports_text(store, reports, lambda r, p: True)
 
 
-def _reports_text(store: ProjectStore, reports: list[str], show: Callable[[str, int], bool]) -> str:
+def _reports_text(store: Store, reports: list[str], show: Callable[[str, int], bool]) -> str:
     """Each report in its own ``<paper>`` block, with ``[page N]`` markers, capped in total."""
     blocks, left = [], MAX_TEXT_CHARS
     for report in reports:
@@ -414,7 +412,7 @@ def _reports_text(store: ProjectStore, reports: list[str], show: Callable[[str, 
 
 
 def _failed(
-    store: ProjectStore, study: Study, stop_reason: str, reason: str, result: AgentResult
+    store: Store, study: Study, stop_reason: str, reason: str, result: AgentResult
 ) -> StudyOutcome:
     reason = shorten(reason)
     store.append(

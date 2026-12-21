@@ -30,7 +30,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Protocol, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Protocol, overload, runtime_checkable
 
 if TYPE_CHECKING:
     from literate.core.models import (
@@ -70,8 +70,13 @@ sites (``path`` to ``location``, ``read_events_since``, ``last_event_number`` an
 ``file_path`` to ``open_file``; ``_write_meta`` to ``update_meta``); keep it empty."""
 
 
+@runtime_checkable
 class Store(Protocol):
-    """One project's records. Open one with :meth:`open` or :meth:`create`."""
+    """One project's records. Open one with :meth:`open` or :meth:`create`.
+
+    Runtime-checkable, so a pydantic field typed ``Store`` (``ToolContext.store``) still refuses
+    an object that is not a store; the check looks only at which members exist.
+    """
 
     # ---- projects ----------------------------------------------------------------------------
 

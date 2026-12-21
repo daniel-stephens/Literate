@@ -30,7 +30,8 @@ from literate.core.decisions import FILTER, DecisionError, require_person
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Event
 from literate.core.protocol import Protocol, protocol_from_yaml
-from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
+from literate.core.store import CorruptProjectError, UnknownRecordError
+from literate.core.store_api import Store
 from literate.core.versions import screening_versions
 
 GENERAL = "general"
@@ -113,7 +114,7 @@ def guide_from_yaml(text: str) -> Guide:
 
 
 def check_guide(
-    store: ProjectStore, protocol: Protocol, version: int, rules: Sequence[Any], by: str
+    store: Store, protocol: Protocol, version: int, rules: Sequence[Any], by: str
 ) -> Guide:
     """A guide of ``rules`` under protocol ``version``, checked and numbered ``G1``….
 
@@ -160,7 +161,7 @@ def check_guide(
     return Guide(protocol_version=version, by=by, rules=tuple(checked))
 
 
-def _require_filter(store: ProjectStore) -> tuple[int, Protocol]:
+def _require_filter(store: Store) -> tuple[int, Protocol]:
     """The current protocol version and protocol, when the project is at ``filter``.
 
     Raises:
@@ -178,7 +179,7 @@ def _require_filter(store: ProjectStore) -> tuple[int, Protocol]:
     return version, protocol_from_yaml(store.read_version("protocol", version))
 
 
-def write_guide(store: ProjectStore, rules: Sequence[Any], by: str) -> int:
+def write_guide(store: Store, rules: Sequence[Any], by: str) -> int:
     """A person writes a guide: checked, written as the next version and adopted at once.
 
     Returns:
@@ -197,7 +198,7 @@ def write_guide(store: ProjectStore, rules: Sequence[Any], by: str) -> int:
     return number
 
 
-def adopt_guide(store: ProjectStore, number: int, by: str) -> Guide:
+def adopt_guide(store: Store, number: int, by: str) -> Guide:
     """A person adopts guide version ``number``, which the filter agent then reads.
 
     Raises:
@@ -217,7 +218,7 @@ def adopt_guide(store: ProjectStore, number: int, by: str) -> Guide:
     return guide
 
 
-def read_guide(store: ProjectStore, number: int) -> Guide:
+def read_guide(store: Store, number: int) -> Guide:
     """Guide version ``number``.
 
     Raises:
@@ -233,7 +234,7 @@ def read_guide(store: ProjectStore, number: int) -> Guide:
     return guide_from_yaml(text)
 
 
-def adopted_guide(store: ProjectStore) -> AdoptedGuide | None:
+def adopted_guide(store: Store) -> AdoptedGuide | None:
     """The latest adopted guide written under a protocol with the current criteria, if any.
 
     A version whose file cannot be read is passed over, as an older adoption may still hold.
@@ -266,7 +267,7 @@ def guide_message(guide: AdoptedGuide) -> str:
     )
 
 
-def add_screening_note(store: ProjectStore, text: str, by: str) -> ScreeningNote:
+def add_screening_note(store: Store, text: str, by: str) -> ScreeningNote:
     """A person's note on the screening as a whole, which a guide may be learned from.
 
     Raises:
@@ -286,7 +287,7 @@ def add_screening_note(store: ProjectStore, text: str, by: str) -> ScreeningNote
     return ScreeningNote(text=clean, by=by, time=event.time)
 
 
-def screening_notes(store: ProjectStore) -> list[ScreeningNote]:
+def screening_notes(store: Store) -> list[ScreeningNote]:
     """Every general screening note, oldest first."""
     return [
         ScreeningNote(text=str(e.data.get("text", "")), by=e.by or "", time=e.time)
@@ -295,7 +296,7 @@ def screening_notes(store: ProjectStore) -> list[ScreeningNote]:
     ]
 
 
-def _adopted(store: ProjectStore, number: int, by: str) -> None:
+def _adopted(store: Store, number: int, by: str) -> None:
     store.append("events", Event(kind=GUIDE_ADOPTED, stage=FILTER, by=by, data={"version": number}))
 
 

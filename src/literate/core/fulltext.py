@@ -49,7 +49,8 @@ from literate.core.screening import (
     criterion_ids,
     screening_output_rules,
 )
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 from literate.core.studies import studies
 
 RetrievalState = Literal["retrieved", "not_retrieved", "waiting"]
@@ -103,12 +104,12 @@ def exclusion_reason(screening: Screening, other: str | None) -> tuple[str, str,
     return screening.decision, screening.criterion, screening.reason
 
 
-def retrievals(store: ProjectStore) -> dict[str, Retrieval]:
+def retrievals(store: Store) -> dict[str, Retrieval]:
     """Each paper's newest retrieval record, by paper id."""
     return {r.paper_id: r for r in store.read("retrievals")}
 
 
-def has_text(store: ProjectStore, paper_id: str) -> bool:
+def has_text(store: Store, paper_id: str) -> bool:
     """Whether ``paper_id`` has page text to read."""
     try:
         return any(p.text.strip() for p in store.read_pages(paper_id))
@@ -116,7 +117,7 @@ def has_text(store: ProjectStore, paper_id: str) -> bool:
         return False
 
 
-def retrieval_state(store: ProjectStore, paper_id: str) -> RetrievalState:
+def retrieval_state(store: Store, paper_id: str) -> RetrievalState:
     """``not_retrieved`` when the newest record says so; ``retrieved`` with page text or a
     ``retrieved`` record; else ``waiting`` for its PDF (C4)."""
     record = retrievals(store).get(paper_id)
@@ -127,7 +128,7 @@ def retrieval_state(store: ProjectStore, paper_id: str) -> RetrievalState:
     return "waiting"
 
 
-def _require_stage(store: ProjectStore, stage: str) -> None:
+def _require_stage(store: Store, stage: str) -> None:
     machine = StageMachine(store)
     if machine.current_checkpoint != stage:
         raise TransitionError(
@@ -136,14 +137,14 @@ def _require_stage(store: ProjectStore, stage: str) -> None:
         )
 
 
-def _require_candidate(store: ProjectStore, paper_id: str) -> None:
+def _require_candidate(store: Store, paper_id: str) -> None:
     if not store.has_paper(paper_id):
         raise DecisionError(f"no paper {paper_id!r} in the library")
     if paper_id not in fulltext_candidates(store):
         raise DecisionError(f"{paper_id} was excluded at title and abstract: it is not sought")
 
 
-def _require_readable(store: ProjectStore, paper_id: str) -> None:
+def _require_readable(store: Store, paper_id: str) -> None:
     """Refuse a full-text decision on a report that is marked not retrieved (an input error) or
     still waiting for its full text (a state the person can change: upload it or mark it)."""
     state = retrieval_state(store, paper_id)
@@ -157,7 +158,7 @@ def _require_readable(store: ProjectStore, paper_id: str) -> None:
 
 
 def record_retrieval(
-    store: ProjectStore,
+    store: Store,
     paper_id: str,
     status: Literal["retrieved", "not_retrieved"],
     reason: str,
@@ -181,7 +182,7 @@ def record_retrieval(
     return record
 
 
-def _protocol(store: ProjectStore) -> Protocol:
+def _protocol(store: Store) -> Protocol:
     version = store.meta.protocol_version
     if version < 1:
         raise TransitionError("the project has no adopted protocol; approve scoping first")
@@ -189,7 +190,7 @@ def _protocol(store: ProjectStore) -> Protocol:
 
 
 def decide_fulltext(
-    store: ProjectStore,
+    store: Store,
     paper_id: str,
     decision: str,
     criterion: str,
@@ -230,7 +231,7 @@ def decide_fulltext(
 
 
 def confirm_fulltext(
-    store: ProjectStore, paper_ids: list[str], by: str, stage: str = FULLTEXT
+    store: Store, paper_ids: list[str], by: str, stage: str = FULLTEXT
 ) -> list[Decision]:
     """Confirm the agent's current full-text decisions on ``paper_ids`` as the person's.
 
@@ -260,7 +261,7 @@ def confirm_fulltext(
 
 
 def link_reports(
-    store: ProjectStore,
+    store: Store,
     report_ids: list[str],
     primary: str,
     by: str,
@@ -301,12 +302,12 @@ def link_reports(
     return study
 
 
-def _included_studies(store: ProjectStore, included: list[str]) -> list[Study]:
+def _included_studies(store: Store, included: list[str]) -> list[Study]:
     chosen = set(included)
     return [s for s in studies(store).values() if chosen & set(s.report_ids)]
 
 
-def review_papers(store: ProjectStore) -> list[str]:
+def review_papers(store: Store) -> list[str]:
     """The papers the review reads: one report per included study, in library order; a report
     marked not retrieved is left out.
 
@@ -353,7 +354,7 @@ them, or fewer: :func:`~literate.core.dual.shown_final_decisions` leaves out hid
 
 
 def report_states(
-    store: ProjectStore, final: Finals | None = None, candidates: list[str] | None = None
+    store: Store, final: Finals | None = None, candidates: list[str] | None = None
 ) -> tuple[list[str], dict[str, str], set[str]]:
     """Candidates; each one's state (``not_retrieved``; ``include`` for a report of an included
     study unless a person excluded that report, H8-11; else its final decision value or
@@ -394,7 +395,7 @@ def report_states(
 
 
 def fulltext_counts(
-    store: ProjectStore, final: Finals | None = None, candidates: list[str] | None = None
+    store: Store, final: Finals | None = None, candidates: list[str] | None = None
 ) -> FulltextCounts:
     """The full-text counts of a project: reports sought, not retrieved, assessed, excluded by
     reason, and the reports and studies included (PRISMA 2020 flow diagram).
@@ -427,7 +428,7 @@ def fulltext_counts(
 
 
 def fulltext_exclusions(
-    store: ProjectStore, final: Finals | None = None, candidates: list[str] | None = None
+    store: Store, final: Finals | None = None, candidates: list[str] | None = None
 ) -> list[Decision]:
     """The final decisions of the reports excluded at full text, in library order: not marked not
     retrieved and not a report of an included study. ``final`` and ``candidates`` as in
@@ -442,7 +443,7 @@ def _rank(order: list[str], reason: str) -> int:
 
 
 @approval_check(FULLTEXT)
-def every_report_settled(store: ProjectStore, by: str) -> str | None:
+def every_report_settled(store: Store, by: str) -> str | None:
     """Refuse approving ``filter.fulltext`` while a sought report is neither marked not retrieved
     nor settled by a person as ``include`` or ``exclude`` (``human_checks: all``). The only
     exemption is another report of a linked study that has a report a person included: the

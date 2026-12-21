@@ -18,7 +18,7 @@ from literate.core.dual import shown_agent_decisions, shown_final_decisions
 from literate.core.models import Decision, PaperRecord
 from literate.core.prisma import Identification, identification
 from literate.core.protocol import Protocol, protocol_from_yaml
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 UNKNOWN_YEAR = "unknown"
 QUOTE_CHECKS = {
@@ -115,7 +115,7 @@ class Insights(BaseModel):
     quote_checks: tuple[Bucket, ...]
 
 
-def _adopted(store: ProjectStore) -> Protocol | None:
+def _adopted(store: Store) -> Protocol | None:
     version = store.meta.protocol_version
     return protocol_from_yaml(store.read_version("protocol", version)) if version >= 1 else None
 
@@ -264,7 +264,7 @@ def _quote_checks(answers: dict[str, dict[str, FinalAnswer]]) -> tuple[Bucket, .
     )
 
 
-def insights(store: ProjectStore) -> Insights:
+def insights(store: Store) -> Insights:
     """The flow and chart data of ``store``'s review as it stands."""
     final = shown_final_decisions(store)  # no hidden agent verdict (H3-6, H8-4)
     protocol = _adopted(store)

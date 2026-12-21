@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from io import StringIO
 
 from literate.core.models import PaperRecord
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 BIBTEX_ARTIFACT = "references.bib"
 CSV_ARTIFACT = "papers.csv"
@@ -67,7 +67,7 @@ def papers_to_csv(papers: Sequence[PaperRecord]) -> str:
     return buffer.getvalue()
 
 
-def export_library(store: ProjectStore) -> tuple[str, str]:
+def export_library(store: Store) -> tuple[str, str]:
     """Write ``references.bib`` and ``papers.csv`` for every paper in ``store``.
 
     Papers are read in store id order (sorted). Both files are replaced through the store, which

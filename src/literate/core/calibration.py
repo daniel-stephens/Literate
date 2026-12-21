@@ -28,7 +28,7 @@ from literate.core.decisions import (
 )
 from literate.core.learning import rounds_sample
 from literate.core.models import DecisionValue, Event
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.versions import screening_base, screening_versions
 
 
@@ -67,7 +67,7 @@ class CalibrationReport(BaseModel):
         return bool(self.sample) and self.n == len(self.sample)
 
 
-def calibration_sample(store: ProjectStore) -> list[str]:
+def calibration_sample(store: Store) -> list[str]:
     """The first ``calibration_size`` library papers in a seeded order (all, if fewer).
 
     Each paper's place is ``sha256(<slug>:protocol-v<N>:<paper id>)``, so it does not depend on
@@ -117,7 +117,7 @@ def cohen_kappa(pairs: Sequence[tuple[str, str]]) -> float | None:
     return (po - pe) / (1.0 - pe)
 
 
-def calibration_report(store: ProjectStore) -> CalibrationReport:
+def calibration_report(store: Store) -> CalibrationReport:
     """Agreement and kappa between the current agent and human decisions on the sample."""
     sample = calibration_sample(store)
     agent = latest_agent_decisions(store)
@@ -143,7 +143,7 @@ CALIBRATION_DONE = "calibration.done"
 """The event a complete calibration leaves: protocol version, sample, ``n``, agreement, kappa."""
 
 
-def since_send_back(store: ProjectStore) -> datetime | None:
+def since_send_back(store: Store) -> datetime | None:
     """When ``filter`` was last sent back, which voids the agent's screening before it."""
     sent_back = [
         e.time for e in store.read("events") if e.kind == "stage.send_back" and e.stage == FILTER
@@ -151,7 +151,7 @@ def since_send_back(store: ProjectStore) -> datetime | None:
     return sent_back[-1] if sent_back else None
 
 
-def record_calibration(store: ProjectStore) -> CalibrationReport | None:
+def record_calibration(store: Store) -> CalibrationReport | None:
     """Append ``calibration.done`` if the calibration is complete and not yet recorded.
 
     Recorded once per protocol version and send-back of ``filter``.
@@ -191,14 +191,14 @@ def record_calibration(store: ProjectStore) -> CalibrationReport | None:
     return report
 
 
-def spot_check_sample(store: ProjectStore, papers: Sequence[str], fraction: float) -> list[str]:
+def spot_check_sample(store: Store, papers: Sequence[str], fraction: float) -> list[str]:
     """``ceil(fraction * len(papers))`` of ``papers`` in a shuffle seeded by slug and protocol."""
     seed = f"{store.slug}:spot-check-v{screening_base(store)}"
     ordered = sorted(papers, key=lambda p: _rank(seed, p))
     return ordered[: math.ceil(fraction * len(ordered))]
 
 
-def checks_due(store: ProjectStore) -> list[str]:
+def checks_due(store: Store) -> list[str]:
     """Papers whose current agent decision needs a person's check and has none, library order.
 
     The bundle decides (SPEC §3.3): ``all`` checks every decision; ``unsure_and_includes``

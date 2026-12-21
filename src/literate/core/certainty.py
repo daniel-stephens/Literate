@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from literate.core.appraisal import current, is_final, project_tool
 from literate.core.models import utcnow
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.studies import studies
 
 Level = Literal["very_low", "low", "moderate", "high"]
@@ -153,7 +153,7 @@ def default_level(start: Level, domains: dict[Domain, DomainRating]) -> Level:
     return LEVELS[max(0, LEVELS.index(start) - steps)]
 
 
-def appraisal_index(store: ProjectStore) -> dict[str, str]:
+def appraisal_index(store: Store) -> dict[str, str]:
     """Every current appraisal record a person confirmed or made, as ``{record id: study id}``;
     empty when the review type does not appraise."""
     if store.settings.appraisal_tool is None:
@@ -347,7 +347,7 @@ def _cites(ids: list[str]) -> dict[str, Any]:
 
 def certainty_from_output(
     output: Any,
-    store: ProjectStore,
+    store: Store,
     plan_version: int,
     outcome_ids: list[str],
     appraisals: dict[str, str],
@@ -401,7 +401,7 @@ def to_yaml(certainty: Certainty) -> str:
     return yaml.safe_dump(certainty.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
 
 
-def latest(store: ProjectStore) -> tuple[int, Certainty] | None:
+def latest(store: Store) -> tuple[int, Certainty] | None:
     """The newest ``certainty`` version and its document, or ``None``."""
     found = store.read_latest("certainty")
     if found is None:

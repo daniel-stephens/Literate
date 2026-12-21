@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.dedupe import normalise_doi, titles_match
 from literate.core.models import Event, PaperRecord
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.ingest.metadata import extract_metadata
 from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages
 
@@ -58,7 +58,7 @@ def paper_id_for(data: bytes) -> str:
     return ID_PREFIX + hashlib.sha256(data).hexdigest()[:ID_HEX]
 
 
-def ingest_file(store: ProjectStore, name: str, *, by: str = INGEST_ACTOR) -> IngestResult:
+def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestResult:
     """Turn the upload ``files/<name>`` into a paper with page-numbered text.
 
     Raises:
@@ -147,7 +147,7 @@ def ingest_file(store: ProjectStore, name: str, *, by: str = INGEST_ACTOR) -> In
 
 
 def imported_match(
-    store: ProjectStore, doi: str | None, title: str | None, year: int | None
+    store: Store, doi: str | None, title: str | None, year: int | None
 ) -> PaperRecord | None:
     """The imported record without a PDF that a PDF with this metadata is the full text of.
 
@@ -178,7 +178,7 @@ def imported_match(
     return by_title[0] if len(by_title) == 1 else None
 
 
-def _attached_to(store: ProjectStore, upload_id: str) -> str | None:
+def _attached_to(store: Store, upload_id: str) -> str | None:
     """The imported paper that already holds the PDF whose bytes have the id ``upload_id``."""
     for paper_id in store.list_papers():
         if store.read_paper(paper_id).external_ids.get(UPLOAD_ID) == upload_id:
@@ -186,5 +186,5 @@ def _attached_to(store: ProjectStore, upload_id: str) -> str | None:
     return None
 
 
-def _event(store: ProjectStore, kind: str, by: str, data: dict[str, object]) -> None:
+def _event(store: Store, kind: str, by: str, data: dict[str, object]) -> None:
     store.append("events", Event(kind=kind, stage="gather.upload", by=by, data=data))

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.machine import require_human
 from literate.core.models import Event
 from literate.core.paths import validate_filename
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages
 
 ATTACHMENT_TYPES = (".pdf", ".docx", ".txt", ".md")
@@ -104,7 +104,7 @@ def _docx_text(name: str, data: bytes) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(paragraphs))
 
 
-def add_attachment(store: ProjectStore, name: str, data: bytes, by: str) -> Attachment:
+def add_attachment(store: Store, name: str, data: bytes, by: str) -> Attachment:
     """Extract the text of ``data`` and keep it as the attachment ``name``; records
     ``attachment.added``. One of the same name is replaced, and kept as withdrawn (the event's
     ``replaced`` says under which name).
@@ -127,7 +127,7 @@ def add_attachment(store: ProjectStore, name: str, data: bytes, by: str) -> Atta
     return Attachment(name=name, chars=len(text))
 
 
-def remove_attachment(store: ProjectStore, name: str, by: str) -> str:
+def remove_attachment(store: Store, name: str, by: str) -> str:
     """Remove the attachment ``name`` from what the agents see (kept as withdrawn, never
     deleted); records ``attachment.removed`` with the name it is kept under.
 
@@ -145,7 +145,7 @@ def remove_attachment(store: ProjectStore, name: str, by: str) -> str:
     return name
 
 
-def list_attachments(store: ProjectStore) -> list[Attachment]:
+def list_attachments(store: Store) -> list[Attachment]:
     """Every attachment, by name, with the size of its text."""
     return [
         Attachment(name=name, chars=len(store.read_attachment_text(name)))
@@ -153,7 +153,7 @@ def list_attachments(store: ProjectStore) -> list[Attachment]:
     ]
 
 
-def attachments_text(store: ProjectStore, limit: int = MAX_SHOWN_CHARS) -> str | None:
+def attachments_text(store: Store, limit: int = MAX_SHOWN_CHARS) -> str | None:
     """The attachments' text for an agent's message, cut past ``limit`` characters in total
     (saying so); ``None`` when there is none."""
     names = store.list_attachments()

@@ -37,7 +37,7 @@ from literate.core.machine import TransitionError
 from literate.core.models import Decision, Event, PaperRecord
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.screening import ScreeningError, checklist_from_output, criterion_ids
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, data_text, record_agent_run, run_agent
@@ -82,9 +82,7 @@ Then give a one-sentence overall reason and your confidence (0 to 1) that the ch
 The decision is derived from your verdicts. Submit with submit_output."""
 
 
-def report_message(
-    store: ProjectStore, protocol: Protocol, paper: PaperRecord, request: str = ""
-) -> str:
+def report_message(store: Store, protocol: Protocol, paper: PaperRecord, request: str = "") -> str:
     """The agent's first message: the person's request if any, the question, the criteria, and
     the report's record and the start of its full text."""
     lines = [f"Paper id: {paper.id}", f"Title: {paper.title}"]
@@ -280,7 +278,7 @@ def _check_ready(flow: ProjectFlow, *, drafting: bool) -> Protocol:
 
 
 def _failed(
-    store: ProjectStore, paper_id: str, stop_reason: str, reason: str, result: AgentResult
+    store: Store, paper_id: str, stop_reason: str, reason: str, result: AgentResult
 ) -> ScreeningOutcome:
     reason = shorten(reason)
     store.append(
@@ -301,7 +299,7 @@ def _failed(
     )
 
 
-def _hand_over(store: ProjectStore, paper_id: str, failure: str) -> None:
+def _hand_over(store: Store, paper_id: str, failure: str) -> None:
     store.append(
         "decisions",
         Decision(
@@ -319,7 +317,7 @@ def _hand_over(store: ProjectStore, paper_id: str, failure: str) -> None:
     )
 
 
-def _counts(store: ProjectStore) -> dict[str, int]:
+def _counts(store: Store) -> dict[str, int]:
     counts = {"include": 0, "exclude": 0, "unsure": 0}
     final = final_decisions(store, CHECKPOINT)
     for paper in fulltext_candidates(store):

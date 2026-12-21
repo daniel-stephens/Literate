@@ -99,7 +99,7 @@ from literate.core.store import (
     StoreError,
     UnknownRecordError,
 )
-from literate.core.store_api import StoredFile
+from literate.core.store_api import Store, StoredFile
 from literate.core.synthesis_plan import require_plan
 from literate.core.views import checkpoint_view
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
@@ -357,7 +357,7 @@ REPORT_MEDIA_TYPES = {
 }
 
 
-def _report_info(store: ProjectStore, name: str) -> StoredFile | None:
+def _report_info(store: Store, name: str) -> StoredFile | None:
     """Size and time of a report file (the latest report version for :data:`REPORT_FILE`), or
     ``None`` if it has not been written."""
     if name == REPORT_FILE:
@@ -366,7 +366,7 @@ def _report_info(store: ProjectStore, name: str) -> StoredFile | None:
     return store.report_artifact_info(name)
 
 
-def _report_bytes(store: ProjectStore, name: str) -> bytes | None:
+def _report_bytes(store: Store, name: str) -> bytes | None:
     """The bytes of a report file (the latest report version for :data:`REPORT_FILE`), or
     ``None`` if it has not been written."""
     if name == REPORT_FILE:
@@ -477,7 +477,7 @@ class _Projects:
         self._runners: dict[str, JobRunner] = {}
         self._busy: set[str] = set()
 
-    def runner(self, store: ProjectStore) -> JobRunner:
+    def runner(self, store: Store) -> JobRunner:
         with self._lock:
             if store.slug not in self._runners:
                 self._runners[store.slug] = JobRunner(store)  # each job names its stage
@@ -607,7 +607,7 @@ def create_app(
         return ProjectFlow(ProjectStore.open(root, slug))
 
     def runtime_for(
-        store: ProjectStore, name: str | None, model: str | None
+        store: Store, name: str | None, model: str | None
     ) -> tuple[CostTracker, AgentRuntime, str | None]:
         """The tracker, runtime and model of a run: the request's, else the review's config."""
         try:
@@ -1396,7 +1396,7 @@ def create_app(
             "merges": [{"key": k, "version": v, "merged": ok} for k, v, ok in outcomes],
         }
 
-    def paper_of(store: ProjectStore, paper_id: str) -> PaperRecord:
+    def paper_of(store: Store, paper_id: str) -> PaperRecord:
         validate_id(paper_id, "paper id")  # 422 for a name that cannot be a paper
         if not store.has_paper(paper_id):
             raise RecordNotFoundError(f"no paper {paper_id!r} in {store.slug}")
@@ -1541,7 +1541,7 @@ def create_app(
     return app
 
 
-def status_view(store: ProjectStore) -> dict[str, Any]:
+def status_view(store: Store) -> dict[str, Any]:
     """The facts of ``literate status --json``."""
     machine = StageMachine(store)
     return {
@@ -1586,7 +1586,7 @@ def paper_summary(paper: PaperRecord) -> dict[str, Any]:
     }
 
 
-def draft_view(store: ProjectStore, checkpoint: str) -> dict[str, Any]:
+def draft_view(store: Store, checkpoint: str) -> dict[str, Any]:
     """The facts of ``literate show --json`` for ``checkpoint`` (:func:`checkpoint_view`)."""
     return checkpoint_view(store, checkpoint).facts
 
@@ -1605,7 +1605,7 @@ def _sse(number: int, event: Event) -> str:
     return f"id: {number}\nevent: {event.kind}\ndata: {line}\n\n"
 
 
-async def _event_stream(store: ProjectStore, after: int, follow: bool) -> AsyncIterator[str]:
+async def _event_stream(store: Store, after: int, follow: bool) -> AsyncIterator[str]:
     """The project's events after event ``after`` (ids are the store's event numbers), then new
     ones.
 

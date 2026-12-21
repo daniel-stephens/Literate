@@ -16,7 +16,7 @@ import os
 import re
 
 from literate.core.models import CostRecord
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 BUDGET_ENV = "LITERATE_BUDGET_USD"
 DEFAULT_BUDGET_USD = 25.0
@@ -98,7 +98,7 @@ class CostTracker:
 
     def __init__(
         self,
-        store: ProjectStore,
+        store: Store,
         budget_usd: float | None = None,
         prices: dict[str, tuple[float, float]] | None = None,
     ) -> None:

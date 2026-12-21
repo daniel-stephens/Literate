@@ -64,7 +64,7 @@ from literate.core.holdout import pending_check
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Decision, DecisionValue, Event
 from literate.core.protocol import protocol_from_yaml
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.studies import studies
 from literate.core.versions import screening_versions
 
@@ -95,12 +95,12 @@ def screeners_text(reviewers: int) -> str:
     )
 
 
-def is_dual(store: ProjectStore) -> bool:
+def is_dual(store: Store) -> bool:
     """Whether the project's review type screens with two reviewers (``reviewers == 2``)."""
     return store.settings.reviewers == 2
 
 
-def hidden_verdicts(store: ProjectStore, stage: str = FILTER) -> set[str]:
+def hidden_verdicts(store: Store, stage: str = FILTER) -> set[str]:
     """The papers whose current agent verdict at ``stage`` the person may not see yet.
 
     At ``filter``, an unlabelled paper of a pending blind check (H3-6), in every review type. In a
@@ -119,20 +119,20 @@ def hidden_verdicts(store: ProjectStore, stage: str = FILTER) -> set[str]:
     return {p for p in hidden if p in agent and p not in human}
 
 
-def shown_agent_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Decision]:
+def shown_agent_decisions(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """:func:`~literate.core.decisions.latest_agent_decisions` less the hidden verdicts."""
     hidden = hidden_verdicts(store, stage)
     return {p: d for p, d in latest_agent_decisions(store, stage).items() if p not in hidden}
 
 
-def shown_final_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, FinalDecision]:
+def shown_final_decisions(store: Store, stage: str = FILTER) -> dict[str, FinalDecision]:
     """:func:`~literate.core.decisions.final_decisions` less the papers whose only decision is a
     hidden agent verdict: to the person, such a paper is not decided yet."""
     hidden = hidden_verdicts(store, stage)
     return {p: f for p, f in final_decisions(store, stage).items() if p not in hidden}
 
 
-def reveals(store: ProjectStore, stage: str = FILTER) -> dict[str, datetime]:
+def reveals(store: Store, stage: str = FILTER) -> dict[str, datetime]:
     """When the agent's verdict on each paper was first shown at ``stage`` (the first
     ``screening.revealed``) under the criteria in force: a reveal under criteria since changed
     does not count, as the person's decisions under them no longer do."""
@@ -151,7 +151,7 @@ def reveals(store: ProjectStore, stage: str = FILTER) -> dict[str, datetime]:
     return first
 
 
-def _agent_record(store: ProjectStore, stage: str) -> list[Decision]:
+def _agent_record(store: Store, stage: str) -> list[Decision]:
     """Every agent decision at ``stage`` under the criteria in force, oldest first. A send-back
     voids the agent's current verdict but not the record of what it said before the person saw
     it, so send-backs are not applied here."""
@@ -164,7 +164,7 @@ def _agent_record(store: ProjectStore, stage: str) -> list[Decision]:
     ]
 
 
-def agent_before_reveal(store: ProjectStore, stage: str = FILTER) -> dict[str, Decision]:
+def agent_before_reveal(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """The agent's decision on each paper as it stood before the person saw it.
 
     The newest agent decision under the criteria in force recorded up to the paper's reveal,
@@ -181,7 +181,7 @@ def agent_before_reveal(store: ProjectStore, stage: str = FILTER) -> dict[str, D
     return chosen
 
 
-def blind_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Decision]:
+def blind_decisions(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """Each paper's newest blind screening decision by a person at ``stage`` (adopted protocol
     versions), by paper id."""
     versions = screening_versions(store)
@@ -198,7 +198,7 @@ def blind_decisions(store: ProjectStore, stage: str = FILTER) -> dict[str, Decis
     return found
 
 
-def adjudications(store: ProjectStore, stage: str = FILTER) -> dict[str, Decision]:
+def adjudications(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """Each paper's newest adjudication at ``stage`` (adopted protocol versions)."""
     versions = screening_versions(store)
     return {
@@ -208,7 +208,7 @@ def adjudications(store: ProjectStore, stage: str = FILTER) -> dict[str, Decisio
     }
 
 
-def record_screens(store: ProjectStore, decisions: list[Decision]) -> list[Decision]:
+def record_screens(store: Store, decisions: list[Decision]) -> list[Decision]:
     """Append people's screening ``decisions`` in order, with ``blind`` set by the server.
 
     Only a two-reviewer review marks decisions blind, so a scoping or rapid review records them as
@@ -303,7 +303,7 @@ class PhaseReport(BaseModel):
     unsettled: int
 
 
-def candidates(store: ProjectStore, stage: str = FILTER) -> list[str]:
+def candidates(store: Store, stage: str = FILTER) -> list[str]:
     """The papers screened at ``stage``: the library at ``filter``; at ``filter.fulltext``, the
     full-text candidates less those marked not retrieved."""
     if stage == FULLTEXT:
@@ -314,7 +314,7 @@ def candidates(store: ProjectStore, stage: str = FILTER) -> list[str]:
     return store.list_papers()
 
 
-def phase_report(store: ProjectStore, stage: str = FILTER) -> PhaseReport:
+def phase_report(store: Store, stage: str = FILTER) -> PhaseReport:
     """Disagreements, percent agreement, Cohen's kappa, the prevalence of includes and the agent's
     recall on the final includes at ``stage``, from the agent's decisions before the reveal.
 
@@ -369,7 +369,7 @@ def phase_report(store: ProjectStore, stage: str = FILTER) -> PhaseReport:
 
 
 def adjudicate(
-    store: ProjectStore,
+    store: Store,
     stage: str,
     paper_id: str,
     decision: str,
@@ -418,7 +418,7 @@ def adjudicate(
     return record
 
 
-def refuse_confirmation(store: ProjectStore) -> None:
+def refuse_confirmation(store: Store) -> None:
     """Refuse a one-click confirmation of the agent's decision in a two-reviewer review: the
     person decides blind (C6).
 
@@ -432,7 +432,7 @@ def refuse_confirmation(store: ProjectStore) -> None:
         )
 
 
-def _settled_by_link(store: ProjectStore, stage: str) -> set[str]:
+def _settled_by_link(store: Store, stage: str) -> set[str]:
     """At full text, the reports of a linked study that has a report a person included: the
     person's link settles them, as :func:`~literate.core.fulltext.every_report_settled` says."""
     if stage != FULLTEXT:
@@ -443,7 +443,7 @@ def _settled_by_link(store: ProjectStore, stage: str) -> set[str]:
     return {r for s in linked if included & set(s.report_ids) for r in s.report_ids}
 
 
-def dual_ready(store: ProjectStore, stage: str) -> str | None:
+def dual_ready(store: Store, stage: str) -> str | None:
     """Why ``stage`` cannot be approved in a two-reviewer review, or ``None``: a candidate has no
     blind decision (bar a report settled by its study's link), or a disagreement is unsettled."""
     if not is_dual(store):
@@ -464,12 +464,12 @@ def dual_ready(store: ProjectStore, stage: str) -> str | None:
 
 
 @approval_check(FILTER)
-def filter_dual_ready(store: ProjectStore, by: str) -> str | None:
+def filter_dual_ready(store: Store, by: str) -> str | None:
     """Two-reviewer review: every paper decided blind and every disagreement adjudicated."""
     return dual_ready(store, FILTER)
 
 
 @approval_check(FULLTEXT)
-def fulltext_dual_ready(store: ProjectStore, by: str) -> str | None:
+def fulltext_dual_ready(store: Store, by: str) -> str | None:
     """Two-reviewer review: every sought report decided blind and every disagreement settled."""
     return dual_ready(store, FULLTEXT)

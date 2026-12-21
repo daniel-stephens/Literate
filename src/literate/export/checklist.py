@@ -26,7 +26,7 @@ from literate.core.holdout import KAPPA_THRESHOLD, Check, checks
 from literate.core.prisma import Prisma, prisma
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.review_types import ReviewSettings
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.strategy import NOT_RUN, SearchStrategy, search_strategy
 from literate.export.tables import table
 
@@ -115,7 +115,7 @@ class _Facts(BaseModel):
     """Whether the review is past its last checkpoint, so the newest report is signed off."""
 
 
-def prisma_scr_checklist(store: ProjectStore) -> Checklist:
+def prisma_scr_checklist(store: Store) -> Checklist:
     """The checklist of ``store``'s review, each item filled from what the project recorded.
 
     Both the review type and its settings must be scoping: the type is what the paper says it is,
@@ -153,7 +153,7 @@ def _mismatch(review_type: str, bundle: str, checklist: str) -> str:
     )
 
 
-def _facts(store: ProjectStore) -> _Facts:
+def _facts(store: Store) -> _Facts:
     version = store.meta.protocol_version
     protocol = protocol_from_yaml(store.read_version("protocol", version)) if version >= 1 else None
     counts = prisma(store)
@@ -595,7 +595,7 @@ def checklist_csv(checklist: Checklist) -> str:
     return table(CHECKLIST_COLUMNS, rows)
 
 
-def export_checklist(store: ProjectStore) -> list[str]:
+def export_checklist(store: Store) -> list[str]:
     """Write the checklist (Markdown and CSV) under ``reports/``; returns the file names."""
     checklist = prisma_scr_checklist(store)
     store.write_report_artifact(CHECKLIST_MD, checklist_md(checklist))

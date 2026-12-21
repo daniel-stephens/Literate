@@ -18,7 +18,7 @@ from literate.core.decisions import UNSCREENED, latest_agent_decisions, latest_h
 from literate.core.guide import GUIDE_ADOPTED, GuideError, adopted_guide, read_guide
 from literate.core.holdout import checks
 from literate.core.models import DecisionValue
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 OVERTURN_BATCH = 5
 """Overturns since the latest guide after which a new draft is suggested."""
@@ -42,7 +42,7 @@ class Overturn(BaseModel):
     time: datetime
 
 
-def overturns(store: ProjectStore) -> list[Overturn]:
+def overturns(store: Store) -> list[Overturn]:
     """The person's overturns of the agent, oldest first (library papers only)."""
     agent = latest_agent_decisions(store)
     human = latest_human_decisions(store)
@@ -69,7 +69,7 @@ def overturns(store: ProjectStore) -> list[Overturn]:
     return sorted(found, key=lambda o: o.time)
 
 
-def latest_guide_time(store: ProjectStore) -> datetime | None:
+def latest_guide_time(store: Store) -> datetime | None:
     """When the latest guide was drafted by the agent or written by a person (a written guide is
     adopted at once). Adopting a draft does not count: the draft saw nothing newer than itself."""
     times = []
@@ -86,13 +86,13 @@ def latest_guide_time(store: ProjectStore) -> datetime | None:
     return times[-1] if times else None
 
 
-def overturns_since_guide(store: ProjectStore) -> list[Overturn]:
+def overturns_since_guide(store: Store) -> list[Overturn]:
     """The overturns a new guide draft has not seen yet."""
     since = latest_guide_time(store)
     return [o for o in overturns(store) if since is None or o.time > since]
 
 
-def stale_decisions(store: ProjectStore) -> list[str]:
+def stale_decisions(store: Store) -> list[str]:
     """Papers the agent decided alone (no person's decision) under another guide than the
     adopted one, in library order: what re-screening with the adopted guide would change. Empty
     when no guide is adopted."""

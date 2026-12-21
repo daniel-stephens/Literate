@@ -14,7 +14,7 @@ from typing import Any
 from literate.core.brief import BriefMissingError
 from literate.core.machine import StageMachine
 from literate.core.models import Event
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import (
     AgentResult,
     AgentRuntime,
@@ -32,7 +32,7 @@ NOTES_HEADING = "# Notes from the reviewer"
 
 
 def build_task(
-    store: ProjectStore,
+    store: Store,
     checkpoint: str,
     system: str,
     tracker: CostTracker,
@@ -129,7 +129,7 @@ def run_agent(
 
 
 def record_agent_run(
-    store: ProjectStore, stage: str, by: str, result: AgentResult, *, usage_known: bool = True
+    store: Store, stage: str, by: str, result: AgentResult, *, usage_known: bool = True
 ) -> None:
     """Append the ``agent.run`` event: runtime, model, stop reason, turns, tokens, cost, error."""
     store.append(

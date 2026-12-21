@@ -44,7 +44,8 @@ from literate.core.screening import (
     criterion_ids,
     screening_output_rules,
 )
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, data_text, record_agent_run, run_agent
@@ -215,7 +216,7 @@ def screen_paper(
 
 
 def paper_message(
-    store: ProjectStore,
+    store: Store,
     protocol: Protocol,
     paper: PaperRecord,
     request: str = "",
@@ -256,7 +257,7 @@ def criteria_text(protocol: Protocol) -> str:
     )
 
 
-def _first_text(store: ProjectStore, paper_id: str) -> str:
+def _first_text(store: Store, paper_id: str) -> str:
     try:
         pages = store.read_pages(paper_id)
     except UnknownRecordError:
@@ -266,7 +267,7 @@ def _first_text(store: ProjectStore, paper_id: str) -> str:
 
 
 def _failed(
-    store: ProjectStore, paper_id: str, stop_reason: str, reason: str, result: AgentResult
+    store: Store, paper_id: str, stop_reason: str, reason: str, result: AgentResult
 ) -> ScreeningOutcome:
     reason = shorten(reason)
     store.append(
@@ -475,9 +476,7 @@ def run_filter(
     )
 
 
-def _hand_over(
-    store: ProjectStore, paper_id: str, failure: str, guide: AdoptedGuide | None
-) -> None:
+def _hand_over(store: Store, paper_id: str, failure: str, guide: AdoptedGuide | None) -> None:
     """Record the agent's ``unsure`` on a paper it could not screen, for a person to decide."""
     store.append(
         "decisions",
@@ -544,7 +543,7 @@ def rescreen_with_guide(
     return run_filter(flow, runtime, tracker, model=model, rescreen=True)
 
 
-def _stale(store: ProjectStore, checking: list[str], guide_version: int | None) -> list[str]:
+def _stale(store: Store, checking: list[str], guide_version: int | None) -> list[str]:
     """Check papers without an agent decision made under the guide in force (H3-6): a check on
     them would measure another guide, so it waits."""
     now = latest_agent_decisions(store)
