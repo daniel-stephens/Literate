@@ -227,7 +227,7 @@ class StoreSuite:
         info = store.version_info("report", 1)
         assert isinstance(info, StoredFile)
         assert info.size == len("# Report é\n".encode()) and info.modified.tzinfo is not None
-        assert info.name  # the folder store's file name; a database store names it alike
+        assert info.name  # the contract does not fix the name, only that there is one
 
     # ---- logs ------------------------------------------------------------------------------------
 
@@ -301,14 +301,26 @@ class StoreSuite:
                 store.read_paper(bad)
             with pytest.raises(InvalidNameError):
                 store.write_pages(bad, pages)
+        with pytest.raises(InvalidNameError):
+            store.write_paper(paper("../escape"))
+        assert store.list_papers() == ["p1", "p2"]
 
     def test_search_runs(self, store: Store) -> None:
         run = SearchRun(run_id="r1", database="arxiv", query="llm", hits=2, raw_ids=["a", "b"])
         assert store.list_search_runs() == []
-        store.write_search_run(SearchRun(run_id="r2", database="ieee", query="llm"))
+        skipped = SearchRun(
+            run_id="r2",
+            database="ieee",
+            query="llm",
+            status="skipped",
+            reason="IEEE_API_KEY not set",
+        )
+        store.write_search_run(skipped)
         store.write_search_run(run)
-        store.write_search_run(run.model_copy(update={"hits": 3}))  # replaced
-        assert store.read_search_run("r1").hits == 3
+        replaced = run.model_copy(update={"hits": 3})
+        store.write_search_run(replaced)
+        assert store.read_search_run("r1") == replaced
+        assert store.read_search_run("r2") == skipped
         assert store.list_search_runs() == ["r1", "r2"]
         store.create_search_run(SearchRun(run_id="pilot-1", database="arxiv", query="x"))
         with pytest.raises(RecordExistsError, match="pilot-1"):
@@ -342,6 +354,8 @@ class StoreSuite:
             assert handle.read() == b"%PDF-1.4 fake"
         with pytest.raises(RecordExistsError):
             store.add_file("b.PDF", b"case variant")
+        assert store.list_files() == ["B.pdf", "Müller 2023.pdf", "paper one.pdf"]
+        assert store.read_file("B.pdf") == b"replaced"
         for bad in ["../x.pdf", ".env", "a/b.pdf"]:
             with pytest.raises(InvalidNameError):
                 store.add_file(bad, b"x")
@@ -378,6 +392,8 @@ class StoreSuite:
         store.write_report_artifact("prisma.json", '{"identified": 9}')
         store.write_report_artifact("prisma.json", '{"identified": 10}')  # regenerated
         store.write_report_artifact("availability.zip", b"PK\x03\x04\xff")
+        store.write_report_artifact("papers.csv", b"id,title\n")  # bytes in, text out
+        assert store.read_report_artifact("papers.csv") == "id,title\n"
         assert store.read_report_artifact("prisma.json") == '{"identified": 10}'
         assert store.read_report_artifact_bytes("availability.zip") == b"PK\x03\x04\xff"
         info = store.report_artifact_info("availability.zip")
