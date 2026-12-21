@@ -6,6 +6,7 @@ deleted with its records (``RESTRICT``)."""
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from django.db import models
@@ -29,6 +30,125 @@ class Project(models.Model):
 
     class Meta:
         db_table = "projects"
+
+
+class LogRow(models.Model):
+    """The core of every append-only log table: ``seq`` counts 1, 2, 3 … per project."""
+
+    project = _project()
+    seq: models.IntegerField[int, int] = models.IntegerField()
+    record: models.JSONField[Any, Any] = models.JSONField()
+    recorded_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        abstract = True
+
+
+def _log_meta(table: str, *indexed: str) -> Any:
+    """The ``Meta`` of one log table: its name, the unique sequence and the extra indexes."""
+    attrs: dict[str, Any] = {
+        "db_table": table,
+        "constraints": [models.UniqueConstraint(fields=["project", "seq"], name=f"{table}_seq")],
+        "indexes": [
+            models.Index(fields=["project", column], name=f"{table}_{column}") for column in indexed
+        ],
+    }
+    return type("Meta", (), attrs)
+
+
+class DecisionLog(LogRow):
+    """``decisions``: screening decisions."""
+
+    paper_id: models.TextField[str, str] = models.TextField()
+    stage: models.TextField[str, str] = models.TextField()
+    by: models.TextField[str, str] = models.TextField()
+    Meta = _log_meta("log_decisions", "paper_id")
+
+
+class AnswerLog(LogRow):
+    """``answers``: extraction answers."""
+
+    paper_id: models.TextField[str, str] = models.TextField()
+    question_id: models.TextField[str, str] = models.TextField()
+    by: models.TextField[str, str] = models.TextField()
+    Meta = _log_meta("log_answers", "paper_id")
+
+
+class ChatLog(LogRow):
+    """``chat``: the conversation."""
+
+    Meta = _log_meta("log_chat")
+
+
+class EventLog(LogRow):
+    """``events``: ``seq`` is the event stream's cursor."""
+
+    kind: models.TextField[str, str] = models.TextField()
+    stage: models.TextField[str | None, str | None] = models.TextField(null=True)
+    Meta = _log_meta("log_events", "kind")
+
+
+class CostLog(LogRow):
+    """``costs``: one row per model call."""
+
+    stage: models.TextField[str | None, str | None] = models.TextField(null=True)
+    usd: models.DecimalField[float | Decimal, Decimal] = models.DecimalField(
+        max_digits=20, decimal_places=10
+    )
+    Meta = _log_meta("log_costs")
+
+
+class RetrievalLog(LogRow):
+    """``retrievals``: full-text retrieval outcomes."""
+
+    paper_id: models.TextField[str, str] = models.TextField()
+    Meta = _log_meta("log_retrievals", "paper_id")
+
+
+class StudyLog(LogRow):
+    """``studies``: reports grouped into studies."""
+
+    study_id: models.TextField[str, str] = models.TextField()
+    Meta = _log_meta("log_studies")
+
+
+class AppraisalLog(LogRow):
+    """``appraisals``: quality appraisal judgements."""
+
+    study_id: models.TextField[str, str] = models.TextField()
+    paper_id: models.TextField[str, str] = models.TextField()
+    Meta = _log_meta("log_appraisals", "paper_id")
+
+
+LOG_TABLES: dict[str, type[LogRow]] = {
+    "decisions": DecisionLog,
+    "answers": AnswerLog,
+    "chat": ChatLog,
+    "events": EventLog,
+    "costs": CostLog,
+    "retrievals": RetrievalLog,
+    "studies": StudyLog,
+    "appraisals": AppraisalLog,
+}
+"""The model of each ``LogName``."""
+
+
+class DocumentVersion(models.Model):
+    """One version of a versioned document; append-only like the logs."""
+
+    project = _project()
+    kind: models.TextField[str, str] = models.TextField()
+    number: models.IntegerField[int, int] = models.IntegerField()
+    text: models.TextField[str, str] = models.TextField()
+    created: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "document_versions"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "kind", "number"], name="document_versions_number"
+            )
+        ]
 
 
 def _keyed(table: str, key: str) -> Any:

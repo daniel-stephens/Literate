@@ -1,31 +1,28 @@
-"""The Postgres store (H10-3, #478): the store suite, and what the suite cannot see (the bytes on
-the file volume, the migrations)."""
+"""The Postgres store (H10-3, #478): the whole store suite, and what the suite cannot see —
+concurrent writers, the append-only trigger and the bytes on the file volume."""
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
-from django.db import IntegrityError
+import yaml
+from django.db import DatabaseError, IntegrityError, connection, connections, transaction
 
-from literate.core.models import SearchRun
-from literate.core.store import CorruptProjectError, RecordExistsError, StoreError
+from literate.core.attachments import add_attachment
+from literate.core.models import Event, PageText, SearchRun
+from literate.core.store import (
+    CorruptProjectError,
+    ProjectStore,
+    RecordExistsError,
+    StoreError,
+)
 from literate.core.store_api import Store
-from tests.core.store_suite import StoreSuite, paper
+from tests.core.store_suite import StoreSuite, _one_of_each_log, paper
 
 pytestmark = pytest.mark.postgres
-
-LATER = {
-    "test_versions_count_from_one_per_kind",
-    "test_version_info",
-    "test_every_log_reads_back_in_append_order",
-    "test_append_refuses_a_wrong_or_invalid_record",
-    "test_event_numbers_are_a_resumable_cursor",
-    "test_layout_files",
-}
-"""Suite tests of the logs, the versions and the bundle layout, which H10-3b (#478) builds; strict,
-so each fails until it passes."""
 
 
 def _store_type() -> Any:
@@ -38,11 +35,6 @@ def _store_type() -> Any:
 class TestPostgresStore(StoreSuite):
     """The store suite on Postgres, each test in a transaction rolled back after it."""
 
-    @pytest.fixture(autouse=True)
-    def _later(self, request: pytest.FixtureRequest) -> None:
-        if request.function.__name__ in LATER:
-            request.applymarker(pytest.mark.xfail(raises=AttributeError, strict=True))
-
     @pytest.fixture
     def store_type(self, db: None) -> type[Store]:
         store_type: type[Store] = _store_type()
@@ -51,7 +43,76 @@ class TestPostgresStore(StoreSuite):
 
 def test_location_names_the_database(db: None, tmp_path: Path) -> None:
     store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
-    assert store.location == "postgres:demo"
+    assert isinstance(store, Store) and store.location == "postgres:demo"
+
+
+def test_concurrent_writers_get_gap_free_numbers(transactional_db: None, tmp_path: Path) -> None:
+    store_type = _store_type()
+    store_type.create(tmp_path, "demo", "Demo", "scoping")
+    threads, each = 4, 15
+    start = threading.Barrier(threads, timeout=30)
+    versions: list[int] = []
+    errors: list[BaseException] = []
+
+    def write(thread: int) -> None:
+        try:
+            store = store_type.open(tmp_path, "demo")
+            start.wait()
+            for i in range(each):
+                store.append("events", Event(kind=f"t{thread}", data={"i": i}))
+                versions.append(store.write_version("brief", f"{thread}-{i}"))
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            connections.close_all()  # this thread's connection; the test database is dropped later
+
+    workers = [threading.Thread(target=write, args=(t,)) for t in range(threads)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=60)
+    assert not any(worker.is_alive() for worker in workers), "a writer hung"
+    assert errors == []
+    total = threads * each
+    store = store_type.open(tmp_path, "demo")
+    assert sorted(versions) == list(range(1, total + 1))  # no gap, no duplicate
+    assert store.list_versions("brief") == list(range(1, total + 1))
+    events = store.read_events_since(0)
+    assert [n for n, _ in events] == list(range(1, total + 1))
+    for thread in range(threads):  # each writer's records keep its order
+        mine = [e.data["i"] for _, e in events if e.kind == f"t{thread}"]
+        assert mine == list(range(each))
+
+
+APPEND_ONLY = [
+    "log_decisions",
+    "log_answers",
+    "log_chat",
+    "log_events",
+    "log_costs",
+    "log_retrievals",
+    "log_studies",
+    "log_appraisals",
+    "document_versions",
+]
+
+
+@pytest.mark.parametrize("table", APPEND_ONLY)
+def test_a_log_row_cannot_be_updated_or_deleted(db: None, tmp_path: Path, table: str) -> None:
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    records = _one_of_each_log()
+    for log, record in records.items():
+        store.append(log, record)
+    store.write_version("brief", "first")
+    for sql in (f"UPDATE {table} SET project_id = project_id", f"DELETE FROM {table}"):
+        with (
+            pytest.raises(DatabaseError, match="append-only"),
+            transaction.atomic(),
+            connection.cursor() as cursor,
+        ):
+            cursor.execute(sql)
+    assert store.read("decisions") == [records["decisions"]]
+    assert store.read_version("brief", 1) == "first"
 
 
 def test_bytes_live_on_the_volume_and_are_checked(db: None, tmp_path: Path) -> None:
@@ -72,6 +133,63 @@ def test_the_migrations_match_the_models(db: None) -> None:
     from django.core.management import call_command
 
     call_command("makemigrations", "--check", "--dry-run", verbosity=0)  # SystemExit on a change
+
+
+def test_a_bad_event_is_passed_over_by_the_stream_and_named_by_read(
+    db: None, tmp_path: Path
+) -> None:
+    from literate_server.store.models import EventLog
+
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    store.append("events", Event(kind="a"))
+    EventLog.objects.create(project_id=store._id, seq=2, record={"bad": 1}, kind="?")
+    store.append("events", Event(kind="c"))
+    assert [(n, e.kind) for n, e in store.read_events_since(0)] == [(1, "a"), (3, "c")]
+    assert store.last_event_number() == 3
+    with pytest.raises(CorruptProjectError, match="events record 2"):
+        store.read("events")
+
+
+def _fill(store: Store, records: dict[str, Any]) -> None:
+    """The same records in any store."""
+    store.write_config_text("runtime: fake\n")
+    store.write_version("protocol", "questions: []\n")
+    store.write_version("report", "# Report é\n")
+    for log, record in records["logs"].items():
+        store.append(log, record)
+    store.write_paper(records["paper"])
+    store.write_pages("p1", [PageText(page=1, text="Abstract")])
+    store.write_search_run(records["run"])
+    store.write_note("p1", "Relevant.")
+    store.add_file("Müller 2023.pdf", b"%PDF")
+    store.add_attachment("aims.md", b"# aims", "aims")
+    store.add_attachment("old.md", b"old", "old text")
+    store.withdraw_attachment("old.md")
+    store.write_report_artifact("prisma.md", "# PRISMA\n")
+    store.write_report_artifact("availability.zip", b"PK\x03\x04")
+
+
+def test_the_layout_matches_the_folder_store(db: None, tmp_path: Path) -> None:
+    folder = ProjectStore.create(tmp_path / "folder", "demo", "Demo", "scoping")
+    postgres = _store_type().create(tmp_path / "volume", "demo", "Demo", "scoping")
+    records = {
+        "logs": _one_of_each_log(),
+        "paper": paper("p1", authors=["A"], year=2024),
+        "run": SearchRun(run_id="r1", database="arxiv", query="llm", hits=1),
+    }  # built once: each holds the time it was made
+    _fill(folder, records)
+    _fill(postgres, records)
+    names = sorted(p.name for p in folder.path.iterdir())
+    ours, theirs = dict(postgres.layout_files(names)), dict(folder.layout_files(names))
+    assert [p for p, _ in postgres.layout_files(names)] == [
+        p for p, _ in folder.layout_files(names)
+    ]
+    meta_ours, meta_theirs = (yaml.safe_load(d.pop("project.yaml")) for d in (ours, theirs))
+    assert list(meta_ours) == list(meta_theirs)  # keys in model order
+    assert {**meta_ours, "created": None} == {**meta_theirs, "created": None}
+    assert ours == theirs
+    for subset in (["files"], ["reports/prisma.md", "decisions.jsonl"], ["absent"]):
+        assert postgres.layout_files(subset) == folder.layout_files(subset), subset
 
 
 def test_writing_the_right_bytes_repairs_a_damaged_blob(db: None, tmp_path: Path) -> None:
@@ -151,8 +269,34 @@ def test_a_nul_is_refused_before_anything_is_written(db: None, tmp_path: Path) -
     assert store.read_config_text() is None and store.list_attachments() == []
     assert _store_type().open(tmp_path, "demo").meta.name == "Demo"
     with pytest.raises(StoreError, match="NUL character"):
+        store.append("events", Event(kind="x", data={"quote": "a\x00b"}))
+    with pytest.raises(StoreError, match="NUL character"):
+        store.write_version("brief", "a\x00b")
+    assert store.read("events") == [] and store.list_versions("brief") == []
+    with pytest.raises(StoreError, match="NUL character"):
         _store_type().create(tmp_path, "other", "a\x00b", "scoping")
     assert _store_type().list_projects(tmp_path) == ["demo"]
+
+
+def test_nan_is_stored_as_null_and_a_lone_surrogate_is_refused(db: None, tmp_path: Path) -> None:
+    """Records turn NaN and Infinity into null, as the folder store writes them; jsonb refuses a
+    lone surrogate, and the store says so plainly before writing."""
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    store.append("events", Event(kind="x", data={"score": float("nan")}))
+    assert store.read("events")[0].data == {"score": None}
+    with pytest.raises(StoreError, match="cannot store"):
+        store.append("events", Event(kind="x", data={"quote": "a\ud800b"}))
+    with pytest.raises(StoreError, match="cannot store"):
+        store.write_note("p1", "a\ud800b")
+    assert len(store.read("events")) == 1 and store.list_notes() == []
+
+
+def test_an_attachment_with_a_nul_is_stored_without_it(db: None, tmp_path: Path) -> None:
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    add_attachment(store, "notes.txt", b"first", by="dana")
+    add_attachment(store, "notes.txt", "Aim".encode("utf-16-le"), by="dana")  # NULs between
+    assert store.read_attachment_text("notes.txt") == "Aim"
+    assert store.list_attachments() == ["notes.txt"]
 
 
 def test_only_a_duplicate_key_is_reported_as_existing(

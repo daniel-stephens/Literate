@@ -36,11 +36,11 @@ One table per `LogName`, all with the same core:
 | `log_appraisals` | `study_id`, `paper_id` |
 
 - **Append-only.** No `UPDATE` or `DELETE` on these tables, ever, and no migration edits their rows
-  (AGENTS.md §4). Whether a database trigger or the model layer (no `save()` on an existing row, no
-  `delete()`, querysets that refuse `update()`) enforces it is decided in H10-3 and recorded there;
-  either way a test proves an update and a delete are refused.
+  (AGENTS.md §4). A database trigger enforces it (migration `0003_append_only`, `decisions/478.md`):
+  `BEFORE UPDATE OR DELETE` on every log table and `document_versions` raises, whoever writes;
+  `TRUNCATE` is not refused. A test proves an update and a delete are refused.
 - **Order.** `seq` is assigned in the inserting transaction as `max(seq) + 1` for the project and log,
-  under a per-project lock (`pg_advisory_xact_lock`) or retried on the unique constraint. `read` is
+  under a per-project lock (`pg_advisory_xact_lock`, held to commit, so rows commit in `seq` order). `read` is
   `ORDER BY seq`, which is append order. `seq` of `log_events` is the events cursor:
   `read_events_since(n)` is `WHERE seq > n ORDER BY seq`, `last_event_number()` is `max(seq)` (0 for
   none), and both are the ids the event stream sends.
@@ -53,7 +53,7 @@ One table per `LogName`, all with the same core:
 
 | table | columns | notes |
 |---|---|---|
-| `document_versions` | `project_id`, `kind` text (a `DocumentKind`), `number` integer, `text` text, `created` timestamptz | unique `(project_id, kind, number)`. Append-only like the logs. `write_version` inserts `max(number) + 1` (from 1, no gaps); a racing writer hits the unique constraint and gets `StoreError`, never an overwrite. `version_info` gives `name` as the folder file name (`report.v003.md`), `size` as the UTF-8 byte length, `modified` as `created`. |
+| `document_versions` | `project_id`, `kind` text (a `DocumentKind`), `number` integer, `text` text, `created` timestamptz | unique `(project_id, kind, number)`. Append-only like the logs. `write_version` inserts `max(number) + 1` (from 1, no gaps); a racing writer waits for the per-project lock and gets the next number (both succeed); the unique constraint is the backstop (`StoreError`, never an overwrite; `decisions/478.md`). `version_info` gives `name` as the folder file name (`report.v003.md`), `size` as the UTF-8 byte length, `modified` as `created`. |
 
 ## Replaceable records
 

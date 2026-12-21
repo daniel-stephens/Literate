@@ -2,14 +2,19 @@
 
 It keeps the guarantees of the ``Store`` docstrings with the tables of ``docs/port/models.md``:
 
+* a log record or a document version gets the next number (``seq``, ``number``) under a
+  transaction-scoped advisory lock per project and table, so concurrent writers get 1, 2, 3 … with
+  no gap and no duplicate, and commit in number order (an event stream never sees ``n + 1`` before
+  ``n``); the unique constraint is the backstop and turns a duplicate into ``StoreError``;
+* the log and version tables refuse ``UPDATE`` and ``DELETE`` in the database (migration 0003);
 * a replaced record is one ``INSERT … ON CONFLICT … DO UPDATE``;
 * bytes (page text, uploads, attachments, report artefacts) are written to the file volume under
   ``root`` first, named by their SHA-256, and the row that points at them commits after; a row never
   points at bytes that change, and a read checks the hash;
-* records are re-validated and stored in the form the folder store writes.
+* records are re-validated and stored in the form the folder store writes, and
+  :meth:`~PostgresStore.layout_files` renders the folder's paths and bytes from them.
 
-The logs, the versioned documents and ``layout_files`` are H10-3b (#478). The ORM runs in sync
-code; the API calls it from threads, each with its own connection.
+The ORM runs in sync code; the API calls it from threads, each with its own connection.
 """
 
 from __future__ import annotations
@@ -17,21 +22,44 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Any, BinaryIO, TypeVar
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, TypeVar, overload
 
+import yaml
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Model
+from django.db.models import Max, Model
 from django.utils import timezone
 from pydantic import ValidationError
 
-from literate.core.models import PageText, PaperRecord, ProjectMeta, SearchRun, StoreModel
+from literate.core.models import (
+    Answer,
+    Appraisal,
+    ChatMessage,
+    CostRecord,
+    Decision,
+    Event,
+    PageText,
+    PaperRecord,
+    ProjectMeta,
+    Retrieval,
+    SearchRun,
+    StoreModel,
+    Study,
+)
 from literate.core.nul import contains_nul
 from literate.core.paths import validate_filename, validate_id, validate_slug
 from literate.core.review_types import REVIEW_TYPES, ReviewSettings, get_bundle, validate_bundle
 from literate.core.store import (
+    CONFIG_FILE,
+    LOGS,
+    META_FILE,
     REPORT_ARTIFACTS,
+    VERSIONED,
     CorruptProjectError,
+    DocumentKind,
+    LogName,
     ProjectExistsError,
     ProjectNotFoundError,
     RecordExistsError,
@@ -41,12 +69,14 @@ from literate.core.store import (
     _dump_json,
     _validated,
 )
-from literate.core.store_api import StoredFile
+from literate.core.store_api import Store, StoredFile
 from literate_server.store import models as m
 
 _M = TypeVar("_M", bound=StoreModel)
 _R = TypeVar("_R", bound=Model)
 _WITHDRAWN = re.compile(r"^(\d{3,})-")
+_LOG_CORE = {"id", "project", "seq", "record", "recorded_at"}
+"""The columns every log table has; the others are copied from the record."""
 
 
 def _lock(*key: object) -> None:
@@ -57,14 +87,27 @@ def _lock(*key: object) -> None:
         )
 
 
+class UnstorableValueError(StoreError):
+    """A value holds NaN, Infinity or a lone surrogate, which Postgres JSON cannot store."""
+
+
 class NulCharacterError(StoreError):
     """A value holds U+0000, which Postgres cannot store in text or JSON; nothing is written."""
 
 
 def _storable(value: object, what: str) -> None:
-    """Refuse ``value`` (a string, or JSON) if it holds a NUL, before anything is written."""
+    """Refuse ``value`` (a string, or JSON) before anything is written if Postgres cannot store it:
+    a NUL, a non-finite number or a lone surrogate."""
     if contains_nul(value):
         raise NulCharacterError(f"{what} contains a NUL character, which the database cannot store")
+    try:  # jsonb also refuses NaN, Infinity and lone surrogates; refuse them as plainly
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except TypeError:
+        return  # not JSON-shaped here; the record's own validation covers it
+    except ValueError as exc:  # UnicodeEncodeError is a ValueError
+        raise UnstorableValueError(
+            f"{what} holds a value the database cannot store: {exc}"
+        ) from exc
 
 
 def _is_unique_violation(exc: IntegrityError, constraint: str | None = None) -> bool:
@@ -222,6 +265,129 @@ class PostgresStore:
         """Replace the review config's text."""
         _storable(text, "the review config")
         m.Project.objects.filter(pk=self._id).update(config_text=text)
+
+    # ---- versioned documents ---------------------------------------------------------------------
+
+    def _versions(self, kind: str) -> Any:
+        if kind not in VERSIONED:
+            raise ValueError(f"unknown document kind {kind!r}; expected one of {sorted(VERSIONED)}")
+        return m.DocumentVersion.objects.filter(project_id=self._id, kind=kind)
+
+    def list_versions(self, kind: DocumentKind) -> list[int]:
+        """The version numbers of ``kind``, ascending."""
+        return list(self._versions(kind).order_by("number").values_list("number", flat=True))
+
+    def write_version(self, kind: DocumentKind, text: str) -> int:
+        """Insert ``text`` as version (highest + 1) of ``kind`` under the per-project lock."""
+        versions = self._versions(kind)
+        _storable(text, f"{kind} version text")
+        number = 0
+        try:
+            with transaction.atomic():
+                _lock("document_versions", self._id, kind)
+                number = (versions.aggregate(n=Max("number"))["n"] or 0) + 1
+                m.DocumentVersion.objects.create(
+                    project_id=self._id, kind=kind, number=number, text=text
+                )
+        except IntegrityError as exc:
+            if not _is_unique_violation(exc, "document_versions_number"):
+                raise
+            raise StoreError(f"{kind} version {number} exists; refusing to overwrite it") from exc
+        return number
+
+    def _version(self, kind: str, number: int) -> m.DocumentVersion | None:
+        row: m.DocumentVersion | None = self._versions(kind).filter(number=number).first()
+        return row
+
+    def read_version(self, kind: DocumentKind, number: int) -> str:
+        """One version's text. UnknownRecordError: no such version."""
+        row = self._version(kind, number)
+        if row is None:
+            raise UnknownRecordError(f"no {kind} version {number}")
+        return str(row.text)
+
+    def read_latest(self, kind: DocumentKind) -> tuple[int, str] | None:
+        """The highest version of ``kind`` and its text, or ``None``."""
+        row = self._versions(kind).order_by("-number").first()
+        return None if row is None else (int(row.number), str(row.text))
+
+    def version_info(self, kind: DocumentKind, number: int) -> StoredFile | None:
+        """The folder file name (``report.v003.md``), the UTF-8 size and the time written."""
+        row = self._version(kind, number)
+        if row is None:
+            return None
+        name = VERSIONED[kind][1].format(n=number)
+        return StoredFile(name, len(str(row.text).encode("utf-8")), row.created)
+
+    # ---- append-only logs ------------------------------------------------------------------------
+
+    def _log(self, log: str) -> tuple[type[m.LogRow], type[StoreModel]]:
+        if log not in LOGS:
+            raise ValueError(f"unknown log {log!r}; expected one of {sorted(LOGS)}")
+        return m.LOG_TABLES[log], LOGS[log]
+
+    def append(self, log: LogName, record: StoreModel) -> None:
+        """Insert one re-validated record as the log's next ``seq`` under the per-project lock."""
+        table, model = self._log(log)
+        if not isinstance(record, model):
+            raise TypeError(f"log {log!r} takes {model.__name__}, not {type(record).__name__}")
+        data = _validated(record)
+        _storable(data, f"a {log} record")
+        columns = {
+            f.name: data[f.name] for f in table._meta.concrete_fields if f.name not in _LOG_CORE
+        }
+        rows = table.objects.filter(project_id=self._id)
+        try:
+            with transaction.atomic():
+                _lock(table._meta.db_table, self._id)
+                seq = (rows.aggregate(n=Max("seq"))["n"] or 0) + 1
+                table.objects.create(project_id=self._id, seq=seq, record=data, **columns)
+        except IntegrityError as exc:  # only if a writer bypassed the lock
+            if not _is_unique_violation(exc, f"{table._meta.db_table}_seq"):
+                raise
+            raise StoreError(f"{log}: a record took the same number; nothing written") from exc
+
+    @overload
+    def read(self, log: Literal["decisions"]) -> list[Decision]: ...
+    @overload
+    def read(self, log: Literal["answers"]) -> list[Answer]: ...
+    @overload
+    def read(self, log: Literal["chat"]) -> list[ChatMessage]: ...
+    @overload
+    def read(self, log: Literal["events"]) -> list[Event]: ...
+    @overload
+    def read(self, log: Literal["costs"]) -> list[CostRecord]: ...
+    @overload
+    def read(self, log: Literal["retrievals"]) -> list[Retrieval]: ...
+    @overload
+    def read(self, log: Literal["studies"]) -> list[Study]: ...
+    @overload
+    def read(self, log: Literal["appraisals"]) -> list[Appraisal]: ...
+
+    def read(self, log: LogName) -> list[Any]:
+        """Every record of ``log`` in ``seq`` order. CorruptProjectError names a bad one."""
+        table, model = self._log(log)
+        rows = table.objects.filter(project_id=self._id).order_by("seq")
+        return [
+            _valid(model, raw, f"{log} record {seq}")
+            for seq, raw in rows.values_list("seq", "record")
+        ]
+
+    def read_events_since(self, after: int) -> list[tuple[int, Event]]:
+        """The events with ``seq`` above ``after``; one that does not validate is passed over."""
+        rows = m.EventLog.objects.filter(project_id=self._id, seq__gt=after).order_by("seq")
+        events = []
+        for seq, raw in rows.values_list("seq", "record"):
+            try:
+                events.append((int(seq), Event.model_validate(raw)))
+            except ValidationError:
+                continue  # passed over, as the Store contract says
+        return events
+
+    def last_event_number(self) -> int:
+        """The highest event ``seq`` (0 for none)."""
+        rows = m.EventLog.objects.filter(project_id=self._id)
+        return int(rows.aggregate(n=Max("seq"))["n"] or 0)
 
     # ---- replaceable records ---------------------------------------------------------------------
 
@@ -472,3 +638,73 @@ class PostgresStore:
         """Name, size and time of an artefact, or ``None`` if not generated."""
         row = self._artifact(name)
         return None if row is None else StoredFile(name, int(row.bytes), row.updated)
+
+    def layout_files(self, names: Iterable[str]) -> list[tuple[str, bytes]]:
+        """The records rendered as the folder store's paths and bytes (``Store.layout_files``).
+        Only the tables under a wanted top-level name are read, and only wanted bytes loaded."""
+        wanted = [n.strip("/") for n in names if n.strip("/")]
+        found: dict[str, Callable[[], bytes]] = {}
+        for path, load in self._layout({n.split("/")[0] for n in wanted}):
+            if any(path == n or path.startswith(n + "/") for n in wanted):
+                found[path] = load
+        paths = sorted(found, key=lambda p: PurePosixPath(p).parts)
+        return [(path, found[path]()) for path in paths]
+
+    def _layout(self, tops: set[str]) -> Iterable[tuple[str, Callable[[], bytes]]]:
+        """The paths the folder store would hold under the top-level names ``tops``, each with a
+        function giving its bytes."""
+        if META_FILE in tops:
+            yield META_FILE, partial(self._meta_yaml)
+        if CONFIG_FILE in tops:
+            text = m.Project.objects.filter(pk=self._id).values_list("config_text", flat=True).get()
+            if text is not None:
+                yield CONFIG_FILE, text.encode
+        for log, table in m.LOG_TABLES.items():
+            if f"{log}.jsonl" in tops:  # every log file exists, as the folder store creates them
+                yield f"{log}.jsonl", partial(self._log_lines, table)
+        kinds = [kind for kind, (folder, _) in VERSIONED.items() if folder in tops]
+        for version in m.DocumentVersion.objects.filter(project_id=self._id, kind__in=kinds):
+            folder, pattern = VERSIONED[version.kind]
+            yield f"{folder}/{pattern.format(n=version.number)}", version.text.encode
+
+        def rows(table: type[_R], top: str) -> Iterable[_R]:
+            return table.objects.filter(project_id=self._id) if top in tops else []
+
+        for paper in rows(m.PaperRow, "papers"):
+            yield f"papers/{paper.paper_id}.json", partial(_dump_json, paper.record)
+        for run in rows(m.SearchRunRow, "searches"):
+            yield f"searches/{run.run_id}.json", partial(_dump_json, run.record)
+        for note in rows(m.NoteRow, "notes"):
+            yield f"notes/{note.paper_id}.md", note.text.encode
+        for page in rows(m.PageTextRow, "text"):
+            yield f"text/{page.paper_id}.pages.json", self._loader(page)
+        for upload in rows(m.FileRow, "files"):
+            yield f"files/{upload.name}", self._loader(upload)
+        for art in rows(m.ReportArtifactRow, "reports"):
+            yield f"reports/{art.name}", self._loader(art)
+        for att in rows(m.AttachmentRow, "attachments"):
+            if att.withdrawn_as is None:
+                yield f"attachments/files/{att.name}", self._loader(att)
+                yield f"attachments/text/{att.name}.txt", att.text.encode
+            else:
+                yield f"attachments/withdrawn/{att.withdrawn_as}", self._loader(att)
+                yield f"attachments/withdrawn/{att.withdrawn_as}.txt", att.text.encode
+
+    def _meta_yaml(self) -> bytes:
+        project = m.Project.objects.get(pk=self._id)
+        return yaml.safe_dump(_load_meta(project).model_dump(mode="json"), sort_keys=False).encode()
+
+    def _log_lines(self, table: type[m.LogRow]) -> bytes:
+        rows = table.objects.filter(project_id=self._id).order_by("seq")
+        records = rows.values_list("record", flat=True)
+        return "".join(json.dumps(r, sort_keys=True) + "\n" for r in records).encode()
+
+    def _loader(self, row: m.BlobRow) -> Callable[[], bytes]:
+        return lambda: self._get(row, row.volume_path)
+
+
+if TYPE_CHECKING:
+
+    def _postgres_store_is_a_store(store: PostgresStore) -> Store:
+        """Never called: mypy checks here that ``PostgresStore`` satisfies ``Store``."""
+        return store
