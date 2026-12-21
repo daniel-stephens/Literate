@@ -26,3 +26,19 @@ def test_ci_has_node_for_the_web_ui() -> None:
     assert node and int(str(node[0]["with"]["node-version"])) >= 24  # web/package.json engines
     names = [str(s.get("uses", "")) + str(s.get("run", "")) for s in steps]
     assert names.index(str(node[0]["uses"])) < names.index("make setup")
+
+
+def test_ci_gives_the_server_tests_a_postgres() -> None:
+    """The server's tests need Postgres (H10-1): CI runs a service and sets DATABASE_URL."""
+    job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["check"]
+    service = job["services"]["postgres"]
+    assert str(service["image"]).startswith("postgres:")
+    assert "pg_isready" in service["options"]
+    url = job["env"]["DATABASE_URL"]
+    env = service["env"]
+    assert url == (
+        f"postgres://{env['POSTGRES_USER']}:{env['POSTGRES_PASSWORD']}"
+        f"@localhost:5432/{env['POSTGRES_DB']}"
+    )
+    runs = [str(step.get("run", "")) for step in job["steps"]]
+    assert any(run.startswith("docker build") for run in runs)
