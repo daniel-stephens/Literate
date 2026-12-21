@@ -235,10 +235,14 @@ def test_review_reads_ci_by_default_and_runs_make_check_only_when_asked() -> Non
     script = (ROOT / "scripts" / "review.sh").read_text()
     assert 'CHECK_MODE="${REVIEW_CHECK:-ci}"' in script
     ci, local = (
-        script.index('if [[ "$CHECK_MODE" == ci ]]; then\n  gh pr checks'),
+        script.index('if [[ "$CHECK_MODE" == ci ]]; then\n  # Wait'),
         script.index("make check )"),
     )
     assert ci < local and 'elif [[ -f "$WT/Makefile" ]]' in script[ci:local]
+    # a pending result (exit 8) or checks not yet registered is waited out, never handed over
+    assert "CHECK_STATUS -ne 8" in script and "exit status: n/a" in script
+    assert script.index("no checks reported") < script.index("SECONDS >= APPEAR_BY")
+    assert "--watch" not in script
     prompt = (ROOT / "prompts" / "review.md").read_text()
     assert "REVIEW_CHECK=local" in prompt and "no further round" in prompt
 

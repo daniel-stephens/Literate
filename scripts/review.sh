@@ -67,17 +67,30 @@ trap 'git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || true' EXIT
 CHECK_LOG="$WORK/check-round-$ROUND.log"
 CHECK_MODE="${REVIEW_CHECK:-ci}"
 if [[ "$CHECK_MODE" == ci ]]; then
-  gh pr checks "$PR" --watch --interval 20 > /dev/null 2>&1 || true
-  set +e
-  gh pr checks "$PR" > "$CHECK_LOG" 2>&1
-  CHECK_STATUS=$?
-  set -e
-  if [[ ! -s "$CHECK_LOG" ]] || grep -qi 'no checks reported' "$CHECK_LOG"; then
-    CHECK_MODE=local
-  else
-    { echo "source: CI (gh pr checks $PR); make check was not run in this checkout"
-      echo "exit status: $CHECK_STATUS"; } >> "$CHECK_LOG"
-  fi
+  # Wait for a finished result. Just after a push CI has often not registered its checks yet ("no
+  # checks reported"), and `gh pr checks` exits 8 while any check is pending: neither is a result.
+  # No checks after REVIEW_CI_APPEAR seconds: this PR has no CI, run the check here. Still pending
+  # after REVIEW_CI_TIMEOUT seconds: the result is "n/a" (not run), never a pending one.
+  APPEAR_BY=$(( SECONDS + ${REVIEW_CI_APPEAR:-180} ))
+  FINISH_BY=$(( SECONDS + ${REVIEW_CI_TIMEOUT:-2400} ))
+  while :; do
+    set +e
+    gh pr checks "$PR" > "$CHECK_LOG" 2>&1
+    CHECK_STATUS=$?
+    set -e
+    if [[ ! -s "$CHECK_LOG" ]] || grep -qi 'no checks reported' "$CHECK_LOG"; then
+      if (( SECONDS >= APPEAR_BY )); then CHECK_MODE=local; break; fi
+    elif [[ $CHECK_STATUS -ne 8 ]]; then
+      { echo "source: CI (gh pr checks $PR); make check was not run in this checkout"
+        echo "exit status: $CHECK_STATUS"; } >> "$CHECK_LOG"
+      break
+    elif (( SECONDS >= FINISH_BY )); then
+      { echo "source: CI (gh pr checks $PR); still pending when review.sh stopped waiting"
+        echo "exit status: n/a"; } >> "$CHECK_LOG"
+      break
+    fi
+    sleep 20
+  done
 fi
 if [[ "$CHECK_MODE" == local && -f "$WT/Makefile" ]]; then
   # The worktree has no .venv (git-ignored), so build one before `make check`. Runs with full

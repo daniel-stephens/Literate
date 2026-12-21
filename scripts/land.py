@@ -21,7 +21,11 @@ GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 
 
 def latest_verdict(comments: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The newest comment that opens with a review verdict, or ``None``."""
+    """The newest comment that opens with a review verdict, or ``None``.
+
+    Any commenter's verdict counts: the reviewer posts through the owner's account, so the author
+    cannot tell them apart. With collaborators on the repository this gate would need the
+    reviewer's own account."""
     verdicts = [c for c in comments if str(c.get("body", "")).startswith(VERDICT)]
     return max(verdicts, key=lambda c: str(c.get("createdAt", ""))) if verdicts else None
 
