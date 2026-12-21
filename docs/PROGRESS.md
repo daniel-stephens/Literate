@@ -15,7 +15,7 @@ which session 7's wrap-up left as two committed branches with no PRs: merged #45
 (H5-18b), and deferred one nit to #457. `gh` had been switched to another account, so the remote looked
 missing; it works again as `daniel-stephens`.
 
-**Needs the owner.** The owner's uncommitted scoping and UI work in the main folder (52 files, based on
+**Needs the owner.** The owner's uncommitted scoping and UI work in the main folder (57 files changed, based on
 `main` as of 2026-11-24) is pushed as the unmerged backup branch `gather-upload-workspace` (4fb24aa).
 Its CHANGELOG lists about 16 changes not on `main` (interview check-ins and edits, protocol panel, Skip
 calibration, typed abstracts, no Project page and others). It also has its own export viewer, which
