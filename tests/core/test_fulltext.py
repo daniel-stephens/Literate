@@ -140,8 +140,21 @@ def test_a_person_excluding_a_linked_report_is_an_exclusion_everywhere(flow: Pro
 
 
 def test_an_agent_exclusion_of_a_linked_report_stays_included(tmp_path: Path) -> None:
+    """#439: fulltext_counts, fulltext_excluded.csv and prisma.json count it the same way."""
+    import json
+
+    from literate.export.report import PRISMA_JSON
+
     flow = _three_reports(tmp_path)  # only the agent excluded "pre"
-    assert fulltext_counts(flow.store).included_reports == 3
+    counts = fulltext_counts(flow.store)
+    assert counts.included_reports == 3 and counts.excluded == {}
+    export_all(flow.store)
+    assert list(csv.DictReader(fulltext_excluded_csv(flow.store).splitlines())) == []
+    prisma = json.loads(flow.store.read_report_artifact(PRISMA_JSON))
+    column = prisma["other_methods"]  # the fixture's papers are uploaded
+    assert column["reports_included"] == prisma["reports_of_included_studies"] == 3
+    assert column["reports_excluded"] == 0 and column["reports_excluded_by_reason"] == {}
+    assert prisma["studies_included"] == counts.included_studies == 1
 
 
 def test_a_report_waiting_for_its_text_cannot_be_decided(flow: ProjectFlow) -> None:
