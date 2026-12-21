@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from django.conf import settings
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, connections
 from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Status
 
@@ -32,10 +32,14 @@ from literate_server.store.postgres import PostgresStore
 
 log = logging.getLogger(__name__)
 
-ROUTE_MODULES: tuple[str, ...] = ()
+ROUTE_MODULES: tuple[str, ...] = (
+    "literate_server.routes.projects",  # H10-4a
+)
 """Modules of :mod:`literate_server.routes` with a ``register(api, ctx)`` function, one per port
 group of ``docs/port/routes.md``; each group's PR adds its line (and removes the group from
-``UNPORTED`` in ``tests/api/backends.py``)."""
+``UNPORTED`` in ``tests/api/backends.py``). Django matches paths in registration order, so a
+module with a literal path that a parameter path of an earlier module also matches
+(``…/scoping/run`` against H10-4a's ``…/{checkpoint}/run``) is listed before that module."""
 
 
 class LiterateApi(NinjaAPI):
@@ -94,7 +98,7 @@ def create_api(
     returns the fake runtime.
     """
     root = files_dir if files_dir is not None else Path(settings.LITERATE_FILES_DIR)
-    projects = Projects()
+    projects = Projects(after_job=connections.close_all)  # a job thread's connection, closed
     locked, writing = advisory_locks(projects)
     context = ApiContext(
         root=root,
