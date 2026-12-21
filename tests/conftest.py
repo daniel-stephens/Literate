@@ -2,15 +2,41 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+from typing import Any
+
+import django
 import pytest
 
 from literate.connectors import arxiv, base
+
+pytest_plugins = ("tests.api.backends",)  # the `backend` fixture: one API suite, two servers
+
+if os.environ.get("DATABASE_URL"):
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "literate_server.settings")
+    os.environ["LITERATE_ENV"] = "dev"  # a shell exporting staging or production must not leak in
+    # pytest-django configured itself before this conftest was read; set Django up now.
+    django.setup()
 
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "arxiv_pacing: keep arXiv's real pacing and backoff")
     config.addinivalue_line("markers", "search_off: run with searching switched off (the default)")
     config.addinivalue_line("markers", "blind_check: run with the blind check of H3-6 in force")
+    config.addinivalue_line("markers", "postgres: needs Django set up on a Postgres database")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Skip the tests marked ``postgres`` when no database is configured (`make test` sets one)."""
+    if os.environ.get("DATABASE_URL"):
+        return
+    skip = pytest.mark.skip(
+        reason="DATABASE_URL is not set: run `make test`, which starts Postgres"
+    )
+    for item in items:
+        if item.get_closest_marker("postgres") is not None:
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)
@@ -49,3 +75,16 @@ def _blind_check(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     )
     for module in (holdout, dual, guide_agent):  # no check pending: confirm, hidden verdicts, guide
         monkeypatch.setattr(module, "pending_check", lambda store: ())
+
+
+@pytest.fixture(scope="session")
+def django_db_setup(django_test_environment: None, django_db_blocker: Any) -> Iterator[None]:
+    """The test database, always made (pytest-django makes it only when a collected test asks for
+    ``db``, and the API tests of ``tests/api/backends.py`` ask for it while they run)."""
+    from django.test.utils import setup_databases, teardown_databases
+
+    with django_db_blocker.unblock():
+        databases = setup_databases(verbosity=0, interactive=False, aliases={"default"})
+    yield
+    with django_db_blocker.unblock():
+        teardown_databases(databases, verbosity=0)
