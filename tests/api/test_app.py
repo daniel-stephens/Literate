@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import _event_stream, create_app, status_view
+from literate.api.app import create_app
+from literate.api.projects import event_stream as _event_stream
+from literate.api.projects import status_view
 from literate.cli import main
 from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
@@ -41,8 +44,11 @@ def _new(client: TestClient, slug: str = "demo") -> dict[str, Any]:
     return dict(response.json())
 
 
-def _cli_json(tmp_path: Path, capsys: pytest.CaptureFixture[str], *args: str) -> Any:
-    assert main(["--projects-dir", str(tmp_path), "--json", *args]) == 0
+def _cli_json(backend: ApiBackend, capsys: pytest.CaptureFixture[str], *args: str) -> Any:
+    """The CLI's ``--json`` answer, the CLI reading the backend's store (Postgres on Django)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("literate.cli.ProjectStore", backend.store_type)
+        assert main(["--projects-dir", str(backend.root), "--json", *args]) == 0
     return json.loads(capsys.readouterr().out)
 
 
@@ -50,18 +56,21 @@ def _cli_json(tmp_path: Path, capsys: pytest.CaptureFixture[str], *args: str) ->
 
 
 def test_create_list_status_show_match_the_cli(
-    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    backend: ApiBackend,
+    client: TestClient,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     created = _new(client)
     assert created["checkpoint"] == "project" and created["status"] == "awaiting_review"
     assert client.get("/projects").json() == {"projects": ["demo"]}
-    assert client.get("/projects/demo").json() == _cli_json(tmp_path, capsys, "status", "demo")
+    assert client.get("/projects/demo").json() == _cli_json(backend, capsys, "status", "demo")
     for checkpoint in ("project", "scoping"):
         api = client.get(f"/projects/demo/checkpoints/{checkpoint}").json()
-        assert api == _cli_json(tmp_path, capsys, "show", "demo", checkpoint), checkpoint
-    ProjectStore.open(tmp_path, "demo").write_version("protocol", PROTOCOL)
+        assert api == _cli_json(backend, capsys, "show", "demo", checkpoint), checkpoint
+    backend.open("demo").write_version("protocol", PROTOCOL)
     api = client.get("/projects/demo/checkpoints/scoping").json()
-    assert api == _cli_json(tmp_path, capsys, "show", "demo", "scoping")
+    assert api == _cli_json(backend, capsys, "show", "demo", "scoping")
     assert api["text"] == PROTOCOL and api["version"] == 1
 
 
@@ -74,9 +83,10 @@ def test_errors(client: TestClient, tmp_path: Path) -> None:
     bad = client.post("/projects", json={"slug": "Bad Slug", "name": "D", "review_type": "scoping"})
     assert bad.status_code == 422
     unknown = client.post("/projects", json={"slug": "x", "name": "D", "review_type": "umbrella"})
-    assert unknown.status_code == 422 and not (tmp_path / "x").exists()
+    assert unknown.status_code == 422
     blank = client.post("/projects", json={"slug": "y", "name": " ", "review_type": "scoping"})
-    assert blank.status_code == 422 and not (tmp_path / "y").exists()
+    assert blank.status_code == 422
+    assert client.get("/projects").json() == {"projects": ["demo"]}  # nothing made for x or y
     assert client.get("/projects/demo/checkpoints/nope").status_code == 422
     assert client.get("/projects/demo/checkpoints/done").status_code == 422
 
@@ -85,12 +95,14 @@ def test_errors(client: TestClient, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("by", ["", "agent", "system", " agent ", "auto"])
-def test_approve_needs_a_person(client: TestClient, tmp_path: Path, by: str) -> None:
+def test_approve_needs_a_person(
+    backend: ApiBackend, client: TestClient, tmp_path: Path, by: str
+) -> None:
     _new(client)
-    events = len(ProjectStore.open(tmp_path, "demo").read("events"))
+    events = len(backend.open("demo").read("events"))
     response = client.post("/projects/demo/checkpoints/project/approve", json={"by": by})
     assert response.status_code == 409 and response.json()["detail"]
-    assert len(ProjectStore.open(tmp_path, "demo").read("events")) == events
+    assert len(backend.open("demo").read("events")) == events
     assert client.post("/projects/demo/checkpoints/project/approve", json={}).status_code == 422
 
 
@@ -103,7 +115,7 @@ def test_auto_only_with_the_eval_flag(
     assert response.status_code == 200 and response.json()["checkpoint"] == "scoping"
 
 
-def test_approve_send_back_edit(client: TestClient, tmp_path: Path) -> None:
+def test_approve_send_back_edit(backend: ApiBackend, client: TestClient, tmp_path: Path) -> None:
     _new(client)
     approved = client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
     assert approved.json() == {
@@ -118,7 +130,7 @@ def test_approve_send_back_edit(client: TestClient, tmp_path: Path) -> None:
         client.post("/projects/demo/checkpoints/scoping/approve", json={"by": HUMAN}).status_code
         == 409
     )
-    store = ProjectStore.open(tmp_path, "demo")
+    store = backend.open("demo")
     store.write_version("protocol", PROTOCOL)
     flow = ProjectFlow(store)
     flow.start_drafting("scoping", by="scoping-agent")
@@ -145,7 +157,7 @@ def test_approve_send_back_edit(client: TestClient, tmp_path: Path) -> None:
         "/projects/demo/checkpoints/scoping/send-back", json={"by": HUMAN, "note": "add cost"}
     )
     assert sent.json()["status"] == "sent_back" and sent.json()["note"] == "add cost"
-    assert ProjectStore.open(tmp_path, "demo").list_versions("protocol") == [1, 2]
+    assert backend.open("demo").list_versions("protocol") == [1, 2]
 
 
 def test_the_person_writes_the_protocol_without_the_agent(client: TestClient) -> None:
@@ -226,9 +238,9 @@ def test_no_route_lets_an_agent_advance(tmp_path: Path) -> None:
 # ---- chat history and events ---------------------------------------------------------------------
 
 
-def test_chat_history(client: TestClient, tmp_path: Path) -> None:
+def test_chat_history(backend: ApiBackend, client: TestClient, tmp_path: Path) -> None:
     _new(client)
-    store = ProjectStore.open(tmp_path, "demo")
+    store = backend.open("demo")
     for n in range(3):
         store.append("chat", ChatMessage(role="user", text=f"m{n}"))
     assert [m["text"] for m in client.get("/projects/demo/chat").json()["messages"]] == [
@@ -251,13 +263,16 @@ def _parse_sse(text: str) -> list[dict[str, Any]]:
     return messages
 
 
-def test_events_replay_and_resume(client: TestClient, tmp_path: Path) -> None:
+def test_events_replay_and_resume(backend: ApiBackend, client: TestClient, tmp_path: Path) -> None:
     _new(client)
     client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
     response = client.get("/projects/demo/events?follow=false")
     assert response.headers["content-type"].startswith("text/event-stream")
     messages = _parse_sse(response.text)
-    lines = (tmp_path / "demo" / "events.jsonl").read_text().splitlines()
+    stored = backend.open("demo").read_events_since(0)
+    lines = [json.dumps(event.model_dump(mode="json"), sort_keys=True) for _, event in stored]
+    if not backend.is_django:  # the folder store's lines, as written
+        assert lines == (tmp_path / "demo" / "events.jsonl").read_text().splitlines()
     assert [m["id"] for m in messages] == list(range(1, len(lines) + 1))
     assert [m["data"] for m in messages] == lines
     assert [m["event"] for m in messages][:3] == [
@@ -283,7 +298,7 @@ def _events_log(tmp_path: Path, text: str) -> tuple[ProjectStore, Path]:
 
 def test_event_stream_follows_new_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """New lines appear after the existing ones; a half-written line waits for its newline."""
-    monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("literate.api.projects.POLL_SECONDS", 0.01)
     store, path = _events_log(tmp_path, '{"kind": "a"}\n{"kind": "b"')  # b is still being written
 
     async def collect() -> list[str]:
@@ -314,8 +329,8 @@ def test_quiet_stream_sends_a_ping_without_an_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A followed stream with nothing new pings, so the UI can tell live from dead."""
-    monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
-    monkeypatch.setattr("literate.api.app.HEARTBEAT_SECONDS", 0.03)
+    monkeypatch.setattr("literate.api.projects.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("literate.api.projects.HEARTBEAT_SECONDS", 0.03)
     store, path = _events_log(tmp_path, '{"kind": "a"}\n')
 
     async def collect() -> list[str]:
@@ -339,7 +354,9 @@ async def _drain(stream: Any) -> list[str]:
     return [chunk async for chunk in stream]
 
 
-def test_concurrent_approvals_are_decided_one_at_a_time(client: TestClient, tmp_path: Path) -> None:
+def test_concurrent_approvals_are_decided_one_at_a_time(
+    backend: ApiBackend, client: TestClient, tmp_path: Path
+) -> None:
     _new(client)
     barrier = threading.Barrier(4)
     codes: list[int] = []
@@ -355,11 +372,12 @@ def test_concurrent_approvals_are_decided_one_at_a_time(client: TestClient, tmp_
     for thread in threads:
         thread.join()
     assert sorted(codes) == [200, 409, 409, 409]
-    events = ProjectStore.open(tmp_path, "demo").read("events")
+    events = backend.open("demo").read("events")
     assert len([e for e in events if e.kind == "stage.approve"]) == 1
-    assert ProjectStore.open(tmp_path, "demo").list_versions("brief") == [1, 2]
+    assert backend.open("demo").list_versions("brief") == [1, 2]
 
 
+@pytest.mark.folder_only("corrupts events.jsonl; the 500 itself is in test_backends.py")
 def test_corrupt_store_is_a_server_error(client: TestClient, tmp_path: Path) -> None:
     _new(client)
     with (tmp_path / "demo" / "events.jsonl").open("a") as handle:
@@ -368,6 +386,7 @@ def test_corrupt_store_is_a_server_error(client: TestClient, tmp_path: Path) -> 
     assert response.status_code == 500 and response.json()["detail"]
 
 
+@pytest.mark.folder_only("edits project.yaml by hand")
 def test_an_unknown_review_type_says_so(client: TestClient, tmp_path: Path) -> None:
     _new(client)
     meta = tmp_path / "demo" / "project.yaml"
@@ -380,7 +399,7 @@ def test_an_unknown_review_type_says_so(client: TestClient, tmp_path: Path) -> N
 def test_half_written_multibyte_character_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("literate.api.projects.POLL_SECONDS", 0.01)
     line = '{"kind": "chat", "data": {"text": "caf\u00e9"}}\n'.encode()
     split = line.index(b"\xc3") + 1  # stop inside the two-byte "\u00e9"
     store, path = _events_log(tmp_path, "")
@@ -402,22 +421,24 @@ def test_half_written_multibyte_character_waits(
     assert json.loads(_parse_sse(chunk)[0]["data"])["data"] == {"text": "caf\u00e9"}
 
 
-def test_a_stale_read_cannot_undo_an_approval(client: TestClient, tmp_path: Path) -> None:
+def test_a_stale_read_cannot_undo_an_approval(
+    backend: ApiBackend, client: TestClient, tmp_path: Path
+) -> None:
     """A store opened before an approval repairs the stage without writing old fields back."""
     _new(client)
     client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
-    store = ProjectStore.open(tmp_path, "demo")
+    store = backend.open("demo")
     store.write_version("protocol", PROTOCOL)
     flow = ProjectFlow(store)
     flow.start_drafting("scoping", by="scoping-agent")
     flow.submit("scoping", by="scoping-agent")
-    stale = ProjectStore.open(tmp_path, "demo")  # a read that opened the project now ...
+    stale = backend.open("demo")  # a read that opened the project now ...
     assert stale.meta.protocol_version == 0
     approved = client.post("/projects/demo/checkpoints/scoping/approve", json={"by": HUMAN})
     assert approved.status_code == 200  # ... while the approval ran
     view = status_view(stale)  # its machine sees the log ahead of its copy and repairs the stage
     assert view["checkpoint"] == "gather.upload"
-    fresh = ProjectStore.open(tmp_path, "demo")
+    fresh = backend.open("demo")
     assert fresh.meta.protocol_version == 1 and fresh.meta.current_stage == "gather.upload"
 
 
@@ -436,9 +457,11 @@ def test_no_lock_for_impossible_names(client: TestClient) -> None:
     assert response.status_code == 422
 
 
-def test_new_only_starts_after_the_existing_events(client: TestClient, tmp_path: Path) -> None:
+def test_new_only_starts_after_the_existing_events(
+    backend: ApiBackend, client: TestClient, tmp_path: Path
+) -> None:
     _new(client)
-    lines = len((tmp_path / "demo" / "events.jsonl").read_text().splitlines())
+    lines = backend.open("demo").last_event_number()
     assert client.get("/projects/demo/events?follow=false&new_only=true").text == ""
     client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
     resumed = client.get(
@@ -448,12 +471,13 @@ def test_new_only_starts_after_the_existing_events(client: TestClient, tmp_path:
     assert _parse_sse(resumed.text)[0]["id"] == lines + 1
 
 
-def test_approving_an_uncited_report_gives_the_count(client: TestClient, tmp_path: Path) -> None:
+def test_approving_an_uncited_report_gives_the_count(
+    backend: ApiBackend, client: TestClient, tmp_path: Path
+) -> None:
     """H8-11 (B5): the API refuses to sign off a report citing no included paper, with the count."""
-    from literate.core.flow import ProjectFlow
     from tests.stages.test_synthesis import HUMAN, to_synthesis
 
-    flow = ProjectFlow.create(tmp_path, "uncited", "Uncited", "scoping")
+    flow = backend.create("uncited", "Uncited", "scoping")
     to_synthesis(flow)
     flow.start_drafting("synthesis", by=HUMAN)
     flow.store.write_version("report", "# Report\n\n## References\n\n")
@@ -467,9 +491,11 @@ def test_approving_an_uncited_report_gives_the_count(client: TestClient, tmp_pat
 
 
 def test_every_checkpoint_view_matches_the_cli(
-    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    backend: ApiBackend,
+    client: TestClient,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from literate.core.flow import ProjectFlow
     from literate.core.stages import CHECKPOINTS
     from literate.runtime.cost import CostTracker
     from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -477,7 +503,7 @@ def test_every_checkpoint_view_matches_the_cli(
     from tests.core.test_synthesis import _output
     from tests.stages.test_synthesis import to_synthesis
 
-    flow = ProjectFlow.create(tmp_path, "views", "Views", "scoping")
+    flow = backend.create("views", "Views", "scoping")
     to_synthesis(flow)  # people screened and answered; the review is approved
     tracker = CostTracker(flow.store, budget_usd=5.0)
     assert run_synthesis(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker).ok
@@ -487,7 +513,7 @@ def test_every_checkpoint_view_matches_the_cli(
     for checkpoint in shown:
         api = client.get(f"/projects/views/checkpoints/{checkpoint}")
         assert api.status_code == 200, checkpoint
-        assert api.json() == _cli_json(tmp_path, capsys, "show", "views", checkpoint), checkpoint
+        assert api.json() == _cli_json(backend, capsys, "show", "views", checkpoint), checkpoint
     report = client.get("/projects/views/checkpoints/synthesis").json()
     assert report["document"] == "report" and report["version"] == 1
     review = client.get("/projects/views/checkpoints/review").json()
@@ -496,10 +522,12 @@ def test_every_checkpoint_view_matches_the_cli(
 
 
 def test_views_with_data_at_every_stage_match_the_cli(
-    client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    backend: ApiBackend,
+    client: TestClient,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Search runs, a merged snowball, agent decisions and agent answers: not empty views."""
-    from literate.core.flow import ProjectFlow
     from literate.core.stages import CHECKPOINTS
     from literate.runtime.cost import CostTracker
     from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -512,7 +540,7 @@ def test_views_with_data_at_every_stage_match_the_cli(
     from tests.stages.test_snowball import GO, _selection, provider
 
     # A: plan, approved queries and full runs; a merged snowball; agent filter decisions
-    flow = ProjectFlow.create(tmp_path, "rich", "Rich", "scoping")
+    flow = backend.create("rich", "Rich", "scoping")
     _to_gather_search(flow, SEEDS)
     tracker = CostTracker(flow.store, budget_usd=5.0)
     _planned(flow, tracker)
@@ -531,7 +559,7 @@ def test_views_with_data_at_every_stage_match_the_cli(
     screening = FakeRuntime(lambda messages: FakeTurn.final(checklist), tracker)
     assert run_filter(flow, screening, tracker).ok
     # B: agent answers at review
-    other = ProjectFlow.create(tmp_path, "answered", "Answered", "scoping")
+    other = backend.create("answered", "Answered", "scoping")
     test_review._to_review(other, start=False, blank=False)
     answering = FakeRuntime(lambda messages: FakeTurn.final(test_review._output()), tracker)
     assert run_review(other, answering, CostTracker(other.store, budget_usd=5.0)).ok
@@ -539,7 +567,7 @@ def test_views_with_data_at_every_stage_match_the_cli(
     for slug in ("rich", "answered"):
         for checkpoint in (c for c in CHECKPOINTS if c != "done"):
             api = client.get(f"/projects/{slug}/checkpoints/{checkpoint}").json()
-            assert api == _cli_json(tmp_path, capsys, "show", slug, checkpoint), (slug, checkpoint)
+            assert api == _cli_json(backend, capsys, "show", slug, checkpoint), (slug, checkpoint)
     search = client.get("/projects/rich/checkpoints/gather.search").json()
     assert len(search["runs"]) == 2 and search["identification"]["records_from_databases"] == 6
     snowball = client.get("/projects/rich/checkpoints/gather.snowball").json()
@@ -549,3 +577,68 @@ def test_views_with_data_at_every_stage_match_the_cli(
     answers = client.get("/projects/answered/checkpoints/review").json()
     assert {a["source"] for a in answers["answers"]} == {"agent"}
     assert answers["calibration"]["sample"]
+
+
+def test_the_event_stream_is_the_same_on_both_servers(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> None:
+    """The same requests give the same ids, kinds and records on FastAPI and on Django (all but
+    the time each event was recorded)."""
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL is not set: run `make test`, which starts Postgres")
+    streams = []
+    for name in ("fastapi", "django"):
+        server = ApiBackend(name, tmp_path / name, request)
+        try:
+            client = server.client()
+            _new(client)
+            client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+            client.post("/projects/demo/go-back", json={"by": HUMAN, "to": "project", "note": "n"})
+            first = _parse_sse(client.get("/projects/demo/events?follow=false").text)
+            rest = _parse_sse(client.get("/projects/demo/events?follow=false&after=2").text)
+            streams.append([first, rest])
+        finally:
+            server.close()
+
+    def without_time(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {**m, "data": {k: v for k, v in json.loads(m["data"]).items() if k != "time"}}
+            for m in messages
+        ]
+
+    fastapi, django = ([without_time(part) for part in stream] for stream in streams)
+    assert len(fastapi[0]) >= 4 and fastapi[1] == fastapi[0][2:]
+    assert django == fastapi
+
+
+def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
+    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stream as each server reads it (Django: on the request's thread, through the ORM)."""
+    monkeypatch.setattr("literate.api.projects.POLL_SECONDS", 0.01)
+    store = backend.create("demo").store
+    first = store.last_event_number()
+    read: Any = asyncio.to_thread
+    if backend.is_django:
+        from literate_server.routes.projects import _on_request_thread
+
+        read = _on_request_thread
+
+    async def follow() -> list[str]:
+        stream = _event_stream(store, first, follow=True, read=read)
+        task = asyncio.ensure_future(anext(stream))
+        await asyncio.sleep(0.05)
+        assert not task.done()  # nothing new yet
+        # written as another request would (on Django, a thread whose connection is closed below)
+        await read(lambda _after: store.append("events", Event(kind="late")), 0)
+        chunk = await task
+        await stream.aclose()
+        if backend.is_django:  # the reading thread's connection, as Django closes it
+            from asgiref.sync import sync_to_async
+            from django.db import connections
+
+            await sync_to_async(connections.close_all, thread_sensitive=True)()
+        return [chunk]
+
+    (chunk,) = asyncio.run(follow())
+    assert chunk.startswith(f"id: {first + 1}\nevent: late\n")

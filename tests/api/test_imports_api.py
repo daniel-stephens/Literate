@@ -6,7 +6,6 @@ import base64
 from pathlib import Path
 
 from literate.core.flow import ProjectFlow
-from literate.core.store import ProjectStore
 from tests.api.backends import ApiBackend
 from tests.ingest.test_upload import HUMAN, _to_upload
 
@@ -44,7 +43,7 @@ def test_import_over_the_api(backend: ApiBackend, tmp_path: Path) -> None:
 def test_a_refused_import_over_the_api_writes_nothing(backend: ApiBackend, tmp_path: Path) -> None:
     _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
     api = backend.client()
-    store = ProjectStore.open(tmp_path, "demo")
+    store = backend.open("demo")
     before = store.read("events")
     missing_date = _body()
     del missing_date["searched_on"]
@@ -76,6 +75,6 @@ def test_an_import_whose_run_is_gone_is_listed_as_missing(
     _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
     api = backend.client()
     run_id = api.post("/projects/demo/imports", json=_body()).json()["run_id"]
-    (ProjectStore.open(tmp_path, "demo").path / "searches" / f"{run_id}.json").unlink()
+    (backend.open("demo").path / "searches" / f"{run_id}.json").unlink()
     body = api.get("/projects/demo/imports").json()
     assert body["imports"] == [] and body["missing"][0]["run_id"] == run_id
