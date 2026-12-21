@@ -187,7 +187,9 @@ def test_identification_and_studies(flow: ProjectFlow) -> None:
     assert counts.studies_included == 2 and counts.included_study_ids == ("S1", "u-0")
 
 
-def test_a_still_unsure_report_is_assessed_but_not_included(flow: ProjectFlow) -> None:
+def test_a_still_unsure_report_is_not_included_unless_linked_to_an_included_study(
+    flow: ProjectFlow,
+) -> None:
     _decide(flow, "u-0", "filter.fulltext", "unsure")
     other = prisma_2020(flow.store).other_methods
     assert other.reports_unsure == 1 and other.reports_included == 0

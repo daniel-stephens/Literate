@@ -21,6 +21,7 @@ from literate.api.app import create_app
 from literate.core.flow import PAPERS_MERGED, ProjectFlow
 from literate.core.fulltext import fulltext_counts
 from literate.core.models import Decision, Event, PaperRecord, Retrieval, SearchRun, Study
+from literate.core.prisma import reported_identification
 from literate.core.protocol import Criterion, Protocol, Question
 from literate.core.synthesis import QuestionSynthesis, Synthesis, render_report
 from literate.export.checklist import prisma_scr_checklist
@@ -375,3 +376,15 @@ def test_a_scoping_review_counts_the_same_everywhere(scoping: ProjectFlow, place
     reference = _scoping_reference(scoping)
     shown = _scoping_places(scoping)[place]
     assert shown and shown == {key: reference[key] for key in shown}, place
+
+
+def test_the_reported_identification_still_adds_up(
+    systematic: tuple[Path, ProjectFlow], scoping: ProjectFlow
+) -> None:
+    """Databases + uploads - duplicates = records left, after the PRISMA 2020 numbers replace
+    identification()'s (review of #465, R1-2)."""
+    for flow in (systematic[1], scoping):
+        ident = reported_identification(flow.store)
+        assert ident.records_after_duplicates_removed == (
+            ident.records_from_databases + ident.records_from_uploads - ident.duplicates_removed
+        ), flow.store.slug

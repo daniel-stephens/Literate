@@ -576,10 +576,10 @@ def reported_identification(store: ProjectStore) -> Identification:
 
     A review with the PRISMA 2020 flow takes its uploads and duplicates removed from
     :func:`prisma_2020`: an import record that matched an earlier upload is not a duplicate
-    removed, and that upload counts in the import's column (#430, H9-2). In a library built by
-    uploading and importing, both numbers drop by the same amount, so the records left after
-    duplicates were removed are unchanged. Any other review reports :func:`identification` as
-    it is.
+    removed, and that upload counts in the import's column (#430, H9-2). The records left after
+    duplicates were removed move by the same differences, so databases + uploads - duplicates
+    still equals them even where the paper records and the ingest events give different upload
+    counts. Any other review reports :func:`identification` as it is.
     """
     ident = identification(store)
     if not uses_prisma_2020(store):
@@ -589,6 +589,9 @@ def reported_identification(store: ProjectStore) -> Identification:
         update={
             "records_from_uploads": flow.records_uploaded,
             "duplicates_removed": flow.duplicates_removed,
+            "records_after_duplicates_removed": ident.records_after_duplicates_removed
+            + (flow.records_uploaded - ident.records_from_uploads)
+            - (flow.duplicates_removed - ident.duplicates_removed),
         }
     )
 
