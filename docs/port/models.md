@@ -62,7 +62,7 @@ Created or replaced whole; a replace is one `INSERT … ON CONFLICT … DO UPDAT
 | table | columns | key and notes |
 |---|---|---|
 | `papers` | `project_id`, `paper_id`, `record` JSONB, `updated` | unique `(project_id, paper_id)` |
-| `page_texts` | `project_id`, `paper_id`, `volume_path`, `bytes`, `sha256`, `updated` | unique `(project_id, paper_id)`; the pages JSON is on the file volume (SPEC §3.10) at `<LITERATE_FILES_DIR>/<slug>/text/<id>.pages.json`, written to a temp file and renamed before the row commits |
+| `page_texts` | `project_id`, `paper_id`, `volume_path`, `bytes`, `sha256`, `updated` | unique `(project_id, paper_id)`; the pages JSON is on the file volume (SPEC §3.10), written before the row commits |
 | `search_runs` | `project_id`, `run_id`, `record` JSONB, `updated` | unique `(project_id, run_id)`; `create_search_run` is a plain `INSERT` (the conflict is `RecordExistsError`) |
 | `notes` | `project_id`, `paper_id`, `text`, `updated` | unique `(project_id, paper_id)` |
 | `report_artifacts` | `project_id`, `name` (one of `REPORT_ARTIFACTS`), `volume_path`, `bytes`, `sha256`, `updated` | unique `(project_id, name)`; bytes on the volume |
@@ -75,7 +75,9 @@ Created or replaced whole; a replace is one `INSERT … ON CONFLICT … DO UPDAT
 | `attachments` | `project_id`, `name`, `volume_path`, `bytes`, `sha256`, `text` text, `added`, `withdrawn_as` text null, `withdrawn` timestamptz null | unique `(project_id, name) WHERE withdrawn_as IS NULL` (one listed attachment per name); unique `(project_id, withdrawn_as)`. A row is never deleted; the only update is withdrawing it once (`withdrawn_as` = `<nnn>-<name>`, `nnn` one above the project's highest). |
 
 Bytes go to the volume first (temp file, `fsync`, rename), then the row commits; a file on the volume
-without a row is garbage that a later write may replace, never a record.
+without a row is garbage that a later write may replace, never a record. H10-3 names every file by
+its SHA-256, `<LITERATE_FILES_DIR>/<slug>/blobs/<sha256>`, so bytes never change under a row, and a
+read checks the hash (`decisions/478.md`).
 
 ## The data bundle
 
