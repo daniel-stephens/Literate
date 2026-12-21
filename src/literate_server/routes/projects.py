@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from asgiref.sync import sync_to_async
+from django.db import connection
 from django.http import HttpRequest, StreamingHttpResponse
 from ninja import NinjaAPI, Query, Status
 
@@ -20,9 +21,16 @@ from literate.core.models import Event
 
 
 async def _on_request_thread(read: Callable[[int], list[tuple[int, Event]]], after: int) -> Any:
-    """Run a store read on the request's own thread, whose database connection Django closes
-    when the response ends (a pool thread's connection would stay open)."""
-    return await sync_to_async(read, thread_sensitive=True)(after)
+    """Run a store read on the request's own thread and close that thread's connection after it,
+    so a followed stream holds no Postgres connection between its polls."""
+
+    def read_and_close(after: int) -> list[tuple[int, Event]]:
+        try:
+            return read(after)
+        finally:
+            connection.close()
+
+    return await sync_to_async(read_and_close, thread_sensitive=True)(after)
 
 
 def register(api: NinjaAPI, ctx: ApiContext) -> None:
@@ -63,8 +71,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         """Return the review to an earlier checkpoint, which awaits the person's review again."""
         return routes.go_back(ctx, slug, body)
 
-    # registered before any route with a literal last-but-one segment would match it: a group that
-    # adds ``…/checkpoints/scoping/run`` must come before this module in ROUTE_MODULES
+    # matches …/scoping/run too: see ROUTE_MODULES on the order of modules
     @api.post("/projects/{slug}/checkpoints/{checkpoint}/run", response={202: dict[str, Any]})
     def run_agent_job(
         request: HttpRequest, slug: str, checkpoint: str, body: RunAgent
@@ -98,7 +105,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         new_only: bool = False,
     ) -> StreamingHttpResponse:
         """Every event as server-sent events, then new ones as they are recorded (where it starts:
-        :func:`~literate.api.projects.event_start`)."""
+        :func:`~literate.api.projects.event_start`).
+
+        The body is an async generator, so the stream needs the ASGI server (uvicorn, as ``make
+        server`` and the compose files run it): under WSGI Django would collect a followed
+        stream, which never ends, before sending anything."""
         store = ctx.store(slug)  # 404 before the stream starts
         last_event_id = request.headers.get("Last-Event-ID")
         start = routes.event_start(store, after, new_only, last_event_id)

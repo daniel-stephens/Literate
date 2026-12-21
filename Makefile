@@ -84,10 +84,11 @@ web:
 	$(VENV)/bin/literate serve & \
 	cd web && npm run dev
 
-## server: the Django server (SPEC §3.10) on 127.0.0.1:8001, after its migrations; Postgres as for `test`
+## server: the Django server (SPEC §3.10) under uvicorn (ASGI) on 127.0.0.1:8001, after its migrations; Postgres as for `test`
 server:
 	@$(WITH_DB) $(PY) -m literate_server migrate --noinput && \
-		$(PY) -m literate_server runserver 127.0.0.1:8001
+		$(VENV)/bin/uvicorn literate_server.asgi:application --host 127.0.0.1 --port 8001 \
+		--reload --reload-dir src
 
 clean:
 	rm -rf $(VENV) .mypy_cache .ruff_cache .pytest_cache build *.egg-info src/*.egg-info
