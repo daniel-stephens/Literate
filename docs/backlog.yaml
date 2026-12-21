@@ -133,7 +133,7 @@ items:
   - id: H10-6
     title: "Django serves the web UI; make e2e passes against Django; FastAPI removed"
     milestone: H10
-    depends_on: [H9-3, H10-4b, H10-4c, H10-4d, H10-4e, H10-4f, H10-4g, H10-4h, H10-5]
+    depends_on: [H9-3, H9-3b, H10-4b, H10-4c, H10-4d, H10-4e, H10-4f, H10-4g, H10-4h, H10-5]
     status: todo
   - id: H10-7
     title: "Load and failure tests"

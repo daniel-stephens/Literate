@@ -32,6 +32,8 @@ unsafe-id test, a withdrawn attachment on a failed replace, damaged blobs not re
 H9-3b (#467), bug #468, tech debt #471 and #482. **Needs the owner:** skipping calibration and removing
 the Project page (from the `gather-upload-workspace` commit); EC2 size, domain and S3 bucket before deploy.
 
+**Next.** H10-4a (#483, then H10-4b–h in parallel), H10-5 (Celery jobs), H10-6 (Django serves the UI; e2e on Django). **needs-human:** none.
+
 **Cost.** No live LLM calls; **$8.94** of the $25 cap.
 
 ## Run summary, session 8 (2026-12-21, with the owner)
@@ -375,21 +377,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-13 19:03Z | #384 H8-4b | #422 | 2 | blind screening and the Disagreements panel on the Filter page | 7.05 |
-| 2026-12-13 19:17Z | #412 H8-6a | #407 | 3 | synthesis plan (SWiM), approved before synthesis | 7.05 |
-| 2026-12-13 19:25Z | #411 H8-6a2 | #409 | 2 | certainty of evidence adapted from GRADE, summary of findings | 7.05 |
-| 2026-12-13 19:33Z | #386 H8-6b | #423 | 2 | synthesis plan and certainty on the Synthesis page | 7.05 |
-| 2026-12-13 20:29Z | #426 H8-9 | #432 | 3 | Found by the first live end-to-end run (B1). | 8.54 |
-| 2026-12-13 20:42Z | #428 H8-11 | #436 | 2 | Found by the first live run (B3, B4, B5). | 8.54 |
-| 2026-12-13 20:50Z | #429 H8-12 | #438 | 2 | Found by the first live run (B6): recall 44%/50% then; 78%/100% in the second run on reworded criteria. | 8.54 |
-| 2026-12-13 20:53Z | #430 H8-13b | #437 | 2 | Merged via #433 (folded in stack order). systematic README walkthrough; honest reviewer and AI-use wording; item 6 count | 8.54 |
-| 2026-12-13 20:54Z | #430 H8-13a | #434 | 2 | Merged via #433 (folded in stack order). .env for the server; record registration, funding and competing interests | 8.54 |
-| 2026-12-13 20:54Z | #427 H8-10b | #440 | 2 | Merged via #433 (folded in stack order). the Appraisal page lets a person judge items the agent could not, and correct a design | 8.54 |
-| 2026-12-13 21:01Z | #427 H8-10a | #433 | 4 | Carried #440, #434 and #437, folded in stack order; a 4th verdict was an environment re-run after a load timeout. | 8.54 |
 | 2026-12-13 21:51Z | #443 H8-15 | #445 | 2 | Found by the second live run (N1, N3). | 8.94 |
 | 2026-12-13 22:01Z | #442 H8-14 | #446 | 2 | Found by the second live run (N4): plan and certainty failed without a steer; 4 of 4 succeeded after. | 8.94 |
 | 2026-12-21 15:53Z | #454 H5-18a | #455 | 1 | Finished from a worktree left from 2026-12-14; rebased on main. Its round-1 minors were folded into #456. | 8.94 |
 | 2026-12-21 16:18Z | #451 H5-18b | #456 | 2 | Also fixed #455's minors (long fences, escaped pipes in code). Nit R2-1 deferred: #457. | 8.94 |
+| 2026-12-21 16:45Z | #459 H9-0 | #460 | 2 | Plan became SPEC §3.10 and backlog H9–H14. | 8.94 |
+| 2026-12-21 17:17Z | #463 H9-4 | #464 | 3 | Land gate made fail-closed on the reviewed commit; review.sh waits for CI. | 8.94 |
+| 2026-12-21 17:18Z | #461 H9-2 | #465 | 1 | Approval predated the reviewed-commit line; landed by hand (39 lines after approval). | 8.94 |
+| 2026-12-21 17:34Z | #462 H9-3 | #466 | 3 | Systematic journey split to H9-3b (#467); landed by hand after a CHANGELOG conflict. | 8.94 |
+| 2026-12-21 18:30Z | #472 H10-0b | #474 | 1 | Route table landed first so #473 could close #472. | 8.94 |
+| 2026-12-21 18:34Z | #469 H10-1 | #470 | 1 | Conflict with main resolved; landed by hand. Minors deferred: #471. | 8.94 |
+| 2026-12-21 18:43Z | #472 H10-0 | #473 | 2 | read_events_since skips bad lines, keeps their numbers. | 8.94 |
+| 2026-12-21 19:31Z | #475 H10-2a | #476 | 1 | Event reads moved off the loop; PDF view streams via open_file. | 8.94 |
+| 2026-12-21 19:38Z | #475 H10-2b | #477 | 2 | Restored the lost unsafe-paper-id test. | 8.94 |
+| 2026-12-21 20:43Z | #481 H10-3a | #479 | 2 | NUL rule; damaged blobs repaired on write. Attachment replace atomicity deferred: #482. | 8.94 |
+| 2026-12-21 21:18Z | #478 H10-3b | #480 | 3 | Stacked PR re-reviewed after merging main. Append-only trigger; advisory-lock numbering. | 8.94 |
 
 ## Lead notes
 
