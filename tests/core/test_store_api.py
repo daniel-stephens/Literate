@@ -204,6 +204,10 @@ def test_events_since_replaces_reading_the_log_file(store: ProjectStore) -> None
     with (store.path / "events.jsonl").open("ab") as handle:
         handle.write(b', "stage": null}\n')
     assert [(n, e.kind) for n, e in store.read_events_since(3)] == [(5, "d")]
+    with (store.path / "events.jsonl").open("a") as log:
+        log.write('{"not": "an event"}\n')  # a bad line keeps its number and is passed over
+    store.append("events", Event(kind="e"))
+    assert [(n, e.kind) for n, e in store.read_events_since(5)] == [(7, "e")]
 
 
 def test_version_info_replaces_version_path(store: ProjectStore) -> None:

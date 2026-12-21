@@ -637,11 +637,14 @@ class ProjectStore:
     def read_events_since(self, after: int) -> list[tuple[int, Event]]:
         """Events after line ``after`` of ``events.jsonl``, each with its 1-based line number.
 
-        Only complete lines count (one still being written waits for the next call); a blank line
-        keeps its number but is not returned.
+        Only complete lines count (one still being written waits for the next call). A blank line,
+        or one that does not validate as an :class:`Event`, keeps its number but is not returned, as
+        the event stream has always passed over such lines: one bad line must not stop the stream
+        for every reader. The folder store re-reads the file on each call; that cost is accepted
+        here (the stream polls once a second) and gone with the Postgres store.
 
         Raises:
-            CorruptProjectError: The log is missing, or a line after ``after`` does not validate.
+            CorruptProjectError: The log is missing.
         """
         target, _ = self._log_file("events")
         *complete, _pending = target.read_bytes().split(b"\n")
@@ -651,8 +654,8 @@ class ProjectStore:
                 continue
             try:
                 events.append((number, Event.model_validate_json(raw)))
-            except ValidationError as exc:
-                raise CorruptProjectError(f"{target.name} line {number}: {exc}") from exc
+            except ValidationError:
+                continue  # passed over, as the stream always has (see the docstring)
         return events
 
     def last_event_number(self) -> int:
