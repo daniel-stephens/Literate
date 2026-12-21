@@ -95,7 +95,8 @@ def router(ctx: ApiContext) -> APIRouter:
             study = {r: s.study_id for s in studies(store).values() for r in s.report_ids}
             records = retrievals(store)
             reports = []
-            for paper in (p for p in fulltext_candidates(store) if p not in unseen):
+            listed = [p for p in fulltext_candidates(store) if p not in unseen]
+            for paper in listed:
                 record = records.get(paper)
                 if record is not None and record.status == "not_retrieved":
                     state = "not_retrieved"
@@ -115,7 +116,8 @@ def router(ctx: ApiContext) -> APIRouter:
                         "hidden": paper in withheld,
                     }
                 )
-            counts = fulltext_counts(store, final)  # hidden verdicts uncounted (H8-15)
+            # hidden verdicts uncounted (H8-15), at title and abstract too (#447)
+            counts = fulltext_counts(store, final, listed)
         return {"reports": reports, "counts": counts.model_dump()}
 
     @api.post("/projects/{slug}/fulltext/run", status_code=202)

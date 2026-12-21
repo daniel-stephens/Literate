@@ -71,6 +71,36 @@ def test_run_decide_retrieve_link_and_read_the_counts(
     assert counts["undecided"] == 0 and "waiting" not in counts
 
 
+def test_a_hidden_title_and_abstract_verdict_is_in_no_count(
+    client: TestClient,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """#447: a paper the agent alone screened in at title/abstract is not listed (its verdict is
+    hidden in a two-reviewer review), so it is not in ``sought`` or ``undecided`` either."""
+    from literate.core.models import Decision, PaperRecord
+
+    flow = to_fulltext(tmp_path)
+    flow.store.write_paper(PaperRecord(id="late", title="Paper late", year=2024))
+    flow.store.append(
+        "decisions",
+        Decision(
+            paper_id="late",
+            stage="filter",
+            decision="include",
+            criterion="I1",
+            reason="Fits.",
+            confidence=0.9,
+            by="filter-agent",
+            protocol_version=1,
+        ),
+    )
+    state = client.get("/projects/sys/fulltext").json()
+    listed = [r["paper"] for r in state["reports"]]
+    assert listed == ["inc", "nopdf", "uns"]
+    assert state["counts"]["sought"] == len(listed) == 3
+    assert state["counts"]["undecided"] == 3 and state["counts"]["assessed"] == 0
+
+
 def test_refusals_write_nothing(client: TestClient, tmp_path: Path) -> None:  # noqa: F811
     to_fulltext(tmp_path)
     two = client.post(
