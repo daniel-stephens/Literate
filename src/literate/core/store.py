@@ -637,11 +637,12 @@ class ProjectStore:
     def read_events_since(self, after: int) -> list[tuple[int, Event]]:
         """Events after line ``after`` of ``events.jsonl``, each with its 1-based line number.
 
-        Only complete lines count (one still being written waits for the next call). A blank line,
-        or one that does not validate as an :class:`Event`, keeps its number but is not returned: one
-        bad line must not stop the stream for every reader. This is a change: the FastAPI stream
-        skipped only blank lines and sent a bad one to the browser as it was, and it tolerated a
-        missing log, which raises here (``create`` always writes the log, so H10-2 can rely on it). The folder store re-reads the file on each call; that cost is accepted
+        Only complete lines count (one still being written waits for the next call). A blank
+        line, or one that does not validate as an :class:`Event`, keeps its number but is not
+        returned: one bad line must not stop the stream for every reader. This is a change: the
+        FastAPI stream skipped only blank lines and sent a bad one to the browser as it was, and
+        it tolerated a missing log, which raises here (``create`` always writes the log, so H10-2
+        can rely on it). The folder store re-reads the file on each call; that cost is accepted
         here (the stream polls once a second) and gone with the Postgres store.
 
         Raises:
