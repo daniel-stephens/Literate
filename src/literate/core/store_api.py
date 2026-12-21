@@ -215,7 +215,8 @@ class Store(Protocol):
         cursor (the event stream's ids); they may skip (a blank line in a folder log keeps its
         number). A record still being written is not returned yet. A record that does not
         validate as an :class:`Event` keeps its number and is passed over, never raised: one bad
-        record must not stop the event stream for every reader. Each event is returned as the
+        record must not stop the event stream for every reader (the FastAPI stream sent such a line
+        raw; skipping it is a deliberate change). Each event is returned as the
         validated model; the stream sends it re-serialised (``model_dump_json``), not the stored
         bytes.
         """
