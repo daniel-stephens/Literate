@@ -28,6 +28,7 @@ from __future__ import annotations
 import inspect
 import os
 import re
+import typing
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -239,7 +240,11 @@ class ApiBackend:
             def view(request: HttpRequest, **params: Any) -> Any:
                 return fn(**params)
 
-            parameters = list(inspect.signature(fn).parameters.values())
+            hints = typing.get_type_hints(fn)  # the test module's names, not this module's
+            parameters = [
+                p.replace(annotation=hints.get(p.name, p.annotation))
+                for p in inspect.signature(fn).parameters.values()
+            ]
             request_param = inspect.Parameter("request", inspect.Parameter.POSITIONAL_OR_KEYWORD)
             view.__signature__ = inspect.Signature([request_param, *parameters])  # type: ignore[attr-defined]
             view.__name__ = fn.__name__
