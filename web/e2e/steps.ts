@@ -1,0 +1,52 @@
+// Steps every journey shares: what a person does on the pages, by role and label.
+import { expect, type Locator, type Page } from "@playwright/test";
+
+export const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
+
+/** The page's heading and the line beside it: "checkpoint · status", "protocol vN", "N papers". */
+export async function expectPlace(page: Page, heading: string, ...line: string[]): Promise<void> {
+  const head = page.getByRole("banner").filter({ has: page.getByRole("heading", { name: heading, level: 1 }) });
+  for (const part of line) await expect(head.getByText(part, { exact: true })).toBeVisible();
+}
+
+/** The stage's button in the navigation, whose text carries "Done" or "Now". */
+export function stage(page: Page, name: string): Locator {
+  return page.getByRole("navigation", { name: "Review stages" }).getByRole("button", { name });
+}
+
+/** Create a review of ``type`` from the home page and approve its settings. */
+export async function startReview(page: Page, type: "Scoping" | "Systematic"): Promise<string> {
+  const title = `${type} journey ${Date.now()}`; // a new project id on every run
+  // the page may talk to the UI's own server only: no other host is ever reached
+  await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Your name" }).fill("dana");
+  await page.getByRole("textbox", { name: "Review title" }).fill(title);
+  await page.getByRole("radio", { name: new RegExp(`^${type}`) }).check();
+  await page.getByRole("button", { name: "Create" }).click();
+  await expectPlace(page, "Project settings", "project · awaiting review", "protocol v0", "0 papers");
+  await expect(page.getByRole("region", { name: "LLM connection" })).toContainText("Fake (tests)");
+  await page.getByRole("button", { name: "Start scoping" }).click();
+  await expectPlace(page, "Scoping", "scoping · not started", "protocol v0", "0 papers");
+  await expect(stage(page, "Project")).toContainText("Done");
+  return title;
+}
+
+/** Talk to the scoping agent, have it draft the protocol, check the draft and approve it. */
+export async function approveProtocol(page: Page): Promise<void> {
+  const chat = page.getByRole("complementary", { name: "Project chat" });
+  await expect(chat.getByText("Tell the agent about your review.")).toBeVisible();
+  await chat.getByRole("textbox", { name: "Message" }).fill("How are LLMs evaluated on long documents?");
+  await chat.getByRole("button", { name: "Send" }).click();
+  await expect(chat.getByText("Which years should the review cover?")).toBeVisible();
+  await chat.getByRole("button", { name: "Draft the protocol" }).click();
+  await expectPlace(page, "Scoping", "scoping · awaiting review");
+  const protocol = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Protocol v1" }) });
+  await expect(protocol.getByText("How are LLMs evaluated on long documents?", { exact: true })).toBeVisible();
+  await expect(protocol.getByRole("heading", { name: "Research questions 1" })).toBeVisible();
+  await expect(protocol.getByRole("heading", { name: "Questions to answer from each paper 2" })).toBeVisible();
+  await expect(protocol.getByText("I1 Evaluates an LLM")).toBeVisible();
+  await page.getByRole("button", { name: "Approve scoping" }).click();
+  await expectPlace(page, "Gather papers", "gather.upload · not started", "protocol v1", "0 papers");
+  await expect(stage(page, "Scoping")).toContainText("Done");
+}

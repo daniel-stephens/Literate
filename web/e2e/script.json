@@ -1,0 +1,85 @@
+[
+  {
+    "stage": "scoping",
+    "contains": ["Draft the protocol for this review."],
+    "output": {
+      "review_question": "How are LLMs evaluated on long documents?",
+      "research_questions": ["Which benchmarks are used?"],
+      "questions": [
+        {"text": "Which benchmark is used?", "answer_type": "text", "kind": "extract", "serves": ["RQ1"]},
+        {"text": "Is it released?", "answer_type": "yes_no", "kind": "extract", "serves": ["RQ1"]}
+      ],
+      "inclusion": ["Evaluates an LLM"],
+      "exclusion": ["Written in a language other than English"],
+      "recommendation": {"review_type": "scoping", "reason": "Mapping question."},
+      "clarifying_questions": []
+    }
+  },
+  {
+    "stage": "scoping",
+    "output": {
+      "confirm": "A map of how LLMs are evaluated on long documents.",
+      "question": "Which years should the review cover?",
+      "understanding": [{"label": "Topic", "value": "LLM evaluation on long documents"}],
+      "ready": false
+    }
+  },
+  {
+    "stage": "filter",
+    "contains": ["Gamma studies weather forecasting"],
+    "output": {
+      "checks": [
+        {"id": "I1", "verdict": "not_met", "reason": "No LLM is evaluated."},
+        {"id": "E1", "verdict": "not_met", "reason": "English."}
+      ],
+      "reason": "Weather forecasting, not LLM evaluation.",
+      "confidence": 0.9
+    }
+  },
+  {
+    "stage": "filter",
+    "output": {
+      "checks": [
+        {"id": "I1", "verdict": "met", "reason": "An LLM is evaluated."},
+        {"id": "E1", "verdict": "not_met", "reason": "English."}
+      ],
+      "reason": "Evaluates an LLM on long documents.",
+      "confidence": 0.9
+    }
+  },
+  {
+    "stage": "review",
+    "contains": ["Alpha evaluates GPT-4"],
+    "output": {
+      "answers": [
+        {"question_id": "Q1", "found": true, "answer": "Detective stories", "quote": "Alpha evaluates GPT-4 on long detective stories.", "page": 1},
+        {"question_id": "Q2", "found": false, "answer": ""}
+      ]
+    }
+  },
+  {
+    "stage": "review",
+    "contains": ["Beta measures multi-step reasoning"],
+    "output": {
+      "answers": [
+        {"question_id": "Q1", "found": true, "answer": "Long wiki pages", "quote": "Beta measures multi-step reasoning over long wiki pages.", "page": 1},
+        {"question_id": "Q2", "found": false, "answer": ""}
+      ]
+    }
+  },
+  {
+    "stage": "synthesis",
+    "output": {
+      "overview": "Two benchmarks test LLMs on long documents.",
+      "questions": [
+        {
+          "question_id": "Q1",
+          "summary": "Both benchmarks use long inputs.",
+          "themes": [{"name": "Long inputs", "description": "Stories and wiki pages.", "papers": ["p-5a39b2e177bd", "p-5af57b2335a1"]}]
+        },
+        {"question_id": "Q2", "summary": "Neither paper says."}
+      ],
+      "research_questions": [{"research_question_id": "RQ1", "answer": "Benchmarks with long inputs."}]
+    }
+  }
+]

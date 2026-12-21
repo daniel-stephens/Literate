@@ -1,0 +1,110 @@
+// Journey 1 (H9-3): a scoping review from a new project to its downloads, as a person does it.
+import { expect, test } from "@playwright/test";
+import { approveProtocol, expectPlace, FIXTURES, stage, startReview } from "./steps";
+
+test("a scoping review, from a new project to the downloads", async ({ page }) => {
+  const title = await startReview(page, "Scoping");
+  await approveProtocol(page);
+
+  // Gather: upload three papers, approve the library
+  const library = page.getByRole("region", { name: "Your library" });
+  await library
+    .getByRole("button", { name: "PDF files" })
+    .setInputFiles(["alpha.pdf", "beta.pdf", "gamma.pdf"].map((name) => FIXTURES + name));
+  await expect(library.getByText("3 added", { exact: true })).toBeVisible();
+  await expectPlace(page, "Gather papers", "gather.upload · awaiting review", "protocol v1", "3 papers");
+  await expect(library.getByRole("row")).toHaveCount(4); // the header and three papers
+  await expect(page.getByText("Approves the library of 3 papers with your name")).toBeVisible();
+  await page.getByRole("button", { name: "Next: screen the papers" }).click();
+  await expect(page.getByText("The library of 3 papers was approved and went on to screening.")).toBeVisible();
+  await expect(stage(page, "Gather")).toContainText("Done");
+
+  // Filter: label the calibration papers, run the agent, approve the screening
+  await stage(page, "Filter").click();
+  await expectPlace(page, "Filter papers", "filter · not started", "protocol v1", "3 papers");
+  const screening = page.getByRole("region", { name: "Screening progress" });
+  await expect(screening).toContainText("0 of 3 labelled by you");
+  await expect(page.getByRole("button", { name: "Run the filter agent" })).toBeDisabled();
+  for (const [paper, decision, reason] of [
+    [/^Alpha/, "Include", "Evaluates an LLM."],
+    [/^Beta/, "Include", "Evaluates an LLM."],
+    [/^Gamma/, "Exclude", "Not about LLMs."],
+  ] as const) {
+    await expect(page.getByRole("heading", { name: paper, level: 2 })).toBeVisible();
+    await page.getByRole("radio", { name: decision }).check();
+    await page.getByRole("textbox", { name: "Reason" }).fill(reason);
+    await page.getByRole("button", { name: "Save decision" }).click();
+  }
+  await expect(screening).toContainText(/2 include\s*1 exclude\s*0 unsure$/);
+  await page.getByRole("button", { name: "Run the filter agent" }).click();
+  await expectPlace(page, "Filter papers", "filter · awaiting review");
+  await expect(screening).toContainText("3 of 3 labelled by you");
+  await expect(screening).toContainText("3 of 3 papers screened");
+  await expect(screening).toContainText("the agent agreed with you on 100% of 3 papers");
+  await expect(page.getByRole("button", { name: "Include 2" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Exclude 1" })).toBeVisible();
+  await expect(page.getByText("Ready to approve.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve the screening" }).click();
+
+  // Review: the agent answers, the person checks every answer, approve
+  await expectPlace(page, "Review papers", "review · not started", "protocol v1", "3 papers");
+  await expect(stage(page, "Filter")).toContainText("Done");
+  const progress = page.getByRole("region", { name: "Review progress" });
+  await expect(progress).toContainText("0 of 2 included papers answered");
+  await page.getByRole("button", { name: "Run the review agent" }).click();
+  await expectPlace(page, "Review papers", "review · awaiting review");
+  await expect(progress).toContainText("2 of 2 included papers answered");
+  await expect(progress).toContainText(/2 exact\s*0 close match\s*0 wrong page\s*0 not found\s*2 not reported\s*0 checked/);
+  await expect(page.getByText("2 calibration papers not answered by the agent or not checked by you")).toBeVisible();
+  for (const paper of [/^Alpha/, /^Beta/]) {
+    await expect(page.getByRole("heading", { name: paper, level: 3 })).toBeVisible();
+    for (const id of ["Q1", "Q2"]) {
+      const question = page
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("button", { name: new RegExp(`^${id} `) }) });
+      await question.getByRole("button", { name: "Show the agent's answer" }).click();
+      await question.getByRole("button", { name: "Accept" }).click();
+      await expect(question.getByText("Checked by dana")).toBeVisible();
+    }
+    if (paper.source === "^Alpha") {
+      await expect(page.getByText("“Alpha evaluates GPT-4 on long detective stories.” p. 1")).toBeVisible();
+      await page.getByRole("button", { name: "Next →" }).click();
+    }
+  }
+  await expect(progress).toContainText("4 checked by people");
+  await expect(page.getByText("Ready to approve.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve the review" }).click();
+
+  // Synthesis: the report, sign-off, the downloads
+  await expectPlace(page, "Synthesis", "synthesis · not started", "protocol v1", "3 papers");
+  await expect(stage(page, "Review")).toContainText("Done");
+  await page.getByRole("button", { name: "Write the report" }).click();
+  await expectPlace(page, "Synthesis", "synthesis · awaiting review");
+  const report = page.getByRole("article", { name: "Report v1" });
+  await expect(report.getByRole("heading", { name: `${title}: literature review report` })).toBeVisible();
+  await expect(report).toContainText("3 uploaded");
+  await expect(report).toContainText("Papers screened: 3. Papers included: 2.");
+  await expect(report).toContainText("Two benchmarks test LLMs on long documents.");
+  await expect(report.getByRole("heading", { name: "RQ1. Which benchmarks are used?" })).toBeVisible();
+  await expect(report.getByRole("heading", { name: "References (2)" })).toBeVisible();
+  await page.getByRole("button", { name: "Approve the report" }).click();
+  await expectPlace(page, "Review complete", "done · approved", "protocol v1", "3 papers");
+  await expect(stage(page, "Synthesis")).toContainText("Done");
+  const downloads = page.getByRole("region", { name: "Downloads" });
+  for (const file of [
+    "report.md",
+    "prisma.json",
+    "prisma.md",
+    "references.bib",
+    "papers.csv",
+    "screening.csv",
+    "charting.csv",
+    "search_strategy.md",
+    "prisma_scr_checklist.md",
+    "methods.md",
+    "availability.zip",
+  ]) {
+    await expect(downloads.getByRole("link", { name: file, exact: true })).toBeVisible();
+  }
+  await expect(downloads.getByRole("listitem")).toHaveCount(15);
+});
