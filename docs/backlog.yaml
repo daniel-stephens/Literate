@@ -1,0 +1,259 @@
+# The backlog's state (AGENTS.md §2, step 1). Descriptions are in docs/SPEC.md §7.
+# status: todo | open (issue or PR in progress) | done (merged) | blocked (see note)
+# Read with: scripts/backlog.py next    Change with: scripts/backlog.py set <id> <status> [--issue N] [--pr N]
+items:
+  - id: H9-0
+    title: "The specification, AGENTS.md and decisions for the server"
+    milestone: H9
+    depends_on: []
+    status: done
+    issue: 459
+    pr: 460
+  - id: H9-1a
+    title: "Type in a missing abstract (from the gather-upload-workspace commit)"
+    milestone: H9
+    depends_on: []
+    status: todo
+  - id: H9-1b
+    title: "The viewer's extras: the PRISMA flow drawn, references as a list, CSV filter, show the source"
+    milestone: H9
+    depends_on: []
+    status: todo
+  - id: H9-1c
+    title: "Small page changes: Go to Filter, protocol panel, Review full screen, minimise the chat"
+    milestone: H9
+    depends_on: []
+    status: todo
+  - id: H9-1d
+    title: "The scoping interview rework, with Explore reading the chat"
+    milestone: H9
+    depends_on: []
+    status: todo
+  - id: H9-2
+    title: "Counts agree everywhere"
+    milestone: H9
+    depends_on: []
+    status: open
+    issue: 461
+  - id: H9-3
+    title: "Browser tests of a scoping and a systematic review (make e2e)"
+    milestone: H9
+    depends_on: []
+    status: open
+    issue: 462
+  - id: H9-4
+    title: "The work loop without its bottlenecks"
+    milestone: H9
+    depends_on: [H9-0]
+    status: open
+    issue: 463
+  - id: H10-0
+    title: "Contract for the port: the Store interface, the route table, the models"
+    milestone: H10
+    depends_on: [H9-0]
+    status: todo
+  - id: H10-1
+    title: "The Django project, settings, health route, Dockerfile, compose.dev, Postgres in make check and CI"
+    milestone: H10
+    depends_on: [H9-0]
+    status: todo
+  - id: H10-2
+    title: "The Store interface; the folder store implements it; a suite any store must pass"
+    milestone: H10
+    depends_on: [H10-0]
+    status: todo
+  - id: H10-3
+    title: "The Postgres store passing the same suite"
+    milestone: H10
+    depends_on: [H10-1, H10-2]
+    status: todo
+  - id: H10-4a
+    title: "Routes: projects and status"
+    milestone: H10
+    depends_on: [H10-3]
+    status: todo
+  - id: H10-4b
+    title: "Routes: scoping and chat"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-4c
+    title: "Routes: gather, uploads and imports"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-4d
+    title: "Routes: filter, learning, blind screening and full text"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-4e
+    title: "Routes: review"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-4f
+    title: "Routes: appraisal"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-4g
+    title: "Routes: synthesis, exports and reporting"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-4h
+    title: "Routes: settings and connections"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-5
+    title: "Stage runs as Celery tasks; interrupted runs fail with a reason and restart; events from Postgres"
+    milestone: H10
+    depends_on: [H10-4a]
+    status: todo
+  - id: H10-6
+    title: "Django serves the web UI; make e2e passes against Django; FastAPI removed"
+    milestone: H10
+    depends_on: [H9-3, H10-4b, H10-4c, H10-4d, H10-4e, H10-4f, H10-4g, H10-4h, H10-5]
+    status: todo
+  - id: H10-7
+    title: "Load and failure tests"
+    milestone: H10
+    depends_on: [H10-6]
+    status: todo
+  - id: H10-8
+    title: "The port-parity eval"
+    milestone: H10
+    depends_on: [H10-6]
+    status: todo
+  - id: H11-1
+    title: "compose.staging, compose.prod and the Caddy project"
+    milestone: H11
+    depends_on: [H10-6]
+    status: todo
+  - id: H11-2
+    title: "Backups to S3, a tested restore, copy production into staging"
+    milestone: H11
+    depends_on: [H11-1]
+    status: todo
+  - id: H11-3
+    title: "docs/DEPLOY.md, rehearsed locally"
+    milestone: H11
+    depends_on: [H11-1, H11-2]
+    status: todo
+  - id: H11-4
+    title: "CI builds the image and runs make check and make e2e in it"
+    milestone: H11
+    depends_on: [H10-6]
+    status: todo
+  - id: H12-1
+    title: "Logins; every API route behind a session"
+    milestone: H12
+    depends_on: [H10-6]
+    status: todo
+  - id: H12-2
+    title: "Project members and roles"
+    milestone: H12
+    depends_on: [H12-1]
+    status: todo
+  - id: H12-3
+    title: "by is the logged-in user; blind screening between real accounts"
+    milestone: H12
+    depends_on: [H12-2]
+    status: todo
+  - id: H12-4
+    title: "Security: encrypted keys, upload limits, login rate limits, who-did-what, where papers go"
+    milestone: H12
+    depends_on: [H12-1]
+    status: todo
+  - id: H12-5
+    title: "A feedback button read in the Django admin"
+    milestone: H12
+    depends_on: [H12-1]
+    status: todo
+  - id: H13-1
+    title: "Searching returns, with query and keyword help and missing perspectives"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-2
+    title: "An independent gap analysis after gathering"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-3
+    title: "A progress bar on every stage page"
+    milestone: H13
+    depends_on: [H14-1]
+    status: todo
+  - id: H13-4
+    title: "Attempts: save, branch and return"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-5
+    title: "A budget per project and a cost agent"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-6
+    title: "A user's own models, priced, with an agreement check"
+    milestone: H13
+    depends_on: [H12-4, H13-5]
+    status: todo
+  - id: H13-7
+    title: "A protocol page across every stage"
+    milestone: H13
+    depends_on: [H14-1]
+    status: todo
+  - id: H13-8
+    title: "A metadata view of the gathered papers"
+    milestone: H13
+    depends_on: [H14-1]
+    status: todo
+  - id: H13-9
+    title: "A measured miss rate in the methods section"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-10
+    title: "Quote and claim checking in the report"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-11
+    title: "Difficult PDFs: OCR fallback, a could-not-read flag, titles (#431)"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-12
+    title: "A warning when the model behind a name changes"
+    milestone: H13
+    depends_on: [H10-6]
+    status: todo
+  - id: H13-13
+    title: "The replication and planted-instructions evals"
+    milestone: H13
+    depends_on: [H13-1, H13-10]
+    status: todo
+  - id: H14-1
+    title: "Real routes and one fixed layout"
+    milestone: H14
+    depends_on: [H10-6]
+    status: todo
+  - id: H14-2
+    title: "A folder per feature, a data-fetching layer, shared components"
+    milestone: H14
+    depends_on: [H14-1]
+    status: todo
+  - id: H14-3
+    title: "Speed: code on demand, visible rows only, quiet live updates"
+    milestone: H14
+    depends_on: [H14-2]
+    status: todo
+  - id: H14-4
+    title: "A pass over wording, empty states, errors and keyboard use"
+    milestone: H14
+    depends_on: [H14-2]
+    status: todo
