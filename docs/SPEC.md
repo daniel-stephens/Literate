@@ -184,6 +184,7 @@ Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the bui
   imports it or Django (design rule 8).
 - **API.** django-ninja serves the routes FastAPI served, with the same paths, bodies, status codes and
   `{"detail": …}` errors, under `/api`. The web UI calls `/api/*` in development and in production.
+  Each route's port group, lock and streaming are in `docs/port/routes.md` (H10-0), kept true by a test.
   FastAPI and `literate serve` are removed at the end of H10; until then both run.
 - **Storage.** Stages and the flow talk to a `Store` interface taken from `ProjectStore` (§3.1). The
   folder store stays for the CLI and `make eval`. The server uses a Postgres store: one row per record

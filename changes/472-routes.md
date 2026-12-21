@@ -1,0 +1,1 @@
+- H10-0 (#472, the route table): `docs/port/routes.md` lists every FastAPI route (89) with its function, the H10-4 issue that ports it, whether it takes the project lock and whether it streams; `tests/api/test_route_table.py` fails when the table and the app disagree.
