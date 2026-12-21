@@ -9,8 +9,18 @@ set -euo pipefail
 PR="${1:?usage: scripts/land.sh <pr-number>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
+# Wait until CI has registered its checks for the head commit and they have finished: just after a
+# push `gh pr checks --watch` returns at once, because there is nothing to watch yet.
 if [[ "${LAND_WAIT:-1}" != 0 ]]; then
-  gh pr checks "$PR" --watch --interval 20 >/dev/null 2>&1 || true
+  UNTIL=$(( SECONDS + ${LAND_TIMEOUT:-2400} ))
+  while (( SECONDS < UNTIL )); do
+    set +e
+    OUT="$(gh pr checks "$PR" 2>&1)"
+    STATUS=$?
+    set -e
+    if [[ $STATUS -ne 8 ]] && grep -qE $'\t(pass|fail|skipping|cancel)' <<< "$OUT"; then break; fi
+    sleep 20
+  done
 fi
 
 JSON="$(gh pr view "$PR" --json comments,statusCheckRollup,headRefOid)"
