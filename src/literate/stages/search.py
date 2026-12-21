@@ -40,7 +40,7 @@ from literate.core.queryplan import (
     plan_to_yaml,
 )
 from literate.core.review_config import review_connectors
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
@@ -215,7 +215,7 @@ def coverage_rules(databases: Sequence[str]) -> dict[str, Any] | None:
 
 
 def check_plan(
-    store: ProjectStore,
+    store: Store,
     plan: QueryPlan,
     seeds: Sequence[PaperRecord],
     provider: ConnectorProvider,
@@ -364,7 +364,7 @@ def edit_query_plan(
 
 
 def _first_message(
-    store: ProjectStore,
+    store: Store,
     protocol_version: int,
     availability: dict[str, str | None],
     seeds: Sequence[PaperRecord],

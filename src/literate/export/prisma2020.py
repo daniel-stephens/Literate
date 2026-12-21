@@ -26,7 +26,7 @@ from literate.core.models import Appraisal, ProjectMeta, SearchRun
 from literate.core.prisma import Prisma2020, prisma_2020
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.review_types import ReviewSettings
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.checklist import CHECKLIST_COLUMNS, NOT_REPORTED, Status, _cell
 from literate.export.tables import table
 
@@ -134,7 +134,7 @@ class _Facts(BaseModel):
     report: str | None
 
 
-def prisma_2020_checklist(store: ProjectStore) -> Checklist2020:
+def prisma_2020_checklist(store: Store) -> Checklist2020:
     """The PRISMA 2020 checklist of ``store``'s review, each item filled from the store."""
     facts = _facts(store)
     items = []
@@ -153,7 +153,7 @@ def prisma_2020_checklist(store: ProjectStore) -> Checklist2020:
     return Checklist2020(review_type=store.meta.review_type, items=tuple(items))
 
 
-def _facts(store: ProjectStore) -> _Facts:
+def _facts(store: Store) -> _Facts:
     version = store.meta.protocol_version
     protocol = protocol_from_yaml(store.read_version("protocol", version)) if version >= 1 else None
     runs = (store.read_search_run(r) for r in store.list_search_runs())
@@ -529,7 +529,7 @@ def checklist_2020_csv(checklist: Checklist2020) -> str:
     return table(CHECKLIST_COLUMNS, rows)
 
 
-def export_prisma_2020_checklist(store: ProjectStore) -> list[str]:
+def export_prisma_2020_checklist(store: Store) -> list[str]:
     """Write the PRISMA 2020 checklist (Markdown and CSV) under ``reports/``; returns the names."""
     checklist = prisma_2020_checklist(store)
     store.write_report_artifact(CHECKLIST_2020_MD, checklist_2020_md(checklist))

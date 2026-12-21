@@ -11,11 +11,11 @@ from __future__ import annotations
 
 from literate.core.decisions import FULLTEXT, final_decisions, fulltext_candidates, not_retrieved
 from literate.core.gates import approval_check
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 
 @approval_check(FULLTEXT)
-def every_candidate_decided(store: ProjectStore, by: str) -> str | None:
+def every_candidate_decided(store: Store, by: str) -> str | None:
     """Refuse while a full-text candidate is neither decided nor marked not retrieved."""
     decided = final_decisions(store, FULLTEXT)
     gone = not_retrieved(store)

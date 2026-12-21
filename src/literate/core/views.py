@@ -34,7 +34,7 @@ from literate.core.prisma import identification
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
 from literate.core.queryplan import QueryPlanError, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.citations import citation_keys
 
 
@@ -74,7 +74,7 @@ def plain(value: Any) -> str:
 _CITED = re.compile(r"\[([^\[\]]+)\]")
 
 
-def report_citations(store: ProjectStore, text: str) -> list[dict[str, Any]]:
+def report_citations(store: Store, text: str) -> list[dict[str, Any]]:
     """Each citation key that ``text`` (a report) uses, in order of first use, with its paper id, a
     short author-year ``label`` and the title, for the web app to link (H5-14). Keys come from
     :func:`~literate.export.citations.citation_keys` over the library, as the report's do; like
@@ -136,14 +136,14 @@ PENDING_VIEWS: dict[str, str] = {
 ``show`` says so instead of falling through to another stage's content."""
 
 
-def checkpoint_view(store: ProjectStore, checkpoint: str) -> View:
+def checkpoint_view(store: Store, checkpoint: str) -> View:
     """The facts ``literate show`` prints for ``checkpoint`` (any checkpoint but ``done``)."""
     out = View()
     _fill(store, checkpoint, out)
     return out
 
 
-def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
+def _fill(store: Store, checkpoint: str, out: View) -> None:
     out.fact("slug", store.slug)
     out.fact("checkpoint", checkpoint)
     if checkpoint == "gather.upload":
@@ -212,7 +212,7 @@ def _fill(store: ProjectStore, checkpoint: str, out: View) -> None:
     out.text(text)
 
 
-def _show_search(store: ProjectStore, out: View) -> None:
+def _show_search(store: Store, out: View) -> None:
     """The latest query plan, whether its queries are approved, and its full runs if any."""
     latest = store.read_latest("query_plan")
     if latest is None:
@@ -272,7 +272,7 @@ def _show_search(store: ProjectStore, out: View) -> None:
         )
 
 
-def _show_snowball(store: ProjectStore, out: View) -> None:
+def _show_snowball(store: Store, out: View) -> None:
     """The latest snowball draft, and what citation searching has added to the library."""
     latest = store.read_latest("snowball")
     if latest is None:
@@ -300,7 +300,7 @@ def _show_snowball(store: ProjectStore, out: View) -> None:
 _FILTER_ORDER = {"unsure": 0, "include": 1, "exclude": 2}
 
 
-def _adopted_criteria(store: ProjectStore) -> list[dict[str, str]]:
+def _adopted_criteria(store: Store) -> list[dict[str, str]]:
     """The adopted protocol's criteria (id, kind, text); none before scoping is approved."""
     version = store.meta.protocol_version
     if version < 1:
@@ -313,7 +313,7 @@ def _adopted_criteria(store: ProjectStore) -> list[dict[str, str]]:
     ]
 
 
-def _show_filter(store: ProjectStore, out: View) -> None:
+def _show_filter(store: Store, out: View) -> None:
     """Each paper's current agent decision, unsure first, then include, then exclude."""
     out.data("criteria", _adopted_criteria(store))
     current = latest_agent_decisions(store)
@@ -438,7 +438,7 @@ def _questions(protocol: Protocol | None) -> list[dict[str, Any]]:
     ]
 
 
-def _show_review(store: ProjectStore, out: View) -> None:
+def _show_review(store: Store, out: View) -> None:
     """The final answers, failed quote checks first (SPEC §3.8), with who gave each; notes."""
     final = final_answers(store)
     included = included_papers(store)

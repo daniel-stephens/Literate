@@ -24,7 +24,8 @@ from literate.connectors.base import (
     connector_for,
 )
 from literate.core.models import PaperRecord, SearchRun, utcnow
-from literate.core.store import ProjectStore, RecordExistsError
+from literate.core.store import RecordExistsError
+from literate.core.store_api import Store
 from literate.tools.registry import Tool, ToolContext, ToolError, ToolRegistry, shorten
 
 _log = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ def run_id_for(kind: str, database: str, query: str) -> str:
     return f"{kind}-{utcnow():%Y%m%dT%H%M%S}-{database}-{digest}"
 
 
-def create_run(store: ProjectStore, run: SearchRun) -> SearchRun:
+def create_run(store: Store, run: SearchRun) -> SearchRun:
     """Write ``run`` under its id, or ``<id>-2``, ``<id>-3``… if taken; never overwrites a run.
 
     Raises:
@@ -87,7 +88,7 @@ def create_run(store: ProjectStore, run: SearchRun) -> SearchRun:
 
 
 def run_search(
-    store: ProjectStore,
+    store: Store,
     provider: ConnectorProvider,
     database: str,
     query: str,

@@ -27,7 +27,7 @@ from literate.core.screening import (
     criterion_ids,
     screening_output_rules,
 )
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
@@ -138,7 +138,7 @@ def try_criteria(
 
 
 def trial_screen(
-    store: ProjectStore,
+    store: Store,
     protocol: Protocol,
     paper_id: str,
     runtime: AgentRuntime,
@@ -229,7 +229,7 @@ def check_trial(flow: ProjectFlow) -> None:
         raise TransitionError("the library is empty: upload your papers to try the criteria")
 
 
-def latest_criteria_trial(store: ProjectStore) -> TrialView | None:
+def latest_criteria_trial(store: Store) -> TrialView | None:
     """The latest trial, and whether it tried the latest protocol draft; ``None`` if none ran."""
     for event in reversed(store.read("events")):
         if event.kind == CRITERIA_TRIED:

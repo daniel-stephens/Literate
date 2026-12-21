@@ -14,7 +14,7 @@ from literate.core.decisions import FULLTEXT, OTHER
 from literate.core.dual import hidden_verdicts
 from literate.core.fulltext import fulltext_exclusions
 from literate.core.protocol import protocol_from_yaml
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.citations import citation_keys
 from literate.export.tables import table
 
@@ -34,7 +34,7 @@ COLUMNS = (
 )
 
 
-def fulltext_excluded_csv(store: ProjectStore) -> str:
+def fulltext_excluded_csv(store: Store) -> str:
     """Every report excluded at full text (library order) with its one reason."""
     version = store.meta.protocol_version
     criteria: dict[str, str] = {}
@@ -70,7 +70,7 @@ def fulltext_excluded_csv(store: ProjectStore) -> str:
     return table(COLUMNS, rows)
 
 
-def export_fulltext(store: ProjectStore) -> list[str]:
+def export_fulltext(store: Store) -> list[str]:
     """Write ``fulltext_excluded.csv`` under ``reports/``; returns its name."""
     store.write_report_artifact(FULLTEXT_EXCLUDED, fulltext_excluded_csv(store))
     return [FULLTEXT_EXCLUDED]

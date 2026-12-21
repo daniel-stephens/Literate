@@ -23,7 +23,7 @@ from literate.core.decisions import require_person
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Event
 from literate.core.protocol import Protocol
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.synthesis_plan import (
     METHODS,
     PlanError,
@@ -132,7 +132,7 @@ def plan_schema(protocol: Protocol) -> dict[str, Any]:
 
 
 def run_plan(
-    store: ProjectStore,
+    store: Store,
     runtime: AgentRuntime,
     tracker: CostTracker,
     *,
@@ -187,7 +187,7 @@ def run_plan(
 
 
 def run_certainty(
-    store: ProjectStore,
+    store: Store,
     runtime: AgentRuntime,
     tracker: CostTracker,
     *,
@@ -277,7 +277,7 @@ def run_certainty(
     )
 
 
-def _keep_overrides(store: ProjectStore, doc: cert.Certainty) -> tuple[cert.Certainty, list[str]]:
+def _keep_overrides(store: Store, doc: cert.Certainty) -> tuple[cert.Certainty, list[str]]:
     """``doc`` with each person's override from the latest version under the same plan carried
     onto the re-rated row (a person changes or clears it), and the outcomes it was kept for."""
     found = cert.latest(store)
@@ -294,7 +294,7 @@ def _keep_overrides(store: ProjectStore, doc: cert.Certainty) -> tuple[cert.Cert
 
 
 def override_certainty(
-    store: ProjectStore, outcome_id: str, level: cert.Level | None, reason: str, by: str
+    store: Store, outcome_id: str, level: cert.Level | None, reason: str, by: str
 ) -> int:
     """Record a person's overall level for one outcome, with a reason, as a new ``certainty``
     version, and re-render the report's summary of findings. Returns the version.
@@ -373,7 +373,7 @@ def _message(request: str, lines: list[str]) -> str:
 
 
 def _run(
-    store: ProjectStore,
+    store: Store,
     runtime: AgentRuntime,
     tracker: CostTracker,
     system: str,
@@ -404,7 +404,7 @@ def _run(
     return result
 
 
-def _failed(store: ProjectStore, kind: str, reason: str, result: Any) -> AgentOutcome:
+def _failed(store: Store, kind: str, reason: str, result: Any) -> AgentOutcome:
     reason = shorten(reason)
     store.append("events", Event(kind=f"{kind}.failed", stage=CHECKPOINT, data={"reason": reason}))
     return AgentOutcome(

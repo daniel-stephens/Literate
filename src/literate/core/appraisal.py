@@ -37,7 +37,8 @@ from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Appraisal, Event, PageText, QuoteCheck, Study, utcnow
 from literate.core.quotes import check_quote
 from literate.core.stages import APPRAISAL
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 from literate.core.studies import studies
 
 APPRAISAL_AGENT = "appraisal-agent"
@@ -58,7 +59,7 @@ class AppraisalError(ValueError):
     """Agent output or a person's judgement that cannot be recorded; nothing was written."""
 
 
-def project_tool(store: ProjectStore) -> AppraisalTool:
+def project_tool(store: Store) -> AppraisalTool:
     """The project's appraisal tool (its settings bundle names it).
 
     Raises:
@@ -71,7 +72,7 @@ def project_tool(store: ProjectStore) -> AppraisalTool:
     return load_tool(name)
 
 
-def included_studies(store: ProjectStore) -> list[Study]:
+def included_studies(store: Store) -> list[Study]:
     """Studies with at least one report included at the last screening checkpoint (C3, C5)."""
     included = set(included_papers(store))
     return [s for s in studies(store).values() if included & set(s.report_ids)]
@@ -280,7 +281,7 @@ def all_gaps(tool: AppraisalTool, reason: str) -> list[Gap]:
 
 
 def record_gaps(
-    store: ProjectStore,
+    store: Store,
     tool: AppraisalTool,
     study_id: str,
     run: str,
@@ -343,14 +344,14 @@ def draft(
     return Draft(item_id, category, answer, reason, quote, paper if quote else None, page)
 
 
-def check(store: ProjectStore, item: Draft) -> QuoteCheck | None:
+def check(store: Store, item: Draft) -> QuoteCheck | None:
     """The quote check of a draft's quote against its report's pages; ``None`` without a quote."""
     if item.quote is None or item.paper_id is None or item.page is None:
         return None
     return check_quote(item.quote, pages(store, item.paper_id), item.page).check
 
 
-def pages(store: ProjectStore, paper_id: str) -> list[PageText]:
+def pages(store: Store, paper_id: str) -> list[PageText]:
     """A report's page text, empty when it has none."""
     try:
         return store.read_pages(paper_id)
@@ -389,7 +390,7 @@ UNSTOPPED = "the screening answers no longer stop the appraisal"
 the appraisal the agent's run had stopped."""
 
 
-def runs(store: ProjectStore, tool: AppraisalTool) -> dict[str, Run]:
+def runs(store: Store, tool: AppraisalTool) -> dict[str, Run]:
     """Each study's newest agent run under ``tool``, from its judgements and its
     :data:`APPRAISAL_NEEDS_PERSON` event (a run may have only the latter)."""
     starts: dict[tuple[str, str], datetime] = {}
@@ -424,7 +425,7 @@ def runs(store: ProjectStore, tool: AppraisalTool) -> dict[str, Run]:
     return latest
 
 
-def current(store: ProjectStore, tool: AppraisalTool) -> dict[str, dict[str, Appraisal]]:
+def current(store: Store, tool: AppraisalTool) -> dict[str, dict[str, Appraisal]]:
     """Each appraised study's current judgements under ``tool``: the items of its newest agent
     run, each with the newest record for it (the agent's, or a person's made after it), and a
     person's judgement of an item the run left for a person. A study whose run left every item
@@ -432,7 +433,7 @@ def current(store: ProjectStore, tool: AppraisalTool) -> dict[str, dict[str, App
     return _state(store, tool)[1]
 
 
-def needs_person(store: ProjectStore, tool: AppraisalTool) -> dict[str, list[Gap]]:
+def needs_person(store: Store, tool: AppraisalTool) -> dict[str, list[Gap]]:
     """Per study, the items its newest agent run left for a person that no person has judged."""
     latest, now = _state(store, tool)
     return {
@@ -442,7 +443,7 @@ def needs_person(store: ProjectStore, tool: AppraisalTool) -> dict[str, list[Gap
 
 
 def _state(
-    store: ProjectStore, tool: AppraisalTool
+    store: Store, tool: AppraisalTool
 ) -> tuple[dict[str, Run], dict[str, dict[str, Appraisal]]]:
     """The newest runs, with the items a person's screening answers un-stopped added to their
     gaps (:func:`unstopped`), and each study's current judgements."""
@@ -510,14 +511,14 @@ def is_final(record: Appraisal) -> bool:
 # ---- a person's judgements
 
 
-def _at_appraisal(store: ProjectStore) -> None:
+def _at_appraisal(store: Store) -> None:
     """Refuse a person's judgement unless the project is at ``appraisal``."""
     at = StageMachine(store).current_checkpoint
     if at != APPRAISAL:
         raise TransitionError(f"judgements are recorded at {APPRAISAL!r}; the project is at {at!r}")
 
 
-def _current_item(store: ProjectStore, study_id: str, item_id: str) -> Appraisal:
+def _current_item(store: Store, study_id: str, item_id: str) -> Appraisal:
     tool = project_tool(store)
     latest, now = _state(store, tool)
     record = now.get(study_id, {}).get(item_id)
@@ -530,7 +531,7 @@ def _current_item(store: ProjectStore, study_id: str, item_id: str) -> Appraisal
     return record
 
 
-def confirm(store: ProjectStore, study_id: str, item_id: str, by: str) -> Appraisal:
+def confirm(store: Store, study_id: str, item_id: str, by: str) -> Appraisal:
     """Append a person's confirmation of the agent's current judgement, as it is.
 
     Raises:
@@ -555,7 +556,7 @@ def confirm(store: ProjectStore, study_id: str, item_id: str, by: str) -> Apprai
     return confirmed
 
 
-def confirm_study(store: ProjectStore, study_id: str, by: str) -> tuple[list[Appraisal], list[str]]:
+def confirm_study(store: Store, study_id: str, by: str) -> tuple[list[Appraisal], list[str]]:
     """Confirm every unconfirmed agent judgement of a study at once, except one whose quote was
     ``not_found``: a person opens each of those. Returns the records and the items skipped."""
     require_person(by)
@@ -576,7 +577,7 @@ def confirm_study(store: ProjectStore, study_id: str, by: str) -> tuple[list[App
 
 
 def override(
-    store: ProjectStore,
+    store: Store,
     study_id: str,
     item_id: str,
     *,
@@ -635,9 +636,7 @@ def override(
     return made
 
 
-def correct_design(
-    store: ProjectStore, study_id: str, *, design: str, reason: str, by: str
-) -> Study:
+def correct_design(store: Store, study_id: str, *, design: str, reason: str, by: str) -> Study:
     """Append a person's correction of an included study's design, with the reason; the newest
     study record holds, so the appraisal export reads it, and an
     :data:`APPRAISAL_DESIGN_CORRECTED` event marks it as a person's for the methods export.
@@ -676,7 +675,7 @@ def correct_design(
 
 
 @approval_check(APPRAISAL)
-def appraisal_gate(store: ProjectStore, by: str) -> str | None:
+def appraisal_gate(store: Store, by: str) -> str | None:
     """Refuse approval while an included study is unappraised, any current judgement is still
     only the agent's, or an item the agent left for a person is unjudged: a person confirms or
     overrides each one (a not-found quote included) and judges each left one.

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from literate.core.store import ProjectStore
 from literate.runtime.base import (
@@ -326,3 +327,9 @@ def test_works_with_the_fake_runtime(store: ProjectStore, registry: ToolRegistry
     # the audit trail has one event per call, next to the cost record
     assert len([e for e in store.read("events") if e.kind == TOOL_CALL_EVENT]) == 3
     assert len(store.read("costs")) == 2
+
+
+def test_tool_context_refuses_an_object_that_is_not_a_store() -> None:
+    """``ToolContext.store`` is typed ``Store``; the runtime check still refuses a non-store."""
+    with pytest.raises(ValidationError):
+        ToolContext(store=object(), checkpoint="scoping")  # type: ignore[arg-type]

@@ -45,7 +45,8 @@ from literate.core.models import Event, SearchRun
 from literate.core.prisma import IMPORT_RUN, Identification, reported_identification
 from literate.core.queryplan import plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
-from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
+from literate.core.store import CorruptProjectError, UnknownRecordError
+from literate.core.store_api import Store
 from literate.export.tables import table
 
 STRATEGY_MD = "search_strategy.md"
@@ -194,7 +195,7 @@ class SearchStrategy(_Frozen):
     """Uploaded PDFs that became the full text of an imported record (``ingest.attached``)."""
 
 
-def search_strategy(store: ProjectStore) -> SearchStrategy:
+def search_strategy(store: Store) -> SearchStrategy:
     """The search strategy of ``store``'s review, read from its search log."""
     events = store.read("events")
     plans: list[PlanSearch] = []
@@ -213,7 +214,7 @@ def search_strategy(store: ProjectStore) -> SearchStrategy:
     )
 
 
-def _imports(store: ProjectStore, events: list[Event]) -> tuple[ImportSearch, ...]:
+def _imports(store: Store, events: list[Event]) -> tuple[ImportSearch, ...]:
     """The first ``papers.merged`` of each import run (H8-2), with the run's search details."""
     found: list[ImportSearch] = []
     seen: set[str] = set()
@@ -294,7 +295,7 @@ def _approved(stage: str) -> Callable[[Event], bool]:
     return lambda e: e.kind == "stage.approve" and e.stage == stage
 
 
-def _plan(store: ProjectStore, events: list[Event], merge: Event) -> PlanSearch:
+def _plan(store: Store, events: list[Event], merge: Event) -> PlanSearch:
     version = int(merge.data["plan_version"])
     end = _first_attempt(events, "plan_version", version)
     queries_by = _last_by(
@@ -364,7 +365,7 @@ def _database_search(database: str, query: str, run: SearchRun | None) -> Databa
     )
 
 
-def _round(store: ProjectStore, events: list[Event], merge: Event) -> CitationSearch:
+def _round(store: Store, events: list[Event], merge: Event) -> CitationSearch:
     version = int(merge.data["snowball_version"])
     end = _first_attempt(events, "snowball_version", version)
     approved_by = _last_by(events, end, _approved(merge.stage or SNOWBALL_CHECKPOINT))
@@ -799,7 +800,7 @@ def _num(value: int | None) -> str:
     return "" if value is None else str(value)
 
 
-def export_strategy(store: ProjectStore) -> list[str]:
+def export_strategy(store: Store) -> list[str]:
     """Write the appendix (Markdown and CSV) under ``reports/``; returns the file names."""
     strategy = search_strategy(store)
     store.write_report_artifact(STRATEGY_MD, search_strategy_md(strategy))

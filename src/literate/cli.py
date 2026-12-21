@@ -51,6 +51,7 @@ from literate.core.review_config import load_config, resolve_agent, review_budge
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import ProjectStore, StoreError
+from literate.core.store_api import Store
 from literate.core.views import View, checkpoint_view, plain
 from literate.evaluation import EvalError, run_eval, write_result
 from literate.export.report import export_all
@@ -139,7 +140,7 @@ def _root(args: argparse.Namespace) -> Path:
     return Path(args.projects_dir) if args.projects_dir else projects_root()
 
 
-def _open(args: argparse.Namespace) -> ProjectStore:
+def _open(args: argparse.Namespace) -> Store:
     return ProjectStore.open(_root(args), args.slug)
 
 
@@ -172,7 +173,7 @@ def cmd_new(args: argparse.Namespace, out: Output) -> int:
     out.fact("name", store.meta.name)
     out.fact("review_type", store.meta.review_type)
     out.fact("settings_bundle", store.meta.settings_bundle)
-    out.fact("path", str(store.path))
+    out.fact("path", store.location)
     out.fact("checkpoint", machine.current_checkpoint)
     out.fact("status", machine.status)
     out.fact(
@@ -516,7 +517,7 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
     return EXIT_FAILED
 
 
-def _question_lists(store: ProjectStore, paths: list[Path]) -> list[tuple[str, bytes]]:
+def _question_lists(store: Store, paths: list[Path]) -> list[tuple[str, bytes]]:
     """Read, name-check and parse every question list before anything is written.
 
     Each list is stored as ``files/<its name>``. Two lists with the same name, or a list whose name
@@ -545,7 +546,7 @@ def _question_lists(store: ProjectStore, paths: list[Path]) -> list[tuple[str, b
 
 
 def _runtime(
-    args: argparse.Namespace, store: ProjectStore
+    args: argparse.Namespace, store: Store
 ) -> tuple[CostTracker, AgentRuntime, str | None]:
     """The cost tracker, runtime and model of a run.
 

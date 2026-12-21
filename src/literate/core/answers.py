@@ -22,7 +22,8 @@ from literate.core.fulltext import review_papers
 from literate.core.models import Answer, Event, PageText, utcnow
 from literate.core.protocol import MAX_QUESTIONS, Protocol, Question, protocol_from_yaml
 from literate.core.quotes import check_quote
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 from literate.core.versions import question_versions, review_base, review_bases, review_versions
 
 REVIEW = "review"
@@ -246,7 +247,7 @@ def _short(exc: Exception) -> str:
     return text if len(text) <= _ERROR_CHARS else text[: _ERROR_CHARS - 1] + "…"
 
 
-def latest_agent_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
+def latest_agent_answers(store: Store) -> dict[str, dict[str, Answer]]:
     """Each paper's current agent answers, by paper id and question id.
 
     Current means by :data:`REVIEW_AGENT`, for the adopted protocol version, and recorded after the
@@ -268,7 +269,7 @@ def latest_agent_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
     return current
 
 
-def current_answers(store: ProjectStore) -> list[Answer]:
+def current_answers(store: Store) -> list[Answer]:
     """The current agent answers (:func:`latest_agent_answers`) of the included papers only."""
     included = set(review_papers(store))
     return [
@@ -279,9 +280,7 @@ def current_answers(store: ProjectStore) -> list[Answer]:
     ]
 
 
-def answered_papers(
-    store: ProjectStore, protocol: Protocol, *, agent_only: bool = False
-) -> set[str]:
+def answered_papers(store: Store, protocol: Protocol, *, agent_only: bool = False) -> set[str]:
     """Papers whose every question of ``protocol`` has a current agent answer or a person's.
 
     A person's answer settles its question (it is the final answer, :func:`final_answers`), so a
@@ -299,7 +298,7 @@ def answered_papers(
     }
 
 
-def latest_human_answers(store: ProjectStore) -> dict[str, dict[str, Answer]]:
+def latest_human_answers(store: Store) -> dict[str, dict[str, Answer]]:
     """Each paper's newest answers by a person, by paper id and question id.
 
     For the adopted protocol version; a send-back of ``review`` does not void them.
@@ -321,7 +320,7 @@ class FinalAnswer(BaseModel):
     source: Literal["person", "agent"]
 
 
-def final_answers(store: ProjectStore) -> dict[str, dict[str, FinalAnswer]]:
+def final_answers(store: Store) -> dict[str, dict[str, FinalAnswer]]:
     """Each included paper's final answer per question, in library and protocol order.
 
     Questions with neither a person's nor an agent's answer are left out.
@@ -342,7 +341,7 @@ def final_answers(store: ProjectStore) -> dict[str, dict[str, FinalAnswer]]:
     return final
 
 
-def adopted_questions(store: ProjectStore) -> list[str]:
+def adopted_questions(store: Store) -> list[str]:
     """The ids of the adopted protocol's extract questions (the ones answered per paper), in
     order; none before scoping is approved."""
     version = store.meta.protocol_version
@@ -350,7 +349,7 @@ def adopted_questions(store: ProjectStore) -> list[str]:
 
 
 def human_answer(
-    store: ProjectStore,
+    store: Store,
     protocol: Protocol,
     paper_id: str,
     question_id: str,
@@ -429,11 +428,11 @@ def verification(answer: Answer, by: str, version: int) -> Answer:
     )
 
 
-def _protocol(store: ProjectStore, version: int) -> Protocol:
+def _protocol(store: Store, version: int) -> Protocol:
     return protocol_from_yaml(store.read_version("protocol", version))
 
 
-def _pages(store: ProjectStore, paper_id: str) -> list[PageText]:
+def _pages(store: Store, paper_id: str) -> list[PageText]:
     try:
         return store.read_pages(paper_id)
     except UnknownRecordError:
@@ -446,7 +445,7 @@ FAILED_CHECKS = ("not_found", "wrong_page")
 """Quote-check results a person must always look at before ``review`` is approved."""
 
 
-def review_calibration_sample(store: ProjectStore) -> list[str]:
+def review_calibration_sample(store: Store) -> list[str]:
     """The first ``max(1, calibration_size // 4)`` included papers with page text, in a seeded
     per-paper order (the agent cannot be calibrated on a paper it cannot read)."""
     seed = f"{store.slug}:review-v{review_base(store)}"
@@ -496,7 +495,7 @@ def same_answer(agent: Answer, person: Answer) -> bool:
     return agent.found == person.found and key(agent) == key(person)
 
 
-def review_calibration_report(store: ProjectStore, protocol: Protocol) -> ReviewCalibration:
+def review_calibration_report(store: Store, protocol: Protocol) -> ReviewCalibration:
     """Pair the agent's current answers on the sample with the people's latest answers."""
     sample = review_calibration_sample(store)
     agent = latest_agent_answers(store)
@@ -540,7 +539,7 @@ def review_calibration_report(store: ProjectStore, protocol: Protocol) -> Review
     )
 
 
-def record_review_calibration(store: ProjectStore, protocol: Protocol) -> ReviewCalibration:
+def record_review_calibration(store: Store, protocol: Protocol) -> ReviewCalibration:
     """Append ``review_calibration.done`` once per protocol version and send-back, if complete."""
     report = review_calibration_report(store, protocol)
     if not report.complete:
@@ -575,7 +574,7 @@ def record_review_calibration(store: ProjectStore, protocol: Protocol) -> Review
     return report
 
 
-def answer_checks_due(store: ProjectStore) -> list[tuple[str, str]]:
+def answer_checks_due(store: Store) -> list[tuple[str, str]]:
     """``(paper, question)`` whose final answer is the agent's and needs a person's check.
 
     Always a failed quote check (:data:`FAILED_CHECKS`); every agent answer when the bundle's

@@ -34,7 +34,7 @@ from literate.core.snowball import (
     draft_to_yaml,
     selection_from_output,
 )
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
@@ -169,7 +169,7 @@ def run_snowball(
 
 
 def lookup_all(
-    store: ProjectStore,
+    store: Store,
     provider: ConnectorProvider,
     seeds: Sequence[PaperRecord],
     limit: int,
@@ -256,7 +256,7 @@ def candidates_draft(
     )
 
 
-def _first_message(store: ProjectStore, draft: SnowballDraft, request: str) -> str:
+def _first_message(store: Store, draft: SnowballDraft, request: str) -> str:
     parts = ["Propose which of these candidates belong in the review."]
     if request.strip():
         parts.append(f"The person asks:\n{request.strip()}")

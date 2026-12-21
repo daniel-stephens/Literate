@@ -39,7 +39,8 @@ from literate.core.machine import TransitionError
 from literate.core.models import Answer, Event, PageText, PaperRecord, QuoteCheck
 from literate.core.protocol import Protocol, Question, protocol_from_yaml
 from literate.core.quotes import check_quote
-from literate.core.store import ProjectStore, UnknownRecordError
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, data_text, record_agent_run, run_agent
@@ -377,7 +378,7 @@ def paper_message(
     ) + f"\n\n<paper>\n{head}\n{text}\n</paper>"
 
 
-def _pages(store: ProjectStore, paper_id: str) -> list[PageText]:
+def _pages(store: Store, paper_id: str) -> list[PageText]:
     try:
         return store.read_pages(paper_id)
     except UnknownRecordError:
@@ -385,7 +386,7 @@ def _pages(store: ProjectStore, paper_id: str) -> list[PageText]:
 
 
 def _failed(
-    store: ProjectStore, paper_id: str, stop_reason: str, reason: str, result: AgentResult
+    store: Store, paper_id: str, stop_reason: str, reason: str, result: AgentResult
 ) -> ReviewOutcome:
     reason = shorten(reason)
     store.append(
@@ -528,7 +529,7 @@ def run_review(
     )
 
 
-def _settled(store: ProjectStore, protocol: Protocol, sample: list[str]) -> set[str]:
+def _settled(store: Store, protocol: Protocol, sample: list[str]) -> set[str]:
     """Papers that need no agent run: answered in full by the agent, or by a person (H8-9), except
     a calibration sample paper, which the agent must answer so the calibration can compare it with
     the person (SPEC §2 rule 5)."""
@@ -536,7 +537,7 @@ def _settled(store: ProjectStore, protocol: Protocol, sample: list[str]) -> set[
     return {p for p in answered_papers(store, protocol) if p not in sample or p in by_agent}
 
 
-def _tally(store: ProjectStore) -> tuple[int, int, dict[str, int]]:
+def _tally(store: Store) -> tuple[int, int, dict[str, int]]:
     """Found and not-reported counts and quote checks of the current answers, in one read."""
     current = current_answers(store)
     checks = dict.fromkeys(QUOTE_CHECKS, 0)

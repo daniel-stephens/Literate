@@ -82,6 +82,7 @@ def test_pdf_inline(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
     assert response.headers["content-disposition"].startswith("inline")
+    assert response.headers["content-length"] == str(len(PDF))
     assert response.content == PDF
 
 

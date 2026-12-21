@@ -16,9 +16,9 @@ from __future__ import annotations
 import importlib
 from collections.abc import Callable
 
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
-Check = Callable[[ProjectStore, str], str | None]
+Check = Callable[[Store, str], str | None]
 """``check(store, by)``: ``None`` to allow approval, else the reason it is refused."""
 
 APPROVAL_CHECKS: dict[str, list[Check]] = {}
@@ -58,7 +58,7 @@ def _load() -> None:
         _loaded = True
 
 
-def blocking_reason(store: ProjectStore, checkpoint: str, by: str) -> str | None:
+def blocking_reason(store: Store, checkpoint: str, by: str) -> str | None:
     """The first reason a registered check gives for refusing to approve ``checkpoint``, or
     ``None`` when every check passes (or none is registered)."""
     _load()

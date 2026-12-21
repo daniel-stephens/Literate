@@ -33,7 +33,7 @@ from literate.core.decisions import (
 from literate.core.learning import HOLDOUT_ACCEPTED, HOLDOUT_DONE, learning_needs
 from literate.core.machine import TransitionError
 from literate.core.models import Event
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.versions import screening_base, screening_versions
 
 HOLDOUT_SIZE = 10
@@ -72,7 +72,7 @@ class CheckState(BaseModel):
     latest: Check | None = None
 
 
-def checks(store: ProjectStore) -> list[Check]:
+def checks(store: Store) -> list[Check]:
     """The recorded checks under the current criteria, oldest first, each with any acceptance."""
     versions = screening_versions(store)
     since = since_send_back(store)  # a send-back voids the screening a check measured
@@ -100,7 +100,7 @@ def checks(store: ProjectStore) -> list[Check]:
     return found
 
 
-def check_state(store: ProjectStore, sample: Sequence[str]) -> CheckState:
+def check_state(store: Store, sample: Sequence[str]) -> CheckState:
     """The check due for this (labelled) ``sample``, or how the latest one stands.
 
     A failed check stays the state until the sample grows (another round) or the person goes
@@ -123,7 +123,7 @@ def check_state(store: ProjectStore, sample: Sequence[str]) -> CheckState:
     return CheckState(status="pending", papers=tuple(papers), latest=latest)
 
 
-def pending_check(store: ProjectStore) -> tuple[str, ...]:
+def pending_check(store: Store) -> tuple[str, ...]:
     """The papers of a check due now, or ``()``: only once the calibration sample is labelled and
     the learning rounds (if any) are complete, so no paper is named before it can stay blind."""
     sample = calibration_sample(store)
@@ -136,7 +136,7 @@ def pending_check(store: ProjectStore) -> tuple[str, ...]:
     return state.papers if state.status == "pending" else ()
 
 
-def record_check(store: ProjectStore, papers: Sequence[str], sample_size: int) -> Check:
+def record_check(store: Store, papers: Sequence[str], sample_size: int) -> Check:
     """Measure the agent against the person's labels on ``papers`` and record it (``holdout.done``).
 
     An undefined kappa (both sides always gave one value) does not pass: it shows no agreement
@@ -172,7 +172,7 @@ def record_check(store: ProjectStore, papers: Sequence[str], sample_size: int) -
     return check
 
 
-def accept_check(store: ProjectStore, reason: str, by: str) -> Check:
+def accept_check(store: Store, reason: str, by: str) -> Check:
     """A person goes ahead after a failed check, with a reason the checklist reports.
 
     Raises:

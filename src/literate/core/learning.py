@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.decisions import latest_human_decisions
 from literate.core.models import DecisionValue
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.core.versions import screening_versions
 
 ROUND_SIZE = 5
@@ -75,7 +75,7 @@ class RoundDisagreement(BaseModel):
     reason: str
 
 
-def learning_rounds(store: ProjectStore) -> list[LearningRound]:
+def learning_rounds(store: Store) -> list[LearningRound]:
     """The rounds under a protocol version with the current criteria, oldest first."""
     versions = screening_versions(store)
     rounds = []
@@ -86,7 +86,7 @@ def learning_rounds(store: ProjectStore) -> list[LearningRound]:
     return rounds
 
 
-def failed_checks(store: ProjectStore) -> int:
+def failed_checks(store: Store) -> int:
     """Blind checks under the current criteria, since the latest ``filter`` send-back, that fell
     below the threshold (H3-6); :func:`~literate.core.holdout.checks` applies both cut-offs."""
     from literate.core.holdout import checks  # the one reader of the check log; avoids a cycle
@@ -94,13 +94,13 @@ def failed_checks(store: ProjectStore) -> int:
     return sum(not c.passed for c in checks(store))
 
 
-def learning_target(store: ProjectStore) -> int:
+def learning_target(store: Store) -> int:
     """How many calibration papers the rounds fill: ``calibration_size``, and one more round of
     :data:`ROUND_SIZE` for each failed blind check (H3-6)."""
     return store.settings.calibration_size + ROUND_SIZE * failed_checks(store)
 
 
-def check_settled(store: ProjectStore) -> bool:
+def check_settled(store: Store) -> bool:
     """The latest blind check passed, or a person went ahead after it (H3-6)."""
     from literate.core.holdout import checks  # the one reader of the check log; avoids a cycle
 
@@ -115,7 +115,7 @@ def round_one(seeded_sample: Sequence[str], labelled: Collection[str], size: int
     return [p for p in seeded_sample if p in first or p in labelled][:size]
 
 
-def rounds_sample(store: ProjectStore, seeded: Sequence[str]) -> list[str] | None:
+def rounds_sample(store: Store, seeded: Sequence[str]) -> list[str] | None:
     """The sample once rounds exist: round 1 (as round 2 recorded it, else the first
     :data:`ROUND_SIZE` of ``seeded``) and the papers chosen since, in order, still in the library,
     up to ``calibration_size``; ``None`` while no round has started (the seeded sample holds)."""
@@ -146,7 +146,7 @@ def least_sure(pool: Sequence[PoolVerdict], n: int) -> list[str]:
     return [v.paper_id for _, v in sorted(enumerate(pool), key=rank)[: max(0, n)]]
 
 
-def learning_needs(store: ProjectStore, sample: Sequence[str]) -> str | None:
+def learning_needs(store: Store, sample: Sequence[str]) -> str | None:
     """Why screening must wait for another round, or ``None``: rounds are under way and the
     sample is short of ``calibration_size`` while the library has more papers."""
     if not learning_rounds(store) or check_settled(store):
@@ -163,7 +163,7 @@ def learning_needs(store: ProjectStore, sample: Sequence[str]) -> str | None:
     )
 
 
-def round_disagreements(store: ProjectStore) -> list[RoundDisagreement]:
+def round_disagreements(store: Store) -> list[RoundDisagreement]:
     """Chosen papers whose person's current label differs from the agent's pool verdict, in round
     order: what the guide got wrong, for the guide agent to learn from (H3-5)."""
     human = latest_human_decisions(store)

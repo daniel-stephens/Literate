@@ -32,7 +32,6 @@ import json
 import subprocess
 import zipfile
 from collections import Counter, defaultdict
-from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
@@ -58,7 +57,8 @@ from literate.core.learning import learning_rounds
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
 from literate.core.prisma import prisma_2020, uses_prisma_2020
-from literate.core.store import DocumentKind, ProjectStore, UnknownRecordError
+from literate.core.store import DocumentKind, UnknownRecordError
+from literate.core.store_api import Store
 from literate.core.studies import studies
 from literate.core.synthesis_plan import approved_plan, plan_version_of
 from literate.core.versions import screening_versions
@@ -164,7 +164,7 @@ def git_commit() -> str:
 # ---- sections ------------------------------------------------------------------------------------
 
 
-def _protocol(doc: _Doc, store: ProjectStore) -> None:
+def _protocol(doc: _Doc, store: Store) -> None:
     meta = store.meta
     doc.add("## Protocol and registration", "")
     if meta.protocol_version == 0:
@@ -195,7 +195,7 @@ def _protocol(doc: _Doc, store: ProjectStore) -> None:
     doc.add("")
 
 
-def _search(doc: _Doc, store: ProjectStore) -> None:
+def _search(doc: _Doc, store: Store) -> None:
     doc.add("## Search", "")
     runs = []
     for run_id in store.list_search_runs():
@@ -274,7 +274,7 @@ def _search(doc: _Doc, store: ProjectStore) -> None:
     )
 
 
-def _before_reveal(store: ProjectStore, stage: str) -> dict[str, Decision]:
+def _before_reveal(store: Store, stage: str) -> dict[str, Decision]:
     """The agent's decision per paper as it stood when the person first saw a verdict."""
     current = latest_agent_decisions(store, stage)
     revealed: dict[str, datetime] = {}
@@ -291,7 +291,7 @@ def _before_reveal(store: ProjectStore, stage: str) -> dict[str, Decision]:
     return {p: earlier.get(p, d) for p, d in current.items()}
 
 
-def _screening(doc: _Doc, store: ProjectStore, stage: str) -> dict[str, int]:
+def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
     """One phase's paragraph; returns the counts the AI statement needs."""
     k = f"{stage}."
     doc.add(f"## {PHASES[stage]}", "")
@@ -388,7 +388,7 @@ def _screening(doc: _Doc, store: ProjectStore, stage: str) -> dict[str, int]:
     return {"agent": len(agent), "unchecked": unchecked, "overturns": overturned}
 
 
-def _calibration(doc: _Doc, store: ProjectStore) -> None:
+def _calibration(doc: _Doc, store: Store) -> None:
     cal = calibration_report(store)
     ev = "../decisions.jsonl"
     if not cal.labelled:
@@ -448,7 +448,7 @@ def _calibration(doc: _Doc, store: ProjectStore) -> None:
     )
 
 
-def _retrieval(doc: _Doc, store: ProjectStore) -> None:
+def _retrieval(doc: _Doc, store: Store) -> None:
     doc.add("## Reports not retrieved", "")
     latest = {r.paper_id: r for r in store.read("retrievals")}
     missing = [r for r in latest.values() if r.status == "not_retrieved"]
@@ -466,7 +466,7 @@ def _retrieval(doc: _Doc, store: ProjectStore) -> None:
     )
 
 
-def _extraction(doc: _Doc, store: ProjectStore) -> int:
+def _extraction(doc: _Doc, store: Store) -> int:
     doc.add("## Data extraction", "")
     rows = [a for row in final_answers(store).values() for a in row.values()]
     if not rows:
@@ -492,7 +492,7 @@ def _extraction(doc: _Doc, store: ProjectStore) -> int:
     return len(rows) - by_person
 
 
-def _appraisal(doc: _Doc, store: ProjectStore) -> int:
+def _appraisal(doc: _Doc, store: Store) -> int:
     doc.add("## Quality appraisal", "")
     records = store.read("appraisals")
     if store.settings.appraisal_tool is None and not records:
@@ -536,7 +536,7 @@ def _appraisal(doc: _Doc, store: ProjectStore) -> int:
     return sum(1 for k in agent if k not in person)
 
 
-def _synthesis(doc: _Doc, store: ProjectStore) -> None:
+def _synthesis(doc: _Doc, store: Store) -> None:
     doc.add("## Synthesis plan and certainty", "")
     documents: tuple[tuple[DocumentKind, str, str], ...] = (
         ("synthesis_plan", "Synthesis plan", "synthesis-plan"),
@@ -562,7 +562,7 @@ def _synthesis(doc: _Doc, store: ProjectStore) -> None:
     doc.add("")
 
 
-def _costs(doc: _Doc, store: ProjectStore) -> None:
+def _costs(doc: _Doc, store: Store) -> None:
     doc.add("## Models, runtime and cost", "")
     costs = store.read("costs")
     src = "../costs.jsonl"
@@ -624,7 +624,7 @@ AGENT_ROLES: tuple[tuple[str, str], ...] = (
 not listed here is still reported, by its id, so no role the log holds is left out (#430)."""
 
 
-def agent_roles(store: ProjectStore) -> dict[str, int]:
+def agent_roles(store: Store) -> dict[str, int]:
     """Completed agent runs per role id, read from the ``agent.run`` events, in pipeline order.
 
     The filter agent's runs at ``scoping`` are the criteria trial (``criteria-trial``). A run that
@@ -692,7 +692,7 @@ def _ai_statement(
     )
 
 
-def methods(store: ProjectStore) -> tuple[str, dict[str, str]]:
+def methods(store: Store) -> tuple[str, dict[str, str]]:
     """``methods.md`` for ``store``, and each linked number by its key."""
     doc = _Doc()
     doc.add(
@@ -719,26 +719,6 @@ def methods(store: ProjectStore) -> tuple[str, dict[str, str]]:
 # ---- the data bundle -----------------------------------------------------------------------------
 
 
-def _files(root: Path, names: Iterable[str]) -> list[Path]:
-    """Regular, non-hidden files under ``names`` (files or folders), sorted; links are skipped."""
-    found: list[Path] = []
-    for name in names:
-        path = root / name
-        if path.is_symlink():
-            continue
-        if path.is_file():
-            found.append(path)
-        elif path.is_dir():
-            found.extend(
-                p
-                for p in path.rglob("*")
-                if p.is_file()
-                and not p.is_symlink()
-                and not any(part.startswith(".") for part in p.relative_to(root).parts)
-            )
-    return sorted(found)
-
-
 def _entry(name: str) -> zipfile.ZipInfo:
     """A zip entry with a fixed time, so the same records give the same bundle."""
     info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -746,26 +726,22 @@ def _entry(name: str) -> zipfile.ZipInfo:
     return info
 
 
-def availability_zip(store: ProjectStore) -> bytes:
+def availability_zip(store: Store) -> bytes:
     """The data bundle: records, protocol versions, searches and reports, with a manifest."""
-    root = store.path
     entries, withheld = [], []
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in _files(root, (*BUNDLED, *BUNDLED_DIRS)):
-            rel = path.relative_to(root).as_posix()
+        for rel, data in store.layout_files((*BUNDLED, *BUNDLED_DIRS)):
             if rel == f"reports/{AVAILABILITY_ZIP}":
                 continue
-            data = path.read_bytes()
             entries.append(
                 {"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             )
             archive.writestr(_entry(rel), data)
-        for path in _files(root, WITHHELD_DIRS):
-            data = path.read_bytes()
+        for rel, data in store.layout_files(WITHHELD_DIRS):
             withheld.append(
                 {
-                    "path": path.relative_to(root).as_posix(),
+                    "path": rel,
                     "bytes": len(data),
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "why": "uploaded file; may be copyrighted, so listed by hash only",
@@ -785,7 +761,7 @@ def availability_zip(store: ProjectStore) -> bytes:
     return buffer.getvalue()
 
 
-def export_methods(store: ProjectStore) -> list[str]:
+def export_methods(store: Store) -> list[str]:
     """Write ``reports/methods.md``, then ``reports/availability.zip`` (which holds it)."""
     text, _ = methods(store)
     store.write_report_artifact(METHODS_MD, text)

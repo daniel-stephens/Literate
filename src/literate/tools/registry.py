@@ -25,7 +25,7 @@ import jsonschema
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from literate.core.models import Event
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import ToolCall, ToolResult, ToolSpec
 from literate.tools.allowlists import ordered_allowed_tools
 
@@ -56,7 +56,7 @@ class ToolContext(BaseModel):
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
 
-    store: ProjectStore
+    store: Store
     checkpoint: str
     protocol_version: int = Field(default=0, ge=0)
     by: str = "agent"

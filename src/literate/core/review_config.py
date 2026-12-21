@@ -23,7 +23,8 @@ from literate.connectors.base import (
 )
 from literate.core.machine import require_human
 from literate.core.models import Event
-from literate.core.store import CONFIG_FILE, ProjectStore
+from literate.core.store import CONFIG_FILE
+from literate.core.store_api import Store
 from literate.runtime.cost import BUDGET_ENV, budget_from_env
 from literate.runtime.select import RUNTIME_NAMES
 
@@ -97,7 +98,7 @@ def http_url(value: str | None) -> str | None:
     return value.rstrip("/")
 
 
-def load_config(store: ProjectStore) -> ReviewConfig:
+def load_config(store: Store) -> ReviewConfig:
     """The review's config; the defaults when it has none.
 
     Raises:
@@ -124,7 +125,7 @@ def review_budget(config: ReviewConfig) -> float:
     return ceiling if config.budget_usd is None else min(config.budget_usd, ceiling)
 
 
-def save_config(store: ProjectStore, values: dict[str, Any], by: str) -> ReviewConfig:
+def save_config(store: Store, values: dict[str, Any], by: str) -> ReviewConfig:
     """Validate and write ``values`` as the whole config, and record who changed it.
 
     A changed budget may not exceed the server's ``$LITERATE_BUDGET_USD`` nor fall below what the
@@ -149,7 +150,7 @@ def save_config(store: ProjectStore, values: dict[str, Any], by: str) -> ReviewC
     return config
 
 
-def _check_budget(store: ProjectStore, budget: float | None) -> None:
+def _check_budget(store: Store, budget: float | None) -> None:
     """Refuse a new ``budget`` above the server's ceiling or below the review's spending."""
     if budget is None:
         return
@@ -206,7 +207,7 @@ def resolve_agent(
 ConnectorProvider = Callable[[str], Connector]
 
 
-def review_connectors(store: ProjectStore) -> ConnectorProvider:
+def review_connectors(store: Store) -> ConnectorProvider:
     """Builds connectors from the environment, refusing the databases the review turned off.
 
     A refused database raises :class:`ConnectorUnavailableError`, so searches and lookups record

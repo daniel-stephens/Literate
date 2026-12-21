@@ -34,7 +34,7 @@ from literate.core.models import Decision, Event
 from literate.core.overturns import GUIDE_AGENT, overturns
 from literate.core.overturns import GUIDE_DRAFTED as OVERTURN_GUIDE_DRAFTED
 from literate.core.protocol import Protocol, protocol_from_yaml
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, data_text, record_agent_run, run_agent
@@ -224,7 +224,7 @@ def draft_guide(
 
 
 def guide_request(
-    store: ProjectStore, protocol: Protocol, decided: dict[str, Decision], request: str = ""
+    store: Store, protocol: Protocol, decided: dict[str, Decision], request: str = ""
 ) -> str:
     """The guide agent's message: criteria, decided papers, notes, chat and the guide in force."""
     criteria = "\n".join(
@@ -322,7 +322,7 @@ def _since(version: int | None, current: int | None) -> str:
     return " (an older guide: a later rule may fix it)"
 
 
-def _failed(store: ProjectStore, stop_reason: str, reason: str, result: Any) -> GuideOutcome:
+def _failed(store: Store, stop_reason: str, reason: str, result: Any) -> GuideOutcome:
     reason = shorten(reason)
     store.append(
         "events",

@@ -30,7 +30,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Protocol, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Protocol, overload, runtime_checkable
 
 if TYPE_CHECKING:
     from literate.core.models import (
@@ -61,24 +61,22 @@ class StoredFile:
     modified: datetime
 
 
-REACH_PAST: dict[str, tuple[str, ...]] = {
-    "path": (
-        "location",  # cli.py (shown), core/jobs.py (lock key), runtime/codex_adapter.py (reopen)
-        "read_events_since",  # api/app.py events stream
-        "last_event_number",  # api/app.py events stream, new_only
-        "layout_files",  # export/methods.py availability bundle
-    ),
-    "version_path": ("version_info", "read_version"),  # api/app.py report listing and download
-    "report_artifact_path": ("report_artifact_info", "read_report_artifact_bytes"),
-    "file_path": ("open_file",),  # api/app.py PDF view
-    "_write_meta": ("update_meta",),  # private; create() writes the first meta
-}
-"""``ProjectStore`` members that are not in :class:`Store`, each with the members that replace it.
-The call sites switch in H10-2; until then the test allows exactly these uses."""
+REACH_PAST: dict[str, tuple[str, ...]] = {}
+"""``ProjectStore`` members that code outside the store still uses although they are not in
+:class:`Store`, each with the members that replace it. Empty since H10-2 switched the last call
+sites (``path`` to ``location``, ``read_events_since``, ``last_event_number`` and
+``layout_files``; ``version_path`` to ``version_info`` and ``read_version``;
+``report_artifact_path`` to ``report_artifact_info`` and ``read_report_artifact_bytes``;
+``file_path`` to ``open_file``; ``_write_meta`` to ``update_meta``); keep it empty."""
 
 
+@runtime_checkable
 class Store(Protocol):
-    """One project's records. Open one with :meth:`open` or :meth:`create`."""
+    """One project's records. Open one with :meth:`open` or :meth:`create`.
+
+    Runtime-checkable, so a pydantic field typed ``Store`` (``ToolContext.store``) still refuses
+    an object that is not a store; the check looks only at which members exist.
+    """
 
     # ---- projects ----------------------------------------------------------------------------
 

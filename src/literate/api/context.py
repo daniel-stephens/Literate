@@ -15,6 +15,7 @@ from typing import Any
 
 from literate.core.flow import ProjectFlow
 from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 ROUTER_MODULES: tuple[str, ...] = (
     "literate.api.appraisal",  # H8-5
@@ -39,11 +40,11 @@ class ApiContext:
     """Hold a project's lock for a write; refuses while a job runs on the project."""
     flow: Callable[[str], ProjectFlow]
     """The project's flow (build it inside ``writing``)."""
-    runtime_for: Callable[[ProjectStore, str | None, str | None], tuple[Any, Any, str | None]]
+    runtime_for: Callable[[Store, str | None, str | None], tuple[Any, Any, str | None]]
     """``(tracker, runtime, model)`` for an agent run: the request's choice, else the config's."""
     projects: Any
     """The app's job manager, for agent runs in the background."""
 
-    def store(self, slug: str) -> ProjectStore:
+    def store(self, slug: str) -> Store:
         """Open the project ``slug`` (404 through the app's handler when it does not exist)."""
         return ProjectStore.open(self.root, slug)

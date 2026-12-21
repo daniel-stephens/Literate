@@ -22,7 +22,8 @@ from __future__ import annotations
 from typing import TypeAlias
 
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
-from literate.core.store import ProjectStore, StoreError
+from literate.core.store import StoreError
+from literate.core.store_api import Store
 
 ADOPTION_EVENTS = ("protocol.adopted", "protocol.amended")
 """Events whose ``data.version`` is a protocol version the project adopted."""
@@ -32,7 +33,7 @@ CriteriaKey: TypeAlias = tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str
 QuestionKey: TypeAlias = tuple[str, str, tuple[str, ...], str] | None
 
 
-def adopted_versions(store: ProjectStore) -> list[int]:
+def adopted_versions(store: Store) -> list[int]:
     """Every protocol version the project has adopted, ascending, the current one included.
 
     An adoption is known from its event, from ``project.yaml`` (the version in force), or from a
@@ -51,7 +52,7 @@ def adopted_versions(store: ProjectStore) -> list[int]:
     return sorted(versions)
 
 
-def _protocols(store: ProjectStore) -> dict[int, Protocol]:
+def _protocols(store: Store) -> dict[int, Protocol]:
     """The readable adopted versions. One that cannot be read is left out: a record made under it
     then counts only under that version itself, as before H1-11a, and the stage that reads the
     protocol in force raises its own error for it."""
@@ -78,7 +79,7 @@ def _question_key(protocol: Protocol, question_id: str) -> QuestionKey:
     return None
 
 
-def screening_versions(store: ProjectStore) -> frozenset[int]:
+def screening_versions(store: Store) -> frozenset[int]:
     """Adopted versions with the same criteria as the current one (the current one included)."""
     current = store.meta.protocol_version
     protocols = _protocols(store)
@@ -88,7 +89,7 @@ def screening_versions(store: ProjectStore) -> frozenset[int]:
     return frozenset(v for v, p in protocols.items() if _criteria(p) == wanted)
 
 
-def question_versions(store: ProjectStore) -> dict[str, frozenset[int]]:
+def question_versions(store: Store) -> dict[str, frozenset[int]]:
     """Per question of the current protocol, the adopted versions holding the same question."""
     return _question_versions(store.meta.protocol_version, _protocols(store))
 
@@ -103,7 +104,7 @@ def _question_versions(current: int, protocols: dict[int, Protocol]) -> dict[str
     return out
 
 
-def review_versions(store: ProjectStore) -> frozenset[int]:
+def review_versions(store: Store) -> frozenset[int]:
     """Adopted versions whose extract questions (the ones the review calibration compares) are all
     the same as the current one's; gap questions have no per-paper answers and do not count."""
     current = store.meta.protocol_version
@@ -121,12 +122,12 @@ def review_versions(store: ProjectStore) -> frozenset[int]:
     return frozenset(v for v in common if len(protocols[v].extract_questions) == count)
 
 
-def screening_base(store: ProjectStore) -> int:
+def screening_base(store: Store) -> int:
     """The earliest version in :func:`screening_versions`: the seed of the screening samples."""
     return min(screening_versions(store))
 
 
-def review_base(store: ProjectStore) -> int:
+def review_base(store: Store) -> int:
     """The seed of the review sample, kept along a chain of amendments.
 
     Walking the adopted versions in order, a version that shares at least one extract question
@@ -138,7 +139,7 @@ def review_base(store: ProjectStore) -> int:
     return review_bases(store).get(current, current)
 
 
-def review_bases(store: ProjectStore) -> dict[int, int]:
+def review_bases(store: Store) -> dict[int, int]:
     """:func:`review_base` of every adopted version, by version.
 
     Two lines of versions can merge: v1 {Q1} and v2 {Q2} have their own samples, and v3 {Q1, Q2}

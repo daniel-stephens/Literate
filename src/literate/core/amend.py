@@ -43,7 +43,7 @@ from literate.core.machine import ApprovalError, TransitionError, require_human
 from literate.core.models import Event
 from literate.core.protocol import Protocol, protocol_from_yaml, protocol_to_yaml
 from literate.core.stages import CHECKPOINTS
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 
 MAX_REASON = 1000
 
@@ -236,7 +236,7 @@ def amend_protocol(flow: ProjectFlow, text: str, reason: str, by: str) -> Amendm
     return amendment
 
 
-def _update_brief(store: ProjectStore, amendment: Amendment, protocol: Protocol) -> None:
+def _update_brief(store: Store, amendment: Amendment, protocol: Protocol) -> None:
     """Show the amended protocol in the brief; a failure is recorded, never raised (the amendment
     stands, as an approval does)."""
     try:
@@ -270,7 +270,7 @@ def _update_brief(store: ProjectStore, amendment: Amendment, protocol: Protocol)
     )
 
 
-def amendments(store: ProjectStore) -> list[Amendment]:
+def amendments(store: Store) -> list[Amendment]:
     """Every amendment, oldest first."""
     return [
         Amendment(**{**e.data, "by": e.by})

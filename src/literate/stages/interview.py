@@ -29,7 +29,7 @@ from literate.core.attachments import attachments_text
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import ChatMessage, Event
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.runtime.base import AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.skills import method_for
@@ -279,12 +279,12 @@ def scoping_interview(
         record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
 
 
-def _interview_events(store: ProjectStore) -> list[Event]:
+def _interview_events(store: Store) -> list[Event]:
     """The interview's turns, oldest first, from one read of the events log."""
     return [e for e in store.read("events") if e.kind == UNDERSTOOD]
 
 
-def latest_understanding(store: ProjectStore) -> tuple[UnderstoodItem, ...]:
+def latest_understanding(store: Store) -> tuple[UnderstoodItem, ...]:
     """The interview's latest summary; empty before the first interview turn."""
     return _latest_understanding(_interview_events(store))
 
@@ -295,7 +295,7 @@ def _latest_understanding(events: list[Event]) -> tuple[UnderstoodItem, ...]:
     return tuple(UnderstoodItem(**item) for item in events[-1].data.get("understanding", []))
 
 
-def interview_ready(store: ProjectStore) -> bool:
+def interview_ready(store: Store) -> bool:
     """Whether the latest interview turn said it has enough to draft."""
     events = _interview_events(store)
     return bool(events[-1].data.get("ready", False)) if events else False
@@ -309,7 +309,7 @@ def _turns_asked(events: list[Event]) -> list[bool]:
     ]
 
 
-def questions_asked(store: ProjectStore) -> int:
+def questions_asked(store: Store) -> int:
     """How many questions the interview has asked; check-ins are not counted."""
     return sum(_turns_asked(_interview_events(store)))
 
@@ -323,7 +323,7 @@ def _checked_in_after_limit(turns: list[bool]) -> bool:
     return False
 
 
-def question_limit(store: ProjectStore) -> int:
+def question_limit(store: Store) -> int:
     """The most questions the interview may ask now: :data:`QUESTION_LIMIT`, and
     :data:`EXTRA_QUESTIONS` more once it has checked in after reaching that limit."""
     return _question_limit(_turns_asked(_interview_events(store)))
@@ -333,7 +333,7 @@ def _question_limit(turns: list[bool]) -> int:
     return QUESTION_LIMIT + (EXTRA_QUESTIONS if _checked_in_after_limit(turns) else 0)
 
 
-def must_check_in(store: ProjectStore) -> bool:
+def must_check_in(store: Store) -> bool:
     """Whether the next interview turn must ask whether to draft rather than ask a question: the
     limit is reached and either no check-in has followed it or the extra questions are used up."""
     return _must_check_in(_turns_asked(_interview_events(store)))
@@ -389,7 +389,7 @@ def _count_text(turns: list[bool], check_in: bool) -> str:
     return f"{said} You may ask {limit - asked} more before you check in."
 
 
-def conversation_text(store: ProjectStore) -> str | None:
+def conversation_text(store: Store) -> str | None:
     """The scoping conversation so far and the latest summary, for the drafting agent; ``None``
     when there has been no conversation."""
     history = _scoping_chat(store)
@@ -408,7 +408,7 @@ def conversation_text(store: ProjectStore) -> str | None:
     return "\n\n".join(parts)
 
 
-def _scoping_chat(store: ProjectStore) -> list[ChatMessage]:
+def _scoping_chat(store: Store) -> list[ChatMessage]:
     return [m for m in store.read("chat") if m.stage == CHECKPOINT][-HISTORY:]
 
 

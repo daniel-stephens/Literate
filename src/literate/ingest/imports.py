@@ -28,7 +28,8 @@ from literate.core.dedupe import dedupe
 from literate.core.flow import MAX_MERGES_LOGGED, PAPERS_FAILED, PAPERS_MERGED, ProjectFlow
 from literate.core.machine import TransitionError, require_human
 from literate.core.models import Event, PaperRecord, SearchRun
-from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
+from literate.core.store import CorruptProjectError, UnknownRecordError
+from literate.core.store_api import Store
 from literate.ingest.exports import ExportError, ExportFormat, ExportRecord, parse_export
 from literate.ingest.ingest import ID_HEX, ID_PREFIX
 from literate.ingest.upload import CHECKPOINT, check_uploads, library_summary
@@ -108,7 +109,7 @@ def check_details(details: SearchDetails) -> SearchDetails:
     )
 
 
-def imported_runs(store: ProjectStore) -> tuple[list[SearchRun], list[tuple[str, str]]]:
+def imported_runs(store: Store) -> tuple[list[SearchRun], list[tuple[str, str]]]:
     """The import runs whose records were merged into the library, in import order, and
     ``(run_id, reason)`` for each merged import whose run cannot be read."""
     runs: list[SearchRun] = []

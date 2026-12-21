@@ -30,7 +30,8 @@ from literate.core.stages import (
     next_checkpoint,
     stage_of,
 )
-from literate.core.store import CorruptProjectError, ProjectStore
+from literate.core.store import CorruptProjectError
+from literate.core.store_api import Store
 
 AUTO_APPROVE_ENV = "LITERATE_AUTO_APPROVE"
 AUTO_APPROVER = "auto"
@@ -57,7 +58,7 @@ def auto_approve_enabled() -> bool:
 
 
 class StageMachine:
-    """Checkpoint transitions for one project, persisted through its :class:`ProjectStore`.
+    """Checkpoint transitions for one project, persisted through its store.
 
     Transitions (``stage`` must be the current checkpoint):
 
@@ -75,7 +76,7 @@ class StageMachine:
     ========================  ====================================  ==================
     """
 
-    def __init__(self, store: ProjectStore) -> None:
+    def __init__(self, store: Store) -> None:
         self._store = store
         meta = store.meta
         replayed = self._replay()

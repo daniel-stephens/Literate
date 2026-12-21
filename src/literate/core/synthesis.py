@@ -29,7 +29,7 @@ from literate.core.gates import approval_check
 from literate.core.models import PaperRecord
 from literate.core.prisma import reported_identification
 from literate.core.protocol import MAX_RESEARCH_QUESTIONS, Protocol
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.citations import citation_keys
 
 MAX_TEXT = 4000
@@ -314,7 +314,7 @@ def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -
     )
 
 
-def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol) -> str:
+def render_report(synthesis: Synthesis, store: Store, protocol: Protocol) -> str:
     """The report as Markdown (see the module doc); the same inputs give the same text."""
     papers = {pid: store.read_paper(pid) for pid in store.list_papers()}
     keys = citation_keys([papers[pid] for pid in store.list_papers()])
@@ -488,7 +488,7 @@ def cited_papers(synthesis: Synthesis, included: list[str]) -> list[str]:
     return list(dict.fromkeys([*synthesis.cited(), *prose_citations(synthesis, included)]))
 
 
-def report_cited(store: ProjectStore, report: str) -> list[str]:
+def report_cited(store: Store, report: str) -> list[str]:
     """The included papers a rendered report lists under References, in library order: the
     report's citations, as :func:`render_report` writes them (keep the two in step)."""
     _, found, references = report.rpartition("\n## References\n")
@@ -501,7 +501,7 @@ def report_cited(store: ProjectStore, report: str) -> list[str]:
 
 
 @approval_check("synthesis")
-def report_cites_included_papers(store: ProjectStore, by: str) -> str | None:
+def report_cites_included_papers(store: Store, by: str) -> str | None:
     """Refuse to approve ``synthesis`` while papers are included and the latest report cites none
     of them (H8-11): a synthesis with no citations is not a synthesis of the evidence. With no
     included papers, the "nothing to synthesise" report may be approved."""

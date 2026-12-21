@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 
 from literate.core.prisma import Prisma, Prisma2020, prisma_flow, render_prisma
-from literate.core.store import ProjectStore
+from literate.core.store_api import Store
 from literate.export.appraisal import APPRAISAL_ARTIFACT, export_appraisal
 from literate.export.checklist import CHECKLIST_CSV, CHECKLIST_MD, export_checklist
 from literate.export.citations import BIBTEX_ARTIFACT, CSV_ARTIFACT, export_library
@@ -56,7 +56,7 @@ CHECKLIST_2020_FILES = (CHECKLIST_2020_MD, CHECKLIST_2020_CSV)
 """The checklist files a review reported against PRISMA 2020 gets instead of PRISMA-ScR's."""
 
 
-def export_files(store: ProjectStore) -> tuple[str, ...]:
+def export_files(store: Store) -> tuple[str, ...]:
     """The files :func:`export_all` writes for ``store``: :data:`EXPORT_FILES`, with the PRISMA
     2020 checklist in place of PRISMA-ScR's for a review reported against PRISMA 2020."""
     if store.settings.reporting_checklist != PRISMA_2020_BUNDLE:
@@ -65,7 +65,7 @@ def export_files(store: ProjectStore) -> tuple[str, ...]:
     return tuple(swap.get(name, name) for name in EXPORT_FILES)
 
 
-def export_all(store: ProjectStore) -> tuple[list[str], Prisma | Prisma2020]:
+def export_all(store: Store) -> tuple[list[str], Prisma | Prisma2020]:
     """Write all exports; returns the file names (under ``reports/``) and the PRISMA counts.
 
     A systematic review's ``prisma.json`` and ``prisma.md`` hold the PRISMA 2020 two-phase flow
