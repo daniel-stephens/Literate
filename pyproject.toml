@@ -20,6 +20,10 @@ dependencies = [
     "mcp==1.30.0",  # 2.x needs pydantic>=2.12; pydantic is pinned to 2.11.7
     "uvicorn==0.54.0",
     "httpx2==2.14.0",
+    "django==5.2.20",  # the LTS line; 6.x needs Python 3.12+
+    "django-ninja==1.8.0",
+    "psycopg[binary]==3.3.10",
+    "dj-database-url==3.2.0",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +34,9 @@ dev = [
     "types-PyYAML==6.0.12.20250516",
     "types-jsonschema==4.26.0.20261006",
     "httpx==0.28.1",
+    "pytest-django==4.14.0",
+    "django-stubs==5.2.9",
+    "django-stubs-ext==5.2.9",
 ]
 
 [project.scripts]
@@ -55,7 +62,7 @@ python_version = "3.11"
 strict = true
 warn_unreachable = true
 mypy_path = "src"
-packages = ["literate"]
+packages = ["literate", "literate_server"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -11,6 +11,21 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      # The server's tests run against Postgres (AGENTS.md §3); `make test` uses DATABASE_URL.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: literate
+          POSTGRES_USER: literate
+          POSTGRES_PASSWORD: literate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U literate -d literate"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://literate:literate@localhost:5432/literate
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,6 +40,8 @@ jobs:
         run: make setup
       - name: Check (format, lint, types, tests)
         run: make check
+      - name: Build the image
+        run: docker build -t literate:ci .
 
   e2e:
     runs-on: ubuntu-latest

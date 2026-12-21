@@ -1,0 +1,106 @@
+"""The server's settings, read only from the environment (SPEC §3.10).
+
+``load`` is a pure function of the environment so the rules can be tested without starting Django:
+a missing or malformed setting raises ``ConfigError`` with a plain message naming the variable.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ENVIRONMENTS = ("dev", "staging", "production")
+# Used only when LITERATE_ENV=dev and DJANGO_SECRET_KEY is unset; never valid elsewhere.
+DEV_SECRET_KEY = "dev-only-insecure-key-never-used-outside-dev"
+DEV_ALLOWED_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+DEFAULT_FILES_DIR = "/var/lib/literate/files"
+
+
+class ConfigError(Exception):
+    """A required setting is missing or malformed; the message says which and how to fix it."""
+
+
+@dataclass(frozen=True)
+class ServerConfig:
+    """Everything the Django settings module needs, validated."""
+
+    env: str
+    debug: bool
+    secret_key: str
+    database_url: str
+    redis_url: str
+    allowed_hosts: tuple[str, ...]
+    files_dir: Path
+
+
+def _required(environ: Mapping[str, str], name: str, why: str) -> str:
+    value = environ.get(name, "").strip()
+    if not value:
+        raise ConfigError(f"{name} is not set: {why}")
+    return value
+
+
+def _url(value: str, name: str, schemes: tuple[str, ...]) -> str:
+    parts = urlsplit(value)
+    if parts.scheme not in schemes or not parts.hostname:
+        raise ConfigError(
+            f"{name} must be a URL starting with {' or '.join(s + '://' for s in schemes)}"
+            " and naming a host"
+        )
+    return value
+
+
+def load(environ: Mapping[str, str]) -> ServerConfig:
+    """Read and validate the server's settings from ``environ``.
+
+    ``DEBUG`` is on only in ``dev``; ``DJANGO_SECRET_KEY`` and ``DJANGO_ALLOWED_HOSTS`` are required
+    outside ``dev``; ``DATABASE_URL`` is always required; ``REDIS_URL`` is validated when given and
+    required outside ``dev`` (it is not used until H10-5).
+    """
+    env = environ.get("LITERATE_ENV", "dev").strip() or "dev"
+    if env not in ENVIRONMENTS:
+        raise ConfigError(f"LITERATE_ENV must be one of {', '.join(ENVIRONMENTS)}, not {env!r}")
+    dev = env == "dev"
+
+    database_url = _url(
+        _required(environ, "DATABASE_URL", "set it to the Postgres database, postgres://…"),
+        "DATABASE_URL",
+        ("postgres", "postgresql"),
+    )
+    redis_url = environ.get("REDIS_URL", "").strip()
+    if redis_url:
+        _url(redis_url, "REDIS_URL", ("redis", "rediss"))
+    elif not dev:
+        raise ConfigError(f"REDIS_URL is not set: it is required when LITERATE_ENV={env}")
+
+    if dev:
+        secret_key = environ.get("DJANGO_SECRET_KEY", "").strip() or DEV_SECRET_KEY
+    else:
+        secret_key = _required(
+            environ, "DJANGO_SECRET_KEY", f"it is required when LITERATE_ENV={env}"
+        )
+        if secret_key == DEV_SECRET_KEY:
+            raise ConfigError(f"DJANGO_SECRET_KEY is the dev key: set a real one for {env}")
+
+    hosts_raw = environ.get("DJANGO_ALLOWED_HOSTS", "").strip()
+    hosts = tuple(h.strip() for h in hosts_raw.split(",") if h.strip())
+    if not hosts:
+        if not dev:
+            raise ConfigError(
+                f"DJANGO_ALLOWED_HOSTS is not set: list the server's host names, comma-separated,"
+                f" when LITERATE_ENV={env}"
+            )
+        hosts = DEV_ALLOWED_HOSTS
+
+    files_dir = Path(environ.get("LITERATE_FILES_DIR", "").strip() or DEFAULT_FILES_DIR)
+    return ServerConfig(
+        env=env,
+        debug=dev,
+        secret_key=secret_key,
+        database_url=database_url,
+        redis_url=redis_url,
+        allowed_hosts=hosts,
+        files_dir=files_dir,
+    )

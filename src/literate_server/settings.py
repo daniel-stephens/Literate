@@ -1,0 +1,69 @@
+"""Django settings, read only from the environment through ``config.load`` (SPEC §3.10).
+
+A missing or malformed setting stops the start with a plain message naming the variable.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
+
+from literate_server.config import ConfigError, load
+
+try:
+    CONFIG = load(os.environ)
+except ConfigError as exc:
+    raise ImproperlyConfigured(f"The server cannot start: {exc}") from None
+
+LITERATE_ENV = CONFIG.env
+DEBUG = CONFIG.debug
+SECRET_KEY = CONFIG.secret_key
+ALLOWED_HOSTS = list(CONFIG.allowed_hosts)
+REDIS_URL = CONFIG.redis_url  # read and validated; used from H10-5 (Celery)
+LITERATE_FILES_DIR = CONFIG.files_dir
+
+INSTALLED_APPS = [
+    "django.contrib.contenttypes",
+    "django.contrib.auth",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "literate_server.urls"
+ASGI_APPLICATION = "literate_server.asgi.application"
+WSGI_APPLICATION = "literate_server.wsgi.application"
+
+_database: dict[str, Any] = dict(dj_database_url.parse(CONFIG.database_url, conn_max_age=0))
+_database.setdefault("OPTIONS", {})["connect_timeout"] = 5
+DATABASES = {"default": _database}
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+USE_TZ = True
+TIME_ZONE = "UTC"
+LANGUAGE_CODE = "en"
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"stderr": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["stderr"], "level": "INFO"},
+}
+
+if not DEBUG:
+    # Caddy terminates HTTPS in front of the server (SPEC §3.10) and sets X-Forwarded-Proto.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SECURE_REDIRECT_EXEMPT = [r"^api/health$"]  # the container's own health probe speaks HTTP
+    SECURE_HSTS_SECONDS = 31_536_000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
