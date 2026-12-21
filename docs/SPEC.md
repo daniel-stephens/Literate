@@ -39,6 +39,8 @@ The harness (`src/literate`) stays a plain Python library that the CLI, the eval
 6. **One shared memory.** A versioned project brief is read at the start of every agent call and updated
    after every approved stage.
 7. **Runtime-neutral.** Stage logic never imports a vendor SDK. Only `src/literate/runtime/` does.
+8. **Server-neutral.** `src/literate` never imports Django or `literate_server`. Only
+   `src/literate_server/` imports Django (§3.10).
 
 ## 3. Architecture
 
@@ -163,7 +165,8 @@ the human labels come from `eval/labels/*.yaml`.
 ### 3.9 Interfaces
 - **CLI** (`literate`): `new`, `status`, `run <stage>`, `show <stage>`, `approve <stage>`,
   `send-back <stage> --note`, `chat`, `export`, `eval`.
-- **API:** FastAPI app exposing the same operations plus `GET /projects/{id}/events` (server-sent events).
+- **API:** the same operations plus `GET /projects/{id}/events` (server-sent events): a FastAPI app
+  until H10 ends, then django-ninja under `/api` (§3.10).
 - **Web UI** (`web/`): four screens: (1) stage view with the current draft and Approve / Send back;
   (2) chat panel, always visible; (3) paper table with decisions, reasons and filters (unsure first);
   (4) answer grid, papers × questions, where a cell opens the paper at the quoted page with the quote
@@ -178,7 +181,7 @@ Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the bui
                  file volume (uploaded files and page text)
 ```
 - **Package.** `src/literate_server/` is the Django project (settings, urls, apps); `src/literate/` never
-  imports it or Django. Design rule 7 gains a twin: only `literate_server` imports Django.
+  imports it or Django (design rule 8).
 - **API.** django-ninja serves the routes FastAPI served, with the same paths, bodies, status codes and
   `{"detail": …}` errors, under `/api`. The web UI calls `/api/*` in development and in production.
   FastAPI and `literate serve` are removed at the end of H10; until then both run.
@@ -554,7 +557,8 @@ depend on each other may be built in parallel.
   library lacks, made without the person's view, shown as suggestions the person accepts or dismisses.
 - H13-3 A progress bar at the top of every stage page: papers done and papers left, live.
 - H13-4 Attempts: the project's state is saved; a person starts a separate attempt (other queries,
-  criteria or questions), and returns to the earlier one unchanged.
+  criteria or questions), and returns to the earlier one unchanged. An attempt is a branch with its
+  own records from the point it starts; it never rewrites or deletes the log it came from (rule 3).
 - H13-5 A budget per project and a cost agent: before a run, the estimated range per model, whether
   the budget covers it and what is left; during a run, warnings near the limit; the tracker still refuses
   a call past the budget (§3.4).
