@@ -3,6 +3,26 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 8 (2026-12-21, with the owner)
+
+**What the owner asked.** Tidy up the many `Literate-*` folders on the Desktop and make sure all
+relevant work is connected to `main` or merged.
+
+**Done.** Removed 28 stale worktrees (26 `Literate-h8-*` from session 7, `Literate-test` and
+`Literate-h8-e2e`, all merged or with no changes) and `Literate-demo` (only demo output).
+Deleted `H5-review-by-paper`: its Review workspace (#306) shipped as H5-10b (#380). Finished H5-18,
+which session 7's wrap-up left as two committed branches with no PRs: merged #455 (H5-18a) and #456
+(H5-18b), and deferred one nit to #457. `gh` had been switched to another account, so the remote looked
+missing; it works again as `daniel-stephens`.
+
+**Needs the owner.** The owner's uncommitted scoping and UI work in the main folder (52 files, based on
+`main` as of 2026-11-24) is pushed as the unmerged backup branch `gather-upload-workspace` (4fb24aa).
+Its CHANGELOG lists about 16 changes not on `main` (interview check-ins and edits, protocol panel, Skip
+calibration, typed abstracts, no Project page and others). It also has its own export viewer, which
+overlaps H5-18. It needs splitting into PRs of about 600 lines, rebased on three weeks of `main`.
+
+**Cost.** No live LLM calls; **$8.94** of the $25 cap.
+
 ## Run summary, session 7 (2026-12-13, with the owner)
 
 **What the owner asked.** A systematic literature review pipeline "built today" for testing this evening,
@@ -324,8 +344,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-13 18:38Z | #383 H8-3b1 | #400 | 2 | the Full text step on the Filter page: counts, table, run | 7.05 |
-| 2026-12-13 18:55Z | #384 H8-4a | #408 | 3 | independent blind screening and adjudication (core and API) | 7.05 |
 | 2026-12-13 19:03Z | #384 H8-4b | #422 | 2 | blind screening and the Disagreements panel on the Filter page | 7.05 |
 | 2026-12-13 19:17Z | #412 H8-6a | #407 | 3 | synthesis plan (SWiM), approved before synthesis | 7.05 |
 | 2026-12-13 19:25Z | #411 H8-6a2 | #409 | 2 | certainty of evidence adapted from GRADE, summary of findings | 7.05 |
@@ -339,6 +357,8 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-13 21:01Z | #427 H8-10a | #433 | 4 | Carried #440, #434 and #437, folded in stack order; a 4th verdict was an environment re-run after a load timeout. | 8.54 |
 | 2026-12-13 21:51Z | #443 H8-15 | #445 | 2 | Found by the second live run (N1, N3). | 8.94 |
 | 2026-12-13 22:01Z | #442 H8-14 | #446 | 2 | Found by the second live run (N4): plan and certainty failed without a steer; 4 of 4 succeeded after. | 8.94 |
+| 2026-12-21 15:53Z | #454 H5-18a | #455 | 1 | Finished from a worktree left from 2026-12-14; rebased on main. Its round-1 minors were folded into #456. | 8.94 |
+| 2026-12-21 16:18Z | #451 H5-18b | #456 | 2 | Also fixed #455's minors (long fences, escaped pipes in code). Nit R2-1 deferred: #457. | 8.94 |
 
 ## Lead notes
 

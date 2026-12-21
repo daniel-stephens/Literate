@@ -153,3 +153,5 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-13 18:17Z | #383 H8-3b3 | #403 | 3 | mark not retrieved and link reports to a study at full text | 7.05 |
 | 2026-12-13 18:17Z | #383 H8-3b2 | #402 | 2 | decide on a report at full text, one reason per exclusion | 7.05 |
 | 2026-12-13 18:24Z | #382 H8-2b | #401 | 2 | import a database export on the Gather page | 7.05 |
+| 2026-12-13 18:38Z | #383 H8-3b1 | #400 | 2 | the Full text step on the Filter page: counts, table, run | 7.05 |
+| 2026-12-13 18:55Z | #384 H8-4a | #408 | 3 | independent blind screening and adjudication (core and API) | 7.05 |
