@@ -1,0 +1,92 @@
+"""Settings come only from the environment and refuse to start without what they need
+(SPEC §3.10)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from literate_server.config import DEV_SECRET_KEY, ConfigError, load
+
+DB = "postgres://u:p@db:5432/literate"
+PROD = {
+    "LITERATE_ENV": "production",
+    "DATABASE_URL": DB,
+    "REDIS_URL": "redis://redis:6379/0",
+    "DJANGO_SECRET_KEY": "k" * 10 + "9f3c1a7e2b8d4f6a0c5e9b1d7a3f8c2e6b4d0a9f1c7e3b5d",
+    "DJANGO_ALLOWED_HOSTS": "app.example.org, staging.example.org",
+}
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_dev_defaults_turn_debug_on() -> None:
+    config = load({"DATABASE_URL": DB})
+    assert config.env == "dev" and config.debug is True
+    assert config.secret_key == DEV_SECRET_KEY
+    assert "localhost" in config.allowed_hosts
+
+
+def test_production_reads_every_setting() -> None:
+    config = load({**PROD, "LITERATE_FILES_DIR": "/data/files"})
+    assert config.debug is False
+    assert config.allowed_hosts == ("app.example.org", "staging.example.org")
+    assert str(config.files_dir) == "/data/files"
+    assert config.redis_url == "redis://redis:6379/0"
+
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_a_missing_secret_stops_the_start_outside_dev(env: str) -> None:
+    environ = {**PROD, "LITERATE_ENV": env}
+    del environ["DJANGO_SECRET_KEY"]
+    with pytest.raises(ConfigError, match="DJANGO_SECRET_KEY is not set"):
+        load(environ)
+
+
+def test_the_dev_secret_is_refused_outside_dev() -> None:
+    with pytest.raises(ConfigError, match="dev key"):
+        load({**PROD, "DJANGO_SECRET_KEY": DEV_SECRET_KEY})
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"DATABASE_URL": ""}, "DATABASE_URL is not set"),
+        ({"DATABASE_URL": "mysql://x/y"}, "DATABASE_URL must be a URL"),
+        ({"REDIS_URL": ""}, "REDIS_URL is not set"),
+        ({"REDIS_URL": "http://redis"}, "REDIS_URL must be a URL"),
+        ({"DJANGO_ALLOWED_HOSTS": " , "}, "DJANGO_ALLOWED_HOSTS is not set"),
+        ({"LITERATE_ENV": "prod"}, "LITERATE_ENV must be one of"),
+    ],
+)
+def test_a_missing_or_malformed_setting_names_itself(change: dict[str, str], message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load({**PROD, **change})
+
+
+def _manage(environ: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "SYSTEMROOT")}
+    return subprocess.run(
+        [sys.executable, str(ROOT / "manage.py"), *args],
+        env={**keep, **environ},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_production_settings_refuse_to_start_without_the_secret() -> None:
+    environ = dict(PROD)
+    del environ["DJANGO_SECRET_KEY"]
+    result = _manage(environ, "check")
+    assert result.returncode != 0
+    assert "The server cannot start: DJANGO_SECRET_KEY is not set" in result.stderr
+
+
+def test_check_deploy_passes_with_production_settings() -> None:
+    result = _manage(PROD, "check", "--deploy", "--fail-level", "WARNING")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "no issues" in result.stdout
