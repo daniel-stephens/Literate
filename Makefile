@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test web-check eval web clean
+.PHONY: setup install-dev web-setup check format lint type test web-check eval e2e web clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -65,6 +65,16 @@ eval:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)"
+
+## e2e: browser tests of a whole review (Playwright, Chromium): the real web UI against the real API
+## on the fake runtime playing web/e2e/script.json, in a new temporary projects folder; both servers
+## are started and stopped by the run (web/playwright.config.ts). No LLM, no network service. Not
+## part of `check`. LITERATE_API=<address> tests a server that is already running instead.
+e2e:
+	@test -x $(VENV)/bin/literate || { echo "Run make setup first"; exit 1; }
+	@# downloads Chromium only on the first run (network); later runs find it cached
+	@cd web && npx playwright install chromium
+	cd web && npx playwright test
 
 ## web: the API (literate serve, 127.0.0.1:8000, which reads .env) and the web UI dev server together; Ctrl-C stops both
 web:

@@ -161,7 +161,7 @@ def test_anthropic(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_runtimes_without_an_endpoint_and_bad_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert check_llm("fake")["active"] is True
+    assert check_llm("fake")["active"] is False  # only with a script file (test_scripted.py)
     assert check_llm("nope")["reason"] == "unknown runtime 'nope'"
     monkeypatch.setenv("LITERATE_RUNTIME", "bad")
     assert check_llm(None)["active"] is False

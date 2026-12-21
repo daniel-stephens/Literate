@@ -36,6 +36,18 @@ def test_check_does_not_run_eval() -> None:
         assert "eval" not in _recipe(target)
 
 
+def test_e2e_is_its_own_target_outside_check() -> None:
+    # H9-3: the browser tests need a browser and two servers; `make check` never runs them
+    assert "e2e" not in _prerequisites("check")
+    for target in ("format", "lint", "type", "test", "web-check"):
+        assert "playwright" not in _recipe(target)
+    assert "npx playwright test" in _recipe("e2e")
+    config = (ROOT / "web" / "playwright.config.ts").read_text()
+    assert 'LITERATE_RUNTIME: "fake"' in config and "LITERATE_FAKE_SCRIPT" in config
+    assert "mkdtempSync" in config  # a temporary projects folder, never the developer's reviews
+    assert "process.env.LITERATE_API" in config  # the one setting that says where the API is
+
+
 def test_web_check_runs_lint_build_and_tests() -> None:
     # AGENTS.md §3: for the web UI, `npm run lint && npm run build && npm test`
     assert "npm run lint && npm run build && npm test" in _recipe("web-check")

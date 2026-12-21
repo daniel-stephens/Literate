@@ -518,6 +518,8 @@ depend on each other may be built in parallel.
   findings, CI as the check the reviewer and `scripts/land.sh` read, and `docs/backlog.yaml`.
 - H9-3 Browser tests (`make e2e`, Playwright, fake runtime): a scoping review and a systematic review
   from a new project to the exports. They run against the FastAPI app first and gate the port.
+- H9-3b The systematic-review journey of the browser tests (#467), split from H9-3 when it did not
+  fit one PR: full text, appraisal, the synthesis plan and certainty, two reviewers, PRISMA 2020.
 
 **H10 — Django, Postgres and Docker, with no change in behaviour**
 - H10-0 The contract for the port: the `Store` interface, the route table with each route's group,
