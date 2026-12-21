@@ -8,12 +8,11 @@ from typing import Any
 
 import httpx2
 import pytest
-from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.api.config import check_llm, server_config
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.backends import ApiBackend
 
 HUMAN = "dana"
 KEYS = (
@@ -186,9 +185,9 @@ class Factory:
         return FakeRuntime(lambda messages: FakeTurn.final({"reply": "ok"}), tracker)
 
 
-def test_a_review_on_a_local_llm(tmp_path: Path) -> None:
+def test_a_review_on_a_local_llm(backend: ApiBackend, tmp_path: Path) -> None:
     factory = Factory()
-    client = TestClient(create_app(tmp_path, runtime_factory=factory))
+    client = backend.client(factory)
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
     saved = client.put(
         "/projects/demo/config",
@@ -206,13 +205,13 @@ def test_a_review_on_a_local_llm(tmp_path: Path) -> None:
     assert bad.status_code == 422 and "not an http(s) URL" in bad.json()["detail"]
 
 
-def test_check_route_refuses_a_non_http_address(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path))
+def test_check_route_refuses_a_non_http_address(backend: ApiBackend, tmp_path: Path) -> None:
+    client = backend.client()
     bad = client.post("/config/llm/check", json={"runtime": "local", "base_url": "file:///etc"})
     assert bad.status_code == 422
 
 
-def test_check_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_check_route(backend: ApiBackend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[tuple[Any, ...]] = []
 
     def fake_check(*args: Any) -> dict[str, Any]:
@@ -220,7 +219,7 @@ def test_check_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         return {"runtime": "local", "active": True}
 
     monkeypatch.setattr("literate.api.app.check_llm", fake_check)
-    client = TestClient(create_app(tmp_path))
+    client = backend.client()
     body = {"runtime": "local", "model": "llama3.1", "base_url": "http://box/v1"}
     assert client.post("/config/llm/check", json=body).json()["active"] is True
     assert calls == [("local", "llama3.1", "http://box/v1")]

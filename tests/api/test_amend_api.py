@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
-from literate.api.app import create_app
 from literate.core.flow import ProjectFlow
+from tests.api.backends import ApiBackend
 from tests.core.test_amend import _text
 from tests.stages.test_review import _to_review
 
@@ -15,9 +13,9 @@ HUMAN = "dana"
 URL = "/projects/demo/protocol/amendments"
 
 
-def test_amend_and_list(tmp_path: Path) -> None:
+def test_amend_and_list(backend: ApiBackend, tmp_path: Path) -> None:
     _to_review(ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping"))
-    client = TestClient(create_app(tmp_path))
+    client = backend.client()
     assert client.get(URL).json() == {"amendments": []}
     text = _text(inclusion=[{"id": "I1", "text": "Evaluates a large language model"}])
     made = client.post(URL, json={"by": HUMAN, "text": text, "reason": "Large models only."})
@@ -30,9 +28,9 @@ def test_amend_and_list(tmp_path: Path) -> None:
     assert listed["reason"] == "Large models only." and listed["by"] == HUMAN
 
 
-def test_refusals(tmp_path: Path) -> None:
+def test_refusals(backend: ApiBackend, tmp_path: Path) -> None:
     flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    client = TestClient(create_app(tmp_path))
+    client = backend.client()
     early = client.post(URL, json={"by": HUMAN, "text": _text(), "reason": "Why"})
     assert early.status_code == 409 and "edit the draft instead" in early.json()["detail"]
     _to_review(flow)

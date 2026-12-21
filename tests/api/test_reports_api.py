@@ -7,16 +7,16 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.flow import ProjectFlow
 from literate.export.report import EXPORT_FILES
+from tests.api.backends import ApiBackend
 
 HUMAN = "dana"
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(tmp_path), raise_server_exceptions=False)
+def client(backend: ApiBackend, tmp_path: Path) -> TestClient:
+    return backend.client(raise_server_exceptions=False)
 
 
 @pytest.fixture

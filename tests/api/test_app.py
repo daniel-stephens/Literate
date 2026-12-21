@@ -17,6 +17,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.models import ChatMessage, Event
 from literate.core.store import ProjectStore
+from tests.api.backends import ApiBackend
 
 HUMAN = "dana"
 PROTOCOL = "review_question: Why\nquestions:\n- {id: Q1, text: How}\n"
@@ -28,8 +29,8 @@ def _no_auto(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(tmp_path))
+def client(backend: ApiBackend, tmp_path: Path) -> TestClient:
+    return backend.client()
 
 
 def _new(client: TestClient, slug: str = "demo") -> dict[str, Any]:
@@ -162,11 +163,12 @@ def test_the_person_writes_the_protocol_without_the_agent(client: TestClient) ->
     assert draft["version"] == 1 and "review_question: Why" in draft["text"]
 
 
-def test_no_route_lets_an_agent_advance(client: TestClient) -> None:
-    """Only approve moves a stage; every other route is a read, a send-back or an edit."""
+def test_no_route_lets_an_agent_advance(tmp_path: Path) -> None:
+    """Only approve moves a stage; every other route is a read, a send-back or an edit (the
+    Django server serves the same routes: ``docs/port/routes.md``)."""
     routes = {
         (method, route.path)  # type: ignore[attr-defined]
-        for route in client.app.routes  # type: ignore[attr-defined]
+        for route in create_app(tmp_path).routes
         for method in getattr(route, "methods", set())
     }
     writes = {(m, p) for m, p in routes if m in {"POST", "PUT", "PATCH", "DELETE"}}

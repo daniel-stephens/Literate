@@ -5,11 +5,9 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
-from literate.api.app import create_app
 from literate.core.flow import ProjectFlow
 from literate.core.store import ProjectStore
+from tests.api.backends import ApiBackend
 from tests.ingest.test_upload import HUMAN, _to_upload
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "exports"
@@ -29,9 +27,9 @@ def _body(**update: object) -> dict[str, object]:
     return {**body, **update}
 
 
-def test_import_over_the_api(tmp_path: Path) -> None:
+def test_import_over_the_api(backend: ApiBackend, tmp_path: Path) -> None:
     _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
-    api = TestClient(create_app(tmp_path))
+    api = backend.client()
     response = api.post("/projects/demo/imports", json=_body())
     assert response.status_code == 200, response.text
     body = response.json()
@@ -43,9 +41,9 @@ def test_import_over_the_api(tmp_path: Path) -> None:
     assert "records" not in listed[0]
 
 
-def test_a_refused_import_over_the_api_writes_nothing(tmp_path: Path) -> None:
+def test_a_refused_import_over_the_api_writes_nothing(backend: ApiBackend, tmp_path: Path) -> None:
     _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
-    api = TestClient(create_app(tmp_path))
+    api = backend.client()
     store = ProjectStore.open(tmp_path, "demo")
     before = store.read("events")
     missing_date = _body()
@@ -64,15 +62,19 @@ def test_a_refused_import_over_the_api_writes_nothing(tmp_path: Path) -> None:
     assert store.read("events") == before and store.list_search_runs() == []
 
 
-def test_an_import_away_from_gather_upload_is_a_conflict(tmp_path: Path) -> None:
+def test_an_import_away_from_gather_upload_is_a_conflict(
+    backend: ApiBackend, tmp_path: Path
+) -> None:
     ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
-    response = TestClient(create_app(tmp_path)).post("/projects/demo/imports", json=_body())
+    response = backend.client().post("/projects/demo/imports", json=_body())
     assert response.status_code == 409 and "gather.upload" in response.json()["detail"]
 
 
-def test_an_import_whose_run_is_gone_is_listed_as_missing(tmp_path: Path) -> None:
+def test_an_import_whose_run_is_gone_is_listed_as_missing(
+    backend: ApiBackend, tmp_path: Path
+) -> None:
     _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
-    api = TestClient(create_app(tmp_path))
+    api = backend.client()
     run_id = api.post("/projects/demo/imports", json=_body()).json()["run_id"]
     (ProjectStore.open(tmp_path, "demo").path / "searches" / f"{run_id}.json").unlink()
     body = api.get("/projects/demo/imports").json()

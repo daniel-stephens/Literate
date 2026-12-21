@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.backends import ApiBackend
 from tests.stages.test_explore import Stub, _directions
 from tests.stages.test_scoping import _output as scoping_output
 
@@ -41,8 +41,8 @@ def factory() -> Factory:
 
 
 @pytest.fixture
-def client(tmp_path: Path, factory: Factory) -> TestClient:
-    client = TestClient(create_app(tmp_path, runtime_factory=factory))
+def client(backend: ApiBackend, tmp_path: Path, factory: Factory) -> TestClient:
+    client = backend.client(factory)
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
     assert client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN}).is_success
     return client
@@ -99,8 +99,8 @@ def test_unknown_direction(client: TestClient, factory: Factory) -> None:
     )
 
 
-def test_explore_only_at_scoping(tmp_path: Path, factory: Factory) -> None:
-    client = TestClient(create_app(tmp_path, runtime_factory=factory))
+def test_explore_only_at_scoping(backend: ApiBackend, tmp_path: Path, factory: Factory) -> None:
+    client = backend.client(factory)
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
     assert client.post("/projects/demo/checkpoints/scoping/explore", json={}).status_code == 409
 
