@@ -6,7 +6,7 @@ It keeps the guarantees of the ``Store`` docstrings with the tables of ``docs/po
   transaction-scoped advisory lock per project and table, so concurrent writers get 1, 2, 3 … with
   no gap and no duplicate, and commit in number order (an event stream never sees ``n + 1`` before
   ``n``); the unique constraint is the backstop and turns a duplicate into ``StoreError``;
-* the log and version tables refuse ``UPDATE`` and ``DELETE`` in the database (migration 0002);
+* the log and version tables refuse ``UPDATE`` and ``DELETE`` in the database (migration 0003);
 * a replaced record is one ``INSERT … ON CONFLICT … DO UPDATE``;
 * bytes (page text, uploads, attachments, report artefacts) are written to the file volume under
   ``root`` first, named by their SHA-256, and the row that points at them commits after; a row never
@@ -267,6 +267,7 @@ class PostgresStore:
     def write_version(self, kind: DocumentKind, text: str) -> int:
         """Insert ``text`` as version (highest + 1) of ``kind`` under the per-project lock."""
         versions = self._versions(kind)
+        _storable(text, f"{kind} version text")
         number = 0
         try:
             with transaction.atomic():
@@ -276,6 +277,8 @@ class PostgresStore:
                     project_id=self._id, kind=kind, number=number, text=text
                 )
         except IntegrityError as exc:
+            if not _is_unique_violation(exc, "document_versions_number"):
+                raise
             raise StoreError(f"{kind} version {number} exists; refusing to overwrite it") from exc
         return number
 
@@ -316,6 +319,7 @@ class PostgresStore:
         if not isinstance(record, model):
             raise TypeError(f"log {log!r} takes {model.__name__}, not {type(record).__name__}")
         data = _validated(record)
+        _storable(data, f"a {log} record")
         columns = {
             f.name: data[f.name] for f in table._meta.concrete_fields if f.name not in _LOG_CORE
         }
@@ -326,6 +330,8 @@ class PostgresStore:
                 seq = (rows.aggregate(n=Max("seq"))["n"] or 0) + 1
                 table.objects.create(project_id=self._id, seq=seq, record=data, **columns)
         except IntegrityError as exc:  # only if a writer bypassed the lock
+            if not _is_unique_violation(exc, f"{table._meta.db_table}_seq"):
+                raise
             raise StoreError(f"{log}: a record took the same number; nothing written") from exc
 
     @overload
@@ -621,50 +627,64 @@ class PostgresStore:
         return None if row is None else StoredFile(name, int(row.bytes), row.updated)
 
     def layout_files(self, names: Iterable[str]) -> list[tuple[str, bytes]]:
-        """The records rendered as the folder store's paths and bytes (``Store.layout_files``)."""
+        """The records rendered as the folder store's paths and bytes (``Store.layout_files``).
+        Only the tables under a wanted top-level name are read, and only wanted bytes loaded."""
         wanted = [n.strip("/") for n in names if n.strip("/")]
         found: dict[str, Callable[[], bytes]] = {}
-        for path, load in self._layout():
+        for path, load in self._layout({n.split("/")[0] for n in wanted}):
             if any(path == n or path.startswith(n + "/") for n in wanted):
                 found[path] = load
         paths = sorted(found, key=lambda p: PurePosixPath(p).parts)
         return [(path, found[path]()) for path in paths]
 
-    def _layout(self) -> Iterable[tuple[str, Callable[[], bytes]]]:
-        """Every path the folder store would hold, each with a function giving its bytes."""
-        project = m.Project.objects.get(pk=self._id)
-        meta = yaml.safe_dump(_load_meta(project).model_dump(mode="json"), sort_keys=False)
-        yield META_FILE, meta.encode
-        if project.config_text is not None:
-            yield CONFIG_FILE, str(project.config_text).encode
+    def _layout(self, tops: set[str]) -> Iterable[tuple[str, Callable[[], bytes]]]:
+        """The paths the folder store would hold under the top-level names ``tops``, each with a
+        function giving its bytes."""
+        if META_FILE in tops:
+            yield META_FILE, partial(self._meta_yaml)
+        if CONFIG_FILE in tops:
+            text = m.Project.objects.filter(pk=self._id).values_list("config_text", flat=True).get()
+            if text is not None:
+                yield CONFIG_FILE, text.encode
         for log, table in m.LOG_TABLES.items():
-            rows = table.objects.filter(project_id=self._id).order_by("seq")
-            lines = "".join(
-                json.dumps(r, sort_keys=True) + "\n" for r in rows.values_list("record", flat=True)
-            )
-            yield f"{log}.jsonl", lines.encode
-        for version in m.DocumentVersion.objects.filter(project_id=self._id):
+            if f"{log}.jsonl" in tops:  # every log file exists, as the folder store creates them
+                yield f"{log}.jsonl", partial(self._log_lines, table)
+        kinds = [kind for kind, (folder, _) in VERSIONED.items() if folder in tops]
+        for version in m.DocumentVersion.objects.filter(project_id=self._id, kind__in=kinds):
             folder, pattern = VERSIONED[version.kind]
             yield f"{folder}/{pattern.format(n=version.number)}", version.text.encode
-        for paper in m.PaperRow.objects.filter(project_id=self._id):
+
+        def rows(table: type[_R], top: str) -> Iterable[_R]:
+            return table.objects.filter(project_id=self._id) if top in tops else []
+
+        for paper in rows(m.PaperRow, "papers"):
             yield f"papers/{paper.paper_id}.json", partial(_dump_json, paper.record)
-        for run in m.SearchRunRow.objects.filter(project_id=self._id):
+        for run in rows(m.SearchRunRow, "searches"):
             yield f"searches/{run.run_id}.json", partial(_dump_json, run.record)
-        for note in m.NoteRow.objects.filter(project_id=self._id):
-            yield f"notes/{note.paper_id}.md", str(note.text).encode
-        for page in m.PageTextRow.objects.filter(project_id=self._id):
+        for note in rows(m.NoteRow, "notes"):
+            yield f"notes/{note.paper_id}.md", note.text.encode
+        for page in rows(m.PageTextRow, "text"):
             yield f"text/{page.paper_id}.pages.json", self._loader(page)
-        for upload in m.FileRow.objects.filter(project_id=self._id):
+        for upload in rows(m.FileRow, "files"):
             yield f"files/{upload.name}", self._loader(upload)
-        for art in m.ReportArtifactRow.objects.filter(project_id=self._id):
+        for art in rows(m.ReportArtifactRow, "reports"):
             yield f"reports/{art.name}", self._loader(art)
-        for att in m.AttachmentRow.objects.filter(project_id=self._id):
+        for att in rows(m.AttachmentRow, "attachments"):
             if att.withdrawn_as is None:
                 yield f"attachments/files/{att.name}", self._loader(att)
-                yield f"attachments/text/{att.name}.txt", str(att.text).encode
+                yield f"attachments/text/{att.name}.txt", att.text.encode
             else:
                 yield f"attachments/withdrawn/{att.withdrawn_as}", self._loader(att)
-                yield f"attachments/withdrawn/{att.withdrawn_as}.txt", str(att.text).encode
+                yield f"attachments/withdrawn/{att.withdrawn_as}.txt", att.text.encode
+
+    def _meta_yaml(self) -> bytes:
+        project = m.Project.objects.get(pk=self._id)
+        return yaml.safe_dump(_load_meta(project).model_dump(mode="json"), sort_keys=False).encode()
+
+    def _log_lines(self, table: type[m.LogRow]) -> bytes:
+        rows = table.objects.filter(project_id=self._id).order_by("seq")
+        records = rows.values_list("record", flat=True)
+        return "".join(json.dumps(r, sort_keys=True) + "\n" for r in records).encode()
 
     def _loader(self, row: m.BlobRow) -> Callable[[], bytes]:
         return lambda: self._get(row, row.volume_path)
