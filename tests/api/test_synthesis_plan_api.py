@@ -8,10 +8,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.backends import ApiBackend
 from tests.api.test_appraisal_api import _wait_sys
 from tests.stages import test_synthesis_plan as stage
 
@@ -19,7 +19,7 @@ HUMAN = stage.HUMAN
 
 
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.delenv(AUTO_APPROVE_ENV, raising=False)
     monkeypatch.setenv("LITERATE_RUNTIME", "fake")
     stage.at_synthesis(tmp_path)
@@ -34,7 +34,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
         return FakeRuntime(turn, tracker)
 
-    return TestClient(create_app(tmp_path, runtime_factory=factory), raise_server_exceptions=False)
+    return backend.client(factory, raise_server_exceptions=False)
 
 
 def _job(client: TestClient, path: str) -> dict[str, Any]:
@@ -76,8 +76,8 @@ def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None
     assert client.post("/projects/sys/checkpoints/synthesis/approve", json={"by": HUMAN}).is_success
 
 
-def test_a_scoping_project_has_no_plan(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path), raise_server_exceptions=False)
+def test_a_scoping_project_has_no_plan(backend: ApiBackend, tmp_path: Path) -> None:
+    client = backend.client(raise_server_exceptions=False)
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
     run = client.post("/projects/demo/synthesis-plan/run", json={})
     assert run.status_code == 409 and "no synthesis plan" in run.text

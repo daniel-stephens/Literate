@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.store import ProjectStore
 from literate.runtime.base import AgentResult, AgentTask, RuntimeConfigError, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.backends import ApiBackend
 from tests.stages.test_scoping import EXTRACT
 
 HUMAN = "dana"
@@ -63,10 +63,8 @@ def factory() -> Factory:
 
 
 @pytest.fixture
-def client(tmp_path: Path, factory: Factory) -> TestClient:
-    client = TestClient(
-        create_app(tmp_path, runtime_factory=factory), raise_server_exceptions=False
-    )
+def client(backend: ApiBackend, tmp_path: Path, factory: Factory) -> TestClient:
+    client = backend.client(factory, raise_server_exceptions=False)
     created = client.post(
         "/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"}
     )

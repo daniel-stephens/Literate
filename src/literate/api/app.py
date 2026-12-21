@@ -26,11 +26,10 @@ import asyncio
 import importlib
 import json
 import os
-import threading
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol
+from typing import Any, BinaryIO
 from urllib.parse import quote
 
 from fastapi import FastAPI, Header, Query, Request
@@ -41,23 +40,30 @@ from starlette.background import BackgroundTask
 
 from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
-from literate.api.context import ROUTER_MODULES, ApiContext
+from literate.api.context import (
+    ERROR_STATUS,
+    ROUTER_MODULES,
+    ApiContext,
+    InputError,
+    JobNotFoundError,
+    Projects,
+    RecordNotFoundError,
+    RuntimeFactory,
+    runtime_chooser,
+    thread_locks,
+)
 from literate.connectors.base import FACTORIES, searching_enabled
-from literate.core.amend import AmendError, amend_protocol, amendments
-from literate.core.answers import AnswerError
+from literate.core.amend import amend_protocol, amendments
 from literate.core.attachments import (
     MAX_ATTACHMENT_BYTES,
-    AttachmentError,
     add_attachment,
     list_attachments,
     remove_attachment,
 )
-from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow, require_searching
 from literate.core.guide import (
-    GuideError,
     GuideNotFoundError,
     add_screening_note,
     adopt_guide,
@@ -70,7 +76,6 @@ from literate.core.guide import (
 from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
 from literate.core.holdout import accept_check
 from literate.core.insights import insights
-from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.models import Event, PaperRecord
 from literate.core.overturns import (
@@ -80,24 +85,15 @@ from literate.core.overturns import (
     stale_decisions,
 )
 from literate.core.paths import InvalidNameError, projects_root, validate_id, validate_slug
-from literate.core.protocol import ProtocolError
-from literate.core.queryplan import QueryPlanError
 from literate.core.review_config import (
     ReviewConfigError,
     http_url,
     load_config,
-    resolve_agent,
-    review_budget,
-    runtime_options,
     save_config,
 )
-from literate.core.review_types import UnknownBundleError
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import (
-    ProjectExistsError,
-    ProjectNotFoundError,
     ProjectStore,
-    StoreError,
     UnknownRecordError,
 )
 from literate.core.store_api import Store, StoredFile
@@ -105,9 +101,7 @@ from literate.core.synthesis_plan import require_plan
 from literate.core.views import checkpoint_view
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.ingest.upload import UploadError, library_summary, submit_library, upload_data
-from literate.runtime.base import AgentRuntime, RuntimeConfigError
-from literate.runtime.cost import CostTracker
-from literate.runtime.select import make_runtime, runtime_name_from_env
+from literate.runtime.select import make_runtime
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
 from literate.stages.explore import explore_scoping
@@ -137,15 +131,6 @@ from literate.stages.search import (
 )
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
-
-
-class RuntimeFactory(Protocol):
-    """Builds a runtime by name: :func:`~literate.runtime.select.make_runtime`, or a test's fake."""
-
-    def __call__(self, name: str, tracker: CostTracker, **options: Any) -> AgentRuntime:
-        """The runtime ``name``, recording to ``tracker``; ``options`` go to its constructor."""
-        ...
-
 
 API_ACTOR = "literate-api"
 """The ``by`` on the project-creation transitions the API makes itself (never approvals)."""
@@ -461,64 +446,6 @@ class ChatIn(BaseModel):
     model: str | None = None
 
 
-class JobNotFoundError(LookupError):
-    """No such job in this project (404)."""
-
-
-class RecordNotFoundError(LookupError):
-    """No such paper, upload or search run in this project (404)."""
-
-
-class InputError(ValueError):
-    """A request the API refuses as invalid input (422)."""
-
-
-class _Projects:
-    """Per-project job runners and the "a scoping run is in progress" flag (one local user)."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._runners: dict[str, JobRunner] = {}
-        self._busy: set[str] = set()
-
-    def runner(self, store: Store) -> JobRunner:
-        with self._lock:
-            if store.slug not in self._runners:
-                self._runners[store.slug] = JobRunner(store)  # each job names its stage
-            return self._runners[store.slug]
-
-    def find(self, slug: str) -> JobRunner | None:
-        with self._lock:
-            return self._runners.get(slug)
-
-    def refuse_if_busy(self, slug: str) -> None:
-        """Raise if a scoping run is in progress for the project."""
-        with self._lock:
-            if slug in self._busy:
-                raise TransitionError(f"a scoping run is in progress for {slug!r}; wait for it")
-
-    def claim(self, slug: str) -> None:
-        """Mark the project busy until :meth:`release` (call under the project's write lock)."""
-        with self._lock:
-            self._busy.add(slug)
-
-    def is_busy(self, slug: str) -> bool:
-        """Whether a scoping run is still in progress (its job.done may not be written yet)."""
-        with self._lock:
-            return slug in self._busy
-
-    def release(self, slug: str) -> None:
-        """The run is over: writes are allowed again."""
-        with self._lock:
-            self._busy.discard(slug)
-
-    def close(self) -> None:
-        with self._lock:
-            runners = list(self._runners.values())
-        for runner in runners:
-            runner.close()
-
-
 def create_app(
     projects_dir: Path | None = None, runtime_factory: RuntimeFactory | None = None
 ) -> FastAPI:
@@ -529,7 +456,7 @@ def create_app(
     """
     root = projects_dir if projects_dir is not None else projects_root()
     build_runtime: RuntimeFactory = runtime_factory or make_runtime
-    projects = _Projects()
+    projects = Projects()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -538,97 +465,23 @@ def create_app(
 
     app = FastAPI(title="LITERATE", version=__version__, lifespan=lifespan)
 
-    @app.exception_handler(ProjectNotFoundError)
-    async def _not_found(request: Request, exc: ProjectNotFoundError) -> JSONResponse:
-        return JSONResponse({"detail": str(exc)}, status_code=404)
+    def _error_handler(status: int) -> Any:
+        async def handler(request: Request, exc: Exception) -> JSONResponse:
+            return JSONResponse({"detail": str(exc)}, status_code=status)
 
-    @app.exception_handler(JobNotFoundError)
-    async def _no_job(request: Request, exc: JobNotFoundError) -> JSONResponse:
-        return JSONResponse({"detail": str(exc)}, status_code=404)
+        return handler
 
-    @app.exception_handler(RecordNotFoundError)
-    async def _no_record(request: Request, exc: RecordNotFoundError) -> JSONResponse:
-        return JSONResponse({"detail": str(exc)}, status_code=404)
+    for error, status_code in ERROR_STATUS.items():  # the same codes as the Django server
+        app.add_exception_handler(error, _error_handler(status_code))
 
-    @app.exception_handler(TransitionError)
-    async def _refused(request: Request, exc: TransitionError) -> JSONResponse:
-        return JSONResponse({"detail": str(exc)}, status_code=409)
+    locked, writing = thread_locks(projects)
 
-    @app.exception_handler(ProjectExistsError)
-    async def _exists(request: Request, exc: ProjectExistsError) -> JSONResponse:
-        return JSONResponse({"detail": str(exc)}, status_code=409)
-
-    for error in (
-        AttachmentError,
-        DecisionError,
-        GuideError,
-        AnswerError,
-        UploadError,
-        UnknownRecordError,
-        InvalidNameError,
-        UnknownBundleError,
-        ProtocolError,
-        QueryPlanError,
-        InputError,
-        AmendError,
-    ):
-
-        @app.exception_handler(error)
-        async def _invalid(request: Request, exc: Exception) -> JSONResponse:
-            return JSONResponse({"detail": str(exc)}, status_code=422)
-
-    @app.exception_handler(StoreError)
-    async def _store_failed(request: Request, exc: StoreError) -> JSONResponse:
-        # a corrupt project or a disk error: not the caller's input
-        return JSONResponse({"detail": str(exc)}, status_code=500)
-
-    @app.exception_handler(BriefMissingError)
-    async def _no_brief(request: Request, exc: BriefMissingError) -> JSONResponse:
-        return JSONResponse({"detail": str(exc)}, status_code=409)
-
-    locks: dict[str, threading.Lock] = {}
-    locks_guard = threading.Lock()
-
-    @contextmanager
-    def locked(slug: str) -> Iterator[None]:
-        """Hold the project's lock without refusing while a run is in progress (status reads)."""
-        with locks_guard:
-            lock = locks.setdefault(slug, threading.Lock())
-        with lock:
-            yield
-
-    @contextmanager
-    def writing(slug: str) -> Iterator[None]:
-        """Hold the project's lock for one write: check-and-append in the machine stays atomic."""
-        validate_slug(slug)  # no lock is created for a name that cannot be a project
-        with locks_guard:
-            lock = locks.setdefault(slug, threading.Lock())
-        with lock:
-            projects.refuse_if_busy(slug)  # a running scoping job writes on its own thread
-            yield
-
-    def flow(slug: str) -> ProjectFlow:
-        return ProjectFlow(ProjectStore.open(root, slug))
-
-    def runtime_for(
-        store: Store, name: str | None, model: str | None
-    ) -> tuple[CostTracker, AgentRuntime, str | None]:
-        """The tracker, runtime and model of a run: the request's, else the review's config."""
-        try:
-            config = load_config(store)
-            name, model = resolve_agent(config, name, model)
-        except ReviewConfigError as exc:
-            raise InputError(str(exc)) from exc
-        try:
-            chosen = name or runtime_name_from_env()
-            tracker = CostTracker(store, budget_usd=review_budget(config))
-        except ValueError as exc:  # unknown runtime name, bad LITERATE_BUDGET_USD
-            raise InputError(str(exc)) from exc
-        try:
-            options = runtime_options(config, chosen, model)
-            return tracker, build_runtime(chosen, tracker, **options), model
-        except (ValueError, RuntimeConfigError) as exc:  # no API key; bugs propagate as 500
-            raise InputError(f"cannot start the {chosen} runtime: {exc}") from exc
+    runtime_for = runtime_chooser(build_runtime)
+    context = ApiContext(
+        root=root, locked=locked, writing=writing, runtime_for=runtime_for, projects=projects
+    )
+    flow = context.flow
+    app.state.literate = context  # tests reach the context to add probe routes
 
     @app.post("/projects", status_code=201)
     def create_project(body: NewProject) -> dict[str, Any]:
@@ -642,6 +495,7 @@ def create_app(
                 body.review_type,
                 body.settings_bundle or body.review_type,
                 by=API_ACTOR,
+                store_type=context.store_type,
             )
             return status_view(created.store)
 
@@ -1531,14 +1385,6 @@ def create_app(
             headers={"Cache-Control": "no-cache"},
         )
 
-    context = ApiContext(
-        root=root,
-        locked=locked,
-        writing=writing,
-        flow=flow,
-        runtime_for=runtime_for,
-        projects=projects,
-    )
     for module in ROUTER_MODULES:  # each H8 track's endpoints (contract C10)
         app.include_router(importlib.import_module(module).router(context))
 

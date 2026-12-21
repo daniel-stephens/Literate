@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.runtime.fake import FakeTurn
+from tests.api.backends import ApiBackend
 from tests.api.test_explore_api import HUMAN, Factory, _wait
 from tests.stages.test_scoping import _output as scoping_output
 
@@ -24,8 +24,8 @@ def factory() -> Factory:
 
 
 @pytest.fixture
-def client(tmp_path: Path, factory: Factory) -> TestClient:
-    client = TestClient(create_app(tmp_path, runtime_factory=factory))
+def client(backend: ApiBackend, tmp_path: Path, factory: Factory) -> TestClient:
+    client = backend.client(factory)
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
     assert client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN}).is_success
     return client

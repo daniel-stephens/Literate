@@ -10,13 +10,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.decisions import FILTER_AGENT
 from literate.core.flow import ProjectFlow
 from literate.core.models import Decision, PaperRecord
 from literate.core.protocol import protocol_to_yaml
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.backends import ApiBackend
 from tests.ingest.pdfgen import make_pdf
 
 HUMAN = "dana"
@@ -41,8 +41,8 @@ def runtimes() -> Runtimes:
 
 
 @pytest.fixture
-def client(tmp_path: Path, runtimes: Runtimes) -> TestClient:
-    return TestClient(create_app(tmp_path, runtime_factory=runtimes), raise_server_exceptions=False)
+def client(backend: ApiBackend, tmp_path: Path, runtimes: Runtimes) -> TestClient:
+    return backend.client(runtimes, raise_server_exceptions=False)
 
 
 def _at_upload(tmp_path: Path) -> ProjectFlow:

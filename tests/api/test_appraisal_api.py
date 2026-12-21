@@ -8,17 +8,17 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.backends import ApiBackend
 from tests.stages import test_appraisal as stage
 
 HUMAN = stage.HUMAN
 
 
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.delenv(AUTO_APPROVE_ENV, raising=False)
     monkeypatch.setenv("LITERATE_RUNTIME", "fake")
     stage.at_appraisal(tmp_path)
@@ -30,7 +30,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
         return FakeRuntime(turn, tracker)
 
-    return TestClient(create_app(tmp_path, runtime_factory=factory), raise_server_exceptions=False)
+    return backend.client(factory, raise_server_exceptions=False)
 
 
 def test_run_confirm_override_and_approve(client: TestClient) -> None:
@@ -101,15 +101,15 @@ def _wait_sys(client: TestClient, job_id: str) -> dict[str, Any]:
     raise AssertionError("the job did not finish")
 
 
-def test_a_scoping_project_has_no_appraisal(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path), raise_server_exceptions=False)
+def test_a_scoping_project_has_no_appraisal(backend: ApiBackend, tmp_path: Path) -> None:
+    client = backend.client(raise_server_exceptions=False)
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
     view = client.get("/projects/demo/appraisal")
     assert view.status_code == 422 and "no appraisal stage" in view.json()["detail"]
 
 
 def test_a_person_judges_an_item_left_to_them_and_corrects_a_design(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Issue #427: item 11 without its quote is left to the person, who judges it here."""
     from tests.stages.test_appraisal_salvage import _salvaged
@@ -125,9 +125,7 @@ def test_a_person_judges_an_item_left_to_them_and_corrects_a_design(
 
         return FakeRuntime(turn, tracker)
 
-    client = TestClient(
-        create_app(tmp_path, runtime_factory=factory), raise_server_exceptions=False
-    )
+    client = backend.client(factory, raise_server_exceptions=False)
     job = _wait_sys(client, client.post("/projects/sys/appraisal/run", json={}).json()["job_id"])
     assert job["result"]["ok"] is True
     view = client.get("/projects/sys/appraisal").json()

@@ -73,14 +73,24 @@ _Item = tuple[str, str, Callable[[], Any], Callable[[JobOutcome], None] | None]
 class JobRunner:
     """One worker thread running jobs in submission order, each recorded as events."""
 
-    def __init__(self, store: Store, stage: str | None = None) -> None:
+    def __init__(
+        self,
+        store: Store,
+        stage: str | None = None,
+        *,
+        after_job: Callable[[], None] | None = None,
+    ) -> None:
         """
         Args:
             store: Where the job events go.
             stage: The default ``stage`` on those events (the checkpoint the jobs serve); a job
                 submitted with its own ``stage`` uses that instead.
+            after_job: Called on the worker thread after each job and its ``on_finish`` (an
+                exception it raises is ignored): the Django server closes the thread's database
+                connection there.
         """
         self._store = store
+        self._after_job = after_job
         self._stage = stage
         self._stages: dict[str, str | None] = {}
         self._queue: queue.Queue[_Item | None] = queue.Queue()
@@ -181,6 +191,9 @@ class JobRunner:
                 if on_finish is not None:
                     with contextlib.suppress(Exception):  # a callback must not stop the worker
                         on_finish(self._outcomes[job_id])
+                if self._after_job is not None:
+                    with contextlib.suppress(Exception):
+                        self._after_job()
                 self._queue.task_done()
 
     def _run(self, job_id: str, name: str, fn: Callable[[], Any]) -> None:

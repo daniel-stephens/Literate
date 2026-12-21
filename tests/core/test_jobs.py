@@ -131,6 +131,20 @@ def test_on_finish_runs_after_the_outcome_is_recorded(store: ProjectStore) -> No
     assert ok and kinds[-1] == JOB_DONE
 
 
+def test_after_job_runs_on_the_worker_after_each_job(store: ProjectStore) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def after() -> None:
+        calls.append((threading.current_thread().name, store.read("events")[-1].kind))
+        raise RuntimeError("ignored")
+
+    with JobRunner(store, after_job=after) as runner:
+        runner.submit("ok", lambda: 1)
+        runner.submit("fails", lambda: 1 / 0)
+        assert [o.ok for o in runner.wait()] == [True, False]
+    assert calls == [("literate-jobs", JOB_DONE), ("literate-jobs", JOB_FAILED)]
+
+
 def test_ids_continue_across_runners(store: ProjectStore) -> None:
     with JobRunner(store) as first:
         first.submit("a", lambda: None)

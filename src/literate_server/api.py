@@ -1,19 +1,52 @@
-"""The django-ninja API, mounted under ``/api`` (SPEC §3.10). Routes are ported here in H10-4."""
+"""The django-ninja API, mounted under ``/api`` (SPEC §3.10). Routes are ported here in H10-4.
+
+:func:`create_api` takes the same injection points as the FastAPI app's
+:func:`~literate.api.app.create_app` (where projects live, how a runtime is built) and builds the
+same :class:`~literate.api.context.ApiContext` over the Postgres store, with the per-project lock
+as a Postgres advisory lock (:mod:`literate_server.locks`). Errors answer as the FastAPI app's do:
+``{"detail": <message>}`` with the status :data:`~literate.api.context.ERROR_STATUS` gives.
+"""
 
 from __future__ import annotations
 
+import atexit
+import importlib
+import json
 import logging
+from collections.abc import Callable
+from pathlib import Path
 
-from django.db import DatabaseError, connection
-from django.http import HttpRequest
+from django.conf import settings
+from django.db import DatabaseError, connection, connections
+from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Status
+from ninja.errors import HttpError
+
+from literate.api.context import (
+    ERROR_STATUS,
+    ApiContext,
+    Projects,
+    RuntimeFactory,
+    runtime_chooser,
+)
+from literate.runtime.select import make_runtime
+from literate_server.locks import advisory_locks
+from literate_server.store.postgres import PostgresStore
 
 log = logging.getLogger(__name__)
 
-api = NinjaAPI(title="Literate", urls_namespace="api")
+ROUTE_MODULES: tuple[str, ...] = ()
+"""Modules of :mod:`literate_server.routes` with a ``register(api, ctx)`` function, one per port
+group of ``docs/port/routes.md``; each group's PR adds its line (and removes the group from
+``UNPORTED`` in ``tests/api/backends.py``)."""
 
 
-@api.get("/health", response={200: dict[str, str], 503: dict[str, str]})
+class LiterateApi(NinjaAPI):
+    """A :class:`NinjaAPI` that keeps the context its routes were built with."""
+
+    context: ApiContext
+
+
 def health(request: HttpRequest) -> Status[dict[str, str]]:
     """Answer ok after a ``SELECT 1``; 503 with the reason when the database cannot be reached."""
     try:
@@ -32,3 +65,76 @@ def health(request: HttpRequest) -> Status[dict[str, str]]:
             },
         )
     return Status(200, {"status": "ok", "database": "ok"})
+
+
+def _error_handler(
+    api: NinjaAPI, status: int
+) -> Callable[[HttpRequest, Exception | type[Exception]], HttpResponse]:
+    def handler(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
+        return api.create_response(request, {"detail": str(exc)}, status=status)
+
+    return handler
+
+
+def _internal_error(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
+    """Any other error: logged, and answered as the FastAPI app does (500, plain text)."""
+    log.error(
+        "%s %s failed", request.method, request.path, exc_info=isinstance(exc, Exception) and exc
+    )
+    return HttpResponse("Internal Server Error", status=500, content_type="text/plain")
+
+
+PARSE_ERROR = "Cannot parse request body"
+"""What django-ninja says when a body is not valid JSON (an ``HttpError`` with status 400)."""
+
+
+def _http_error(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
+    """django-ninja's own errors, as ``{"detail"}``; a body that does not parse is a 422, as in
+    the FastAPI app."""
+    assert isinstance(exc, HttpError)
+    status = 422 if exc.status_code == 400 and str(exc).startswith(PARSE_ERROR) else exc.status_code
+    return HttpResponse(
+        json.dumps({"detail": str(exc)}), status=status, content_type="application/json"
+    )
+
+
+def create_api(
+    files_dir: Path | None = None,
+    runtime_factory: RuntimeFactory | None = None,
+    *,
+    urls_namespace: str = "api",
+) -> LiterateApi:
+    """The API over the Postgres store, its file bytes under ``files_dir`` (default: the
+    ``LITERATE_FILES_DIR`` setting).
+
+    ``runtime_factory`` builds agent runtimes (default :func:`make_runtime`); tests pass one that
+    returns the fake runtime.
+    """
+    root = files_dir if files_dir is not None else Path(settings.LITERATE_FILES_DIR)
+    projects = Projects(after_job=connections.close_all)  # a job thread's connection, closed
+    locked, writing = advisory_locks(projects)
+    context = ApiContext(
+        root=root,
+        locked=locked,
+        writing=writing,
+        runtime_for=runtime_chooser(runtime_factory or make_runtime),
+        projects=projects,
+        store_type=PostgresStore,
+    )
+    api = LiterateApi(title="Literate", urls_namespace=urls_namespace)
+    api.context = context
+    api.get("/health", response={200: dict[str, str], 503: dict[str, str]})(health)
+    for error, status in ERROR_STATUS.items():  # the same codes as the FastAPI app
+        api.add_exception_handler(error, _error_handler(api, status))
+    api.add_exception_handler(HttpError, _http_error)
+    api.add_exception_handler(Exception, _internal_error)
+    for module in ROUTE_MODULES:
+        importlib.import_module(module).register(api, context)
+    return api
+
+
+api = create_api()
+"""The server's API (``literate_server.urls``)."""
+# Django under ASGI has no shutdown hook of its own: when the process exits (uvicorn stops on
+# SIGTERM), let the running and queued jobs finish first, as the FastAPI app's lifespan does.
+atexit.register(api.context.projects.close)

@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.flow import ProjectFlow
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.api.backends import ApiBackend
 
 HUMAN = "dana"
 Script = Callable[[list[Any]], FakeTurn | None]
@@ -44,11 +44,8 @@ def runtimes() -> Runtimes:
 
 
 @pytest.fixture
-def client(tmp_path: Path, runtimes: Runtimes) -> TestClient:
-    client = TestClient(
-        create_app(tmp_path, runtime_factory=runtimes), raise_server_exceptions=False
-    )
-    client.app.state.root = tmp_path  # type: ignore[attr-defined]  # where _run reads events
+def client(backend: ApiBackend, tmp_path: Path, runtimes: Runtimes) -> TestClient:
+    client = backend.client(runtimes, raise_server_exceptions=False)
     return client
 
 
@@ -69,8 +66,7 @@ def _run(client: TestClient, slug: str, checkpoint: str, **body: Any) -> dict[st
     response = client.post(f"/projects/{slug}/checkpoints/{checkpoint}/run", json=body)
     assert response.status_code == 202, response.text
     job = _wait(client, slug, response.json()["job_id"])
-    root = client.app.state.root  # type: ignore[attr-defined]
-    events = ProjectFlow.open(root, slug).store.read("events")
+    events = client.backend.open(slug).read("events")  # type: ignore[attr-defined]
     jobs = [
         e for e in events if e.kind.startswith("job.") and e.data.get("name") == f"run {checkpoint}"
     ]

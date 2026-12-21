@@ -5,9 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.flow import PAPERS_MERGED, ProjectFlow
 from literate.core.insights import insights
 from literate.core.models import Answer, Event, PaperRecord, SearchRun
@@ -16,6 +14,7 @@ from literate.core.protocol import Criterion, Protocol, Question
 from literate.core.queryplan import Concept, PlannedQuery, QueryPlan, plan_to_yaml
 from literate.core.views import checkpoint_view
 from literate.export.report import export_all
+from tests.api.backends import ApiBackend
 from tests.core.test_prisma_flow import _agent
 from tests.stages.test_filter import HUMAN, _to_filter
 
@@ -205,9 +204,9 @@ def test_a_complete_log_names_no_missing_plan(flow: ProjectFlow) -> None:
 
 
 def test_the_route_returns_the_counts_and_404s_for_an_unknown_project(
-    flow: ProjectFlow, tmp_path: Path
+    flow: ProjectFlow, backend: ApiBackend, tmp_path: Path
 ) -> None:
-    client = TestClient(create_app(tmp_path), raise_server_exceptions=False)
+    client = backend.client(raise_server_exceptions=False)
     body = client.get("/projects/ins/insights").json()
     assert body["flow"]["library"]["count"] == 8
     assert body["flow"]["person_restored"]["paper_ids"] == ["p-3"]

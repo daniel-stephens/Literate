@@ -6,10 +6,9 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.api.config import server_config
+from tests.api.backends import ApiBackend
 
 KEYS = (
     "OPENAI_API_KEY",
@@ -92,8 +91,8 @@ def test_reports_a_bad_environment_instead_of_failing(monkeypatch: pytest.Monkey
     assert "LITERATE_RUNTIME='nope'" in config["problems"][0]
 
 
-def test_route(tmp_path: Path) -> None:
-    response = TestClient(create_app(tmp_path)).get("/config")
+def test_route(backend: ApiBackend, tmp_path: Path) -> None:
+    response = backend.client().get("/config")
     assert response.status_code == 200
     body = response.json()
     assert {r["name"] for r in body["runtimes"]} >= {"openai", "anthropic", "codex"}

@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.attachments import MAX_ATTACHMENT_BYTES
+from tests.api.backends import ApiBackend
 from tests.ingest.pdfgen import make_pdf
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> TestClient:
-    client = TestClient(create_app(tmp_path))
+def client(backend: ApiBackend, tmp_path: Path) -> TestClient:
+    client = backend.client()
     created = client.post(
         "/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"}
     )

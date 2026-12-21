@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.core.flow import ProjectFlow
 from literate.core.store import ProjectStore
+from tests.api.backends import ApiBackend
 from tests.api.test_run import client, factory  # noqa: F401  (fixtures)
 from tests.stages.test_search import HUMAN, _to_gather_search
 
@@ -37,24 +37,26 @@ def test_approving_queries_is_refused(client: TestClient) -> None:  # noqa: F811
     assert "switched off" in response.json()["detail"]
 
 
-def test_approving_upload_over_the_api_goes_to_filter(tmp_path: Path) -> None:
+def test_approving_upload_over_the_api_goes_to_filter(backend: ApiBackend, tmp_path: Path) -> None:
     flow = ProjectFlow.create(tmp_path, "upl", "Upload only", "scoping")
     _to_gather_search(flow, [])  # approves upload in the core; now the same over the API
     flow.go_back("gather.upload", "one more paper", by=HUMAN)
-    api = TestClient(create_app(tmp_path))
+    api = backend.client()
     response = api.post("/projects/upl/checkpoints/gather.upload/approve", json={"by": HUMAN})
     assert response.is_success, response.text
     status = api.get("/projects/upl").json()
     assert (status["checkpoint"], status["status"]) == ("filter", "not_started")
 
 
-def test_config_says_searching_is_off(tmp_path: Path) -> None:
-    body = TestClient(create_app(tmp_path)).get("/config").json()
+def test_config_says_searching_is_off(backend: ApiBackend, tmp_path: Path) -> None:
+    body = backend.client().get("/config").json()
     assert body["search"] is False
     assert body["search_env"] == "LITERATE_SEARCH"
     assert all(not c["ready"] and "switched off" in c["reason"] for c in body["connectors"])
 
 
-def test_config_says_searching_is_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_config_says_searching_is_on(
+    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("LITERATE_SEARCH", "on")
-    assert TestClient(create_app(tmp_path)).get("/config").json()["search"] is True
+    assert backend.client().get("/config").json()["search"] is True

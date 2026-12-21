@@ -16,6 +16,14 @@ under `/api` with the same path, body, status codes and `{"detail": …}` errors
 table names a route, function or group that does not exist. It is kept true until H10-6 removes
 FastAPI.
 
+**Porting a group** (H10-4a1, #485): the API tests run on both servers through the `backend` fixture
+of `tests/api/backends.py`. On Django a test is skipped at its first request to a route whose group
+is in `UNPORTED` there. To port a group: add `src/literate_server/routes/<group>.py` with
+`register(api, ctx)` to `ROUTE_MODULES` in `literate_server/api.py` (handlers call the same core
+functions as the FastAPI routes, through the shared `ApiContext`), remove the group from `UNPORTED`,
+and make its tests pass on both backends: a test that reads the folder store uses `backend.open` or
+`backend.create` instead, or is marked `@pytest.mark.folder_only("why")`.
+
 | method | path | function | group | lock | stream |
 |---|---|---|---|---|---|
 | POST | `/projects` | `app.create_project` | H10-4a | write | no |
