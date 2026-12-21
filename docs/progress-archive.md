@@ -155,3 +155,14 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-13 18:24Z | #382 H8-2b | #401 | 2 | import a database export on the Gather page | 7.05 |
 | 2026-12-13 18:38Z | #383 H8-3b1 | #400 | 2 | the Full text step on the Filter page: counts, table, run | 7.05 |
 | 2026-12-13 18:55Z | #384 H8-4a | #408 | 3 | independent blind screening and adjudication (core and API) | 7.05 |
+| 2026-12-13 19:03Z | #384 H8-4b | #422 | 2 | blind screening and the Disagreements panel on the Filter page | 7.05 |
+| 2026-12-13 19:17Z | #412 H8-6a | #407 | 3 | synthesis plan (SWiM), approved before synthesis | 7.05 |
+| 2026-12-13 19:25Z | #411 H8-6a2 | #409 | 2 | certainty of evidence adapted from GRADE, summary of findings | 7.05 |
+| 2026-12-13 19:33Z | #386 H8-6b | #423 | 2 | synthesis plan and certainty on the Synthesis page | 7.05 |
+| 2026-12-13 20:29Z | #426 H8-9 | #432 | 3 | Found by the first live end-to-end run (B1). | 8.54 |
+| 2026-12-13 20:42Z | #428 H8-11 | #436 | 2 | Found by the first live run (B3, B4, B5). | 8.54 |
+| 2026-12-13 20:50Z | #429 H8-12 | #438 | 2 | Found by the first live run (B6): recall 44%/50% then; 78%/100% in the second run on reworded criteria. | 8.54 |
+| 2026-12-13 20:53Z | #430 H8-13b | #437 | 2 | Merged via #433 (folded in stack order). systematic README walkthrough; honest reviewer and AI-use wording; item 6 count | 8.54 |
+| 2026-12-13 20:54Z | #430 H8-13a | #434 | 2 | Merged via #433 (folded in stack order). .env for the server; record registration, funding and competing interests | 8.54 |
+| 2026-12-13 20:54Z | #427 H8-10b | #440 | 2 | Merged via #433 (folded in stack order). the Appraisal page lets a person judge items the agent could not, and correct a design | 8.54 |
+| 2026-12-13 21:01Z | #427 H8-10a | #433 | 4 | Carried #440, #434 and #437, folded in stack order; a 4th verdict was an environment re-run after a load timeout. | 8.54 |
