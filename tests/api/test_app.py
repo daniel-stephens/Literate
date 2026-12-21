@@ -76,6 +76,10 @@ def test_create_list_status_show_match_the_cli(
 
 def test_errors(client: TestClient, tmp_path: Path) -> None:
     assert client.get("/projects/ghost").status_code == 404
+    not_json = client.post(
+        "/projects", content=b'{"slug": "x",', headers={"Content-Type": "application/json"}
+    )
+    assert not_json.status_code == 422 and not_json.json()["detail"]
     assert "ghost" in client.get("/projects/ghost").json()["detail"]
     _new(client)
     again = client.post("/projects", json={"slug": "demo", "name": "D", "review_type": "scoping"})
@@ -612,33 +616,68 @@ def test_the_event_stream_is_the_same_on_both_servers(
 
 
 def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
-    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+    backend: ApiBackend, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The stream as each server reads it (Django: on the request's thread, through the ORM)."""
+    """``GET …/events`` (following, the default) through the server itself: an event recorded
+    after the stream starts is sent, and the stream ends when the client goes away."""
     monkeypatch.setattr("literate.api.projects.POLL_SECONDS", 0.01)
-    store = backend.create("demo").store
+    _new(client)
+    store = backend.open("demo")
     first = store.last_event_number()
-    read: Any = asyncio.to_thread
-    if backend.is_django:
-        from literate_server.routes.projects import _on_request_thread
+    prefix = "/api" if backend.is_django else ""
 
-        read = _on_request_thread
-
-    async def follow() -> list[str]:
-        stream = _event_stream(store, first, follow=True, read=read)
-        task = asyncio.ensure_future(anext(stream))
-        await asyncio.sleep(0.05)
-        assert not task.done()  # nothing new yet
-        # written as another request would (on Django, a thread whose connection is closed below)
-        await read(lambda _after: store.append("events", Event(kind="late")), 0)
-        chunk = await task
-        await stream.aclose()
-        if backend.is_django:  # the reading thread's connection, as Django closes it
-            from asgiref.sync import sync_to_async
+    def record_late() -> None:
+        store.append("events", Event(kind="late"))
+        if backend.is_django:  # this thread's connection, closed as a request's would be
             from django.db import connections
 
-            await sync_to_async(connections.close_all, thread_sensitive=True)()
-        return [chunk]
+            connections.close_all()
 
-    (chunk,) = asyncio.run(follow())
-    assert chunk.startswith(f"id: {first + 1}\nevent: late\n")
+    async def follow() -> tuple[int, bytes]:
+        disconnect, late = asyncio.Event(), asyncio.Event()
+        sent = {"request": False}
+        status: list[int] = []
+        body = bytearray()
+
+        async def receive() -> dict[str, Any]:
+            if not sent["request"]:
+                sent["request"] = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await disconnect.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                status.append(message["status"])
+            elif message["type"] == "http.response.body":
+                body.extend(message.get("body", b""))
+                if b"event: late" in body:
+                    late.set()
+
+        path = f"{prefix}/projects/demo/events"
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},  # 2.0: the app listens for the disconnect
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"new_only=true",
+            "root_path": "",
+            "headers": [(b"host", b"testserver")],
+            "client": ("127.0.0.1", 50000),
+            "server": ("testserver", 80),
+        }
+        served = asyncio.ensure_future(client.app(scope, receive, send))
+        await asyncio.sleep(0.2)  # the stream has started, and sent nothing: no event is new
+        assert not body.strip()
+        await asyncio.to_thread(record_late)
+        await asyncio.wait_for(late.wait(), 10)
+        disconnect.set()  # the browser closes the tab
+        await asyncio.wait_for(served, 10)
+        return status[0], bytes(body)
+
+    status, body = asyncio.run(follow())
+    assert status == 200
+    assert body.decode().startswith(f"id: {first + 1}\nevent: late\n")
