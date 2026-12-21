@@ -11,6 +11,7 @@ import pytest
 import yaml
 from django.db import DatabaseError, IntegrityError, connection, connections, transaction
 
+from literate.core.attachments import add_attachment
 from literate.core.models import Event, PageText, SearchRun
 from literate.core.store import (
     CorruptProjectError,
@@ -49,7 +50,7 @@ def test_concurrent_writers_get_gap_free_numbers(transactional_db: None, tmp_pat
     store_type = _store_type()
     store_type.create(tmp_path, "demo", "Demo", "scoping")
     threads, each = 4, 15
-    start = threading.Barrier(threads)
+    start = threading.Barrier(threads, timeout=30)
     versions: list[int] = []
     errors: list[BaseException] = []
 
@@ -69,7 +70,8 @@ def test_concurrent_writers_get_gap_free_numbers(transactional_db: None, tmp_pat
     for worker in workers:
         worker.start()
     for worker in workers:
-        worker.join()
+        worker.join(timeout=60)
+    assert not any(worker.is_alive() for worker in workers), "a writer hung"
     assert errors == []
     total = threads * each
     store = store_type.open(tmp_path, "demo")
@@ -186,6 +188,8 @@ def test_the_layout_matches_the_folder_store(db: None, tmp_path: Path) -> None:
     assert list(meta_ours) == list(meta_theirs)  # keys in model order
     assert {**meta_ours, "created": None} == {**meta_theirs, "created": None}
     assert ours == theirs
+    for subset in (["files"], ["reports/prisma.md", "decisions.jsonl"], ["absent"]):
+        assert postgres.layout_files(subset) == folder.layout_files(subset), subset
 
 
 def test_writing_the_right_bytes_repairs_a_damaged_blob(db: None, tmp_path: Path) -> None:
@@ -265,8 +269,21 @@ def test_a_nul_is_refused_before_anything_is_written(db: None, tmp_path: Path) -
     assert store.read_config_text() is None and store.list_attachments() == []
     assert _store_type().open(tmp_path, "demo").meta.name == "Demo"
     with pytest.raises(StoreError, match="NUL character"):
+        store.append("events", Event(kind="x", data={"quote": "a\x00b"}))
+    with pytest.raises(StoreError, match="NUL character"):
+        store.write_version("brief", "a\x00b")
+    assert store.read("events") == [] and store.list_versions("brief") == []
+    with pytest.raises(StoreError, match="NUL character"):
         _store_type().create(tmp_path, "other", "a\x00b", "scoping")
     assert _store_type().list_projects(tmp_path) == ["demo"]
+
+
+def test_an_attachment_with_a_nul_is_stored_without_it(db: None, tmp_path: Path) -> None:
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    add_attachment(store, "notes.txt", b"first", by="dana")
+    add_attachment(store, "notes.txt", "Aim".encode("utf-16-le"), by="dana")  # NULs between
+    assert store.read_attachment_text("notes.txt") == "Aim"
+    assert store.list_attachments() == ["notes.txt"]
 
 
 def test_only_a_duplicate_key_is_reported_as_existing(
