@@ -33,45 +33,63 @@ items:
     title: "Counts agree everywhere"
     milestone: H9
     depends_on: []
-    status: open
+    status: done
     issue: 461
+    pr: 465
   - id: H9-3
     title: "Browser tests of a scoping and a systematic review (make e2e)"
     milestone: H9
     depends_on: []
-    status: open
+    status: done
     issue: 462
+    pr: 466
+  - id: H9-3b
+    title: "Browser test of a whole systematic review (split from H9-3)"
+    milestone: H9
+    depends_on: [H9-3]
+    status: open
+    issue: 467
   - id: H9-4
     title: "The work loop without its bottlenecks"
     milestone: H9
     depends_on: [H9-0]
-    status: open
+    status: done
     issue: 463
+    pr: 464
   - id: H10-0
     title: "Contract for the port: the Store interface, the route table, the models"
     milestone: H10
     depends_on: [H9-0]
-    status: todo
+    status: done
+    issue: 472
+    pr: 474
   - id: H10-1
     title: "The Django project, settings, health route, Dockerfile, compose.dev, Postgres in make check and CI"
     milestone: H10
     depends_on: [H9-0]
-    status: todo
+    status: done
+    issue: 469
+    pr: 470
   - id: H10-2
     title: "The Store interface; the folder store implements it; a suite any store must pass"
     milestone: H10
     depends_on: [H10-0]
-    status: todo
+    status: done
+    issue: 475
+    pr: 477
   - id: H10-3
     title: "The Postgres store passing the same suite"
     milestone: H10
     depends_on: [H10-1, H10-2]
-    status: todo
+    status: done
+    issue: 478
+    pr: 480
   - id: H10-4a
     title: "Routes: projects and status"
     milestone: H10
     depends_on: [H10-3]
-    status: todo
+    status: open
+    issue: 483
   - id: H10-4b
     title: "Routes: scoping and chat"
     milestone: H10

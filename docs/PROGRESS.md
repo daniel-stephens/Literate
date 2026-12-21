@@ -3,6 +3,37 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 9 (2026-12-21, with the owner)
+
+**What the owner asked.** Turn Literate into a hosted product: Django + Postgres, Docker, one server with
+dev, staging and production (owner deploys to AWS by hand); act on the researchers' feedback; add the
+quality work and evals. The plan became SPEC §3.10 and backlog H9–H14 (#460). Folder projects are not
+imported; the CLI stays.
+
+**Merged (11 PRs).**
+- #460 H9-0: SPEC for the server, backlog H9–H14, `docs/backlog.yaml`.
+- #464 H9-4: the work loop without its bottlenecks (note files, CI as the gate, `scripts/land.sh`, the
+  80-line rule after approval, contract-first).
+- #465 H9-2: counts agree everywhere (PRISMA, methods, tables).
+- #466 H9-3: browser tests of a scoping review on the scripted fake runtime (`make e2e`, CI job).
+- #470 H10-1: Django skeleton, Dockerfile, `compose.dev.yaml`, Postgres in `make check` and CI.
+- #473, #474 H10-0: the `Store` contract, the table outline (`docs/port/models.md`), the route table (89
+  routes in groups H10-4a–h).
+- #476, #477 H10-2: every caller uses `Store`; one store suite any store must pass.
+- #479, #480 H10-3: `PostgresStore` passes the whole suite; append-only enforced by a database trigger;
+  gap-free numbering under concurrent writers (advisory lock, tested); bytes content-addressed and
+  hash-checked; NUL stripped at ingest and refused by the store.
+
+**Learned.** Stacked PRs and merges of `main` after approval count against the 80-line rule, so they get
+one more review; `land.sh` refuses them as designed. Reviews found real defects each time (a lost
+unsafe-id test, a withdrawn attachment on a failed replace, damaged blobs not repaired).
+
+**Open.** H10-4a (#483, builder at work): one API test suite for both servers and the first route group.
+H9-3b (#467), bug #468, tech debt #471 and #482. **Needs the owner:** skipping calibration and removing
+the Project page (from the `gather-upload-workspace` commit); EC2 size, domain and S3 bucket before deploy.
+
+**Cost.** No live LLM calls; **$8.94** of the $25 cap.
+
 ## Run summary, session 8 (2026-12-21, with the owner)
 
 **What the owner asked.** Tidy up the many `Literate-*` folders on the Desktop and make sure all
