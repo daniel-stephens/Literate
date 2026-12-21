@@ -328,8 +328,14 @@ class StoreSuite:
         assert store.read_search_run("pilot-1").query == "x"
         with pytest.raises(UnknownRecordError):
             store.read_search_run("r3")
-        with pytest.raises(InvalidNameError):
-            store.read_search_run("../r1")
+        for bad in ["../r1", "r/1", ""]:
+            with pytest.raises(InvalidNameError):
+                store.read_search_run(bad)
+            with pytest.raises(InvalidNameError):
+                store.write_search_run(run.model_copy(update={"run_id": bad}))
+            with pytest.raises(InvalidNameError):
+                store.create_search_run(run.model_copy(update={"run_id": bad}))
+        assert store.list_search_runs() == ["pilot-1", "r1", "r2"]
 
     def test_notes(self, store: Store) -> None:
         assert store.read_note("p1") is None and store.list_notes() == []
