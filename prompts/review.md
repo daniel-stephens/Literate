@@ -31,10 +31,17 @@ posts your output.
 6. **Fit with the backlog.** Will an interface here force a rewrite of a later backlog item?
 7. **Clarity.** Names, structure, docstrings, docs and CHANGELOG updated.
 
-`scripts/review.sh` runs `make check` on the checkout before you start and gives you the log (see the
-paths below; the last line is the exit status). Report that result; you may re-run `make check` if your
-sandbox allows it, but a refused command is not a failure. `exit status: n/a` means the script could not run
-it; run it yourself or report it as not run. If the check fails, that is a blocker.
+`scripts/review.sh` gives you the check result before you start (see the paths below; the last line is
+the exit status). By default it is CI's result for the PR's head commit, where CI runs `make check`; the
+checkout then has no virtualenv, so do not try to run the checks yourself. With `REVIEW_CHECK=local` the
+script ran `make check` on the checkout and the log is its output; you may re-run it if your sandbox
+allows, but a refused command is not a failure. `exit status: n/a` means the script could not get a
+result: report it as not run. A failed check is a blocker.
+
+**Your verdict decides whether you see this PR again.** After `CHANGES_REQUESTED` the Builder fixes
+and you review again. After `APPROVE` with minor findings or nits, the Builder fixes or defers them and
+the PR merges on green CI with no further round (AGENTS.md §2 step 5), so label as `major` anything you
+would need to see fixed before the merge.
 
 On a re-review: first go through every earlier finding and say whether it was fixed, reasonably declined,
 or not handled. Then review the new changes.

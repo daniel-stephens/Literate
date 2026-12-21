@@ -249,6 +249,9 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 
 ## 7. Backlog (in order; each line becomes one issue, split if large)
 
+From H9 on, each item's state (todo, open, done, its issue and PR, what it depends on) is in
+`docs/backlog.yaml`; this section keeps the descriptions.
+
 **H0 — Foundations**
 - H0-1 Repo scaffold: `pyproject.toml`, `src/literate`, `tests/`, `Makefile` (`check`, `test`, `eval`,
   `web`), ruff + mypy + pytest config, `.gitignore`, GitHub Actions CI running `make check`.
@@ -510,12 +513,17 @@ depend on each other may be built in parallel.
   the owner's word: skipping calibration (design rule 5) and removing the Project page.
 - H9-2 Counts agree everywhere: clear #439, #441, #444 and #447, and one test that every count is the
   same in `prisma.json`, the PRISMA 2020 flow, the Filter page's numbers, the exports and the methods text.
+- H9-4 The work loop without its bottlenecks (#463): note files instead of shared changelog and
+  decision lines, a contract PR before parallel work, no second review after an approval with minor
+  findings, CI as the check the reviewer and `scripts/land.sh` read, and `docs/backlog.yaml`.
 - H9-3 Browser tests (`make e2e`, Playwright, fake runtime): a scoping review and a systematic review
   from a new project to the exports. They run against the FastAPI app first and gate the port.
 - H9-3b The systematic-review journey of the browser tests (#467), split from H9-3 when it did not
   fit one PR: full text, appraisal, the synthesis plan and certainty, two reviewers, PRISMA 2020.
 
 **H10 — Django, Postgres and Docker, with no change in behaviour**
+- H10-0 The contract for the port: the `Store` interface, the route table with each route's group,
+  and the Postgres models, agreed in one PR before H10-2 to H10-5 are built in parallel.
 - H10-1 The Django project (`src/literate_server`), settings from the environment, django-ninja under
   `/api`, `/api/health`; the Dockerfile and `compose.dev.yaml`; `make check` runs the server tests
   against Postgres in Docker; CI does the same.

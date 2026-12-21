@@ -11,8 +11,9 @@ A scoping review reports its information sources and full search strategy (PRISM
 - each imported database export (H8-2) comes from its import run: source, platform, source type,
   query, date of search, limits, filters, file and SHA-256, and hits, as PRISMA-S items 1-3, 8, 9
   and 13 ask (Rethlefsen et al., Syst Rev 2021;10:39);
-- the upload and deduplication counts are :func:`~literate.core.prisma.identification`'s, so they
-  match ``prisma.json``.
+- the upload and deduplication counts are
+  :func:`~literate.core.prisma.reported_identification`'s, so they match ``prisma.json`` in a
+  review with the PRISMA 2020 flow too (H9-2).
 
 :func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has its
 searches by row: one per database search, one per plan whose file is missing, one per
@@ -41,7 +42,7 @@ from literate.core.flow import (
     plan_runs,
 )
 from literate.core.models import Event, SearchRun
-from literate.core.prisma import IMPORT_RUN, Identification, identification
+from literate.core.prisma import IMPORT_RUN, Identification, reported_identification
 from literate.core.queryplan import plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import CorruptProjectError, ProjectStore, UnknownRecordError
@@ -206,7 +207,7 @@ def search_strategy(store: ProjectStore) -> SearchStrategy:
     return SearchStrategy(
         plans=tuple(plans),
         citation_searches=tuple(rounds),
-        identification=identification(store),
+        identification=reported_identification(store),
         imports=_imports(store, events),
         uploads_attached=sum(1 for e in events if e.kind == INGEST_ATTACHED),
     )

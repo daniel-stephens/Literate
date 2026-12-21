@@ -57,6 +57,7 @@ from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
+from literate.core.prisma import prisma_2020, uses_prisma_2020
 from literate.core.store import DocumentKind, ProjectStore, UnknownRecordError
 from literate.core.studies import studies
 from literate.core.synthesis_plan import approved_plan, plan_version_of
@@ -250,11 +251,25 @@ def _search(doc: _Doc, store: ProjectStore) -> None:
         if e.kind == "papers.merged" and (run, plan) != (None, None) and key not in seen:
             seen.add(key)
             duplicates += int(e.data.get("duplicates", 0))
+    if uses_prisma_2020(store):
+        # as prisma.json reports them: an import record that matched an earlier upload is not a
+        # duplicate removed, and that upload is not one that matched no search (#430, H9-2)
+        flow = prisma_2020(store)
+        duplicates, uploads = flow.duplicates_removed, flow.records_uploaded
+    # both numbers are read from the event log and, in a PRISMA 2020 review, the paper records too:
+    # the note names them, since a count of events alone gives other numbers (review of #465)
+    note = (
+        " Counted as in the flow diagram (`prisma.json`), from the event log and the paper records:"
+        " an upload that a later import's record matched counts in that import's column, and that"
+        " record is not a duplicate removed."
+        if uses_prisma_2020(store)
+        else ""
+    )
     doc.add(
         "",
         "Duplicates removed when merging searches: "
         f"{doc.n(duplicates, '../events.jsonl', 'duplicates')}. "
-        f"Papers uploaded directly: {doc.n(uploads, '../events.jsonl', 'uploads')}.",
+        f"Papers uploaded directly: {doc.n(uploads, '../events.jsonl', 'uploads')}.{note}",
         "",
     )
 
