@@ -33,6 +33,7 @@ from literate.runtime import (
     openai_adapter,
 )
 from literate.runtime.cost import BUDGET_ENV, DEFAULT_PRICES, FALLBACK_PRICE, budget_from_env
+from literate.runtime.scripted import script_reason
 from literate.runtime.select import RUNTIME_ENV, RUNTIME_NAMES, runtime_name_from_env
 
 Which = Callable[[str], str | None]
@@ -94,8 +95,8 @@ def _runtime(name: str, which: Which, has_module: HasModule) -> dict[str, Any]:
     elif name == "codex":
         model = codex_adapter.DEFAULT_MODEL
         reason = None if which("codex") is not None else "the codex CLI is not on PATH"
-    else:  # fake: scripted, for tests
-        model, reason = None, None
+    else:  # fake: scripted, for tests; it starts only with a script file (browser tests)
+        model, reason = None, script_reason()
     return {
         "name": name,
         "default_model": model,

@@ -29,12 +29,14 @@ def runtime_name_from_env() -> str:
 def make_runtime(name: str, tracker: CostTracker, **options: Any) -> AgentRuntime:
     """Build the runtime called ``name``; ``options`` go to its constructor.
 
-    ``fake`` needs ``script=``; ``openai`` and ``anthropic`` accept ``client=``, ``api_key=``,
-    ``model=`` and the retry settings. Vendor modules are imported lazily so selecting ``fake``
-    never imports a SDK.
+    ``fake`` needs ``script=`` (tests) or the script file ``LITERATE_FAKE_SCRIPT`` names (browser
+    tests); with neither it refuses to start, so no server runs on it by accident. ``openai`` and
+    ``anthropic`` accept ``client=``, ``api_key=``, ``model=`` and the retry settings. Vendor
+    modules are imported lazily so selecting ``fake`` never imports a SDK.
 
     Raises:
         ValueError: Unknown runtime name.
+        RuntimeConfigError: The runtime cannot be built (no API key, no fake script).
     """
     if name == "openai":
         from literate.runtime.openai_adapter import OpenAIRuntime
@@ -57,7 +59,11 @@ def make_runtime(name: str, tracker: CostTracker, **options: Any) -> AgentRuntim
 
         return CodexRuntime(tracker, **options)
     if name == "fake":
+        if "script" not in options:  # a server: only with LITERATE_FAKE_SCRIPT (browser tests)
+            from literate.runtime.scripted import ScriptedRuntime
+
+            return ScriptedRuntime(tracker)
         from literate.runtime.fake import FakeRuntime
 
-        return FakeRuntime(options.pop("script", []), tracker, **options)
+        return FakeRuntime(options.pop("script"), tracker, **options)
     raise ValueError(f"unknown runtime {name!r}; expected one of {RUNTIME_NAMES}")
