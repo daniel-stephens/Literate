@@ -191,6 +191,9 @@ Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the bui
   that the folder store appends as a line, one row per document version, uploaded files and page text
   on the file volume. Append-only records stay append-only (no update, no delete) in Postgres too. The
   same store test suite runs against both. Folder projects are not imported into Postgres.
+  The contract (H10-0): `Store` in `src/literate/core/store_api.py` (its members, the guarantees
+  each store keeps, and the replacements for the folder paths callers still reach for), and the tables
+  in `docs/port/models.md`.
 - **Jobs.** Stage runs are Celery tasks on a Redis broker. A run cut off by a restart is recorded as
   `failed` with the reason and can be started again; it never stays `drafting` for ever. Events reach the
   browser as server-sent events read from Postgres.

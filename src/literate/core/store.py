@@ -24,8 +24,10 @@ import shutil
 import tempfile
 import threading
 import uuid
-from pathlib import Path
-from typing import Any, Literal, TypeVar, overload
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from typing import Any, BinaryIO, Literal, TypeVar, overload
 
 import yaml
 from pydantic import ValidationError
@@ -47,6 +49,7 @@ from literate.core.models import (
 )
 from literate.core.paths import SLUG_PATTERN, validate_filename, validate_id, validate_slug
 from literate.core.review_types import REVIEW_TYPES, ReviewSettings, get_bundle, validate_bundle
+from literate.core.store_api import StoredFile
 
 _M = TypeVar("_M", bound=StoreModel)
 
@@ -286,6 +289,14 @@ def _read_text(target: Path, what: str) -> str:
         raise CorruptProjectError(f"{what} ({target.name}) is not valid UTF-8: {exc}") from exc
 
 
+def _stored_file(target: Path) -> StoredFile | None:
+    """Name, size and modification time of ``target``, or ``None`` if it is not a file."""
+    if not target.is_file():
+        return None
+    stat = target.stat()
+    return StoredFile(target.name, stat.st_size, datetime.fromtimestamp(stat.st_mtime, tz=UTC))
+
+
 def _load_json(target: Path, what: str) -> Any:
     """Parse a JSON file, raising ``CorruptProjectError`` if it cannot be read as JSON."""
     try:
@@ -432,6 +443,11 @@ class ProjectStore:
         """The project slug (folder name)."""
         return self._meta.slug
 
+    @property
+    def location(self) -> str:
+        """The project folder's absolute, resolved path (``Store.location``)."""
+        return str(self._path.resolve())
+
     # ---- project.yaml ----------------------------------------------------------------------------
 
     @property
@@ -526,6 +542,11 @@ class ProjectStore:
         target = folder / pattern.format(n=number)
         return target if target.is_file() else None
 
+    def version_info(self, kind: DocumentKind, number: int) -> StoredFile | None:
+        """Name, size and time of one version of ``kind``, or ``None`` if it does not exist."""
+        folder, pattern = self._version_dir(kind)
+        return _stored_file(folder / pattern.format(n=number))
+
     def read_version(self, kind: DocumentKind, number: int) -> str:
         """Text of one version of ``kind``.
 
@@ -612,6 +633,41 @@ class ProjectStore:
                 except (json.JSONDecodeError, ValidationError) as exc:
                     raise CorruptProjectError(f"{target.name} line {number}: {exc}") from exc
         return records
+
+    def read_events_since(self, after: int) -> list[tuple[int, Event]]:
+        """Events after line ``after`` of ``events.jsonl``, each with its 1-based line number.
+
+        Only complete lines count (one still being written waits for the next call). A blank
+        line, or one that does not validate as an :class:`Event`, keeps its number but is not
+        returned: one bad line must not stop the stream for every reader. This is a change: the
+        FastAPI stream skipped only blank lines and sent a bad one to the browser as it was, and
+        it tolerated a missing log, which raises here (``create`` always writes the log, so H10-2
+        can rely on it). The folder store re-reads the file on each call; that cost is accepted
+        here (the stream polls once a second) and gone with the Postgres store.
+
+        Raises:
+            CorruptProjectError: The log is missing.
+        """
+        target, _ = self._log_file("events")
+        *complete, _pending = target.read_bytes().split(b"\n")
+        events = []
+        for number, raw in enumerate(complete, start=1):
+            if number <= after or not raw.strip():
+                continue
+            try:
+                events.append((number, Event.model_validate_json(raw)))
+            except ValidationError:
+                continue  # passed over, as the stream always has (see the docstring)
+        return events
+
+    def last_event_number(self) -> int:
+        """The number of complete lines in ``events.jsonl`` (0 for none).
+
+        Raises:
+            CorruptProjectError: The log is missing.
+        """
+        target, _ = self._log_file("events")
+        return target.read_bytes().count(b"\n")
 
     # ---- papers and page text --------------------------------------------------------------------
 
@@ -775,6 +831,14 @@ class ProjectStore:
         """Contents of an upload."""
         return self.file_path(name).read_bytes()
 
+    def open_file(self, name: str) -> BinaryIO:
+        """An upload opened for binary reading; the caller closes it.
+
+        Raises:
+            UnknownRecordError: No such file.
+        """
+        return self.file_path(name).open("rb")
+
     def list_files(self) -> list[str]:
         """Names of all uploads, sorted. Leftover temp files (``.tmp-…``) are never listed."""
         return sorted(
@@ -892,3 +956,47 @@ class ProjectStore:
         if not target.is_file():
             raise UnknownRecordError(f"report artefact {name!r} has not been generated")
         return _read_text(target, f"report artefact {name}")
+
+    def read_report_artifact_bytes(self, name: str) -> bytes:
+        """Bytes of a report artefact.
+
+        Raises:
+            UnknownRecordError: Not generated yet.
+        """
+        target = self._artifact_file(name)
+        if not target.is_file():
+            raise UnknownRecordError(f"report artefact {name!r} has not been generated")
+        return target.read_bytes()
+
+    def report_artifact_info(self, name: str) -> StoredFile | None:
+        """Name, size and time of a report artefact, or ``None`` if it has not been generated.
+
+        Raises:
+            ValueError: ``name`` is not a report artefact.
+        """
+        return _stored_file(self._artifact_file(name))
+
+    # ---- the data bundle -------------------------------------------------------------------------
+
+    def layout_files(self, names: Iterable[str]) -> list[tuple[str, bytes]]:
+        """``(relative path, bytes)`` of each top-level file in ``names`` and of every file under
+        each folder in ``names``; hidden files and symbolic links are left out. Sorted by path
+        parts (``a/x`` before ``a-b/x``), as the data bundle lists them.
+        """
+        found: list[Path] = []
+        for name in names:
+            path = self._path / name
+            if path.is_symlink():
+                continue
+            if path.is_file():
+                found.append(path)
+            elif path.is_dir():
+                found.extend(
+                    p
+                    for p in path.rglob("*")
+                    if p.is_file()
+                    and not p.is_symlink()
+                    and not any(part.startswith(".") for part in p.relative_to(self._path).parts)
+                )
+        rels = sorted(PurePosixPath(p.relative_to(self._path).as_posix()) for p in found)
+        return [(rel.as_posix(), (self._path / rel).read_bytes()) for rel in rels]
