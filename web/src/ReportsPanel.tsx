@@ -1,9 +1,12 @@
 // The review's outputs (SPEC §3.8 synthesis output, H5-7): the PRISMA counts and diagram, the
 // references, the library, screening and charting tables, the search-strategy appendix (H4-7), and
-// the latest synthesis report, each a download. "Export now" writes the export files from the review
-// as it stands; it never moves a stage.
+// the latest synthesis report, each a download. Each written file but the zip also opens on the page
+// (View, H5-18). "Export now" writes the export files from the review as it stands; it never moves a
+// stage.
 import { useEffect, useState } from "react";
 import { api, type ReportFile } from "./api";
+import FileView from "./FileView";
+import { fileKind } from "./fileFormats";
 
 interface Props {
   slug: string;
@@ -38,6 +41,8 @@ export default function ReportsPanel({ slug, revision }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
+  /** The file open in the viewer, by name. */
+  const [viewing, setViewing] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -46,6 +51,9 @@ export default function ReportsPanel({ slug, revision }: Props) {
       .then((loaded) => {
         if (!current) return;
         setFiles(loaded.files);
+        // a file that is no longer written (or no longer listed) closes, and stays closed if it is
+        // written again
+        setViewing((name) => (loaded.files.some((f) => f.name === name && f.exists) ? name : null));
         setVersion(loaded.report_version);
       })
       .catch((err: Error) => current && setError(err.message));
@@ -67,6 +75,8 @@ export default function ReportsPanel({ slug, revision }: Props) {
     }
   }
 
+  const open = files?.find((f) => f.name === viewing && f.exists) ?? null;
+
   return (
     <section className="reports" aria-label="Downloads">
       <div className="reports-head">
@@ -85,7 +95,23 @@ export default function ReportsPanel({ slug, revision }: Props) {
       )}
       {files && (
         <>
-          {written(files).length > 0 && <FileList slug={slug} files={written(files)} version={version} />}
+          {written(files).length > 0 && (
+            <FileList
+              slug={slug}
+              files={written(files)}
+              version={version}
+              viewing={viewing}
+              onView={(name) => setViewing(viewing === name ? null : name)}
+            />
+          )}
+          {open && (
+            <FileView
+              key={`${open.name} ${open.modified ?? ""}`}
+              slug={slug}
+              name={open.name}
+              onClose={() => setViewing(null)}
+            />
+          )}
           {unwritten(files).length > 0 && (
             <details className="report-missing">
               <summary>
@@ -104,7 +130,16 @@ export default function ReportsPanel({ slug, revision }: Props) {
 const written = (files: ReportFile[]) => files.filter((f) => f.exists);
 const unwritten = (files: ReportFile[]) => files.filter((f) => !f.exists);
 
-function FileList({ slug, files, version }: { slug: string; files: ReportFile[]; version: number | null }) {
+interface ListProps {
+  slug: string;
+  files: ReportFile[];
+  version: number | null;
+  /** Written files only: the one open in the viewer, and how to open or close one. */
+  viewing?: string | null;
+  onView?: (name: string) => void;
+}
+
+function FileList({ slug, files, version, viewing = null, onView }: ListProps) {
   return (
     <ul className="report-files">
       {files.map((file) => (
@@ -121,6 +156,19 @@ function FileList({ slug, files, version }: { slug: string; files: ReportFile[];
             {file.name === "report.md" && version !== null ? ` · v${version}` : ""}
           </span>
           <span className="when">{file.exists ? writtenAt(file) : "not written yet"}</span>
+          {onView && file.exists && fileKind(file.name) !== null ? (
+            <button
+              type="button"
+              className="view"
+              aria-pressed={viewing === file.name}
+              aria-label={`View ${file.name}`}
+              onClick={() => onView(file.name)}
+            >
+              View
+            </button>
+          ) : (
+            <span />
+          )}
         </li>
       ))}
     </ul>

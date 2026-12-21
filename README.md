@@ -47,7 +47,8 @@ step; the agents draft, and nothing moves on until you approve it.
 **What you get** (the Synthesis page's Downloads, and `reports/` in the project folder): the report,
 the PRISMA flow and counts, the screening record and the charting table (CSV), the references
 (BibTeX), the search-strategy appendix, and the PRISMA-ScR checklist filled from what the project
-recorded, including the calibration and the blind check.
+recorded, including the calibration and the blind check. **View** opens any of them but the zip on the
+page: Markdown with its headings and tables, CSV as a table, JSON indented.
 
 **Cost.** Each agent call is costed and capped by the budget on the Project page. The recorded
 evaluation runs (`eval/results/`) cost $0.09 to $0.15 each with gpt-4o-mini on 20 papers, and $1.62
@@ -174,7 +175,7 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    search-strategy appendix `search_strategy.md` (and as a table, `search_strategy.csv`), and the PRISMA-ScR checklist filled from the project
    (`prisma_scr_checklist.md` and `.csv`), the methods section generated from the log (`methods.md`: who decided
    what, agreement, kappa, the agent's recall, models and cost, each number linked to its source file) and the data
-   bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Reports** panel exports and downloads them.
+   bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Downloads** panel exports, shows and downloads them.
 
 `literate serve` exposes the same operations over HTTP (`docs/architecture.md`, API sections).
 
