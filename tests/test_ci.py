@@ -42,3 +42,11 @@ def test_ci_gives_the_server_tests_a_postgres() -> None:
     )
     runs = [str(step.get("run", "")) for step in job["steps"]]
     assert any(run.startswith("docker build") for run in runs)
+
+
+def test_ci_runs_the_browser_tests_in_their_own_job() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    runs = [step.get("run", "").strip() for step in workflow["jobs"]["e2e"]["steps"]]
+    assert "make setup" in runs and "make e2e" in runs  # H9-3
+    assert runs.index("make setup") < runs.index("make e2e")
+    assert all("e2e" not in step.get("run", "") for step in workflow["jobs"]["check"]["steps"])

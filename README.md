@@ -121,6 +121,7 @@ make test     # unit tests only (never call a real LLM or the network); the serv
 make web      # the API (literate serve) and the web UI together
 make server   # the Django server on 127.0.0.1:8001 (H10, being ported; see below)
 make eval     # the live, budget-capped evaluation (SPEC §6); never part of `make check`
+make e2e      # browser tests of a whole review on the fake runtime; never part of `make check`
 ```
 
 `make check` and `make test` need Postgres for the server's tests: with Docker running they start the
@@ -151,6 +152,22 @@ Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` 
 in, and a variable already set in your shell wins (`make eval` sources `.env` as shell, so there
 the file wins).
 `docs/extending.md` explains how to add a stage, a tool, a runtime or a review type.
+
+## Browser tests (`make e2e`)
+
+`make e2e` walks a whole scoping review in Chromium (Playwright, `web/e2e/`): new project, protocol,
+upload, screening, answers, report, downloads, checking the stage status and the counts a person
+sees at each checkpoint. It starts `literate serve` on a new folder in the system's temporary
+folder (never your reviews) and the web UI, on ports of their own (18765 and 15273), and stops
+both. No LLM and no network service is called: the server runs with `LITERATE_RUNTIME=fake` and
+`LITERATE_FAKE_SCRIPT=web/e2e/script.json`, a list of rules (`stage`, `contains`, `output`) that
+give each agent run its output. The fake runtime starts only when `LITERATE_FAKE_SCRIPT` is set, so
+a real server cannot run on it by accident. The first run downloads Chromium.
+
+`LITERATE_API` is the one setting that says where the API is. Unset, the run starts the API itself;
+`LITERATE_API=http://127.0.0.1:9000 make e2e` tests a server that is already running at that
+address with the two variables above. A failed test leaves a trace in `web/test-results/`
+(`npx playwright show-trace <trace.zip>`).
 
 ## A review from start to finish
 
