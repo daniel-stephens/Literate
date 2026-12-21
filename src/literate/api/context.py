@@ -142,7 +142,9 @@ class Projects:
     """Per-project job runners and the "a run is in progress" flag, in this process (one local
     user; H10-5 moves runs to Celery)."""
 
-    def __init__(self) -> None:
+    def __init__(self, after_job: Callable[[], None] | None = None) -> None:
+        """``after_job`` runs on a runner's worker thread after each job (:class:`JobRunner`)."""
+        self._after_job = after_job
         self._lock = threading.Lock()
         self._runners: dict[str, JobRunner] = {}
         self._busy: set[str] = set()
@@ -151,7 +153,8 @@ class Projects:
         """The project's job runner, made on first use."""
         with self._lock:
             if store.slug not in self._runners:
-                self._runners[store.slug] = JobRunner(store)  # each job names its stage
+                # each job names its stage
+                self._runners[store.slug] = JobRunner(store, after_job=self._after_job)
             return self._runners[store.slug]
 
     def find(self, slug: str) -> JobRunner | None:
