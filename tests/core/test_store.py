@@ -559,9 +559,10 @@ ALLOWED_WRITERS = {
     "literate/runtime/mcp_server.py",
     "literate_server/store/postgres.py",
 }
-"""The stores own project folders and the file volume (the Postgres store, H10-3); the eval writes its result under ``eval/results/``, the MCP
-server the submitted output to the file its parent process names, and the codex adapter the output
-schema to a temporary directory outside the project."""
+"""The stores own project folders and the file volume (the Postgres store, H10-3); the eval writes
+its result under ``eval/results/``, the MCP server the submitted output to the file its parent
+process names, and the codex adapter the output schema to a temporary directory outside the
+project."""
 
 
 @pytest.mark.parametrize(
