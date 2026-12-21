@@ -117,10 +117,33 @@ This repository is built autonomously by coding agents. Start with:
 ```
 make setup    # creates .venv with Python 3.11+ and installs the package with dev dependencies
 make check    # ruff format --check, ruff check, mypy src/, pytest, and the web UI's lint, build, tests
-make test     # unit tests only (never call a real LLM or the network)
+make test     # unit tests only (never call a real LLM or the network); the server's need Postgres
 make web      # the API (literate serve) and the web UI together
+make server   # the Django server on 127.0.0.1:8001 (H10, being ported; see below)
 make eval     # the live, budget-capped evaluation (SPEC §6); never part of `make check`
 ```
+
+`make check` and `make test` need Postgres for the server's tests: with Docker running they start the
+`db` service of `compose.dev.yaml` themselves; without Docker, set `DATABASE_URL` to a Postgres database
+you may create databases in (CI does this), or they stop and say so.
+
+### The server in Docker (H10, beside the current app)
+
+The Django server (`src/literate_server`, SPEC §3.10) is replacing `literate serve`; until H10 ends
+both exist. To run it with Postgres and Redis:
+
+```
+docker compose -f compose.dev.yaml up --build     # then http://localhost:8001/api/health
+docker compose -f compose.dev.yaml down           # add -v to delete the database volume too
+```
+
+The code under `src/` is mounted, so the server reloads on a change. Postgres is published on a free
+port of 127.0.0.1 (`docker compose -f compose.dev.yaml port db 5432` shows it; `LITERATE_DB_PORT` fixes
+one); `LITERATE_WEB_PORT` moves the server from 8001. Settings come only from the environment:
+`LITERATE_ENV` (`dev`, `staging`, `production`; debug only in `dev`), `DATABASE_URL`, `REDIS_URL`,
+`DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS` (both required outside `dev`), `LITERATE_FILES_DIR`.
+`python -m literate_server <command>` (or `./manage.py`) runs Django's management commands. The image
+(`docker build .`) builds the web UI and runs the server as a non-root user.
 
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5):
