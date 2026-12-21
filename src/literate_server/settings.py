@@ -28,6 +28,7 @@ LITERATE_FILES_DIR = CONFIG.files_dir
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
+    "literate_server.store",
 ]
 
 MIDDLEWARE = [

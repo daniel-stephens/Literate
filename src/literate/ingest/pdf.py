@@ -24,6 +24,7 @@ from typing import Any
 import pdfplumber
 
 from literate.core.models import PageText
+from literate.core.nul import strip_nul
 
 PDF_MAGIC = b"%PDF-"
 MAGIC_WINDOW = 1024
@@ -91,7 +92,7 @@ def extract_pages(data: bytes) -> Extraction:
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
-                pages.append(PageText(page=number, text=text))
+                pages.append(PageText(page=number, text=strip_nul(text)))
     except PdfReadError:
         raise
     except Exception as exc:

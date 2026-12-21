@@ -477,3 +477,12 @@ def test_title_case_title_with_and_is_not_an_author_list() -> None:
         _pages("Graph Neural Networks and Transformers\nUniversity of X, Department of Y")
     )
     assert meta.title == "Graph Neural Networks and Transformers"
+
+
+def test_page_text_loses_nul_characters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A NUL in a page's text never reaches the store (review of #479, R2-1)."""
+    import literate.ingest.pdf as pdf
+
+    monkeypatch.setattr(pdf, "page_text", lambda *_a, **_k: "Alpha\x00 beta")
+    extraction = extract_pages(make_pdf([["Alpha beta"]]))
+    assert [p.text for p in extraction.pages] == ["Alpha beta"]

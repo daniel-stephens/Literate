@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.machine import require_human
 from literate.core.models import Event
+from literate.core.nul import contains_nul, strip_nul
 from literate.core.paths import validate_filename
 from literate.core.store_api import Store
 from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages
@@ -68,6 +69,7 @@ def extract_text(name: str, data: bytes) -> str:
         text = _docx_text(name, data)
     else:
         text = data.decode("utf-8", errors="replace").removeprefix("﻿")
+    text = strip_nul(text)  # no meaning in a document, and a database cannot store it
     if not text.strip():
         raise AttachmentError(f"{name} has no text to read")
     return text.strip()
@@ -119,6 +121,8 @@ def add_attachment(store: Store, name: str, data: bytes, by: str) -> Attachment:
         raise AttachmentError(f"{name} is larger than {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB")
     text = extract_text(name, data)
     name = validate_filename(name)
+    if contains_nul(text):  # checked before the earlier one is withdrawn: a refusal keeps it
+        raise AttachmentError(f"{name}: its text contains a NUL character")
     record: dict[str, object] = {"name": name, "chars": len(text)}
     if name in store.list_attachments():  # replaced: the earlier one is kept as withdrawn
         record["replaced"] = store.withdraw_attachment(name)

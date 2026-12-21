@@ -167,3 +167,20 @@ def test_the_store_never_overwrites_a_listed_attachment(store: ProjectStore) -> 
     with pytest.raises(RecordExistsError, match="withdraw it first"):
         store.add_attachment("notes.md", b"second", "second")
     assert store.read_attachment_text("notes.md") == "first"
+
+
+def test_a_nul_in_an_attachments_text_is_dropped(store: ProjectStore) -> None:
+    add_attachment(store, "utf16.txt", "Aim".encode("utf-16-le"), by="dana")
+    assert store.read_attachment_text("utf16.txt") == "Aim"
+    assert extract_text("a.md", b"x\x00y") == "xy"
+
+
+def test_a_refused_replacement_keeps_the_listed_attachment(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_attachment(store, "notes.md", b"first", by="dana")
+    monkeypatch.setattr("literate.core.attachments.extract_text", lambda name, data: "a\x00b")
+    with pytest.raises(AttachmentError, match="NUL"):
+        add_attachment(store, "notes.md", b"second", by="dana")
+    assert store.list_attachments() == ["notes.md"]
+    assert store.read_attachment_text("notes.md") == "first"

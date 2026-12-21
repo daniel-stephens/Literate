@@ -57,6 +57,11 @@ src = ["src", "tests"]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
 ignore = []
 
+[tool.ruff.lint.per-file-ignores]
+# Django's own class attributes (generated migrations, model Meta) are plain lists by convention
+"src/literate_server/**/migrations/*.py" = ["RUF012", "E501"]
+"src/literate_server/**/models.py" = ["RUF012"]
+
 [tool.mypy]
 python_version = "3.11"
 strict = true
