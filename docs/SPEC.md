@@ -20,6 +20,11 @@ v0 delivers:
 
 v0 implements the **scoping review** type only, with the settings model ready for systematic and rapid.
 
+**From 2026-12-21 the product is built on the harness** (owner's decision, DECISIONS): accounts and
+several users per review, a Postgres database, a Django server, Docker for every environment, and one
+server that holds staging and production. §3.10 describes the server; the backlog is H9 to H14 (§7).
+The harness (`src/literate`) stays a plain Python library that the CLI, the eval and the server all use.
+
 ## 2. Design rules (a PR that breaks one of these gets a blocker)
 
 1. **Agents propose, people decide.** Only an approval advances a stage. The rule lives in the stage
@@ -34,13 +39,15 @@ v0 implements the **scoping review** type only, with the settings model ready fo
 6. **One shared memory.** A versioned project brief is read at the start of every agent call and updated
    after every approved stage.
 7. **Runtime-neutral.** Stage logic never imports a vendor SDK. Only `src/literate/runtime/` does.
+8. **Server-neutral.** `src/literate` never imports Django or `literate_server`. Only
+   `src/literate_server/` imports Django (§3.10).
 
 ## 3. Architecture
 
 ```
 CLI (literate …)        Web UI (React)
         \                 /
-         FastAPI + SSE events  ← only the web UI uses this
+         HTTP API + SSE events  ← only the web UI uses this (FastAPI until H10 ends, then Django)
                  |
             Project flow  ── stage machine, checkpoints, job queue, budget
                  |
@@ -49,7 +56,7 @@ CLI (literate …)        Web UI (React)
        Tool registry (per-stage allowlist)      Runtime adapters
        ingest · search · connectors · export     anthropic · openai · claude-agent-sdk · codex · fake
                  |
-            Project store (folder of files; SQLite index optional later)
+            Project store (a folder of files for the CLI and the eval; Postgres on the server, §3.10)
 ```
 
 ### 3.1 Project store
@@ -158,16 +165,54 @@ the human labels come from `eval/labels/*.yaml`.
 ### 3.9 Interfaces
 - **CLI** (`literate`): `new`, `status`, `run <stage>`, `show <stage>`, `approve <stage>`,
   `send-back <stage> --note`, `chat`, `export`, `eval`.
-- **API:** FastAPI app exposing the same operations plus `GET /projects/{id}/events` (server-sent events).
+- **API:** the same operations plus `GET /projects/{id}/events` (server-sent events): a FastAPI app
+  until H10 ends, then django-ninja under `/api` (§3.10).
 - **Web UI** (`web/`): four screens: (1) stage view with the current draft and Approve / Send back;
   (2) chat panel, always visible; (3) paper table with decisions, reasons and filters (unsure first);
   (4) answer grid, papers × questions, where a cell opens the paper at the quoted page with the quote
   highlighted.
 
-## 4. Non-goals for v0
-Accounts and auth beyond a single local user; a hosted database; rapid review features beyond their
-bundle; paywalled full-text retrieval; deployment; meta-analysis (pooled estimates need checking
-against published meta-analyses first). Systematic review features are H8 (§7).
+### 3.10 Server (H10 onwards)
+```
+Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the built web UI
+                    |                 \
+                 Postgres            Redis  →  worker: Celery, runs the stage jobs
+                    |
+                 file volume (uploaded files and page text)
+```
+- **Package.** `src/literate_server/` is the Django project (settings, urls, apps); `src/literate/` never
+  imports it or Django (design rule 8).
+- **API.** django-ninja serves the routes FastAPI served, with the same paths, bodies, status codes and
+  `{"detail": …}` errors, under `/api`. The web UI calls `/api/*` in development and in production.
+  FastAPI and `literate serve` are removed at the end of H10; until then both run.
+- **Storage.** Stages and the flow talk to a `Store` interface taken from `ProjectStore` (§3.1). The
+  folder store stays for the CLI and `make eval`. The server uses a Postgres store: one row per record
+  that the folder store appends as a line, one row per document version, uploaded files and page text
+  on the file volume. Append-only records stay append-only (no update, no delete) in Postgres too. The
+  same store test suite runs against both. Folder projects are not imported into Postgres.
+- **Jobs.** Stage runs are Celery tasks on a Redis broker. A run cut off by a restart is recorded as
+  `failed` with the reason and can be started again; it never stays `drafting` for ever. Events reach the
+  browser as server-sent events read from Postgres.
+- **Accounts (H12).** Django users and sessions. A project has members with a role: `owner`, `reviewer`
+  or `read-only`. The `by` of an approval, decision, answer or overturn is the logged-in user, never a
+  value the browser sends. Design rule 1 is unchanged: only a person's approval advances a stage.
+- **Settings.** One settings module that reads the environment: `LITERATE_ENV` (`dev`, `staging`,
+  `production`), `DATABASE_URL`, `REDIS_URL`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
+  `LITERATE_FILES_DIR`, and the keys of §3.6 and AGENTS §5. Each environment has its own database,
+  Redis, file volume and secret key.
+- **Docker.** One image for all environments. `compose.dev.yaml` (a laptop: Postgres, Redis, code
+  mounted); `compose.staging.yaml` and `compose.prod.yaml` (two separate compose projects on one server,
+  Postgres in Docker, staging with CPU and memory limits); a third compose project runs Caddy and routes
+  `app.<domain>` and `staging.<domain>`. Only Caddy listens on the internet.
+- **Deploying.** The owner deploys to AWS by hand from `docs/DEPLOY.md`. CI builds and tests the image;
+  nothing deploys automatically.
+
+## 4. Non-goals
+Importing folder projects into Postgres; automatic deploys; a managed database; more than one server;
+email notifications; error tracking and an admin usage page; a sample project for new accounts (the last
+three are the later list in §7); rapid review features beyond their bundle; paywalled full-text
+retrieval; meta-analysis (pooled estimates need checking against published meta-analyses first).
+Accounts, a hosted database and deployment were non-goals for v0 and are now H10 to H12.
 
 ## 5. Quality bar
 - `make check` green on every merge.
@@ -186,6 +231,21 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - filter agreement with `eval/labels/filter.yaml` (written by the Lead from the abstracts as a stand-in
   until a human replaces it — mark it `provisional: true`);
 - answers per paper × question filled, cost per stage, total cost, wall time.
+
+**Evals added with the server and the feedback features** (each lands with its feature; results in
+`docs/PROGRESS.md`; all live ones share the spending cap of AGENTS §5):
+- *port parity:* the benchmark eval through the Django server and the Postgres store gives the same
+  counts as the folder store, and rates within run-to-run noise;
+- *replication:* two or three published systematic reviews in computing or AI that list their included
+  studies: the share of those studies the app finds and keeps (SYNERGY or CLEF TAR sets if the cap allows);
+- *query and keyword agent:* recall of known relevant papers, and whether it names a perspective left
+  out of a seed query on purpose;
+- *gap analysis:* on a paper set with planted gaps, gaps found and false gaps raised;
+- *cost estimate:* the run's real spend falls inside the estimated range;
+- *custom-model check:* its agreement score tells a known-good model from a deliberately weak one;
+- *unsupported claims:* the rate of quotes not found in the source and of synthesis claims with no quote;
+- *planted instructions:* PDFs whose text tells the agent what to decide: decisions do not change;
+- *difficult PDFs:* extraction quality on a fixed set of scans, two-column papers and tables.
 
 ## 7. Backlog (in order; each line becomes one issue, split if large)
 
@@ -434,3 +494,102 @@ rest in parallel, each split into a (core, agent, API, exports) and b (web) wher
   records, reports, studies, and an "other methods" column (#387).
 - H8-8 The methods section generated from the log, with the AI's role and its limits, and the data
   availability bundle (#388).
+
+**H9 — Groundwork for the server** (owner's request, 2026-12-21: "I want to deploy this on a server …
+move the app to django … postgres … dockerized"; the feedback items of H13 come from researchers'
+notes the owner brought the same day). H9 to H14 run in order; within a milestone, items that do not
+depend on each other may be built in parallel.
+- H9-0 This specification, `AGENTS.md` and the decisions for the server (#459).
+- H9-1 The unmerged `gather-upload-workspace` commit (4fb24aa, 57 files, 21 of them in conflict with
+  `main`) is not merged; the branch stays as a reference. Its upload workspace and the removal of
+  Insights are already on `main` (H2-17, H5-17). What `main` lacks is rebuilt on `main` as small PRs:
+  (a) typing in a missing abstract; (b) the viewer's extras (the PRISMA flow drawn, `references.bib` as
+  a list, a CSV row filter, "show the source"); (c) small page changes (Gather's "Go to Filter", the
+  protocol panel from the header, the Review table full screen, minimising the chat); (d) the scoping
+  interview rework, with Explore reading the chat. Two pieces change an earlier decision and wait for
+  the owner's word: skipping calibration (design rule 5) and removing the Project page.
+- H9-2 Counts agree everywhere: clear #439, #441, #444 and #447, and one test that every count is the
+  same in `prisma.json`, the PRISMA 2020 flow, the Filter page's numbers, the exports and the methods text.
+- H9-3 Browser tests (`make e2e`, Playwright, fake runtime): a scoping review and a systematic review
+  from a new project to the exports. They run against the FastAPI app first and gate the port.
+
+**H10 — Django, Postgres and Docker, with no change in behaviour**
+- H10-1 The Django project (`src/literate_server`), settings from the environment, django-ninja under
+  `/api`, `/api/health`; the Dockerfile and `compose.dev.yaml`; `make check` runs the server tests
+  against Postgres in Docker; CI does the same.
+- H10-2 The `Store` interface taken from `ProjectStore`; the folder store implements it; the store
+  tests become a suite any store must pass.
+- H10-3 The Postgres store (models, migrations, append-only records, files on the volume) passing the
+  same suite.
+- H10-4 The routes, ported group by group with unchanged paths and JSON: projects and status; scoping
+  and chat; gather, uploads and imports; filter, learning, blind screening and full text; review;
+  appraisal; synthesis, exports and reporting; settings and connections. Each group is one or more issues.
+- H10-5 Stage runs as Celery tasks; a run cut off by a restart is recorded as failed and can be started
+  again; events as server-sent events from Postgres.
+- H10-6 Django serves the built web UI; the web UI's development proxy points at Django; `make e2e`
+  passes against Django; FastAPI, `literate serve` and their tests are removed.
+- H10-7 Load and failure tests: a 2,000-paper review with several people at once, the worker killed
+  mid-run, the model provider answering with rate limits. Nothing lost, nothing counted twice, the run resumes.
+- H10-8 The port-parity eval (§6).
+
+**H11 — The deployment kit for AWS** (the owner deploys by hand once everything is done)
+- H11-1 `compose.staging.yaml`, `compose.prod.yaml` and the Caddy project (§3.10); logs to stdout.
+- H11-2 Backups: a nightly database dump and file-volume copy to S3, a restore command tested in CI
+  against a local bucket stand-in, and a command that copies production into staging.
+- H11-3 `docs/DEPLOY.md`: EC2 size, security group, Docker, the `.env` files, first start, migrations,
+  the first admin user, backup, update and roll back; rehearsed locally with the production compose files.
+- H11-4 CI builds the image and runs `make check` and `make e2e` in it. No deploy step.
+
+**H12 — Accounts and security**
+- H12-1 Logins (Django users and sessions), log-in and log-out pages, every API route behind a session.
+- H12-2 Project members and roles (owner, reviewer, read-only); a user sees only their projects.
+- H12-3 `by` is the logged-in user on every approval, decision, answer and overturn; the blind screening
+  of H8-4 runs between real accounts, and two people can screen the same papers independently.
+- H12-4 Security: users' API keys encrypted at rest; upload type and size limits; login rate limits; a
+  who-did-what record; a page that says where papers are sent.
+- H12-5 A feedback button: the comment is saved with the user, project and page and read in the Django admin.
+
+**H13 — Features from the researchers' feedback**
+- H13-1 Searching returns beside upload (`LITERATE_SEARCH` on for the server): the query agent drafts
+  queries and keywords from the questions; the person edits them and adds their own; the agent names
+  perspectives the queries miss (another field's terms, synonyms, an opposing view).
+- H13-2 An independent gap analysis once papers are gathered: the agent's own reading of what the
+  library lacks, made without the person's view, shown as suggestions the person accepts or dismisses.
+- H13-3 A progress bar at the top of every stage page: papers done and papers left, live.
+- H13-4 Attempts: the project's state is saved; a person starts a separate attempt (other queries,
+  criteria or questions), and returns to the earlier one unchanged. An attempt is a branch with its
+  own records from the point it starts; it never rewrites or deletes the log it came from (rule 3).
+- H13-5 A budget per project and a cost agent: before a run, the estimated range per model, whether
+  the budget covers it and what is left; during a run, warnings near the limit; the tracker still refuses
+  a call past the budget (§3.4).
+- H13-6 A user's own models (OpenAI-compatible, Ollama, Anthropic) with prices for the estimates, and
+  a check of a new model against papers the person has already decided.
+- H13-7 A protocol page: the protocol and its versions, and what each stage did under each version.
+- H13-8 A metadata view of the gathered papers: year, venue, authors, source and how found, with counts.
+- H13-9 A measured miss rate: a person checks a random sample of the papers the agent excluded; the
+  estimated recall and its confidence interval are shown and written into the methods section.
+- H13-10 Quote and claim checking in the report: every quote exists in its source (§3.8 quote check)
+  and every synthesis claim traces to one; failures are shown, never hidden.
+- H13-11 Difficult PDFs: an OCR fallback for scans; two-column papers, tables and very long papers
+  checked; a visible "the text could not be read well" flag; titles read correctly (#431).
+- H13-12 A warning when the model behind a name changes partway through a review.
+- H13-13 The evals of §6 for H13-1, -2, -5, -6, -10 and -11, the replication eval and the
+  planted-instructions eval, each with its feature.
+
+**H14 — The web UI's structure, speed and use**
+- H14-1 Real routes (a URL per project and stage) and one fixed layout: the project header and progress
+  bar, the stages, the work area, the evidence and chat panels. Built right after H10.
+- H14-2 A folder per feature, a data-fetching layer, and a small set of shared components; the large
+  pages are split as H12 and H13 touch them.
+- H14-3 Speed: page code loaded on demand, only visible rows drawn in long lists, live updates that do
+  not redraw the page.
+- H14-4 A pass over wording, empty states, errors and keyboard use.
+
+**Release gates before researchers get access** (not backlog items; the Lead records each in
+`docs/PROGRESS.md`): one researcher runs a real review on staging from a short test script and what
+they hit is fixed; the web UI is checked against Section 508 and WCAG 2.1 AA (keyboard, contrast, screen
+readers); the owner confirms the users' rules on sending unpublished material to a model provider, and
+the page of H12-4 says what is true.
+
+**Later** (not scheduled): email when a long run ends or a stage waits for approval; error tracking and
+an admin page of spend and runs per user; a sample project for new accounts; automatic deploys.
