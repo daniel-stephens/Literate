@@ -8,6 +8,7 @@ describe("fileKind", () => {
     expect(fileKind("prisma.json")).toBe("json");
     expect(fileKind("references.bib")).toBe("text");
     expect(fileKind("availability.zip")).toBeNull();
+    expect(fileKind("md")).toBeNull(); // a name with no dot has no extension
   });
 });
 
@@ -24,6 +25,20 @@ describe("inlines", () => {
       { kind: "em", children: [{ kind: "text", text: "not" }] },
       { kind: "text", text: " *raw* & <ok>" },
     ]);
+  });
+
+  it("reads code spans of longer backtick runs, as the strategy export writes them", () => {
+    // strategy.py `_code`: a term holding a backtick is wrapped in a longer run, padded when it
+    // starts or ends with one.
+    expect(inlines("term ``child`s`` and ``` `` x ``` end")).toEqual([
+      { kind: "text", text: "term " },
+      { kind: "code", text: "child`s" },
+      { kind: "text", text: " and " },
+      { kind: "code", text: "`` x" },
+      { kind: "text", text: " end" },
+    ]);
+    expect(inlines("`` `a` ``")).toEqual([{ kind: "code", text: "`a`" }]);
+    expect(inlines("an ``unclosed run")).toEqual([{ kind: "text", text: "an ``unclosed run" }]);
   });
 
   it("keeps a lone star or bracket as text", () => {
@@ -75,6 +90,26 @@ describe("markdown", () => {
     ]);
   });
 
+  it("closes a longer fence only on a run at least as long, as the strategy export writes it", () => {
+    const source = ["````text", 'title:"a ``` b"', "```", "````", "", "## After"].join("\n");
+    expect(markdown(source)).toEqual([
+      { kind: "code", lang: "text", text: 'title:"a ``` b"\n```' },
+      { kind: "heading", level: 2, inlines: [{ kind: "text", text: "After" }] },
+    ]);
+  });
+
+  it("reads an escaped pipe inside inline code in a table cell as a pipe", () => {
+    // The checklist exporters escape every `|` in a cell, also inside backticks.
+    const source = ["| Item | Text |", "| --- | --- |", "| 5 | `a\\|b` and c\\|d |"].join("\n");
+    expect(markdown(source)).toEqual([
+      {
+        kind: "table",
+        head: [[{ kind: "text", text: "Item" }], [{ kind: "text", text: "Text" }]],
+        rows: [[[{ kind: "text", text: "5" }], [{ kind: "code", text: "a|b" }, { kind: "text", text: " and c|d" }]]],
+      },
+    ]);
+  });
+
   it("reads a line starting with a pipe but no separator as text", () => {
     expect(markdown("| not a table")).toEqual([{ kind: "para", inlines: [{ kind: "text", text: "| not a table" }] }]);
   });
@@ -92,6 +127,10 @@ describe("csv", () => {
 
   it("reads an empty file as no rows", () => {
     expect(csv("")).toEqual([]);
+  });
+
+  it("keeps a last row that is one quoted empty field with no line break after it", () => {
+    expect(csv('a\n""')).toEqual([["a"], [""]]);
   });
 });
 

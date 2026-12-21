@@ -24,7 +24,8 @@ export type Block =
 export type FileKind = "markdown" | "csv" | "json" | "text";
 
 export function fileKind(name: string): FileKind | null {
-  const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const ext = dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
   if (ext === "md") return "markdown";
   if (ext === "csv") return "csv";
   if (ext === "json") return "json";
@@ -60,13 +61,23 @@ export function inlines(line: string): Inline[] {
       }
     }
     if (ch === "`") {
-      const end = line.indexOf("`", i + 1);
-      if (end > i) {
+      // A code span opens with a run of backticks and closes at the next run of the same length,
+      // so `` a`b `` holds a backtick; one space on each side is padding (CommonMark).
+      const open = /^`+/.exec(rest)![0];
+      const close = new RegExp(`(?<!\`)${open}(?!\`)`, "g");
+      close.lastIndex = i + open.length;
+      const end = close.exec(line);
+      if (end) {
+        let code = line.slice(i + open.length, end.index);
+        if (code.length > 1 && code.startsWith(" ") && code.endsWith(" ") && code.trim()) code = code.slice(1, -1);
         flush();
-        out.push({ kind: "code", text: line.slice(i + 1, end) });
-        i = end + 1;
+        out.push({ kind: "code", text: code });
+        i = end.index + open.length;
         continue;
       }
+      text += open; // no closing run: the backticks are text
+      i += open.length;
+      continue;
     }
     if (ch === "[") {
       const link = /^\[((?:\\.|[^\]\\])*)\]\(([^)\s]*)(?:\s+"([^"]*)")?\)/.exec(rest);
@@ -102,22 +113,27 @@ export function inlines(line: string): Inline[] {
   return out;
 }
 
-/** The cells of one pipe-table row; a `\|` stays in its cell, and a `|` inside inline code too. */
+/** The cells of one pipe-table row; a `\|` stays in its cell, and a `|` inside inline code too.
+ * Inside inline code a `\|` is a plain `|`, as GFM reads it (the checklist exporters escape every `|`). */
 function cells(line: string): string[] {
   let body = line.trim();
   if (body.startsWith("|")) body = body.slice(1);
   if (body.endsWith("|") && !body.endsWith("\\|")) body = body.slice(0, -1);
   const out: string[] = [];
   let cell = "";
-  let code = false;
+  let code = 0; // the length of the backtick run that opened the code span, 0 outside code
   for (let i = 0; i < body.length; i++) {
     const ch = body[i];
     if (ch === "\\" && body[i + 1] === "|") {
-      cell += "\\|";
+      cell += code ? "|" : "\\|";
       i += 1;
     } else if (ch === "`") {
-      code = !code;
-      cell += ch;
+      let run = 1;
+      while (body[i + run] === "`") run += 1;
+      if (!code) code = run;
+      else if (run === code) code = 0;
+      cell += body.slice(i, i + run);
+      i += run - 1;
     } else if (ch === "|" && !code) {
       out.push(cell.trim());
       cell = "";
@@ -145,13 +161,19 @@ export function markdown(source: string): Block[] {
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const fence = /^```\s*(\S*)\s*$/.exec(line);
+    // A fence may be longer than three backticks (the strategy export lengthens it past any run
+    // in a query); it closes only on a run at least as long.
+    const fence = /^(`{3,})\s*([^`\s]*)\s*$/.exec(line);
     if (fence) {
       end();
       const body: string[] = [];
+      const closes = (l: string) => {
+        const run = /^(`{3,})\s*$/.exec(l);
+        return run !== null && run[1].length >= fence[1].length;
+      };
       i += 1;
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) body.push(lines[i++]);
-      out.push({ kind: "code", lang: fence[1], text: body.join("\n") });
+      while (i < lines.length && !closes(lines[i])) body.push(lines[i++]);
+      out.push({ kind: "code", lang: fence[2], text: body.join("\n") });
       continue;
     }
     if (line.trimStart().startsWith("|") && i + 1 < lines.length && SEPARATOR.test(lines[i + 1])) {
@@ -200,6 +222,7 @@ export function csv(source: string): string[][] {
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  let sawField = false; // a quoted empty field is still a field
   let i = source.charCodeAt(0) === 0xfeff ? 1 : 0; // a byte-order mark is not part of the first name
   for (; i < source.length; i++) {
     const ch = source[i];
@@ -214,6 +237,7 @@ export function csv(source: string): string[][] {
       }
     } else if (ch === '"' && field === "") {
       quoted = true;
+      sawField = true;
     } else if (ch === ",") {
       row.push(field);
       field = "";
@@ -223,11 +247,12 @@ export function csv(source: string): string[][] {
       rows.push(row);
       row = [];
       field = "";
+      sawField = false;
     } else {
       field += ch;
     }
   }
-  if (field !== "" || row.length) {
+  if (field !== "" || row.length || sawField) {
     row.push(field);
     rows.push(row);
   }
