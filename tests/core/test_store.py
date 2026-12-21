@@ -1,4 +1,7 @@
-"""ProjectStore: layout, versioned documents, append-only logs, atomic writes (issue #3, H0-2)."""
+"""ProjectStore: layout, versioned documents, append-only logs, atomic writes (issue #3, H0-2).
+
+What every store must do is in the store suite (``tests/core/store_suite.py``, #475); the tests
+here are about the folder: its files, their names, atomic renames and hand-edited folders."""
 
 from __future__ import annotations
 
@@ -34,7 +37,6 @@ from literate.core.store import (
     ProjectExistsError,
     ProjectNotFoundError,
     ProjectStore,
-    RecordExistsError,
     StoreError,
     UnknownRecordError,
 )
@@ -179,36 +181,6 @@ def test_invalid_slug_creates_nothing(tmp_path: Path, slug: str) -> None:
 # ---- project.yaml --------------------------------------------------------------------------------
 
 
-def test_update_meta(store: ProjectStore) -> None:
-    before = store.meta
-    after = store.update_meta(current_stage="scoping", stage_status="drafting", protocol_version=1)
-    assert after.current_stage == "scoping"
-    assert after.stage_status == "drafting"
-    assert after.protocol_version == 1
-    assert after.created == before.created
-    reopened = ProjectStore.open(store.path.parent, "demo")
-    assert reopened.meta == after
-    assert isinstance(reopened.meta, ProjectMeta)
-    # the returned object is a copy: mutating it does not touch the store
-    after.name = "changed"
-    assert store.meta.name == "Demo review"
-    assert not [p for p in store.path.iterdir() if p.name.startswith(".tmp-")]
-
-
-def test_update_meta_rejects_unknown_field(store: ProjectStore) -> None:
-    before = (store.path / "project.yaml").read_bytes()
-    with pytest.raises(ValidationError):
-        store.update_meta(colour="blue")
-    with pytest.raises(ValidationError):
-        store.update_meta(protocol_version=-1)
-    with pytest.raises(ValueError, match="cannot change \\['slug'\\]"):
-        store.update_meta(slug="other")
-    with pytest.raises(ValueError, match="created"):
-        store.update_meta(created=datetime.now(UTC))
-    assert (store.path / "project.yaml").read_bytes() == before
-    assert store.meta.current_stage == "project"
-
-
 # ---- versioned documents -------------------------------------------------------------------------
 
 
@@ -343,12 +315,6 @@ def test_list_versions_ignores_lookalike_files(store: ProjectStore) -> None:
     assert store.write_version("brief", "second") == 2
 
 
-def test_read_latest_when_empty(store: ProjectStore) -> None:
-    assert store.read_latest("brief") is None
-    assert store.read_latest("protocol") is None
-    assert store.list_versions("report") == []
-
-
 # ---- logs ----------------------------------------------------------------------------------------
 
 
@@ -469,14 +435,6 @@ def test_logged_records_carry_a_protocol_version() -> None:
         _decision(protocol_version=-1)
 
 
-def test_appended_records_survive_a_reopen(store: ProjectStore) -> None:
-    store.append("decisions", _decision())
-    reopened = ProjectStore.open(store.path.parent, "demo")
-    assert len(reopened.read("decisions")) == 1
-    reopened.append("decisions", _decision(paper_id="p2"))
-    assert [d.paper_id for d in store.read("decisions")] == ["p1", "p2"]
-
-
 # ---- atomic writes -------------------------------------------------------------------------------
 
 
@@ -529,38 +487,6 @@ def test_write_is_atomic_when_serialisation_fails(
 # ---- papers, text, searches, notes, files, artefacts ---------------------------------------------
 
 
-def test_paper_and_text_roundtrip(store: ProjectStore) -> None:
-    assert store.list_papers() == []
-    assert not store.has_paper("p1")
-    record = _paper("p1", authors=["A", "B"], year=2024, doi="10.1/x", found_via="search:r1")
-    store.write_paper(record)
-    assert store.has_paper("p1")
-    assert store.read_paper("p1") == record
-    assert store.list_papers() == ["p1"]
-    assert json.loads((store.path / "papers" / "p1.json").read_text())["doi"] == "10.1/x"
-
-    pages = [PageText(page=1, text="Abstract …"), PageText(page=2, text="Intro")]
-    rel = store.write_pages("p1", pages)
-    assert rel == "text/p1.pages.json"
-    assert store.read_pages("p1") == pages
-    store.write_paper(record.model_copy(update={"text_path": rel, "page_count": 2}))
-    assert store.read_paper("p1").text_path == rel
-
-    with pytest.raises(UnknownRecordError):
-        store.read_paper("p9")
-    with pytest.raises(UnknownRecordError):
-        store.read_pages("p9")
-    for bad in ["../p1", "p/1", "p.1", ""]:
-        with pytest.raises(InvalidNameError):
-            store.read_paper(bad)
-        with pytest.raises(InvalidNameError):
-            store.write_pages(bad, pages)
-    with pytest.raises(InvalidNameError):
-        store.write_paper(_paper("../escape"))
-    with pytest.raises(ValidationError):
-        PageText(page=0, text="")
-
-
 def test_file_writes_revalidate_and_reads_report_corruption(store: ProjectStore) -> None:
     """model_copy(update=...) bypasses validation; the store re-checks values before writing."""
     record = _paper("p1", page_count=2)
@@ -594,35 +520,6 @@ def test_file_writes_revalidate_and_reads_report_corruption(store: ProjectStore)
         store.read_search_run("r1")
 
 
-def test_search_run_roundtrip(store: ProjectStore) -> None:
-    run = SearchRun(
-        run_id="r1", database="arxiv", query="llm AND evaluation", hits=2, raw_ids=["a", "b"]
-    )
-    skipped = SearchRun(
-        run_id="r2", database="ieee", query="llm", status="skipped", reason="IEEE_API_KEY not set"
-    )
-    store.write_search_run(run)
-    store.write_search_run(skipped)
-    assert store.read_search_run("r1") == run
-    assert store.read_search_run("r2").reason == "IEEE_API_KEY not set"
-    assert store.list_search_runs() == ["r1", "r2"]
-    with pytest.raises(UnknownRecordError):
-        store.read_search_run("r3")
-    with pytest.raises(InvalidNameError):
-        store.read_search_run("../r1")
-
-
-def test_notes_roundtrip(store: ProjectStore) -> None:
-    assert store.read_note("p1") is None
-    store.write_note("p1", "Looks relevant.")
-    assert store.read_note("p1") == "Looks relevant."
-    store.write_note("p1", "Revised.")
-    assert store.read_note("p1") == "Revised."
-    assert (store.path / "notes" / "p1.md").is_file()
-    with pytest.raises(InvalidNameError):
-        store.write_note("../p1", "x")
-
-
 def test_files_roundtrip(store: ProjectStore) -> None:
     assert store.list_files() == []
     path = store.add_file("paper one.pdf", b"%PDF-1.4 fake")
@@ -639,22 +536,6 @@ def test_files_roundtrip(store: ProjectStore) -> None:
     assert store.list_files() == ["paper one.pdf"]
     store.add_file("Müller 2023.pdf", b"x")
     assert store.list_files() == ["Müller 2023.pdf", "paper one.pdf"]
-
-
-def test_report_artifacts(store: ProjectStore) -> None:
-    with pytest.raises(UnknownRecordError):
-        store.read_report_artifact("prisma.json")
-    store.write_report_artifact("prisma.json", '{"identified": 9}')
-    store.write_report_artifact("references.bib", "@article{x}")
-    store.write_report_artifact("papers.csv", b"id,title\n")
-    assert store.read_report_artifact("prisma.json") == '{"identified": 9}'
-    assert store.read_report_artifact("papers.csv") == "id,title\n"
-    store.write_report_artifact("prisma.json", '{"identified": 10}')  # regenerated: replaced
-    assert store.read_report_artifact("prisma.json") == '{"identified": 10}'
-    with pytest.raises(ValueError, match="unknown report artefact"):
-        store.write_report_artifact("../../evil.txt", "x")
-    with pytest.raises(ValueError, match="unknown report artefact"):
-        store.write_report_artifact("report.v001.md", "x")  # the report text is versioned instead
 
 
 # ---- design rules --------------------------------------------------------------------------------
@@ -749,37 +630,6 @@ def test_create_validates_review_type(tmp_path: Path) -> None:
     assert not any(tmp_path.iterdir())
     store = ProjectStore.create(tmp_path, "demo", "Demo", "rapid", settings_bundle="systematic")
     assert store.meta.review_type == "rapid" and store.meta.settings_bundle == "systematic"
-
-
-def test_settings_bundle_of_project(tmp_path: Path) -> None:
-    from literate.core.review_types import BUNDLES, UnknownBundleError
-
-    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
-    assert store.settings is BUNDLES["scoping"]
-    assert ProjectStore.open(tmp_path, "demo").settings.reporting_checklist == "PRISMA-ScR"
-    # a folder naming a bundle this build does not have still opens; reading the bundle fails
-    store.update_meta(settings_bundle="fast")
-    reopened = ProjectStore.open(tmp_path, "demo")
-    assert reopened.meta.settings_bundle == "fast"
-    with pytest.raises(UnknownBundleError):
-        _ = reopened.settings
-
-
-def test_create_search_run_never_replaces(store: ProjectStore) -> None:
-    run = SearchRun(run_id="pilot-1", database="arxiv", query="x", kind="pilot")
-    store.create_search_run(run)
-    with pytest.raises(RecordExistsError, match="pilot-1"):
-        store.create_search_run(run.model_copy(update={"query": "other"}))
-    assert store.read_search_run("pilot-1").query == "x"
-
-
-def test_add_file_refuses_a_name_that_differs_only_in_case(store: ProjectStore) -> None:
-    store.add_file("Paper.pdf", b"first")
-    with pytest.raises(RecordExistsError, match="files/Paper.pdf differs from 'paper.PDF'"):
-        store.add_file("paper.PDF", b"second")
-    assert store.list_files() == ["Paper.pdf"] and store.read_file("Paper.pdf") == b"first"
-    store.add_file("Paper.pdf", b"replaced")  # the exact name still replaces
-    assert store.read_file("Paper.pdf") == b"replaced"
 
 
 def test_add_file_replaces_the_exact_name_beside_a_case_variant(
