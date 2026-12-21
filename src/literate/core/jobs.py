@@ -20,7 +20,6 @@ import queue
 import re
 import threading
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -34,15 +33,14 @@ JOB_DONE = "job.done"
 JOB_FAILED = "job.failed"
 JOB_ACTOR = "literate-jobs"
 _JOB_ID = re.compile(r"^job-(\d+)$")
-_SUBMIT_LOCKS: dict[Path, threading.Lock] = {}
+_SUBMIT_LOCKS: dict[str, threading.Lock] = {}
 _SUBMIT_LOCKS_GUARD = threading.Lock()
 
 
 def _submit_lock(store: ProjectStore) -> threading.Lock:
     """The lock every runner on one project holds while it picks an id and writes job.queued."""
-    key = store.path.resolve()
     with _SUBMIT_LOCKS_GUARD:
-        return _SUBMIT_LOCKS.setdefault(key, threading.Lock())
+        return _SUBMIT_LOCKS.setdefault(store.location, threading.Lock())
 
 
 def next_job_number(store: ProjectStore) -> int:

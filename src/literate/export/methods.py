@@ -32,7 +32,6 @@ import json
 import subprocess
 import zipfile
 from collections import Counter, defaultdict
-from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
@@ -719,26 +718,6 @@ def methods(store: ProjectStore) -> tuple[str, dict[str, str]]:
 # ---- the data bundle -----------------------------------------------------------------------------
 
 
-def _files(root: Path, names: Iterable[str]) -> list[Path]:
-    """Regular, non-hidden files under ``names`` (files or folders), sorted; links are skipped."""
-    found: list[Path] = []
-    for name in names:
-        path = root / name
-        if path.is_symlink():
-            continue
-        if path.is_file():
-            found.append(path)
-        elif path.is_dir():
-            found.extend(
-                p
-                for p in path.rglob("*")
-                if p.is_file()
-                and not p.is_symlink()
-                and not any(part.startswith(".") for part in p.relative_to(root).parts)
-            )
-    return sorted(found)
-
-
 def _entry(name: str) -> zipfile.ZipInfo:
     """A zip entry with a fixed time, so the same records give the same bundle."""
     info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -748,24 +727,20 @@ def _entry(name: str) -> zipfile.ZipInfo:
 
 def availability_zip(store: ProjectStore) -> bytes:
     """The data bundle: records, protocol versions, searches and reports, with a manifest."""
-    root = store.path
     entries, withheld = [], []
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in _files(root, (*BUNDLED, *BUNDLED_DIRS)):
-            rel = path.relative_to(root).as_posix()
+        for rel, data in store.layout_files((*BUNDLED, *BUNDLED_DIRS)):
             if rel == f"reports/{AVAILABILITY_ZIP}":
                 continue
-            data = path.read_bytes()
             entries.append(
                 {"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             )
             archive.writestr(_entry(rel), data)
-        for path in _files(root, WITHHELD_DIRS):
-            data = path.read_bytes()
+        for rel, data in store.layout_files(WITHHELD_DIRS):
             withheld.append(
                 {
-                    "path": path.relative_to(root).as_posix(),
+                    "path": rel,
                     "bytes": len(data),
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "why": "uploaded file; may be copyrighted, so listed by hash only",

@@ -25,16 +25,17 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import os
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, BinaryIO, Protocol
+from urllib.parse import quote
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from literate import __version__
@@ -70,7 +71,7 @@ from literate.core.holdout import accept_check
 from literate.core.insights import insights
 from literate.core.jobs import JobRunner
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
-from literate.core.models import PaperRecord
+from literate.core.models import Event, PaperRecord
 from literate.core.overturns import (
     OVERTURN_BATCH,
     overturns,
@@ -98,6 +99,7 @@ from literate.core.store import (
     StoreError,
     UnknownRecordError,
 )
+from literate.core.store_api import StoredFile
 from literate.core.synthesis_plan import require_plan
 from literate.core.views import checkpoint_view
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
@@ -342,6 +344,8 @@ class Note(HumanAction):
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 """Largest PDF one upload request may carry."""
+PDF_CHUNK_BYTES = 64 * 1024
+"""How much of a PDF one chunk of the inline view carries."""
 REPORT_FILE = "report.md"
 """The name the latest synthesis report version is listed and downloaded under."""
 REPORT_MEDIA_TYPES = {
@@ -353,12 +357,50 @@ REPORT_MEDIA_TYPES = {
 }
 
 
-def _report_path(store: ProjectStore, name: str) -> Path | None:
-    """Where a report file is (the latest report version for :data:`REPORT_FILE`), or ``None``."""
+def _report_info(store: ProjectStore, name: str) -> StoredFile | None:
+    """Size and time of a report file (the latest report version for :data:`REPORT_FILE`), or
+    ``None`` if it has not been written."""
     if name == REPORT_FILE:
         versions = store.list_versions("report")
-        return store.version_path("report", versions[-1]) if versions else None
-    return store.report_artifact_path(name)
+        return store.version_info("report", versions[-1]) if versions else None
+    return store.report_artifact_info(name)
+
+
+def _report_bytes(store: ProjectStore, name: str) -> bytes | None:
+    """The bytes of a report file (the latest report version for :data:`REPORT_FILE`), or
+    ``None`` if it has not been written."""
+    if name == REPORT_FILE:
+        latest = store.read_latest("report")
+        return latest[1].encode("utf-8") if latest is not None else None
+    try:
+        return store.read_report_artifact_bytes(name)
+    except UnknownRecordError:
+        return None
+
+
+def _inline_pdf(handle: BinaryIO, filename: str) -> StreamingResponse:
+    """Stream an opened upload as an inline PDF, closing it at the end (or on disconnect)."""
+    size = handle.seek(0, os.SEEK_END)
+    handle.seek(0)
+
+    def chunks() -> Iterator[bytes]:
+        try:
+            while chunk := handle.read(PDF_CHUNK_BYTES):
+                yield chunk
+        finally:
+            handle.close()
+
+    quoted = quote(filename)
+    disposition = (
+        f'inline; filename="{filename}"'
+        if quoted == filename
+        else f"inline; filename*=utf-8''{quoted}"
+    )
+    return StreamingResponse(
+        chunks(),
+        media_type="application/pdf",
+        headers={"Content-Disposition": disposition, "Content-Length": str(size)},
+    )
 
 
 class ConfigIn(HumanAction):
@@ -1318,18 +1360,13 @@ def create_app(
         store = ProjectStore.open(root, slug)
         files = []
         for name in (*export_files(store), REPORT_FILE):
-            path = _report_path(store, name)
-            stat = path.stat() if path is not None else None
+            info = _report_info(store, name)
             files.append(
                 {
                     "name": name,
-                    "exists": stat is not None,
-                    "bytes": stat.st_size if stat is not None else None,
-                    "modified": (
-                        datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
-                        if stat is not None
-                        else None
-                    ),
+                    "exists": info is not None,
+                    "bytes": info.size if info is not None else None,
+                    "modified": info.modified.isoformat() if info is not None else None,
                 }
             )
         latest = store.list_versions("report")
@@ -1340,12 +1377,12 @@ def create_app(
         """One export file, or ``report.md`` (the latest synthesis report), as a download."""
         if name not in (*EXPORT_FILES, *CHECKLIST_2020_FILES, REPORT_FILE):
             raise RecordNotFoundError(f"no report file {name!r}")
-        path = _report_path(ProjectStore.open(root, slug), name)
-        if path is None:
+        content = _report_bytes(ProjectStore.open(root, slug), name)
+        if content is None:
             raise RecordNotFoundError(f"{name} has not been written yet; export first")
         filename = f"{slug}-{name}"
         return Response(
-            content=path.read_bytes(),
+            content=content,
             media_type=REPORT_MEDIA_TYPES[name.rsplit(".", 1)[-1]],
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
@@ -1379,22 +1416,17 @@ def create_app(
         return {**paper.model_dump(mode="json"), **paper_summary(paper)}
 
     @app.get("/projects/{slug}/papers/{paper_id}/pdf")
-    def get_paper_pdf(slug: str, paper_id: str) -> FileResponse:
+    def get_paper_pdf(slug: str, paper_id: str) -> StreamingResponse:
         """The uploaded PDF of a paper, shown inline in the browser."""
         store = ProjectStore.open(root, slug)
         paper = paper_of(store, paper_id)
         if paper.file is None:
             raise RecordNotFoundError(f"{paper_id} has no uploaded PDF")
         try:
-            path = store.file_path(paper.file)
+            handle = store.open_file(paper.file)
         except UnknownRecordError as exc:
             raise RecordNotFoundError(str(exc)) from exc
-        return FileResponse(
-            path,
-            media_type="application/pdf",
-            content_disposition_type="inline",
-            filename=path.name,
-        )
+        return _inline_pdf(handle, paper.file)
 
     @app.get("/projects/{slug}/papers/{paper_id}/pages")
     def get_paper_pages(slug: str, paper_id: str) -> dict[str, Any]:
@@ -1476,8 +1508,8 @@ def create_app(
     ) -> StreamingResponse:
         """Every event as server-sent events, then new ones as they are recorded.
 
-        Where to start: after line ``after``; else after ``Last-Event-ID`` (what a browser sends
-        when it reconnects, so nothing is missed); else, with ``new_only``, after the lines already
+        Where to start: after event ``after``; else after ``Last-Event-ID`` (what a browser sends
+        when it reconnects, so nothing is missed); else, with ``new_only``, after the events already
         there when the request arrives (a UI that has just loaded the current state); else line 1.
         """
         store = ProjectStore.open(root, slug)  # 404 before the stream starts
@@ -1488,9 +1520,9 @@ def create_app(
             except ValueError:
                 start = None  # an id this server never sent: fall through
         if start is None and new_only:
-            start = _line_count(store.path / "events.jsonl")
+            start = store.last_event_number()
         return StreamingResponse(
-            _event_stream(store.path / "events.jsonl", start or 0, follow),
+            _event_stream(store, start or 0, follow),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
@@ -1566,47 +1598,30 @@ def _checkpoint(name: str) -> str:
     return name
 
 
-def _line_count(path: Path) -> int:
-    """Complete lines in ``path`` now (a line still being written is not counted)."""
-    if not path.exists():
-        return 0
-    with path.open("rb") as handle:
-        return handle.read().count(b"\n")
+def _sse(number: int, event: Event) -> str:
+    """One server-sent event: the event's number as the id, its kind, and the record as JSON in
+    the form the store writes it (sorted keys), so a valid event goes out as it was written."""
+    line = json.dumps(event.model_dump(mode="json"), sort_keys=True)
+    return f"id: {number}\nevent: {event.kind}\ndata: {line}\n\n"
 
 
-def _sse(index: int, line: str) -> str:
-    try:
-        kind = str(json.loads(line).get("kind", "event"))
-    except (json.JSONDecodeError, AttributeError):
-        kind = "event"
-    return f"id: {index}\nevent: {kind}\ndata: {line}\n\n"
+async def _event_stream(store: ProjectStore, after: int, follow: bool) -> AsyncIterator[str]:
+    """The project's events after event ``after`` (ids are the store's event numbers), then new
+    ones.
 
-
-async def _event_stream(path: Path, after: int, follow: bool) -> AsyncIterator[str]:
-    """Lines of ``events.jsonl`` after line ``after`` (ids are 1-based line numbers), then new ones.
-
-    The file is read as bytes and only complete lines are decoded, so a poll that lands in the
-    middle of a write (even inside a multi-byte character) just waits for the rest. Blank lines
-    keep their number but are not sent. With ``follow`` false the stream ends after the lines
-    already there; with it, a ``ping`` goes out after ``HEARTBEAT_SECONDS`` without a line.
+    :meth:`~literate.core.store_api.Store.read_events_since` gives only complete records, so a
+    poll that lands in the middle of a write just waits for the rest; numbers it skips (a blank
+    line, a record that does not validate) are not sent. With ``follow`` false the stream ends
+    after the events already there; with it, a ``ping`` goes out after ``HEARTBEAT_SECONDS``
+    without an event.
     """
-    line_number = 0
-    offset = 0
-    pending = b""
+    cursor = after
     quiet = 0.0
     while True:
-        if path.exists():
-            with path.open("rb") as handle:
-                handle.seek(offset)
-                chunk = handle.read()
-                offset = handle.tell()
-            *complete, pending = (pending + chunk).split(b"\n")
-            for raw in complete:
-                line_number += 1
-                line = raw.decode("utf-8", errors="replace")
-                if line_number > after and line.strip():
-                    quiet = 0.0
-                    yield _sse(line_number, line)
+        for number, event in store.read_events_since(cursor):
+            cursor = number
+            quiet = 0.0
+            yield _sse(number, event)
         if not follow:
             return
         if quiet >= HEARTBEAT_SECONDS:

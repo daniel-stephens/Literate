@@ -172,7 +172,7 @@ def cmd_new(args: argparse.Namespace, out: Output) -> int:
     out.fact("name", store.meta.name)
     out.fact("review_type", store.meta.review_type)
     out.fact("settings_bundle", store.meta.settings_bundle)
-    out.fact("path", str(store.path))
+    out.fact("path", store.location)
     out.fact("checkpoint", machine.current_checkpoint)
     out.fact("status", machine.status)
     out.fact(

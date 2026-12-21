@@ -15,7 +15,7 @@ from literate.api.app import _event_stream, create_app, status_view
 from literate.cli import main
 from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
-from literate.core.models import ChatMessage
+from literate.core.models import ChatMessage, Event
 from literate.core.store import ProjectStore
 
 HUMAN = "dana"
@@ -272,14 +272,20 @@ def test_events_replay_and_resume(client: TestClient, tmp_path: Path) -> None:
     assert client.get("/projects/ghost/events?follow=false").status_code == 404
 
 
+def _events_log(tmp_path: Path, text: str) -> tuple[ProjectStore, Path]:
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    path = tmp_path / "demo" / "events.jsonl"
+    path.write_text(text)
+    return store, path
+
+
 def test_event_stream_follows_new_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """New lines appear after the existing ones; a half-written line waits for its newline."""
     monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
-    path = tmp_path / "events.jsonl"
-    path.write_text('{"kind": "a"}\n{"kind": "b"')  # the second line is still being written
+    store, path = _events_log(tmp_path, '{"kind": "a"}\n{"kind": "b"')  # b is still being written
 
     async def collect() -> list[str]:
-        stream = _event_stream(path, 0, follow=True)
+        stream = _event_stream(store, 0, follow=True)
         out = [await anext(stream)]
         with path.open("a") as handle:
             handle.write('}\n{"kind": "c"}\n')
@@ -293,17 +299,25 @@ def test_event_stream_follows_new_lines(tmp_path: Path, monkeypatch: pytest.Monk
     assert got[1].startswith("id: 2\n")
 
 
+def test_event_stream_passes_over_a_bad_line_and_keeps_the_numbers(tmp_path: Path) -> None:
+    """A blank line or a record that is not an event keeps its number but is not sent (#475)."""
+    store, _ = _events_log(tmp_path, '{"kind": "a"}\n\n{"not": "an event"}\nnot json\n')
+    store.append("events", Event(kind="b"))
+    sent = _parse_sse("".join(asyncio.run(_drain(_event_stream(store, 0, follow=False)))))
+    assert [(m["id"], m["event"]) for m in sent] == [(1, "a"), (5, "b")]
+    assert sent[1]["data"] == (tmp_path / "demo" / "events.jsonl").read_text().splitlines()[4]
+
+
 def test_quiet_stream_sends_a_ping_without_an_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A followed stream with nothing new pings, so the UI can tell live from dead."""
     monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
     monkeypatch.setattr("literate.api.app.HEARTBEAT_SECONDS", 0.03)
-    path = tmp_path / "events.jsonl"
-    path.write_text('{"kind": "a"}\n')
+    store, path = _events_log(tmp_path, '{"kind": "a"}\n')
 
     async def collect() -> list[str]:
-        stream = _event_stream(path, 0, follow=True)
+        stream = _event_stream(store, 0, follow=True)
         out = [await anext(stream), await anext(stream)]
         with path.open("a") as handle:
             handle.write('{"kind": "b"}\n')
@@ -315,7 +329,7 @@ def test_quiet_stream_sends_a_ping_without_an_id(
     assert first.startswith("id: 1\nevent: a\n")
     assert ping == "event: ping\ndata: \n\n"  # no id line: Last-Event-ID stays at the last record
     assert after.startswith("id: 2\nevent: b\n")
-    replay = asyncio.run(_drain(_event_stream(path, 0, follow=False)))
+    replay = asyncio.run(_drain(_event_stream(store, 0, follow=False)))
     assert not any(chunk.startswith("event: ping") for chunk in replay)
 
 
@@ -365,13 +379,13 @@ def test_half_written_multibyte_character_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("literate.api.app.POLL_SECONDS", 0.01)
-    path = tmp_path / "events.jsonl"
     line = '{"kind": "chat", "data": {"text": "caf\u00e9"}}\n'.encode()
     split = line.index(b"\xc3") + 1  # stop inside the two-byte "\u00e9"
+    store, path = _events_log(tmp_path, "")
     path.write_bytes(b"\n" + line[:split])
 
     async def collect() -> str:
-        stream = _event_stream(path, 0, follow=True)
+        stream = _event_stream(store, 0, follow=True)
         task = asyncio.ensure_future(anext(stream))
         await asyncio.sleep(0.05)
         assert not task.done()  # nothing sent for the half-written line
@@ -383,7 +397,7 @@ def test_half_written_multibyte_character_waits(
 
     chunk = asyncio.run(collect())
     assert chunk.startswith("id: 2\n")  # the blank first line keeps its number
-    assert "caf\u00e9" in chunk
+    assert json.loads(_parse_sse(chunk)[0]["data"])["data"] == {"text": "caf\u00e9"}
 
 
 def test_a_stale_read_cannot_undo_an_approval(client: TestClient, tmp_path: Path) -> None:

@@ -203,7 +203,7 @@ class CodexRuntime:
                 "-m",
                 "literate.runtime.mcp_server",
                 "--project",
-                str(context.store.path),
+                context.store.location,
                 "--checkpoint",
                 context.checkpoint,
                 "--by",

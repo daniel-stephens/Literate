@@ -13,7 +13,7 @@ import pytest
 from literate.core.models import Event, ProjectMeta
 from literate.core.store import ProjectStore, UnknownRecordError
 from literate.core.store_api import REACH_PAST, Store, StoredFile
-from literate.export.methods import BUNDLED, BUNDLED_DIRS, _files
+from literate.export.methods import BUNDLED, BUNDLED_DIRS
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "literate"
 OWN = {SRC / "core" / "store.py", SRC / "core" / "store_api.py"}
@@ -145,33 +145,20 @@ def test_the_scan_finds_store_members(snippet: str, expected: set[str]) -> None:
 def test_no_code_outside_the_store_uses_an_undeclared_member() -> None:
     found = _scan_src()
     undeclared = {m: sorted(f) for m, f in found.items() if m not in STORE_MEMBERS}
-    pending = {m: f for m, f in undeclared.items() if m in REACH_PAST}
-    assert {m: f for m, f in undeclared.items() if m not in REACH_PAST} == {}, (
+    assert undeclared == {}, (
         "declare these in Store (core/store_api.py) or use a Store member instead"
     )
-    # the reach-past uses still waiting for H10-2, no more: drop an entry's use and it goes here
-    assert set(pending) <= {"path", "version_path", "report_artifact_path", "file_path"}
 
 
 def test_store_declares_every_member_used_outside_the_store() -> None:
-    used = set(_scan_src()) - set(REACH_PAST)
+    used = set(_scan_src())
     assert used <= STORE_MEMBERS
     # the scan sees the bulk of the interface, so it is looking at the right names
     assert {"append", "read", "meta", "list_papers", "open", "create", "list_projects"} <= used
 
 
-def test_every_reach_past_use_has_a_declared_replacement() -> None:
-    assert set(REACH_PAST) == {
-        "path",
-        "version_path",
-        "report_artifact_path",
-        "file_path",
-        "_write_meta",
-    }
-    for member, replacements in REACH_PAST.items():
-        assert member in PROJECT_STORE_MEMBERS and member not in STORE_MEMBERS
-        for replacement in replacements:
-            assert replacement in STORE_MEMBERS and replacement in PROJECT_STORE_MEMBERS
+def test_no_reach_past_use_is_left() -> None:
+    assert REACH_PAST == {}
 
 
 def test_store_declares_only_project_store_members() -> None:
@@ -249,12 +236,13 @@ def test_layout_files_replaces_walking_the_folder(store: ProjectStore) -> None:
     (store.path / "searches" / "a").mkdir()
     (store.path / "searches" / "a" / "x.json").write_text("{}")
     (store.path / "reports" / ".hidden").write_text("no")
-    names = (*BUNDLED, *BUNDLED_DIRS)
-    expected = [
-        (p.relative_to(store.path).as_posix(), p.read_bytes()) for p in _files(store.path, names)
-    ]
-    assert store.layout_files(names) == expected
-    assert "reports/.hidden" not in dict(expected)
+    found = store.layout_files((*BUNDLED, *BUNDLED_DIRS))
+    paths = [path for path, _ in found]
+    # sorted by path parts, as the bundle walk sorted Paths: "a/x" before "a-b/x"
+    assert paths.index("searches/a/x.json") + 1 == paths.index("searches/a-b/x.json")
+    assert {"reports/prisma.md", "events.jsonl", "project.yaml"} <= set(paths)
+    assert "reports/.hidden" not in paths
+    assert dict(found)["reports/prisma.md"] == (store.path / "reports/prisma.md").read_bytes()
 
 
 def test_update_meta_replaces_write_meta_and_re_reads(store: ProjectStore, tmp_path: Path) -> None:
