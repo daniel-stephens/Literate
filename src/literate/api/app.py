@@ -37,6 +37,7 @@ from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.background import BackgroundTask
 
 from literate import __version__
 from literate.api.config import check_all, check_llm, server_config
@@ -379,7 +380,9 @@ def _report_bytes(store: Store, name: str) -> bytes | None:
 
 
 def _inline_pdf(handle: BinaryIO, filename: str) -> StreamingResponse:
-    """Stream an opened upload as an inline PDF, closing it at the end (or on disconnect)."""
+    """Stream an opened upload as an inline PDF. The handle is closed when the chunks run out and
+    again, as a background task, once the response is done, so a disconnect or an unstarted body
+    never leaves it open (closing twice is harmless)."""
     size = handle.seek(0, os.SEEK_END)
     handle.seek(0)
 
@@ -400,6 +403,7 @@ def _inline_pdf(handle: BinaryIO, filename: str) -> StreamingResponse:
         chunks(),
         media_type="application/pdf",
         headers={"Content-Disposition": disposition, "Content-Length": str(size)},
+        background=BackgroundTask(handle.close),
     )
 
 
@@ -1618,7 +1622,8 @@ async def _event_stream(store: Store, after: int, follow: bool) -> AsyncIterator
     cursor = after
     quiet = 0.0
     while True:
-        for number, event in store.read_events_since(cursor):
+        # off the event loop: a large log (or a database store) must not stall other requests
+        for number, event in await asyncio.to_thread(store.read_events_since, cursor):
             cursor = number
             quiet = 0.0
             yield _sse(number, event)
