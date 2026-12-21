@@ -96,14 +96,15 @@ class NulCharacterError(StoreError):
 
 
 def _storable(value: object, what: str) -> None:
-    """Refuse ``value`` (a string, or JSON) if it holds a NUL, before anything is written."""
+    """Refuse ``value`` (a string, or JSON) before anything is written if Postgres cannot store it:
+    a NUL, a non-finite number or a lone surrogate."""
     if contains_nul(value):
         raise NulCharacterError(f"{what} contains a NUL character, which the database cannot store")
     try:  # jsonb also refuses NaN, Infinity and lone surrogates; refuse them as plainly
         json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
-    except (ValueError, UnicodeEncodeError, TypeError) as exc:
-        if isinstance(exc, TypeError):
-            return  # not JSON-shaped here; the record's own validation covers it
+    except TypeError:
+        return  # not JSON-shaped here; the record's own validation covers it
+    except ValueError as exc:  # UnicodeEncodeError is a ValueError
         raise UnstorableValueError(
             f"{what} holds a value the database cannot store: {exc}"
         ) from exc
