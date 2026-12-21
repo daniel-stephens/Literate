@@ -60,18 +60,34 @@ git worktree remove --force "$WT" >/dev/null 2>&1 || true
 git worktree add --quiet --detach "$WT" "origin/$HEAD_REF"
 trap 'git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || true' EXIT
 
-# The worktree has no .venv (git-ignored), so build one there before `make check` below runs. Runs with
-# full permissions here, not inside the read-only reviewer.
-if [[ -f "$WT/Makefile" ]]; then
+# The check result the reviewer reports. By default it is CI's result for the PR's head commit
+# (AGENTS.md §2 step 4): CI already runs `make check`, so running it again here only costs time.
+# REVIEW_CHECK=local builds a .venv in the worktree and runs `make check` here instead; it is also
+# the fallback when CI reports nothing for the PR.
+CHECK_LOG="$WORK/check-round-$ROUND.log"
+CHECK_MODE="${REVIEW_CHECK:-ci}"
+if [[ "$CHECK_MODE" == ci ]]; then
+  gh pr checks "$PR" --watch --interval 20 > /dev/null 2>&1 || true
+  set +e
+  gh pr checks "$PR" > "$CHECK_LOG" 2>&1
+  CHECK_STATUS=$?
+  set -e
+  if [[ ! -s "$CHECK_LOG" ]] || grep -qi 'no checks reported' "$CHECK_LOG"; then
+    CHECK_MODE=local
+  else
+    { echo "source: CI (gh pr checks $PR); make check was not run in this checkout"
+      echo "exit status: $CHECK_STATUS"; } >> "$CHECK_LOG"
+  fi
+fi
+if [[ "$CHECK_MODE" == local && -f "$WT/Makefile" ]]; then
+  # The worktree has no .venv (git-ignored), so build one before `make check`. Runs with full
+  # permissions here, not inside the read-only reviewer.
   ( cd "$WT" && make setup ) > "$WORK/setup-round-$ROUND.log" 2>&1 \
     || { echo "review.sh: make setup failed in the worktree; see $WORK/setup-round-$ROUND.log" >&2; exit 2; }
 fi
-
-# Run `make check` here too and hand the reviewer the log: the reviewer's tool sandbox does not always
-# allow the exact command it tries (a pipe or a `cd` prefix is refused), and the Codex reviewer is
-# read-only. The reviewer reports this result and may re-run the check if its sandbox allows.
-CHECK_LOG="$WORK/check-round-$ROUND.log"
-if [[ -f "$WT/Makefile" ]]; then
+if [[ "$CHECK_MODE" == ci ]]; then
+  :
+elif [[ -f "$WT/Makefile" ]]; then
   set +e
   ( cd "$WT" && make check ) > "$CHECK_LOG" 2>&1
   CHECK_STATUS=$?
@@ -92,7 +108,7 @@ PROMPT_FILE="$WORK/prompt.md"
   echo "- Diff: $WORK/diff.patch"
   echo "- Earlier rounds and replies: $WORK/history.md"
   echo "- Checkout of the PR branch (your working directory): $WT"
-  echo "- \`make check\` output for this checkout, run by review.sh (last line is the exit status): $CHECK_LOG"
+  echo "- The check result ($CHECK_MODE: CI's checks for the head commit, or \`make check\` run here by review.sh; the last line is the exit status): $CHECK_LOG"
   echo "- AGENTS.md and docs/SPEC.md are in that checkout."
 } > "$PROMPT_FILE"
 

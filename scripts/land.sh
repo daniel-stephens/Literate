@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Merge a pull request when, and only when, it may land (AGENTS.md §2, step 6):
+# the latest review verdict is APPROVE, at most a small fix was pushed after it, and CI is green.
+#
+# Usage: scripts/land.sh <pr-number>          waits for CI to finish, then merges or says why not
+# Env:   LAND_WAIT=0                          do not wait for CI; decide on its state now
+set -euo pipefail
+
+PR="${1:?usage: scripts/land.sh <pr-number>}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+if [[ "${LAND_WAIT:-1}" != 0 ]]; then
+  gh pr checks "$PR" --watch --interval 20 >/dev/null 2>&1 || true
+fi
+
+JSON="$(gh pr view "$PR" --json comments,commits,statusCheckRollup,headRefOid)"
+BASE="$(printf '%s' "$JSON" | python3 "$HERE/land.py" base)"
+HEAD="$(printf '%s' "$JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin)["headRefOid"])')"
+LINES=0
+if [[ -n "$BASE" && "$BASE" != "$HEAD" ]]; then
+  LINES="$(gh api "repos/{owner}/{repo}/compare/$BASE...$HEAD" \
+    --jq '[.files[] | .additions + .deletions] | add // 0')"
+fi
+
+if REASON="$(printf '%s' "$JSON" | python3 "$HERE/land.py" decide "$LINES")"; then
+  echo "land.sh: PR #$PR: $REASON; merging"
+  gh pr merge "$PR" --squash --delete-branch
+else
+  echo "land.sh: PR #$PR not merged: $REASON" >&2
+  exit 1
+fi

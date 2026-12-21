@@ -35,7 +35,13 @@ Repeat until the backlog in `docs/SPEC.md` is done or a stop condition (section 
 
 ### Step 1 — Open the issue (Lead)
 1. Take the first backlog item in `docs/SPEC.md` whose dependencies are merged and which is not already
-   open or done. Re-read the spec section it implements and the code it touches.
+   open or done. Re-read the spec section it implements and the code it touches. From H9 on, the state
+   is in `docs/backlog.yaml`: `scripts/backlog.py next` lists the items that can start, and the Lead
+   records each change with `scripts/backlog.py set <id> <status> --issue N --pr N` in the progress PR
+   (never in a feature PR, so parallel PRs do not edit the file).
+   **Contract first:** when several items of a milestone will be built at once, the first PR of the
+   milestone is its contract (interfaces, route table, data shapes, in code and in the SPEC), and the
+   other items depend on it.
 2. Refine it from what you have learned so far: split it if it would exceed ~600 changed lines (tests included; a branch that grows past that while
    being built is split before review), and note any
    assumption you have to make.
@@ -63,7 +69,12 @@ Repeat until the backlog in `docs/SPEC.md` is done or a stop condition (section 
 3. Commit in small, meaningful commits. Messages use Conventional Commits and reference the issue:
    `feat(stage): add checkpoint transitions (#12)`.
 4. Run `make check` (format, lint, type check, tests). Do not open a PR until it passes locally.
-5. Update docs touched by the change (`README.md`, `docs/`), and add an entry to `CHANGELOG.md`.
+5. Update docs touched by the change (`README.md`, `docs/`). Write the changelog entry as a note file,
+   `changes/<issue>.md` (one entry starting with `- `), and any decision as `decisions/<issue>.md` (rows
+   of the `docs/DECISIONS.md` table). Do not edit `CHANGELOG.md` or `docs/DECISIONS.md` in a feature PR:
+   every PR editing the same lines is what made parallel PRs conflict. `scripts/notes.py check`
+   validates the files; the Lead runs `scripts/notes.py collect` in the progress PR. A decision is in
+   force from the moment its note file is merged: read `decisions/` along with `docs/DECISIONS.md`.
 
 ### Step 3 — Open the PR (Builder)
 `gh pr create --fill-first --body-file <tmp>` with this body:
@@ -79,8 +90,10 @@ Commands a reviewer can run.
 ```
 
 ### Step 4 — Independent review (Reviewer)
-Run `scripts/review.sh <PR number>`. It gives the Reviewer the issue, `docs/SPEC.md`, `AGENTS.md` and the
-diff, runs it read-only, and posts the review on the PR as a comment. The Reviewer follows
+Run `scripts/review.sh <PR number>`. It gives the Reviewer the issue, `docs/SPEC.md`, `AGENTS.md`, the
+diff and the check result, runs it read-only, and posts the review on the PR as a comment. The check
+result is CI's for the PR's head commit (the script waits for it); `REVIEW_CHECK=local` makes the script
+run `make check` itself, which it also does when CI reports nothing. The Reviewer follows
 `prompts/review.md`. Its findings are labelled:
 
 - **blocker:** wrong behaviour, broken acceptance criterion, data loss, security problem, secret in the
@@ -101,8 +114,11 @@ listing each finding as `fixed in <commit>` or `declined: <reason>`. Blockers an
 in the PR. A minor or nit is fixed in the PR only when the fix is a few lines; the rest go into **one**
 follow-up issue per PR labelled `tech-debt`, and the reply lists them as `deferred: #<issue>`. A
 re-review does not reopen a deferred minor.
-Run `make check`, push, and run `scripts/review.sh <PR>` again. The re-review checks that every earlier
-finding was handled and looks for new problems introduced by the fixes.
+After `CHANGES_REQUESTED`: run `make check`, push, and run `scripts/review.sh <PR>` again. The re-review
+checks that every earlier finding was handled and looks for new problems introduced by the fixes.
+After `APPROVE` with minors or nits: push the small fixes and post the reply; there is no further round.
+The PR lands on green CI (step 6), provided the fixes pushed after the approval change no more than
+80 lines; more than that is reviewed again.
 
 At most **3 review rounds** per PR. If a blocker or major is still open after round 3, the Lead labels the
 PR `needs-human`, writes up the disagreement in a PR comment, leaves it open, and moves to the next issue
@@ -115,7 +131,10 @@ Merge only when all of these are true:
 - Every acceptance criterion in the issue is ticked, with a test named for it in the PR body.
 - No secrets, keys, `.env` files or large binaries are in the diff.
 
-Then: `gh pr merge <PR> --squash --delete-branch`, `git switch main && git pull`.
+Then: `scripts/land.sh <PR>`, which waits for CI, checks the first two conditions and the 80-line limit
+of step 5 itself, and merges with `--squash --delete-branch` or says which condition failed. The Lead
+still checks the last two by reading the PR. Then `git switch main && git pull` (or `git fetch` in a
+worktree).
 
 ### Step 7 — Record and continue (Lead)
 1. Append to `docs/PROGRESS.md`: date-time, issue, PR, review rounds, what was learned, cost spent so far.
@@ -142,7 +161,7 @@ Then: `gh pr merge <PR> --squash --delete-branch`, `git switch main && git pull`
   fixtures. Live calls only happen in `make eval`, which is never part of `make check`.
 - Public functions and classes have type hints and a docstring.
 - No `TODO` without an issue number.
-- Docs and `CHANGELOG.md` updated.
+- Docs updated, and a note file in `changes/` (§2 step 2).
 
 ---
 
