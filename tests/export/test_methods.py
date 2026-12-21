@@ -315,7 +315,9 @@ def test_every_number_equals_the_value_computed_from_the_log(store: ProjectStore
         "search.run-1.records": "0",
         "search.run-1.limit": "50",
         "duplicates": "2",  # a retried merge of one import counts once
-        "uploads": "1",
+        # as prisma.json counts uploads in a PRISMA 2020 review (H9-2): library papers found by
+        # upload that no import matched; the fixture writes its seven papers so, one with an event
+        "uploads": "7",
         # filter: 7 screened; agent on 6; latest person screens on p-0,1,2,3,5,6 (p-6 not blind)
         "filter.screened": "7",
         "filter.agent": "6",

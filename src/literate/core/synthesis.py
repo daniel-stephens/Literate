@@ -27,7 +27,7 @@ from literate.core.answers import final_answers
 from literate.core.decisions import final_decisions, included_papers
 from literate.core.gates import approval_check
 from literate.core.models import PaperRecord
-from literate.core.prisma import identification
+from literate.core.prisma import reported_identification
 from literate.core.protocol import MAX_RESEARCH_QUESTIONS, Protocol
 from literate.core.store import ProjectStore
 from literate.export.citations import citation_keys
@@ -320,7 +320,7 @@ def render_report(synthesis: Synthesis, store: ProjectStore, protocol: Protocol)
     keys = citation_keys([papers[pid] for pid in store.list_papers()])
     questions = {q.id: q for q in protocol.questions}
     answers = final_answers(store)
-    counts = identification(store)
+    counts = reported_identification(store)  # as prisma.json counts them (H9-2)
     screened = len(final_decisions(store))
     included_ids = included_papers(store)
     included = len(included_ids)

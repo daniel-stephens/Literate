@@ -352,14 +352,18 @@ Finals = dict[str, FinalDecision]
 them, or fewer: :func:`~literate.core.dual.shown_final_decisions` leaves out hidden verdicts."""
 
 
-def _resolution(
-    store: ProjectStore, final: Finals | None = None
+def report_states(
+    store: ProjectStore, final: Finals | None = None, candidates: list[str] | None = None
 ) -> tuple[list[str], dict[str, str], set[str]]:
     """Candidates; each one's state (``not_retrieved``; ``include`` for a report of an included
     study unless a person excluded that report, H8-11; else its final decision value or
-    ``undecided``); and the reports of included studies. ``final`` defaults to every final
-    full-text decision."""
-    candidates = fulltext_candidates(store)
+    ``undecided``); and the reports of included studies.
+
+    The one place a sought report's full-text state is worked out: :func:`fulltext_counts`,
+    :func:`fulltext_exclusions` and :func:`~literate.core.prisma.prisma_2020` all read it, so
+    their counts agree (H9-2). ``final`` defaults to every final full-text decision and
+    ``candidates`` to :func:`~literate.core.decisions.fulltext_candidates`."""
+    candidates = fulltext_candidates(store) if candidates is None else candidates
     final = final_decisions(store, FULLTEXT) if final is None else final
     records = retrievals(store)
     included = [
@@ -389,20 +393,24 @@ def _resolution(
     return candidates, state, in_study
 
 
-def fulltext_counts(store: ProjectStore, final: Finals | None = None) -> FulltextCounts:
+def fulltext_counts(
+    store: ProjectStore, final: Finals | None = None, candidates: list[str] | None = None
+) -> FulltextCounts:
     """The full-text counts of a project: reports sought, not retrieved, assessed, excluded by
     reason, and the reports and studies included (PRISMA 2020 flow diagram).
 
     ``final`` defaults to every final full-text decision; a view a person reads passes
     :func:`~literate.core.dual.shown_final_decisions`, so a verdict hidden until the person's
-    blind decision counts as undecided and leaks into no count (H8-15)."""
-    candidates, state, _ = _resolution(store, final)
+    blind decision counts as undecided and leaks into no count (H8-15). ``candidates`` defaults
+    to every sought report; the same view passes the reports it lists, so a paper whose
+    title/abstract verdict is still hidden is counted nowhere (H9-2)."""
+    candidates, state, _ = report_states(store, final, candidates)
     try:
         order = [*criterion_ids(_protocol(store)), OTHER]
     except TransitionError:
         order = [OTHER]
     excluded: dict[str, int] = {}
-    for decision in fulltext_exclusions(store, final):
+    for decision in fulltext_exclusions(store, final, candidates):
         excluded[decision.criterion] = excluded.get(decision.criterion, 0) + 1
     ranked = dict(sorted(excluded.items(), key=lambda kv: (_rank(order, kv[0]), kv[0])))
     included = [p for p in candidates if state[p] == "include"]
@@ -418,11 +426,14 @@ def fulltext_counts(store: ProjectStore, final: Finals | None = None) -> Fulltex
     )
 
 
-def fulltext_exclusions(store: ProjectStore, final: Finals | None = None) -> list[Decision]:
+def fulltext_exclusions(
+    store: ProjectStore, final: Finals | None = None, candidates: list[str] | None = None
+) -> list[Decision]:
     """The final decisions of the reports excluded at full text, in library order: not marked not
-    retrieved and not a report of an included study. ``final`` as in :func:`fulltext_counts`."""
+    retrieved and not a report of an included study. ``final`` and ``candidates`` as in
+    :func:`fulltext_counts`."""
     final = final_decisions(store, FULLTEXT) if final is None else final
-    candidates, state, _ = _resolution(store, final)
+    candidates, state, _ = report_states(store, final, candidates)
     return [final[p].decision for p in candidates if state[p] == "exclude"]
 
 

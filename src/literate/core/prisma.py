@@ -24,6 +24,7 @@ from literate.core.decisions import (
     latest_agent_decisions,
 )
 from literate.core.flow import PAPERS_MERGED, plan_runs
+from literate.core.fulltext import report_states
 from literate.core.models import SearchRun
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store import ProjectStore, UnknownRecordError
@@ -514,21 +515,22 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
     order = [c.id for c in _protocol(store).exclusion] if store.meta.protocol_version else []
     screened = final_decisions(store, FILTER)
     assessed = final_decisions(store, FULLTEXT)
-    retrieval = {r.paper_id: r.status for r in store.read("retrievals")}  # newest wins
+    # each sought report's full-text state, worked out once for every count of it (H9-2): a
+    # report of an included study is an included report unless a person excluded it (H8-11)
+    _, state, _ = report_states(store, assessed)
     included: list[str] = []
 
     def column(papers: list[str]) -> FlowColumn:
         sc = [p for p in papers if p in screened]
-        sought = [p for p in sc if screened[p].decision.decision != "exclude"]
-        missing = [p for p in sought if retrieval.get(p) == "not_retrieved"]
-        done = [p for p in sought if p not in missing and p in assessed]
-        verdict = {p: assessed[p].decision for p in done}
-        out = [p for p in done if verdict[p].decision == "exclude"]
+        sought = [p for p in sc if p in state]
+        missing = [p for p in sought if state[p] == "not_retrieved"]
+        done = [p for p in sought if state[p] not in ("not_retrieved", "undecided")]
+        out = [p for p in done if state[p] == "exclude"]
         reasons: dict[str, int] = {}
         for p in out:
-            key = _reason(verdict[p].criterion, order)
+            key = _reason(assessed[p].decision.criterion, order)
             reasons[key] = reasons.get(key, 0) + 1
-        inc = [p for p in done if verdict[p].decision == "include"]
+        inc = [p for p in done if state[p] == "include"]
         included.extend(inc)
         return FlowColumn(
             records_identified=len(papers),
@@ -541,7 +543,7 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
             reports_assessed=len(done),
             reports_excluded=len(out),
             reports_excluded_by_reason=dict(sorted(reasons.items())),
-            reports_unsure=sum(1 for p in done if verdict[p].decision == "unsure"),
+            reports_unsure=sum(1 for p in done if state[p] == "unsure"),
             reports_included=len(inc),
         )
 
@@ -565,6 +567,32 @@ def prisma_2020(store: ProjectStore) -> Prisma2020:
         studies_included=len(study_ids),
         reports_of_included_studies=len(included),
         included_study_ids=study_ids,
+    )
+
+
+def reported_identification(store: ProjectStore) -> Identification:
+    """:func:`identification` as ``store``'s review reports it in its texts (the report's
+    Methods, ``methods.md``, the search-strategy appendix), so they match ``prisma.json``.
+
+    A review with the PRISMA 2020 flow takes its uploads and duplicates removed from
+    :func:`prisma_2020`: an import record that matched an earlier upload is not a duplicate
+    removed, and that upload counts in the import's column (#430, H9-2). The records left after
+    duplicates were removed move by the same differences, so databases + uploads - duplicates
+    still equals them even where the paper records and the ingest events give different upload
+    counts. Any other review reports :func:`identification` as it is.
+    """
+    ident = identification(store)
+    if not uses_prisma_2020(store):
+        return ident
+    flow = prisma_2020(store)
+    return ident.model_copy(
+        update={
+            "records_from_uploads": flow.records_uploaded,
+            "duplicates_removed": flow.duplicates_removed,
+            "records_after_duplicates_removed": ident.records_after_duplicates_removed
+            + (flow.records_uploaded - ident.records_from_uploads)
+            - (flow.duplicates_removed - ident.duplicates_removed),
+        }
     )
 
 
