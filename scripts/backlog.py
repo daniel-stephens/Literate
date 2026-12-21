@@ -104,7 +104,10 @@ def set_status(path: Path, item_id: str, status: str, issue: int | None, pr: int
     if item_id not in {i["id"] for i in load(path)}:
         raise BacklogError(f"unknown item {item_id!r}")
     lines = path.read_text(encoding="utf-8").splitlines()
-    start = next(n for n, line in enumerate(lines) if re.fullmatch(rf"\s*- id: {item_id}", line))
+    pattern = rf"\s*- id: {re.escape(item_id)}\s*"
+    start = next((n for n, line in enumerate(lines) if re.fullmatch(pattern, line)), None)
+    if start is None:
+        raise BacklogError(f"{item_id}: its '- id: {item_id}' line was not found in the file")
     end = next(
         (n for n in range(start + 1, len(lines)) if lines[n].lstrip().startswith("- id:")),
         len(lines),

@@ -23,6 +23,7 @@ def _load(name: str) -> ModuleType:
 
 notes, backlog, land = _load("notes"), _load("backlog"), _load("land")
 
+SHA = "0123abc4567"
 ROW = "| 2026-12-21 | a decision | a reason | assumed (H9-4) |"
 
 
@@ -153,22 +154,24 @@ def test_set_changes_one_item_and_keeps_the_file_valid(tmp_path: Path) -> None:
 def _pr(
     verdicts: list[tuple[str, str]], checks: list[dict[str, str]] | None = None
 ) -> dict[str, Any]:
-    comments = [{"body": f"REVIEW VERDICT: {v}\nRound: 1", "createdAt": at} for v, at in verdicts]
+    comments = [
+        {
+            "body": f"REVIEW VERDICT: {v}\nRound: 1\n\n_Reviewed by x._\nReviewed commit: {SHA}\n",
+            "createdAt": at,
+        }
+        for v, at in verdicts
+    ]
     comments.append({"body": "Round 1 findings: fixed", "createdAt": "2026-12-21T09:00:00Z"})
     green = [{"name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"}]
     return {
         "comments": comments,
-        "commits": [
-            {"oid": "aaa", "committedDate": "2026-12-21T10:00:00Z"},
-            {"oid": "bbb", "committedDate": "2026-12-21T12:00:00Z"},
-        ],
         "statusCheckRollup": green if checks is None else checks,
     }
 
 
 def test_an_approved_green_pr_lands_with_a_small_fix_after_the_approval() -> None:
     pr = _pr([("CHANGES_REQUESTED", "2026-12-21T10:30:00Z"), ("APPROVE", "2026-12-21T11:00:00Z")])
-    assert land.commit_at_verdict(pr) == "aaa"
+    assert land.reviewed_commit(pr) == SHA
     assert land.decide(pr, 80) == (True, "approved and CI is green")
 
 
@@ -177,6 +180,30 @@ def test_a_pr_does_not_land_without_an_approval() -> None:
     pr = _pr([("APPROVE", "2026-12-21T10:30:00Z"), ("CHANGES_REQUESTED", "2026-12-21T11:00:00Z")])
     ok, reason = land.decide(pr, 0)
     assert not ok and "CHANGES_REQUESTED" in reason
+
+
+def test_a_pr_whose_reviewed_commit_is_unknown_does_not_land() -> None:
+    """A rebase or amend after the approval: nothing can be compared, so nothing is merged."""
+    pr = _pr([("APPROVE", "2026-12-21T11:00:00Z")])
+    ok, reason = land.decide(pr, None)
+    assert not ok and "cannot tell what changed" in reason
+    pr["comments"][0]["body"] = "REVIEW VERDICT: APPROVE\nRound: 1"  # a verdict naming no commit
+    assert land.reviewed_commit(pr) is None
+    ok, reason = land.decide(pr, 0)
+    assert not ok and "cannot tell what changed" in reason
+
+
+def test_the_scripts_name_and_read_the_reviewed_commit() -> None:
+    assert "Reviewed commit: %s" in (ROOT / "scripts" / "review.sh").read_text()
+    script = (ROOT / "scripts" / "land.sh").read_text()
+    assert "LINES=unknown" in script and "|| LINES=unknown" in script
+
+
+def test_set_reports_an_item_whose_line_it_cannot_find(tmp_path: Path) -> None:
+    path = tmp_path / "backlog.yaml"
+    path.write_text('items:\n  - {id: "A.1", title: t, milestone: H9, status: todo}\n')
+    with pytest.raises(backlog.BacklogError, match="was not found"):
+        backlog.set_status(path, "A.1", "done", None, None)
 
 
 def test_a_large_change_after_the_approval_needs_another_review() -> None:

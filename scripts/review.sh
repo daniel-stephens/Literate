@@ -149,7 +149,9 @@ else
     echo "The reviewer's output had no verdict line; treating as changes requested. Raw output:"
     echo; cat "$OUT"; } > "$BODY"
 fi
-printf '\n\n_Reviewed by %s (independent process), round %s._\n' "$REV" "$ROUND" >> "$BODY"
+# The commit the reviewer saw: scripts/land.sh measures what changed after an approval from it.
+printf '\n\n_Reviewed by %s (independent process), round %s._\nReviewed commit: %s\n' \
+  "$REV" "$ROUND" "$(git -C "$WT" rev-parse HEAD)" >> "$BODY"
 
 gh pr comment "$PR" --body-file "$BODY"
 

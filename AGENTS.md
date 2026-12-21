@@ -118,7 +118,9 @@ After `CHANGES_REQUESTED`: run `make check`, push, and run `scripts/review.sh <P
 checks that every earlier finding was handled and looks for new problems introduced by the fixes.
 After `APPROVE` with minors or nits: push the small fixes and post the reply; there is no further round.
 The PR lands on green CI (step 6), provided the fixes pushed after the approval change no more than
-80 lines; more than that is reviewed again.
+80 lines; more than that is reviewed again. The count runs from the commit named in the verdict
+(`Reviewed commit:`), so do not rebase or merge `main` into the branch after an approval unless you
+must: that counts `main`'s lines too and the PR is reviewed again.
 
 At most **3 review rounds** per PR. If a blocker or major is still open after round 3, the Lead labels the
 PR `needs-human`, writes up the disagreement in a PR comment, leaves it open, and moves to the next issue

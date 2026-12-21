@@ -13,13 +13,19 @@ if [[ "${LAND_WAIT:-1}" != 0 ]]; then
   gh pr checks "$PR" --watch --interval 20 >/dev/null 2>&1 || true
 fi
 
-JSON="$(gh pr view "$PR" --json comments,commits,statusCheckRollup,headRefOid)"
+JSON="$(gh pr view "$PR" --json comments,statusCheckRollup,headRefOid)"
 BASE="$(printf '%s' "$JSON" | python3 "$HERE/land.py" base)"
 HEAD="$(printf '%s' "$JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin)["headRefOid"])')"
-LINES=0
-if [[ -n "$BASE" && "$BASE" != "$HEAD" ]]; then
+# Lines changed since the commit the reviewer saw. Unknown (no reviewed commit in the verdict, or the
+# comparison fails) means no merge. The comparison is from the two commits' common ancestor, so
+# merging or rebasing onto a newer main after the approval counts main's lines too: review again then.
+LINES=unknown
+if [[ -n "$BASE" && "$HEAD" == "$BASE"* ]]; then
+  LINES=0
+elif [[ -n "$BASE" ]]; then
   LINES="$(gh api "repos/{owner}/{repo}/compare/$BASE...$HEAD" \
-    --jq '[.files[] | .additions + .deletions] | add // 0')"
+    --jq '[.files[] | .additions + .deletions] | add // 0' 2>/dev/null)" || LINES=unknown
+  [[ "$LINES" =~ ^[0-9]+$ ]] || LINES=unknown
 fi
 
 if REASON="$(printf '%s' "$JSON" | python3 "$HERE/land.py" decide "$LINES")"; then
