@@ -9,8 +9,6 @@ import pytest
 
 from tests.api.backends import ApiBackend
 
-pytestmark = pytest.mark.parametrize("backend", ["django"], indirect=True)
-
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root may write anywhere")
 def test_an_unwritable_files_folder_says_so(backend: ApiBackend, tmp_path: Path) -> None:
