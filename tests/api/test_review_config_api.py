@@ -56,7 +56,7 @@ def client(backend: ApiBackend, tmp_path: Path, factory: Factory) -> TestClient:
     return client
 
 
-def test_get_and_put(client: TestClient, tmp_path: Path) -> None:
+def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
     assert client.get("/projects/demo/config").json() == {
         "runtime": None,
         "model": None,
@@ -75,7 +75,8 @@ def test_get_and_put(client: TestClient, tmp_path: Path) -> None:
         "budget_usd": None,
     }
     assert client.get("/projects/demo/config").json() == saved.json()
-    assert (tmp_path / "demo" / "config.yaml").is_file()
+    stored = backend.open("demo").read_config_text()  # config.yaml in the folder store
+    assert stored is not None and "gpt-4.1" in stored
 
 
 def test_put_refuses_bad_values(client: TestClient) -> None:
@@ -234,7 +235,6 @@ def test_check_with_a_failing_transport() -> None:
 
 def test_check_one_database(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     built = _factories(monkeypatch, {"arxiv": 5, "pubmed": 6})
-    monkeypatch.setattr("literate.api.app.FACTORIES", {"arxiv": None, "pubmed": None})
     response = client.post("/config/connectors/check", json={"names": ["pubmed"]})
     assert [r["name"] for r in response.json()["connectors"]] == ["pubmed"]
     assert list(built) == ["pubmed"]  # arxiv was not called
