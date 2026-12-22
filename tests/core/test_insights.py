@@ -204,8 +204,8 @@ def test_a_complete_log_names_no_missing_plan(flow: ProjectFlow) -> None:
 
 
 def test_the_route_returns_the_counts_and_404s_for_an_unknown_project(
-    flow: ProjectFlow, backend: ApiBackend, tmp_path: Path
-) -> None:
+    backend: ApiBackend, flow: ProjectFlow, tmp_path: Path
+) -> None:  # backend first: on Django, flow is then built in Postgres
     client = backend.client(raise_server_exceptions=False)
     body = client.get("/projects/ins/insights").json()
     assert body["flow"]["library"]["count"] == 8
