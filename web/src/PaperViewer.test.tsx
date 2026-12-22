@@ -180,13 +180,15 @@ describe("PaperViewer: typing in a missing abstract", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
     await userEvent.type(screen.getByLabelText("Abstract"), "Half");
     // the parent renders again with a new onClose, as it does on every project event
-    rerender(<PaperViewer slug="demo" paper={withPdf} inLibrary onClose={() => {}} person="dana" />);
+    const again = vi.fn();
+    rerender(<PaperViewer slug="demo" paper={withPdf} inLibrary onClose={again} person="dana" />);
     expect(screen.getByLabelText("Abstract")).toHaveFocus();
     await userEvent.keyboard(" an abstract");
     expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
     // a look at the PDF to copy the rest does not lose it
     await userEvent.click(screen.getByRole("tab", { name: "PDF" }));
     await userEvent.keyboard("{Escape}"); // nor does Escape while the other tab is showing
+    expect(again).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
