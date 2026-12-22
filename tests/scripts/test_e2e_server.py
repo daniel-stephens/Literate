@@ -26,9 +26,11 @@ def test_the_servers_get_no_key_and_play_the_script(
     for name in ("OPENAI_API_KEY", "IEEE_API_KEY", "OPENALEX_EMAIL"):
         monkeypatch.setenv(name, "secret")
     monkeypatch.setenv("LITERATE_ENV", "production")
-    env = e2e_server.server_env("postgres://db/x", "redis://r/1", tmp_path)
+    env = e2e_server.server_env("postgres://db/x", "redis://r/1", tmp_path, "literate_e2e_x")
     assert not {"OPENAI_API_KEY", "IEEE_API_KEY", "OPENALEX_EMAIL"} & env.keys()
     assert env["LITERATE_ENV"] == "dev"
     assert env["LITERATE_RUNTIME"] == "fake" and env["LITERATE_SEARCH"] == "off"
     assert Path(env["LITERATE_FAKE_SCRIPT"]) == ROOT / "web" / "e2e" / "script.json"
     assert env["DATABASE_URL"] == "postgres://db/x" and env["LITERATE_FILES_DIR"] == str(tmp_path)
+    assert env["LITERATE_CELERY_QUEUE"] == "literate_e2e_x"  # never another server's queue
+    assert '"purge"' not in (ROOT / "scripts" / "e2e_server.py").read_text()
