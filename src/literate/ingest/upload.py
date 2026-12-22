@@ -10,6 +10,7 @@ reopens it as the person and submits it again); at any other checkpoint papers a
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -116,8 +117,17 @@ def upload_files(flow: ProjectFlow, paths: list[Path], by: str) -> UploadReport:
     return upload_data(flow, read_uploads(flow, paths), by)
 
 
-def upload_data(flow: ProjectFlow, uploads: list[tuple[str, bytes]], by: str) -> UploadReport:
+def upload_data(
+    flow: ProjectFlow,
+    uploads: list[tuple[str, bytes]],
+    by: str,
+    *,
+    after_job: Callable[[], None] | None = None,
+) -> UploadReport:
     """Store ``(name, data)`` uploads and ingest them, as :func:`upload_files` does for paths.
+
+    The ingest jobs run on a runner of their own; ``after_job`` goes to it (:class:`JobRunner`):
+    the Django server closes the worker thread's database connection there.
 
     Raises:
         UploadError: no uploads, an unsafe name or a name clash (nothing written).
@@ -139,7 +149,7 @@ def upload_data(flow: ProjectFlow, uploads: list[tuple[str, bytes]], by: str) ->
     store = flow.store
     for name, data in files:
         store.add_file(name, data)
-    with JobRunner(store, stage=machine.current_checkpoint) as runner:
+    with JobRunner(store, stage=machine.current_checkpoint, after_job=after_job) as runner:
         for name, _ in files:
             runner.submit(f"ingest {name}", partial(ingest_file, store, name, by=by))
         outcomes = runner.wait()

@@ -149,6 +149,12 @@ class Projects:
         self._runners: dict[str, JobRunner] = {}
         self._busy: set[str] = set()
 
+    @property
+    def after_job(self) -> Callable[[], None] | None:
+        """The hook every runner of this server gets, also one a route builds itself (the
+        upload's)."""
+        return self._after_job
+
     def runner(self, store: Store) -> JobRunner:
         """The project's job runner, made on first use."""
         with self._lock:
