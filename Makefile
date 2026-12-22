@@ -84,10 +84,14 @@ web:
 	$(VENV)/bin/literate serve & \
 	cd web && npm run dev
 
-## server: the Django server (SPEC §3.10) under uvicorn (ASGI) on 127.0.0.1:8001, after its migrations; Postgres as for `test`
+## server: the Django server (SPEC §3.10) under uvicorn (ASGI) on 127.0.0.1:8001, after its migrations, and the
+## Celery worker that runs its jobs; Postgres as for `test`, Redis from scripts/dev-redis.sh unless REDIS_URL is set
 server:
-	@$(WITH_DB) $(PY) -m literate_server migrate --noinput && \
-		$(VENV)/bin/uvicorn literate_server.asgi:application --host 127.0.0.1 --port 8001 \
+	@$(WITH_DB) if [ -z "$$REDIS_URL" ]; then REDIS_URL=$$(scripts/dev-redis.sh) || exit 1; export REDIS_URL; fi; \
+	$(PY) -m literate_server migrate --noinput || exit 1; \
+	trap 'kill 0' INT TERM EXIT; \
+	$(VENV)/bin/celery -A literate_server.celery worker --loglevel=INFO --concurrency=2 & \
+	$(VENV)/bin/uvicorn literate_server.asgi:application --host 127.0.0.1 --port 8001 \
 		--reload --reload-dir src --timeout-graceful-shutdown 5
 
 clean:
