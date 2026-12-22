@@ -90,9 +90,12 @@ web:
 ## server: the Django server (SPEC §3.10) under uvicorn (ASGI) on 127.0.0.1:8001, after its migrations, and the
 ## Celery worker that runs its jobs; Postgres as for `test`, Redis from scripts/dev-redis.sh unless REDIS_URL is set.
 ## It reads .env as `eval` does (plain KEY=value lines), so the keys there reach the runtimes, and serves
-## the built web UI (web/dist, from `npm run build`) at http://127.0.0.1:8001/ too.
+## the built web UI (web/dist, from `npm run build`) at http://127.0.0.1:8001/ too. Uploaded files and page
+## text go to LITERATE_FILES_DIR, by default $(SERVER_FILES) (git-ignored), for the server and the worker alike.
+SERVER_FILES := $(CURDIR)/.run/server-files
 server:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
+	if [ -z "$$LITERATE_FILES_DIR" ]; then LITERATE_FILES_DIR="$(SERVER_FILES)"; export LITERATE_FILES_DIR; fi; \
 	$(WITH_DB) if [ -z "$$REDIS_URL" ]; then REDIS_URL=$$(scripts/dev-redis.sh) || exit 1; export REDIS_URL; fi; \
 	$(PY) -m literate_server migrate --noinput || exit 1; \
 	trap 'kill 0' INT TERM EXIT; \

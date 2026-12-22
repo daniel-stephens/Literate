@@ -649,10 +649,17 @@ an `ETag` so a reload is a 304. Files are read whole into the response (the buil
 streamed. Only GET and HEAD reach it.
 
 The browser tests start the server with `scripts/e2e_server.py`: a new database on the Postgres of
-`DATABASE_URL` (else `scripts/dev-db.sh`), `migrate`, a purged Redis queue (database 1 of
-`scripts/dev-redis.sh`, apart from `make server`'s 0), a Celery worker and two uvicorn processes on
+`DATABASE_URL` (else `scripts/dev-db.sh`), `migrate`, a Celery queue of its own on Redis
+(`LITERATE_CELERY_QUEUE`, named as the database, so it never takes another server's jobs), a
+Celery worker and two uvicorn processes on
 the fake runtime, with every `*_API_KEY` and `OPENALEX_EMAIL` removed from their environment. On
-SIGTERM (Playwright's `gracefulShutdown`) it stops both and drops the database.
+SIGTERM (Playwright's `gracefulShutdown`) it stops both and drops the database; its signal handlers
+are in place before the database is created, and a second signal cannot cut the clean-up short.
+
+`make server` exports `LITERATE_FILES_DIR=<checkout>/.run/server-files` when it is unset (after
+`.env` is read), for the server and its worker; the image's default, `/var/lib/literate/files`, is
+not writable on a laptop. A files folder the server may not write to answers 500 with a detail
+naming `LITERATE_FILES_DIR` rather than a bare "Internal Server Error".
 
 ## HTTP API (`literate.api.app`, H1-4a)
 

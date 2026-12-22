@@ -105,6 +105,17 @@ def _too_big(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResp
     return HttpResponse(json.dumps({"detail": detail}), status=422, content_type="application/json")
 
 
+def _no_access(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
+    """The server may not write where its files go (``LITERATE_FILES_DIR``): a 500 that says so,
+    instead of a bare "Internal Server Error"."""
+    log.error("%s %s: %s", request.method, request.path, exc)
+    detail = (
+        f"The server cannot write its files: {exc}. Set LITERATE_FILES_DIR to a folder it may"
+        " write to."
+    )
+    return HttpResponse(json.dumps({"detail": detail}), status=500, content_type="application/json")
+
+
 PARSE_ERROR = "Cannot parse request body"
 """What django-ninja says when a body is not valid JSON (an ``HttpError`` with status 400)."""
 
@@ -150,6 +161,7 @@ def create_api(
         api.add_exception_handler(error, _error_handler(api, status))
     api.add_exception_handler(HttpError, _http_error)
     api.add_exception_handler(RequestDataTooBig, _too_big)
+    api.add_exception_handler(PermissionError, _no_access)
     api.add_exception_handler(Exception, _internal_error)
     for module in ROUTE_MODULES:
         importlib.import_module(module).register(api, context)

@@ -98,9 +98,11 @@ literate status my-sr
 literate export my-sr
 ```
 
-Keys go in a git-ignored `.env` at the repository root (copy `.env.example`; `OPENAI_API_KEY=...`):
-`make web` and `make server` read it (the file wins over your shell, as in `make eval`), and so do
-the `web` and `worker` services of `compose.dev.yaml`.
+Keys go in a git-ignored `.env` at the repository root (copy `.env.example` and uncomment the keys
+you fill in; `OPENAI_API_KEY=...`): `make web` and `make server` read it (the file wins over your
+shell, as in `make eval`), and so do the `web` and `worker` services of `compose.dev.yaml`. On a
+laptop the server keeps uploaded files and page text in `.run/server-files` of the checkout
+(git-ignored); `LITERATE_FILES_DIR` moves them.
 
 ## For developers
 
@@ -170,7 +172,7 @@ database export, blind screening with a second person settling disagreements, fu
 appraisal, the synthesis plan and certainty, and checks that the PRISMA 2020 flow and checklist
 among the downloads give the same counts as the pages. It starts the Django server as production
 runs it (`scripts/e2e_server.py`: a new Postgres database, which it drops at the end unless
-`LITERATE_E2E_KEEP_DB=1`, a Celery worker on Redis, uvicorn, and a files folder in the system's
+`LITERATE_E2E_KEEP_DB=1`, a Celery worker on Redis on a queue of its own, uvicorn, and a files folder in the system's
 temporary folder; never your reviews) and the web UI, on ports of their own (18765 and 15273), and
 stops both. Postgres and Redis come from Docker as for `make test`, or from `DATABASE_URL` and
 `REDIS_URL` when set (CI). No LLM and no network service is called: the server runs with `LITERATE_RUNTIME=fake` and

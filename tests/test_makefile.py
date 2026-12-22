@@ -124,8 +124,20 @@ def test_docker_web_and_worker_get_the_keys_from_an_optional_env_file() -> None:
         env_file = compose["services"][service]["env_file"]
         assert env_file == [{"path": ".env", "required": False}], service
     example = (ROOT / ".env.example").read_text()
-    settings = [line for line in example.splitlines() if line and not line.startswith("#")]
+    lines = example.splitlines()
+    # every key commented out (#521 R1-4): a blank KEY= sourced as shell would empty an exported key
+    assert not [line for line in lines if line and not line.startswith("#")]
+    settings = [line[2:] for line in lines if re.fullmatch(r"# [A-Z_]+=", line)]
     names = {line.split("=")[0] for line in settings}
     assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "IEEE_API_KEY", "OPENALEX_EMAIL"} <= names
-    assert all(line.endswith("=") for line in settings)  # names only, never a value
     assert "LITERATE_WEB_DIR=/app/web/dist" in (ROOT / "Dockerfile").read_text()
+
+
+def test_server_keeps_its_files_in_the_checkout_unless_told_otherwise() -> None:
+    # #521 R1-1: the image's /var/lib/literate/files is not writable on a laptop
+    recipe = _recipe("server")
+    assert recipe.index(". ./.env") < recipe.index("LITERATE_FILES_DIR")  # .env may set it
+    assert 'if [ -z "$$LITERATE_FILES_DIR" ]' in recipe
+    assert recipe.index("export LITERATE_FILES_DIR") < recipe.index("celery")  # the worker too
+    assert "SERVER_FILES := $(CURDIR)/.run/server-files" in MAKEFILE  # absolute, git-ignored
+    assert ".run/" in (ROOT / ".gitignore").read_text().splitlines()
