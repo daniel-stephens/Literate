@@ -68,9 +68,15 @@ Create `A` (and `AAAA` if using IPv6) records pointing to the EC2 Elastic IP:
 - `staging.<domain>`
 
 ### S3 bucket
-Create a private, versioned S3 bucket with default encryption (SSE-S3 or SSE-KMS) and block all
-public access. Add a lifecycle rule to expire old backups (for example, 30 days for daily `prod/`
-backups, 7 days for `staging/`).
+Create a private, versioned S3 bucket with default encryption **SSE-S3** and block all public
+access. (With SSE-KMS and your own key, the instance role also needs `kms:GenerateDataKey` and
+`kms:Decrypt` on that key, which the policy above does not grant.)
+
+Add a lifecycle rule with **both** of these, or old backups are kept and billed for ever: in a
+versioned bucket, expiring an object only hides it behind a delete marker.
+- expire current versions (for example after 30 days under `prod/`, 7 days under `staging/`)
+- permanently delete noncurrent versions (for example 7 days after they become noncurrent), and
+  remove expired delete markers
 
 ## 2. Host preparation
 
@@ -167,11 +173,12 @@ chmod 600 .env.prod .env.staging deploy/caddy/.env
 docker build -t literate:prod .
 docker tag literate:prod literate:staging
 
-# Start production (runs `migrate` automatically before web and worker start)
-docker compose -f compose.prod.yaml --env-file .env.prod up -d
+# Start production (runs `migrate` automatically before web and worker start);
+# --wait returns when the services are healthy, or fails if one is not
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait
 
 # Start staging
-docker compose -f compose.staging.yaml --env-file .env.staging up -d
+docker compose -f compose.staging.yaml --env-file .env.staging up -d --wait
 
 # Start Caddy (provisions TLS certificates automatically)
 docker compose -f deploy/caddy/compose.yaml --env-file deploy/caddy/.env up -d
@@ -183,9 +190,11 @@ docker compose -f compose.prod.yaml --env-file .env.prod ps
 docker compose -f compose.staging.yaml --env-file .env.staging ps
 docker compose -f deploy/caddy/compose.yaml --env-file deploy/caddy/.env ps
 
-curl -sf https://app.<domain>/api/health
-curl -sf https://staging.<domain>/api/health
+curl -sf https://app.<domain>/api/health && echo " production answers"
+curl -sf https://staging.<domain>/api/health && echo " staging answers"
 ```
+`curl -sf` prints nothing when the server answers with an error: no "answers" line means it failed.
+The first request to each host can take a few seconds while Caddy gets its certificate.
 
 ### Create the first admin user
 
@@ -217,15 +226,24 @@ scripts/backup.sh --env prod --bucket <your-backup-bucket>
 aws s3 ls --recursive s3://<your-backup-bucket>/prod/ | tail -4
 ```
 
-Install a nightly cron job (`crontab -e`, times in UTC):
+Install a nightly cron job (`crontab -e`, times in UTC). The `PATH` line is required: cron runs
+jobs with `PATH=/usr/bin:/bin`, where neither the snap's `aws` (`/snap/bin`) nor a `docker` installed
+under `/usr/local/bin` is found, and the backup would fail every night although it works by hand.
 ```cron
+PATH=/usr/local/bin:/usr/bin:/bin:/snap/bin
 15 3 * * * cd /opt/literate && scripts/backup.sh --env prod --bucket <your-backup-bucket> >> /var/log/literate-backup.log 2>&1
 45 3 * * * cd /opt/literate && scripts/backup.sh --env staging --bucket <your-backup-bucket> >> /var/log/literate-backup.log 2>&1
 ```
 `/var/log/literate-backup.log` must be writable by the deploy user (`sudo touch` it, then `chown`).
-A line "warning: files changed while they were archived" is normal on a busy server; any line
-starting with "error:" means that night has no backup. Nothing alerts you: read the log, or the
-bucket's listing, once a week until alerting exists.
+A good night ends with the line the script prints last, `s3://<bucket>/<env>/<timestamp>`. Anything
+else as the last line for that night (an "error:" line, or a message from `docker`, `pg_dump` or
+`aws`) means there is no backup. A line "warning: files changed while they were archived" is normal
+on a busy server.
+
+**The morning after installing the cron job, confirm that the scheduled run reached the bucket**
+(`aws s3 ls s3://<your-backup-bucket>/prod/` shows a folder with last night's time), not only that
+the backup works when you run it by hand. Nothing alerts you when a backup fails: read the log, or
+the bucket's listing, once a week until alerting exists.
 
 `--local-dir DIR` keeps the backup in a folder instead of uploading it. `BACKUP_BUCKET` in the
 environment is used only when neither `--bucket` nor `--local-dir` is given.
@@ -273,33 +291,42 @@ scripts/copy-prod-to-staging.sh --yes-overwrite-staging
 ## 7. Updating and rolling back
 
 ### Update (test on staging first)
+Step 1: build the release and put it on staging.
 ```bash
 cd /opt/literate
+git rev-parse HEAD            # write this down: it is the commit to go back to
 git fetch origin && git checkout <release-tag-or-sha>
 
-# Keep the previous image tag for fast rollback
+# Keep the previous image tags for a fast roll back
 docker tag literate:prod literate:prod-prev
 docker tag literate:staging literate:staging-prev
 
-# Build and deploy to staging
 docker build -t literate:staging .
-docker compose -f compose.staging.yaml --env-file .env.staging up -d
-curl -sf https://staging.<domain>/api/health
+docker compose -f compose.staging.yaml --env-file .env.staging up -d --wait
+curl -sf https://staging.<domain>/api/health && echo " staging answers"
+```
+**Stop here if `up` failed or "staging answers" was not printed**, and look at the logs (section 8).
+Otherwise open `https://staging.<domain>` and try the release.
 
-# Back up production, then promote the tested image
+Step 2: back up production, then promote the image that staging ran.
+```bash
 scripts/backup.sh --env prod --bucket <your-backup-bucket>
 docker tag literate:staging literate:prod
-docker compose -f compose.prod.yaml --env-file .env.prod up -d
-curl -sf https://app.<domain>/api/health
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait
+curl -sf https://app.<domain>/api/health && echo " production answers"
 ```
 
 ### Roll back
+Go back to the commit you wrote down as well as the image, so the compose files and scripts match
+the image that runs:
 ```bash
+cd /opt/literate
+git checkout <the-commit-you-wrote-down>
 docker tag literate:prod-prev literate:prod
-docker compose -f compose.prod.yaml --env-file .env.prod up -d
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait
 ```
-If the release included a backward-incompatible database migration, also restore the pre-deploy
-backup with `scripts/restore.sh --env prod --s3 ... --confirm-production`.
+If the release included a database migration the old code cannot run with, also restore the backup
+taken in step 2 with `scripts/restore.sh --env prod --s3 ... --confirm-production`.
 
 ## 8. Logs
 
@@ -327,12 +354,15 @@ DJANGO_SECRET_KEY=rehearsal-only-not-a-real-key
 DJANGO_ALLOWED_HOSTS=app.localhost
 EOF
 export COMPOSE_PROJECT_NAME=literate-rehearsal
-R="--env prod --env-file /tmp/literate-rehearsal.env"
 
 docker compose -f compose.prod.yaml --env-file /tmp/literate-rehearsal.env up -d --wait
-scripts/backup.sh $R --local-dir /tmp/literate-backup
-scripts/restore.sh $R --from /tmp/literate-backup                        # refused: production
-scripts/restore.sh $R --from /tmp/literate-backup --confirm-production
+scripts/backup.sh --env prod --env-file /tmp/literate-rehearsal.env --local-dir /tmp/literate-backup
+```
+The first restore below is refused, because the stack is production; the second goes through:
+```bash
+scripts/restore.sh --env prod --env-file /tmp/literate-rehearsal.env --from /tmp/literate-backup
+scripts/restore.sh --env prod --env-file /tmp/literate-rehearsal.env --from /tmp/literate-backup \
+  --confirm-production
 
 # Clean up
 docker compose -f compose.prod.yaml --env-file /tmp/literate-rehearsal.env down -v
@@ -343,7 +373,8 @@ rm -rf /tmp/literate-rehearsal.env /tmp/literate-backup
 
 To rehearse the S3 path, run a MinIO container, set `S3_ENDPOINT_URL` to its address and pass
 `--bucket` and `--s3` instead of `--local-dir` and `--from`. To see the web UI through Caddy, start
-`deploy/caddy/compose.yaml` with `LITERATE_DOMAIN=localhost`: Caddy makes its own certificate for
+`deploy/caddy/compose.yaml` with `LITERATE_DOMAIN=localhost` and `ACME_EMAIL` set to any address
+(it refuses to start without both): Caddy makes its own certificate for
 `app.localhost` (the browser will warn about it).
 
 `pytest tests/test_deploy_kit.py tests/test_deploy_scripts.py` checks, without Docker, the rules

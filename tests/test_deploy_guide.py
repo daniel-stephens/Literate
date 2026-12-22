@@ -57,7 +57,32 @@ def test_the_commands_name_files_and_options_that_exist() -> None:
                     re.findall(r"(?<=\s)--[a-z0-9-]+", line.split(f"scripts/{script}", 1)[1])
                 )
                 assert used <= known, (script, used - known)
-    assert "$R" in COMMANDS and 'R="--env prod --env-file' in COMMANDS  # the rehearsal's shorthand
+    # no shell variable holds a command's options: zsh would pass it as one argument
+    assert "$R" not in COMMANDS and not re.search(r"scripts/[\w-]+\.sh \$", COMMANDS)
+    # and no command line carries a trailing comment, which an interactive zsh passes on
+    for line in COMMANDS.splitlines():
+        if line.startswith("scripts/"):
+            assert " #" not in line, line
+
+
+def test_the_cron_jobs_can_find_docker_and_the_aws_cli() -> None:
+    cron = re.search(r"```cron\n(.*?)```", GUIDE, re.DOTALL)
+    assert cron
+    first, *jobs = cron[1].splitlines()
+    assert first.startswith("PATH=") and "/snap/bin" in first.split(":")
+    assert "/usr/local/bin" in first and len(jobs) == 2
+    assert "confirm that the scheduled run reached the bucket" in GUIDE
+
+
+def test_an_update_stops_between_staging_and_production() -> None:
+    update = GUIDE[GUIDE.index("### Update") : GUIDE.index("### Roll back")]
+    blocks = re.findall(r"```bash\n(.*?)```", update, re.DOTALL)
+    assert len(blocks) == 2  # pasting the first cannot promote to production
+    assert "compose.prod.yaml" not in blocks[0] and "literate:prod\n" not in blocks[0]
+    assert "Stop here" in update
+    assert all("up -d --wait" in block for block in blocks)
+    rollback = GUIDE[GUIDE.index("### Roll back") : GUIDE.index("## 8.")]
+    assert "git checkout" in rollback and "literate:prod-prev" in rollback
 
 
 def test_every_compose_command_passes_the_env_file() -> None:
