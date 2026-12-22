@@ -138,7 +138,11 @@ docker compose -f compose.dev.yaml up --build     # then http://localhost:8001/a
 docker compose -f compose.dev.yaml down           # add -v to delete the database volume too
 ```
 
-The code under `src/` is mounted, so the server reloads on a change. Postgres is published on a free
+The stack runs `web` (uvicorn with `LITERATE_WEB_WORKERS` processes, default 2), `worker` (the Celery
+worker that runs stage runs and other jobs, from Redis), `db`, `redis`, and a one-off `migrate`. The code
+under `src/` is mounted; after a change, `docker compose -f compose.dev.yaml restart web worker` (uvicorn
+cannot reload with several processes; `make server` runs one process with reload, and a worker). A job
+cut off by a stopped worker is recorded as failed when the worker starts again. Postgres is published on a free
 port of 127.0.0.1 (`docker compose -f compose.dev.yaml port db 5432` shows it; `LITERATE_DB_PORT` fixes
 one); `LITERATE_WEB_PORT` moves the server from 8001. Settings come only from the environment:
 `LITERATE_ENV` (`dev`, `staging`, `production`; debug only in `dev`), `DATABASE_URL`, `REDIS_URL`,
