@@ -586,6 +586,22 @@ filters, file, SHA-256 and counts.
 On the web (H8-2b) the Gather page mounts `web/src/ImportExport.tsx`: the import form at
 `gather.upload` (the file read as base64 in the browser) and the list of past imports at every step.
 
+### Jobs by name (`literate.core.jobs`, `literate.api.jobs`, H10-5)
+
+A job the API starts is a *kind*: a function registered by name with `@job_kind(name)` that takes a
+`JobEnv` (the project's store and the server's `runtime_for`) and JSON arguments, and is run as
+`run_job(kind, env, args)`. `literate.api.jobs` holds the kinds the routes start (`scoping.run`,
+`scoping.explore`, `scoping.criteria_trial`, `checkpoint.run`, `gather.searches`,
+`gather.edit_queries`, `screening.guide_draft`, `screening.rescreen`, `screening.round`,
+`fulltext.run`, `appraisal.run`, `synthesis_plan.run`, `certainty.run`); the upload's `ingest` is in
+`literate.ingest.upload`. A route checks everything under the write lock, calls `ctx.runtime_for`
+so that a bad runtime or a missing key is a 422 before anything is written, then calls
+`start_job(ctx, store, name, kind, args, stage=…)`. The job opens a fresh `ProjectFlow` and builds
+its runtime again from the person's choice (`runtime`, `model` in the args), so it needs nothing
+but its name and arguments, which pass through JSON (`job_args`) even in-process. The job manager
+behind `ctx.projects` has `start(...)` and `status(slug, job_id)`; `Projects` runs jobs on an
+in-process `JobRunner` per project. The event names (`run scoping`, …) and numbering are unchanged.
+
 ## HTTP API (`literate.api.app`, H1-4a)
 
 `create_app(projects_dir)` is a FastAPI app over `ProjectFlow`, served by `literate serve` (127.0.0.1:8000
