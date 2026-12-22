@@ -1,4 +1,4 @@
-// Live updates: the API streams events.jsonl as server-sent events (one message per record, the
+// Live updates: the API streams the project's event log as server-sent events (one message per record, the
 // event name is the record's `kind`). Components re-read through the API when a kind they show
 // changes, so the UI never depends on the store's formats.
 //

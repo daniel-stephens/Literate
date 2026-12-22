@@ -545,12 +545,12 @@ returns a `JobOutcome` per job (result or error and exception) in submission ord
 in one job never stops the next (anything a job raises, `SystemExit` included, is recorded and the
 worker carries on). The runner's lock is held while a job runs and while any `job.*` event is
 written, so a job's store writes never interleave with a `job.queued` from the caller's thread;
-writes made outside the runner while jobs run are the caller's to avoid. The CLI waits for its jobs;
-the API does not. Job ids (`job-0001`, …) continue from the highest `job.queued` id in
-`events.jsonl`, read at each submit under a lock every runner on the project shares, so a CLI
-command, an API restart or an upload's runner beside the API's never reuses an id.
-`submit(name, fn, stage=)` puts that stage on the job's events (the runner's default otherwise); the
-API's per-project runner has no default and names each run's checkpoint.
+writes made outside the runner while jobs run are the caller's to avoid. The CLI and the upload's
+ingest use it and wait for their jobs; the server's own jobs run in the Celery worker (see "Jobs on
+the Django server" below). Job ids (`job-0001`, …) continue from the highest `job.queued` id in the
+project's events, read at each submit under a lock every runner on the project shares, so two
+commands never reuse an id. `submit(name, fn, stage=)` puts that stage on the job's events (the
+runner's default otherwise).
 
 `upload_files(flow, paths, by)` is how a person adds PDFs. It refuses a non-human id, then reads and
 name-checks every path before anything is written (two files with one name, or a name already used
@@ -676,8 +676,10 @@ writes a checkpoint. Errors are `{"detail": <message>}`: 404 unknown project, 40
 or existing project, 422 invalid input, 500 a store that cannot be read or written. Several web
 processes may serve one project, so every write route holds its project's write lock, a Postgres
 advisory lock (`literate_server.locks`; built inside it, the flow replays the log it then writes):
-two approvals sent at once are decided in turn and the second gets 409. The status route takes the
-lock as well (building the machine can repair the project's metadata); other reads take none. A
+two approvals sent at once are decided in turn and the second gets 409. Reads that build the
+machine (which can repair the project's metadata) or need a consistent view, such as the status
+route and `GET /imports`, take the lock without the busy check; the lock column of
+`docs/port/routes.md` says which; other reads take none. A
 write while a job of the project is queued or running is refused from the `jobs` table
 (`CeleryJobs.refuse_if_busy`, see "Jobs on the Django server" above). On the folder store the CLI
 uses, `ProjectStore.update_meta` re-reads `project.yaml` and merges under a per-project process lock,
