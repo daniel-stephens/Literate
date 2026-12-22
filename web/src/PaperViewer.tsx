@@ -28,9 +28,13 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const close = useRef<HTMLButtonElement>(null);
   // an abstract being typed: Escape and a click outside do not close the viewer and lose it
   const typing = useRef(false);
+  // the abstract being typed lives here, so it survives a look at the PDF or Text tab
+  const [draft, setDraft] = useState<string | null>(null);
+
+  // once, when the viewer opens: a parent's re-render must not take the focus from the abstract box
+  useEffect(() => close.current?.focus(), []);
 
   useEffect(() => {
-    close.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !typing.current) onClose();
     };
@@ -191,6 +195,9 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
                 slug={slug}
                 paper={paper}
                 person={inLibrary ? person : undefined}
+                loadFailed={error !== null}
+                draft={draft}
+                setDraft={setDraft}
                 onTyping={(now) => {
                   typing.current = now;
                 }}
@@ -244,16 +251,21 @@ function AbstractSection({
   slug,
   paper,
   person,
+  loadFailed,
+  draft,
+  setDraft,
   onTyping,
   onSaved,
 }: {
   slug: string;
   paper: Paper;
   person: string | undefined;
+  loadFailed: boolean;
+  draft: string | null;
+  setDraft: (draft: string | null) => void;
   onTyping: (typing: boolean) => void;
   onSaved: (paper: Paper) => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abstract = paper.abstract?.trim() ?? "";
@@ -332,7 +344,7 @@ function AbstractSection({
       {abstract ? (
         <p>{abstract}</p>
       ) : unloaded ? (
-        <p className="hint">Loading the abstract…</p>
+        <p className="hint">{loadFailed ? "The abstract could not be loaded." : "Loading the abstract…"}</p>
       ) : canEdit ? (
         <div className="abstract-missing">
           <p>

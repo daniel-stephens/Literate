@@ -152,7 +152,7 @@ describe("PaperViewer: typing in a missing abstract", () => {
   it("does not offer to add an abstract the paper already has while its record has not loaded", async () => {
     stub({}); // the whole record never arrives
     render(<PaperViewer slug="demo" paper={{ ...BARE, has_abstract: true }} inLibrary onClose={() => {}} person="dana" />);
-    expect(await screen.findByText("Loading the abstract…")).toBeInTheDocument();
+    expect(await screen.findByText("The abstract could not be loaded.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add the abstract" })).not.toBeInTheDocument();
   });
 
@@ -169,6 +169,24 @@ describe("PaperViewer: typing in a missing abstract", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the focus and the typed abstract when the page re-renders or another tab is looked at", async () => {
+    const withPdf: Paper = { ...BARE, has_pdf: true };
+    stub({ "/projects/demo/papers/p-2": withPdf });
+    const { rerender } = render(<PaperViewer slug="demo" paper={withPdf} inLibrary onClose={() => {}} person="dana" />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Details" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
+    await userEvent.type(screen.getByLabelText("Abstract"), "Half");
+    // the parent renders again with a new onClose, as it does on every project event
+    rerender(<PaperViewer slug="demo" paper={withPdf} inLibrary onClose={() => {}} person="dana" />);
+    expect(screen.getByLabelText("Abstract")).toHaveFocus();
+    await userEvent.keyboard(" an abstract");
+    expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
+    // a look at the PDF to copy the rest does not lose it
+    await userEvent.click(screen.getByRole("tab", { name: "PDF" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
   });
 
   it("asks for a name before saving, and offers nothing to edit outside the library", async () => {
