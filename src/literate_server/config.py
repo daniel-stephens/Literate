@@ -111,11 +111,20 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
     celery_queue = environ.get("LITERATE_CELERY_QUEUE", "").strip() or "celery"
     origins_raw = environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "")
     origins = tuple(o.strip() for o in origins_raw.split(",") if o.strip())
-    for origin in origins:
-        if urlsplit(origin).scheme not in ("http", "https") or not urlsplit(origin).netloc:
+    for origin in origins:  # Django compares the Origin header exactly: scheme://host[:port]
+        parts = urlsplit(origin)
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.netloc
+            or parts.path
+            or parts.query
+            or parts.fragment
+            or "@" in parts.netloc
+        ):
             raise ConfigError(
-                "DJANGO_CSRF_TRUSTED_ORIGINS must list origins such as https://app.example.org,"
-                f" comma-separated, not {origin!r}"
+                "DJANGO_CSRF_TRUSTED_ORIGINS must list origins such as https://app.example.org"
+                " (scheme://host[:port], no path or trailing slash), comma-separated,"
+                f" not {origin!r}"
             )
     return ServerConfig(
         env=env,

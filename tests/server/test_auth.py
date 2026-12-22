@@ -39,6 +39,19 @@ def test_without_a_session_every_route_but_health_and_log_in_answers_401(
     assert client.get("health").status_code == 200
 
 
+def test_every_url_of_the_api_is_an_operation_behind_the_auth(backend: ApiBackend) -> None:
+    """ninja also mounts plain views (its docs page and schema) that ``auth`` does not cover: the
+    API's URL patterns must be exactly its operations', and those two must not be served."""
+    from literate_server.api import api
+
+    patterns = {re.sub(r"<[^>]+>", "x", str(p.pattern)) for p in api.urls[0]}
+    operations = {re.sub(r"\{[^}]+\}", "x", path).lstrip("/") for _, path in _server_routes()}
+    assert patterns == operations | {""}  # "": ninja's root, which always answers 404
+    client = backend.client(login=False)
+    for path in ("", "docs", "openapi.json"):
+        assert client.get(path).status_code == 404, path
+
+
 def test_the_event_stream_needs_a_session_and_works_with_one(backend: ApiBackend) -> None:
     backend.create("demo")
     assert backend.client(login=False).get("projects/demo/events?follow=false").status_code == 401
@@ -161,3 +174,26 @@ def test_adduser_reads_the_environment_and_refuses_a_weak_password(
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
     with pytest.raises(CommandError, match="no password"):
         call_command("adduser", "bob")
+
+
+@pytest.mark.parametrize(
+    ("username", "email"),
+    [("dana smith", ""), ("d" * 151, ""), ("dana", "not an email")],
+)
+def test_adduser_refuses_a_name_or_email_django_would_refuse(
+    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch, username: str, email: str
+) -> None:
+    backend.database()
+    monkeypatch.setenv("LITERATE_NEW_PASSWORD", PASSWORD)
+    get_user_model().objects.filter(username="dana").delete()
+    with pytest.raises(CommandError, match="the user is refused"):
+        call_command("adduser", username, "--email", email)
+    assert not get_user_model().objects.filter(username__startswith="d").exists()
+
+
+def test_adduser_normalises_the_name(backend: ApiBackend, monkeypatch: pytest.MonkeyPatch) -> None:
+    backend.database()
+    monkeypatch.setenv("LITERATE_NEW_PASSWORD", PASSWORD)
+    get_user_model().objects.filter(username="Ånne").delete()
+    call_command("adduser", "A\u030anne", stdout=io.StringIO())  # A + combining ring
+    assert get_user_model().objects.filter(username="\u00c5nne").exists()  # NFKC: one character
