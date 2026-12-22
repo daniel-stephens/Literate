@@ -191,11 +191,19 @@ def run_scoping_job(ctx: ApiContext, slug: str, body: RunScoping) -> dict[str, A
         return start_job(ctx, slug, project, "run scoping", job, stage="scoping")
 
 
+def _no_nul(text: str) -> None:
+    """Refuse a message holding a NUL character (422) before any paid call: the database store
+    cannot keep it (``decisions/490.md``)."""
+    if "\x00" in text:
+        raise InputError("a message must not contain a NUL character")
+
+
 def talk(ctx: ApiContext, slug: str, body: TalkIn) -> dict[str, Any]:
     """``POST …/scoping/talk``: one interview turn before the draft: the reply, the summary so
     far, and ``ready``."""
     if not body.text.strip():
         raise InputError("a message must not be blank")
+    _no_nul(body.text)
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
@@ -220,6 +228,7 @@ def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
     message as the note (now), then drafted again (the job)."""
     if not body.text.strip():
         raise InputError("say what should change")
+    _no_nul(body.text)
     with ctx.writing(slug):
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
@@ -348,6 +357,13 @@ def check_declared_size(name: str, content_length: str | None) -> None:
         raise attachment_too_big(name)
 
 
+def add_capped(name: str, chunk: bytes, buffer: bytearray) -> None:
+    """Add one chunk of an attachment's body to ``buffer``, refusing it once the cap is passed."""
+    buffer += chunk
+    if len(buffer) > MAX_ATTACHMENT_BYTES:
+        raise attachment_too_big(name)
+
+
 def collect_capped(name: str, chunks: Iterable[bytes], buffer: bytearray | None = None) -> bytes:
     """Read an attachment's body from ``chunks``, stopping once the cap is passed (a 422)."""
     buffer = buffer if buffer is not None else bytearray()
@@ -385,6 +401,7 @@ def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
     ``ok: false``)."""
     if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
         raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
+    _no_nul(body.text)
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)

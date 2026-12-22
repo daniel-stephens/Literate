@@ -231,6 +231,9 @@ def test_chat_refusals(
     no_brief = client.post("/projects/bare/chat", json={"text": "hi"})
     assert no_brief.status_code == 409 and "no brief" in no_brief.json()["detail"]
     assert backend.open("demo").read("chat") == []
+    nul = client.post("/projects/demo/chat", json={"text": "a\u0000b"})  # before any paid call
+    assert nul.status_code == 422 and "NUL" in nul.json()["detail"]
+    assert backend.open("demo").read("chat") == []
 
 
 def test_a_chat_turn_that_fails_after_the_call_keeps_its_cost_and_run(

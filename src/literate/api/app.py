@@ -578,7 +578,7 @@ def create_app(
         scoping_routes.check_declared_size(name, request.headers.get("content-length"))
         buffer = bytearray()
         async for chunk in request.stream():
-            scoping_routes.collect_capped(name, [chunk], buffer)
+            scoping_routes.add_capped(name, chunk, buffer)
         data = bytes(buffer)
         return await run_in_threadpool(scoping_routes.attach, context, slug, name, data, by)
 
