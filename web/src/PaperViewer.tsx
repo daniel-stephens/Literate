@@ -26,11 +26,13 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const [pageText, setPageText] = useState("1");
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  // an abstract being typed: Escape and a click outside do not close the viewer and lose it
+  const typing = useRef(false);
 
   useEffect(() => {
     close.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !typing.current) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -89,7 +91,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const doi = paper.doi ? `https://doi.org/${paper.doi}` : null;
 
   return (
-    <div className="viewer-backdrop" onClick={onClose}>
+    <div className="viewer-backdrop" onClick={() => !typing.current && onClose()}>
       <aside
         className="viewer"
         role="dialog"
@@ -189,6 +191,9 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
                 slug={slug}
                 paper={paper}
                 person={inLibrary ? person : undefined}
+                onTyping={(now) => {
+                  typing.current = now;
+                }}
                 onSaved={(saved) => {
                   setPaper((now) => ({ ...now, ...saved }));
                   window.dispatchEvent(new Event(PAPER_CHANGED));
@@ -239,11 +244,13 @@ function AbstractSection({
   slug,
   paper,
   person,
+  onTyping,
   onSaved,
 }: {
   slug: string;
   paper: Paper;
   person: string | undefined;
+  onTyping: (typing: boolean) => void;
   onSaved: (paper: Paper) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -252,6 +259,13 @@ function AbstractSection({
   const abstract = paper.abstract?.trim() ?? "";
   const canEdit = person !== undefined;
   const named = (person ?? "").trim() !== "";
+  // a library row says only that there is an abstract; its text comes with the whole record
+  const unloaded = !abstract && paper.has_abstract === true;
+  const changed = draft !== null && draft.trim() !== abstract;
+  useEffect(() => {
+    onTyping(changed);
+    return () => onTyping(false);
+  }, [changed, onTyping]);
 
   async function save(text: string) {
     setSaving(true);
@@ -317,6 +331,8 @@ function AbstractSection({
       </div>
       {abstract ? (
         <p>{abstract}</p>
+      ) : unloaded ? (
+        <p className="hint">Loading the abstract…</p>
       ) : canEdit ? (
         <div className="abstract-missing">
           <p>

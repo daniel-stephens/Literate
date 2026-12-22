@@ -144,8 +144,31 @@ describe("PaperViewer: typing in a missing abstract", () => {
     await userEvent.type(box, "Corrected.");
     await userEvent.click(screen.getByRole("button", { name: "Save the abstract" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("the abstract must not be blank");
+    expect(box).toHaveValue("Corrected."); // the failed save keeps what was typed
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("Old abstract.")).toBeInTheDocument();
+  });
+
+  it("does not offer to add an abstract the paper already has while its record has not loaded", async () => {
+    stub({}); // the whole record never arrives
+    render(<PaperViewer slug="demo" paper={{ ...BARE, has_abstract: true }} inLibrary onClose={() => {}} person="dana" />);
+    expect(await screen.findByText("Loading the abstract…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add the abstract" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the viewer open on Escape or a click outside while an abstract is being typed", async () => {
+    stub({ "/projects/demo/papers/p-2": BARE });
+    const onClose = vi.fn();
+    const { container } = render(<PaperViewer slug="demo" paper={BARE} inLibrary onClose={onClose} person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
+    await userEvent.type(screen.getByLabelText("Abstract"), "Half an abstract");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(container.querySelector(".viewer-backdrop")!);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("asks for a name before saving, and offers nothing to edit outside the library", async () => {

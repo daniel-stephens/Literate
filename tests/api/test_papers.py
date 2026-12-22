@@ -228,3 +228,5 @@ def test_abstract_typed_in_by_the_person(
         == 422
     )
     assert store.read_paper(paper_id).abstract == "Fixed."
+    # a refused request records nothing: still the two events of the two saves
+    assert len([e for e in store.read("events") if e.kind == "paper.abstract_set"]) == 2

@@ -294,9 +294,13 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
   const all = papers ?? [];
   const fresh = new Set(uploaded.filter((i) => i.ok && !i.duplicate).map((i) => i.paper_id));
   const needle = find.trim().toLowerCase();
+  const noAbstract = all.filter((p) => p.has_abstract === false).length;
+  // the filter's button is shown only while a paper lacks an abstract: once the last one is filled
+  // in, the filter is off too, or the library would be empty with nothing to undo it
+  const missingOnly = onlyMissing && noAbstract > 0;
   const shown = all
     .filter((p) => !needle || (p.title || p.id).toLowerCase().includes(needle))
-    .filter((p) => !onlyMissing || p.has_abstract === false)
+    .filter((p) => !missingOnly || p.has_abstract === false)
     .sort((a, b) => {
       const sign = sort.up ? 1 : -1;
       if (sort.key === "title") return sign * (a.title || a.id).localeCompare(b.title || b.id);
@@ -311,7 +315,6 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
   const years = all.map((p) => p.year).filter((y): y is number => typeof y === "number");
   const span = years.length === 0 ? null : Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
   const unread = all.filter((p) => p.has_pdf && p.has_text === false).length;
-  const noAbstract = all.filter((p) => p.has_abstract === false).length;
 
   function header(key: SortKey, label: string, className?: string) {
     const active = sort.key === key;
