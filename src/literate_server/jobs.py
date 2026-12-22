@@ -5,9 +5,9 @@ A route starts a job (:class:`CeleryJobs.start`, under the project's advisory wr
 row is sent to the worker. The worker's task (:func:`run`) takes the row (``running``), writes
 ``job.started``, runs the job kind of :mod:`literate.api.jobs` with the row's JSON arguments, then
 writes ``job.done`` or ``job.failed`` and ends the row (``done`` or ``failed``, with the result or
-the error). The events and their numbering are the FastAPI app's (:func:`~literate.core.jobs.
-job_event`); the row is what every web process reads: a project with a queued or running job
-refuses writes (409), and ``GET …/jobs/{id}`` answers from it.
+the error). The events and their numbering are those the FastAPI app wrote
+(:func:`~literate.core.jobs.job_event`); the row is what every web process reads: a project with
+a queued or running job refuses writes (409), and ``GET …/jobs/{id}`` answers from it.
 
 **Cut-off jobs.** When the worker starts (:func:`recover`, on Celery's ``worker_ready``), a job
 that is still ``running`` was cut off by the worker stopping; when the worker starts a pool

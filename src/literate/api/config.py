@@ -4,13 +4,12 @@ Read-only and secret-free: it says whether a key is set and which variable to se
 Settings that come from the environment are changed on the server, not through the API.
 
 Route group H10-4h of ``docs/port/routes.md``: :func:`server_config`, :func:`connectors_check`,
-:func:`llm_check`, :func:`review_config` and :func:`set_review_config` hold the routes' logic for
-both servers; the FastAPI app (:mod:`literate.api.app`) and ``literate_server.routes.config``
-each declare them. Nothing here imports a web framework; a refusal is an
-:class:`~literate.api.context.InputError` (422). Only ``PUT /projects/{slug}/config`` writes, under
-the project's write lock; the checks call the databases and the LLM provider, never the store.
-A config or an LLM check holding a NUL character is refused (422) on both servers before the lock
-or any call: Postgres cannot store it, and on Django it would be refused only after the config
+:func:`llm_check`, :func:`review_config` and :func:`set_review_config` hold the routes' logic;
+``literate_server.routes.config`` declares them. Nothing here imports a web framework; a refusal
+is an :class:`~literate.api.context.InputError` (422). Only ``PUT /projects/{slug}/config``
+writes, under the project's write lock; the checks call the databases and the LLM provider,
+never the store. A config or an LLM check holding a NUL character is refused (422) before the
+lock or any call: Postgres cannot store it, and on Django it would be refused only after the config
 was written, in the event that records who changed it.
 """
 

@@ -6,7 +6,7 @@ import { api, type ApiError, type ServerConfig } from "./api";
 import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
 
 const OLD_SERVER =
-  "This server does not report its configuration. Update Literate and restart `literate serve` to see it here.";
+  "This server does not report its configuration. Update Literate and restart the server to see it here.";
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 

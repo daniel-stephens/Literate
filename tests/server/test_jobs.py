@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.api import jobs as api_jobs
 from literate.api.jobs import CUT_OFF
@@ -32,7 +32,6 @@ from tests.api.test_run import (  # noqa: F401  (fixtures)
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.parametrize("backend", ["django"], indirect=True)
 _GATE = threading.Event()
 
 
@@ -514,3 +513,47 @@ def test_the_web_image_runs_several_processes(backend: ApiBackend) -> None:
         assert re.search(r"--workers \"?\$\{LITERATE_WEB_WORKERS:-2\}", text), text
     assert re.search(r"^  worker:\n", compose, re.MULTILINE)
     assert "celery -A literate_server.celery worker" in compose
+
+
+@job_kind("test.server-args")
+def _echo_args(env: JobEnv, args: dict[str, Any]) -> Any:
+    return args
+
+
+def test_a_started_job_runs_its_kind_with_json_args(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The worker gets the arguments as JSON, as from another process (moved from the FastAPI
+    app's in-process job manager in H10-6b)."""
+    from literate_server.jobs import CeleryJobs
+
+    job_id = CeleryJobs(tmp_path).start(
+        backend.open("demo"), "a test job", "test.server-args", {"pair": (1, 2)}, stage="scoping"
+    )
+    job = _wait(client, job_id)
+    assert (job["state"], job["result"], job["error"]) == ("done", {"pair": [1, 2]}, None)
+
+
+def test_args_that_are_not_json_queue_nothing(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from literate_server.jobs import CeleryJobs
+
+    store = backend.open("demo")
+    with pytest.raises(TypeError):
+        CeleryJobs(tmp_path).start(
+            store, "bad", "test.server-args", {"x": object()}, stage="scoping"
+        )
+    assert not [e for e in store.read("events") if e.kind == JOB_QUEUED]
+    assert (
+        client.put(  # the project is not left busy
+            "/projects/demo/checkpoints/scoping/protocol", json={"by": HUMAN, "text": "x"}
+        ).status_code
+        != 409
+    )

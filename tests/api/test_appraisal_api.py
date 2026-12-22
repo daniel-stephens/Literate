@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.runtime.cost import CostTracker
@@ -170,7 +170,7 @@ WRITES: tuple[tuple[str, dict[str, Any]], ...] = (
 def test_appraisal_writes_wait_for_a_run_and_the_view_answers(
     backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """H10-4f (#494): on both servers every appraisal write is refused while the agent's run
+    """H10-4f (#494): on the server every appraisal write is refused while the agent's run
     holds the project, and nothing is written; the view still answers."""
     import threading
 
@@ -209,7 +209,7 @@ def test_appraisal_writes_wait_for_a_run_and_the_view_answers(
 def test_a_nul_in_an_appraisal_body_is_refused_before_anything_runs(
     backend: ApiBackend, client: TestClient
 ) -> None:
-    """H10-4f (#494): Postgres cannot store a NUL, so both servers refuse it (422) before the
+    """H10-4f (#494): Postgres cannot store a NUL, so the server refuses it (422) before the
     lock, the agent's paid run, or any write."""
     events = len(backend.open("sys").read("events"))
     nul: dict[str, dict[str, Any]] = {

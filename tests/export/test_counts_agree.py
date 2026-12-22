@@ -11,13 +11,14 @@ from __future__ import annotations
 import csv
 import json
 import re
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
+from literate.api.context import ApiContext
+from literate.api.fulltext import state as fulltext_state
 from literate.core.flow import PAPERS_MERGED, ProjectFlow
 from literate.core.fulltext import fulltext_counts
 from literate.core.models import Decision, Event, PaperRecord, Retrieval, SearchRun, Study
@@ -214,8 +215,10 @@ def _fulltext(counts: dict[str, Any]) -> Numbers:
 def _systematic_places(root: Path, flow: ProjectFlow) -> dict[str, Numbers]:
     store = flow.store
     diagram = store.read_report_artifact(PRISMA_DIAGRAM)
-    api = TestClient(create_app(root)).get("/projects/sr/fulltext")
-    assert api.status_code == 200, api.text
+    # the route's own function over this folder store (the server runs it over Postgres)
+    unlocked: Any = lambda slug: nullcontext()  # noqa: E731
+    ctx = ApiContext(root, unlocked, unlocked, runtime_for=None, projects=None)  # type: ignore[arg-type]
+    api = fulltext_state(ctx, "sr")
     rows = list(csv.DictReader(store.read_report_artifact(FULLTEXT_EXCLUDED).splitlines()))
     by_reason: dict[str, int] = {}
     for row in rows:
@@ -235,7 +238,7 @@ def _systematic_places(root: Path, flow: ProjectFlow) -> dict[str, Numbers]:
             "included_studies": _int(r"Studies included in review \(n = (\d+)\)", diagram),
         },
         "fulltext_counts": _fulltext(fulltext_counts(store).model_dump()),
-        "GET fulltext": _fulltext(api.json()["counts"]),
+        "GET fulltext": _fulltext(api["counts"]),
         "fulltext_excluded.csv": {"excluded": by_reason},
         **_texts(flow),
         "checklist item 6": {"uploaded": _int(r"matched no search: (\d+)\.", items["6"])},

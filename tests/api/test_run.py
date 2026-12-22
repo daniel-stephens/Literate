@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.store import StoreError

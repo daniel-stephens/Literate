@@ -1,8 +1,8 @@
 """Route group H10-4f of ``docs/port/routes.md``: appraisal (the view, the agent's run, and a
 person's confirmations, overrides and design corrections).
 
-Each handler wraps the function of :mod:`literate.api.appraisal` that the FastAPI app's route
-wraps too; only the declaration (path, status, how the body is read) is Django's.
+Each handler wraps the function of :mod:`literate.api.appraisal`;
+only the declaration (path, status, how the body is read) is Django's.
 """
 
 from __future__ import annotations

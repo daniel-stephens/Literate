@@ -3,7 +3,7 @@
 The OpenAI adapter's tool-use loop, pointed at the person's own server. A key is optional (most
 local servers ignore it) and the calls cost nothing, so the cost tracker records them at $0 while
 still counting tokens. The address is as the Literate server sees it, so ``localhost`` is the
-machine ``literate serve`` runs on.
+machine the server (or its worker) runs on.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 """The full-text and dual screening routes hold the project's write lock (H10-4d2, #498): on
-both servers, every write is refused while a run holds the project, and the reads still answer."""
+the server, every write is refused while a run holds the project, and the reads still answer."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
 from literate.runtime.fake import FakeTurn

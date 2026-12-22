@@ -52,7 +52,7 @@ def service_url(variable: str, script: str) -> str:
 
 
 def with_path(url: str, path: str) -> str:
-    """``url`` with its path (the database name or number) replaced by ``path``."""
+    """``url`` with its path (the database name) replaced by ``path``."""
     parts = urlsplit(url)
     return urlunsplit((parts.scheme, parts.netloc, "/" + path, parts.query, parts.fragment))
 

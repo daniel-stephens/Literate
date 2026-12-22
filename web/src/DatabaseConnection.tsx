@@ -199,8 +199,8 @@ function DatabaseModal({
         <h2 id="db-modal-title">Databases</h2>
         <p className="hint">
           Searches and citation lookups use only the databases ticked here. One turned off, or one that
-          can't run, is recorded with its reason. Keys go in the server's <code>.env</code>; restart{" "}
-          <code>literate serve</code> after adding one.
+          can't run, is recorded with its reason. Keys go in the server's <code>.env</code>; restart the
+          server after adding one.
         </p>
         {!named && <p className="error">Enter your name above to change which databases are used.</p>}
         <ul className="connector-status">

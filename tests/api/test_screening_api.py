@@ -1,4 +1,4 @@
-"""The screening routes hold the project's write lock (H10-4d1, #497): on both servers, every
+"""The screening routes hold the project's write lock (H10-4d1, #497): on the server, every
 write is refused while a run holds the project, and the reads still answer."""
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
 from literate.core.guide import screening_notes, write_guide

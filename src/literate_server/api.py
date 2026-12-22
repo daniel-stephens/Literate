@@ -1,9 +1,9 @@
 """The django-ninja API, mounted under ``/api`` (SPEC §3.10). Routes are ported here in H10-4.
 
-:func:`create_api` takes the same injection points as the FastAPI app's
-:func:`~literate.api.app.create_app` (where projects live, how a runtime is built) and builds the
-same :class:`~literate.api.context.ApiContext` over the Postgres store, with the per-project lock
-as a Postgres advisory lock (:mod:`literate_server.locks`). Errors answer as the FastAPI app's do:
+:func:`create_api` takes where the files live and how a runtime is built, and builds the
+:class:`~literate.api.context.ApiContext` the routes share over the Postgres store, with the
+per-project lock as a Postgres advisory lock (:mod:`literate_server.locks`). Errors answer as the
+FastAPI app's did (removed in H10-6b), so the web UI saw no change:
 ``{"detail": <message>}`` with the status :data:`~literate.api.context.ERROR_STATUS` gives.
 """
 
@@ -90,7 +90,7 @@ def _error_handler(
 
 
 def _internal_error(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
-    """Any other error: logged, and answered as the FastAPI app does (500, plain text)."""
+    """Any other error: logged, and answered as the FastAPI app did (500, plain text)."""
     log.error(
         "%s %s failed", request.method, request.path, exc_info=isinstance(exc, Exception) and exc
     )
@@ -99,7 +99,7 @@ def _internal_error(request: HttpRequest, exc: Exception | type[Exception]) -> H
 
 def _too_big(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
     """A body over ``DATA_UPLOAD_MAX_MEMORY_SIZE``: 422 naming the limit, as the FastAPI app
-    refuses an oversized import with 422 (#491)."""
+    refused an oversized import with 422 (#491)."""
     limit = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
     detail = f"the request body is larger than the server's limit of {limit} bytes"
     return HttpResponse(json.dumps({"detail": detail}), status=422, content_type="application/json")
@@ -122,7 +122,7 @@ PARSE_ERROR = "Cannot parse request body"
 
 def _http_error(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
     """django-ninja's own errors, as ``{"detail"}``; a body that does not parse is a 422, as in
-    the FastAPI app."""
+    the FastAPI app it replaced."""
     assert isinstance(exc, HttpError)
     status = 422 if exc.status_code == 400 and str(exc).startswith(PARSE_ERROR) else exc.status_code
     return HttpResponse(
@@ -157,7 +157,7 @@ def create_api(
     api = LiterateApi(title="Literate", urls_namespace=urls_namespace)
     api.context = context
     api.get("/health", response={200: dict[str, str], 503: dict[str, str]})(health)
-    for error, status in ERROR_STATUS.items():  # the same codes as the FastAPI app
+    for error, status in ERROR_STATUS.items():  # the codes the FastAPI app answered with
         api.add_exception_handler(error, _error_handler(api, status))
     api.add_exception_handler(HttpError, _http_error)
     api.add_exception_handler(RequestDataTooBig, _too_big)

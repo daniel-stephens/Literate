@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.api.config import CHECK_QUERY, check_all, check_connector
 from literate.connectors.base import ConnectorError, ConnectorUnavailableError, SearchPage

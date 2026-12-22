@@ -174,7 +174,8 @@ worktree).
 - **Frontend:** `web/`, React + TypeScript + Vite. Keep it small; no global state library until needed.
 - **Layout:** `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}`, `tests/` mirrors it.
   The Django server is `src/literate_server/` with its tests in `tests/server/` (SPEC §3.10); `literate`
-  never imports `literate_server` or Django, and `src/literate/api` (FastAPI) is removed when H10 ends.
+  never imports `literate_server` or Django; `src/literate/api` holds the routes' logic, which the
+  Django server declares (FastAPI was removed in H10-6b).
   Docker and compose files live at the repository root; browser tests in `web/e2e/`.
 - **Database:** every schema change is a Django migration in the same PR; a migration never edits or
   deletes rows of an append-only record.

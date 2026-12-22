@@ -2,5 +2,5 @@
 
 Each module has ``register(api: NinjaAPI, ctx: ApiContext) -> None`` and is listed in
 :data:`literate_server.api.ROUTE_MODULES`. A handler calls the same ``literate.core`` functions as
-the FastAPI route it ports (through the shared ``ctx``), never a copy of their rules.
+the FastAPI route it ported (through the shared ``ctx``), never a copy of their rules.
 """

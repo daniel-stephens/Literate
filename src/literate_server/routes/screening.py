@@ -2,8 +2,8 @@
 confirmations, the screening guide, the blind check, overturns, re-screening, learning rounds and
 screening notes).
 
-Each handler wraps the function of :mod:`literate.api.screening` that the FastAPI app's route
-wraps too; only the declaration (path, status, how the body is read) is Django's.
+Each handler wraps the function of :mod:`literate.api.screening`;
+only the declaration (path, status, how the body is read) is Django's.
 """
 
 from __future__ import annotations

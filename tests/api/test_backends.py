@@ -1,5 +1,5 @@
-"""The two servers answer alike (H10-4a1): the error shape and codes, the per-project write lock,
-and the harness that runs every API test on both (``tests/api/backends.py``)."""
+"""The server answers as the FastAPI app did (H10-4a1): the error shape and codes, and the
+per-project write lock (``tests/api/backends.py`` is the harness every API test runs on)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import time
 from typing import Any
 
 import pytest
-from _pytest.outcomes import Skipped
 from pydantic import BaseModel, Field
 
 from literate.api.context import InputError
@@ -18,7 +17,7 @@ from literate.core.machine import TransitionError
 from literate.core.models import CostRecord
 from literate.core.paths import InvalidNameError
 from literate.core.store import StoreError
-from tests.api.backends import PARTS, UNPORTED, ApiBackend, ApiClient, route_of, route_table
+from tests.api.backends import ApiBackend, ApiClient
 
 HOLD_SECONDS = 0.3
 _GATE = threading.Event()
@@ -251,10 +250,9 @@ def test_a_dropped_connection_releases_the_lock(backend: ApiBackend) -> None:
 
     def drop(slug: str) -> dict[str, str]:
         with client.context.writing(slug):
-            if backend.is_django:
-                from django.db import connection
+            from django.db import connection
 
-                connection.close()  # as if the connection had broken under the lock
+            connection.close()  # as if the connection had broken under the lock
         return {"dropped": slug}
 
     client.add_route("POST", "/drop/{slug}", drop)
@@ -310,60 +308,3 @@ def test_a_wrong_method_and_an_unknown_path_answer_with_a_detail(backend: ApiBac
     assert "POST" in wrong.headers["allow"]
     unknown = client.get("/no/such/path")
     assert unknown.status_code == 404 and unknown.json() == {"detail": "Not Found"}
-
-
-# ---- the harness ---------------------------------------------------------------------------------
-
-
-def test_every_route_of_the_table_is_found_with_its_group() -> None:
-    for method, path, function, group, _lock, _stream in route_table():
-        concrete = path.replace("{slug}", "demo").replace("{checkpoint}", "filter")
-        concrete = concrete.replace("{", "x").replace("}", "")
-        found = route_of(method, concrete)
-        part = PARTS.get(group, {}).get(function.split(".")[0], group)
-        assert found is not None and found[1] == part, (method, path)
-
-
-def test_a_literal_segment_wins_over_a_parameter() -> None:
-    assert route_of("POST", "/projects/demo/checkpoints/scoping/run") == (
-        "/projects/{slug}/checkpoints/scoping/run",
-        "H10-4b",
-    )
-    assert route_of("POST", "/projects/demo/checkpoints/filter/run") == (
-        "/projects/{slug}/checkpoints/{checkpoint}/run",
-        "H10-4a",
-    )
-    assert route_of("GET", "/health") is None
-
-
-def test_unported_groups_are_named_in_the_route_table() -> None:
-    named = {row[3] for row in route_table()}
-    parts = {part for group in named & set(PARTS) for part in PARTS[group].values()}
-    assert named | parts >= UNPORTED
-
-
-def test_a_group_ported_in_parts_names_the_part_of_each_route() -> None:
-    for group, parts in PARTS.items():
-        modules = {f.split(".")[0] for _m, _p, f, g, *_ in route_table() if g == group}
-        assert modules == set(parts), group  # every route of the group is in a part
-    assert route_of("POST", "/projects/demo/decisions") == ("/projects/{slug}/decisions", "H10-4d1")
-    assert route_of("GET", "/projects/demo/fulltext") == ("/projects/{slug}/fulltext", "H10-4d2")
-
-
-def test_a_request_to_an_unported_route_skips_on_django_only(backend: ApiBackend) -> None:
-    unported = sorted(UNPORTED)
-    if not unported:
-        pytest.skip("every group is ported")
-    method, path = next((m, p) for m, p, _f, g, *_ in route_table() if g == unported[0])
-    client = backend.client()
-    concrete = path.replace("{slug}", "demo").replace("{checkpoint}", "filter")
-    if backend.is_django:
-        with pytest.raises(Skipped, match=f"route group {unported[0]} not ported yet"):
-            client.request(method, concrete)
-    else:
-        client.request(method, concrete)  # served (whatever it answers)
-
-
-@pytest.mark.folder_only("checks the marker itself")
-def test_a_folder_only_test_runs_on_fastapi_only(backend: ApiBackend) -> None:
-    assert backend.name == "fastapi"

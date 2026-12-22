@@ -9,16 +9,16 @@
 - ``POST /projects/{slug}/certainty/run``: rate certainty with the agent (a background job).
 - ``POST /projects/{slug}/certainty/override``: a person's overall level for one outcome.
 
-Route group H10-4g of ``docs/port/routes.md``: the functions here hold the routes' logic for both
-servers; :func:`router` declares them for the FastAPI app and ``literate_server.routes.reports``
-for the Django server. Nothing at module level imports a web framework.
+Route group H10-4g of ``docs/port/routes.md``: the functions here hold the routes' logic;
+``literate_server.routes.reports`` declares them on the Django server. Nothing at module level
+imports a web framework.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -42,9 +42,6 @@ from literate.stages.synthesis_plan import (
     CHECKPOINT,
     override_certainty,
 )
-
-if TYPE_CHECKING:
-    from fastapi import APIRouter
 
 
 class RunAgent(BaseModel):
@@ -159,45 +156,3 @@ def override(ctx: ApiContext, slug: str, body: OverrideCertainty) -> dict[str, A
             ctx.store(slug), body.outcome, body.level, body.reason, by=body.by
         )
     return {"version": version}
-
-
-def router(ctx: ApiContext) -> APIRouter:
-    """The synthesis plan and certainty routes, for the FastAPI app (imported here so the module
-    itself needs no web framework; removed in H10-6)."""
-    from fastapi import APIRouter
-
-    from literate.api import synthesis_plan as routes  # the module's functions, by their names
-
-    api = APIRouter()
-
-    @api.get("/projects/{slug}/synthesis-plan")
-    def view(slug: str) -> dict[str, Any]:
-        """The latest plan, the approved plan, the latest certainty version and what blocks."""
-        return routes.view(ctx, slug)
-
-    @api.post("/projects/{slug}/synthesis-plan/run", status_code=202)
-    def run_plan_job(slug: str, body: RunAgent) -> dict[str, Any]:
-        """Draft the next plan version with the agent, as a background job."""
-        return routes.run_plan_job(ctx, slug, body)
-
-    @api.put("/projects/{slug}/synthesis-plan")
-    def edit(slug: str, body: EditPlan) -> dict[str, Any]:
-        """A person's edited plan, checked and written as the next version."""
-        return routes.edit(ctx, slug, body)
-
-    @api.post("/projects/{slug}/synthesis-plan/approve")
-    def approve(slug: str, body: ApprovePlan) -> dict[str, Any]:
-        """A person approves a plan version."""
-        return routes.approve(ctx, slug, body)
-
-    @api.post("/projects/{slug}/certainty/run", status_code=202)
-    def run_certainty_job(slug: str, body: RunAgent) -> dict[str, Any]:
-        """Rate certainty per outcome with the agent, as a background job."""
-        return routes.run_certainty_job(ctx, slug, body)
-
-    @api.post("/projects/{slug}/certainty/override")
-    def override(slug: str, body: OverrideCertainty) -> dict[str, Any]:
-        """A person's overall level for one outcome, recorded with the reason and who."""
-        return routes.override(ctx, slug, body)
-
-    return api
