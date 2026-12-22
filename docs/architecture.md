@@ -637,6 +637,23 @@ The web image runs `LITERATE_WEB_WORKERS` uvicorn processes (default 2) and no b
 it has no shutdown hook. In the tests a session-wide Celery worker runs in the test process on the
 in-memory broker (`tests/api/backends.py`); no Redis is needed.
 
+### The web UI on the Django server (`literate_server.web`, H10-6a)
+
+`literate_server.urls` sends `/api/…` to the django-ninja API and every other path to `web_ui`, which
+answers from the built UI in `LITERATE_WEB_DIR` (default the checkout's `web/dist`; the image sets
+`/app/web/dist`): a file of the build at its path, `index.html` for any other path (the UI's own
+pages), 404 for a missing file (a last path part with a dot, or anything under `assets/`), a path
+outside the build, or any path when nothing is built (the body says how to build it). Hashed files
+under `assets/` carry `Cache-Control: public, max-age=31536000, immutable`; the rest `no-cache`, with
+an `ETag` so a reload is a 304. Files are read whole into the response (the build is small), not
+streamed. Only GET and HEAD reach it.
+
+The browser tests start the server with `scripts/e2e_server.py`: a new database on the Postgres of
+`DATABASE_URL` (else `scripts/dev-db.sh`), `migrate`, a purged Redis queue (database 1 of
+`scripts/dev-redis.sh`, apart from `make server`'s 0), a Celery worker and two uvicorn processes on
+the fake runtime, with every `*_API_KEY` and `OPENALEX_EMAIL` removed from their environment. On
+SIGTERM (Playwright's `gracefulShutdown`) it stops both and drops the database.
+
 ## HTTP API (`literate.api.app`, H1-4a)
 
 `create_app(projects_dir)` is a FastAPI app over `ProjectFlow`, served by `literate serve` (127.0.0.1:8000
@@ -681,7 +698,8 @@ failed turn is 200 with `ok: false`. `create_app(..., runtime_factory=)` lets te
 ## Web UI (`web/`, H1-5a)
 
 React + TypeScript + Vite, no router or state library (AGENTS §4). `web/src/api.ts` is a typed client
-for the API (every call to `/api/*`, which Vite proxies to `literate serve`; errors carry the API's
+for the API (every call to `/api/*`, which Vite's dev server proxies unchanged to the Django server,
+`make server`, and which Django serves under the same path in the image; errors carry the API's
 `detail`, FastAPI's validation lists joined into one message). `App.tsx` holds the person's id (kept in
 `localStorage`, editable in the header), the project picker (the URL hash is the chosen project) and the
 new-project form. `StageView.tsx` is screen 1 of SPEC §3.9: the current checkpoint and status, the

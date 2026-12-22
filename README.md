@@ -9,8 +9,8 @@ and cost saved to the project folder.
 A scoping review in the web UI, from a question to a report you can cite. You decide at every
 step; the agents draft, and nothing moves on until you approve it.
 
-1. **Start the app.** `make setup` once, then `make web`, and open the address it prints (usually
-   http://localhost:5173). Create a project and type your name in the header: every decision is
+1. **Start the app.** `make setup` once, then `make web` (it needs Docker running, for Postgres and
+   Redis), and open the address it prints (usually http://localhost:5173). Create a project and type your name in the header: every decision is
    recorded under it. The Project page shows the LLM in use and the spending so far.
 2. **Scoping: the protocol.** Describe your review in the chat; the agent asks a few questions,
    then **Draft the protocol** writes the research questions, what to extract from each paper, and
@@ -98,9 +98,9 @@ literate status my-sr
 literate export my-sr
 ```
 
-Keys go in a git-ignored `.env` in the folder you run `literate serve` from (`make web` runs it
-at the repository root; `OPENAI_API_KEY=...`): the server reads it, and a variable already set in
-your shell wins.
+Keys go in a git-ignored `.env` at the repository root (copy `.env.example`; `OPENAI_API_KEY=...`):
+`make web` and `make server` read it (the file wins over your shell, as in `make eval`), and so do
+the `web` and `worker` services of `compose.dev.yaml`.
 
 ## For developers
 
@@ -118,8 +118,8 @@ This repository is built autonomously by coding agents. Start with:
 make setup    # creates .venv with Python 3.11+ and installs the package with dev dependencies
 make check    # ruff format --check, ruff check, mypy src/, pytest, and the web UI's lint, build, tests
 make test     # unit tests only (never call a real LLM or the network); the server's need Postgres
-make web      # the API (literate serve) and the web UI together
-make server   # the Django server on 127.0.0.1:8001 (H10, being ported; see below)
+make web      # the Django server, its worker and the web UI's dev server together (Vite proxies /api)
+make server   # the Django server and its Celery worker on 127.0.0.1:8001, which also serves web/dist
 make eval     # the live, budget-capped evaluation (SPEC §6); never part of `make check`
 make e2e      # browser tests of a whole review on the fake runtime; never part of `make check`
 ```
@@ -128,13 +128,15 @@ make e2e      # browser tests of a whole review on the fake runtime; never part 
 `db` service of `compose.dev.yaml` themselves; without Docker, set `DATABASE_URL` to a Postgres database
 you may create databases in (CI does this), or they stop and say so.
 
-### The server in Docker (H10, beside the current app)
+### The server in Docker
 
-The Django server (`src/literate_server`, SPEC §3.10) is replacing `literate serve`; until H10 ends
-both exist. To run it with Postgres and Redis:
+The Django server (`src/literate_server`, SPEC §3.10) serves the API under `/api` and the built web
+UI everywhere else (`LITERATE_WEB_DIR`, default `web/dist`; hashed `assets/` files are cached for a
+year, `index.html` is revalidated). `literate serve` (FastAPI) goes in H10-6b. To run it with
+Postgres and Redis:
 
 ```
-docker compose -f compose.dev.yaml up --build     # then http://localhost:8001/api/health
+docker compose -f compose.dev.yaml up --build     # then http://localhost:8001/ (and /api/health)
 docker compose -f compose.dev.yaml down           # add -v to delete the database volume too
 ```
 
@@ -146,15 +148,17 @@ cut off by a stopped worker is recorded as failed when the worker starts again. 
 port of 127.0.0.1 (`docker compose -f compose.dev.yaml port db 5432` shows it; `LITERATE_DB_PORT` fixes
 one); `LITERATE_WEB_PORT` moves the server from 8001. Settings come only from the environment:
 `LITERATE_ENV` (`dev`, `staging`, `production`; debug only in `dev`), `DATABASE_URL`, `REDIS_URL`,
-`DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS` (both required outside `dev`), `LITERATE_FILES_DIR`.
+`DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS` (both required outside `dev`), `LITERATE_FILES_DIR`,
+`LITERATE_WEB_DIR`, and the keys of `.env.example`, which `web` and `worker` read from `.env` when
+there is one.
 `python -m literate_server <command>` (or `./manage.py`) runs Django's management commands. The image
 (`docker build .`) builds the web UI and runs the server as a non-root user.
 
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5):
-`literate serve` and `make web` read `.env` (plain `KEY=value` lines) from the folder they start
-in, and a variable already set in your shell wins (`make eval` sources `.env` as shell, so there
-the file wins).
+`make server`, `make web` and `make eval` source `.env` (plain `KEY=value` lines) as shell, so the file
+wins over your shell; `literate serve` reads `.env` from the folder it starts in, and there a
+variable already set in your shell wins.
 `docs/extending.md` explains how to add a stage, a tool, a runtime or a review type.
 
 ## Browser tests (`make e2e`)
@@ -164,15 +168,18 @@ and the counts a person sees at each checkpoint. The scoping journey goes from a
 protocol, upload, screening, answers and report to the downloads. The systematic journey adds a
 database export, blind screening with a second person settling disagreements, full text,
 appraisal, the synthesis plan and certainty, and checks that the PRISMA 2020 flow and checklist
-among the downloads give the same counts as the pages. It starts `literate serve` on a new folder
-in the system's temporary folder (never your reviews) and the web UI, on ports of their own (18765 and 15273), and stops
-both. No LLM and no network service is called: the server runs with `LITERATE_RUNTIME=fake` and
+among the downloads give the same counts as the pages. It starts the Django server as production
+runs it (`scripts/e2e_server.py`: a new Postgres database, which it drops at the end unless
+`LITERATE_E2E_KEEP_DB=1`, a Celery worker on Redis, uvicorn, and a files folder in the system's
+temporary folder; never your reviews) and the web UI, on ports of their own (18765 and 15273), and
+stops both. Postgres and Redis come from Docker as for `make test`, or from `DATABASE_URL` and
+`REDIS_URL` when set (CI). No LLM and no network service is called: the server runs with `LITERATE_RUNTIME=fake` and
 `LITERATE_FAKE_SCRIPT=web/e2e/script.json`, a list of rules (`stage`, `contains`, `output`) that
 give each agent run its output. The fake runtime starts only when `LITERATE_FAKE_SCRIPT` is set, so
 a real server cannot run on it by accident. The first run downloads Chromium.
 
 `LITERATE_API` is the one setting that says where the API is. Unset, the run starts the API itself;
-`LITERATE_API=http://127.0.0.1:9000 make e2e` tests a server that is already running at that
+`LITERATE_API=http://127.0.0.1:9000 make e2e` tests a Django server that is already running at that
 address with the two variables above. A failed test leaves a trace in `web/test-results/`
 (`npx playwright show-trace <trace.zip>`).
 
@@ -284,8 +291,10 @@ until their backlog items land. Exit codes: 0 ok, 2 user error (message on stder
 
 ## The web UI
 
-`make web` starts the API (`literate serve`, 127.0.0.1:8000) and the web UI's dev server together
-(Vite prints its address, usually http://localhost:5173); Ctrl-C stops both. Pick or create a project,
+`make web` starts the Django server and its worker (`make server`, 127.0.0.1:8001) and the web UI's
+dev server, which proxies `/api` to it, together (Vite prints its address, usually
+http://localhost:5173); Ctrl-C stops them all. The Django server also serves the built UI itself
+(`npm run build` in `web/`, then http://127.0.0.1:8001/), as the image does. Pick or create a project,
 enter your id in the header (it is sent with every decision), and approve, send back or edit the
 draft of the current checkpoint, run the scoping agent, and use the chat beside it. `make setup`
 installs the UI's pinned packages (`npm ci`; Node 22.22+ or 24.15+, which the pinned Vite, Vitest and
