@@ -43,6 +43,7 @@ from literate.core.store import (
     ProjectStore,
     StoreError,
     UnknownRecordError,
+    UnstorableValueError,
 )
 from literate.core.store_api import Store
 from literate.ingest.upload import UploadError
@@ -92,6 +93,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     QueryPlanError: 422,
     InputError: 422,
     AmendError: 422,
+    UnstorableValueError: 422,  # e.g. a NUL in a message, which Postgres cannot store
     StoreError: 500,  # a corrupt project or a disk error: not the caller's input
 }
 """The status each error answers with, as ``{"detail": str(error)}``, in both servers (SPEC

@@ -65,6 +65,7 @@ from literate.core.store import (
     RecordExistsError,
     StoreError,
     UnknownRecordError,
+    UnstorableValueError,
     _atomic_write,  # the folder store's writers, so both stores write the same bytes
     _dump_json,
     _validated,
@@ -87,11 +88,7 @@ def advisory_xact_lock(*key: object) -> None:
         )
 
 
-class UnstorableValueError(StoreError):
-    """A value holds NaN, Infinity or a lone surrogate, which Postgres JSON cannot store."""
-
-
-class NulCharacterError(StoreError):
+class NulCharacterError(UnstorableValueError):
     """A value holds U+0000, which Postgres cannot store in text or JSON; nothing is written."""
 
 

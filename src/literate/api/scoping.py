@@ -1,0 +1,422 @@
+"""Route group H10-4b (``docs/port/routes.md``): scoping, protocol, attachments and chat.
+
+The logic of these routes, for both servers: the FastAPI app (:mod:`literate.api.app`) and the
+Django server (``literate_server.routes.scoping``) each wrap these functions in their own route
+declarations, as for :mod:`literate.api.projects`. Nothing here imports a web framework; errors
+are the exceptions :data:`~literate.api.context.ERROR_STATUS` maps to a status.
+
+``talk`` and ``chat`` make a paid call under the project's write lock; the store commits each
+write as it is made, so the call's cost and ``agent.run`` records are kept when it fails.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from literate.api.context import ApiContext, InputError, RecordNotFoundError
+from literate.api.projects import HumanAction, start_job
+from literate.core.amend import amend_protocol, amendments
+from literate.core.attachments import (
+    MAX_ATTACHMENT_BYTES,
+    add_attachment,
+    list_attachments,
+    remove_attachment,
+)
+from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
+from literate.core.flow import ProjectFlow
+from literate.core.machine import TransitionError
+from literate.core.store import UnknownRecordError
+from literate.stages.chat import MAX_MESSAGE, chat_turn
+from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
+from literate.stages.explore import explore_scoping
+from literate.stages.interview import (
+    interview_ready,
+    latest_understanding,
+    question_limit,
+    questions_asked,
+    scoping_interview,
+)
+from literate.stages.scoping import (
+    accept_suggestion,
+    load_question_lists,
+    run_scoping,
+    start_revision,
+)
+
+
+class ProtocolEdit(HumanAction):
+    """Body of the scoping edit: the person's id and the edited protocol (YAML)."""
+
+    text: str = Field(min_length=1)
+
+
+class ProtocolAmend(HumanAction):
+    """Body of an amendment: the person's id, the amended protocol (YAML) and why."""
+
+    text: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
+class TalkIn(BaseModel):
+    """Body of an interview turn at scoping."""
+
+    text: str = Field(max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class ReviseIn(HumanAction):
+    """Body of a revision: the person's message about the draft awaiting review."""
+
+    text: str = Field(max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class RunScoping(BaseModel):
+    """Body of the scoping run: like ``literate run scoping`` (question lists already uploaded)."""
+
+    request: str = Field(default="", max_length=4000)
+    question_files: list[str] = Field(default_factory=list, max_length=20)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class TryCriteria(BaseModel):
+    """Body of a criteria trial: like ``literate try-criteria`` (H7-2a)."""
+
+    runtime: str | None = None
+    model: str | None = None
+
+
+class ExploreIn(BaseModel):
+    """Body of the explore route: what the person said, and optionally another runtime/model."""
+
+    request: str = Field(default="", max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+
+
+class RunAgentChoice(BaseModel):
+    """Body of drafting a direction: optionally another runtime or model."""
+
+    runtime: str | None = None
+    model: str | None = None
+
+
+class ChatIn(BaseModel):
+    """Body of a chat message."""
+
+    text: str
+    runtime: str | None = None
+    model: str | None = None
+
+
+CHAT_HISTORY_DEFAULT = 50
+"""How many chat messages ``GET /chat`` returns without ``limit``."""
+CHAT_HISTORY_MAX = 500
+"""The most chat messages one ``GET /chat`` returns."""
+
+
+def _require_draftable(ctx: ApiContext, slug: str, what: str, hint: str = "") -> ProjectFlow:
+    """The project's flow, if scoping can be drafted now (409 otherwise). Call under the lock."""
+    project = ctx.flow(slug)
+    machine = project.machine
+    if machine.current_checkpoint != "scoping" or machine.status in ("awaiting_review", "approved"):
+        raise TransitionError(
+            f"cannot {what}: the project is at {machine.current_checkpoint} "
+            f"({machine.status}){hint}"
+        )
+    return project
+
+
+# ---- protocol ------------------------------------------------------------------------------------
+
+
+def edit_protocol(ctx: ApiContext, slug: str, body: ProtocolEdit) -> dict[str, Any]:
+    """``PUT …/scoping/protocol``: write the scoping protocol, or replace its draft, with the
+    person's (like ``edit``)."""
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        version = project.edit_protocol(body.text, by=body.by)
+    return {"edited": "scoping", "protocol_version": version, "status": project.machine.status}
+
+
+def amend(ctx: ApiContext, slug: str, body: ProtocolAmend) -> dict[str, Any]:
+    """``POST /protocol/amendments``: amend the adopted protocol after scoping is approved (like
+    ``literate amend``)."""
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        amendment = amend_protocol(project, body.text, body.reason, by=body.by)
+    return {
+        **amendment.model_dump(mode="json"),
+        "checkpoint": project.machine.current_checkpoint,
+        "status": project.machine.status,
+    }
+
+
+def list_amendments(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /protocol/amendments``: every amendment of the protocol, oldest first."""
+    return {"amendments": [a.model_dump(mode="json") for a in amendments(ctx.store(slug))]}
+
+
+# ---- scoping -------------------------------------------------------------------------------------
+
+
+def run_scoping_job(ctx: ApiContext, slug: str, body: RunScoping) -> dict[str, Any]:
+    """``POST …/scoping/run`` (202): start the scoping agent as a background job.
+
+    Every check runs under the project's write lock, before anything is written; the project is
+    then marked busy until the job ends, so no other write can interleave with the run.
+    """
+    with ctx.writing(slug):
+        project = _require_draftable(ctx, slug, "run scoping")
+        load_question_lists(project, body.question_files)  # 422 before anything is written
+        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+
+        def job() -> dict[str, Any]:
+            outcome = run_scoping(
+                project,
+                runtime,
+                tracker,
+                question_files=body.question_files,
+                request=body.request,
+                model=model,
+            )
+            return outcome.model_dump()
+
+        return start_job(ctx, slug, project, "run scoping", job, stage="scoping")
+
+
+def _no_nul(text: str) -> None:
+    """Refuse a message holding a NUL character (422) before any paid call: the database store
+    cannot keep it (``decisions/490.md``)."""
+    if "\x00" in text:
+        raise InputError("a message must not contain a NUL character")
+
+
+def talk(ctx: ApiContext, slug: str, body: TalkIn) -> dict[str, Any]:
+    """``POST …/scoping/talk``: one interview turn before the draft: the reply, the summary so
+    far, and ``ready``."""
+    if not body.text.strip():
+        raise InputError("a message must not be blank")
+    _no_nul(body.text)
+    with ctx.writing(slug):  # the turn writes the chat, events and costs
+        project = ctx.flow(slug)
+        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+        reply = scoping_interview(project, runtime, tracker, body.text, model=model)
+    return reply.model_dump(mode="json")
+
+
+def understanding(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET …/scoping/understanding``: what the scoping agent has understood in the interview,
+    whether it can draft, and how many questions it has asked of how many it may ask now."""
+    store = ctx.store(slug)
+    return {
+        "understanding": [i.model_dump() for i in latest_understanding(store)],
+        "ready": interview_ready(store),
+        "questions_asked": questions_asked(store),
+        "question_limit": question_limit(store),
+    }
+
+
+def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
+    """``POST …/scoping/revise`` (202): the draft awaiting review is sent back with the person's
+    message as the note (now), then drafted again (the job)."""
+    if not body.text.strip():
+        raise InputError("say what should change")
+    _no_nul(body.text)
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+        start_revision(project, body.text, body.by)
+
+        def job() -> dict[str, Any]:
+            return run_scoping(
+                project, runtime, tracker, request=body.text, model=model
+            ).model_dump()
+
+        return start_job(ctx, slug, project, "revise scoping", job, stage="scoping")
+
+
+def explore_job(ctx: ApiContext, slug: str, body: ExploreIn) -> dict[str, Any]:
+    """``POST …/scoping/explore`` (202): propose directions with pilot searches, as a background
+    job; the stage does not move."""
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        machine = project.machine
+        if machine.current_checkpoint != "scoping":
+            raise TransitionError(
+                f"directions are explored at scoping; the project is at "
+                f"{machine.current_checkpoint} ({machine.status})"
+            )
+        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+
+        def job() -> dict[str, Any]:
+            return explore_scoping(
+                project, runtime, tracker, request=body.request, model=model
+            ).model_dump()
+
+        return start_job(ctx, slug, project, "explore scoping", job, stage="scoping")
+
+
+def directions(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET …/scoping/directions``: the latest directions (``version`` is ``null`` when none
+    were explored yet)."""
+    latest = ctx.store(slug).read_latest("directions")
+    if latest is None:
+        return {"version": None, "directions": []}
+    try:
+        parsed = directions_from_yaml(latest[1])
+    except DirectionsError as exc:
+        raise InputError(str(exc)) from exc
+    return {"version": latest[0], **parsed.model_dump(mode="json")}
+
+
+def draft_direction(
+    ctx: ApiContext, slug: str, direction: str, body: RunAgentChoice
+) -> dict[str, Any]:
+    """``POST …/directions/{direction}/draft`` (202): draft the protocol for one of the latest
+    directions, as a scoping run with it as the request."""
+    with ctx.writing(slug):
+        project = _require_draftable(ctx, slug, "draft scoping", "; send the draft back first")
+        latest = project.store.read_latest("directions")
+        try:
+            found = directions_from_yaml(latest[1]).directions if latest is not None else []
+        except DirectionsError as exc:
+            raise InputError(str(exc)) from exc
+        chosen = next((d for d in found if d.id == direction), None)
+        if chosen is None:
+            raise RecordNotFoundError(f"no direction {direction!r} in the latest directions")
+        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+        request = draft_request(chosen)
+
+        def job() -> dict[str, Any]:
+            return run_scoping(project, runtime, tracker, request=request, model=model).model_dump()
+
+        return start_job(ctx, slug, project, "run scoping", job, stage="scoping")
+
+
+def criteria_trial_job(ctx: ApiContext, slug: str, body: TryCriteria) -> dict[str, Any]:
+    """``POST …/scoping/criteria-trial`` (202): try the draft's criteria on the library's papers
+    as a background job (H7-2a). Refused before anything is written: 422 for an empty library,
+    409 unless a scoping draft with criteria awaits review."""
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        if not project.store.list_papers():
+            raise InputError("the library is empty: upload your papers to try the criteria")
+        check_trial(project)
+        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+
+        def job() -> dict[str, Any]:
+            return try_criteria(project, runtime, tracker, model=model).model_dump(mode="json")
+
+        return start_job(ctx, slug, project, "try the criteria", job, stage="scoping")
+
+
+def criteria_trial(ctx: ApiContext, slug: str) -> dict[str, Any] | None:
+    """``GET …/scoping/criteria-trial``: the latest criteria trial and whether it tried the latest
+    draft; ``None`` if there is none."""
+    view = latest_criteria_trial(ctx.store(slug))
+    return None if view is None else view.model_dump(mode="json")
+
+
+def accept_suggestion_route(
+    ctx: ApiContext, slug: str, suggestion: str, body: HumanAction
+) -> dict[str, Any]:
+    """``POST …/suggestions/{suggestion}/accept``: move one suggestion into the draft awaiting
+    review, as the person's new version."""
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        version = accept_suggestion(project, suggestion, by=body.by)
+    return {"protocol_version": version, "status": project.machine.status}
+
+
+# ---- attachments ---------------------------------------------------------------------------------
+
+
+def attachments(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /attachments``: the person's own documents for scoping, with the size of their
+    text."""
+    return {"attachments": [a.model_dump() for a in list_attachments(ctx.store(slug))]}
+
+
+def attachment_too_big(name: str) -> InputError:
+    """The error for an attachment over :data:`MAX_ATTACHMENT_BYTES`."""
+    return InputError(f"{name} is larger than {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB")
+
+
+def check_declared_size(name: str, content_length: str | None) -> None:
+    """Refuse an attachment whose declared ``Content-Length`` is over the cap, before anything is
+    read."""
+    declared = content_length or ""
+    if declared.isdigit() and int(declared) > MAX_ATTACHMENT_BYTES:
+        raise attachment_too_big(name)
+
+
+def add_capped(name: str, chunk: bytes, buffer: bytearray) -> None:
+    """Add one chunk of an attachment's body to ``buffer``, refusing it once the cap is passed."""
+    buffer += chunk
+    if len(buffer) > MAX_ATTACHMENT_BYTES:
+        raise attachment_too_big(name)
+
+
+def collect_capped(name: str, chunks: Iterable[bytes], buffer: bytearray | None = None) -> bytes:
+    """Read an attachment's body from ``chunks``, stopping once the cap is passed (a 422)."""
+    buffer = buffer if buffer is not None else bytearray()
+    for chunk in chunks:
+        buffer += chunk
+        if len(buffer) > MAX_ATTACHMENT_BYTES:
+            raise attachment_too_big(name)
+    return bytes(buffer)
+
+
+def attach(ctx: ApiContext, slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
+    """``PUT /attachments/{name}``: attach one document (PDF, .docx, .txt or .md), its body
+    already read; its text is extracted now, and a file without text is refused. Never added to
+    the library."""
+    with ctx.writing(slug):
+        return add_attachment(ctx.store(slug), name, data, by=by).model_dump()
+
+
+def detach(ctx: ApiContext, slug: str, name: str, by: str) -> dict[str, Any]:
+    """``DELETE /attachments/{name}``: remove an attachment; the agents no longer see it."""
+    with ctx.writing(slug):
+        store = ctx.store(slug)
+        try:
+            removed = remove_attachment(store, name, by=by)
+        except UnknownRecordError as exc:
+            raise RecordNotFoundError(str(exc)) from exc
+    return {"removed": removed}
+
+
+# ---- chat ----------------------------------------------------------------------------------------
+
+
+def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
+    """``POST /chat``: one chat turn: the reply and any proposed command (a failed turn is
+    ``ok: false``)."""
+    if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
+        raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
+    _no_nul(body.text)
+    with ctx.writing(slug):  # the turn writes the chat, events and costs
+        project = ctx.flow(slug)
+        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+        reply = chat_turn(project, runtime, tracker, body.text, model=model)
+    return {
+        "ok": reply.ok,
+        "reply": reply.reply,
+        "proposed": reply.action.model_dump() if reply.action is not None else None,
+        "stop_reason": reply.stop_reason,
+        "reason": reply.reason,
+        "cost_usd": reply.cost_usd,
+    }
+
+
+def chat_history(ctx: ApiContext, slug: str, limit: int = CHAT_HISTORY_DEFAULT) -> dict[str, Any]:
+    """``GET /chat``: the most recent ``limit`` chat messages, oldest first."""
+    messages = ctx.store(slug).read("chat")[-limit:]
+    return {"messages": [m.model_dump(mode="json") for m in messages]}

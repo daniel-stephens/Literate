@@ -160,6 +160,11 @@ class RecordExistsError(StoreError):
     """A record that must be new already exists (for example a search run id)."""
 
 
+class UnstorableValueError(StoreError):
+    """A value a store cannot keep as given (for example a NUL character, which Postgres cannot
+    store): the caller's input, refused before anything is written."""
+
+
 class CorruptProjectError(StoreError):
     """A project file exists but cannot be parsed or validated."""
 
