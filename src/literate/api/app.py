@@ -23,12 +23,10 @@ authentication; ``literate serve`` binds to 127.0.0.1. Later stages add routes h
 from __future__ import annotations
 
 import importlib
-import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, BinaryIO
-from urllib.parse import quote
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -37,9 +35,9 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
 from literate import __version__
+from literate.api import gather, screening
 from literate.api import projects as project_routes
 from literate.api import scoping as scoping_routes
-from literate.api import screening
 from literate.api.config import check_all, check_llm, server_config
 from literate.api.context import (
     ERROR_STATUS,
@@ -52,6 +50,7 @@ from literate.api.context import (
     runtime_chooser,
     thread_locks,
 )
+from literate.api.gather import PlanEdit, paper_of
 from literate.api.projects import (
     GoBack,
     HumanAction,
@@ -83,9 +82,7 @@ from literate.api.screening import (
 from literate.connectors.base import FACTORIES
 from literate.core.flow import ProjectFlow
 from literate.core.insights import insights
-from literate.core.machine import ApprovalError
-from literate.core.models import PaperRecord
-from literate.core.paths import projects_root, validate_id
+from literate.core.paths import projects_root
 from literate.core.review_config import (
     ReviewConfigError,
     http_url,
@@ -98,25 +95,7 @@ from literate.core.store import (
 )
 from literate.core.store_api import Store, StoredFile
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
-from literate.ingest.upload import UploadError, upload_data
 from literate.runtime.select import make_runtime
-from literate.stages.search import (
-    edit_query_plan,
-    prepare_plan_edit,
-)
-
-
-class QueryEdit(BaseModel):
-    """One database's query as the person wrote it."""
-
-    database: str
-    query: str
-
-
-class PlanEdit(HumanAction):
-    """Body of a query plan edit: the person's id and the queries they changed or added."""
-
-    queries: list[QueryEdit] = Field(min_length=1)
 
 
 class DecisionRow(BaseModel):
@@ -168,10 +147,6 @@ class Note(HumanAction):
     text: str = Field(max_length=100_000)
 
 
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
-"""Largest PDF one upload request may carry."""
-PDF_CHUNK_BYTES = 64 * 1024
-"""How much of a PDF one chunk of the inline view carries."""
 REPORT_FILE = "report.md"
 """The name the latest synthesis report version is listed and downloaded under."""
 REPORT_MEDIA_TYPES = {
@@ -208,26 +183,11 @@ def _inline_pdf(handle: BinaryIO, filename: str) -> StreamingResponse:
     """Stream an opened upload as an inline PDF. The handle is closed when the chunks run out and
     again, as a background task, once the response is done, so a disconnect or an unstarted body
     never leaves it open (closing twice is harmless)."""
-    size = handle.seek(0, os.SEEK_END)
-    handle.seek(0)
-
-    def chunks() -> Iterator[bytes]:
-        try:
-            while chunk := handle.read(PDF_CHUNK_BYTES):
-                yield chunk
-        finally:
-            handle.close()
-
-    quoted = quote(filename)
-    disposition = (
-        f'inline; filename="{filename}"'
-        if quoted == filename
-        else f"inline; filename*=utf-8''{quoted}"
-    )
+    headers = gather.pdf_headers(handle, filename)
     return StreamingResponse(
-        chunks(),
+        gather.pdf_chunks(handle),
         media_type="application/pdf",
-        headers={"Content-Disposition": disposition, "Content-Length": str(size)},
+        headers=headers,
         background=BackgroundTask(handle.close),
     )
 
@@ -446,34 +406,12 @@ def create_app(
     @app.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
     def approve_queries(slug: str, body: HumanAction) -> dict[str, Any]:
         """Approve the latest query plan so its queries run (the first gather.search review)."""
-        with writing(slug):
-            project = flow(slug)
-            version = project.approve_queries(by=body.by)
-        return {
-            "approved_plan": version,
-            "checkpoint": project.machine.current_checkpoint,
-            "status": project.machine.status,
-        }
+        return gather.approve_queries(context, slug, body)
 
     @app.put("/projects/{slug}/checkpoints/gather.search/plan", status_code=202)
     def edit_plan(slug: str, body: PlanEdit) -> dict[str, Any]:
-        """Put the person's queries into the plan awaiting review, as a background job: each query
-        is checked again on its database (no LLM), then stored as a new plan version. Refusals
-        (wrong state, unknown database, empty query, not a person) come before the job."""
-        queries = {q.database: q.query for q in body.queries}
-        if len(queries) != len(body.queries):
-            raise InputError("one query per database")
-        with writing(slug):
-            project = flow(slug)
-            try:
-                prepare_plan_edit(project, queries, body.by)
-            except ApprovalError as exc:  # a non-person id is a bad input (422)
-                raise InputError(str(exc)) from exc
-
-            def job() -> dict[str, Any]:
-                return {"plan_version": edit_query_plan(project, queries, body.by)}
-
-            return start_job(slug, project, "edit queries", job, stage="gather.search")
+        """Put the person's queries into the plan awaiting review, as a background job."""
+        return gather.edit_plan(context, slug, body)
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/run", status_code=202)
     def run_agent_job(slug: str, checkpoint: str, body: RunAgent) -> dict[str, Any]:
@@ -487,34 +425,11 @@ def create_app(
         A declared ``Content-Length`` over the cap is refused before anything is read, and the
         body is read in chunks that stop once the cap is passed.
         """
-        too_big = f"the upload is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
-            raise InputError(too_big)
+        gather.check_declared_upload_size(request.headers.get("content-length"))
         buffer = bytearray()
         async for chunk in request.stream():
-            buffer += chunk
-            if len(buffer) > MAX_UPLOAD_BYTES:
-                raise InputError(too_big)
-        data = bytes(buffer)
-        if not data:
-            raise InputError("the upload is empty")
-        if not data.startswith(b"%PDF"):
-            raise InputError(f"{name} is not a PDF")
-        return await run_in_threadpool(_upload, slug, name, data, by)
-
-    def _upload(slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
-        with writing(slug):
-            project = flow(slug)
-            try:
-                report = upload_data(project, [(name, data)], by=by)
-            except ApprovalError as exc:  # a non-person id is a bad input here, as on every
-                raise UploadError(str(exc)) from exc  # other person's route (422)
-        return {
-            **report.model_dump(mode="json"),
-            "checkpoint": project.machine.current_checkpoint,
-            "status": project.machine.status,
-        }
+            gather.add_upload_chunk(chunk, buffer)
+        return await run_in_threadpool(gather.upload, context, slug, name, bytes(buffer), by)
 
     @app.get("/projects/{slug}/attachments")
     def attachments(slug: str) -> dict[str, Any]:
@@ -693,61 +608,30 @@ def create_app(
         """Retry library merges that failed after an approval, like ``literate merge``."""
         return project_routes.retry_merges(context, slug, body)
 
-    def paper_of(store: Store, paper_id: str) -> PaperRecord:
-        validate_id(paper_id, "paper id")  # 422 for a name that cannot be a paper
-        if not store.has_paper(paper_id):
-            raise RecordNotFoundError(f"no paper {paper_id!r} in {store.slug}")
-        return store.read_paper(paper_id)
-
     @app.get("/projects/{slug}/papers")
     def list_papers(slug: str) -> dict[str, Any]:
         """Every paper in the library, without abstracts (the viewer asks for one paper)."""
-        store = ProjectStore.open(root, slug)
-        papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
-        return {"papers": [paper_summary(p) for p in papers]}
+        return gather.list_papers(context, slug)
 
     @app.get("/projects/{slug}/papers/{paper_id}")
     def get_paper(slug: str, paper_id: str) -> dict[str, Any]:
         """One paper's whole record, and whether it has a PDF and page text to show."""
-        paper = paper_of(ProjectStore.open(root, slug), paper_id)
-        return {**paper.model_dump(mode="json"), **paper_summary(paper)}
+        return gather.get_paper(context, slug, paper_id)
 
     @app.get("/projects/{slug}/papers/{paper_id}/pdf")
     def get_paper_pdf(slug: str, paper_id: str) -> StreamingResponse:
         """The uploaded PDF of a paper, shown inline in the browser."""
-        store = ProjectStore.open(root, slug)
-        paper = paper_of(store, paper_id)
-        if paper.file is None:
-            raise RecordNotFoundError(f"{paper_id} has no uploaded PDF")
-        try:
-            handle = store.open_file(paper.file)
-        except UnknownRecordError as exc:
-            raise RecordNotFoundError(str(exc)) from exc
-        return _inline_pdf(handle, paper.file)
+        return _inline_pdf(*gather.open_file_of_paper(context, slug, paper_id))
 
     @app.get("/projects/{slug}/papers/{paper_id}/pages")
     def get_paper_pages(slug: str, paper_id: str) -> dict[str, Any]:
         """The page-numbered text extracted from a paper's PDF."""
-        store = ProjectStore.open(root, slug)
-        paper = paper_of(store, paper_id)
-        if paper.text_path is None:
-            raise RecordNotFoundError(f"{paper_id} has no extracted text")
-        try:
-            pages = store.read_pages(paper_id)
-        except UnknownRecordError as exc:  # text_path set but the file is gone
-            raise RecordNotFoundError(str(exc)) from exc
-        return {"paper_id": paper_id, "pages": [p.model_dump() for p in pages]}
+        return gather.get_paper_pages(context, slug, paper_id)
 
     @app.get("/projects/{slug}/searches/{run_id}")
     def get_search_run(slug: str, run_id: str) -> dict[str, Any]:
         """One search or citation lookup with the records the database returned."""
-        store = ProjectStore.open(root, slug)
-        validate_id(run_id, "search run id")
-        try:
-            run = store.read_search_run(run_id)
-        except UnknownRecordError as exc:
-            raise RecordNotFoundError(str(exc)) from exc
-        return run.model_dump(mode="json")
+        return gather.get_search_run(context, slug, run_id)
 
     @app.get("/projects/{slug}/jobs/{job_id}")
     def job_status(slug: str, job_id: str) -> dict[str, Any]:
@@ -791,25 +675,6 @@ def create_app(
         app.include_router(importlib.import_module(module).router(context))
 
     return app
-
-
-def paper_summary(paper: PaperRecord) -> dict[str, Any]:
-    """What a list of papers shows, and what the viewer can open for one."""
-    return {
-        "id": paper.id,
-        "title": paper.title,
-        "authors": paper.authors,
-        "year": paper.year,
-        "venue": paper.venue,
-        "doi": paper.doi,
-        "source": paper.source,
-        "found_via": paper.found_via,
-        "pages": paper.page_count,
-        "has_pdf": paper.file is not None,
-        "has_text": paper.text_path is not None,
-        "url": paper.url,
-        "pdf_url": paper.pdf_url,
-    }
 
 
 _checkpoint = checkpoint_name

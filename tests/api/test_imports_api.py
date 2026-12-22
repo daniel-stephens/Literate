@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+import pytest
+
 from literate.core.flow import ProjectFlow
 from tests.api.backends import ApiBackend
 from tests.ingest.test_upload import HUMAN, _to_upload
@@ -69,6 +71,7 @@ def test_an_import_away_from_gather_upload_is_a_conflict(
     assert response.status_code == 409 and "gather.upload" in response.json()["detail"]
 
 
+@pytest.mark.folder_only("deletes a search run's file; the Postgres store keeps every run")
 def test_an_import_whose_run_is_gone_is_listed_as_missing(
     backend: ApiBackend, tmp_path: Path
 ) -> None:
@@ -78,3 +81,28 @@ def test_an_import_whose_run_is_gone_is_listed_as_missing(
     (backend.open("demo").path / "searches" / f"{run_id}.json").unlink()
     body = api.get("/projects/demo/imports").json()
     assert body["imports"] == [] and body["missing"][0]["run_id"] == run_id
+
+
+def test_an_import_over_djangos_default_body_limit_is_accepted(
+    backend: ApiBackend, tmp_path: Path
+) -> None:
+    """An export whose JSON body is over Django's default 2.5 MB is imported on both servers."""
+    _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
+    data = (FIXTURES / "scopus.csv").read_bytes() + b"\r\n" * (1024 * 1024)  # blank lines
+    body = _body(content_base64=base64.b64encode(data).decode())
+    assert len(str(body["content_base64"])) > 2_621_440
+    response = backend.client().post("/projects/demo/imports", json=body)
+    assert response.status_code == 200, response.text[:300]
+    assert (response.json()["records_in_file"], response.json()["status"]) == (3, "awaiting_review")
+
+
+def test_an_import_over_the_cap_is_a_422_with_a_detail(backend: ApiBackend, tmp_path: Path) -> None:
+    """Over the export cap: 422 with a reason on both servers (Django refuses the body itself)."""
+    from literate.api.gather import MAX_EXPORT_BASE64
+
+    _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
+    body = _body(content_base64="A" * (MAX_EXPORT_BASE64 + 2 * 1024 * 1024))
+    response = backend.client().post("/projects/demo/imports", json=body)
+    assert response.status_code == 422
+    assert "larger than" in response.json()["detail"]
+    assert backend.open("demo").list_search_runs() == []

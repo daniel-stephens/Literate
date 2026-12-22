@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import RequestDataTooBig
 from django.db import DatabaseError, connection, connections
 from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Status
@@ -38,6 +39,7 @@ log = logging.getLogger(__name__)
 ROUTE_MODULES: tuple[str, ...] = (
     "literate_server.routes.scoping",  # H10-4b: before H10-4a (its …/scoping/run)
     "literate_server.routes.projects",  # H10-4a
+    "literate_server.routes.gather",  # H10-4c
     "literate_server.routes.screening",  # H10-4d1
     "literate_server.routes.fulltext",  # H10-4d2
     "literate_server.routes.dual",  # H10-4d2
@@ -92,6 +94,14 @@ def _internal_error(request: HttpRequest, exc: Exception | type[Exception]) -> H
     return HttpResponse("Internal Server Error", status=500, content_type="text/plain")
 
 
+def _too_big(request: HttpRequest, exc: Exception | type[Exception]) -> HttpResponse:
+    """A body over ``DATA_UPLOAD_MAX_MEMORY_SIZE``: 422 naming the limit, as the FastAPI app
+    refuses an oversized import with 422 (#491)."""
+    limit = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
+    detail = f"the request body is larger than the server's limit of {limit} bytes"
+    return HttpResponse(json.dumps({"detail": detail}), status=422, content_type="application/json")
+
+
 PARSE_ERROR = "Cannot parse request body"
 """What django-ninja says when a body is not valid JSON (an ``HttpError`` with status 400)."""
 
@@ -135,6 +145,7 @@ def create_api(
     for error, status in ERROR_STATUS.items():  # the same codes as the FastAPI app
         api.add_exception_handler(error, _error_handler(api, status))
     api.add_exception_handler(HttpError, _http_error)
+    api.add_exception_handler(RequestDataTooBig, _too_big)
     api.add_exception_handler(Exception, _internal_error)
     for module in ROUTE_MODULES:
         importlib.import_module(module).register(api, context)

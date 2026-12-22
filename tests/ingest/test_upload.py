@@ -185,3 +185,19 @@ def test_names_that_differ_only_in_case(flow: ProjectFlow, tmp_path: Path) -> No
     report = upload_files(flow, [same], by=HUMAN)  # same bytes: reused under the stored name
     assert report.items[0].file == "a.pdf" and report.items[0].duplicate
     assert flow.store.list_files() == ["a.pdf"]
+
+
+def test_the_ingest_runner_calls_after_job_on_its_worker(flow: ProjectFlow, tmp_path: Path) -> None:
+    """The upload's own runner gets the server's hook (#489 R2-2): once per file, on the worker."""
+    import threading
+
+    from literate.ingest.upload import upload_data
+
+    _to_upload(flow)
+    threads: list[str] = []
+    uploads = [(f"{n}.pdf", _pdf(tmp_path, n, f"Paper {n}").read_bytes()) for n in ("a", "b")]
+    report = upload_data(
+        flow, uploads, by=HUMAN, after_job=lambda: threads.append(threading.current_thread().name)
+    )
+    assert [item.ok for item in report.items] == [True, True]
+    assert threads == ["literate-jobs", "literate-jobs"]
