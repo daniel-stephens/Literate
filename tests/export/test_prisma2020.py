@@ -23,6 +23,7 @@ from literate.export.prisma2020 import (
     prisma_2020_checklist,
 )
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
+from tests.api.backends import ApiBackend
 from tests.core.test_prisma_2020 import HUMAN, PAPERS, PROTOCOL
 from tests.core.test_prisma_2020 import flow as two_phase  # noqa: F401  (a fixture)
 from tests.stages.test_filter import _to_filter
@@ -134,12 +135,11 @@ def test_a_scoping_review_keeps_prisma_scr(tmp_path: Path) -> None:
     assert flow.store.report_artifact_path(CHECKLIST_2020_MD) is None
 
 
-def test_the_reports_api_lists_and_serves_the_2020_checklist(two_phase: ProjectFlow) -> None:  # noqa: F811
-    from fastapi.testclient import TestClient
-
-    from literate.api.app import create_app
-
-    client = TestClient(create_app(two_phase.store.path.parent), raise_server_exceptions=False)
+def test_the_reports_api_lists_and_serves_the_2020_checklist(
+    backend: ApiBackend,
+    two_phase: ProjectFlow,  # noqa: F811  (after backend: on Django it is built in Postgres)
+) -> None:
+    client = backend.client(raise_server_exceptions=False)
     assert client.post("/projects/sr/export").status_code == 200
     names = [f["name"] for f in client.get("/projects/sr/reports").json()["files"]]
     assert CHECKLIST_2020_MD in names and CHECKLIST_2020_CSV in names

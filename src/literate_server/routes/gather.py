@@ -22,8 +22,9 @@ UPLOAD_READ_BYTES = 64 * 1024
 """How much of an upload's body one read takes."""
 
 
-async def _chunks(chunks: Generator[bytes]) -> AsyncIterator[bytes]:
-    """``chunks`` read off the event loop's thread; closing this closes them (and so the file)."""
+async def off_loop_chunks(chunks: Generator[bytes]) -> AsyncIterator[bytes]:
+    """``chunks`` read off the event loop's thread, so a response streams them without reading
+    them whole; closing this closes them (and so the file)."""
 
     def take() -> bytes | None:
         return next(chunks, None)
@@ -46,7 +47,9 @@ class InlinePdf(StreamingHttpResponse):
         headers = gather.pdf_headers(handle, filename)
         self._handle = handle
         super().__init__(
-            _chunks(gather.pdf_chunks(handle)), content_type="application/pdf", headers=headers
+            off_loop_chunks(gather.pdf_chunks(handle)),
+            content_type="application/pdf",
+            headers=headers,
         )
 
     def close(self) -> None:

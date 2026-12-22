@@ -8,7 +8,7 @@ fail a test, which a list copied into the web tests would not.
 import re
 from pathlib import Path
 
-from literate.api.app import REPORT_FILE
+from literate.api.reports import REPORT_FILE
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES
 
 PANEL = Path(__file__).resolve().parents[2] / "web" / "src" / "ReportsPanel.tsx"
