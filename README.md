@@ -174,7 +174,8 @@ docker compose -f compose.dev.yaml exec web python -m literate_server adduser da
 `adduser` reads the password from standard input (`--password-stdin`), else `LITERATE_NEW_PASSWORD`,
 else asks at the terminal; it never prints it. Passwords need 12 characters or more and may not be
 common or all digits. (`make server` and the commands above need `DATABASE_URL`: `make server` sets
-it; otherwise `export DATABASE_URL=$(scripts/dev-db.sh)` first.) Sessions last two weeks; the
+it; otherwise `export DATABASE_URL=$(scripts/dev-db.sh)` first.) The web UI shows a log-in page
+until someone logs in (or after the session ends), and a Log out button in its header. Sessions last two weeks; the
 session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` outside `dev`. Writes need the CSRF
 token: `GET /api/auth/me` sets the `csrftoken` cookie and a write sends it back as `X-CSRFToken`. Behind a proxy the browser's origin
 must match the `Host` the server sees (Caddy passes it through); otherwise list the site in
@@ -204,8 +205,9 @@ stops both. Postgres and Redis come from Docker as for `make test`, or from `DAT
 give each agent run its output. The fake runtime starts only when `LITERATE_FAKE_SCRIPT` is set, so
 a real server cannot run on it by accident. The first run downloads Chromium.
 
-`scripts/e2e_server.py` creates an account in its new database, `LITERATE_E2E_USER` with
-`LITERATE_E2E_PASSWORD` (test-only defaults in `web/playwright.config.ts`).
+The journeys log in first, as `LITERATE_E2E_USER` with `LITERATE_E2E_PASSWORD` (test-only
+defaults in `web/playwright.config.ts`), an account `scripts/e2e_server.py` creates in its new
+database.
 
 `LITERATE_API` is the one setting that says where the API is. Unset, the run starts the API itself;
 `LITERATE_API=http://127.0.0.1:9000 make e2e` tests a Django server that is already running at that
