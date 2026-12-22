@@ -134,8 +134,8 @@ you may create databases in (CI does this), or they stop and say so.
 
 The Django server (`src/literate_server`, SPEC §3.10) serves the API under `/api` and the built web
 UI everywhere else (`LITERATE_WEB_DIR`, default `web/dist`; hashed `assets/` files are cached for a
-year, `index.html` is revalidated). `literate serve` (FastAPI) goes in H10-6b. To run it with
-Postgres and Redis:
+year, `index.html` is revalidated); it is the only server (FastAPI and `literate serve` were
+removed in H10-6b). To run it with Postgres and Redis:
 
 ```
 docker compose -f compose.dev.yaml up --build     # then http://localhost:8001/ (and /api/health)
@@ -159,8 +159,7 @@ there is one.
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5):
 `make server`, `make web` and `make eval` source `.env` (plain `KEY=value` lines) as shell, so the file
-wins over your shell; `literate serve` reads `.env` from the folder it starts in, and there a
-variable already set in your shell wins.
+wins over your shell.
 `docs/extending.md` explains how to add a stage, a tool, a runtime or a review type.
 
 ## Browser tests (`make e2e`)
@@ -233,7 +232,8 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    what, agreement, kappa, the agent's recall, models and cost, each number linked to its source file) and the data
    bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Downloads** panel exports, shows and downloads them.
 
-`literate serve` exposes the same operations over HTTP (`docs/architecture.md`, API sections).
+The Django server (`make server`) exposes the same operations over HTTP under `/api`
+(`docs/architecture.md`, API sections; `docs/port/routes.md` lists every route).
 
 ## Using the command line
 
@@ -279,7 +279,6 @@ literate approve my-review synthesis --by alex                   # sign off: the
 literate export my-review                                        # prisma, references.bib, papers/screening/charting.csv, search_strategy.md/.csv
 literate merge my-review --by alex                               # retry a library merge that failed after an approval
 make eval                                                        # the live evaluation (SPEC §6), budget-capped
-literate serve                                                   # the HTTP API on 127.0.0.1:8000
 literate chat my-review                                          # the recent chat
 literate send-back my-review scoping --note "add a question on cost" --by alex
 literate --json status my-review                                 # one JSON object for scripts
