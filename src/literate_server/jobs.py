@@ -12,12 +12,12 @@ refuses writes (409), and ``GET …/jobs/{id}`` answers from it.
 **Cut-off jobs.** When the worker starts (:func:`recover`, on Celery's ``worker_ready``), a job
 that is still ``running`` was cut off by the worker stopping; when the worker starts a pool
 process (:func:`reap_lost`, on ``worker_process_init``), a job whose pool process (``worker``,
-``<hostname>:<pid>``) has died was cut off with it. Such a job is recorded ``job.failed`` with
-:data:`~literate.api.jobs.CUT_OFF` as its error, the checkpoint it was drafting fails with that
-reason, and its row ends ``failed``, so the person can start it again. A job still ``queued`` is
-sent again, in case its message was lost with the worker (a message for a job that is no longer
-queued is ignored, so a job never runs twice). This assumes one worker service, as the compose
-files run (SPEC §4: one server).
+``<hostname>:<pid>:<thread>``) has died was cut off with it. Such a job is recorded
+``job.failed`` with :data:`~literate.api.jobs.CUT_OFF` as its error, the checkpoint it was
+drafting fails with that reason, and its row ends ``failed``, so the person can start it again.
+A job still ``queued`` is sent again, in case its message was lost with the worker (a message for
+a job that is no longer queued is ignored, so a job never runs twice). This assumes one worker
+service, as the compose files run (SPEC §4: one server).
 """
 
 from __future__ import annotations
@@ -268,20 +268,31 @@ def execute(pk: int, worker: str = "") -> None:
     Anything that stops the process mid-job (the worker killed, ``SystemExit``) leaves the row
     ``running``, which :func:`reap_lost` or :func:`recover` fails.
     """
-    with transaction.atomic():
-        row = (
-            m.JobRow.objects.select_for_update()
-            .select_related("project")
-            .filter(pk=pk, state=QUEUED)
-            .first()
-        )
-        if row is None:
-            return
-        row.state, row.started, row.worker = RUNNING, timezone.now(), worker or None
-        row.save(update_fields=["state", "started", "worker"])
+    taken: list[m.JobRow] = []
+
+    def take() -> None:
+        with transaction.atomic():
+            row = (
+                m.JobRow.objects.select_for_update()
+                .select_related("project")
+                .filter(pk=pk, state=QUEUED)
+                .first()
+            )
+            if row is not None:
+                row.state, row.started, row.worker = RUNNING, timezone.now(), worker or None
+                row.save(update_fields=["state", "started", "worker"])
+                taken.append(row)
+
+    _retrying(f"taking job row {pk}", take)  # the message is already acknowledged
+    if not taken:
+        return
+    row = taken[0]
     if worker:
-        stale = m.JobRow.objects.filter(state=RUNNING, worker=worker).exclude(pk=row.pk)
-        _cut_off_each(list(stale.select_related("project").order_by("pk")), CUT_OFF)
+        try:
+            stale = m.JobRow.objects.filter(state=RUNNING, worker=worker).exclude(pk=row.pk)
+            _cut_off_each(list(stale.select_related("project").order_by("pk")), CUT_OFF)
+        except Exception:  # never in the way of the job just taken
+            log.exception("could not look for stale jobs of %s", worker)
     try:
         store = _open(row)
         store.append("events", job_event(JOB_STARTED, row.job_id, row.name, row.stage))
