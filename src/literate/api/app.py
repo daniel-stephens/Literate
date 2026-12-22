@@ -704,14 +704,10 @@ def create_app(
         A declared ``Content-Length`` over the cap is refused before anything is read, and the
         body is read in chunks that stop once the cap is passed.
         """
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > gather.MAX_UPLOAD_BYTES:
-            raise gather.upload_too_big()
+        gather.check_declared_upload_size(request.headers.get("content-length"))
         buffer = bytearray()
         async for chunk in request.stream():
-            buffer += chunk
-            if len(buffer) > gather.MAX_UPLOAD_BYTES:
-                raise gather.upload_too_big()
+            gather.collect_upload([chunk], buffer)
         return await run_in_threadpool(gather.upload, context, slug, name, bytes(buffer), by)
 
     @app.get("/projects/{slug}/attachments")

@@ -356,6 +356,22 @@ def test_upload_name_clash_and_size(
     assert flow.store.list_files() == ["paper.pdf"]
 
 
+def test_an_upload_larger_than_djangos_memory_limit_is_accepted(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """A PDF over Django's 2.5 MB ``DATA_UPLOAD_MAX_MEMORY_SIZE`` is read from the stream, on
+    both servers (the body is never read through ``request.body``)."""
+    _at_upload(tmp_path)
+    pdf = make_pdf([["A long paper", "Its text."]])
+    big = pdf + b"\n%" + b"x" * (3 * 1024 * 1024) + b"\n"  # a comment after %%EOF: still a PDF
+    assert len(big) > 2_621_440
+    response = client.put(f"/projects/up/files/big.pdf?by={HUMAN}", content=big)
+    assert response.status_code == 200, response.text
+    (item,) = response.json()["items"]
+    assert item["file"] == "big.pdf"
+    assert client.get("/projects/up/papers").json()["papers"]
+
+
 def test_the_chunked_cap_refuses_a_body_without_a_length(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

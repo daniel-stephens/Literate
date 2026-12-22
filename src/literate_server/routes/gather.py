@@ -58,17 +58,10 @@ class InlinePdf(StreamingHttpResponse):
 
 
 def _read_upload(request: HttpRequest) -> bytes:
-    """The request body, refused with 422 once it passes :data:`~literate.api.gather.
-    MAX_UPLOAD_BYTES` (a declared ``Content-Length`` over it before anything is read)."""
-    declared = request.headers.get("Content-Length", "")
-    if declared.isdigit() and int(declared) > gather.MAX_UPLOAD_BYTES:
-        raise gather.upload_too_big()
-    buffer = bytearray()
-    while chunk := request.read(UPLOAD_READ_BYTES):
-        buffer += chunk
-        if len(buffer) > gather.MAX_UPLOAD_BYTES:
-            raise gather.upload_too_big()
-    return bytes(buffer)
+    """The request body, read from the stream in chunks under the cap (never ``request.body``,
+    which Django refuses over ``DATA_UPLOAD_MAX_MEMORY_SIZE``, 2.5 MB)."""
+    gather.check_declared_upload_size(request.headers.get("Content-Length"))
+    return gather.collect_upload(iter(lambda: request.read(UPLOAD_READ_BYTES), b""))
 
 
 def register(api: NinjaAPI, ctx: ApiContext) -> None:

@@ -11,7 +11,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from datetime import date
 from typing import Any, BinaryIO
 from urllib.parse import quote
@@ -113,6 +113,26 @@ def edit_plan(ctx: ApiContext, slug: str, body: PlanEdit) -> dict[str, Any]:
 def upload_too_big() -> InputError:
     """The refusal of an upload over :data:`MAX_UPLOAD_BYTES`."""
     return InputError(f"the upload is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+
+
+def check_declared_upload_size(content_length: str | None) -> None:
+    """Refuse an upload whose declared ``Content-Length`` is over the cap, before anything is
+    read (the shape of ``literate.api.scoping.check_declared_size``, #490)."""
+    declared = content_length or ""
+    if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
+        raise upload_too_big()
+
+
+def collect_upload(chunks: Iterable[bytes], buffer: bytearray | None = None) -> bytes:
+    """Read an upload's body from ``chunks``, stopping once the cap is passed (a 422); the shape
+    of ``literate.api.scoping.collect_capped`` (#490). Never ``request.body`` on Django, which
+    refuses a body over ``DATA_UPLOAD_MAX_MEMORY_SIZE`` (2.5 MB)."""
+    buffer = buffer if buffer is not None else bytearray()
+    for chunk in chunks:
+        buffer += chunk
+        if len(buffer) > MAX_UPLOAD_BYTES:
+            raise upload_too_big()
+    return bytes(buffer)
 
 
 def upload(ctx: ApiContext, slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
