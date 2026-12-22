@@ -10,7 +10,9 @@ job_event`); the row is what every web process reads: a project with a queued or
 refuses writes (409), and ``GET …/jobs/{id}`` answers from it.
 
 **Cut-off jobs.** When the worker starts (:func:`recover`, on Celery's ``worker_ready``), a job
-that is still ``running`` was cut off by the worker stopping: it is recorded ``job.failed`` with
+that is still ``running`` was cut off by the worker stopping; when the worker starts a pool
+process (:func:`reap_lost`, on ``worker_process_init``), a job whose pool process (``worker``,
+``<hostname>:<pid>``) has died was cut off with it. Such a job is recorded ``job.failed`` with
 :data:`~literate.api.jobs.CUT_OFF` as its error, the checkpoint it was drafting fails with that
 reason, and its row ends ``failed``, so the person can start it again. A job still ``queued`` is
 sent again, in case its message was lost with the worker (a message for a job that is no longer
@@ -22,12 +24,14 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
+import socket
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from celery.signals import worker_ready
+from celery.signals import worker_process_init, worker_ready
 from django.db import connections, transaction
 from django.utils import timezone
 from pydantic_core import to_jsonable_python
@@ -47,6 +51,7 @@ from literate.core.jobs import (
     run_job,
     submit_lock,
 )
+from literate.core.models import Event
 from literate.core.store_api import Store
 from literate.runtime.select import make_runtime
 from literate_server.celery import app
@@ -128,7 +133,7 @@ class CeleryJobs:
         try:
             run.delay(row.pk)
         except Exception as exc:  # no broker: the job never runs, and the project is freed
-            _end(store, row, FAILED, error=f"the job could not be queued: {exc}")
+            _end(row, FAILED, error=f"the job could not be queued: {exc}")
             raise
         return job_id
 
@@ -160,22 +165,57 @@ class CeleryJobs:
         active = m.JobRow.objects.filter(files_dir=str(self._files_dir), state__in=ACTIVE)
         while active.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
+        if active.exists():
+            log.warning("jobs on %s still active after %.0f s", self._files_dir, timeout)
         connections.close_all()
 
 
-def _end(
-    store: Store, row: m.JobRow, state: str, *, error: str | None = None, result: Any = None
-) -> None:
+def _retrying(what: str, write: Callable[[], None]) -> None:
+    """Run ``write``; if it fails, once more on new database connections (the old one may have
+    dropped with the error the job ended on)."""
+    try:
+        write()
+    except Exception:
+        log.exception("%s failed; trying again on a new connection", what)
+        connections.close_all()
+        write()
+
+
+def _ending(store: Store, job_id: str) -> Event | None:
+    """The ``job.done`` or ``job.failed`` already written for ``job_id``, if any."""
+    for event in store.read("events"):
+        if event.kind in (JOB_DONE, JOB_FAILED) and event.data.get("job_id") == job_id:
+            return event
+    return None
+
+
+def _open(row: m.JobRow) -> PostgresStore:
+    return PostgresStore.open(Path(row.files_dir), row.project.slug)
+
+
+def _end(row: m.JobRow, state: str, *, error: str | None = None, result: Any = None) -> None:
     """Write the job's ``job.done``/``job.failed`` event, then end its row (in that order, so a
-    job reads ``running`` until its end is in the log). The row ends even if the event cannot be
+    job reads ``running`` until its end is in the log). Each write is tried again on a new
+    connection, the event is not written twice, and the row ends even if the event cannot be
     written, so the project is never left busy."""
     kind = JOB_DONE if state == DONE else JOB_FAILED
+    if error is not None:
+        error = error.replace("\x00", "")  # the store refuses a NUL (decisions/478.md)
     extra = {} if error is None else {"error": error}
-    try:
-        store.append("events", job_event(kind, row.job_id, row.name, row.stage, **extra))
-    finally:
+
+    def append() -> None:
+        store = _open(row)
+        if _ending(store, row.job_id) is None:
+            store.append("events", job_event(kind, row.job_id, row.name, row.stage, **extra))
+
+    def save() -> None:
         row.state, row.error, row.result, row.ended = state, error, result, timezone.now()
         row.save(update_fields=["state", "error", "result", "ended"])
+
+    try:
+        _retrying(f"writing the end of {row.job_id}", append)
+    finally:
+        _retrying(f"ending the row of {row.job_id}", save)
 
 
 @app.task(name="literate.run_job")  # type: ignore[misc]  # Celery is untyped
@@ -183,7 +223,7 @@ def run(pk: int) -> None:
     """Run the queued job ``pk`` (the worker's one task); a job that is no longer queued (a second
     message for it, or one already failed) is left alone."""
     try:
-        execute(pk)
+        execute(pk, worker=f"{socket.gethostname()}:{os.getpid()}")
     finally:
         connections.close_all()
 
@@ -191,9 +231,11 @@ def run(pk: int) -> None:
 def execute(pk: int, worker: str = "") -> None:
     """Take the job ``pk`` if it is queued, run its kind, and record how it ended.
 
-    An exception the job raises is its failure (``job.failed`` with the error). Anything that
-    stops the process mid-job (the worker killed, ``SystemExit``) leaves the row ``running``,
-    which :func:`recover` fails when the worker starts again.
+    ``worker`` (``<hostname>:<pid>``) is the process that runs it, kept on the row so a job whose
+    process died can be found (:func:`reap_lost`). An exception raised by the job, or while
+    opening its project or converting its result, is its failure (``job.failed`` with the
+    error). Anything that stops the process mid-job (the worker killed, ``SystemExit``) leaves
+    the row ``running``, which :func:`reap_lost` or :func:`recover` fails.
     """
     with transaction.atomic():
         row = (
@@ -206,34 +248,94 @@ def execute(pk: int, worker: str = "") -> None:
             return
         row.state, row.started, row.worker = RUNNING, timezone.now(), worker or None
         row.save(update_fields=["state", "started", "worker"])
-    store = PostgresStore.open(Path(row.files_dir), row.project.slug)
     try:
+        store = _open(row)
         store.append("events", job_event(JOB_STARTED, row.job_id, row.name, row.stage))
         env = JobEnv(store, runtime_chooser(_factory))
-        result = run_job(row.kind, env, row.args)
+        result = to_jsonable_python(run_job(row.kind, env, row.args))
     except Exception as exc:  # the job failed: recorded, and the project accepts writes again
         log.info("job %s of %s failed: %s", row.job_id, row.project.slug, exc)
-        _end(store, row, FAILED, error=f"{type(exc).__name__}: {exc}")
+        _end(row, FAILED, error=f"{type(exc).__name__}: {exc}")
     else:
-        _end(store, row, DONE, result=to_jsonable_python(result))
+        _end(row, DONE, result=result)
+
+
+def _cut_off(row: m.JobRow, reason: str) -> bool:
+    """End a ``running`` row whose process is gone; whether the job was cut off. If its end
+    event was written before the process stopped, the row ends as that event says (``False``);
+    otherwise the job is recorded as cut off (:func:`~literate.api.jobs.record_cut_off`) and the
+    row ends ``failed``."""
+    store = _open(row)
+    ended = _ending(store, row.job_id)
+    if ended is not None:
+        state = DONE if ended.kind == JOB_DONE else FAILED
+        error = ended.data.get("error")
+        row.state, row.error, row.ended = state, error, timezone.now()
+        row.save(update_fields=["state", "error", "ended"])
+        return False
+    try:
+        record_cut_off(store, row.kind, row.job_id, row.name, row.stage, reason)
+    finally:
+        row.state, row.error, row.ended = FAILED, reason, timezone.now()
+        row.save(update_fields=["state", "error", "ended"])
+    log.warning("job %s of %s was cut off: recorded as failed", row.job_id, row.project.slug)
+    return True
+
+
+def _cut_off_each(rows: Any, reason: str) -> list[str]:
+    """:func:`_cut_off` every row; one that cannot be recorded is logged and skipped, so the
+    others are still freed."""
+    cut: list[str] = []
+    for row in rows:
+        try:
+            if not _cut_off(row, reason):
+                continue
+        except Exception:
+            log.exception("could not record job %s of %s as cut off", row.job_id, row.project.slug)
+            connections.close_all()
+            with contextlib.suppress(Exception):  # free the project even so
+                m.JobRow.objects.filter(pk=row.pk, state=RUNNING).update(
+                    state=FAILED, error=reason, ended=timezone.now()
+                )
+        cut.append(f"{row.project.slug}/{row.job_id}")
+    return cut
 
 
 def recover(reason: str = CUT_OFF) -> list[str]:
     """Fail every job cut off by a stopped worker and send the queued ones again; the cut-off
-    jobs as ``<slug>/<job id>``. Run when the worker starts."""
-    cut: list[str] = []
-    for row in m.JobRow.objects.filter(state=RUNNING).select_related("project").order_by("pk"):
-        store = PostgresStore.open(Path(row.files_dir), row.project.slug)
-        try:
-            record_cut_off(store, row.kind, row.job_id, row.name, row.stage, reason)
-        finally:
-            row.state, row.error, row.ended = FAILED, reason, timezone.now()
-            row.save(update_fields=["state", "error", "ended"])
-        cut.append(f"{row.project.slug}/{row.job_id}")
-        log.warning("job %s of %s was cut off: recorded as failed", row.job_id, row.project.slug)
+    jobs as ``<slug>/<job id>``. Run when the worker starts. A project that cannot be recovered
+    does not stop the others."""
+    rows = m.JobRow.objects.filter(state=RUNNING).select_related("project").order_by("pk")
+    cut = _cut_off_each(list(rows), reason)
     for pk in m.JobRow.objects.filter(state=QUEUED).order_by("pk").values_list("pk", flat=True):
-        run.delay(pk)
+        try:
+            run.delay(pk)
+        except Exception:
+            log.exception("could not send queued job row %s again", pk)
     return cut
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def reap_lost(hostname: str, reason: str = CUT_OFF) -> list[str]:
+    """Fail the jobs this worker (``hostname``) was running in a pool process that has died (killed
+    for memory, a crash): Celery replaces the process, but the worker itself does not restart, so
+    :func:`recover` does not run. Called each time the worker starts a pool process."""
+    lost = []
+    rows = m.JobRow.objects.filter(state=RUNNING, worker__startswith=f"{hostname}:")
+    for row in rows.select_related("project").order_by("pk"):
+        pid = (row.worker or "").rpartition(":")[2]
+        if pid.isdigit() and not _alive(int(pid)):
+            lost.append(row)
+    return _cut_off_each(lost, reason)
 
 
 @worker_ready.connect  # type: ignore[misc]
@@ -244,3 +346,15 @@ def _on_worker_ready(**_: Any) -> None:
     finally:
         with contextlib.suppress(Exception):
             connections.close_all()  # not shared with the pool's processes
+
+
+@worker_process_init.connect  # type: ignore[misc]
+def _on_pool_process_start(**_: Any) -> None:
+    """A pool process has started, perhaps in place of one that died mid-job."""
+    try:
+        reap_lost(socket.gethostname())
+    except Exception:
+        log.exception("could not look for jobs lost with a pool process")
+    finally:
+        with contextlib.suppress(Exception):
+            connections.close_all()

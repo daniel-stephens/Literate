@@ -3,7 +3,11 @@ off by a stopped worker recorded as failed, and several web processes that agree
 
 from __future__ import annotations
 
+import os
 import re
+import socket
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -12,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from literate.api.jobs import CUT_OFF
-from literate.core.jobs import JOB_FAILED, JOB_QUEUED, JOB_STARTED, JobEnv, job_kind
+from literate.core.jobs import JOB_DONE, JOB_FAILED, JOB_QUEUED, JOB_STARTED, JobEnv, job_kind
 from literate.core.machine import StageMachine
 from literate.runtime.fake import FakeTurn
 from tests.api.backends import ApiBackend
@@ -129,6 +133,178 @@ def test_a_job_cut_off_by_a_stopped_worker_is_failed_and_can_run_again(
     assert again == "job-0002"
     assert _wait(client, again)["state"] == "done"
     assert client.get("/projects/demo").json()["status"] == "awaiting_review"
+
+
+def _dead_pid() -> int:
+    child = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return int(child.stdout)
+
+
+def _start_and_stop(api: TestClient, runtimes: Factory, sent: list[int], worker: str) -> str:
+    """Start a scoping run whose process stops mid-job, as ``worker``; the job id."""
+
+    def stops(messages: Any) -> FakeTurn:
+        raise WorkerStopped
+
+    runtimes.scripts.append(stops)  # type: ignore[arg-type]
+    job_id: str = api.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    from literate_server import jobs
+
+    with pytest.raises(WorkerStopped):
+        jobs.execute(sent[-1], worker=worker)
+    return job_id
+
+
+def test_a_job_whose_pool_process_died_is_failed_while_the_worker_runs_on(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+
+    host = socket.gethostname()
+    sent = _lose_messages(monkeypatch)
+    alive = _start_and_stop(client, factory, sent, f"{host}:{os.getpid()}")
+    assert jobs.reap_lost(host) == []  # its process is alive: still running
+    assert jobs.reap_lost("another-host") == []
+    jobs._on_worker_ready()  # clears it (a restart), so the next job can start
+    dead = _start_and_stop(client, factory, sent, f"{host}:{_dead_pid()}")
+    assert (alive, dead) == ("job-0001", "job-0002")
+    assert jobs.reap_lost(host) == ["demo/job-0002"]
+    job = client.get("/projects/demo/jobs/job-0002").json()
+    assert (job["state"], job["error"]) == ("failed", CUT_OFF)
+    machine = StageMachine(backend.open("demo"))
+    assert (machine.status, machine.failure_reason()) == ("failed", CUT_OFF)
+    assert m_worker(dead).startswith(f"{host}:")
+
+
+def m_worker(job_id: str) -> str:
+    from literate_server.store import models as m
+
+    worker = m.JobRow.objects.get(job_id=job_id).worker
+    assert worker
+    return worker
+
+
+def test_one_project_that_cannot_be_recovered_does_not_stop_the_others(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    first = _start_and_stop(client, factory, sent, "")
+    row = m.JobRow.objects.get(job_id=first)
+    second = m.JobRow.objects.create(
+        project=row.project,
+        job_id="job-0099",
+        kind=row.kind,
+        name="run scoping",
+        stage="scoping",
+        args=row.args,
+        files_dir=row.files_dir,
+        state=jobs.RUNNING,
+    )
+    queued = m.JobRow.objects.create(
+        project=row.project,
+        job_id="job-0100",
+        kind=row.kind,
+        name="run scoping",
+        stage="scoping",
+        args=row.args,
+        files_dir=row.files_dir,
+        state=jobs.QUEUED,
+    )
+    calls: list[str] = []
+
+    def broken_first(store: Any, kind: str, job_id: str, *rest: Any) -> None:
+        calls.append(job_id)
+        if job_id == first:
+            raise RuntimeError("a corrupt project")
+
+    monkeypatch.setattr(jobs, "record_cut_off", broken_first)
+    assert jobs.recover() == [f"demo/{first}", "demo/job-0099"]
+    assert calls == [first, "job-0099"]
+    states = {r.job_id: r.state for r in m.JobRow.objects.filter(project=row.project)}
+    assert states == {first: "failed", second.job_id: "failed", queued.job_id: "queued"}
+    assert sent[-1] == queued.pk  # the queued job is still sent again
+
+
+def test_a_job_that_ended_before_its_row_did_is_closed_as_it_ended(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    factory.scripts.append([FakeTurn.final(OUTPUT)])
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    jobs.execute(sent[0])
+    m.JobRow.objects.filter(job_id=job_id).update(state=jobs.RUNNING)  # stopped before the save
+    assert jobs.recover() == []
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "done"
+    assert [kind for kind, _ in _job_events(backend)] == [JOB_QUEUED, JOB_STARTED, JOB_DONE]
+
+
+@job_kind("test.nul-error")
+def _fails_with_a_nul(env: JobEnv, args: dict[str, Any]) -> None:
+    raise ValueError("bad\x00text")
+
+
+def test_an_end_that_cannot_be_written_at_first_is_written_on_a_new_connection(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    m.JobRow.objects.filter(job_id=job_id).update(kind="test.nul-error")
+    real_save = m.JobRow.save
+    saves: list[int] = []
+
+    def drops_once(self: Any, *args: Any, **kwargs: Any) -> None:
+        saves.append(1)
+        if len(saves) == 2:  # the first save of the job's end (the first is taking the row)
+            raise ConnectionError("the database connection dropped")
+        real_save(self, *args, **kwargs)
+
+    monkeypatch.setattr(m.JobRow, "save", drops_once)
+    jobs.execute(sent[0])
+    job = client.get(f"/projects/demo/jobs/{job_id}").json()
+    assert (job["state"], job["error"]) == ("failed", "ValueError: badtext")
+    ends = [data for kind, data in _job_events(backend) if kind == JOB_FAILED]
+    assert ends == [{"job_id": job_id, "name": "run scoping", "error": "ValueError: badtext"}]
+
+
+def test_recovery_runs_when_the_worker_and_its_pool_processes_start(
+    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate_server import jobs
+
+    calls: list[str] = []
+    monkeypatch.setattr(jobs, "recover", lambda: calls.append("recover"))
+    monkeypatch.setattr(jobs, "reap_lost", lambda host: calls.append(host))
+    jobs._on_worker_ready()
+    from celery.signals import worker_process_init
+
+    worker_process_init.send(sender=None)
+    assert calls == ["recover", socket.gethostname()]
 
 
 def test_a_queued_job_is_sent_again_and_runs_once(

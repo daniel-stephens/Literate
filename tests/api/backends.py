@@ -327,7 +327,8 @@ def celery_worker() -> Iterator[Any]:
     from literate_server.celery import app
 
     app.conf.broker_url = "memory://"
-    worker_ready.disconnect(jobs._on_worker_ready)
+    # recovery is connected to the worker's start (a test, since every Django test needs it)
+    assert worker_ready.disconnect(jobs._on_worker_ready)
     with start_worker(
         app, pool="threads", concurrency=4, perform_ping_check=False, shutdown_timeout=30
     ) as worker:

@@ -86,7 +86,7 @@ store refuses a value still holding one (`NulCharacterError`, a `StoreError`) be
 
 | table | columns | key and notes |
 |---|---|---|
-| `jobs` | `project_id`, `job_id` text, `kind`, `name`, `stage` null, `args` JSONB, `files_dir`, `state` (`queued`, `running`, `done`, `failed`), `result` JSONB null, `error` null, `worker` null, `queued`, `started` null, `ended` null | unique `(project_id, job_id)`. Not a record of the review (the `job.*` events are): the worker updates `state` as the job runs. A project with a `queued` or `running` row refuses writes. |
+| `jobs` | `project_id`, `job_id` text, `kind`, `name`, `stage` null, `args` JSONB, `files_dir`, `state` (`queued`, `running`, `done`, `failed`), `result` JSONB null, `error` null, `worker` (`<hostname>:<pid>` of the pool process) null, `queued`, `started` null, `ended` null | unique `(project_id, job_id)`. Not a record of the review (the `job.*` events are): the worker updates `state` as the job runs. A project with a `queued` or `running` row refuses writes. |
 
 ## The data bundle
 
