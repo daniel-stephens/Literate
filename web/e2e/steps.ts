@@ -16,12 +16,22 @@ export function stage(page: Page, name: string): Locator {
   return page.getByRole("navigation", { name: "Review stages" }).getByRole("button", { name });
 }
 
+/** Log in on the log-in page every visit without a session shows (H12-1). */
+export async function logIn(page: Page): Promise<void> {
+  const form = page.getByRole("form", { name: "Log in" });
+  await form.getByRole("textbox", { name: "Username" }).fill(process.env.LITERATE_E2E_USER ?? "dana");
+  await form.getByLabel("Password").fill(process.env.LITERATE_E2E_PASSWORD ?? "");
+  await form.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+}
+
 /** Create a review of ``type`` from the home page and approve its settings. */
 export async function startReview(page: Page, type: "Scoping" | "Systematic"): Promise<string> {
   const title = `${type} journey ${Date.now()}`; // a new project id on every run
   // the page may talk to the UI's own server only: no other host is ever reached
   await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
   await page.goto("/");
+  await logIn(page);
   await page.getByRole("textbox", { name: "Your name" }).fill("dana");
   await page.getByRole("textbox", { name: "Review title" }).fill(title);
   await page.getByRole("radio", { name: new RegExp(`^${type}`) }).check();

@@ -15,8 +15,13 @@ from tests.api.backends import route_table
 pytestmark = pytest.mark.postgres  # Django is set up only with a database (tests/conftest.py)
 
 GROUPS = {f"H10-4{letter}" for letter in "abcdefgh"}
-OWN = {("GET", "/health")}
-"""Routes of the server itself, not ported from the FastAPI app (H10-1)."""
+OWN = {
+    ("GET", "/health"),
+    ("POST", "/auth/login"),  # logins (H12-1, literate_server.auth)
+    ("POST", "/auth/logout"),
+    ("GET", "/auth/me"),
+}
+"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1)."""
 
 
 def _server_routes() -> dict[tuple[str, str], Callable[..., Any]]:

@@ -6,7 +6,9 @@ Starts what production runs, on the fake runtime playing ``web/e2e/script.json``
   compose.dev.yaml through ``scripts/dev-db.sh``), migrated, so runs never see each other's reviews;
 - a Celery worker on Redis (``REDIS_URL``, else ``scripts/dev-redis.sh``), on a queue of this run
   (``LITERATE_CELERY_QUEUE``), so it never takes another server's jobs (and empties none);
-- the ASGI server (uvicorn, two processes) on ``--port``, serving ``/api``.
+- the ASGI server (uvicorn, two processes) on ``--port``, serving ``/api``;
+- a user the journeys log in as (``LITERATE_E2E_USER``, ``LITERATE_E2E_PASSWORD``: H12-1), made with
+  ``adduser`` (defaults :data:`E2E_USER` and :data:`E2E_PASSWORD`, test-only, never a real account).
 
 No LLM key and no database key reaches the server, and searching is off. On SIGTERM or SIGINT
 (Playwright's ``gracefulShutdown``) it stops both processes and drops the database, unless
@@ -32,6 +34,9 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = Path(sys.executable).parent
+E2E_USER = "dana"
+E2E_PASSWORD = "e2e-journeys-only-password"
+"""The browser tests' account (web/playwright.config.ts passes the same)."""
 KEYS = ("OPENALEX_EMAIL",)
 """Settings that are keys without the ``_API_KEY`` ending."""
 
@@ -129,6 +134,15 @@ def main() -> int:
         say(f"database {name}")
         python = str(BIN / "python")
         subprocess.run([python, "-m", "literate_server", "migrate", "-v", "0"], env=env, check=True)
+        user = os.environ.get("LITERATE_E2E_USER") or E2E_USER
+        password = os.environ.get("LITERATE_E2E_PASSWORD") or E2E_PASSWORD
+        subprocess.run(
+            [python, "-m", "literate_server", "adduser", user, "--password-stdin"],
+            env=env,
+            input=f"{password}\n".encode(),
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
         celery = [str(BIN / "celery"), "-A", "literate_server.celery"]
         children.append(
             subprocess.Popen([*celery, "worker", "--loglevel=WARNING", "--concurrency=2"], env=env)

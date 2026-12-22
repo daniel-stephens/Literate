@@ -185,6 +185,8 @@ def test_no_route_lets_an_agent_advance() -> None:
     routes = set(_server_routes())
     writes = {(m, p) for m, p in routes if m in {"POST", "PUT", "PATCH", "DELETE"}}
     assert writes == {
+        ("POST", "/auth/login"),  # a session; no project is touched (H12-1)
+        ("POST", "/auth/logout"),
         ("POST", "/projects"),
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/approve"),
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/send-back"),
@@ -629,7 +631,10 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
             "raw_path": path.encode(),
             "query_string": b"new_only=true",
             "root_path": "",
-            "headers": [(b"host", b"testserver")],
+            "headers": [  # the client's session (H12-1)
+                (b"host", b"testserver"),
+                (b"cookie", "; ".join(f"{k}={v}" for k, v in client.cookies.items()).encode()),
+            ],
             "client": ("127.0.0.1", 50000),
             "server": ("testserver", 80),
         }

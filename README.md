@@ -156,6 +156,33 @@ there is one.
 `python -m literate_server <command>` (or `./manage.py`) runs Django's management commands. The image
 (`docker build .`) builds the web UI and runs the server as a non-root user.
 
+### Accounts (logins)
+
+Every `/api` route needs a logged-in account (H12-1); only `/api/health` and the log-in itself are
+open. The web UI's own files are served to anyone (it holds no data); django-ninja's docs page and
+schema (`/api/docs`, `/api/openapi.json`) are not served at all. There is no sign-up page: whoever
+runs the server creates each account. Create the first one after `migrate` (`make server` runs it), from the checkout or in the container:
+
+```
+.venv/bin/python -m literate_server adduser dana                     # asks for the password twice
+.venv/bin/python -m literate_server adduser ada --admin              # an admin (Django superuser)
+printf '%s\n' "$PASSWORD" | .venv/bin/python -m literate_server adduser dana --password-stdin
+.venv/bin/python -m literate_server createsuperuser                  # Django's own, also works
+.venv/bin/python -m literate_server changepassword dana              # a new password
+docker compose -f compose.dev.yaml exec web python -m literate_server adduser dana
+```
+
+`adduser` reads the password from standard input (`--password-stdin`), else `LITERATE_NEW_PASSWORD`,
+else asks at the terminal; it never prints it. Passwords need 12 characters or more and may not be
+common or all digits. (`make server` and the commands above need `DATABASE_URL`: `make server` sets
+it; otherwise `export DATABASE_URL=$(scripts/dev-db.sh)` first.) The web UI shows a log-in page
+until someone logs in (or after the session ends), and a Log out button in its header. Sessions last two weeks; the
+session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` outside `dev`. Writes need the CSRF
+token: `GET /api/auth/me` sets the `csrftoken` cookie and a write sends it back as `X-CSRFToken`. Behind a proxy the browser's origin
+must match the `Host` the server sees (Caddy passes it through); otherwise list the site in
+`DJANGO_CSRF_TRUSTED_ORIGINS` (`https://app.example.org`, comma-separated). The `by` the UI sends
+with a decision is still the "Your name" field until H12-3.
+
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5):
 `make server`, `make web` and `make eval` source `.env` (plain `KEY=value` lines) as shell, so the file
@@ -179,9 +206,13 @@ stops both. Postgres and Redis come from Docker as for `make test`, or from `DAT
 give each agent run its output. The fake runtime starts only when `LITERATE_FAKE_SCRIPT` is set, so
 a real server cannot run on it by accident. The first run downloads Chromium.
 
+The journeys log in first, as `LITERATE_E2E_USER` with `LITERATE_E2E_PASSWORD` (test-only
+defaults in `web/playwright.config.ts`), an account `scripts/e2e_server.py` creates in its new
+database.
+
 `LITERATE_API` is the one setting that says where the API is. Unset, the run starts the API itself;
 `LITERATE_API=http://127.0.0.1:9000 make e2e` tests a Django server that is already running at that
-address with the two variables above. A failed test leaves a trace in `web/test-results/`
+address with the two variables above (and that account, made with `adduser`). A failed test leaves a trace in `web/test-results/`
 (`npx playwright show-trace <trace.zip>`).
 
 ## A review from start to finish

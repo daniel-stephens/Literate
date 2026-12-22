@@ -1,0 +1,97 @@
+"""Logins (H12-1, SPEC §3.10 "Accounts"): every API route behind a Django session.
+
+:class:`LoggedIn` is the API's default auth (:func:`literate_server.api.create_api`): a request
+without a logged-in session answers 401 ``{"detail": "Not logged in"}``, and a write (any method
+but GET, HEAD, OPTIONS, TRACE) from a logged-in session also needs the CSRF token, sent back as the
+``X-CSRFToken`` header from the ``csrftoken`` cookie, else 403. Only ``/api/health`` and
+``POST /api/auth/login`` are open; ``GET /api/auth/me`` runs without a session so it can set the
+CSRF cookie the log-in form needs, and answers 401 itself when nobody is logged in.
+
+Users are created by an admin (``python -m literate_server adduser`` or ``createsuperuser``); there
+is no sign-up. Until H12-3, the ``by`` the browser sends is unchanged.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.contrib import auth
+from django.http import HttpRequest
+from django.middleware.csrf import get_token
+from ninja import NinjaAPI, Schema, Status
+from ninja.errors import AuthenticationError, HttpError
+from ninja.security import SessionAuth
+from ninja.utils import check_csrf
+
+NOT_LOGGED_IN = "Not logged in"
+CSRF_FAILED = "The page's security token is missing or stale: reload the page and try again"
+WRONG_LOGIN = "Wrong username or password"
+
+
+class NotLoggedInError(AuthenticationError):
+    """No logged-in session: 401 ``{"detail": "Not logged in"}``."""
+
+    def __init__(self) -> None:
+        super().__init__(401, NOT_LOGGED_IN)
+
+
+class LoggedIn(SessionAuth):
+    """A logged-in session, checked before the CSRF token, so a request without a session always
+    answers 401 (never 403), whatever its method."""
+
+    def __call__(self, request: HttpRequest) -> Any:
+        """The logged-in user; :class:`NotLoggedInError` without one; 403 for a write without the
+        CSRF token."""
+        user = getattr(request, "user", None)
+        if user is None or not user.is_authenticated:
+            raise NotLoggedInError()
+        _require_csrf(request)
+        return user
+
+
+def _require_csrf(request: HttpRequest) -> None:
+    if check_csrf(request) is not None:  # passes GET, HEAD, OPTIONS and TRACE
+        raise HttpError(403, CSRF_FAILED)
+
+
+class Credentials(Schema):
+    """What the log-in form sends."""
+
+    username: str
+    password: str
+
+
+def _account(request: HttpRequest) -> dict[str, Any]:
+    user = request.user
+    return {"username": user.get_username(), "admin": bool(getattr(user, "is_superuser", False))}
+
+
+def register(api: NinjaAPI) -> None:
+    """Add ``/auth/login``, ``/auth/logout`` and ``/auth/me`` to ``api``."""
+
+    @api.post("/auth/login", auth=None, response={200: dict[str, Any]})
+    def login(request: HttpRequest, body: Credentials) -> dict[str, Any]:
+        """Start a session for a right username and password; 401 and no session otherwise. The
+        CSRF token is required here too (from ``GET /auth/me``), so another site cannot log a
+        browser in to an account of its choosing. Django gives the session a new key and the
+        CSRF cookie a new token on log-in."""
+        _require_csrf(request)
+        user = auth.authenticate(request, username=body.username, password=body.password)
+        if user is None:
+            raise HttpError(401, WRONG_LOGIN)
+        auth.login(request, user)
+        return _account(request)
+
+    @api.post("/auth/logout", response={200: dict[str, Any]})
+    def logout(request: HttpRequest) -> dict[str, Any]:
+        """End the session (its row is deleted, the cookie cleared)."""
+        auth.logout(request)
+        return {}
+
+    @api.get("/auth/me", auth=None, response={200: dict[str, Any], 401: dict[str, str]})
+    def me(request: HttpRequest) -> Status[dict[str, Any]]:
+        """Who is logged in, or 401; either way the response sets the CSRF cookie."""
+        get_token(request)
+        if not request.user.is_authenticated:
+            return Status(401, {"detail": NOT_LOGGED_IN})
+        return Status(200, _account(request))

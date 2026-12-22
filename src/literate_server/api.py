@@ -5,6 +5,9 @@
 per-project lock as a Postgres advisory lock (:mod:`literate_server.locks`). Errors answer as the
 FastAPI app's did (removed in H10-6b), so the web UI saw no change:
 ``{"detail": <message>}`` with the status :data:`~literate.api.context.ERROR_STATUS` gives.
+
+Every route needs a logged-in session (:class:`~literate_server.auth.LoggedIn`, H12-1) except
+``/api/health`` and the log-in routes of :mod:`literate_server.auth`.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from literate.api.context import (
     runtime_chooser,
 )
 from literate.runtime.select import make_runtime
+from literate_server import auth
 from literate_server.jobs import CeleryJobs
 from literate_server.locks import advisory_locks
 from literate_server.store.postgres import PostgresStore
@@ -154,9 +158,17 @@ def create_api(
         projects=projects,
         store_type=PostgresStore,
     )
-    api = LiterateApi(title="Literate", urls_namespace=urls_namespace)
+    api = LiterateApi(
+        title="Literate",
+        urls_namespace=urls_namespace,
+        auth=auth.LoggedIn(),
+        # ninja's docs page and schema are plain views outside `auth`: not served (H12-1)
+        docs_url=None,
+        openapi_url=None,
+    )
     api.context = context
-    api.get("/health", response={200: dict[str, str], 503: dict[str, str]})(health)
+    api.get("/health", auth=None, response={200: dict[str, str], 503: dict[str, str]})(health)
+    auth.register(api)
     for error, status in ERROR_STATUS.items():  # the codes the FastAPI app answered with
         api.add_exception_handler(error, _error_handler(api, status))
     api.add_exception_handler(HttpError, _http_error)

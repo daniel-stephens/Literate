@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
+import type { Session } from "./SignIn";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
 
@@ -20,7 +21,7 @@ function showProject(slug: string) {
   window.location.hash = encodeURIComponent(slug);
 }
 
-export default function App() {
+export default function App({ session }: { session?: Session }) {
   const [person, setPerson] = useState(() => localStorage.getItem(PERSON_KEY) ?? "");
   const [slug, setSlug] = useState(currentSlug);
   const [projects, setProjects] = useState<string[] | null>(null);
@@ -114,6 +115,16 @@ export default function App() {
             onChange={(e) => rememberPerson(e.target.value)}
           />
         </label>
+        {session && (
+          <div className="account">
+            <span>
+              Logged in as <strong>{session.account.username}</strong>
+            </span>
+            <button type="button" onClick={session.logOut}>
+              Log out
+            </button>
+          </div>
+        )}
       </header>
       {error && (
         <p className="error banner" role="alert">

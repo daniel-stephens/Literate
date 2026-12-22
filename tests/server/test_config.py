@@ -96,3 +96,26 @@ def test_the_job_queue_defaults_to_celery_and_can_be_named() -> None:
     assert load({"DATABASE_URL": DB}).celery_queue == "celery"
     named = load({"DATABASE_URL": DB, "LITERATE_CELERY_QUEUE": " literate_e2e_1 "})
     assert named.celery_queue == "literate_e2e_1"
+
+
+def test_csrf_trusted_origins_are_read_and_default_to_none() -> None:
+    assert load(PROD).csrf_trusted_origins == ()
+    config = load(
+        {**PROD, "DJANGO_CSRF_TRUSTED_ORIGINS": " https://app.example.org, http://localhost:5173 "}
+    )
+    assert config.csrf_trusted_origins == ("https://app.example.org", "http://localhost:5173")
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "app.example.org",  # no scheme
+        "ftp://app.example.org",
+        "https://app.example.org/",  # Django compares the Origin exactly: never matches
+        "https://app.example.org/app",
+        "https://",
+    ],
+)
+def test_a_malformed_csrf_trusted_origin_stops_the_start(origin: str) -> None:
+    with pytest.raises(ConfigError, match="DJANGO_CSRF_TRUSTED_ORIGINS must list origins"):
+        load({**PROD, "DJANGO_CSRF_TRUSTED_ORIGINS": f"https://ok.example.org,{origin}"})
