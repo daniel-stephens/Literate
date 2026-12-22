@@ -23,7 +23,7 @@ is in `UNPORTED` there. To port a group: add `src/literate_server/routes/<group>
 functions as the FastAPI routes, through the shared `ApiContext`), remove the group from `UNPORTED`,
 and make its tests pass on both backends: on Django `ProjectFlow.create`/`open` already use Postgres,
 a test that opens `ProjectStore` itself uses `backend.open` instead, and one that edits files on
-disk is marked `@pytest.mark.folder_only("why")`. H10-4a is ported (#487).
+disk is marked `@pytest.mark.folder_only("why")`. Every group, H10-4a to H10-4h, is ported (#486, #488, #499–#506); `UNPORTED` is empty.
 
 A group may be ported in parts: `PARTS` in `tests/api/backends.py` gives each of its routes a part
 by the module of its function, and `UNPORTED` names the parts. H10-4d is ported in two parts:

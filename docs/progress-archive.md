@@ -166,3 +166,16 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-13 20:54Z | #430 H8-13a | #434 | 2 | Merged via #433 (folded in stack order). .env for the server; record registration, funding and competing interests | 8.54 |
 | 2026-12-13 20:54Z | #427 H8-10b | #440 | 2 | Merged via #433 (folded in stack order). the Appraisal page lets a person judge items the agent could not, and correct a design | 8.54 |
 | 2026-12-13 21:01Z | #427 H8-10a | #433 | 4 | Carried #440, #434 and #437, folded in stack order; a 4th verdict was an environment re-run after a load timeout. | 8.54 |
+| 2026-12-13 21:51Z | #443 H8-15 | #445 | 2 | Found by the second live run (N1, N3). | 8.94 |
+| 2026-12-13 22:01Z | #442 H8-14 | #446 | 2 | Found by the second live run (N4): plan and certainty failed without a steer; 4 of 4 succeeded after. | 8.94 |
+| 2026-12-21 15:53Z | #454 H5-18a | #455 | 1 | Finished from a worktree left from 2026-12-14; rebased on main. Its round-1 minors were folded into #456. | 8.94 |
+| 2026-12-21 16:18Z | #451 H5-18b | #456 | 2 | Also fixed #455's minors (long fences, escaped pipes in code). Nit R2-1 deferred: #457. | 8.94 |
+| 2026-12-21 16:45Z | #459 H9-0 | #460 | 2 | Plan became SPEC §3.10 and backlog H9–H14. | 8.94 |
+| 2026-12-21 17:17Z | #463 H9-4 | #464 | 3 | Land gate made fail-closed on the reviewed commit; review.sh waits for CI. | 8.94 |
+| 2026-12-21 17:18Z | #461 H9-2 | #465 | 1 | Approval predated the reviewed-commit line; landed by hand (39 lines after approval). | 8.94 |
+| 2026-12-21 17:34Z | #462 H9-3 | #466 | 3 | Systematic journey split to H9-3b (#467); landed by hand after a CHANGELOG conflict. | 8.94 |
+| 2026-12-21 18:30Z | #472 H10-0b | #474 | 1 | Route table landed first so #473 could close #472. | 8.94 |
+| 2026-12-21 18:34Z | #469 H10-1 | #470 | 1 | Conflict with main resolved; landed by hand. Minors deferred: #471. | 8.94 |
+| 2026-12-21 18:43Z | #472 H10-0 | #473 | 2 | read_events_since skips bad lines, keeps their numbers. | 8.94 |
+| 2026-12-21 19:31Z | #475 H10-2a | #476 | 1 | Event reads moved off the loop; PDF view streams via open_file. | 8.94 |
+| 2026-12-21 19:38Z | #475 H10-2b | #477 | 2 | Restored the lost unsafe-paper-id test. | 8.94 |

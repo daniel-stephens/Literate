@@ -47,8 +47,9 @@ items:
     title: "Browser test of a whole systematic review (split from H9-3)"
     milestone: H9
     depends_on: [H9-3]
-    status: open
+    status: done
     issue: 467
+    pr: 515
   - id: H9-4
     title: "The work loop without its bottlenecks"
     milestone: H9
@@ -88,53 +89,70 @@ items:
     title: "Routes: projects and status"
     milestone: H10
     depends_on: [H10-3]
-    status: open
+    status: done
     issue: 483
+    pr: 488
   - id: H10-4b
     title: "Routes: scoping and chat"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 490
+    pr: 499
   - id: H10-4c
     title: "Routes: gather, uploads and imports"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 491
+    pr: 500
   - id: H10-4d
     title: "Routes: filter, learning, blind screening and full text"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 492
+    pr: 502
   - id: H10-4e
     title: "Routes: review"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 493
+    pr: 503
   - id: H10-4f
     title: "Routes: appraisal"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 494
+    pr: 504
   - id: H10-4g
     title: "Routes: synthesis, exports and reporting"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 495
+    pr: 505
   - id: H10-4h
     title: "Routes: settings and connections"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 496
+    pr: 506
   - id: H10-5
     title: "Stage runs as Celery tasks; interrupted runs fail with a reason and restart; events from Postgres"
     milestone: H10
     depends_on: [H10-4a]
-    status: todo
+    status: done
+    issue: 508
+    pr: 512
   - id: H10-6
     title: "Django serves the web UI; make e2e passes against Django; FastAPI removed"
     milestone: H10
     depends_on: [H9-3, H9-3b, H10-4b, H10-4c, H10-4d, H10-4e, H10-4f, H10-4g, H10-4h, H10-5]
-    status: todo
+    status: open
   - id: H10-7
     title: "Load and failure tests"
     milestone: H10
@@ -149,7 +167,8 @@ items:
     title: "compose.staging, compose.prod and the Caddy project"
     milestone: H11
     depends_on: [H10-6]
-    status: todo
+    status: open
+    issue: 516
   - id: H11-2
     title: "Backups to S3, a tested restore, copy production into staging"
     milestone: H11
