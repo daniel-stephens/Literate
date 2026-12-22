@@ -11,7 +11,7 @@ import pytest
 
 from literate.connectors import arxiv, base
 
-pytest_plugins = ("tests.api.backends",)  # the `backend` fixture: one API suite, two servers
+pytest_plugins = ("tests.api.backends",)  # the `backend` fixture: the API suite on Django
 
 if os.environ.get("DATABASE_URL"):
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "literate_server.settings")
