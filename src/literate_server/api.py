@@ -9,7 +9,6 @@ as a Postgres advisory lock (:mod:`literate_server.locks`). Errors answer as the
 
 from __future__ import annotations
 
-import atexit
 import importlib
 import json
 import logging
@@ -18,7 +17,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
-from django.db import DatabaseError, connection, connections
+from django.db import DatabaseError, connection
 from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Status
 from ninja.errors import HttpError
@@ -26,11 +25,11 @@ from ninja.errors import HttpError
 from literate.api.context import (
     ERROR_STATUS,
     ApiContext,
-    Projects,
     RuntimeFactory,
     runtime_chooser,
 )
 from literate.runtime.select import make_runtime
+from literate_server.jobs import CeleryJobs
 from literate_server.locks import advisory_locks
 from literate_server.store.postgres import PostgresStore
 
@@ -128,11 +127,12 @@ def create_api(
     """The API over the Postgres store, its file bytes under ``files_dir`` (default: the
     ``LITERATE_FILES_DIR`` setting).
 
-    ``runtime_factory`` builds agent runtimes (default :func:`make_runtime`); tests pass one that
-    returns the fake runtime.
+    ``runtime_factory`` builds the runtime a route checks before it starts an agent job (default
+    :func:`make_runtime`); the worker builds the job's own (``literate_server.jobs``). Jobs run in
+    the Celery worker, their state in Postgres, so no request depends on this process (H10-5).
     """
     root = files_dir if files_dir is not None else Path(settings.LITERATE_FILES_DIR)
-    projects = Projects(after_job=connections.close_all)  # a job thread's connection, closed
+    projects = CeleryJobs(root)
     locked, writing = advisory_locks(projects)
     context = ApiContext(
         root=root,
@@ -156,7 +156,5 @@ def create_api(
 
 
 api = create_api()
-"""The server's API (``literate_server.urls``)."""
-# Django under ASGI has no shutdown hook of its own: when the process exits (uvicorn stops on
-# SIGTERM), let the running and queued jobs finish first, as the FastAPI app's lifespan does.
-atexit.register(api.context.projects.close)
+"""The server's API (``literate_server.urls``). It runs no background job itself (the worker
+does), so a web process can stop at any time; the upload's ingest runs inside its request."""
