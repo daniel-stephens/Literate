@@ -30,27 +30,32 @@ from typing import Any, BinaryIO
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from literate import __version__
+from literate.api import answers as answer_routes
 from literate.api import config as config_routes
-from literate.api import gather, screening
+from literate.api import gather, reports, screening
 from literate.api import projects as project_routes
 from literate.api import scoping as scoping_routes
-from literate.api.config import ConfigIn, ConnectorCheckIn, LlmCheckIn
+from literate.api.answers import Answers, Note, Verify
+from literate.api.config import (
+    ConfigIn,
+    ConnectorCheckIn,
+    LlmCheckIn,
+)
 from literate.api.context import (
     ERROR_STATUS,
     ROUTER_MODULES,
     ApiContext,
     Projects,
-    RecordNotFoundError,
     RuntimeFactory,
     runtime_chooser,
     thread_locks,
 )
-from literate.api.gather import PlanEdit, paper_of
+from literate.api.gather import PlanEdit
 from literate.api.projects import (
     GoBack,
     HumanAction,
@@ -80,14 +85,7 @@ from literate.api.screening import (
     ScreeningNoteIn,
 )
 from literate.core.flow import ProjectFlow
-from literate.core.insights import insights
 from literate.core.paths import projects_root
-from literate.core.store import (
-    ProjectStore,
-    UnknownRecordError,
-)
-from literate.core.store_api import Store, StoredFile
-from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.runtime.select import make_runtime
 
 
@@ -108,68 +106,6 @@ class GuideRuleIn(BaseModel):
     criterion: str
     text: str
     from_papers: list[str] = Field(default_factory=list, max_length=100)
-
-
-class AnswerRow(BaseModel):
-    """One answer by a person: found with a quote and page, or not reported."""
-
-    paper: str
-    question: str
-    found: bool = True
-    answer: str = ""
-    quote: str | None = None
-    page: int | None = None
-
-
-class Answers(HumanAction):
-    """Body of ``POST /answers``: like ``literate answer --answer`` / ``--not-reported``."""
-
-    rows: list[AnswerRow] = Field(min_length=1, max_length=1000)
-
-
-class Verify(HumanAction):
-    """Body of ``POST /answers/verify``: like ``literate answer --verify``."""
-
-    paper: str
-    question: str
-
-
-class Note(HumanAction):
-    """Body of ``PUT /notes/{paper}``: like ``literate note``."""
-
-    text: str = Field(max_length=100_000)
-
-
-REPORT_FILE = "report.md"
-"""The name the latest synthesis report version is listed and downloaded under."""
-REPORT_MEDIA_TYPES = {
-    "json": "application/json; charset=utf-8",
-    "md": "text/markdown; charset=utf-8",
-    "bib": "application/x-bibtex; charset=utf-8",
-    "csv": "text/csv; charset=utf-8",
-    "zip": "application/zip",
-}
-
-
-def _report_info(store: Store, name: str) -> StoredFile | None:
-    """Size and time of a report file (the latest report version for :data:`REPORT_FILE`), or
-    ``None`` if it has not been written."""
-    if name == REPORT_FILE:
-        versions = store.list_versions("report")
-        return store.version_info("report", versions[-1]) if versions else None
-    return store.report_artifact_info(name)
-
-
-def _report_bytes(store: Store, name: str) -> bytes | None:
-    """The bytes of a report file (the latest report version for :data:`REPORT_FILE`), or
-    ``None`` if it has not been written."""
-    if name == REPORT_FILE:
-        latest = store.read_latest("report")
-        return latest[1].encode("utf-8") if latest is not None else None
-    try:
-        return store.read_report_artifact_bytes(name)
-    except UnknownRecordError:
-        return None
 
 
 def _inline_pdf(handle: BinaryIO, filename: str) -> StreamingResponse:
@@ -219,7 +155,6 @@ def create_app(
     context = ApiContext(
         root=root, locked=locked, writing=writing, runtime_for=runtime_for, projects=projects
     )
-    flow = context.flow
     app.state.literate = context  # tests reach the context to add probe routes
 
     @app.post("/projects", status_code=201)
@@ -480,76 +415,48 @@ def create_app(
     @app.post("/projects/{slug}/answers")
     def answer(slug: str, body: Answers) -> dict[str, Any]:
         """Record a person's own answers (quote-checked), like ``literate answer``."""
-        rows = [(r.paper, r.question, r.found, r.answer, r.quote, r.page) for r in body.rows]
-        with writing(slug):
-            answers = flow(slug).answer(rows, by=body.by)
-        return {"recorded": [a.model_dump(mode="json") for a in answers]}
+        return answer_routes.answer(context, slug, body)
 
     @app.post("/projects/{slug}/answers/verify")
     def verify(slug: str, body: Verify) -> dict[str, Any]:
         """Verify the agent's current answer as the person's, like ``literate answer --verify``."""
-        with writing(slug):
-            record = flow(slug).verify(body.paper, body.question, by=body.by)
-        return {"recorded": record.model_dump(mode="json")}
+        return answer_routes.verify(context, slug, body)
 
     @app.get("/projects/{slug}/notes/{paper}")
     def read_note(slug: str, paper: str) -> dict[str, Any]:
         """The person's note for ``paper`` (``text`` is null when there is none)."""
-        store = ProjectStore.open(root, slug)
-        paper_of(store, paper)  # 404 for a paper not in the library
-        return {"paper_id": paper, "text": store.read_note(paper)}
+        return answer_routes.read_note(context, slug, paper)
 
     @app.put("/projects/{slug}/notes/{paper}")
     def note(slug: str, paper: str, body: Note) -> dict[str, Any]:
         """Write the person's note for ``paper``, like ``literate note``."""
-        with writing(slug):
-            flow(slug).write_note(paper, body.text, by=body.by)
-        return {"paper_id": paper, "note": f"notes/{paper}.md"}
+        return answer_routes.write_note(context, slug, paper, body)
 
     @app.post("/projects/{slug}/export")
     def export(slug: str) -> dict[str, Any]:
         """Write the PRISMA counts and diagram, BibTeX and CSV tables (``literate export``)."""
-        with writing(slug):
-            files, counts = export_all(ProjectStore.open(root, slug))
-        return {"files": [f"reports/{f}" for f in files], "prisma": counts.model_dump(mode="json")}
+        return reports.export(context, slug)
 
     @app.get("/projects/{slug}/insights")
     def project_insights(slug: str) -> dict[str, Any]:
         """The papers' flow and chart counts, each with the papers behind it (read-only)."""
-        return insights(ProjectStore.open(root, slug)).model_dump(mode="json")
+        return reports.project_insights(context, slug)
 
     @app.get("/projects/{slug}/reports")
     def list_reports(slug: str) -> dict[str, Any]:
         """The export files and the latest synthesis report (``report.md``), each with whether it
         has been written, its size and when."""
-        store = ProjectStore.open(root, slug)
-        files = []
-        for name in (*export_files(store), REPORT_FILE):
-            info = _report_info(store, name)
-            files.append(
-                {
-                    "name": name,
-                    "exists": info is not None,
-                    "bytes": info.size if info is not None else None,
-                    "modified": info.modified.isoformat() if info is not None else None,
-                }
-            )
-        latest = store.list_versions("report")
-        return {"files": files, "report_version": latest[-1] if latest else None}
+        return reports.list_reports(context, slug)
 
     @app.get("/projects/{slug}/reports/{name}")
-    def download_report(slug: str, name: str) -> Response:
+    def download_report(slug: str, name: str) -> StreamingResponse:
         """One export file, or ``report.md`` (the latest synthesis report), as a download."""
-        if name not in (*EXPORT_FILES, *CHECKLIST_2020_FILES, REPORT_FILE):
-            raise RecordNotFoundError(f"no report file {name!r}")
-        content = _report_bytes(ProjectStore.open(root, slug), name)
-        if content is None:
-            raise RecordNotFoundError(f"{name} has not been written yet; export first")
-        filename = f"{slug}-{name}"
-        return Response(
-            content=content,
-            media_type=REPORT_MEDIA_TYPES[name.rsplit(".", 1)[-1]],
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        handle, headers, media_type = reports.open_report(context, slug, name)
+        return StreamingResponse(
+            reports.download_chunks(handle),
+            media_type=media_type,
+            headers=headers,
+            background=BackgroundTask(handle.close),
         )
 
     @app.post("/projects/{slug}/merges")

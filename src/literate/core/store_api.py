@@ -333,6 +333,11 @@ class Store(Protocol):
         generated."""
         ...
 
+    def open_report_artifact(self, name: str) -> BinaryIO:
+        """An artefact opened for binary reading, so a download is streamed rather than read
+        whole; the caller closes it. UnknownRecordError: not generated."""
+        ...
+
     def report_artifact_info(self, name: str) -> StoredFile | None:
         """Name, size and time of an artefact, or ``None`` if not generated."""
         ...

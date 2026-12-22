@@ -48,6 +48,6 @@ def test_each_row_names_its_function_group_and_stream(tmp_path: Path) -> None:
         assert function == f"{endpoint.__module__.rsplit('.', 1)[-1]}.{endpoint.__name__}", path
         assert group in GROUPS and lock in {"write", "read", "no"}, path
         source = inspect.getsource(endpoint)
-        streams_file = "open_file" in source or "FileResponse" in source
+        streams_file = any(s in source for s in ("open_file", "open_report", "FileResponse"))
         expected = "SSE" if "_event_stream" in source else "file" if streams_file else "no"
         assert stream == expected, path

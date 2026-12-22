@@ -43,6 +43,9 @@ ROUTE_MODULES: tuple[str, ...] = (
     "literate_server.routes.screening",  # H10-4d1
     "literate_server.routes.fulltext",  # H10-4d2
     "literate_server.routes.dual",  # H10-4d2
+    "literate_server.routes.appraisal",  # H10-4f
+    "literate_server.routes.reports",  # H10-4g
+    "literate_server.routes.answers",  # H10-4e
     "literate_server.routes.config",  # H10-4h
 )
 """Modules of :mod:`literate_server.routes` with a ``register(api, ctx)`` function, one per port

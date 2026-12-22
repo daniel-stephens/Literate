@@ -280,6 +280,8 @@ def test_writes_wait_for_a_running_job(
     job_id = client.post("/projects/filt/checkpoints/filter/run", json={}).json()["job_id"]
     assert started.wait(5)
     try:  # on Django the test may stop at an unported route: the job must still end
+        # reads take no lock: a note is read while a job runs
+        assert client.get("/projects/filt/notes/p-abs").json()["text"] is None
         for method, path, body in (
             (
                 "post",
@@ -287,7 +289,6 @@ def test_writes_wait_for_a_running_job(
                 {"by": HUMAN, "rows": [{"paper": "p-abs", "decision": "include", "reason": "r"}]},
             ),
             ("post", "/projects/filt/confirmations", {"by": HUMAN}),
-            ("post", "/projects/filt/export", None),
             ("put", "/projects/filt/notes/p-abs", {"by": HUMAN, "text": "x"}),
             ("post", "/projects/filt/checkpoints/filter/submit", {"by": HUMAN}),
             (
@@ -300,6 +301,7 @@ def test_writes_wait_for_a_running_job(
                 "/projects/filt/answers/verify",
                 {"by": HUMAN, "paper": "p-abs", "question": "Q1"},
             ),
+            ("post", "/projects/filt/export", None),
         ):
             response = getattr(client, method)(path, json=body)
             assert response.status_code == 409, path
@@ -339,6 +341,28 @@ def test_more_refusals(client: TestClient, tmp_path: Path) -> None:
         response = client.post(path, json=body)
         assert response.status_code == 422, (path, response.text)
     assert len(flow.store.read("answers")) == before
+
+
+def test_a_nul_in_an_answer_or_a_note_writes_nothing(client: TestClient, tmp_path: Path) -> None:
+    from literate.stages.review import run_review
+    from tests.stages.test_review import _output, _to_review
+
+    flow = ProjectFlow.create(tmp_path, "rev", "Review", "scoping")
+    _to_review(flow, start=False, blank=False)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    run_review(flow, FakeRuntime(lambda m: FakeTurn.final(_output()), tracker), tracker)
+    answers, events = len(flow.store.read("answers")), len(flow.store.read("events"))
+    good = {"paper": "p-long", "question": "Q1", "found": False}
+    batch = client.post(
+        "/projects/rev/answers",
+        json={"by": HUMAN, "rows": [good, {**good, "question": "Q2", "answer": "a\x00b"}]},
+    )
+    assert batch.status_code == 422 and "NUL" in batch.json()["detail"]
+    noted = client.put("/projects/rev/notes/p-two", json={"by": HUMAN, "text": "x\x00y"})
+    assert noted.status_code == 422 and "NUL" in noted.json()["detail"]
+    assert len(flow.store.read("answers")) == answers  # not even the batch's first row
+    assert len(flow.store.read("events")) == events
+    assert flow.store.read_note("p-two") is None
 
 
 def test_upload_name_clash_and_size(
