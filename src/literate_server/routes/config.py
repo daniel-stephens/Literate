@@ -1,0 +1,50 @@
+"""Route group H10-4h of ``docs/port/routes.md``: what the server can run with, the database and
+LLM connection checks, and a review's own configuration.
+
+Each handler wraps the function of :mod:`literate.api.config` that the FastAPI app's route wraps
+too; only the declaration (path, status, how the body is read) is Django's. The checks call the
+databases and the LLM provider and wait for them (up to their time limits); as sync views they run
+on the request's own thread, never on the event loop.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.http import HttpRequest
+from ninja import NinjaAPI
+
+from literate.api import config as routes
+from literate.api.config import ConfigIn, ConnectorCheckIn, LlmCheckIn
+from literate.api.context import ApiContext
+
+
+def register(api: NinjaAPI, ctx: ApiContext) -> None:
+    """Add the configuration routes to ``api``, over ``ctx``."""
+
+    @api.get("/config")
+    def config(request: HttpRequest) -> dict[str, Any]:
+        """What this server can run with: runtimes, models, budget, connectors (no secrets)."""
+        return routes.server_config()
+
+    @api.post("/config/connectors/check")
+    def check_connectors(
+        request: HttpRequest, body: ConnectorCheckIn | None = None
+    ) -> dict[str, Any]:
+        """Run a one-record search on the named databases (default: all) and say how each went."""
+        return routes.connectors_check(body)
+
+    @api.post("/config/llm/check")
+    def check_llm_route(request: HttpRequest, body: LlmCheckIn) -> dict[str, Any]:
+        """Ask an LLM provider for its models: is the connection active, is the model there."""
+        return routes.llm_check(body)
+
+    @api.get("/projects/{slug}/config")
+    def review_config(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """The review's runtime, model, databases and budget (``null`` is the server's default)."""
+        return routes.review_config(ctx, slug)
+
+    @api.put("/projects/{slug}/config")
+    def set_review_config(request: HttpRequest, slug: str, body: ConfigIn) -> dict[str, Any]:
+        """Replace the review's runtime, model, databases and budget; recorded as an event."""
+        return routes.set_review_config(ctx, slug, body)
