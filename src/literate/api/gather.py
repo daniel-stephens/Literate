@@ -42,6 +42,8 @@ PDF_CHUNK_BYTES = 64 * 1024
 """How much of a PDF one chunk of the inline view carries."""
 MAX_EXPORT_BYTES = 20 * 1024 * 1024
 """Largest export file one import may carry (decoded)."""
+MAX_EXPORT_BASE64 = MAX_EXPORT_BYTES * 4 // 3 + 4
+"""Longest ``content_base64`` an import may carry: :data:`MAX_EXPORT_BYTES`, base64-encoded."""
 
 
 class QueryEdit(BaseModel):
@@ -129,10 +131,16 @@ def collect_upload(chunks: Iterable[bytes], buffer: bytearray | None = None) -> 
     refuses a body over ``DATA_UPLOAD_MAX_MEMORY_SIZE`` (2.5 MB)."""
     buffer = buffer if buffer is not None else bytearray()
     for chunk in chunks:
-        buffer += chunk
-        if len(buffer) > MAX_UPLOAD_BYTES:
-            raise upload_too_big()
+        add_upload_chunk(chunk, buffer)
     return bytes(buffer)
+
+
+def add_upload_chunk(chunk: bytes, buffer: bytearray) -> None:
+    """Append one chunk of an upload's body to ``buffer`` in place, refusing it (422) once the
+    cap is passed; nothing is copied (the shape of ``literate.api.scoping.add_capped``, #490)."""
+    buffer += chunk
+    if len(buffer) > MAX_UPLOAD_BYTES:
+        raise upload_too_big()
 
 
 def upload(ctx: ApiContext, slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
@@ -272,7 +280,7 @@ def list_imports(ctx: ApiContext, slug: str) -> dict[str, Any]:
 def create_import(ctx: ApiContext, slug: str, body: ImportIn) -> dict[str, Any]:
     """``POST …/imports``: import one export at ``gather.upload``; 422 with the reason when
     refused."""
-    if len(body.content_base64) > MAX_EXPORT_BYTES * 4 // 3 + 4:
+    if len(body.content_base64) > MAX_EXPORT_BASE64:
         raise InputError(f"the export is larger than {MAX_EXPORT_BYTES // 2**20} MB")
     try:
         data = base64.b64decode(body.content_base64, validate=True)

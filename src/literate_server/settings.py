@@ -11,6 +11,7 @@ from typing import Any
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
+from literate.api.gather import MAX_EXPORT_BASE64
 from literate_server.config import ConfigError, load
 
 try:
@@ -38,6 +39,12 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "literate_server.middleware.JsonErrors",  # 404 and 405 under /api as {"detail"}
 ]
+
+# The largest JSON body a route takes is an import: its export as base64 (MAX_EXPORT_BASE64, about
+# 27 MB for a 20 MB file) plus 1 MiB for the other fields. Django's default (2.5 MB) would refuse an
+# export of about 1.9 MB; over this limit the API answers 422 (literate_server.api). Raw uploads
+# (PDFs, attachments) are read from the stream under their own caps and never reach this limit.
+DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_EXPORT_BASE64 + 1024 * 1024
 
 ROOT_URLCONF = "literate_server.urls"
 ASGI_APPLICATION = "literate_server.asgi.application"

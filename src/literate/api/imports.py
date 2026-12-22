@@ -15,9 +15,7 @@ from fastapi import APIRouter
 
 from literate.api import gather
 from literate.api.context import ApiContext
-from literate.api.gather import MAX_EXPORT_BYTES, ImportIn
-
-__all__ = ["MAX_EXPORT_BYTES", "ImportIn", "router"]
+from literate.api.gather import ImportIn
 
 
 def router(ctx: ApiContext) -> APIRouter:

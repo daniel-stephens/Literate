@@ -707,7 +707,7 @@ def create_app(
         gather.check_declared_upload_size(request.headers.get("content-length"))
         buffer = bytearray()
         async for chunk in request.stream():
-            gather.collect_upload([chunk], buffer)
+            gather.add_upload_chunk(chunk, buffer)
         return await run_in_threadpool(gather.upload, context, slug, name, bytes(buffer), by)
 
     @app.get("/projects/{slug}/attachments")
