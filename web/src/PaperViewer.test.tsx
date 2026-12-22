@@ -174,7 +174,8 @@ describe("PaperViewer: typing in a missing abstract", () => {
   it("keeps the focus and the typed abstract when the page re-renders or another tab is looked at", async () => {
     const withPdf: Paper = { ...BARE, has_pdf: true };
     stub({ "/projects/demo/papers/p-2": withPdf });
-    const { rerender } = render(<PaperViewer slug="demo" paper={withPdf} inLibrary onClose={() => {}} person="dana" />);
+    const onClose = vi.fn();
+    const { rerender } = render(<PaperViewer slug="demo" paper={withPdf} inLibrary onClose={onClose} person="dana" />);
     await userEvent.click(await screen.findByRole("tab", { name: "Details" }));
     await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
     await userEvent.type(screen.getByLabelText("Abstract"), "Half");
@@ -185,6 +186,8 @@ describe("PaperViewer: typing in a missing abstract", () => {
     expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
     // a look at the PDF to copy the rest does not lose it
     await userEvent.click(screen.getByRole("tab", { name: "PDF" }));
+    await userEvent.keyboard("{Escape}"); // nor does Escape while the other tab is showing
+    expect(onClose).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
   });

@@ -30,6 +30,9 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const typing = useRef(false);
   // the abstract being typed lives here, so it survives a look at the PDF or Text tab
   const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => {
+    typing.current = draft !== null && draft.trim() !== (paper.abstract?.trim() ?? "");
+  }, [draft, paper.abstract]);
 
   // once, when the viewer opens: a parent's re-render must not take the focus from the abstract box
   useEffect(() => close.current?.focus(), []);
@@ -198,9 +201,6 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
                 loadFailed={error !== null}
                 draft={draft}
                 setDraft={setDraft}
-                onTyping={(now) => {
-                  typing.current = now;
-                }}
                 onSaved={(saved) => {
                   setPaper((now) => ({ ...now, ...saved }));
                   window.dispatchEvent(new Event(PAPER_CHANGED));
@@ -254,7 +254,6 @@ function AbstractSection({
   loadFailed,
   draft,
   setDraft,
-  onTyping,
   onSaved,
 }: {
   slug: string;
@@ -263,7 +262,6 @@ function AbstractSection({
   loadFailed: boolean;
   draft: string | null;
   setDraft: (draft: string | null) => void;
-  onTyping: (typing: boolean) => void;
   onSaved: (paper: Paper) => void;
 }) {
   const [saving, setSaving] = useState(false);
@@ -273,11 +271,6 @@ function AbstractSection({
   const named = (person ?? "").trim() !== "";
   // a library row says only that there is an abstract; its text comes with the whole record
   const unloaded = !abstract && paper.has_abstract === true;
-  const changed = draft !== null && draft.trim() !== abstract;
-  useEffect(() => {
-    onTyping(changed);
-    return () => onTyping(false);
-  }, [changed, onTyping]);
 
   async function save(text: string) {
     setSaving(true);
