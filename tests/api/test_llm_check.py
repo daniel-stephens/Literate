@@ -218,7 +218,7 @@ def test_check_route(backend: ApiBackend, monkeypatch: pytest.MonkeyPatch, tmp_p
         calls.append(args)
         return {"runtime": "local", "active": True}
 
-    monkeypatch.setattr("literate.api.app.check_llm", fake_check)
+    monkeypatch.setattr("literate.api.config.check_llm", fake_check)
     client = backend.client()
     body = {"runtime": "local", "model": "llama3.1", "base_url": "http://box/v1"}
     assert client.post("/config/llm/check", json=body).json()["active"] is True
