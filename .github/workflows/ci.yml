@@ -46,6 +46,30 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      # The browser tests run against the Django server (H10-6a): Postgres for its store (each run
+      # makes a new database there) and Redis for its Celery worker (scripts/e2e_server.py).
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: literate
+          POSTGRES_USER: literate
+          POSTGRES_PASSWORD: literate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U literate -d literate"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://literate:literate@localhost:5432/literate
+      REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

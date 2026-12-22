@@ -50,3 +50,12 @@ def test_ci_runs_the_browser_tests_in_their_own_job() -> None:
     assert "make setup" in runs and "make e2e" in runs  # H9-3
     assert runs.index("make setup") < runs.index("make e2e")
     assert all("e2e" not in step.get("run", "") for step in workflow["jobs"]["check"]["steps"])
+
+
+def test_ci_gives_the_browser_tests_postgres_and_redis() -> None:
+    """The browser tests run against the Django server (H10-6a): a database and a broker."""
+    job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["e2e"]
+    assert str(job["services"]["postgres"]["image"]).startswith("postgres:")
+    assert str(job["services"]["redis"]["image"]).startswith("redis:")
+    assert job["env"]["DATABASE_URL"].startswith("postgres://")
+    assert job["env"]["REDIS_URL"].startswith("redis://")
