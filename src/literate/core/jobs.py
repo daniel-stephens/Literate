@@ -68,7 +68,10 @@ class JobEnv:
 
 
 JobFunction = Callable[[JobEnv, dict[str, Any]], Any]
-"""A job kind: runs with its environment and its JSON arguments; returns the job's result."""
+"""A job kind: runs with its environment and its JSON arguments; returns the job's result.
+
+In this process the result is passed back as it is (a pydantic model or a dict). A worker in
+another process has to store it, so the Celery part (#511) writes results as JSON there."""
 _KINDS: dict[str, JobFunction] = {}
 
 
