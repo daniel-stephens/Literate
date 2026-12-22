@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.reporting import REPORTING_UPDATED
 from literate.export.prisma2020 import prisma_2020_checklist

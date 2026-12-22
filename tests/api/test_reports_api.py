@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.api.reports import DOWNLOAD_CHUNK_BYTES, download_chunks
 from literate.core.flow import ProjectFlow
@@ -75,7 +75,7 @@ def test_an_export_is_listed_and_each_file_downloads(client: TestClient, flow: P
 def test_a_download_closes_the_stores_handle(
     client: TestClient, flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The handle ``open_report`` gave is closed once the body is sent, on both servers."""
+    """The handle ``open_report`` gave is closed once the body is sent, on the server."""
     from literate.api import reports
 
     assert client.post("/projects/rev/export").status_code == 200

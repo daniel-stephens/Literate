@@ -1,4 +1,4 @@
-"""The configuration routes and the write lock (H10-4h, #496): on both servers, a review's config
+"""The configuration routes and the write lock (H10-4h, #496): on the server, a review's config
 is not changed while a run holds the project, while reading it and the connection checks, which
 take no lock, still answer; and a NUL is refused before anything is written or called."""
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
 from literate.runtime.fake import FakeTurn

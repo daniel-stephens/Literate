@@ -38,7 +38,9 @@ def test_the_scan_catches_a_forbidden_import(tmp_path: Path) -> None:
 
 def test_importing_literate_and_its_api_loads_no_django() -> None:
     code = (
-        "import sys, literate, literate.cli, literate.api.app, literate.api.jobs\n"
+        "import sys, pkgutil, importlib, literate, literate.cli, literate.api\n"
+        "for m in pkgutil.iter_modules(literate.api.__path__):\n"
+        "    importlib.import_module('literate.api.' + m.name)\n"
         "roots = {'django', 'celery', 'literate_server'}\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in roots)\n"
         "assert not bad, bad\n"
