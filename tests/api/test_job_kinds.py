@@ -51,9 +51,8 @@ def test_routes_start_jobs_only_through_the_registry() -> None:
     ingest jobs name theirs too (``literate.ingest.upload``)."""
     for path in API.glob("*.py"):
         text = path.read_text(encoding="utf-8")
-        if path.name != "context.py":
-            for call in ("JobRunner(", ".runner(", ".claim("):
-                assert call not in text, (path.name, call)
+        for call in ("JobRunner(", ".runner(", ".claim("):
+            assert call not in text, (path.name, call)
 
 
 def test_a_jobs_events_and_status(

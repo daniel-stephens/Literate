@@ -545,12 +545,12 @@ returns a `JobOutcome` per job (result or error and exception) in submission ord
 in one job never stops the next (anything a job raises, `SystemExit` included, is recorded and the
 worker carries on). The runner's lock is held while a job runs and while any `job.*` event is
 written, so a job's store writes never interleave with a `job.queued` from the caller's thread;
-writes made outside the runner while jobs run are the caller's to avoid. The CLI waits for its jobs;
-the API does not. Job ids (`job-0001`, …) continue from the highest `job.queued` id in
-`events.jsonl`, read at each submit under a lock every runner on the project shares, so a CLI
-command, an API restart or an upload's runner beside the API's never reuses an id.
-`submit(name, fn, stage=)` puts that stage on the job's events (the runner's default otherwise); the
-API's per-project runner has no default and names each run's checkpoint.
+writes made outside the runner while jobs run are the caller's to avoid. The CLI and the upload's
+ingest use it and wait for their jobs; the server's own jobs run in the Celery worker (see "Jobs on
+the Django server" below). Job ids (`job-0001`, …) continue from the highest `job.queued` id in the
+project's events, read at each submit under a lock every runner on the project in the same
+process shares, so a later command never reuses an id. `submit(name, fn, stage=)` puts that stage on the job's events (the
+runner's default otherwise).
 
 `upload_files(flow, paths, by)` is how a person adds PDFs. It refuses a non-human id, then reads and
 name-checks every path before anything is written (two files with one name, or a name already used
@@ -599,8 +599,8 @@ so that a bad runtime or a missing key is a 422 before anything is written, then
 `start_job(ctx, store, name, kind, args, stage=…)`. The job opens a fresh `ProjectFlow` and builds
 its runtime again from the person's choice (`runtime`, `model` in the args), so it needs nothing
 but its name and arguments, which pass through JSON (`job_args`) even in-process. The job manager
-behind `ctx.projects` has `start(...)` and `status(slug, job_id)`; `Projects` runs jobs on an
-in-process `JobRunner` per project. The event names (`run scoping`, …) and numbering are unchanged.
+behind `ctx.projects` has `start(...)` and `status(slug, job_id)`; on the server it is `CeleryJobs`
+(next section). The event names (`run scoping`, …) and numbering are unchanged.
 
 ### Jobs on the Django server (`literate_server.jobs`, `literate_server.celery`, H10-5)
 
@@ -682,8 +682,7 @@ installed. The API tests' client (`tests/api/backends.py`) is logged in with `fo
 
 The routes' logic is in `literate.api` (no web framework); the Django server declares them under
 `/api` (`literate_server.routes`, `docs/port/routes.md`). Until H10-6b a FastAPI app
-(`literate.api.app`, served by `literate serve`) declared them too; what follows describes the
-behaviour both kept. Routes: `POST /projects` (like `new`), `GET /projects`,
+(`literate.api.app`, served by `literate serve`) declared them too. Routes: `POST /projects` (like `new`), `GET /projects`,
 `GET /projects/{slug}` (like `status --json`), `GET /projects/{slug}/checkpoints/{checkpoint}` (like
 `show --json`), `POST .../approve` and `POST .../send-back` (body `by`, and `note`),
 `PUT /projects/{slug}/checkpoints/scoping/protocol` (body `by`, `text`; like `edit`),
@@ -691,18 +690,24 @@ behaviour both kept. Routes: `POST /projects` (like `new`), `GET /projects`,
 build the same JSON the CLI prints with `--json`, and a test compares them. Approve, send-back and
 edit go through the flow and the machine, so the human-only rule is the machine's; no other route
 writes a checkpoint. Errors are `{"detail": <message>}`: 404 unknown project, 409 refused transition
-or existing project, 422 invalid input, 500 a store that cannot be read or written. Routes run on a
-thread pool, so every write route holds its project's lock (built inside it, the flow replays the
-log it then writes): two approvals sent at once are decided in turn and the second gets 409. The
-status route takes the lock as well (building the machine can repair `project.yaml`); other reads
-take none. `ProjectStore.update_meta` re-reads `project.yaml` and merges under a per-project process
-lock, so a store object opened earlier never writes stale fields back.
+or existing project, 422 invalid input, 500 a store that cannot be read or written. Several web
+processes may serve one project, so every write route holds its project's write lock, a Postgres
+advisory lock (`literate_server.locks`; built inside it, the flow replays the log it then writes):
+two approvals sent at once are decided in turn and the second gets 409. Reads that build the
+machine (which can repair the project's metadata) or need a consistent view, such as the status
+route and `GET /imports`, take the lock without the busy check; the lock column of
+`docs/port/routes.md` says which; other reads take none. A
+write while a job of the project is queued or running is refused from the `jobs` table
+(`CeleryJobs.refuse_if_busy`, see "Jobs on the Django server" above). On the folder store the CLI
+uses, `ProjectStore.update_meta` re-reads `project.yaml` and merges under a per-project process lock,
+so a store object opened earlier never writes stale fields back.
 
-`GET /projects/{slug}/events` is server-sent events read from `events.jsonl` itself (the source of
-truth, so events recorded by the CLI or an agent appear too): every line as a message with `id` = its
-line number, `event` = its `kind` and `data` = the line, then new lines as they are appended (polled
-every 0.5 s, as bytes, so a line without its newline yet waits, even mid-character). `after=N` or `Last-Event-ID: N` resumes after line
-N; `follow=false` ends after the existing lines. A followed stream with no new line for
+`GET /projects/{slug}/events` is server-sent events read from the store's event log
+(`Store.read_events_since`; on the server the Postgres `log_events` table, the source of truth, so
+events a job writes in the Celery worker appear too): every event as a message with `id` = its
+number (the row's `seq`), `event` = its `kind` and `data` = the record, then new events as they are
+written (polled every 0.5 s; only complete records are read). `after=N` or `Last-Event-ID: N`
+resumes after event N; `follow=false` ends after the existing events. A followed stream with no new line for
 `HEARTBEAT_SECONDS` (15 s) sends `event: ping` with no `id`, so a client can tell a live stream from
 a dead one without moving its `Last-Event-ID` (#256).
 
@@ -711,12 +716,13 @@ a dead one without moving its `Last-Event-ID` (#256).
 `POST /projects/{slug}/checkpoints/scoping/run` (body `request`, `question_files` already in `files/`,
 `runtime`, `model`) makes the same checks as `literate run scoping` under the project's write lock
 (checkpoint and status 409; unreadable lists, unknown runtime, missing API key 422; a bug in a runtime
-factory 500), then marks the project busy and submits `run_scoping` to the project's `JobRunner`,
-answering 202 `{job_id}`. `GET /projects/{slug}/jobs/{job_id}` reports `running`, then `done` (the
-`ScopingOutcome` as `result`) or `failed`. While a run is in progress every write route for that
-project, a second run and the chat answer 409, so nothing interleaves with the job's writes.
+factory 500), then starts the `scoping.run` job (`start_job`; the Celery worker runs it, see "Jobs on
+the Django server" above), answering 202 `{job_id}`. `GET /projects/{slug}/jobs/{job_id}` reports
+`running`, then `done` (the `ScopingOutcome` as `result`) or `failed`. While the job is queued or
+running every write route for that project, a second run and the chat answer 409, so nothing
+interleaves with the job's writes.
 Status still answers during a run (it takes the lock but not the busy check); if its machine
-repairs `project.yaml` from a replay a moment older than the job's last transition, only the stage
+repairs the metadata from a replay a moment older than the job's last transition, only the stage
 cache lags, and the next open repairs it from the log (`update_meta` never writes other fields back).
 `POST /projects/{slug}/chat` (body `text`, `runtime`, `model`) runs one `chat_turn` under the write lock
 and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
@@ -1469,6 +1475,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/answers` `{by, rows: [{paper, question, found, answer, quote, page}]}` | `answer` |
 | `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
+| `PUT /projects/{slug}/papers/{paper_id}/abstract` `{by, text}` (a person types in or corrects the abstract, at most 20,000 characters; recorded as a `paper.abstract_set` event; H9-1a) | (web only) |
 | `POST /projects/{slug}/export` | `export` |
 | `GET /projects/{slug}/insights` (the papers' flow and chart counts: `literate.core.insights`) | (API only since H5-17; H5-8) |
 | `GET /projects/{slug}/reports` (each export file in `EXPORT_FILES` order and `report.md`, the latest report version, with `exists`, `bytes`, `modified`; and `report_version`), `GET /projects/{slug}/reports/{name}` (that file as an attachment named `<slug>-<name>`, with its media type; an unknown name or a file not written yet is 404) | (web only; H5-7) |

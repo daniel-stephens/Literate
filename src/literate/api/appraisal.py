@@ -14,10 +14,10 @@
 Route group H10-4f of ``docs/port/routes.md``: the functions here hold the routes' logic;
 ``literate_server.routes.appraisal`` declares them on the Django server. Nothing at module level
 imports a web framework: a refused judgement is an
-:class:`~literate.api.context.InputError` (422) through the servers' handlers. Every write holds
+:class:`~literate.api.context.InputError` (422) through the server's handlers. Every write holds
 the project's write lock (``ctx.writing``) and is refused while a job runs; the view takes the
-lock without refusing (``ctx.locked``). A body holding a NUL character is refused (422) on both
-servers before the lock is taken, and so before the agent's paid run: Postgres cannot store it.
+lock without refusing (``ctx.locked``). A body holding a NUL character is refused (422) before
+the lock is taken, and so before the agent's paid run: Postgres cannot store it.
 """
 
 from __future__ import annotations

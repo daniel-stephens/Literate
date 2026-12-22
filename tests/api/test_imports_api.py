@@ -5,7 +5,11 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+import pytest
+
 from literate.core.flow import ProjectFlow
+from literate.core.models import SearchRun
+from literate.core.store import UnknownRecordError
 from tests.api.backends import ApiBackend
 from tests.ingest.test_upload import HUMAN, _to_upload
 
@@ -38,6 +42,23 @@ def test_import_over_the_api(backend: ApiBackend, tmp_path: Path) -> None:
         (body["run_id"], "Scopus", "Article")
     ]
     assert "records" not in listed[0]
+
+
+def test_an_import_whose_run_cannot_be_read_is_listed_as_missing(
+    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GET /imports`` lists a merged import whose run cannot be read under ``missing``."""
+    _to_upload(ProjectFlow.create(tmp_path, "demo", "Demo", "scoping"))
+    api = backend.client()
+    run_id = api.post("/projects/demo/imports", json=_body()).json()["run_id"]
+
+    def gone(self: object, run_id: str) -> SearchRun:
+        raise UnknownRecordError(f"no search run {run_id}")
+
+    monkeypatch.setattr(type(backend.open("demo")), "read_search_run", gone)
+    body = api.get("/projects/demo/imports").json()
+    assert body["imports"] == []
+    assert body["missing"] == [{"run_id": run_id, "reason": f"no search run {run_id}"}]
 
 
 def test_a_refused_import_over_the_api_writes_nothing(backend: ApiBackend, tmp_path: Path) -> None:

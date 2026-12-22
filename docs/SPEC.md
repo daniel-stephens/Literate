@@ -47,7 +47,7 @@ The harness (`src/literate`) stays a plain Python library that the CLI, the eval
 ```
 CLI (literate …)        Web UI (React)
         \                 /
-         HTTP API + SSE events  ← only the web UI uses this (FastAPI until H10 ends, then Django)
+         HTTP API + SSE events  ← only the web UI uses this (Django, the only server)
                  |
             Project flow  ── stage machine, checkpoints, job queue, budget
                  |
@@ -165,8 +165,8 @@ the human labels come from `eval/labels/*.yaml`.
 ### 3.9 Interfaces
 - **CLI** (`literate`): `new`, `status`, `run <stage>`, `show <stage>`, `approve <stage>`,
   `send-back <stage> --note`, `chat`, `export`, `eval`.
-- **API:** the same operations plus `GET /projects/{id}/events` (server-sent events): a FastAPI app
-  until H10 ends, then django-ninja under `/api` (§3.10).
+- **API:** the same operations plus `GET /projects/{id}/events` (server-sent events): django-ninja
+  under `/api` on the Django server, the only server (§3.10).
 - **Web UI** (`web/`): four screens: (1) stage view with the current draft and Approve / Send back;
   (2) chat panel, always visible; (3) paper table with decisions, reasons and filters (unsure first);
   (4) answer grid, papers × questions, where a cell opens the paper at the quoted page with the quote
@@ -182,10 +182,10 @@ Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the bui
 ```
 - **Package.** `src/literate_server/` is the Django project (settings, urls, apps); `src/literate/` never
   imports it or Django (design rule 8).
-- **API.** django-ninja serves the routes FastAPI served, with the same paths, bodies, status codes and
+- **API.** django-ninja serves the routes FastAPI used to serve, with the same paths, bodies, status codes and
   `{"detail": …}` errors, under `/api`. The web UI calls `/api/*` in development and in production.
   Each route's port group, lock and streaming are in `docs/port/routes.md` (H10-0), kept true by a test.
-  FastAPI and `literate serve` are removed at the end of H10; until then both run.
+  Django is the only server: FastAPI and `literate serve` were removed in H10-6b (#519).
 - **Storage.** Stages and the flow talk to a `Store` interface taken from `ProjectStore` (§3.1). The
   folder store stays for the CLI and `make eval`. The server uses a Postgres store: one row per record
   that the folder store appends as a line, one row per document version, uploaded files and page text

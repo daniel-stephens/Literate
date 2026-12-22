@@ -6,7 +6,7 @@ disagreements, and adjudications.
 paper the person has already decided blind, so it never shows a hidden verdict.
 ``POST /projects/{slug}/dual/adjudications`` records a person's adjudication; the adjudicator may
 be a second named person. Writes hold the project's write lock and are refused while a job runs;
-refusals are 409 (the checkpoint) or 422 (the input) through the servers' handlers.
+refusals are 409 (the checkpoint) or 422 (the input) through the server's handlers.
 
 Route group H10-4d2 of ``docs/port/routes.md``: the functions here hold the routes' logic;
 ``literate_server.routes.dual`` declares them on the Django server. Nothing at module level

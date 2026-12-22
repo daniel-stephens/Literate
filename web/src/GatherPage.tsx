@@ -95,6 +95,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
       paper={viewing.paper}
       inLibrary={viewing.inLibrary}
       onClose={() => setViewing(null)}
+      person={person}
     />
   );
 

@@ -1,5 +1,6 @@
-// Typed client for the LITERATE API (src/literate/api/app.py). Every call goes to /api/*, which
-// Vite proxies to the Django server (`make server`). Errors carry the API's own message ({"detail": ...}).
+// Typed client for the LITERATE API (src/literate_server/routes; the route table is
+// docs/port/routes.md). Every call goes to /api/*, which Vite proxies to the Django server
+// (`make server`). Errors carry the API's own message ({"detail": ...}).
 
 export type Status =
   | "not_started"
@@ -215,7 +216,12 @@ export interface Paper {
   has_pdf?: boolean;
   /** Page text extracted from that PDF. */
   has_text?: boolean;
+  /** The record has an abstract (the filter agent screens on the title and the abstract). */
+  has_abstract?: boolean;
 }
+
+/** Sent on ``window`` when a paper's record changed in the viewer, so open library lists reload. */
+export const PAPER_CHANGED = "literate:paper-changed";
 
 export interface SearchRunRecords {
   run_id: string;
@@ -860,6 +866,8 @@ export const api = {
     call<{ paper_id: string }>("PUT", `/projects/${enc(slug)}/notes/${enc(paper)}`, { by, text }),
   papers: (slug: string) => call<{ papers: Paper[] }>("GET", `/projects/${enc(slug)}/papers`),
   paper: (slug: string, id: string) => call<Paper>("GET", `/projects/${enc(slug)}/papers/${enc(id)}`),
+  setAbstract: (slug: string, by: string, id: string, text: string) =>
+    call<Paper>("PUT", `/projects/${enc(slug)}/papers/${enc(id)}/abstract`, { by, text }),
   pages: (slug: string, id: string) =>
     call<{ pages: { page: number; text: string }[] }>("GET", `/projects/${enc(slug)}/papers/${enc(id)}/pages`),
   pdfUrl: (slug: string, id: string) => `/api/projects/${enc(slug)}/papers/${enc(id)}/pdf`,
