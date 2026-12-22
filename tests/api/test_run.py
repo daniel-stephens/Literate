@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from literate.core.machine import AUTO_APPROVE_ENV
-from literate.core.store import ProjectStore
+from literate.core.store import StoreError
 from literate.runtime.base import AgentResult, AgentTask, RuntimeConfigError, ToolExecutor
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -226,28 +226,53 @@ def test_chat_refusals(
         client.post("/projects/demo/chat", json={"text": "hi", "runtime": "nope"}).status_code
         == 422
     )
-    ProjectStore.create(tmp_path, "bare", "Bare", "scoping")  # no brief
+    backend.store_type.create(tmp_path, "bare", "Bare", "scoping")  # no brief
     factory.scripts.append([FakeTurn.final({"reply": "never used"})])
     no_brief = client.post("/projects/bare/chat", json={"text": "hi"})
     assert no_brief.status_code == 409 and "no brief" in no_brief.json()["detail"]
     assert backend.open("demo").read("chat") == []
 
 
+def test_a_chat_turn_that_fails_after_the_call_keeps_its_cost_and_run(
+    backend: ApiBackend, client: TestClient, factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The paid call is made under the write lock; a write after it that fails is a 500, but
+    the call's cost and its ``agent.run`` are kept (nothing is rolled back on Django)."""
+    store_type: Any = backend.store_type
+    real = store_type.append
+
+    def failing_reply(self: Any, log: Any, record: Any) -> None:
+        if log == "chat" and getattr(record, "role", "") == "agent":
+            raise StoreError("the disk is full")
+        real(self, log, record)
+
+    monkeypatch.setattr(store_type, "append", failing_reply)
+    factory.scripts.append([FakeTurn.final({"reply": "never shown"})])
+    failed = client.post("/projects/demo/chat", json={"text": "where are we?"})
+    assert failed.status_code == 500 and failed.json() == {"detail": "the disk is full"}
+    monkeypatch.undo()
+    store = backend.open("demo")
+    assert len(store.read("costs")) == 1
+    assert [e.stage for e in store.read("events") if e.kind == "agent.run"] == ["chat"]
+    assert [m.role for m in store.read("chat")] == ["user"]
+
+
 def test_job_is_running_until_writes_are_accepted(
-    client: TestClient, factory: Factory, monkeypatch: pytest.MonkeyPatch
+    backend: ApiBackend, client: TestClient, factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Hold the job.done write: in that window writes are refused and the job says running."""
     holding = threading.Event()
     release = threading.Event()
-    real = ProjectStore.append
+    store_type: Any = backend.store_type
+    real = store_type.append
 
-    def slow_done(self: ProjectStore, log: Any, record: Any) -> None:
+    def slow_done(self: Any, log: Any, record: Any) -> None:
         if getattr(record, "kind", "") == "job.done":
             holding.set()
             assert release.wait(5)
         real(self, log, record)
 
-    monkeypatch.setattr(ProjectStore, "append", slow_done)
+    monkeypatch.setattr(store_type, "append", slow_done)
     factory.scripts.append([FakeTurn.final(OUTPUT)])
     job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
     assert holding.wait(5)  # the outcome is stored; job.done is being written
