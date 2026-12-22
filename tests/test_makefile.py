@@ -43,9 +43,20 @@ def test_e2e_is_its_own_target_outside_check() -> None:
         assert "playwright" not in _recipe(target)
     assert "npx playwright test" in _recipe("e2e")
     config = (ROOT / "web" / "playwright.config.ts").read_text()
-    assert 'LITERATE_RUNTIME: "fake"' in config and "LITERATE_FAKE_SCRIPT" in config
-    assert "mkdtempSync" in config  # a temporary projects folder, never the developer's reviews
+    # H10-6a: the Django server, started by scripts/e2e_server.py on the fake runtime
+    assert "scripts/e2e_server.py" in config and "literate serve" not in config
+    launcher = (ROOT / "scripts" / "e2e_server.py").read_text()
+    assert 'LITERATE_RUNTIME="fake"' in launcher and "LITERATE_FAKE_SCRIPT" in launcher
+    assert "CREATE DATABASE" in launcher  # a new database, never the developer's reviews
+    assert "mkdtempSync" in config  # a temporary files folder
     assert "process.env.LITERATE_API" in config  # the one setting that says where the API is
+
+
+def test_web_runs_the_django_server_and_server_reads_env() -> None:
+    # H10-6a: `make web` is the Django server, its worker and Vite; keys come from .env
+    assert "$(MAKE) --no-print-directory server" in _recipe("web")
+    assert "literate serve" not in _recipe("web")
+    assert ". ./.env" in _recipe("server")
 
 
 def test_web_check_runs_lint_build_and_tests() -> None:
@@ -102,3 +113,19 @@ def test_test_target_starts_postgres_only_without_a_database_url() -> None:
     script = (ROOT / "scripts" / "dev-db.sh").read_text()
     assert "docker compose -f compose.dev.yaml" in script and "up -d --wait" in script
     assert "start Docker" in script
+
+
+def test_docker_web_and_worker_get_the_keys_from_an_optional_env_file() -> None:
+    # H10-6a: keys reach the runtimes in Docker from a git-ignored .env, which may be absent
+    import yaml
+
+    compose = yaml.safe_load((ROOT / "compose.dev.yaml").read_text())
+    for service in ("web", "worker"):
+        env_file = compose["services"][service]["env_file"]
+        assert env_file == [{"path": ".env", "required": False}], service
+    example = (ROOT / ".env.example").read_text()
+    settings = [line for line in example.splitlines() if line and not line.startswith("#")]
+    names = {line.split("=")[0] for line in settings}
+    assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "IEEE_API_KEY", "OPENALEX_EMAIL"} <= names
+    assert all(line.endswith("=") for line in settings)  # names only, never a value
+    assert "LITERATE_WEB_DIR=/app/web/dist" in (ROOT / "Dockerfile").read_text()

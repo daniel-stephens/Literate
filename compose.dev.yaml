@@ -1,14 +1,19 @@
 # A laptop's stack (SPEC §3.10): Postgres, Redis, the Django server and the Celery worker that runs
 # its jobs, with the code mounted.
-#   docker compose -f compose.dev.yaml up            then  http://localhost:8001/api/health
+#   docker compose -f compose.dev.yaml up            then  http://localhost:8001/ (the web UI)
 # Postgres is published on a free host port of 127.0.0.1 (`docker compose -f compose.dev.yaml port db
 # 5432` shows it; set LITERATE_DB_PORT to fix one), so several checkouts can run side by side.
-# The FastAPI app (`make web`) keeps port 8000 until H10-6.
+# The web server serves the web UI built into the image and /api. The keys the runtimes and
+# connectors need (OPENAI_API_KEY, …; see .env.example) come from a git-ignored .env beside this
+# file, which may be absent; the settings below win over it.
 # The web server runs LITERATE_WEB_WORKERS processes (default 2): no request depends on one process,
 # because jobs run in the worker and their state is in Postgres (H10-5). uvicorn cannot reload with
 # several processes: after changing the code, `docker compose -f compose.dev.yaml restart web worker`.
 x-app: &app
   build: .
+  env_file:
+    - path: .env
+      required: false
   environment:
     LITERATE_ENV: dev
     DATABASE_URL: postgres://literate:literate@db:5432/literate
