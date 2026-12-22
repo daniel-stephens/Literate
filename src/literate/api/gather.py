@@ -47,6 +47,12 @@ MAX_EXPORT_BASE64 = MAX_EXPORT_BYTES * 4 // 3 + 4
 """Longest ``content_base64`` an import may carry: :data:`MAX_EXPORT_BYTES`, base64-encoded."""
 
 
+class AbstractIn(HumanAction):
+    """Body of ``PUT /papers/{paper_id}/abstract``: the abstract the person typed in."""
+
+    text: str = Field(max_length=20_000)
+
+
 class QueryEdit(BaseModel):
     """One database's query as the person wrote it."""
 
@@ -180,6 +186,7 @@ def paper_summary(paper: PaperRecord) -> dict[str, Any]:
         "pages": paper.page_count,
         "has_pdf": paper.file is not None,
         "has_text": paper.text_path is not None,
+        "has_abstract": bool(paper.abstract and paper.abstract.strip()),
         "url": paper.url,
         "pdf_url": paper.pdf_url,
     }
@@ -204,6 +211,16 @@ def get_paper(ctx: ApiContext, slug: str, paper_id: str) -> dict[str, Any]:
     """``GET …/papers/{paper_id}``: one paper's whole record, and whether it has a PDF and page
     text to show."""
     paper = paper_of(ctx.store(slug), paper_id)
+    return {**paper.model_dump(mode="json"), **paper_summary(paper)}
+
+
+def set_abstract(ctx: ApiContext, slug: str, paper_id: str, body: AbstractIn) -> dict[str, Any]:
+    """``PUT …/papers/{paper_id}/abstract``: put in the abstract of a paper whose record has none
+    (or correct one), with the person's name recorded; returns the paper's whole record, as
+    ``GET`` does."""
+    validate_id(paper_id, "paper id")
+    with ctx.writing(slug):
+        paper = ctx.flow(slug).set_abstract(paper_id, body.text, by=body.by)
     return {**paper.model_dump(mode="json"), **paper_summary(paper)}
 
 

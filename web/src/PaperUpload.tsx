@@ -2,7 +2,7 @@
 // review, not only at Gather's Upload step: the Project and Scoping pages show this card, and the
 // Gather page shows it beside the steps. Each file is uploaded and ingested on its own request.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { api, type Paper, type UploadResult } from "./api";
+import { api, PAPER_CHANGED, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
 
 type Item = UploadResult["items"][number];
@@ -123,7 +123,7 @@ export default function PaperUpload({ slug, person, papers, onChanged }: Omit<Up
         </p>
       </LibraryPanel>
       {viewing && (
-        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />
+        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} person={person} />
       )}
     </>
   );
@@ -147,6 +147,13 @@ const FIND_FROM = 7;
 function useLibrary(slug: string, count: number) {
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // a record changed in the viewer (an abstract typed in): read the list again
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    const changed = () => setChanges((n) => n + 1);
+    window.addEventListener(PAPER_CHANGED, changed);
+    return () => window.removeEventListener(PAPER_CHANGED, changed);
+  }, []);
   useEffect(() => {
     let current = true;
     api
@@ -162,7 +169,7 @@ function useLibrary(slug: string, count: number) {
     return () => {
       current = false;
     };
-  }, [slug, count]);
+  }, [slug, count, changes]);
   return { papers, loadError };
 }
 
@@ -276,6 +283,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
   const [error, setError] = useState<string | null>(null);
   const [uploaded, setUploaded] = useState<Item[]>([]);
   const [find, setFind] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: "title", up: true });
   const [dragging, setDragging] = useState(false);
   const { progress, upload } = useUpload({ slug, person, onChanged, setError, onDone: setUploaded });
@@ -288,6 +296,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
   const needle = find.trim().toLowerCase();
   const shown = all
     .filter((p) => !needle || (p.title || p.id).toLowerCase().includes(needle))
+    .filter((p) => !onlyMissing || p.has_abstract === false)
     .sort((a, b) => {
       const sign = sort.up ? 1 : -1;
       if (sort.key === "title") return sign * (a.title || a.id).localeCompare(b.title || b.id);
@@ -302,6 +311,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
   const years = all.map((p) => p.year).filter((y): y is number => typeof y === "number");
   const span = years.length === 0 ? null : Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
   const unread = all.filter((p) => p.has_pdf && p.has_text === false).length;
+  const noAbstract = all.filter((p) => p.has_abstract === false).length;
 
   function header(key: SortKey, label: string, className?: string) {
     const active = sort.key === key;
@@ -368,6 +378,20 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
                 <span className="warn">{unread} without text</span>
               </>
             )}
+            {noAbstract > 0 && (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  className="link warn"
+                  aria-pressed={onlyMissing}
+                  title={onlyMissing ? "Show every paper" : "Show only the papers without an abstract"}
+                  onClick={() => setOnlyMissing((on) => !on)}
+                >
+                  {noAbstract} without an abstract
+                </button>
+              </>
+            )}
           </p>
         </div>
         <div className="workspace-tools">
@@ -424,6 +448,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
                       {paper.title || paper.id}
                     </button>
                     {fresh.has(paper.id) && <span className="new">New</span>}
+                    {paper.has_abstract === false && <span className="no-abstract">No abstract</span>}
                   </td>
                   <td className="num">{paper.year ?? "—"}</td>
                   <td className="num">{paper.pages ?? "—"}</td>

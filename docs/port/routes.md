@@ -89,6 +89,7 @@ H10-4d1 (the `app.*` screening routes, #497) and H10-4d2 (`fulltext.*` and `dual
 | POST | `/projects/{slug}/merges` | `app.retry_merges` | H10-4a | write | no |
 | GET | `/projects/{slug}/papers` | `app.list_papers` | H10-4c | no | no |
 | GET | `/projects/{slug}/papers/{paper_id}` | `app.get_paper` | H10-4c | no | no |
+| PUT | `/projects/{slug}/papers/{paper_id}/abstract` | `app.set_abstract` | H10-4c | write | no |
 | GET | `/projects/{slug}/papers/{paper_id}/pdf` | `app.get_paper_pdf` | H10-4c | no | file |
 | GET | `/projects/{slug}/papers/{paper_id}/pages` | `app.get_paper_pages` | H10-4c | no | no |
 | GET | `/projects/{slug}/searches/{run_id}` | `app.get_search_run` | H10-4c | no | no |

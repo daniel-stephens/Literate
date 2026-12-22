@@ -55,7 +55,7 @@ from literate.api.context import (
     runtime_chooser,
     thread_locks,
 )
-from literate.api.gather import PlanEdit
+from literate.api.gather import AbstractIn, PlanEdit
 from literate.api.projects import (
     GoBack,
     HumanAction,
@@ -467,6 +467,12 @@ def create_app(
     def get_paper(slug: str, paper_id: str) -> dict[str, Any]:
         """One paper's whole record, and whether it has a PDF and page text to show."""
         return gather.get_paper(context, slug, paper_id)
+
+    @app.put("/projects/{slug}/papers/{paper_id}/abstract")
+    def set_abstract(slug: str, paper_id: str, body: AbstractIn) -> dict[str, Any]:
+        """Put in the abstract of a paper whose record has none (or correct one), with the
+        person's name recorded; returns the paper's whole record, as ``GET`` does."""
+        return gather.set_abstract(context, slug, paper_id, body)
 
     @app.get("/projects/{slug}/papers/{paper_id}/pdf")
     def get_paper_pdf(slug: str, paper_id: str) -> StreamingResponse:

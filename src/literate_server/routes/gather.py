@@ -15,7 +15,7 @@ from ninja import NinjaAPI, Status
 
 from literate.api import gather
 from literate.api.context import ApiContext
-from literate.api.gather import ImportIn, PlanEdit
+from literate.api.gather import AbstractIn, ImportIn, PlanEdit
 from literate.api.projects import HumanAction
 
 UPLOAD_READ_BYTES = 64 * 1024
@@ -95,6 +95,14 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def get_paper(request: HttpRequest, slug: str, paper_id: str) -> dict[str, Any]:
         """One paper's whole record, and whether it has a PDF and page text to show."""
         return gather.get_paper(ctx, slug, paper_id)
+
+    @api.put("/projects/{slug}/papers/{paper_id}/abstract")
+    def set_abstract(
+        request: HttpRequest, slug: str, paper_id: str, body: AbstractIn
+    ) -> dict[str, Any]:
+        """Put in the abstract of a paper whose record has none (or correct one), with the
+        person's name recorded; returns the paper's whole record, as ``GET`` does."""
+        return gather.set_abstract(ctx, slug, paper_id, body)
 
     @api.get("/projects/{slug}/papers/{paper_id}/pdf")
     def get_paper_pdf(request: HttpRequest, slug: str, paper_id: str) -> InlinePdf:

@@ -742,6 +742,25 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/projects/demo/files/new.pdf?by=dana"]);
   });
 
+  it("marks the papers without an abstract and can show only those", async () => {
+    server({
+      status: { ...off("gather.upload", "not_started"), papers: 2 },
+      draft: { slug: "demo", checkpoint: "gather.upload" },
+      library: [
+        { id: "p-1", title: "Has one", has_pdf: true, has_text: true, has_abstract: true },
+        { id: "p-2", title: "Lacks one", has_pdf: true, has_text: true, has_abstract: false },
+      ],
+    });
+    await openGather();
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByText("No abstract")).toHaveLength(1);
+    const only = screen.getByRole("button", { name: "1 without an abstract" });
+    await userEvent.click(only);
+    expect(only).toHaveAttribute("aria-pressed", "true");
+    expect(within(table).queryByText("Has one")).not.toBeInTheDocument();
+    expect(within(table).getByText("Lacks one")).toBeInTheDocument();
+  });
+
   it("uploads nothing without a name, dropped or chosen", async () => {
     const calls = server({
       status: { ...off("gather.upload", "not_started"), papers: 1 },

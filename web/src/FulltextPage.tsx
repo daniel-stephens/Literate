@@ -310,7 +310,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
         </div>
       )}
       {viewing && (
-        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />
+        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} person={person} />
       )}
     </div>
   );
