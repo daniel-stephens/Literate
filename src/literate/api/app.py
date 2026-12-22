@@ -35,9 +35,11 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
 from literate import __version__
+from literate.api import answers as answer_routes
 from literate.api import gather, screening
 from literate.api import projects as project_routes
 from literate.api import scoping as scoping_routes
+from literate.api.answers import Answers, Note, Verify
 from literate.api.config import check_all, check_llm, server_config
 from literate.api.context import (
     ERROR_STATUS,
@@ -50,7 +52,7 @@ from literate.api.context import (
     runtime_chooser,
     thread_locks,
 )
-from literate.api.gather import PlanEdit, paper_of
+from literate.api.gather import PlanEdit
 from literate.api.projects import (
     GoBack,
     HumanAction,
@@ -115,36 +117,6 @@ class GuideRuleIn(BaseModel):
     criterion: str
     text: str
     from_papers: list[str] = Field(default_factory=list, max_length=100)
-
-
-class AnswerRow(BaseModel):
-    """One answer by a person: found with a quote and page, or not reported."""
-
-    paper: str
-    question: str
-    found: bool = True
-    answer: str = ""
-    quote: str | None = None
-    page: int | None = None
-
-
-class Answers(HumanAction):
-    """Body of ``POST /answers``: like ``literate answer --answer`` / ``--not-reported``."""
-
-    rows: list[AnswerRow] = Field(min_length=1, max_length=1000)
-
-
-class Verify(HumanAction):
-    """Body of ``POST /answers/verify``: like ``literate answer --verify``."""
-
-    paper: str
-    question: str
-
-
-class Note(HumanAction):
-    """Body of ``PUT /notes/{paper}``: like ``literate note``."""
-
-    text: str = Field(max_length=100_000)
 
 
 REPORT_FILE = "report.md"
@@ -257,7 +229,6 @@ def create_app(
     context = ApiContext(
         root=root, locked=locked, writing=writing, runtime_for=runtime_for, projects=projects
     )
-    flow = context.flow
     app.state.literate = context  # tests reach the context to add probe routes
 
     @app.post("/projects", status_code=201)
@@ -531,31 +502,22 @@ def create_app(
     @app.post("/projects/{slug}/answers")
     def answer(slug: str, body: Answers) -> dict[str, Any]:
         """Record a person's own answers (quote-checked), like ``literate answer``."""
-        rows = [(r.paper, r.question, r.found, r.answer, r.quote, r.page) for r in body.rows]
-        with writing(slug):
-            answers = flow(slug).answer(rows, by=body.by)
-        return {"recorded": [a.model_dump(mode="json") for a in answers]}
+        return answer_routes.answer(context, slug, body)
 
     @app.post("/projects/{slug}/answers/verify")
     def verify(slug: str, body: Verify) -> dict[str, Any]:
         """Verify the agent's current answer as the person's, like ``literate answer --verify``."""
-        with writing(slug):
-            record = flow(slug).verify(body.paper, body.question, by=body.by)
-        return {"recorded": record.model_dump(mode="json")}
+        return answer_routes.verify(context, slug, body)
 
     @app.get("/projects/{slug}/notes/{paper}")
     def read_note(slug: str, paper: str) -> dict[str, Any]:
         """The person's note for ``paper`` (``text`` is null when there is none)."""
-        store = ProjectStore.open(root, slug)
-        paper_of(store, paper)  # 404 for a paper not in the library
-        return {"paper_id": paper, "text": store.read_note(paper)}
+        return answer_routes.read_note(context, slug, paper)
 
     @app.put("/projects/{slug}/notes/{paper}")
     def note(slug: str, paper: str, body: Note) -> dict[str, Any]:
         """Write the person's note for ``paper``, like ``literate note``."""
-        with writing(slug):
-            flow(slug).write_note(paper, body.text, by=body.by)
-        return {"paper_id": paper, "note": f"notes/{paper}.md"}
+        return answer_routes.write_note(context, slug, paper, body)
 
     @app.post("/projects/{slug}/export")
     def export(slug: str) -> dict[str, Any]:
