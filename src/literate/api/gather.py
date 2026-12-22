@@ -1,0 +1,280 @@
+"""Route group H10-4c (``docs/port/routes.md``): queries, uploads, papers, searches and imports.
+
+The logic of these routes, for both servers: the FastAPI app (:mod:`literate.api.app`,
+:mod:`literate.api.imports`) and the Django server (``literate_server.routes.gather``) each wrap
+these functions in their own route declarations. Nothing here imports a web framework; errors are
+the exceptions :data:`~literate.api.context.ERROR_STATUS` maps to a status.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import os
+from collections.abc import Generator
+from datetime import date
+from typing import Any, BinaryIO
+from urllib.parse import quote
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from literate.api.context import ApiContext, InputError, RecordNotFoundError
+from literate.api.projects import HumanAction, start_job
+from literate.core.machine import ApprovalError
+from literate.core.models import PaperRecord
+from literate.core.paths import validate_id
+from literate.core.store import UnknownRecordError
+from literate.core.store_api import Store
+from literate.ingest.exports import ExportFormat
+from literate.ingest.imports import (
+    ImportRefusedError,
+    SearchDetails,
+    SourceType,
+    import_export,
+    imported_runs,
+)
+from literate.ingest.upload import UploadError, upload_data
+from literate.stages.search import edit_query_plan, prepare_plan_edit
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+"""Largest PDF one upload request may carry."""
+PDF_CHUNK_BYTES = 64 * 1024
+"""How much of a PDF one chunk of the inline view carries."""
+MAX_EXPORT_BYTES = 20 * 1024 * 1024
+"""Largest export file one import may carry (decoded)."""
+
+
+class QueryEdit(BaseModel):
+    """One database's query as the person wrote it."""
+
+    database: str
+    query: str
+
+
+class PlanEdit(HumanAction):
+    """Body of a query plan edit: the person's id and the queries they changed or added."""
+
+    queries: list[QueryEdit] = Field(min_length=1)
+
+
+class ImportIn(BaseModel):
+    """Body of an import: the file and the person's account of the search."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    by: str
+    file: str = Field(min_length=1, description="the export's file name, e.g. scopus.ris")
+    content_base64: str = Field(min_length=1)
+    source: str
+    query: str
+    searched_on: date
+    platform: str | None = None
+    limits: str | None = None
+    filters: str | None = None
+    source_type: SourceType = "database"
+    format: ExportFormat | None = None
+    """``None``: from the file's extension, else its content."""
+
+
+def approve_queries(ctx: ApiContext, slug: str, body: HumanAction) -> dict[str, Any]:
+    """``POST …/gather.search/approve-queries``: approve the latest query plan so its queries run
+    (the first gather.search review)."""
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        version = project.approve_queries(by=body.by)
+    return {
+        "approved_plan": version,
+        "checkpoint": project.machine.current_checkpoint,
+        "status": project.machine.status,
+    }
+
+
+def edit_plan(ctx: ApiContext, slug: str, body: PlanEdit) -> dict[str, Any]:
+    """``PUT …/gather.search/plan`` (202): put the person's queries into the plan awaiting review,
+    as a background job: each query is checked again on its database (no LLM), then stored as a
+    new plan version. Refusals (wrong state, unknown database, empty query, not a person) come
+    before the job."""
+    queries = {q.database: q.query for q in body.queries}
+    if len(queries) != len(body.queries):
+        raise InputError("one query per database")
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        try:
+            prepare_plan_edit(project, queries, body.by)
+        except ApprovalError as exc:  # a non-person id is a bad input (422)
+            raise InputError(str(exc)) from exc
+
+        def job() -> dict[str, Any]:
+            return {"plan_version": edit_query_plan(project, queries, body.by)}
+
+        return start_job(ctx, slug, project, "edit queries", job, stage="gather.search")
+
+
+def upload_too_big() -> InputError:
+    """The refusal of an upload over :data:`MAX_UPLOAD_BYTES`."""
+    return InputError(f"the upload is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+
+
+def upload(ctx: ApiContext, slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
+    """``PUT …/files/{name}``: ingest one PDF (the request body, already read under the cap),
+    like ``literate upload``. The ingest jobs run on their own runner, which this waits for under
+    the write lock; its worker gets the server's ``after_job`` hook."""
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise upload_too_big()
+    if not data:
+        raise InputError("the upload is empty")
+    if not data.startswith(b"%PDF"):
+        raise InputError(f"{name} is not a PDF")
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        try:
+            report = upload_data(project, [(name, data)], by=by, after_job=ctx.projects.after_job)
+        except ApprovalError as exc:  # a non-person id is a bad input here, as on every
+            raise UploadError(str(exc)) from exc  # other person's route (422)
+    return {
+        **report.model_dump(mode="json"),
+        "checkpoint": project.machine.current_checkpoint,
+        "status": project.machine.status,
+    }
+
+
+def paper_summary(paper: PaperRecord) -> dict[str, Any]:
+    """What a list of papers shows, and what the viewer can open for one."""
+    return {
+        "id": paper.id,
+        "title": paper.title,
+        "authors": paper.authors,
+        "year": paper.year,
+        "venue": paper.venue,
+        "doi": paper.doi,
+        "source": paper.source,
+        "found_via": paper.found_via,
+        "pages": paper.page_count,
+        "has_pdf": paper.file is not None,
+        "has_text": paper.text_path is not None,
+        "url": paper.url,
+        "pdf_url": paper.pdf_url,
+    }
+
+
+def paper_of(store: Store, paper_id: str) -> PaperRecord:
+    """The paper ``paper_id``: 422 for a name that cannot be a paper, 404 when there is none."""
+    validate_id(paper_id, "paper id")
+    if not store.has_paper(paper_id):
+        raise RecordNotFoundError(f"no paper {paper_id!r} in {store.slug}")
+    return store.read_paper(paper_id)
+
+
+def list_papers(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET …/papers``: every paper in the library, without abstracts."""
+    store = ctx.store(slug)
+    papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+    return {"papers": [paper_summary(p) for p in papers]}
+
+
+def get_paper(ctx: ApiContext, slug: str, paper_id: str) -> dict[str, Any]:
+    """``GET …/papers/{paper_id}``: one paper's whole record, and whether it has a PDF and page
+    text to show."""
+    paper = paper_of(ctx.store(slug), paper_id)
+    return {**paper.model_dump(mode="json"), **paper_summary(paper)}
+
+
+def open_file_of_paper(ctx: ApiContext, slug: str, paper_id: str) -> tuple[BinaryIO, str]:
+    """``GET …/papers/{paper_id}/pdf``: the paper's uploaded PDF, opened (the caller closes it),
+    and its file name."""
+    store = ctx.store(slug)
+    paper = paper_of(store, paper_id)
+    if paper.file is None:
+        raise RecordNotFoundError(f"{paper_id} has no uploaded PDF")
+    try:
+        return store.open_file(paper.file), paper.file
+    except UnknownRecordError as exc:
+        raise RecordNotFoundError(str(exc)) from exc
+
+
+def pdf_headers(handle: BinaryIO, filename: str) -> dict[str, str]:
+    """The headers of an inline PDF: its disposition and length (the handle is left at 0)."""
+    size = handle.seek(0, os.SEEK_END)
+    handle.seek(0)
+    quoted = quote(filename)
+    disposition = (
+        f'inline; filename="{filename}"'
+        if quoted == filename
+        else f"inline; filename*=utf-8''{quoted}"
+    )
+    return {"Content-Disposition": disposition, "Content-Length": str(size)}
+
+
+def pdf_chunks(handle: BinaryIO) -> Generator[bytes]:
+    """The handle's bytes in chunks; it is closed when they run out (or the iterator is closed)."""
+    try:
+        while chunk := handle.read(PDF_CHUNK_BYTES):
+            yield chunk
+    finally:
+        handle.close()
+
+
+def get_paper_pages(ctx: ApiContext, slug: str, paper_id: str) -> dict[str, Any]:
+    """``GET …/papers/{paper_id}/pages``: the page-numbered text extracted from a paper's PDF."""
+    store = ctx.store(slug)
+    paper = paper_of(store, paper_id)
+    if paper.text_path is None:
+        raise RecordNotFoundError(f"{paper_id} has no extracted text")
+    try:
+        pages = store.read_pages(paper_id)
+    except UnknownRecordError as exc:  # text_path set but the text is gone
+        raise RecordNotFoundError(str(exc)) from exc
+    return {"paper_id": paper_id, "pages": [p.model_dump() for p in pages]}
+
+
+def get_search_run(ctx: ApiContext, slug: str, run_id: str) -> dict[str, Any]:
+    """``GET …/searches/{run_id}``: one search or citation lookup with the records it returned."""
+    store = ctx.store(slug)
+    validate_id(run_id, "search run id")
+    try:
+        run = store.read_search_run(run_id)
+    except UnknownRecordError as exc:
+        raise RecordNotFoundError(str(exc)) from exc
+    return run.model_dump(mode="json")
+
+
+def list_imports(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET …/imports``: the merged imports, without their records, and any whose run cannot be
+    read."""
+    with ctx.locked(slug):
+        runs, missing = imported_runs(ctx.store(slug))
+    return {
+        "imports": [run.model_dump(mode="json", exclude={"records", "raw_ids"}) for run in runs],
+        "missing": [{"run_id": run_id, "reason": reason} for run_id, reason in missing],
+    }
+
+
+def create_import(ctx: ApiContext, slug: str, body: ImportIn) -> dict[str, Any]:
+    """``POST …/imports``: import one export at ``gather.upload``; 422 with the reason when
+    refused."""
+    if len(body.content_base64) > MAX_EXPORT_BYTES * 4 // 3 + 4:
+        raise InputError(f"the export is larger than {MAX_EXPORT_BYTES // 2**20} MB")
+    try:
+        data = base64.b64decode(body.content_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise InputError("content_base64 is not valid base64") from exc
+    details = SearchDetails(
+        source=body.source,
+        query=body.query,
+        searched_on=body.searched_on,
+        platform=body.platform,
+        limits=body.limits,
+        filters=body.filters,
+        source_type=body.source_type,
+    )
+    with ctx.writing(slug):
+        flow = ctx.flow(slug)
+        try:
+            report = import_export(flow, body.file, data, details, body.by, body.format)
+        except (ImportRefusedError, UploadError, ApprovalError) as exc:
+            raise InputError(str(exc)) from exc
+        return {
+            **report.model_dump(mode="json"),
+            "checkpoint": flow.machine.current_checkpoint,
+            "status": flow.machine.status,
+        }
