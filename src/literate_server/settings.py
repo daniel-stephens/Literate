@@ -25,6 +25,7 @@ SECRET_KEY = CONFIG.secret_key
 ALLOWED_HOSTS = list(CONFIG.allowed_hosts)
 REDIS_URL = CONFIG.redis_url
 LITERATE_FILES_DIR = CONFIG.files_dir
+LITERATE_WEB_DIR = CONFIG.web_dir  # the built web UI, served beside /api (literate_server.web)
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",

@@ -16,6 +16,9 @@ ENVIRONMENTS = ("dev", "staging", "production")
 DEV_SECRET_KEY = "dev-only-insecure-key-never-used-outside-dev"
 DEV_ALLOWED_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 DEFAULT_FILES_DIR = "/var/lib/literate/files"
+DEFAULT_WEB_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
+"""The checkout's built web UI (``npm run build`` in ``web/``); the image sets
+``LITERATE_WEB_DIR``."""
 
 
 class ConfigError(Exception):
@@ -33,6 +36,7 @@ class ServerConfig:
     redis_url: str
     allowed_hosts: tuple[str, ...]
     files_dir: Path
+    web_dir: Path
 
 
 def _required(environ: Mapping[str, str], name: str, why: str) -> str:
@@ -57,7 +61,8 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
 
     ``DEBUG`` is on only in ``dev``; ``DJANGO_SECRET_KEY`` and ``DJANGO_ALLOWED_HOSTS`` are required
     outside ``dev``; ``DATABASE_URL`` is always required; ``REDIS_URL`` is validated when given and
-    required outside ``dev`` (it is not used until H10-5).
+    required outside ``dev`` (it is not used until H10-5). ``LITERATE_WEB_DIR`` is the built web UI
+    the server serves (default :data:`DEFAULT_WEB_DIR`).
     """
     env = environ.get("LITERATE_ENV", "dev").strip() or "dev"
     if env not in ENVIRONMENTS:
@@ -95,6 +100,7 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
         hosts = DEV_ALLOWED_HOSTS
 
     files_dir = Path(environ.get("LITERATE_FILES_DIR", "").strip() or DEFAULT_FILES_DIR)
+    web_dir = Path(environ.get("LITERATE_WEB_DIR", "").strip() or DEFAULT_WEB_DIR)
     return ServerConfig(
         env=env,
         debug=dev,
@@ -103,4 +109,5 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
         redis_url=redis_url,
         allowed_hosts=hosts,
         files_dir=files_dir,
+        web_dir=web_dir,
     )
