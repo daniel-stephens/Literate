@@ -1,0 +1,40 @@
+# Caddy reverse proxy for Literate production and staging (SPEC §3.10, H11-1).
+# Environment variables: LITERATE_DOMAIN (e.g. example.org), ACME_EMAIL (Let's Encrypt contact).
+{
+	email {$ACME_EMAIL}
+}
+
+(literate_app) {
+	log {
+		output stdout
+		format json
+	}
+
+	# Match MAX_UPLOAD_BYTES (50 MB) plus request overhead before bodies reach Django.
+	request_body {
+		max_size 55MB
+	}
+
+	# Server-sent events: disable buffering and idle read timeout so live updates stream cleanly.
+	handle /api/projects/*/events {
+		reverse_proxy {args[0]} {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+			}
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy {args[0]}
+	}
+}
+
+app.{$LITERATE_DOMAIN} {
+	import literate_app literate-prod-web:8000
+}
+
+staging.{$LITERATE_DOMAIN} {
+	import literate_app literate-staging-web:8000
+}
