@@ -30,13 +30,17 @@ LITERATE_WEB_DIR = CONFIG.web_dir  # the built web UI, served beside /api (liter
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
+    "django.contrib.sessions",
     "literate_server.store",
+    "literate_server.accounts",  # `adduser` (H12-1)
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "literate_server.middleware.JsonErrors",  # 404 and 405 under /api as {"detail"}
 ]
@@ -46,6 +50,25 @@ MIDDLEWARE = [
 # export of about 1.9 MB; over this limit the API answers 422 (literate_server.api). Raw uploads
 # (PDFs, attachments) are read from the stream under their own caps and never reach this limit.
 DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_EXPORT_BASE64 + 1024 * 1024
+
+# Logins (H12-1, literate_server.auth): Django's users and database sessions. The session cookie is
+# HttpOnly and SameSite=Lax (Django's defaults, stated here), Secure outside dev (below). The CSRF
+# cookie is readable by the web UI, which sends it back as X-CSRFToken on every write. The server's
+# own address is always a trusted origin; DJANGO_CSRF_TRUSTED_ORIGINS adds others.
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_AGE = 14 * 24 * 3600  # two weeks, renewed by logging in again
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_TRUSTED_ORIGINS = list(CONFIG.csrf_trusted_origins)
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
+    },
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
 
 ROOT_URLCONF = "literate_server.urls"
 ASGI_APPLICATION = "literate_server.asgi.application"

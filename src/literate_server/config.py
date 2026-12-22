@@ -38,6 +38,7 @@ class ServerConfig:
     files_dir: Path
     web_dir: Path
     celery_queue: str
+    csrf_trusted_origins: tuple[str, ...] = ()
 
 
 def _required(environ: Mapping[str, str], name: str, why: str) -> str:
@@ -65,7 +66,10 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
     required outside ``dev`` (it is not used until H10-5). ``LITERATE_WEB_DIR`` is the built web UI
     the server serves (default :data:`DEFAULT_WEB_DIR`). ``LITERATE_CELERY_QUEUE`` names the queue
     the jobs are sent to and the worker takes them from (default ``celery``; the browser tests use
-    one per run).
+    one per run). ``DJANGO_CSRF_TRUSTED_ORIGINS`` lists the origins (``https://host``,
+    comma-separated) a logged-in browser may send writes from besides the server's own address
+    (H12-1); behind Caddy the server's own address already matches, so it is needed only when the
+    browser's origin differs from the ``Host`` the server sees.
     """
     env = environ.get("LITERATE_ENV", "dev").strip() or "dev"
     if env not in ENVIRONMENTS:
@@ -105,6 +109,14 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
     files_dir = Path(environ.get("LITERATE_FILES_DIR", "").strip() or DEFAULT_FILES_DIR)
     web_dir = Path(environ.get("LITERATE_WEB_DIR", "").strip() or DEFAULT_WEB_DIR)
     celery_queue = environ.get("LITERATE_CELERY_QUEUE", "").strip() or "celery"
+    origins_raw = environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "")
+    origins = tuple(o.strip() for o in origins_raw.split(",") if o.strip())
+    for origin in origins:
+        if urlsplit(origin).scheme not in ("http", "https") or not urlsplit(origin).netloc:
+            raise ConfigError(
+                "DJANGO_CSRF_TRUSTED_ORIGINS must list origins such as https://app.example.org,"
+                f" comma-separated, not {origin!r}"
+            )
     return ServerConfig(
         env=env,
         debug=dev,
@@ -115,4 +127,5 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
         files_dir=files_dir,
         web_dir=web_dir,
         celery_queue=celery_queue,
+        csrf_trusted_origins=origins,
     )

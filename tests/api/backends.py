@@ -18,6 +18,10 @@ in this process, on the in-memory broker (no Redis): its threads run the jobs th
 the worker service does, with the client's runtime factory. A test ends by waiting for the jobs its
 servers started, then empties the tables.
 
+**Logged in.** Every route but health and log-in needs a session (H12-1): a client is logged in
+as :data:`TEST_USER` at its first request, with the CSRF token sent on every write, as the web UI
+does. ``backend.client(login=False)`` is a client without a session, for the tests of the 401s.
+
 The database is touched only once a test sends a request or opens a store, and the store's tables
 are emptied after such a test (``TRUNCATE``). Requests run on their own threads with their own
 connections, as under uvicorn, which is why the tables are emptied rather than rolled back.
@@ -28,6 +32,7 @@ from __future__ import annotations
 import inspect
 import os
 import re
+import threading
 import typing
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
@@ -42,6 +47,9 @@ from starlette.testclient import TestClient
 from literate.api.context import ApiContext, RuntimeFactory
 from literate.core.flow import ProjectFlow
 from literate.core.store_api import Store
+
+TEST_USER = "tester"
+"""The user an API test's client is logged in as."""
 
 TABLE = Path(__file__).resolve().parents[2] / "docs" / "port" / "routes.md"
 ROW = re.compile(
@@ -63,9 +71,19 @@ class ApiClient(TestClient):
     """A :class:`TestClient` of the server that lets the test use the database at its first
     request."""
 
-    def __init__(self, app: Any, backend: ApiBackend, context: ApiContext, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        app: Any,
+        backend: ApiBackend,
+        context: ApiContext,
+        *,
+        login: bool = True,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(app, **kwargs)
         self.backend = backend
+        self._login = login
+        self._login_lock = threading.Lock()  # tests send from several threads
         self.context = context
         """The server's context: what its routes are built with."""
         self._add_route: Callable[[str, str, Callable[..., Any]], None] | None = None
@@ -81,6 +99,35 @@ class ApiClient(TestClient):
         """Send ``request``, the test's database in use first."""
         self.backend.database()
         return super().send(request, **kwargs)
+
+    def build_request(self, *args: Any, **kwargs: Any) -> httpx.Request:
+        """The request, this client logged in before its first one (unless ``login=False``)."""
+        with self._login_lock:
+            if self._login:
+                self.log_in()
+                self._login = False
+        return super().build_request(*args, **kwargs)
+
+    def log_in(self, username: str = TEST_USER) -> None:
+        """Give this client a logged-in session as ``username`` (made if missing) and a CSRF
+        token, without the password check (which ``tests/server/test_auth.py`` tests)."""
+        from django.conf import settings
+        from django.contrib.auth import get_user_model
+        from django.test import Client
+        from django.utils.crypto import get_random_string
+
+        self.backend.database()
+        user, created = get_user_model().objects.get_or_create(username=username)
+        if created:
+            user.set_unusable_password()
+            user.save()
+        logged_in = Client()
+        logged_in.force_login(user)
+        session = logged_in.cookies[settings.SESSION_COOKIE_NAME].value
+        token = get_random_string(32)  # a CSRF secret: the cookie and the header must match
+        self.cookies.set(settings.SESSION_COOKIE_NAME, session)
+        self.cookies.set(settings.CSRF_COOKIE_NAME, token)
+        self.headers["X-CSRFToken"] = token
 
 
 @dataclass
@@ -117,11 +164,12 @@ class ApiBackend:
         *,
         root: Path | None = None,
         raise_server_exceptions: bool = True,
+        login: bool = True,
     ) -> ApiClient:
         """A client of a new server over ``root`` (default :attr:`root`); paths are written
-        without ``/api``, which the client adds."""
+        without ``/api``, which the client adds. ``login=False``: a client without a session."""
         where = root if root is not None else self.root
-        return self._django_client(where, runtime_factory, raise_server_exceptions)
+        return self._django_client(where, runtime_factory, raise_server_exceptions, login)
 
     def database(self) -> None:
         """Let this test use the Postgres test database (once per test)."""
@@ -150,7 +198,11 @@ class ApiBackend:
         connection.close()
 
     def _django_client(
-        self, root: Path, runtime_factory: RuntimeFactory | None, raise_server_exceptions: bool
+        self,
+        root: Path,
+        runtime_factory: RuntimeFactory | None,
+        raise_server_exceptions: bool,
+        login: bool,
     ) -> ApiClient:
         from django.http import HttpRequest, HttpResponse
 
@@ -177,6 +229,7 @@ class ApiBackend:
             app,
             self,
             api.context,
+            login=login,
             base_url="http://testserver/api/",
             raise_server_exceptions=raise_server_exceptions,
         )

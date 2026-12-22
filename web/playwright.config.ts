@@ -18,9 +18,14 @@ const UI = "http://localhost:15273";
 process.env.LITERATE_E2E_PROJECTS ??= mkdtempSync(join(tmpdir(), "literate-e2e-"));
 const projects = process.env.LITERATE_E2E_PROJECTS;
 
+// the account the journeys log in as (H12-1): e2e_server.py creates it in the run's new database;
+// a server at LITERATE_API needs the same user (`python -m literate_server adduser`)
+process.env.LITERATE_E2E_USER ??= "dana";
+process.env.LITERATE_E2E_PASSWORD ??= "e2e-journeys-only-password";
+
 const api = {
   command: `"${resolve("../.venv/bin/python")}" ../scripts/e2e_server.py --port ${new URL(API).port} --files "${join(projects, "files")}"`,
-  url: `${API}/api/config`,
+  url: `${API}/api/health`, // the one route open without a session
   timeout: 180_000, // the first run may start Postgres and Redis in Docker
   gracefulShutdown: { signal: "SIGTERM" as const, timeout: 20_000 }, // stop both, drop the database
   reuseExistingServer: false,
