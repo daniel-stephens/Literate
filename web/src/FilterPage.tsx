@@ -315,7 +315,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
         />
       )}
       {viewing && (
-        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />
+        <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} person={person} />
       )}
     </div>
   );

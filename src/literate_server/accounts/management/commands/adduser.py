@@ -42,7 +42,7 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         """Create the user; a taken name or a weak password stops with a message and exit 1."""
         model = get_user_model()
-        username = options["username"].strip()
+        username = model.normalize_username(options["username"].strip())  # as create_user does
         if not username:
             raise CommandError("the username is empty")
         if model.objects.filter(username=username).exists():
@@ -50,9 +50,14 @@ class Command(BaseCommand):
                 f"a user named {username!r} already exists"
                 " (`python -m literate_server changepassword` sets a new password)"
             )
-        password = self._password(options["password_stdin"])
         admin = bool(options["admin"])
-        user = model(username=username, email=options["email"], is_staff=admin, is_superuser=admin)
+        email = model.objects.normalize_email(options["email"])  # type: ignore[attr-defined]
+        user = model(username=username, email=email, is_staff=admin, is_superuser=admin)
+        try:  # Django's username rules (letters, digits and @.+-_; 150 characters) and the email's
+            user.clean_fields(exclude=["password"])
+        except ValidationError as exc:
+            raise CommandError("the user is refused: " + " ".join(exc.messages)) from None
+        password = self._password(options["password_stdin"])
         try:
             validate_password(password, user)
         except ValidationError as exc:

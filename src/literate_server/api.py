@@ -158,7 +158,14 @@ def create_api(
         projects=projects,
         store_type=PostgresStore,
     )
-    api = LiterateApi(title="Literate", urls_namespace=urls_namespace, auth=auth.LoggedIn())
+    api = LiterateApi(
+        title="Literate",
+        urls_namespace=urls_namespace,
+        auth=auth.LoggedIn(),
+        # ninja's docs page and schema are plain views outside `auth`: not served (H12-1)
+        docs_url=None,
+        openapi_url=None,
+    )
     api.context = context
     api.get("/health", auth=None, response={200: dict[str, str], 503: dict[str, str]})(health)
     auth.register(api)

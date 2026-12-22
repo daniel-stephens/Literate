@@ -3,7 +3,7 @@
 // a search or a citation lookup are records only: the database gave no PDF, so the viewer links to
 // the source and to an open-access copy when the database named one.
 import { useEffect, useRef, useState } from "react";
-import { api, type Paper } from "./api";
+import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
 
 interface Props {
@@ -12,11 +12,13 @@ interface Props {
   /** The paper is in the library, so the server has its whole record (and maybe its PDF). */
   inLibrary: boolean;
   onClose: () => void;
+  /** Who is looking: given, a paper in the library can have its abstract typed in or corrected. */
+  person?: string;
 }
 
 type Tab = "pdf" | "text" | "details";
 
-export default function PaperViewer({ slug, paper: given, inLibrary, onClose }: Props) {
+export default function PaperViewer({ slug, paper: given, inLibrary, onClose, person }: Props) {
   const [paper, setPaper] = useState<Paper>(given);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(given.has_pdf ? "pdf" : "details");
@@ -24,11 +26,20 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose }: 
   const [pageText, setPageText] = useState("1");
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  // an abstract being typed: Escape and a click outside do not close the viewer and lose it
+  const typing = useRef(false);
+  // the abstract being typed lives here, so it survives a look at the PDF or Text tab
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => {
+    typing.current = draft !== null && draft.trim() !== (paper.abstract?.trim() ?? "");
+  }, [draft, paper.abstract]);
+
+  // once, when the viewer opens: a parent's re-render must not take the focus from the abstract box
+  useEffect(() => close.current?.focus(), []);
 
   useEffect(() => {
-    close.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !typing.current) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -87,7 +98,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose }: 
   const doi = paper.doi ? `https://doi.org/${paper.doi}` : null;
 
   return (
-    <div className="viewer-backdrop" onClick={onClose}>
+    <div className="viewer-backdrop" onClick={() => !typing.current && onClose()}>
       <aside
         className="viewer"
         role="dialog"
@@ -183,8 +194,18 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose }: 
                     : "This is the record the database returned. It has no PDF in Literate."}
                 </p>
               )}
-              <h3>Abstract</h3>
-              <p>{paper.abstract || "The database gave no abstract."}</p>
+              <AbstractSection
+                slug={slug}
+                paper={paper}
+                person={inLibrary ? person : undefined}
+                loadFailed={error !== null}
+                draft={draft}
+                setDraft={setDraft}
+                onSaved={(saved) => {
+                  setPaper((now) => ({ ...now, ...saved }));
+                  window.dispatchEvent(new Event(PAPER_CHANGED));
+                }}
+              />
               <ul className="viewer-links">
                 {doi && (
                   <li>
@@ -223,4 +244,113 @@ export function origin(paper: Paper): string | null {
   if (via === "snowball" || via.startsWith("snowball:")) return `Snowball (${connectorLabel(paper.source ?? "")})`;
   if (paper.source) return connectorLabel(paper.source);
   return null;
+}
+
+/** The abstract, and (for a paper in the library, with a person named) a box to type it in. */
+function AbstractSection({
+  slug,
+  paper,
+  person,
+  loadFailed,
+  draft,
+  setDraft,
+  onSaved,
+}: {
+  slug: string;
+  paper: Paper;
+  person: string | undefined;
+  loadFailed: boolean;
+  draft: string | null;
+  setDraft: (draft: string | null) => void;
+  onSaved: (paper: Paper) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const abstract = paper.abstract?.trim() ?? "";
+  const canEdit = person !== undefined;
+  const named = (person ?? "").trim() !== "";
+  // a library row says only that there is an abstract; its text comes with the whole record
+  const unloaded = !abstract && paper.has_abstract === true;
+
+  async function save(text: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await api.setAbstract(slug, (person ?? "").trim(), paper.id, text));
+      setDraft(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (draft !== null) {
+    return (
+      <form
+        className="abstract-edit"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(draft);
+        }}
+      >
+        <label htmlFor="abstract-text">
+          <h3>Abstract</h3>
+        </label>
+        <p className="hint">Paste it from the paper or the publisher's page. It is saved with your name.</p>
+        <textarea id="abstract-text" rows={9} value={draft} autoFocus onChange={(e) => setDraft(e.target.value)} />
+        {!named && <p className="hint">Enter your name at the top of the page to save.</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="edit-actions">
+          <button
+            type="button"
+            className="secondary small"
+            onClick={() => {
+              setDraft(null);
+              setError(null);
+            }}
+          >
+            Cancel
+          </button>
+          <button type="submit" className="small" disabled={!named || saving || draft.trim() === ""}>
+            Save the abstract
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className="abstract-show">
+      <div className="abstract-head">
+        <h3>Abstract</h3>
+        {canEdit && abstract && (
+          <button type="button" className="link" onClick={() => setDraft(abstract)}>
+            Edit
+          </button>
+        )}
+      </div>
+      {abstract ? (
+        <p>{abstract}</p>
+      ) : unloaded ? (
+        <p className="hint">{loadFailed ? "The abstract could not be loaded." : "Loading the abstract…"}</p>
+      ) : canEdit ? (
+        <div className="abstract-missing">
+          <p>
+            No abstract came with this paper. The filter agent screens on the title and the abstract, so adding it helps
+            it decide.
+          </p>
+          <button type="button" className="secondary small" onClick={() => setDraft("")}>
+            Add the abstract
+          </button>
+        </div>
+      ) : (
+        <p>The database gave no abstract.</p>
+      )}
+    </div>
+  );
 }

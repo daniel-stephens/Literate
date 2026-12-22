@@ -158,9 +158,10 @@ there is one.
 
 ### Accounts (logins)
 
-Every page and every `/api` route needs a logged-in account (H12-1); only `/api/health` and the
-log-in itself are open. There is no sign-up page: whoever runs the server creates each account.
-Create the first one after `migrate` (`make server` runs it), from the checkout or in the container:
+Every `/api` route needs a logged-in account (H12-1); only `/api/health` and the log-in itself are
+open. The web UI's own files are served to anyone (it holds no data); django-ninja's docs page and
+schema (`/api/docs`, `/api/openapi.json`) are not served at all. There is no sign-up page: whoever
+runs the server creates each account. Create the first one after `migrate` (`make server` runs it), from the checkout or in the container:
 
 ```
 .venv/bin/python -m literate_server adduser dana                     # asks for the password twice

@@ -102,11 +102,11 @@ def test_route(backend: ApiBackend, tmp_path: Path) -> None:
     assert body["fallback_price"] == {"input_usd": 20.0, "output_usd": 120.0}
 
 
-def test_both_servers_report_the_same_config_and_no_secret(
+def test_the_server_reports_the_config_and_no_secret(
     backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """H10-4h (#496): ``GET /config`` on Django is the same facts as on FastAPI (both answer
-    :func:`server_config`), with no key, and none of the Django server's own secrets."""
+    """H10-4h (#496): ``GET /config`` on Django answers :func:`server_config`, with no key, and
+    none of the Django server's own secrets."""
     secrets = {
         "OPENAI_API_KEY": "sk-very-secret-value",
         "SCOPUS_API_KEY": "scopus-secret",
