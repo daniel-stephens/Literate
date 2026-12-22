@@ -17,7 +17,9 @@ from typing import Any
 
 import literate.ingest.upload  # noqa: F401  registers the ingest kind
 from literate.core.flow import ProjectFlow
-from literate.core.jobs import JobEnv, job_kind
+from literate.core.jobs import JOB_ACTOR, JOB_FAILED, JobEnv, job_event, job_kind
+from literate.core.machine import StageMachine
+from literate.core.store_api import Store
 from literate.stages.appraisal import run_appraisal
 from literate.stages.criteria_trial import try_criteria
 from literate.stages.explore import explore_scoping
@@ -45,6 +47,33 @@ FULLTEXT_RUN = "fulltext.run"
 APPRAISAL_RUN = "appraisal.run"
 PLAN_RUN = "synthesis_plan.run"
 CERTAINTY_RUN = "certainty.run"
+
+DRAFTS = frozenset({SCOPING_RUN, CHECKPOINT_RUN, SEARCHES_RUN, FULLTEXT_RUN, APPRAISAL_RUN})
+"""Kinds that draft their checkpoint: one cut off leaves the checkpoint ``drafting`` with no
+agent at work, so :func:`record_cut_off` fails it."""
+CUT_OFF = "the worker stopped before the job ended"
+"""The reason a job cut off by a stopped worker is recorded with."""
+
+
+def record_cut_off(
+    store: Store, kind: str, job_id: str, name: str, stage: str | None, reason: str = CUT_OFF
+) -> None:
+    """Record a job that started and was cut off before it ended (the worker stopped).
+
+    ``job.failed`` with ``reason`` as its error; and when the kind drafts its checkpoint and the
+    project is still drafting it, the checkpoint fails with the same reason, so the person sees
+    why and can start it again (never a run that looks alive, never a fake success). What the job
+    wrote before it was cut off (records, costs, ``agent.run``) is kept.
+    """
+    store.append("events", job_event(JOB_FAILED, job_id, name, stage, error=reason))
+    machine = StageMachine(store)
+    if (
+        kind in DRAFTS
+        and stage == machine.current_checkpoint
+        and machine.status == "drafting"
+        and not machine.is_done
+    ):
+        machine.fail(stage, reason, by=JOB_ACTOR)
 
 
 def choice(runtime: str | None, model: str | None, **more: Any) -> dict[str, Any]:
