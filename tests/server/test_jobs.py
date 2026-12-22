@@ -15,7 +15,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from literate.api import jobs as api_jobs
 from literate.api.jobs import CUT_OFF
+from literate.core import jobs as core_jobs
 from literate.core.jobs import JOB_DONE, JOB_FAILED, JOB_QUEUED, JOB_STARTED, JobEnv, job_kind
 from literate.core.machine import StageMachine
 from literate.runtime.fake import FakeTurn
@@ -305,6 +307,144 @@ def test_recovery_runs_when_the_worker_and_its_pool_processes_start(
 
     worker_process_init.send(sender=None)
     assert calls == ["recover", socket.gethostname()]
+
+
+def test_an_end_that_cannot_be_written_for_long_is_failed_by_the_next_job_of_its_process(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    monkeypatch.setattr(jobs, "RETRY_DELAYS", (0, 0, 0))
+    factory.scripts.append([FakeTurn.final(OUTPUT)])
+    first = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    tries: list[str] = []
+
+    def database_away(*args: Any, **kwargs: Any) -> None:
+        tries.append("x")
+        raise ConnectionError("the database is restarting")
+
+    real_save, real_ending = m.JobRow.save, jobs._ending
+    monkeypatch.setattr(jobs, "_ending", database_away)
+    taken: list[int] = []
+
+    def save_after_taking(self: Any, *args: Any, **kwargs: Any) -> None:
+        if taken:
+            database_away()
+        taken.append(1)
+        real_save(self, *args, **kwargs)
+
+    monkeypatch.setattr(m.JobRow, "save", save_after_taking)
+    with pytest.raises(ConnectionError):
+        jobs.execute(sent[0], worker="host:1:1")
+    assert len(tries) == 8  # four tries of the event, four of the row
+    assert client.get(f"/projects/demo/jobs/{first}").json()["state"] == "running"
+    edited = client.put(
+        "/projects/demo/checkpoints/scoping/protocol", json={"by": HUMAN, "text": "x"}
+    )
+    assert edited.status_code == 409  # the project is still busy
+    monkeypatch.setattr(m.JobRow, "save", real_save)
+    monkeypatch.setattr(jobs, "_ending", real_ending)
+
+    # the same process takes its next job (another project's): the stale row is failed first
+    other = {"slug": "other", "name": "Other", "review_type": "scoping"}
+    assert client.post("/projects", json=other).status_code == 201
+    approved = client.post("/projects/other/checkpoints/project/approve", json={"by": HUMAN})
+    assert approved.is_success
+    factory.scripts.append([FakeTurn.final(OUTPUT)])
+    assert client.post("/projects/other/checkpoints/scoping/run", json={}).status_code == 202
+    jobs.execute(sent[-1], worker="host:1:1")
+    job = client.get(f"/projects/demo/jobs/{first}").json()
+    assert (job["state"], job["error"]) == ("failed", CUT_OFF)
+    assert client.get("/projects/other/jobs/job-0001").json()["state"] == "done"
+
+
+def test_a_job_that_lost_its_database_fails_the_checkpoint_it_drafted(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.db import OperationalError
+
+    from literate_server import jobs
+
+    sent = _lose_messages(monkeypatch)
+
+    def connection_drops(env: JobEnv, args: dict[str, Any]) -> None:
+        StageMachine(env.store).start_drafting("scoping", by="the agent")
+        raise OperationalError("the connection dropped")  # mid-run, past the stage's own handling
+
+    monkeypatch.setitem(core_jobs._KINDS, api_jobs.SCOPING_RUN, connection_drops)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    jobs.execute(sent[0])
+    error = "OperationalError: the connection dropped"
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["error"] == error
+    machine = StageMachine(backend.open("demo"))
+    assert (machine.status, machine.failure_reason()) == ("failed", error)
+
+
+def test_a_cut_off_recorded_in_part_fails_its_checkpoint_on_the_next_recovery(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    job_id = _start_and_stop(client, factory, sent, "")
+    # recovery wrote job.failed, then stopped before the checkpoint failed and the row ended
+    store = backend.open("demo")
+    row = m.JobRow.objects.get(job_id=job_id)
+    store.append("events", jobs.job_event(JOB_FAILED, job_id, row.name, row.stage, error=CUT_OFF))
+    assert StageMachine(store).status == "drafting"
+    assert jobs.recover() == []
+    machine = StageMachine(backend.open("demo"))
+    assert (machine.status, machine.failure_reason()) == ("failed", CUT_OFF)
+    assert [kind for kind, _ in _job_events(backend)].count(JOB_FAILED) == 1
+
+
+def test_a_row_another_process_is_recording_is_left_to_it(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.db import connections, transaction
+
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    job_id = _start_and_stop(client, factory, sent, "")
+    holding, release = threading.Event(), threading.Event()
+
+    def other_process() -> None:
+        try:
+            with transaction.atomic():
+                m.JobRow.objects.select_for_update().get(job_id=job_id)
+                holding.set()
+                assert release.wait(10)
+        finally:
+            connections.close_all()
+
+    other = threading.Thread(target=other_process)
+    other.start()
+    assert holding.wait(10)
+    try:
+        assert jobs.recover() == []  # the row is locked: left to the process that has it
+        assert m.JobRow.objects.get(job_id=job_id).state == "running"
+    finally:
+        release.set()
+        other.join()
+    assert [kind for kind, _ in _job_events(backend)].count(JOB_FAILED) == 0
+    assert jobs.recover() == [f"demo/{job_id}"]
 
 
 def test_a_queued_job_is_sent_again_and_runs_once(

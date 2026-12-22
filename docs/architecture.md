@@ -620,7 +620,16 @@ When the worker starts (`worker_ready`), `recover()` fails every `running` row: 
 "the worker stopped before the job ended", and when the kind drafts its checkpoint (`DRAFTS` in
 `literate.api.jobs`) and the project is still drafting it, the checkpoint goes to `failed` with that
 reason, so the person sees why and can start it again; what the job wrote before (records, costs)
-is kept. `queued` rows are sent again (their message may have gone with the worker). This assumes
+is kept. `queued` rows are sent again (their message may have gone with the worker). A pool process
+that dies mid-job (killed for memory, a crash) is replaced without a worker restart: each row keeps
+what ran it (`worker`, `<hostname>:<pid>:<thread>`), and every new pool process (`worker_process_init`)
+fails the running rows of its host whose process is gone (`reap_lost`), in the same way. A job's
+end (its event, then its row) is written with retries on new connections for about 30 s, so a
+database restart does not leave it `running`; if the database stays away longer, the next job the
+same process takes fails the stale row. A job that fails because it lost its database fails the
+checkpoint it was drafting too. Each row is claimed (`FOR UPDATE SKIP LOCKED`) before it is
+recorded as cut off, so two processes never record it twice, and recovery skips (and logs) a
+project it cannot record rather than stopping. This assumes
 one worker service, as the compose files run. The upload's ingest still runs inside its request on
 a `JobRunner` (the route waits for it), with `connections.close_all` as its `after_job`.
 

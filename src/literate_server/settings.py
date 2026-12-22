@@ -66,6 +66,9 @@ CELERY_TASK_IGNORE_RESULT = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
+# a pool process looks for lost jobs as it starts (literate_server.jobs.reap_lost): give it longer
+# than the database's connect timeout before Celery kills it (default 4 s)
+CELERY_WORKER_PROC_ALIVE_TIMEOUT = 15
 
 USE_TZ = True
 TIME_ZONE = "UTC"

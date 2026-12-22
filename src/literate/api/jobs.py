@@ -66,6 +66,13 @@ def record_cut_off(
     wrote before it was cut off (records, costs, ``agent.run``) is kept.
     """
     store.append("events", job_event(JOB_FAILED, job_id, name, stage, error=reason))
+    fail_drafting(store, kind, stage, reason)
+
+
+def fail_drafting(store: Store, kind: str, stage: str | None, reason: str) -> bool:
+    """Fail the checkpoint ``stage`` with ``reason`` when the job kind ``kind`` drafts it and the
+    project is still drafting it (a job that ended without its stage recording how); whether it
+    was failed."""
     machine = StageMachine(store)
     if (
         kind in DRAFTS
@@ -74,6 +81,8 @@ def record_cut_off(
         and not machine.is_done
     ):
         machine.fail(stage, reason, by=JOB_ACTOR)
+        return True
+    return False
 
 
 def choice(runtime: str | None, model: str | None, **more: Any) -> dict[str, Any]:
