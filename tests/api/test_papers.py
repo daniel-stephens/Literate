@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
 from literate.core.models import PaperRecord, SearchRun
+from literate.core.store import UnknownRecordError
 from tests.api.backends import ApiBackend
 from tests.ingest.pdfgen import make_pdf
 
@@ -116,6 +117,20 @@ def test_the_pdf_is_closed_and_named_as_in_fastapi(
 def test_pages(client: TestClient) -> None:
     pages = client.get(f"/projects/demo/papers/{_upload_id(client)}/pages").json()["pages"]
     assert [p["page"] for p in pages] == [1, 2] and "Second page." in pages[1]["text"]
+
+
+def test_missing_page_text_is_a_404(
+    client: TestClient, backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A paper whose ``text_path`` is set but whose page text cannot be read is a 404."""
+    paper_id = _upload_id(client)
+
+    def gone(self: object, paper_id: str) -> Any:
+        raise UnknownRecordError(f"no page text for {paper_id}")
+
+    monkeypatch.setattr(type(backend.open("demo")), "read_pages", gone)
+    response = client.get(f"/projects/demo/papers/{paper_id}/pages")
+    assert response.status_code == 404 and paper_id in response.json()["detail"]
 
 
 @pytest.mark.parametrize(

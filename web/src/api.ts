@@ -1,5 +1,6 @@
-// Typed client for the LITERATE API (src/literate/api/app.py). Every call goes to /api/*, which
-// Vite proxies to the Django server (`make server`). Errors carry the API's own message ({"detail": ...}).
+// Typed client for the LITERATE API (src/literate_server/routes; the route table is
+// docs/port/routes.md). Every call goes to /api/*, which Vite proxies to the Django server
+// (`make server`). Errors carry the API's own message ({"detail": ...}).
 
 export type Status =
   | "not_started"
