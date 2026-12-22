@@ -415,3 +415,22 @@ function gatherStep(status: ProjectStatus): NextStep {
         tone: drafting ? "agent" : status.status === "failed" ? "problem" : "you",
       };
 }
+
+/** What the approve button names at each checkpoint. */
+const APPROVE_WHAT: Record<string, string> = {
+  project: "settings",
+  scoping: "scoping",
+  "gather.upload": "the library",
+  "gather.search": "the search results",
+  "gather.snowball": "the selection",
+  filter: "the screening",
+  "filter.fulltext": "the full-text screening",
+  review: "the review",
+  appraisal: "the appraisal",
+  synthesis: "the report",
+};
+
+/** The approve button's words at `checkpoint` (`Approve the screening`, …). */
+export function approveLabel(checkpoint: string): string {
+  return `Approve ${APPROVE_WHAT[checkpoint] ?? checkpoint}`;
+}

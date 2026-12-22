@@ -1,0 +1,310 @@
+// Journey 2 (H9-3b): a systematic review from a new project to its PRISMA 2020 downloads, as a
+// person does it: three uploaded PDFs and a database export (fixtures/ieee.ris, copied from
+// tests/fixtures/exports), blind title/abstract and full-text screening with a second person
+// adjudicating, extraction, appraisal, the synthesis plan and certainty, then the downloads.
+// The script rules it plays are told apart from the scoping journey's by its review question.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectPlace, FIXTURES, stage, startReview } from "./steps";
+
+const QUESTION = "How accurately do LLMs read long documents?";
+
+/** A list of terms and their definitions as ``{term: definition}``. */
+async function terms(list: Locator): Promise<Record<string, string>> {
+  const keys = await list.getByRole("term").allInnerTexts();
+  const values = await list.getByRole("definition").allInnerTexts();
+  return Object.fromEntries(keys.map((key, n) => [key, values[n]]));
+}
+
+/** The text of the download called ``name``, fetched from its link as the browser would. */
+async function download(page: Page, name: string): Promise<string> {
+  const link = page.getByRole("region", { name: "Downloads" }).getByRole("link", { name, exact: true });
+  const response = await page.request.get((await link.getAttribute("href")) ?? "");
+  expect(response.ok()).toBe(true);
+  return response.text();
+}
+
+/** The sum of every number ``pattern``'s first group finds in ``text``; it must find one. */
+function sum(pattern: RegExp, text: string): number {
+  const found = [...text.matchAll(new RegExp(pattern, "g"))];
+  expect(found.length, String(pattern)).toBeGreaterThan(0);
+  return found.reduce((n, match) => n + Number(match[1]), 0);
+}
+
+/** One person's decision on the selected paper, in the region "Your decision". */
+async function decide(page: Page, decision: string, reason: string, other = false): Promise<void> {
+  const mine = page.getByRole("region", { name: "Your decision" });
+  await mine.getByRole("radio", { name: decision }).click();
+  if (other) await mine.getByRole("radio", { name: /^Other/ }).check();
+  await mine.getByRole("textbox", { name: other ? "The reason, in words" : "Reason" }).fill(reason);
+  await mine.getByRole("button", { name: "Save decision" }).click();
+}
+
+/** The second person settles a disagreement in the form ``form``. */
+async function settle(form: Locator, reason: string, other = false): Promise<void> {
+  await form.getByRole("textbox", { name: "Adjudicator" }).fill("lee");
+  await form.getByRole("radio", { name: "Exclude" }).check();
+  if (other) await form.getByRole("radio", { name: /^Other/ }).check();
+  await form.getByRole("textbox", { name: "Reason" }).fill(reason);
+  await form.getByRole("button", { name: "Settle" }).click();
+}
+
+test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page }) => {
+  await startReview(page, "Systematic");
+
+  // Scoping: the interview, then a protocol with an outcome, approved
+  const chat = page.getByRole("complementary", { name: "Project chat" });
+  await expect(chat.getByText("Tell the agent about your review.")).toBeVisible();
+  await chat.getByRole("textbox", { name: "Message" }).fill(QUESTION);
+  await chat.getByRole("button", { name: "Send" }).click();
+  await expect(chat.getByText("Which years should the review cover?")).toBeVisible();
+  await chat.getByRole("button", { name: "Draft the protocol" }).click();
+  await expectPlace(page, "Scoping", "scoping · awaiting review", "protocol v0", "0 papers");
+  const protocol = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Protocol v1" }) });
+  await expect(protocol.getByText(QUESTION, { exact: true })).toBeVisible();
+  await expect(protocol.getByRole("heading", { name: "Questions to answer from each paper 2" })).toBeVisible();
+  await expect(protocol.getByText("— An effectiveness question.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve scoping" }).click();
+
+  // Gather: three PDFs and a database export of three records
+  await expectPlace(page, "Gather papers", "gather.upload · not started", "protocol v1", "0 papers");
+  await expect(stage(page, "Scoping")).toContainText("Done");
+  const library = page.getByRole("region", { name: "Your library" });
+  await library
+    .getByRole("button", { name: "PDF files" })
+    .setInputFiles(["alpha.pdf", "beta.pdf", "gamma.pdf"].map((name) => FIXTURES + name));
+  await expect(library.getByText("3 added", { exact: true })).toBeVisible();
+  const form = page.getByRole("form", { name: "Import a database export" });
+  await form.getByRole("button", { name: "Export file" }).setInputFiles(FIXTURES + "ieee.ris");
+  await form.getByRole("textbox", { name: "Source" }).fill("IEEE Xplore");
+  await form.getByRole("textbox", { name: "Date of the search" }).fill("2026-12-01");
+  await form.getByRole("textbox", { name: "Query, exactly as run" }).fill('"large language model" AND "long document"');
+  await form.getByRole("button", { name: "Import" }).click();
+  await expect(page.getByRole("region", { name: "Database exports" }).getByRole("status")).toHaveText(
+    "Imported ieee.ris: 3 records, 3 added to the library, 0 duplicates removed.",
+  );
+  await expectPlace(page, "Gather papers", "gather.upload · awaiting review", "protocol v1", "6 papers");
+  await expect(library.getByRole("row")).toHaveCount(7); // the header and six papers
+  await expect(library.getByText("No PDF", { exact: true })).toHaveCount(3);
+  await page.getByRole("button", { name: "Next: screen the papers" }).click();
+  await expect(stage(page, "Gather")).toContainText("Done");
+
+  // Title and abstract: dana screens every paper blind, the agent independently; lee settles
+  await stage(page, "Filter").click();
+  await expectPlace(page, "Filter papers", "filter · not started", "protocol v1", "6 papers");
+  const screening = page.getByRole("region", { name: "Screening progress" });
+  await expect(screening).toContainText("0 of 6 labelled by you");
+  const blind = page.getByRole("region", { name: "Disagreements" });
+  await expect(blind).toContainText("6 papers without your blind decision. Approval waits for both.");
+  const queue = page.getByRole("region", { name: "Papers" });
+  for (const [paper, decision, reason] of [
+    [/^A Testbed/, "Include", "May evaluate an LLM."],
+    [/^Alpha/, "Include", "Evaluates an LLM."],
+    [/^Beta/, "Include", "Evaluates an LLM."],
+    [/^Gamma/, "Exclude", "Not about LLMs."],
+    [/^Neural Ranking/, "Exclude", "A neural ranker, not an LLM."],
+    [/^Screening prioritisation/, "Exclude", "Active learning, not an LLM."],
+  ] as const) {
+    await queue.getByRole("button", { name: paper }).click(); // the queue's order is not fixed
+    await expect(page.getByRole("heading", { name: paper, level: 2 })).toBeVisible();
+    await decide(page, decision, reason);
+    await expect(page.getByText(`Recorded: ${decision.toLowerCase()}.`, { exact: false })).toBeVisible();
+  }
+  await expect(screening).toContainText("Not needed: people screened every paper");
+  await page.getByRole("button", { name: "Run the filter agent" }).click();
+  await expectPlace(page, "Filter papers", "filter · awaiting review", "protocol v1", "6 papers");
+  await expect(screening).toContainText("6 of 6 papers screened");
+  await expect(screening).toContainText(/3 include\s*3 exclude\s*0 unsure/);
+  await expect.poll(() => terms(blind)).toMatchObject({ Agreement: "83% of 6 papers", "Cohen's κ": "0.67, substantial" });
+  await expect(blind).toContainText("1 disagreement to settle. Approval waits for both.");
+  await settle(blind.getByRole("form", { name: /^Settle Neural Ranking/ }), "A neural ranker is not an LLM.");
+  await expect(blind).toContainText("Settled by lee: ExcludeA neural ranker is not an LLM.");
+  await expect(blind).not.toContainText("disagreement to settle");
+  await page.getByRole("button", { name: "Approve the screening" }).click();
+
+  // Full text: one report has no PDF, dana decides the others blind, the agent reads them; lee settles
+  await expectPlace(page, "Filter papers", "filter.fulltext · not started", "protocol v1", "6 papers");
+  await expect(stage(page, "Filter")).toContainText("Full text");
+  const fulltext = page.getByRole("region", { name: "Full-text counts" });
+  await expect.poll(() => terms(fulltext)).toMatchObject({
+    "Reports sought for retrieval": "3",
+    "Reports not retrieved": "0",
+    "Reports assessed for eligibility": "0",
+  });
+  await expect(queue.getByRole("button", { name: "Waiting for the PDF 1" })).toBeVisible();
+  await queue.getByRole("button", { name: /^A Testbed/ }).click();
+  const retrieval = page.getByRole("region", { name: "Retrieval" });
+  await retrieval.getByRole("button", { name: "Mark not retrieved" }).click();
+  await retrieval.getByRole("textbox", { name: "Why it could not be retrieved" }).fill("No copy in any library.");
+  await retrieval.getByRole("button", { name: "Mark not retrieved" }).click();
+  await expect(page.getByText("Marked not retrieved.")).toBeVisible();
+  await queue.getByRole("button", { name: "All 3" }).click();
+  await queue.getByRole("button", { name: /^Alpha/ }).click();
+  await decide(page, "Include", "Reports the accuracy of an LLM.");
+  await expect(page.getByText("Recorded: include.")).toBeVisible();
+  await queue.getByRole("button", { name: /^Beta/ }).click();
+  await decide(page, "Exclude", "Reports no accuracy figure.", true);
+  await expect(page.getByText("Recorded: exclude.")).toBeVisible();
+  await page.getByRole("button", { name: "Run the full-text agent" }).click();
+  await expectPlace(page, "Filter papers", "filter.fulltext · awaiting review", "protocol v1", "6 papers");
+  await expect.poll(() => terms(blind)).toMatchObject({ Agreement: "50% of 2 papers" });
+  await expect(blind).toContainText("1 disagreement to settle. Approval waits for both.");
+  await settle(blind.getByRole("form", { name: /^Settle Beta/ }), "No accuracy figure is reported.", true);
+  await expect(blind).toContainText("Settled by lee: Exclude");
+  await expect(blind).not.toContainText("disagreement to settle");
+  const fulltextCounts = {
+    "Reports sought for retrieval": "3",
+    "Reports not retrieved": "1",
+    "Reports assessed for eligibility": "2",
+    "Excluded: other reason": "1",
+    "Reports included": "1",
+    "Studies included": "1",
+  };
+  await expect.poll(() => terms(fulltext)).toEqual(fulltextCounts);
+  await page.getByRole("button", { name: "Approve the full-text screening" }).click();
+
+  // Review: the agent answers the one included paper, dana checks every answer
+  await expectPlace(page, "Review papers", "review · not started", "protocol v1", "6 papers");
+  await expect(stage(page, "Filter")).toContainText("Done");
+  const progress = page.getByRole("region", { name: "Review progress" });
+  await expect(progress).toContainText("0 of 1 included paper answered");
+  await page.getByRole("button", { name: "Run the review agent" }).click();
+  await expectPlace(page, "Review papers", "review · awaiting review", "protocol v1", "6 papers");
+  await expect(progress).toContainText("1 of 1 included paper answered");
+  await expect(progress).toContainText(/1 exact\s*0 close match\s*0 wrong page\s*0 not found\s*1 not reported\s*0 checked/);
+  for (const id of ["Q1", "Q2"]) {
+    const question = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: new RegExp(`^${id} `) }) });
+    await question.getByRole("button", { name: "Show the agent's answer" }).click();
+    await question.getByRole("button", { name: "Accept" }).click();
+    await expect(question.getByText("Checked by dana")).toBeVisible();
+  }
+  await expect(progress).toContainText("2 checked by people");
+  await expect(page.getByText("Ready to approve.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve the review" }).click();
+
+  // Appraisal: the agent judges the study on the systematic bundle's checklist, dana confirms
+  await expectPlace(page, "Appraise the studies", "appraisal · not started", "protocol v1", "6 papers");
+  await expect(stage(page, "Review")).toContainText("Done");
+  const appraisal = page.getByRole("region", { name: "Appraisal progress" });
+  await expect(appraisal).toContainText("0 of 1 included study appraised");
+  await page.getByRole("button", { name: "Run the appraisal agent" }).click();
+  await expectPlace(page, "Appraise the studies", "appraisal · awaiting review", "protocol v1", "6 papers");
+  await expect(appraisal).toContainText("1 of 1 included study appraised");
+  await expect(appraisal).toContainText("0 of 11 judgements confirmed or overridden");
+  await expect(appraisal).toContainText(/0 failed quote checks\s*0 the agent could not judge\s*9 not reported\s*0 confirmed/);
+  await page.getByRole("button", { name: "Confirm all for this study" }).click();
+  await expect(appraisal).toContainText("11 of 11 judgements confirmed or overridden");
+  await expect(page.getByText("Ready to approve.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve the appraisal" }).click();
+
+  // Synthesis: the plan, approved before certainty is rated, then the report and sign-off
+  await expectPlace(page, "Synthesis", "synthesis · not started", "protocol v1", "6 papers");
+  await expect(stage(page, "Appraisal")).toContainText("Done");
+  await expect(page.getByRole("button", { name: "Write the report" })).toBeDisabled();
+  const plan = page.getByRole("region", { name: "Synthesis plan" });
+  await plan.getByRole("button", { name: "Draft the plan with the agent" }).click();
+  await expect(plan.getByText("Plan v1, not approved yet.")).toBeVisible();
+  await expect(plan.getByRole("heading", { name: "G1: Accuracy" })).toBeVisible();
+  await plan.getByRole("button", { name: "Approve plan v1" }).click();
+  await expect(plan.getByText(/^Plan v1, approved by dana on/)).toBeVisible();
+  const certainty = page.getByRole("region", { name: "Certainty (adapted from GRADE)" });
+  await certainty.getByRole("button", { name: "Rate certainty with the agent" }).click();
+  const o1 = certainty.getByRole("region", { name: "Certainty of Accuracy on long documents" });
+  await expect(o1.getByRole("heading", { name: "O1: Accuracy on long documents Low" })).toBeVisible();
+  await expect(o1.getByRole("row", { name: /^Starting level Low 1 of 1 studies are not randomized/ })).toBeVisible();
+  await page.getByRole("button", { name: "Write the report" }).click();
+  await expectPlace(page, "Synthesis", "synthesis · awaiting review", "protocol v1", "6 papers");
+  const report = page.getByRole("article", { name: "Report v1" });
+  await expect(report).toContainText(
+    "Records identified: 3 from databases, 3 uploaded, 0 from citation searching; 0 duplicates removed, " +
+      "6 records after duplicates removed. Papers screened: 6. Papers included: 1.",
+  );
+  await expect(report).toContainText("following synthesis plan v1, approved by dana");
+  await expect(report.getByRole("heading", { name: /^Summary of findings/ })).toBeVisible();
+  await expect(report.getByRole("heading", { name: "References (1)" })).toBeVisible();
+  await page.getByRole("button", { name: "Approve the report" }).click();
+
+  // Done: the downloads, among them the PRISMA 2020 flow and checklist, agree with the pages
+  await expectPlace(page, "Review complete", "done · approved", "protocol v1", "6 papers");
+  await expect(stage(page, "Synthesis")).toContainText("Done");
+  const downloads = page.getByRole("region", { name: "Downloads" });
+  for (const file of [
+    "report.md",
+    "prisma.json",
+    "prisma.md",
+    "prisma_2020_checklist.md",
+    "prisma_2020_checklist.csv",
+    "appraisal.csv",
+    "fulltext_excluded.csv",
+    "screening.csv",
+    "search_strategy.md",
+    "methods.md",
+    "availability.zip",
+  ]) {
+    await expect(downloads.getByRole("link", { name: file, exact: true })).toBeVisible();
+  }
+  await expect(downloads.getByRole("listitem")).toHaveCount(15);
+
+  // the numbers the pages showed: the import, the uploads, title/abstract and full text
+  const shown = {
+    databases: 3,
+    uploaded: 3,
+    screened: 6,
+    excluded: 3,
+    sought: Number(fulltextCounts["Reports sought for retrieval"]),
+    notRetrieved: Number(fulltextCounts["Reports not retrieved"]),
+    assessed: Number(fulltextCounts["Reports assessed for eligibility"]),
+    other: Number(fulltextCounts["Excluded: other reason"]),
+    reports: Number(fulltextCounts["Reports included"]),
+    studies: Number(fulltextCounts["Studies included"]),
+  };
+  const prisma = JSON.parse(await download(page, "prisma.json"));
+  expect(prisma.checklist).toBe("PRISMA 2020");
+  const columns = [prisma.databases_and_registers, prisma.other_methods];
+  const both = (key: string) => columns.reduce((n, column) => n + column[key], 0);
+  expect({
+    databases: prisma.records_from_databases,
+    uploaded: prisma.records_uploaded,
+    screened: both("records_screened"),
+    excluded: both("records_excluded"),
+    sought: both("reports_sought"),
+    notRetrieved: both("reports_not_retrieved"),
+    assessed: both("reports_assessed"),
+    other: columns.reduce((n, column) => n + (column.reports_excluded_by_reason.other ?? 0), 0),
+    reports: prisma.reports_of_included_studies,
+    studies: prisma.studies_included,
+  }).toEqual(shown);
+
+  const flow = await download(page, "prisma.md");
+  expect(flow).toMatch(/^# PRISMA 2020 flow/);
+  expect({
+    databases: sum(/Databases \(n = (\d+)\)/, flow),
+    uploaded: sum(/Uploads \(n = (\d+)\)/, flow),
+    screened: sum(/Records screened \(n = (\d+)\)/, flow),
+    excluded: sum(/Records excluded \(n = (\d+)\)/, flow),
+    sought: sum(/Reports sought for retrieval \(n = (\d+)\)/, flow),
+    notRetrieved: sum(/Reports not retrieved \(n = (\d+)\)/, flow),
+    assessed: sum(/Reports assessed for eligibility \(n = (\d+)\)/, flow),
+    other: sum(/other: (\d+)/, flow),
+    reports: sum(/Reports of included studies \(n = (\d+)\)/, flow),
+    studies: sum(/Studies included in review \(n = (\d+)\)/, flow),
+  }).toEqual(shown);
+
+  const selection =
+    `Records screened: ${shown.screened}; reports assessed: ${shown.assessed}; ` +
+    `not retrieved: ${shown.notRetrieved}; studies included: ${shown.studies} in ${shown.reports} reports.`;
+  const checklist = await download(page, "prisma_2020_checklist.md");
+  expect(checklist).toMatch(/^# PRISMA 2020 checklist/);
+  expect(checklist).toContain(`| 16a | Results | Study selection: flow | reported | ${selection} |`);
+  expect(checklist).toContain(`Reports excluded at full text, by reason: other ${shown.other}.`);
+  expect(checklist).toContain(
+    `Title and abstract: 6 decisions by the agent, ${shown.screened} by people ` +
+      `(${shown.screened} made blind to the agent's verdict), 1 adjudications. ` +
+      `Full text: 2 decisions by the agent, ${shown.assessed} by people ` +
+      `(${shown.assessed} made blind to the agent's verdict), 1 adjudications.`,
+  );
+  expect(await download(page, "prisma_2020_checklist.csv")).toContain(
+    `16a,Results,Study selection: flow,reported,${selection},prisma.json; prisma.md`,
+  );
+});

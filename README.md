@@ -159,10 +159,13 @@ the file wins).
 
 ## Browser tests (`make e2e`)
 
-`make e2e` walks a whole scoping review in Chromium (Playwright, `web/e2e/`): new project, protocol,
-upload, screening, answers, report, downloads, checking the stage status and the counts a person
-sees at each checkpoint. It starts `literate serve` on a new folder in the system's temporary
-folder (never your reviews) and the web UI, on ports of their own (18765 and 15273), and stops
+`make e2e` walks two whole reviews in Chromium (Playwright, `web/e2e/`), checking the stage status
+and the counts a person sees at each checkpoint. The scoping journey goes from a new project through
+protocol, upload, screening, answers and report to the downloads. The systematic journey adds a
+database export, blind screening with a second person settling disagreements, full text,
+appraisal, the synthesis plan and certainty, and checks that the PRISMA 2020 flow and checklist
+among the downloads give the same counts as the pages. It starts `literate serve` on a new folder
+in the system's temporary folder (never your reviews) and the web UI, on ports of their own (18765 and 15273), and stops
 both. No LLM and no network service is called: the server runs with `LITERATE_RUNTIME=fake` and
 `LITERATE_FAKE_SCRIPT=web/e2e/script.json`, a list of rules (`stage`, `contains`, `output`) that
 give each agent run its output. The fake runtime starts only when `LITERATE_FAKE_SCRIPT` is set, so

@@ -1,6 +1,23 @@
 [
   {
     "stage": "scoping",
+    "contains": ["Draft the protocol for this review.", "How accurately do LLMs read long documents?"],
+    "output": {
+      "review_question": "How accurately do LLMs read long documents?",
+      "research_questions": ["How accurate are LLMs on long documents?"],
+      "questions": [
+        {"text": "Which benchmark is used?", "answer_type": "text", "kind": "extract", "serves": ["RQ1"]},
+        {"text": "Is it released?", "answer_type": "yes_no", "kind": "extract", "serves": ["RQ1"]}
+      ],
+      "inclusion": ["Evaluates an LLM"],
+      "exclusion": ["Written in a language other than English"],
+      "outcomes": [{"name": "Accuracy on long documents", "description": "How often the model answers correctly."}],
+      "recommendation": {"review_type": "systematic", "reason": "An effectiveness question."},
+      "clarifying_questions": []
+    }
+  },
+  {
+    "stage": "scoping",
     "contains": ["Draft the protocol for this review."],
     "output": {
       "review_question": "How are LLMs evaluated on long documents?",
@@ -38,6 +55,18 @@
   },
   {
     "stage": "filter",
+    "contains": ["Screening prioritisation for systematic reviews"],
+    "output": {
+      "checks": [
+        {"id": "I1", "verdict": "not_met", "reason": "Active learning, not an LLM."},
+        {"id": "E1", "verdict": "not_met", "reason": "English."}
+      ],
+      "reason": "Screening prioritisation with active learning, not LLM evaluation.",
+      "confidence": 0.9
+    }
+  },
+  {
+    "stage": "filter",
     "output": {
       "checks": [
         {"id": "I1", "verdict": "met", "reason": "An LLM is evaluated."},
@@ -45,6 +74,18 @@
       ],
       "reason": "Evaluates an LLM on long documents.",
       "confidence": 0.9
+    }
+  },
+  {
+    "stage": "filter.fulltext",
+    "output": {
+      "checks": [
+        {"id": "I1", "verdict": "met", "reason": "An LLM is evaluated."},
+        {"id": "E1", "verdict": "not_met", "reason": "English."}
+      ],
+      "reason": "Evaluates an LLM on long documents.",
+      "confidence": 0.9,
+      "other_reason": null
     }
   },
   {
@@ -65,6 +106,82 @@
         {"question_id": "Q1", "found": true, "answer": "Long wiki pages", "quote": "Beta measures multi-step reasoning over long wiki pages.", "page": 1},
         {"question_id": "Q2", "found": false, "answer": ""}
       ]
+    }
+  },
+  {
+    "stage": "appraisal",
+    "output": {
+      "design": "Benchmark evaluation",
+      "design_reason": "Evaluates a model on a fixed set of documents.",
+      "judgements": [
+        {"item_id": "1", "answer": "yes", "reason": "The paper says so.", "quote": "Alpha evaluates GPT-4 on long detective stories.", "paper_id": "p-5a39b2e177bd", "page": 1},
+        {"item_id": "2", "answer": "yes", "reason": "The paper says so.", "quote": "Alpha evaluates GPT-4 on long detective stories.", "paper_id": "p-5a39b2e177bd", "page": 1},
+        {"item_id": "3", "answer": "no", "reason": "Not reported."},
+        {"item_id": "4", "answer": "no", "reason": "Not reported."},
+        {"item_id": "5", "answer": "no", "reason": "Not reported."},
+        {"item_id": "6", "answer": "no", "reason": "Not reported."},
+        {"item_id": "7", "answer": "no", "reason": "Not reported."},
+        {"item_id": "8", "answer": "no", "reason": "Not reported."},
+        {"item_id": "9", "answer": "no", "reason": "Not reported."},
+        {"item_id": "10", "answer": "no", "reason": "Not reported."},
+        {"item_id": "11", "answer": "no", "reason": "Not reported."}
+      ]
+    }
+  },
+  {
+    "stage": "synthesis",
+    "contains": ["Study S1 (reports"],
+    "output": {
+      "rows": [
+        {
+          "outcome_id": "O1",
+          "finding": "One benchmark reports how GPT-4 reads long detective stories.",
+          "study_ids": ["S1"],
+          "domains": {
+            "risk_of_bias": {"rating": "no_serious", "reason": "The appraisal raises no concern."},
+            "consistency": {"rating": "no_serious", "reason": "One study."},
+            "directness": {"rating": "no_serious", "reason": "Long documents, as asked."},
+            "imprecision": {"rating": "no_serious", "reason": "One study, so sparse."},
+            "reporting_bias": {"rating": "no_serious", "reason": "Not suspected."}
+          }
+        }
+      ]
+    }
+  },
+  {
+    "stage": "synthesis",
+    "contains": ["Extract question Q1: Which benchmark is used?"],
+    "output": {
+      "groups": [
+        {
+          "id": "G1",
+          "name": "Accuracy",
+          "rationale": "The one outcome the protocol rates.",
+          "outcome_ids": ["O1"],
+          "metric": "Accuracy as each study reports it",
+          "method": "narrative",
+          "method_reason": "Too few studies to combine."
+        }
+      ],
+      "heterogeneity": "Compared by document length.",
+      "sensitivity": "None: one study.",
+      "reporting_bias": "Unpublished benchmarks are not sought."
+    }
+  },
+  {
+    "stage": "synthesis",
+    "contains": ["How accurate are LLMs on long documents?"],
+    "output": {
+      "overview": "One benchmark tests GPT-4 on long detective stories.",
+      "questions": [
+        {
+          "question_id": "Q1",
+          "summary": "Detective stories.",
+          "themes": [{"name": "Long stories", "description": "Detective stories.", "papers": ["p-5a39b2e177bd"]}]
+        },
+        {"question_id": "Q2", "summary": "The paper does not say."}
+      ],
+      "research_questions": [{"research_question_id": "RQ1", "answer": "Measured on one benchmark of long stories."}]
     }
   },
   {
