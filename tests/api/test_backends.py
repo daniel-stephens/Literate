@@ -16,7 +16,7 @@ from literate.core.machine import TransitionError
 from literate.core.models import CostRecord
 from literate.core.paths import InvalidNameError
 from literate.core.store import StoreError
-from tests.api.backends import UNPORTED, ApiBackend, ApiClient, route_of, route_table
+from tests.api.backends import PARTS, UNPORTED, ApiBackend, ApiClient, route_of, route_table
 
 HOLD_SECONDS = 0.3
 
@@ -275,11 +275,12 @@ def test_a_wrong_method_and_an_unknown_path_answer_with_a_detail(backend: ApiBac
 
 
 def test_every_route_of_the_table_is_found_with_its_group() -> None:
-    for method, path, _function, group, _lock, _stream in route_table():
+    for method, path, function, group, _lock, _stream in route_table():
         concrete = path.replace("{slug}", "demo").replace("{checkpoint}", "filter")
         concrete = concrete.replace("{", "x").replace("}", "")
         found = route_of(method, concrete)
-        assert found is not None and found[1] == group, (method, path)
+        part = PARTS.get(group, {}).get(function.split(".")[0], group)
+        assert found is not None and found[1] == part, (method, path)
 
 
 def test_a_literal_segment_wins_over_a_parameter() -> None:
@@ -295,7 +296,17 @@ def test_a_literal_segment_wins_over_a_parameter() -> None:
 
 
 def test_unported_groups_are_named_in_the_route_table() -> None:
-    assert {row[3] for row in route_table()} >= UNPORTED
+    named = {row[3] for row in route_table()}
+    parts = {part for group in named & set(PARTS) for part in PARTS[group].values()}
+    assert named | parts >= UNPORTED
+
+
+def test_a_group_ported_in_parts_names_the_part_of_each_route() -> None:
+    for group, parts in PARTS.items():
+        modules = {f.split(".")[0] for _m, _p, f, g, *_ in route_table() if g == group}
+        assert modules == set(parts), group  # every route of the group is in a part
+    assert route_of("POST", "/projects/demo/decisions") == ("/projects/{slug}/decisions", "H10-4d1")
+    assert route_of("GET", "/projects/demo/fulltext") == ("/projects/{slug}/fulltext", "H10-4d2")
 
 
 def test_a_request_to_an_unported_route_skips_on_django_only(backend: ApiBackend) -> None:
