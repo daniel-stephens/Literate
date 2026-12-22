@@ -205,6 +205,18 @@ def test_writing_the_right_bytes_repairs_a_damaged_blob(db: None, tmp_path: Path
         assert handle.read() == b"one"  # checked, then handed over from the start
 
 
+def test_a_report_artefact_is_opened_only_when_its_blob_is_whole(db: None, tmp_path: Path) -> None:
+    store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
+    store.write_report_artifact("availability.zip", b"PK\x03\x04")
+    [blob] = (tmp_path / "demo" / "blobs").iterdir()
+    blob.write_bytes(b"PK")
+    with pytest.raises(CorruptProjectError, match="artefact availability.zip.*hash"):
+        store.open_report_artifact("availability.zip")
+    blob.unlink()
+    with pytest.raises(CorruptProjectError, match="artefact availability.zip.*missing"):
+        store.open_report_artifact("availability.zip")
+
+
 def _rows() -> Any:
     from literate_server.store import models
 
