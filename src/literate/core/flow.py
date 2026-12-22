@@ -215,12 +215,14 @@ class ProjectFlow:
         settings_bundle: str | None = None,
         *,
         by: str = FLOW_ACTOR,
-        store_type: type[Store] = ProjectStore,
+        store_type: type[Store] | None = None,
     ) -> ProjectFlow:
         """Create a project, write brief v1 and submit the ``project`` checkpoint for approval.
 
         ``store_type`` is the store the project is kept in (the folder store by default).
         """
+        if store_type is None:
+            store_type = ProjectStore  # looked up at the call: a test may put another store here
         store = store_type.create(root, slug, name, review_type, settings_bundle)
         store.write_version("brief", initial_brief(store.meta, store.settings))
         flow = cls(store)

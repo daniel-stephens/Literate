@@ -92,7 +92,10 @@ def test_the_provisional_labels_cover_every_benchmark_paper() -> None:
 def test_test_target_starts_postgres_only_without_a_database_url() -> None:
     """H10-1: `make test` uses DATABASE_URL when set, else starts compose.dev.yaml's db service."""
     assert "$(WITH_DB)" in _recipe("test") and "pytest" in _recipe("test")
-    assert "$(WITH_DB)" in _recipe("server") and "literate_server runserver" in _recipe("server")
+    assert "$(WITH_DB)" in _recipe("server")
+    # the event stream needs ASGI: uvicorn, as in the compose files, not runserver (WSGI) (#487)
+    assert "uvicorn literate_server.asgi:application" in _recipe("server")
+    assert "runserver" not in _recipe("server")
     with_db = re.search(r"^WITH_DB = (.*)$", MAKEFILE, re.MULTILINE)
     assert with_db and '[ -z "$$DATABASE_URL" ]' in with_db.group(1)
     assert "scripts/dev-db.sh" in with_db.group(1) and "|| exit 1" in with_db.group(1)

@@ -116,12 +116,14 @@ def test_the_source_type_is_recorded(flow: ProjectFlow) -> None:
     [
         ({"source": "  "}, "name the source"),
         ({"query": ""}, "give the query"),
-        ({"searched_on": date.today() + timedelta(days=1)}, "in the future"),
+        ({"searched_on": "tomorrow"}, "in the future"),
     ],
 )
 def test_an_import_without_source_query_or_a_real_date_is_refused(
     flow: ProjectFlow, update: dict[str, object], reason: str
 ) -> None:
+    if update.get("searched_on") == "tomorrow":  # at run time: Django may change the process TZ
+        update = {"searched_on": date.today() + timedelta(days=1)}
     before = _snapshot(flow)
     with pytest.raises(ImportRefusedError, match=reason):
         _import(flow, "scopus.ris", SCOPUS.model_copy(update=update))

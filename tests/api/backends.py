@@ -14,8 +14,10 @@ A test asks the backend for what it needs instead of building it::
 ``docs/port/routes.md``; when the route's group is in :data:`UNPORTED`, the test is skipped there
 with "route group H10-4x not ported yet". Porting a group is: add its handlers to
 ``literate_server.routes``, remove the group from :data:`UNPORTED`, and make its tests pass on both
-backends. A test that must reach past the API into the folder (the CLI, files on disk) is marked
-``@pytest.mark.folder_only("why")`` and runs on FastAPI only.
+backends. On Django, ``ProjectFlow.create`` and ``ProjectFlow.open`` (and so the test helpers
+that build a project with them) use the Postgres store; a test that opens ``ProjectStore`` itself
+uses ``backend.open`` instead. A test that must reach past the API into the folder (files on
+disk) is marked ``@pytest.mark.folder_only("why")`` and runs on FastAPI only.
 
 On Django the database is touched only once a test sends a request to a ported route or opens a
 store, and the store's tables are emptied after such a test (``TRUNCATE``), so a test skipped at
@@ -44,7 +46,7 @@ from literate.api.context import ApiContext, RuntimeFactory
 from literate.core.flow import ProjectFlow
 from literate.core.store_api import Store
 
-UNPORTED: frozenset[str] = frozenset(f"H10-4{letter}" for letter in "abcdefgh")
+UNPORTED: frozenset[str] = frozenset(f"H10-4{letter}" for letter in "bcdefgh")
 """Route groups of ``docs/port/routes.md`` the Django server does not serve yet; a group's PR
 removes it."""
 
@@ -254,6 +256,19 @@ class ApiBackend:
         return client
 
 
+class _PostgresOnDemand:
+    """``PostgresStore``'s ``create`` and ``open``, letting the test use the database first."""
+
+    def __init__(self, backend: ApiBackend) -> None:
+        self._backend = backend
+
+    def create(self, *args: Any, **kwargs: Any) -> Store:
+        return self._backend.store_type.create(*args, **kwargs)
+
+    def open(self, *args: Any, **kwargs: Any) -> Store:
+        return self._backend.store_type.open(*args, **kwargs)
+
+
 class _DjangoApp:
     """Django's ASGI handler serving one API under ``/api``, its URLs built at the first request
     (so a test can add routes first)."""
@@ -296,6 +311,11 @@ def backend(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ApiBacke
         if marker is not None:
             pytest.skip(f"folder only: {marker.args[0] if marker.args else 'no reason given'}")
     chosen = ApiBackend(name, tmp_path, request)
+    if name == "django":
+        # every ProjectFlow.create/open of the test (and of the helpers it calls) uses Postgres
+        patch = pytest.MonkeyPatch()  # its own: a test's monkeypatch.undo() must not undo it
+        patch.setattr("literate.core.flow.ProjectStore", _PostgresOnDemand(chosen))
+        chosen._stack.callback(patch.undo)
     try:
         yield chosen
     finally:

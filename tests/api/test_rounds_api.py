@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
-from literate.core.store import ProjectStore
 from literate.runtime.fake import FakeTurn
+from tests.api.backends import ApiBackend
 from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)
 from tests.stages.test_filter import HUMAN, PAPERS, _output, _to_filter
 from tests.stages.test_learning import MORE, _seeded
@@ -54,6 +54,7 @@ def test_a_round_starts_as_a_job_and_the_view_follows(
 
 
 def test_a_round_is_refused_before_the_labels(
+    backend: ApiBackend,
     client: TestClient,  # noqa: F811
     tmp_path: Path,
 ) -> None:
@@ -64,7 +65,7 @@ def test_a_round_is_refused_before_the_labels(
     )
     assert client.post("/projects/r/screening/rounds", json={"request": "x"}).status_code == 422
     assert client.post("/projects/r/screening/rounds", json={"max_papers": 3}).status_code == 422
-    store = ProjectStore.open(tmp_path, "r")
+    store = backend.open("r")
     assert not [e for e in store.read("events") if e.kind in ("learning.round", "agent.run")]
 
 
@@ -101,6 +102,7 @@ def test_a_filter_run_over_the_api_waits_for_the_blind_check(
 
 @pytest.mark.blind_check
 def test_going_ahead_after_a_failed_check_over_the_api(
+    backend: ApiBackend,
     client: TestClient,  # noqa: F811
     tmp_path: Path,
 ) -> None:
@@ -119,7 +121,7 @@ def test_going_ahead_after_a_failed_check_over_the_api(
         "/projects/r/screening/check/accept", json={"by": "filter-agent", "reason": "fine"}
     )
     assert agent.status_code == 422
-    store = ProjectStore.open(tmp_path, "r")
+    store = backend.open("r")
     assert not [e for e in store.read("events") if e.kind == "holdout.accepted"]
     ok = client.post(
         "/projects/r/screening/check/accept", json={"by": HUMAN, "reason": "borderline papers"}

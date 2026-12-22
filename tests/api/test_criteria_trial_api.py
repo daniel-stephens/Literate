@@ -8,14 +8,14 @@ from fastapi.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
 from literate.core.protocol import protocol_to_yaml
-from literate.core.store import ProjectStore
 from literate.runtime.fake import FakeTurn
+from tests.api.backends import ApiBackend
 from tests.api.test_run import Factory, _wait, client, factory  # noqa: F401  (fixtures)
 from tests.stages.test_filter import PAPERS, PROTOCOL, _output
 
 
 def _draft(tmp_path: Path, papers: tuple = PAPERS) -> None:  # type: ignore[type-arg]
-    flow = ProjectFlow(ProjectStore.open(tmp_path, "demo"))
+    flow = ProjectFlow.open(tmp_path, "demo")
     for paper in papers:
         flow.store.write_paper(paper)
     flow.start_drafting("scoping", by="scoping-agent")
@@ -24,6 +24,7 @@ def _draft(tmp_path: Path, papers: tuple = PAPERS) -> None:  # type: ignore[type
 
 
 def test_a_trial_runs_as_a_job_and_is_read_back(
+    backend: ApiBackend,
     client: TestClient,  # noqa: F811
     factory: Factory,  # noqa: F811
     tmp_path: Path,
@@ -41,10 +42,11 @@ def test_a_trial_runs_as_a_job_and_is_read_back(
         ("p-abs", "exclude"),
         ("p-text", "exclude"),
     ]
-    assert ProjectStore.open(tmp_path, "demo").read("decisions") == []
+    assert backend.open("demo").read("decisions") == []
 
 
 def test_a_trial_is_refused_before_a_draft_and_with_no_papers(
+    backend: ApiBackend,
     client: TestClient,  # noqa: F811
     tmp_path: Path,
 ) -> None:
@@ -54,8 +56,8 @@ def test_a_trial_is_refused_before_a_draft_and_with_no_papers(
     assert (
         client.post("/projects/demo/checkpoints/scoping/criteria-trial", json={}).status_code == 422
     )
-    ProjectStore.open(tmp_path, "demo").write_paper(PAPERS[0])
-    flow = ProjectFlow(ProjectStore.open(tmp_path, "demo"))
+    backend.open("demo").write_paper(PAPERS[0])
+    flow = ProjectFlow(backend.open("demo"))
     flow.approve("scoping", by="dana")
     late = client.post("/projects/demo/checkpoints/scoping/criteria-trial", json={})
     assert late.status_code == 409 and "awaits review" in late.json()["detail"]

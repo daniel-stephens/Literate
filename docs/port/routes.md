@@ -21,8 +21,9 @@ of `tests/api/backends.py`. On Django a test is skipped at its first request to 
 is in `UNPORTED` there. To port a group: add `src/literate_server/routes/<group>.py` with
 `register(api, ctx)` to `ROUTE_MODULES` in `literate_server/api.py` (handlers call the same core
 functions as the FastAPI routes, through the shared `ApiContext`), remove the group from `UNPORTED`,
-and make its tests pass on both backends: a test that reads the folder store uses `backend.open` or
-`backend.create` instead, or is marked `@pytest.mark.folder_only("why")`.
+and make its tests pass on both backends: on Django `ProjectFlow.create`/`open` already use Postgres,
+a test that opens `ProjectStore` itself uses `backend.open` instead, and one that edits files on
+disk is marked `@pytest.mark.folder_only("why")`. H10-4a is ported (#487).
 
 | method | path | function | group | lock | stream |
 |---|---|---|---|---|---|

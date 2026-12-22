@@ -17,12 +17,12 @@ from fastapi.testclient import TestClient
 from literate.core.decisions import FILTER, FULLTEXT, FULLTEXT_AGENT
 from literate.core.dual import REVEALED
 from literate.core.models import Decision
-from literate.core.store import ProjectStore
 from literate.runtime.base import ToolCall
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages import filter as filter_stage
 from literate.stages.filter import run_filter
+from tests.api.backends import ApiBackend
 from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)
 from tests.core.test_dual import FIXTURE, SECOND, agent_screens, project
 from tests.stages.test_filter import HUMAN, PAPERS, _output, _to_filter
@@ -74,12 +74,13 @@ def test_the_exports_and_insights_hide_the_verdicts(
 
 
 def test_the_chat_agent_never_reads_a_verdict(
+    backend: ApiBackend,
     client: TestClient,  # noqa: F811
     factory: Factory,  # noqa: F811
     hidden: str,
     tmp_path: Path,
 ) -> None:
-    store = ProjectStore.open(tmp_path, hidden)
+    store = backend.open(hidden)
     calls = [ToolCall(id="c1", name="list_papers"), ToolCall(id="c2", name="read_brief")]
     runtime = FakeRuntime(
         [FakeTurn.calls(*calls), FakeTurn.final({"reply": "Nothing to say."})],
@@ -203,6 +204,7 @@ def test_the_fulltext_counts_hide_the_verdicts(
 
 
 def test_deciding_reveals_and_adjudicating_settles(
+    backend: ApiBackend,
     client: TestClient,  # noqa: F811
     hidden: str,
     tmp_path: Path,
@@ -214,7 +216,7 @@ def test_deciding_reveals_and_adjudicating_settles(
     assert sent.json()["recorded"][0]["blind"] is True
     view = client.get(f"/projects/{hidden}/checkpoints/filter").json()
     assert [d["paper_id"] for d in view["decisions"]] == ["p2"] and "p2" not in view["hidden"]
-    events = ProjectStore.open(tmp_path, hidden).read("events")
+    events = backend.open(hidden).read("events")
     assert [(e.stage, e.data) for e in events if e.kind == REVEALED] == [
         (FILTER, {"paper_id": "p2", "protocol_version": 1})
     ]

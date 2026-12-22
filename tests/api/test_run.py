@@ -82,7 +82,9 @@ def _wait(client: TestClient, job_id: str) -> dict[str, Any]:
     raise AssertionError("the job did not finish")
 
 
-def test_run_scoping_as_a_job(client: TestClient, factory: Factory, tmp_path: Path) -> None:
+def test_run_scoping_as_a_job(
+    backend: ApiBackend, client: TestClient, factory: Factory, tmp_path: Path
+) -> None:
     factory.scripts.append([FakeTurn.final(OUTPUT)])
     started = client.post("/projects/demo/checkpoints/scoping/run", json={"request": "be brief"})
     assert started.status_code == 202
@@ -92,7 +94,7 @@ def test_run_scoping_as_a_job(client: TestClient, factory: Factory, tmp_path: Pa
     assert job["result"]["stop_reason"] == "completed"
     assert client.get("/projects/demo").json()["status"] == "awaiting_review"
     assert factory.asked == ["fake"]
-    kinds = [e.kind for e in ProjectStore.open(tmp_path, "demo").read("events")]
+    kinds = [e.kind for e in backend.open("demo").read("events")]
     assert "job.queued" in kinds and "job.done" in kinds and "agent.run" in kinds
 
 
@@ -107,8 +109,10 @@ def test_failed_run_is_reported(client: TestClient, factory: Factory) -> None:
     assert status["failure_reason"] == "error: HTTP 500"  # the page can show why after a reload
 
 
-def test_run_refusals_write_nothing(client: TestClient, factory: Factory, tmp_path: Path) -> None:
-    store = ProjectStore.open(tmp_path, "demo")
+def test_run_refusals_write_nothing(
+    backend: ApiBackend, client: TestClient, factory: Factory, tmp_path: Path
+) -> None:
+    store = backend.open("demo")
     store.add_file("empty.txt", b"\n")
     events = len(store.read("events"))
     cases = [
@@ -126,7 +130,7 @@ def test_run_refusals_write_nothing(client: TestClient, factory: Factory, tmp_pa
     for body, code, message in cases:
         response = client.post("/projects/demo/checkpoints/scoping/run", json=body)
         assert response.status_code == code and message in response.json()["detail"], body
-    assert len(ProjectStore.open(tmp_path, "demo").read("events")) == events
+    assert len(backend.open("demo").read("events")) == events
     bug = client.post("/projects/demo/checkpoints/scoping/run", json={"runtime": "bug"})
     assert bug.status_code == 500  # a programming error is not dressed up as a user error
     factory.scripts.append([FakeTurn.final(OUTPUT)])
@@ -213,7 +217,9 @@ def test_chat(client: TestClient, factory: Factory, tmp_path: Path) -> None:
     assert [m["role"] for m in messages][-2:] == ["user", "system"]
 
 
-def test_chat_refusals(client: TestClient, factory: Factory, tmp_path: Path) -> None:
+def test_chat_refusals(
+    backend: ApiBackend, client: TestClient, factory: Factory, tmp_path: Path
+) -> None:
     assert client.post("/projects/demo/chat", json={"text": "  "}).status_code == 422
     assert client.post("/projects/demo/chat", json={"text": "x" * 5000}).status_code == 422
     assert (
@@ -224,7 +230,7 @@ def test_chat_refusals(client: TestClient, factory: Factory, tmp_path: Path) -> 
     factory.scripts.append([FakeTurn.final({"reply": "never used"})])
     no_brief = client.post("/projects/bare/chat", json={"text": "hi"})
     assert no_brief.status_code == 409 and "no brief" in no_brief.json()["detail"]
-    assert ProjectStore.open(tmp_path, "demo").read("chat") == []
+    assert backend.open("demo").read("chat") == []
 
 
 def test_job_is_running_until_writes_are_accepted(

@@ -7,8 +7,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
-from literate.core.store import ProjectStore
 from literate.runtime.fake import FakeTurn
+from tests.api.backends import ApiBackend
 from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)
 from tests.stages.test_filter import HUMAN, _to_filter
 from tests.stages.test_guide_agent import RULE
@@ -38,13 +38,14 @@ def test_a_draft_runs_as_a_job_and_is_listed_not_adopted(
 
 
 def test_a_draft_is_refused_before_any_decision(
+    backend: ApiBackend,
     client: TestClient,  # noqa: F811
     tmp_path: Path,
 ) -> None:
     _at_filter(tmp_path, decide=False)
     refused = client.post("/projects/g/screening/guide/draft", json={})
     assert refused.status_code == 409 and "decide some papers first" in refused.json()["detail"]
-    assert ProjectStore.open(tmp_path, "g").list_versions("guide") == []
+    assert backend.open("g").list_versions("guide") == []
 
 
 def _wait_g(api: TestClient, job_id: str) -> dict:  # type: ignore[type-arg]

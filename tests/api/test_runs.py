@@ -245,14 +245,16 @@ def test_nothing_else_while_a_run_holds_the_project(
     runtimes.script = blocking
     job_id = client.post("/projects/busy/checkpoints/filter/run", json={}).json()["job_id"]
     assert started.wait(5)
-    for path, body in (
-        ("/projects/busy/checkpoints/filter/run", {}),
-        ("/projects/busy/checkpoints/filter/approve", {"by": HUMAN}),
-        ("/projects/busy/chat", {"text": "hi"}),
-    ):
-        response = client.post(path, json=body)
-        assert response.status_code == 409 and "in progress" in response.json()["detail"], path
-    release.set()
+    try:  # on Django the test may stop at an unported route: the job must still end
+        for path, body in (
+            ("/projects/busy/checkpoints/filter/run", {}),
+            ("/projects/busy/checkpoints/filter/approve", {"by": HUMAN}),
+            ("/projects/busy/chat", {"text": "hi"}),
+        ):
+            response = client.post(path, json=body)
+            assert response.status_code == 409 and "in progress" in response.json()["detail"], path
+    finally:
+        release.set()
     assert _wait(client, "busy", job_id)["state"] == "done"
 
 

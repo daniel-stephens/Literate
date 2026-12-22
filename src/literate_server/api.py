@@ -35,10 +35,14 @@ from literate_server.store.postgres import PostgresStore
 
 log = logging.getLogger(__name__)
 
-ROUTE_MODULES: tuple[str, ...] = ()
+ROUTE_MODULES: tuple[str, ...] = (
+    "literate_server.routes.projects",  # H10-4a
+)
 """Modules of :mod:`literate_server.routes` with a ``register(api, ctx)`` function, one per port
 group of ``docs/port/routes.md``; each group's PR adds its line (and removes the group from
-``UNPORTED`` in ``tests/api/backends.py``)."""
+``UNPORTED`` in ``tests/api/backends.py``). Django matches paths in registration order, so a
+module with a literal path that a parameter path of an earlier module also matches
+(``…/scoping/run`` against H10-4a's ``…/{checkpoint}/run``) is listed before that module."""
 
 
 class LiterateApi(NinjaAPI):

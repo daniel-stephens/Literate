@@ -33,7 +33,7 @@ The rules every extension keeps:
    add a `_check_<stage>` refusal and any after-approval work to `literate.core.flow.ProjectFlow.approve`.
    A refusal writes nothing; work after the approval records its failure and never undoes the approval.
 5. **The interfaces.** Show the draft in `literate.core.views.checkpoint_view` (the CLI and the API share
-   it), add the run to `literate.cli.cmd_run`, and add the checkpoint to `literate.api.app.RUNNABLE`.
+   it), add the run to `literate.cli.cmd_run`, and add the checkpoint to `literate.api.projects.RUNNABLE`.
 6. **Tests** with `literate.runtime.fake.FakeRuntime`: happy path, send-back (notes reach the agent),
    tool error, schema-invalid output, runtime error, budget exceeded (SPEC §5), and every refusal writing
    nothing.

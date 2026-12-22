@@ -279,32 +279,36 @@ def test_writes_wait_for_a_running_job(
     runtimes.script = blocking
     job_id = client.post("/projects/filt/checkpoints/filter/run", json={}).json()["job_id"]
     assert started.wait(5)
-    for method, path, body in (
-        (
-            "post",
-            "/projects/filt/decisions",
-            {"by": HUMAN, "rows": [{"paper": "p-abs", "decision": "include", "reason": "r"}]},
-        ),
-        ("post", "/projects/filt/confirmations", {"by": HUMAN}),
-        ("post", "/projects/filt/export", None),
-        ("put", "/projects/filt/notes/p-abs", {"by": HUMAN, "text": "x"}),
-        ("post", "/projects/filt/checkpoints/filter/submit", {"by": HUMAN}),
-        (
-            "post",
-            "/projects/filt/answers",
-            {"by": HUMAN, "rows": [{"paper": "p-abs", "question": "Q1", "found": False}]},
-        ),
-        (
-            "post",
-            "/projects/filt/answers/verify",
-            {"by": HUMAN, "paper": "p-abs", "question": "Q1"},
-        ),
-    ):
-        response = getattr(client, method)(path, json=body)
-        assert response.status_code == 409, path
-    uploaded = client.put(f"/projects/filt/files/late.pdf?by={HUMAN}", content=make_pdf([["x"]]))
-    assert uploaded.status_code == 409
-    release.set()
+    try:  # on Django the test may stop at an unported route: the job must still end
+        for method, path, body in (
+            (
+                "post",
+                "/projects/filt/decisions",
+                {"by": HUMAN, "rows": [{"paper": "p-abs", "decision": "include", "reason": "r"}]},
+            ),
+            ("post", "/projects/filt/confirmations", {"by": HUMAN}),
+            ("post", "/projects/filt/export", None),
+            ("put", "/projects/filt/notes/p-abs", {"by": HUMAN, "text": "x"}),
+            ("post", "/projects/filt/checkpoints/filter/submit", {"by": HUMAN}),
+            (
+                "post",
+                "/projects/filt/answers",
+                {"by": HUMAN, "rows": [{"paper": "p-abs", "question": "Q1", "found": False}]},
+            ),
+            (
+                "post",
+                "/projects/filt/answers/verify",
+                {"by": HUMAN, "paper": "p-abs", "question": "Q1"},
+            ),
+        ):
+            response = getattr(client, method)(path, json=body)
+            assert response.status_code == 409, path
+        uploaded = client.put(
+            f"/projects/filt/files/late.pdf?by={HUMAN}", content=make_pdf([["x"]])
+        )
+        assert uploaded.status_code == 409
+    finally:
+        release.set()
     for _ in range(500):
         if client.get(f"/projects/filt/jobs/{job_id}").json()["state"] != "running":
             break
@@ -373,7 +377,7 @@ def test_the_chunked_cap_refuses_a_body_without_a_length(
 def test_merges_route_retries_a_failed_merge(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from literate.core.store import ProjectStore
+    from literate.core.store_api import Store
     from tests.stages import test_search as search
 
     flow = ProjectFlow.create(tmp_path, "merge", "Merge", "scoping")
@@ -382,10 +386,10 @@ def test_merges_route_retries_a_failed_merge(
     flow.approve_queries(by=HUMAN)
     search.run_searches(flow, search.Provider())
 
-    def full_disk(self: ProjectStore, record: PaperRecord) -> None:
+    def full_disk(self: Store, record: PaperRecord) -> None:
         raise OSError("no space left on device")
 
-    monkeypatch.setattr(ProjectStore, "write_paper", full_disk)
+    monkeypatch.setattr(type(flow.store), "write_paper", full_disk)
     flow.approve("gather.search", by=HUMAN)
     monkeypatch.undo()
     assert client.get("/projects/merge").json()["failed_merges"] == ["plan_version 1"]
