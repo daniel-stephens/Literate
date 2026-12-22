@@ -280,6 +280,8 @@ def test_writes_wait_for_a_running_job(
     job_id = client.post("/projects/filt/checkpoints/filter/run", json={}).json()["job_id"]
     assert started.wait(5)
     try:  # on Django the test may stop at an unported route: the job must still end
+        # reads take no lock: a note is read while a job runs
+        assert client.get("/projects/filt/notes/p-abs").json()["text"] is None
         for method, path, body in (
             (
                 "post",
@@ -299,10 +301,8 @@ def test_writes_wait_for_a_running_job(
                 "/projects/filt/answers/verify",
                 {"by": HUMAN, "paper": "p-abs", "question": "Q1"},
             ),
-            ("post", "/projects/filt/export", None),  # last: on Django it skips the rest (H10-4g)
+            ("post", "/projects/filt/export", None),
         ):
-            if path.endswith("/export"):  # reads take no lock: a note is read while a job runs
-                assert client.get("/projects/filt/notes/p-abs").json()["text"] is None
             response = getattr(client, method)(path, json=body)
             assert response.status_code == 409, path
         uploaded = client.put(
