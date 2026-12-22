@@ -616,6 +616,7 @@ const APPROVE_WHAT: Record<string, string> = {
   "gather.search": "the search results",
   "gather.snowball": "the selection",
   filter: "the screening",
+  "filter.fulltext": "the full-text screening",
   review: "the review",
   appraisal: "the appraisal",
   synthesis: "the report",
