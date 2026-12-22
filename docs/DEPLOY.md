@@ -1,0 +1,392 @@
+# Deploying Literate on AWS (H11)
+
+Manual deployment guide for running **production** and **staging** on one EC2 instance using Docker
+Compose and Caddy (SPEC §3.10). Nothing deploys automatically; the operator runs these commands by
+hand.
+
+The `web` service serves both `/api/*` and the built web UI on port `8000` (H10-6). API keys come
+from each stack's `.env.*` file, which Compose passes into `web` and `worker`; `.env.example` in the
+repository lists the keys.
+
+## Architecture
+
+Three separate Docker Compose projects run on one host, connected by a single external network
+(`literate-proxy`):
+
+- **`literate-caddy`** (`deploy/caddy/compose.yaml`, `deploy/caddy/Caddyfile`) — the **only**
+  service publishing ports (`80`, `443`, `443/udp`). Terminates TLS with Let's Encrypt, streams
+  `/api/projects/*/events` SSE responses without buffering, and routes:
+  - `app.<domain>` → `literate-prod-web:8000`
+  - `staging.<domain>` → `literate-staging-web:8000`
+- **`literate-prod`** (`compose.prod.yaml`) — Postgres 17, Redis 7, `migrate`, `web`, `worker`,
+  with its own database, Redis, file volume, secrets, and API keys.
+- **`literate-staging`** (`compose.staging.yaml`) — same topology with its own isolated volumes,
+  secrets, and CPU/memory resource limits so staging never starves production.
+
+All services log to stdout/stderr with Docker's `json-file` driver rotated at `10m × 5`.
+
+## 1. AWS setup
+
+### EC2 instance
+- **OS:** Ubuntu 24.04 LTS (64-bit x86_64 or arm64).
+- **Size:** start with `t3.large` (2 vCPU, 8 GiB RAM) or `m6i.large` (2 vCPU, 8 GiB RAM) to run
+  production, staging, Postgres, Redis, and Caddy comfortably on one host. Scale up if concurrent
+  Celery workers or large PDF libraries pressure memory.
+- **Storage:** encrypted EBS `gp3` root volume, **100 GiB** minimum (plan for Postgres plus
+  uploaded PDFs and page text in Docker volumes).
+- **IAM instance profile:** grant least-privilege access to the backup S3 bucket only:
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Action": ["s3:PutObject", "s3:GetObject", "s3:ListBucket"],
+        "Resource": [
+          "arn:aws:s3:::<your-backup-bucket>",
+          "arn:aws:s3:::<your-backup-bucket>/*"
+        ]
+      }
+    ]
+  }
+  ```
+
+### Security group
+| Direction | Protocol | Port | Source | Purpose |
+|---|---|---|---|---|
+| Inbound | TCP | 80 | `0.0.0.0/0`, `::/0` | HTTP → HTTPS redirect & ACME challenge |
+| Inbound | TCP | 443 | `0.0.0.0/0`, `::/0` | HTTPS (Caddy) |
+| Inbound | UDP | 443 | `0.0.0.0/0`, `::/0` | HTTP/3 (optional) |
+| Inbound | TCP | 22 | Your IP `/32` only | SSH administration |
+| Outbound | All | All | `0.0.0.0/0`, `::/0` | Container pulls, S3, Let's Encrypt, LLM APIs |
+
+Never open Postgres (`5432`), Redis (`6379`), or Uvicorn (`8000`) in the security group.
+
+### DNS
+Create `A` (and `AAAA` if using IPv6) records pointing to the EC2 Elastic IP:
+- `app.<domain>`
+- `staging.<domain>`
+
+### S3 bucket
+Create a private, versioned S3 bucket with default encryption **SSE-S3** and block all public
+access. (With SSE-KMS and your own key, the instance role also needs `kms:GenerateDataKey` and
+`kms:Decrypt` on that key, which the policy above does not grant.)
+
+Add a lifecycle rule with **both** of these, or old backups are kept and billed for ever: in a
+versioned bucket, expiring an object only hides it behind a delete marker.
+- expire current versions (for example after 30 days under `prod/`, 7 days under `staging/`)
+- permanently delete noncurrent versions (for example 7 days after they become noncurrent), and
+  remove expired delete markers
+
+## 2. Host preparation
+
+```bash
+# Install Docker Engine + Compose plugin (Ubuntu)
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker "$USER"
+# Log out and back in so the docker group applies.
+
+# Install AWS CLI v2 (needed for scripts/backup.sh and scripts/restore.sh). Ubuntu 24.04 has no
+# `awscli` apt package; the snap is AWS's own build.
+sudo snap install aws-cli --classic
+
+# Clone the repository into /opt/literate, owned by the deploy user. The repository is private:
+# authenticate with a read-only deploy key or a fine-grained token.
+sudo install -d -o "$USER" -g "$USER" /opt/literate
+git clone https://github.com/daniel-stephens/Literate.git /opt/literate
+cd /opt/literate
+
+# Create the shared external network once
+docker network create literate-proxy
+```
+
+## 3. Environment files
+
+Keep all `.env*` files git-ignored and readable only by the deploy user (`chmod 600`). Do **not**
+reuse passwords or `DJANGO_SECRET_KEY` between staging and production.
+
+Generate strong values:
+```bash
+# Run separately for prod and staging:
+openssl rand -hex 32          # POSTGRES_PASSWORD: hex only. It goes into DATABASE_URL as it is,
+                              # so a password with / # ? % @ or : would break the connection.
+openssl rand -base64 48       # DJANGO_SECRET_KEY
+```
+
+### `.env.prod`
+```bash
+LITERATE_IMAGE=literate:prod
+LITERATE_ENV_FILE=.env.prod
+LITERATE_WEB_WORKERS=2
+LITERATE_WORKER_CONCURRENCY=2
+
+POSTGRES_DB=literate
+POSTGRES_USER=literate
+POSTGRES_PASSWORD=<prod-db-password>
+
+DJANGO_SECRET_KEY=<prod-secret-key>
+DJANGO_ALLOWED_HOSTS=app.<domain>
+
+# API keys passed into both web and worker via env_file
+OPENAI_API_KEY=<key>
+# ANTHROPIC_API_KEY=<optional>
+# OPENALEX_EMAIL=<optional>
+# SEMANTIC_SCHOLAR_API_KEY=<optional>
+# PUBMED_API_KEY=<optional>
+# IEEE_API_KEY=<optional>
+# SCOPUS_API_KEY=<optional>
+```
+
+### `.env.staging`
+```bash
+LITERATE_IMAGE=literate:staging
+LITERATE_ENV_FILE=.env.staging
+LITERATE_WEB_WORKERS=2
+LITERATE_WORKER_CONCURRENCY=2
+
+POSTGRES_DB=literate
+POSTGRES_USER=literate
+POSTGRES_PASSWORD=<staging-db-password>
+
+DJANGO_SECRET_KEY=<staging-secret-key>
+DJANGO_ALLOWED_HOSTS=staging.<domain>
+
+# API keys passed into both web and worker via env_file
+OPENAI_API_KEY=<key>
+```
+
+### `deploy/caddy/.env`
+```bash
+LITERATE_DOMAIN=<domain>
+ACME_EMAIL=<you@example.org>
+```
+
+Lock down permissions:
+```bash
+chmod 600 .env.prod .env.staging deploy/caddy/.env
+```
+
+## 4. Build and first start
+
+```bash
+# Build one image tag from the release commit (or pull from your registry)
+docker build -t literate:prod .
+docker tag literate:prod literate:staging
+
+# Start production (runs `migrate` automatically before web and worker start);
+# --wait returns when db, redis and web are healthy. The worker has no health check: see below
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait
+
+# Start staging
+docker compose -f compose.staging.yaml --env-file .env.staging up -d --wait
+
+# Start Caddy (provisions TLS certificates automatically)
+docker compose -f deploy/caddy/compose.yaml --env-file deploy/caddy/.env up -d
+```
+
+Verify everything is healthy:
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod ps
+docker compose -f compose.staging.yaml --env-file .env.staging ps
+docker compose -f deploy/caddy/compose.yaml --env-file deploy/caddy/.env ps
+
+curl -sf https://app.<domain>/api/health && echo " production answers"
+curl -sf https://staging.<domain>/api/health && echo " staging answers"
+```
+`curl -sf` prints nothing when the server answers with an error: no "answers" line means it failed.
+`--wait` and `/api/health` say nothing about the worker, which runs the agents' jobs. Check it
+separately: it must show as `Up` for longer than a few seconds (not `Restarting`), and its log must
+end with `celery@… ready.`:
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod ps worker
+docker compose -f compose.prod.yaml --env-file .env.prod logs --tail=20 worker
+```
+The first request to each host can take a few seconds while Caddy gets its certificate.
+
+### Create the first admin user
+
+> **Coming with #520 (H12-1, logins).** Until #520 is merged the server has no accounts: every API
+> route is open to anyone who can reach the site, and this step does nothing useful. Do not put real
+> review data on a public address before then. The exact command is confirmed when #520 lands.
+
+Once #520 is deployed, create the first account on each stack, production and staging separately
+(each has its own database):
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod exec web \
+  python -m literate_server createsuperuser
+docker compose -f compose.staging.yaml --env-file .env.staging exec web \
+  python -m literate_server createsuperuser
+```
+The command asks for the name and password; nothing is written to a file or the shell history.
+Copying production into staging (section 6) replaces staging's accounts with production's.
+
+## 5. Backups to S3
+
+`scripts/backup.sh` dumps the stack's database (`pg_dump -Fc`), archives its file volume
+(`/var/lib/literate/files`), writes `manifest.json` and `SHA256SUMS`, and uploads those four files
+to `s3://<bucket>/<env>/<YYYYMMDDTHHMMSSZ>/`. The stack keeps running. The script prints where the
+backup went.
+
+Run a backup by hand and look at it:
+```bash
+scripts/backup.sh --env prod --bucket <your-backup-bucket>
+aws s3 ls --recursive s3://<your-backup-bucket>/prod/ | tail -4
+```
+
+Install a nightly cron job (`crontab -e`, times in UTC). The `PATH` line is required: cron runs
+jobs with `PATH=/usr/bin:/bin`, where neither the snap's `aws` (`/snap/bin`) nor a `docker` installed
+under `/usr/local/bin` is found, and the backup would fail every night although it works by hand.
+```cron
+PATH=/usr/local/bin:/usr/bin:/bin:/snap/bin
+15 3 * * * cd /opt/literate && scripts/backup.sh --env prod --bucket <your-backup-bucket> >> /var/log/literate-backup-prod.log 2>&1
+45 3 * * * cd /opt/literate && scripts/backup.sh --env staging --bucket <your-backup-bucket> >> /var/log/literate-backup-staging.log 2>&1
+```
+Each stack has its own log, so a failed production backup is not hidden by staging's success half
+an hour later. Both files must be writable by the deploy user (`sudo touch` them, then `chown`).
+In each log, a good night ends with the line the script prints last,
+`s3://<bucket>/<env>/<timestamp>`. Anything else as the last line for that night (an "error:" line, or a message from `docker`, `pg_dump` or
+`aws`) means there is no backup. A line "warning: files changed while they were archived" is normal
+on a busy server.
+
+**The morning after installing the cron job, confirm that the scheduled run reached the bucket**
+(`aws s3 ls s3://<your-backup-bucket>/prod/` shows a folder with last night's time), not only that
+the backup works when you run it by hand. Nothing alerts you when a backup fails: read the log, or
+the bucket's listing, once a week until alerting exists.
+
+`--local-dir DIR` keeps the backup in a folder instead of uploading it. `BACKUP_BUCKET` in the
+environment is used only when neither `--bucket` nor `--local-dir` is given.
+
+## 6. Restore and copy production → staging
+
+### Restore a backup from S3
+`scripts/restore.sh` downloads the backup and checks it against `SHA256SUMS`, checks that the
+database answers, and only then stops `web` and `worker`, replaces the database and the file
+volume, runs the migrations and starts `web` and `worker` again. Everything in the stack since the
+backup is lost.
+
+```bash
+# Staging
+scripts/restore.sh --env staging \
+  --s3 s3://<your-backup-bucket>/staging/<timestamp>
+
+# Production: take a fresh backup of what is there first, then restore with the flag
+scripts/backup.sh --env prod --bucket <your-backup-bucket>
+scripts/restore.sh --env prod \
+  --s3 s3://<your-backup-bucket>/prod/<timestamp> \
+  --confirm-production
+```
+
+- `--confirm-production` is needed whenever the stack being overwritten is production, whatever
+  `--env` says: the script asks Compose what the compose file and env file describe.
+- If the restore stops with "the restore did not finish", `web` and `worker` are stopped and the
+  database or the files may be empty. Fix what the error names and run the same restore again. Do
+  not start `web` and `worker` by hand in between.
+- Rehearse a restore into staging after the first backup, and again every few months: a backup
+  that has never been restored is not yet a backup.
+
+### Copy production into staging
+`scripts/copy-prod-to-staging.sh` dumps production while it keeps running and restores the dump into
+staging. Staging keeps its own `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, Redis and API keys.
+```bash
+scripts/copy-prod-to-staging.sh --yes-overwrite-staging
+```
+- Staging's data is replaced, including (once #520 lands) its accounts.
+- A job that was queued in production at that moment is marked failed in staging, so it does not
+  run there on staging's API keys. Its checkpoint may show as still drafting: run it again in
+  staging if you need it (#532).
+- The script refuses a staging target that is in fact a production stack.
+
+## 7. Updating and rolling back
+
+### Update (test on staging first)
+Step 1: build the release and put it on staging.
+```bash
+cd /opt/literate
+git rev-parse HEAD            # write this down: it is the commit to go back to
+git fetch origin && git checkout <release-tag-or-sha>
+
+# Keep the previous image tags for a fast roll back
+docker tag literate:prod literate:prod-prev
+docker tag literate:staging literate:staging-prev
+
+docker build -t literate:staging .
+docker compose -f compose.staging.yaml --env-file .env.staging up -d --wait
+curl -sf https://staging.<domain>/api/health && echo " staging answers"
+docker compose -f compose.staging.yaml --env-file .env.staging ps worker
+docker compose -f compose.staging.yaml --env-file .env.staging logs --tail=20 worker
+```
+**Stop here if `up` failed, "staging answers" was not printed, or the worker is `Restarting` or its
+log does not end with `celery@… ready.`**, and look at the logs (section 8).
+Otherwise open `https://staging.<domain>` and try the release.
+
+Step 2: back up production, then promote the image that staging ran.
+```bash
+scripts/backup.sh --env prod --bucket <your-backup-bucket>
+docker tag literate:staging literate:prod
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait
+curl -sf https://app.<domain>/api/health && echo " production answers"
+```
+
+### Roll back
+Go back to the commit you wrote down as well as the image, so the compose files and scripts match
+the image that runs:
+```bash
+cd /opt/literate
+git checkout <the-commit-you-wrote-down>
+docker tag literate:prod-prev literate:prod
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait
+```
+If the release included a database migration the old code cannot run with, also restore the backup
+taken in step 2 with `scripts/restore.sh --env prod --s3 ... --confirm-production`.
+
+## 8. Logs
+
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod logs -f --tail=100 web worker
+docker compose -f deploy/caddy/compose.yaml --env-file deploy/caddy/.env logs -f --tail=100 caddy
+```
+
+## 9. Local rehearsal (without AWS)
+
+The kit can be rehearsed on a laptop with Docker, with the production compose file under a
+throwaway project name: a backup to a local folder and a restore from it. `COMPOSE_PROJECT_NAME`
+overrides the `name:` in the compose file, so the rehearsal's containers and volumes are its own.
+Do not run it on the server itself.
+
+```bash
+docker build -t literate:rehearsal .
+docker network create literate-proxy
+
+cat > /tmp/literate-rehearsal.env <<'EOF'
+LITERATE_IMAGE=literate:rehearsal
+LITERATE_ENV_FILE=/tmp/literate-rehearsal.env
+POSTGRES_PASSWORD=rehearsal-only
+DJANGO_SECRET_KEY=rehearsal-only-not-a-real-key
+DJANGO_ALLOWED_HOSTS=app.localhost
+EOF
+export COMPOSE_PROJECT_NAME=literate-rehearsal
+
+docker compose -f compose.prod.yaml --env-file /tmp/literate-rehearsal.env up -d --wait
+scripts/backup.sh --env prod --env-file /tmp/literate-rehearsal.env --local-dir /tmp/literate-backup
+```
+The first restore below is refused, because the stack is production; the second goes through:
+```bash
+scripts/restore.sh --env prod --env-file /tmp/literate-rehearsal.env --from /tmp/literate-backup
+scripts/restore.sh --env prod --env-file /tmp/literate-rehearsal.env --from /tmp/literate-backup \
+  --confirm-production
+
+# Clean up
+docker compose -f compose.prod.yaml --env-file /tmp/literate-rehearsal.env down -v
+docker network rm literate-proxy
+unset COMPOSE_PROJECT_NAME
+rm -rf /tmp/literate-rehearsal.env /tmp/literate-backup
+```
+
+To rehearse the S3 path, run a MinIO container, set `S3_ENDPOINT_URL` to its address and pass
+`--bucket` and `--s3` instead of `--local-dir` and `--from`. To see the web UI through Caddy, start
+`deploy/caddy/compose.yaml` with `LITERATE_DOMAIN=localhost` and `ACME_EMAIL` set to any address
+(it refuses to start without both): Caddy makes its own certificate for
+`app.localhost` (the browser will warn about it).
+
+`pytest tests/test_deploy_kit.py tests/test_deploy_scripts.py` checks, without Docker, the rules
+the compose files must keep and what the scripts do and refuse.
