@@ -671,7 +671,9 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
             "server": ("testserver", 80),
         }
         served = asyncio.ensure_future(client.app(scope, receive, send))
-        await asyncio.wait_for(started.wait(), 10)  # the stream has started (after new_only's start)
+        await asyncio.wait_for(
+            started.wait(), 10
+        )  # the stream has started (after new_only's start)
         await asyncio.sleep(0.05)  # and sent nothing: no event is new
         assert not body.strip()
         await asyncio.to_thread(record_late)
