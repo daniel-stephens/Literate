@@ -3,6 +3,18 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 10 (2026-12-22, with the owner)
+
+**Merged (13 PRs).** Every API route group is on Django (H10-4a–h: #486, #488, #499–#506). Jobs run by name through one registry (#510) and, on Django, in a Celery worker with their state in Postgres (#512). A run cut off by a restart, a dead pool process or a database outage is recorded failed with a reason and can run again. The web image runs two processes. `make e2e` now also walks a whole systematic review to the PRISMA 2020 downloads (#515).
+
+**Learned.** GitHub Actions stopped starting jobs for a day (billing). #503 was merged on local checks with a note; after that, nothing merged without CI until the owner fixed billing. Squash-merging a PR that another branch stacks on causes add/add conflicts on that branch; resolve by taking the stacked branch's side. Merging `main` after an approval always means one more review.
+
+**Open.** H10-6 (Django serves the UI, FastAPI removed, keys into Docker): builder at work. A second session owns H9-1a, H9-1b and H11-1 (#516). Bugs #468, #514; tech debt #471, #482, #489, #507, #513.
+
+**Next.** H10-6, then H10-7 and H10-8; H12-1 (logins) before anyone outside hosts it. **needs-human:** none. The owner still has to decide on EC2 size, domain and S3 bucket before deploying.
+
+**Cost.** No live LLM calls; **$8.94** of the $25 cap.
+
 ## Run summary, session 9 (2026-12-21, with the owner)
 
 **What the owner asked.** Turn Literate into a hosted product: Django + Postgres, Docker, one server with
@@ -377,21 +389,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-13 21:51Z | #443 H8-15 | #445 | 2 | Found by the second live run (N1, N3). | 8.94 |
-| 2026-12-13 22:01Z | #442 H8-14 | #446 | 2 | Found by the second live run (N4): plan and certainty failed without a steer; 4 of 4 succeeded after. | 8.94 |
-| 2026-12-21 15:53Z | #454 H5-18a | #455 | 1 | Finished from a worktree left from 2026-12-14; rebased on main. Its round-1 minors were folded into #456. | 8.94 |
-| 2026-12-21 16:18Z | #451 H5-18b | #456 | 2 | Also fixed #455's minors (long fences, escaped pipes in code). Nit R2-1 deferred: #457. | 8.94 |
-| 2026-12-21 16:45Z | #459 H9-0 | #460 | 2 | Plan became SPEC §3.10 and backlog H9–H14. | 8.94 |
-| 2026-12-21 17:17Z | #463 H9-4 | #464 | 3 | Land gate made fail-closed on the reviewed commit; review.sh waits for CI. | 8.94 |
-| 2026-12-21 17:18Z | #461 H9-2 | #465 | 1 | Approval predated the reviewed-commit line; landed by hand (39 lines after approval). | 8.94 |
-| 2026-12-21 17:34Z | #462 H9-3 | #466 | 3 | Systematic journey split to H9-3b (#467); landed by hand after a CHANGELOG conflict. | 8.94 |
-| 2026-12-21 18:30Z | #472 H10-0b | #474 | 1 | Route table landed first so #473 could close #472. | 8.94 |
-| 2026-12-21 18:34Z | #469 H10-1 | #470 | 1 | Conflict with main resolved; landed by hand. Minors deferred: #471. | 8.94 |
-| 2026-12-21 18:43Z | #472 H10-0 | #473 | 2 | read_events_since skips bad lines, keeps their numbers. | 8.94 |
-| 2026-12-21 19:31Z | #475 H10-2a | #476 | 1 | Event reads moved off the loop; PDF view streams via open_file. | 8.94 |
-| 2026-12-21 19:38Z | #475 H10-2b | #477 | 2 | Restored the lost unsafe-paper-id test. | 8.94 |
 | 2026-12-21 20:43Z | #481 H10-3a | #479 | 2 | NUL rule; damaged blobs repaired on write. Attachment replace atomicity deferred: #482. | 8.94 |
 | 2026-12-21 21:18Z | #478 H10-3b | #480 | 3 | Stacked PR re-reviewed after merging main. Append-only trigger; advisory-lock numbering. | 8.94 |
+| 2026-12-21 23:43Z | #485 H10-4a1 | #486 | 2 | One API test suite for both servers; session-level write lock with no transaction, so failed writes keep their records. | 8.94 |
+| 2026-12-22 00:26Z | #487 H10-4a2 | #488 | 2 | Stacked PR closed when land.sh deleted its base; branch recreated, reopened, retargeted. | 8.94 |
+| 2026-12-22 01:18Z | #490 H10-4b | #499 | 2 | NUL refused with 422 before any paid call; UnstorableValueError moved to core. | 8.94 |
+| 2026-12-22 01:43Z | #497 H10-4d1 | #501 | 1 | Merge of main dropped an UNPORTED entry once; caught by the dual tests. | 8.94 |
+| 2026-12-22 01:59Z | #498 H10-4d2 | #502 | 1 | Full text and dual screening. | 8.94 |
+| 2026-12-22 02:14Z | #491 H10-4c | #500 | 2 | Django's 2.5 MB body limit broke imports over ~1.9 MB; limit set from MAX_EXPORT_BYTES, 422 above it. | 8.94 |
+| 2026-12-22 02:52Z | #494 H10-4f | #504 | 1 | Appraisal. | 8.94 |
+| 2026-12-22 03:16Z | #495 H10-4g | #505 | 1 | Streaming and NUL-check duplication deferred: #507. | 8.94 |
+| 2026-12-22 03:23Z | #493 H10-4e | #503 | 2 | Merged on local checks while CI could not start (GitHub billing); explained on the PR. Not repeated. | 8.94 |
+| 2026-12-22 19:17Z | #496 H10-4h | #506 | 2 | Waited a day for CI (billing). Re-reviewed after merging main. Every route group now on Django. | 8.94 |
+| 2026-12-22 19:34Z | #509 H10-5a | #510 | 3 | Approval checks now run in a fixed order (CHECK_MODULES); kind checked before claim. | 8.94 |
+| 2026-12-22 19:55Z | #511 H10-5b | #512 | 4 | Three review rounds plus one after merging main. Recovery: worker restart, dead pool process, ~30 s of end-write retries, stale rows, row claim. Deferred: #513. | 8.94 |
+| 2026-12-22 20:06Z | #467 H9-3b | #515 | 1 | Systematic journey in make e2e. Full-text approve label fixed; bug #514 filed. | 8.94 |
 
 ## Lead notes
 

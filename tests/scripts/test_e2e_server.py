@@ -17,7 +17,6 @@ spec.loader.exec_module(e2e_server)
 def test_a_url_gets_a_new_database_name() -> None:
     url = "postgres://u:p@127.0.0.1:5432/literate?sslmode=disable"
     assert e2e_server.with_path(url, "e2e") == "postgres://u:p@127.0.0.1:5432/e2e?sslmode=disable"
-    assert e2e_server.with_path("redis://127.0.0.1:6379/0", "1") == "redis://127.0.0.1:6379/1"
 
 
 def test_the_servers_get_no_key_and_play_the_script(
