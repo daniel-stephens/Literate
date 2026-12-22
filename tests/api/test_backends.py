@@ -12,6 +12,8 @@ from _pytest.outcomes import Skipped
 from pydantic import BaseModel, Field
 
 from literate.api.context import InputError
+from literate.api.projects import start_job
+from literate.core.jobs import JobEnv, job_kind
 from literate.core.machine import TransitionError
 from literate.core.models import CostRecord
 from literate.core.paths import InvalidNameError
@@ -19,6 +21,18 @@ from literate.core.store import StoreError
 from tests.api.backends import PARTS, UNPORTED, ApiBackend, ApiClient, route_of, route_table
 
 HOLD_SECONDS = 0.3
+_GATE = threading.Event()
+
+
+@job_kind("test.wait")
+def _wait_for_the_gate(env: JobEnv, args: dict[str, Any]) -> str:
+    assert _GATE.wait(10)
+    return "waited"
+
+
+@job_kind("test.read-note")
+def _read_note(env: JobEnv, args: dict[str, Any]) -> str:
+    return env.store.read_file("note.txt").decode()
 
 
 def _probe(client: ApiClient) -> None:
@@ -129,13 +143,37 @@ def test_writes_to_two_projects_do_not_wait(backend: ApiBackend) -> None:
     assert second_start < first_end  # they held their locks at the same time
 
 
+def _start_route(client: ApiClient) -> None:
+    """``POST /start/{slug}/{kind}``: start a test job kind under the write lock."""
+
+    def start(slug: str, kind: str) -> dict[str, Any]:
+        with client.context.writing(slug):
+            return start_job(
+                client.context, client.context.store(slug), kind, kind, {}, stage="project"
+            )
+
+    client.add_route("POST", "/start/{slug}/{kind}", start)
+
+
+def _job(client: ApiClient, slug: str, job_id: str) -> dict[str, Any]:
+    deadline = time.monotonic() + 10
+    while (state := client.get(f"/projects/{slug}/jobs/{job_id}").json())["state"] == "running":
+        assert time.monotonic() < deadline, "the job did not finish"
+        time.sleep(0.02)
+    return dict(state)
+
+
 def test_a_write_is_refused_while_a_run_is_in_progress(backend: ApiBackend) -> None:
+    backend.create("demo")
     client = backend.client()
     _hold_route(client, [])
-    client.context.projects.claim("demo")
+    _start_route(client)
+    _GATE.clear()
+    job_id = client.post("/start/demo/test.wait").json()["job_id"]
     response = client.post("/hold/demo/w")
     assert response.status_code == 409 and "in progress" in response.json()["detail"]
-    client.context.projects.release("demo")
+    _GATE.set()
+    assert _job(client, "demo", job_id)["result"] == "waited"
     assert client.post("/hold/demo/w").status_code == 200
 
 
@@ -146,8 +184,9 @@ def test_a_write_to_a_slug_that_cannot_be_a_project_is_a_422(backend: ApiBackend
 
 
 def test_a_job_started_under_the_lock_sees_what_the_request_wrote(backend: ApiBackend) -> None:
-    """The lock holds no transaction: a job thread reads a file the request has just added (on
-    Django a transaction around the work would hide the row and make the job wait for ever)."""
+    """The lock holds no transaction: the job (a worker thread or, on Django, the Celery worker)
+    reads a file the request has just added, while the request still holds the lock (on Django a
+    transaction around the work would hide the file and the job's own row)."""
     backend.create("demo")
     client = backend.client()
 
@@ -155,17 +194,19 @@ def test_a_job_started_under_the_lock_sees_what_the_request_wrote(backend: ApiBa
         with client.context.writing(slug):
             store = client.context.store(slug)
             store.add_file("note.txt", b"written by the request")
-            runner = client.context.projects.runner(store)
-            job_id = runner.submit("read", lambda: store.read_file("note.txt").decode())
+            started = start_job(
+                client.context, store, "read", "test.read-note", {}, stage="project"
+            )
+            job_id = started["job_id"]
             deadline = time.monotonic() + 10
-            while (outcome := runner.outcome(job_id)) is None:
+            while (state := client.context.projects.status(slug, job_id))["state"] == "running":
                 assert time.monotonic() < deadline, "the job did not finish"
                 time.sleep(0.01)
-        return {"ok": outcome.ok, "result": outcome.result, "error": outcome.error}
+        return {"state": state["state"], "result": state["result"], "error": state["error"]}
 
     client.add_route("POST", "/add-and-read/{slug}", add_and_read)
     response = client.post("/add-and-read/demo")
-    assert response.json() == {"ok": True, "result": "written by the request", "error": None}
+    assert response.json() == {"state": "done", "result": "written by the request", "error": None}
 
 
 def test_a_write_before_an_error_is_kept(backend: ApiBackend) -> None:

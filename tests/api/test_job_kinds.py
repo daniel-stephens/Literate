@@ -7,12 +7,28 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from literate.api import jobs
 from literate.api.context import Projects
-from literate.core.jobs import JOB_DONE, JOB_QUEUED, JOB_STARTED, JobEnv, job_kind, job_kinds
+from literate.api.jobs import CUT_OFF, record_cut_off
+from literate.core.flow import ProjectFlow
+from literate.core.jobs import (
+    JOB_ACTOR,
+    JOB_DONE,
+    JOB_FAILED,
+    JOB_QUEUED,
+    JOB_STARTED,
+    JobEnv,
+    job_kind,
+    job_kinds,
+)
+from literate.core.machine import StageMachine
 from literate.core.store import ProjectStore
 from literate.ingest.upload import INGEST
+from literate.runtime.fake import FakeTurn
+from tests.api.backends import ApiBackend
+from tests.api.test_run import OUTPUT, Factory, _wait, client, factory  # noqa: F401
 
 API = Path(jobs.__file__).parent
 KINDS = {
@@ -86,3 +102,42 @@ def test_args_that_are_not_json_queue_nothing(tmp_path: Path) -> None:
         )
     assert not projects.is_busy("demo")
     assert not [e for e in store.read("events") if e.kind == JOB_QUEUED]
+
+
+def test_a_jobs_events_and_status_are_the_same_on_both_servers(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+) -> None:
+    """Parity (H10-5): the FastAPI app runs the job in its process, Django in the Celery worker."""
+    factory.scripts.append([FakeTurn.final(OUTPUT)])
+    started = client.post("/projects/demo/checkpoints/scoping/run", json={"request": "x"})
+    assert started.status_code == 202 and started.json() == {"job_id": "job-0001"}
+    job = _wait(client, "job-0001")
+    assert (job["state"], job["error"], job["result"]["protocol_version"]) == ("done", None, 1)
+    events = [
+        (e.kind, e.stage, e.by, e.data)
+        for e in backend.open("demo").read("events")
+        if e.kind.startswith("job.")
+    ]
+    data = {"job_id": "job-0001", "name": "run scoping"}
+    assert events == [
+        (kind, "scoping", JOB_ACTOR, data) for kind in (JOB_QUEUED, JOB_STARTED, JOB_DONE)
+    ]
+    assert client.get("/projects/demo/jobs/job-0002").status_code == 404
+
+
+def test_a_cut_off_job_fails_only_the_checkpoint_it_drafts(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
+    flow.approve("project", by="dana")
+    flow.machine.start_drafting("scoping", by="dana")
+    record_cut_off(flow.store, jobs.SCOPING_EXPLORE, "job-0001", "explore scoping", "scoping")
+    assert StageMachine(flow.store).status == "drafting"  # exploring does not draft
+    record_cut_off(flow.store, jobs.SCOPING_RUN, "job-0002", "run scoping", "scoping")
+    machine = StageMachine(flow.store)
+    assert (machine.status, machine.failure_reason()) == ("failed", CUT_OFF)
+    failed = [e.data for e in flow.store.read("events") if e.kind == JOB_FAILED]
+    assert failed == [
+        {"job_id": "job-0001", "name": "explore scoping", "error": CUT_OFF},
+        {"job_id": "job-0002", "name": "run scoping", "error": CUT_OFF},
+    ]

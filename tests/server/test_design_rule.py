@@ -1,4 +1,4 @@
-"""Design rule 8 (SPEC §2): `src/literate` never imports Django or `literate_server`."""
+"""Design rule 8 (SPEC §2): `src/literate` never imports Django, Celery or `literate_server`."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "literate"
-FORBIDDEN = ("django", "ninja", "literate_server")
+FORBIDDEN = ("django", "ninja", "celery", "literate_server")
 
 
 def _imported_roots(path: Path) -> set[str]:
@@ -38,8 +38,9 @@ def test_the_scan_catches_a_forbidden_import(tmp_path: Path) -> None:
 
 def test_importing_literate_and_its_api_loads_no_django() -> None:
     code = (
-        "import sys, literate, literate.cli, literate.api.app\n"
-        "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'django', 'literate_server'})\n"
+        "import sys, literate, literate.cli, literate.api.app, literate.api.jobs\n"
+        "roots = {'django', 'celery', 'literate_server'}\n"
+        "bad = sorted(m for m in sys.modules if m.split('.')[0] in roots)\n"
         "assert not bad, bad\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
