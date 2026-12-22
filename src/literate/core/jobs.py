@@ -11,15 +11,24 @@ Job ids (``job-0001``, …) continue from the highest ``job.queued`` id in the p
 ``events.jsonl``, read at each submit under a lock shared by every runner on that project in the
 process, so a new runner (a CLI command, an API restart, an upload beside the API's runner) never
 reuses an id. Each job's events carry the stage it was submitted for, or the runner's default.
+
+**Jobs by name (H10-5).** A job a server starts is a *kind* registered here by name
+(:func:`job_kind`), run as ``run_job(kind, env, args)`` with JSON arguments, so the same job runs
+in the server's process (the FastAPI app, the CLI) or in a worker process that only has the name
+and the arguments. :class:`JobEnv` is what a kind gets besides its arguments: the project's store
+and how to build a runtime. The kinds the API starts are in :mod:`literate.api.jobs`; importing it
+registers them all. Nothing here imports a task queue (SPEC §2 rule 8).
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import queue
 import re
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -35,6 +44,75 @@ JOB_ACTOR = "literate-jobs"
 _JOB_ID = re.compile(r"^job-(\d+)$")
 _SUBMIT_LOCKS: dict[str, threading.Lock] = {}
 _SUBMIT_LOCKS_GUARD = threading.Lock()
+
+
+RuntimeChooser = Callable[[Store, str | None, str | None], tuple[Any, Any, str | None]]
+"""``(store, runtime name, model) -> (tracker, runtime, model)``: the API's ``runtime_for``."""
+
+
+@dataclass(frozen=True)
+class JobEnv:
+    """What a job kind gets besides its arguments."""
+
+    store: Store
+    """The project the job works on."""
+    runtime_for: RuntimeChooser | None = None
+    """Builds the runtime an agent job runs on from the person's choice (``None`` for a server
+    that starts no agent jobs)."""
+
+    def runtime(self, args: dict[str, Any]) -> tuple[Any, Any, str | None]:
+        """``(tracker, runtime, model)`` for the ``runtime`` and ``model`` named in ``args``."""
+        if self.runtime_for is None:
+            raise RuntimeError("this job needs a runtime and none can be built here")
+        return self.runtime_for(self.store, args.get("runtime"), args.get("model"))
+
+
+JobFunction = Callable[[JobEnv, dict[str, Any]], Any]
+"""A job kind: runs with its environment and its JSON arguments; returns the job's result."""
+_KINDS: dict[str, JobFunction] = {}
+
+
+def job_kind(name: str) -> Callable[[JobFunction], JobFunction]:
+    """Register the decorated function as the job kind ``name``.
+
+    Raises:
+        ValueError: another function is already registered under ``name``.
+    """
+
+    def register(fn: JobFunction) -> JobFunction:
+        if _KINDS.get(name, fn) is not fn:
+            raise ValueError(f"job kind {name!r} is already registered")
+        _KINDS[name] = fn
+        return fn
+
+    return register
+
+
+def job_kinds() -> tuple[str, ...]:
+    """The names of the job kinds registered so far, sorted."""
+    return tuple(sorted(_KINDS))
+
+
+def job_args(args: dict[str, Any]) -> dict[str, Any]:
+    """``args`` as they arrive after a trip through JSON (what a worker process receives).
+
+    Raises:
+        TypeError: a value cannot be written as JSON (a bug in the caller, not bad input).
+    """
+    return dict(json.loads(json.dumps(args)))
+
+
+def run_job(kind: str, env: JobEnv, args: dict[str, Any]) -> Any:
+    """Run the job kind ``kind`` with ``args``; its result, or the error it raises.
+
+    Raises:
+        KeyError: no job kind is registered under ``kind``.
+    """
+    try:
+        fn = _KINDS[kind]
+    except KeyError:
+        raise KeyError(f"no job kind {kind!r}") from None
+    return fn(env, args)
 
 
 def _submit_lock(store: Store) -> threading.Lock:
