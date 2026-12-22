@@ -731,6 +731,15 @@ export interface Account {
 export const NOT_LOGGED_IN = 401;
 
 const loggedOutListeners = new Set<() => void>();
+/** Bumped by every log-in: a 401 to a request sent before it is about the old session, so it is
+ * not told to the listeners (it would put the log-in form over the new session). */
+let sessionEpoch = 0;
+
+/** Tell the listeners about a 401 to a request sent in session `sentIn`, unless it is an old one. */
+function loggedOut(sentIn: number) {
+  if (sentIn !== sessionEpoch) return;
+  for (const listener of [...loggedOutListeners]) listener();
+}
 
 /** Call `listener` whenever the server answers 401 (the session ended); returns the unsubscribe. */
 export function onLoggedOut(listener: () => void): () => void {
@@ -753,6 +762,7 @@ async function call<T>(method: string, path: string, body?: unknown, file?: Blob
   if (file) headers["Content-Type"] = "application/pdf";
   else if (body !== undefined) headers["Content-Type"] = "application/json";
   if (!SAFE_METHODS.has(method)) headers["X-CSRFToken"] = csrfToken();
+  const sentIn = sessionEpoch;
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
@@ -764,9 +774,8 @@ async function call<T>(method: string, path: string, body?: unknown, file?: Blob
     throw new ApiError(0, OFFLINE); // the browser's "Failed to fetch" says nothing useful
   }
   const data: unknown = await response.json().catch(() => null);
-  if (response.status === NOT_LOGGED_IN && !path.startsWith("/auth/")) {
-    for (const listener of [...loggedOutListeners]) listener();
-  }
+  if (response.status === NOT_LOGGED_IN && !path.startsWith("/auth/")) loggedOut(sentIn);
+  if (response.ok && path === "/auth/login") sessionEpoch += 1;
   if (!response.ok) {
     if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE); // the dev proxy found no server
     throw new ApiError(response.status, detail(data) ?? `${method} ${path}: HTTP ${response.status}`);
@@ -913,12 +922,13 @@ export const api = {
   /** One export file's text, for the Downloads panel's viewer; errors carry the API's message. */
   reportText: async (slug: string, name: string): Promise<string> => {
     let response: Response;
+    const sentIn = sessionEpoch;
     try {
       response = await fetch(`/api/projects/${enc(slug)}/reports/${enc(name)}`);
     } catch {
       throw new ApiError(0, OFFLINE);
     }
-    if (response.status === NOT_LOGGED_IN) for (const listener of [...loggedOutListeners]) listener();
+    if (response.status === NOT_LOGGED_IN) loggedOut(sentIn);
     if (!response.ok) {
       const data: unknown = await response.json().catch(() => null);
       if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE);

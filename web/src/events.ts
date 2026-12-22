@@ -90,7 +90,12 @@ function open(slug: string, hub: Hub) {
   };
   source.onerror = () => {
     // CONNECTING: the browser is retrying by itself. CLOSED: it gave up (a proxy's 502, say).
-    if (source.readyState === EventSource.CLOSED) reopenLater(slug, hub);
+    if (source.readyState === EventSource.CLOSED) {
+      // EventSource hides the status: one ordinary request tells a 401 (the session ended) to the
+      // log-in page (api.ts), which a stream retrying on its own never would
+      api.status(slug).catch(() => undefined);
+      reopenLater(slug, hub);
+    }
   };
   const named = (event: Event) => {
     alive(slug, hub);

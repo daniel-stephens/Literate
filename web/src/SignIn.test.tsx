@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { api } from "./api";
+import { api, onLoggedOut } from "./api";
+import { subscribe } from "./events";
+import { FakeEventSource } from "./setupTests";
 import SignIn from "./SignIn";
 
 const DANA = { username: "dana", admin: false };
@@ -19,7 +21,7 @@ afterEach(() => {
 });
 
 /** A server with one account (dana / the right password), a session flag and the CSRF check. */
-function server() {
+function server(options: { logout?: [number, unknown]; hold?: Map<string, Promise<void>> } = {}) {
   let loggedIn = false;
   const calls: { method: string; path: string; csrf: string | null }[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -27,9 +29,12 @@ function server() {
     const path = url.replace(/^\/api/, "");
     const csrf = new Headers(init?.headers).get("X-CSRFToken");
     calls.push({ method, path, csrf });
+    const held = options.hold?.get(path);
+    const wasLoggedIn = loggedIn; // a held request is answered for the session it was sent in
+    if (held) await held;
     const answer = (code: number, data: unknown) => new Response(JSON.stringify(data), { status: code });
     if (method !== "GET" && csrf !== "token-1") return answer(403, { detail: "CSRF" });
-    if (path === "/auth/me") return loggedIn ? answer(200, DANA) : answer(401, { detail: "Not logged in" });
+    if (path === "/auth/me") return (held ? wasLoggedIn : loggedIn) ? answer(200, DANA) : answer(401, { detail: "Not logged in" });
     if (path === "/auth/login") {
       const body = JSON.parse(String(init?.body)) as { username: string; password: string };
       if (body.username !== "dana" || body.password !== "right password") {
@@ -38,11 +43,14 @@ function server() {
       loggedIn = true;
       return answer(200, DANA);
     }
-    if (!loggedIn) return answer(401, { detail: "Not logged in" });
+    if (!(held ? wasLoggedIn : loggedIn)) return answer(401, { detail: "Not logged in" });
+    if (path === "/auth/logout" && options.logout) return answer(...options.logout);
     if (path === "/auth/logout") {
       loggedIn = false;
       return answer(200, {});
     }
+    if (path === "/projects" && method === "POST") return answer(201, {});
+    if (path.startsWith("/projects/demo/files/")) return answer(200, {});
     if (path === "/projects") return answer(200, { projects: [] });
     return answer(404, { detail: "not in this test" });
   });
@@ -53,6 +61,20 @@ function server() {
       loggedIn = false;
     },
   };
+}
+
+function deferred(): { promise: Promise<void>; release: () => void } {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+async function logIn() {
+  await userEvent.type(await screen.findByLabelText("Username"), "dana");
+  await userEvent.type(screen.getByLabelText("Password"), "right password{Enter}");
+  await screen.findByRole("button", { name: "Log out" });
 }
 
 function renderApp() {
@@ -125,5 +147,90 @@ describe("SignIn", () => {
     server();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
+  });
+
+  it("announces a failed log-out and keeps the app: the person is still logged in", async () => {
+    server({ logout: [500, { detail: "the database cannot be reached" }] });
+    renderApp();
+    await logIn();
+    await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not log out: the database cannot be reached. You are still logged in.",
+    );
+    expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Log in" })).not.toBeInTheDocument();
+  });
+
+  it("counts a 401 to log-out as logged out", async () => {
+    server({ logout: [401, { detail: "Not logged in" }] });
+    renderApp();
+    await logIn();
+    await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+    expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
+  });
+
+  it("tells the log-in page when the event stream is refused (EventSource hides the 401)", async () => {
+    const { end } = server();
+    renderApp();
+    await logIn();
+    const told = vi.fn();
+    const stop = onLoggedOut(told);
+    const unsubscribe = subscribe("demo", () => {});
+    end();
+    FakeEventSource.fail();
+    await waitFor(() => expect(told).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("form", { name: "Log in" })).toBeInTheDocument());
+    unsubscribe();
+    stop();
+  });
+
+  it("does not cover a new log-in with a 401 to a request sent before it", async () => {
+    const slow = deferred();
+    const { end } = server({ hold: new Map([["/projects/slow", slow.promise]]) });
+    renderApp();
+    await logIn();
+    end();
+    const stale = api.status("slow").catch(() => undefined); // sent in the ended session
+    await api.listProjects().catch(() => undefined); // the session has ended: the form
+    await logIn();
+    slow.release();
+    await stale;
+    expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Log in" })).not.toBeInTheDocument();
+  });
+
+  it("ignores an answer about who is logged in that was asked before the session ended", async () => {
+    const slow = deferred();
+    server({ hold: new Map([["/auth/me", slow.promise]]) });
+    renderApp(); // its /auth/me waits
+    await api.listProjects().catch(() => undefined); // a 401 while it waits: the form
+    expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
+    slow.release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole("form", { name: "Log in" })).toBeInTheDocument();
+  });
+
+  it("sends the CSRF token on a JSON write and on an upload", async () => {
+    const { calls } = server();
+    renderApp();
+    await logIn();
+    await api.createProject("demo", "Demo", "scoping");
+    await api.upload("demo", new File(["%PDF"], "a.pdf", { type: "application/pdf" }), "dana");
+    expect(calls.find((c) => c.method === "POST" && c.path === "/projects")?.csrf).toBe("token-1");
+    expect(calls.find((c) => c.method === "PUT" && c.path.startsWith("/projects/demo/files/"))?.csrf).toBe("token-1");
+  });
+
+  it("keeps unsaved text when the same account logs back in", async () => {
+    const { end } = server();
+    renderApp();
+    await logIn();
+    await userEvent.type(screen.getByLabelText("Review title"), "Half-typed title");
+    end();
+    await api.listProjects().catch(() => undefined);
+    expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.getByText("Your session ended. Log in again to go on where you were.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Review title" })).not.toBeInTheDocument(); // hidden, inert
+    await logIn();
+    expect(screen.getByLabelText("Review title")).toHaveValue("Half-typed title");
   });
 });

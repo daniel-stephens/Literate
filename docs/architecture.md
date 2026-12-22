@@ -677,9 +677,12 @@ session cookie as any request does.
 The web UI (`web/src/SignIn.tsx`, wrapping `App` in `main.tsx`) asks `/auth/me` one request at a
 time, so two answers never race to set the CSRF cookie, and shows either the log-in form or the app
 with a Log out button. `api.ts` sends the token on every write and tells `SignIn` about any 401
-outside `/auth/`, which brings the form back. An answer to a question asked before a log-in or
-log-out is ignored (React's development double effects sent two, and a late 401 showed the form
-again over a logged-in page).
+outside `/auth/`, unless the request was sent before the latest log-in; when the event stream
+closes, `events.ts` makes one ordinary request so a 401 hidden by `EventSource` is told too. An
+`/auth/me` answer to a question asked before a log-in or log-out is ignored. When the session ends
+under the app, the form covers it and the app stays mounted, hidden and inert, so the same account
+logging back in finds its unsaved text; another account gets a new app. A log-out that fails
+(other than with a 401) is announced and the app stays: the person is still logged in.
 
 Accounts are made by an admin (`adduser`, `createsuperuser`); the Django admin site is not
 installed. The API tests' client (`tests/api/backends.py`) is logged in with `force_login` as

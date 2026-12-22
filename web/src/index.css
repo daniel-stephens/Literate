@@ -132,6 +132,9 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 /* logins (H12-1): who is logged in, and the log-in page shown without a session */
 .account { display: flex; align-items: center; gap: 0.6rem; color: var(--ink-soft); font-size: 0.875rem; }
 .account strong { color: var(--ink); }
+/* the app inside the session wrapper keeps the full height (hidden under the form while logged out) */
+.session { height: 100%; min-height: 0; }
+.session[hidden] { display: none; }
 .sign-in { max-width: 24rem; margin: 12vh auto 2rem; padding: 0 1.25rem; }
 .sign-in h1 { display: flex; align-items: center; gap: 0.6rem; font-size: 1.5rem; }
 .sign-in-form { display: grid; gap: 0.9rem; padding: 1.25rem; background: var(--white); border: 1px solid var(--line-strong); border-radius: 0.75rem; }

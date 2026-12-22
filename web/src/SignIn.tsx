@@ -11,7 +11,11 @@ export interface Session {
   logOut: () => void;
 }
 
-type State = { kind: "checking" } | { kind: "out" } | { kind: "in"; account: Account } | { kind: "error"; message: string };
+type State =
+  | { kind: "checking" }
+  | { kind: "out"; kept: Account | null }
+  | { kind: "in"; account: Account }
+  | { kind: "error"; message: string };
 
 /** One `GET /auth/me` at a time: React's development double effects (and any other caller) share
  * it, so two answers never race to set the CSRF cookie, an older token overwriting the one log-in
@@ -29,6 +33,7 @@ function whoIsLoggedIn(): Promise<Account> {
 
 export default function SignIn({ children }: { children: (session: Session) => ReactNode }) {
   const [state, setState] = useState<State>({ kind: "checking" });
+  const [logOutError, setLogOutError] = useState<string | null>(null);
 
   // who is logged in; the state changes only once the server answers
   const load = useCallback(() => {
@@ -39,7 +44,7 @@ export default function SignIn({ children }: { children: (session: Session) => R
     whoIsLoggedIn()
       .then((account) => settle({ kind: "in", account }))
       .catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 401) settle({ kind: "out" });
+        if (e instanceof ApiError && e.status === 401) settle({ kind: "out", kept: null });
         else settle({ kind: "error", message: e instanceof Error ? e.message : String(e) });
       });
   }, []);
@@ -51,53 +56,88 @@ export default function SignIn({ children }: { children: (session: Session) => R
   }, [load]);
   useEffect(
     () =>
+      // the session ended under the app (expired, or logged out in another tab): the form covers
+      // the app, which stays mounted, hidden and inert, so unsaved text survives logging back in
       onLoggedOut(() => {
         generation += 1;
-        setState({ kind: "out" });
+        setState((now) =>
+          now.kind === "in" ? { kind: "out", kept: now.account } : now.kind === "out" ? now : { kind: "out", kept: null },
+        );
       }),
     [],
   );
 
   const loggedIn = useCallback((account: Account) => {
     generation += 1;
+    setLogOutError(null);
     setState({ kind: "in", account });
   }, []);
 
   const logOut = useCallback(() => {
-    generation += 1;
-    // the session ends on the server; whatever it answers, the page shows the log-in form
-    api
-      .logout()
-      .catch(() => undefined)
-      .finally(check);
-  }, [check]);
+    setLogOutError(null);
+    api.logout().then(
+      () => {
+        generation += 1;
+        setState({ kind: "out", kept: null });
+      },
+      (e: unknown) => {
+        if (e instanceof ApiError && e.status === 401) {
+          generation += 1; // no session any more: logged out all the same
+          setState({ kind: "out", kept: null });
+        } else {
+          setLogOutError(`Could not log out: ${e instanceof Error ? e.message : String(e)}. You are still logged in.`);
+        }
+      },
+    );
+  }, []);
 
-  if (state.kind === "in") return <>{children({ account: state.account, logOut })}</>;
+  const kept = state.kind === "in" ? state.account : state.kind === "out" ? state.kept : null;
+  const shown = state.kind === "in";
   return (
-    <main className="sign-in">
-      <h1>
-        <span className="logo" aria-hidden="true">
-          L
-        </span>
-        Literate
-      </h1>
-      {state.kind === "checking" && <p role="status">Checking your session…</p>}
-      {state.kind === "error" && (
-        <>
-          <p className="error" role="alert">
-            {state.message}
-          </p>
-          <button type="button" onClick={check}>
-            Try again
-          </button>
-        </>
+    <>
+      {!shown && (
+        <main className="sign-in">
+          <h1>
+            <span className="logo" aria-hidden="true">
+              L
+            </span>
+            Literate
+          </h1>
+          {state.kind === "checking" && <p role="status">Checking your session…</p>}
+          {state.kind === "error" && (
+            <>
+              <p className="error" role="alert">
+                {state.message}
+              </p>
+              <button type="button" onClick={check}>
+                Try again
+              </button>
+            </>
+          )}
+          {state.kind === "out" && (
+            <LogInForm
+              note={kept ? "Your session ended. Log in again to go on where you were." : null}
+              onLoggedIn={loggedIn}
+            />
+          )}
+        </main>
       )}
-      {state.kind === "out" && <LogInForm onLoggedIn={loggedIn} />}
-    </main>
+      {logOutError && shown && (
+        <p className="error banner" role="alert">
+          {logOutError}
+        </p>
+      )}
+      {kept && (
+        // the same account logging back in finds the app as it was; another account gets a new one
+        <div key={kept.username} className="session" hidden={!shown} inert={!shown}>
+          {children({ account: kept, logOut })}
+        </div>
+      )}
+    </>
   );
 }
 
-function LogInForm({ onLoggedIn }: { onLoggedIn: (account: Account) => void }) {
+function LogInForm({ note, onLoggedIn }: { note: string | null; onLoggedIn: (account: Account) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -123,6 +163,7 @@ function LogInForm({ onLoggedIn }: { onLoggedIn: (account: Account) => void }) {
   return (
     <form className="sign-in-form" aria-labelledby="sign-in-title" onSubmit={submit}>
       <h2 id="sign-in-title">Log in</h2>
+      {note && <p role="status">{note}</p>}
       <label>
         Username
         <input
