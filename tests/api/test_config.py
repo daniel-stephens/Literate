@@ -124,9 +124,8 @@ def test_both_servers_report_the_same_config_and_no_secret(
         assert value not in response.text
     database_url = os.environ.get("DATABASE_URL", "")
     password = urlsplit(database_url).password
-    assert database_url not in response.text and (
-        not password or f":{password}@" not in response.text
-    )
+    assert not database_url or database_url not in response.text  # unset under a plain pytest
+    assert not password or f":{password}@" not in response.text
 
 
 def test_a_broken_connector_factory_is_a_problem_not_a_500(
