@@ -1,7 +1,7 @@
 """Route group H10-4a of ``docs/port/routes.md``: projects, status, checkpoints, runs, jobs, events.
 
-Each handler wraps the function of :mod:`literate.api.projects` that the FastAPI app's route
-wraps too; only the declaration (path, status, how the body and query are read) is Django's.
+Each handler wraps the function of :mod:`literate.api.projects`;
+only the declaration (path, status, how the body and query are read) is Django's.
 """
 
 from __future__ import annotations

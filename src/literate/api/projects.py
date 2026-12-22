@@ -1,9 +1,8 @@
 """Route group H10-4a (``docs/port/routes.md``): projects, status, checkpoints, runs, jobs, events.
 
-The logic of these routes, for both servers: the FastAPI app (:mod:`literate.api.app`) and the
-Django server (``literate_server.routes.projects``) each wrap these functions in their own route
-declarations, so the approval rule and every check stay in one place (SPEC §2 rule 1, §3.10).
-Nothing here imports a web framework; errors are the exceptions
+The logic of these routes; the Django server (``literate_server.routes.projects``) wraps these
+functions in its route declarations, so the approval rule and every check stay in one place
+(SPEC §2 rule 1, §3.10). Nothing here imports a web framework; errors are the exceptions
 :data:`~literate.api.context.ERROR_STATUS` maps to a status.
 """
 

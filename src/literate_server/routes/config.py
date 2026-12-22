@@ -1,8 +1,8 @@
 """Route group H10-4h of ``docs/port/routes.md``: what the server can run with, the database and
 LLM connection checks, and a review's own configuration.
 
-Each handler wraps the function of :mod:`literate.api.config` that the FastAPI app's route wraps
-too; only the declaration (path, status, how the body is read) is Django's. The checks call the
+Each handler wraps the function of :mod:`literate.api.config`;
+only the declaration (path, status, how the body is read) is Django's. The checks call the
 databases and the LLM provider and wait for them (up to their time limits); as sync views they run
 on the request's own thread, never on the event loop.
 """

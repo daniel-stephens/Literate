@@ -1,18 +1,14 @@
-"""What an API route gets from its server, for the FastAPI app and the Django server alike.
+"""What an API route gets from its server (SPEC §3.10).
 
-Each H8 track keeps its FastAPI endpoints in its own module under ``literate.api`` with a
-``router(ctx: ApiContext) -> APIRouter`` function, listed in :data:`ROUTER_MODULES` (H8-0, contract
-C10). The Django server (SPEC §3.10, H10-4) builds the same :class:`ApiContext` over the Postgres
-store, so a route's logic reads the same in both. Nothing here imports a web framework: the
-errors a route raises are plain exceptions, and :data:`ERROR_STATUS` says which status each one
-answers with, in both servers.
+The Django server builds an :class:`ApiContext` over the Postgres store and passes it to the route
+functions of ``literate.api``. Nothing here imports a web framework: the errors a route raises are
+plain exceptions, and :data:`ERROR_STATUS` says which status each one answers with.
 """
 
 from __future__ import annotations
 
-import threading
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -24,9 +20,8 @@ from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.guide import GuideError
-from literate.core.jobs import JobEnv, JobRunner, job_args, job_kinds, run_job
 from literate.core.machine import TransitionError
-from literate.core.paths import InvalidNameError, validate_slug
+from literate.core.paths import InvalidNameError
 from literate.core.protocol import ProtocolError
 from literate.core.queryplan import QueryPlanError
 from literate.core.review_config import (
@@ -50,16 +45,6 @@ from literate.ingest.upload import UploadError
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import runtime_name_from_env
-
-ROUTER_MODULES: tuple[str, ...] = (
-    "literate.api.appraisal",  # H8-5
-    "literate.api.fulltext",  # H8-3
-    "literate.api.imports",  # H8-2
-    "literate.api.dual",  # H8-4
-    "literate.api.synthesis_plan",  # H8-6
-    "literate.api.reporting",  # H8-13
-)
-"""Modules with a ``router(ctx)`` function; each H8 track adds its own line."""
 
 
 class JobNotFoundError(LookupError):
@@ -96,7 +81,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     UnstorableValueError: 422,  # e.g. a NUL in a message, which Postgres cannot store
     StoreError: 500,  # a corrupt project or a disk error: not the caller's input
 }
-"""The status each error answers with, as ``{"detail": str(error)}``, in both servers (SPEC
+"""The status each error answers with, as ``{"detail": str(error)}`` (SPEC
 §3.10). Handlers are looked up along the error's class hierarchy, so ``ProjectNotFoundError`` (a
 ``StoreError``) is a 404, not a 500."""
 
@@ -147,8 +132,8 @@ def busy(slug: str) -> TransitionError:
 
 class JobManager(Protocol):
     """How a server runs the jobs its routes start (:func:`literate.api.projects.start_job`):
-    :class:`Projects` in this process (the FastAPI app), or the Django server's Celery jobs, whose
-    state is in Postgres so every web process agrees (H10-5)."""
+    the Django server's Celery jobs, whose state is in Postgres so every web process agrees
+    (H10-5)."""
 
     @property
     def after_job(self) -> Callable[[], None] | None:
@@ -182,159 +167,9 @@ class JobManager(Protocol):
         ...
 
 
-class Projects:
-    """Per-project job runners and the "a run is in progress" flag, in this process: the FastAPI
-    app's job manager (one local user). Jobs are started by kind (:mod:`literate.api.jobs`) with
-    JSON arguments, as a worker in another process would run them (H10-5)."""
-
-    def __init__(self, after_job: Callable[[], None] | None = None) -> None:
-        """``after_job`` runs on a runner's worker thread after each job (:class:`JobRunner`)."""
-        self._after_job = after_job
-        self._lock = threading.Lock()
-        self._runners: dict[str, JobRunner] = {}
-        self._busy: set[str] = set()
-
-    @property
-    def after_job(self) -> Callable[[], None] | None:
-        """The hook every runner of this server gets, also one a route builds itself (the
-        upload's)."""
-        return self._after_job
-
-    def start(
-        self,
-        store: Store,
-        name: str,
-        kind: str,
-        args: dict[str, Any],
-        *,
-        stage: str,
-        runtime_for: RuntimeFor | None,
-    ) -> str:
-        """Mark the project busy and queue the job kind ``kind`` with ``args`` on its runner, its
-        events named ``name`` under ``stage``; the job id. Call under the project's write lock.
-
-        The project is released only once the job's outcome is stored and its ``job.done`` or
-        ``job.failed`` is written, so no write lands between the run and its record.
-
-        Raises:
-            KeyError: no job kind is registered under ``kind`` (nothing is queued).
-            TypeError: ``args`` cannot be written as JSON (nothing is queued).
-        """
-        if kind not in job_kinds():
-            raise KeyError(f"no job kind {kind!r}")
-        args = job_args(args)  # what a worker in another process would receive
-        env = JobEnv(store, runtime_for)
-        slug = store.slug
-        self.claim(slug)
-        try:
-            return self.runner(store).submit(
-                name,
-                lambda: run_job(kind, env, args),
-                on_finish=lambda _: self.release(slug),
-                stage=stage,
-            )
-        except BaseException:
-            self.release(slug)
-            raise
-
-    def status(self, slug: str, job_id: str) -> dict[str, Any]:
-        """``{"job_id", "state"}`` (``running``, ``done`` or ``failed``) and, once finished,
-        ``result`` and ``error``.
-
-        Raises:
-            JobNotFoundError: no job ``job_id`` was started for the project.
-        """
-        runner = self.find(slug)
-        try:
-            if runner is None:
-                raise KeyError(job_id)
-            outcome = runner.outcome(job_id)
-        except KeyError:
-            raise JobNotFoundError(f"no job {job_id!r} in project {slug!r}") from None
-        if outcome is None or self.is_busy(slug):
-            # "done" only once the project accepts writes again, so a UI that waits for it can
-            # act at once; the outcome is stored a moment before job.done and the release
-            return {"job_id": job_id, "state": "running"}
-        return {
-            "job_id": job_id,
-            "state": "done" if outcome.ok else "failed",
-            "result": outcome.result,
-            "error": outcome.error,
-        }
-
-    def runner(self, store: Store) -> JobRunner:
-        """The project's job runner, made on first use."""
-        with self._lock:
-            if store.slug not in self._runners:
-                # each job names its stage
-                self._runners[store.slug] = JobRunner(store, after_job=self._after_job)
-            return self._runners[store.slug]
-
-    def find(self, slug: str) -> JobRunner | None:
-        """The project's job runner, if a job was ever submitted to it."""
-        with self._lock:
-            return self._runners.get(slug)
-
-    def refuse_if_busy(self, slug: str) -> None:
-        """Raise if a run is in progress for the project."""
-        with self._lock:
-            if slug in self._busy:
-                raise busy(slug)
-
-    def claim(self, slug: str) -> None:
-        """Mark the project busy until :meth:`release` (call under the project's write lock)."""
-        with self._lock:
-            self._busy.add(slug)
-
-    def is_busy(self, slug: str) -> bool:
-        """Whether a run is still in progress (its job.done may not be written yet)."""
-        with self._lock:
-            return slug in self._busy
-
-    def release(self, slug: str) -> None:
-        """The run is over: writes are allowed again."""
-        with self._lock:
-            self._busy.discard(slug)
-
-    def close(self) -> None:
-        """Let every queued job finish, then stop the runners."""
-        with self._lock:
-            runners = list(self._runners.values())
-        for runner in runners:
-            runner.close()
-
-
-def thread_locks(
-    projects: Projects,
-) -> tuple[
-    Callable[[str], AbstractContextManager[None]], Callable[[str], AbstractContextManager[None]]
-]:
-    """``(locked, writing)`` on in-process locks, one per project: the FastAPI app's, which runs
-    in one process. The Django server takes a Postgres advisory lock instead."""
-    locks: dict[str, threading.Lock] = {}
-    guard = threading.Lock()
-
-    @contextmanager
-    def locked(slug: str) -> Iterator[None]:
-        with guard:
-            lock = locks.setdefault(slug, threading.Lock())
-        with lock:
-            yield
-
-    @contextmanager
-    def writing(slug: str) -> Iterator[None]:
-        validate_slug(slug)  # no lock is created for a name that cannot be a project
-        with locked(slug):
-            projects.refuse_if_busy(slug)  # a running job writes on its own thread
-            yield
-
-    return locked, writing
-
-
 @dataclass(frozen=True)
 class ApiContext:
-    """A server's shared helpers, as :func:`literate.api.app.create_app` (or the Django server's
-    ``create_api``) built them."""
+    """A server's shared helpers, as the Django server's ``create_api`` built them."""
 
     root: Path
     """The projects folder (the folder store) or the file volume (the Postgres store)."""

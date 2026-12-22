@@ -1,8 +1,8 @@
 """Route group H10-4e of ``docs/port/routes.md``: a person's answers, their verification of the
 agent's answers, and their notes on a paper.
 
-Each handler wraps the function of :mod:`literate.api.answers` that the FastAPI app's route
-wraps too; only the declaration (path, status, how the body is read) is Django's.
+Each handler wraps the function of :mod:`literate.api.answers`;
+only the declaration (path, status, how the body is read) is Django's.
 """
 
 from __future__ import annotations

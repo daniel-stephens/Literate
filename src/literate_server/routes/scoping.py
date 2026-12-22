@@ -1,7 +1,7 @@
 """Route group H10-4b of ``docs/port/routes.md``: scoping, protocol, attachments and chat.
 
-Each handler wraps the function of :mod:`literate.api.scoping` that the FastAPI app's route wraps
-too; only the declaration (path, status, how the body and query are read) is Django's.
+Each handler wraps the function of :mod:`literate.api.scoping`;
+only the declaration (path, status, how the body and query are read) is Django's.
 """
 
 from __future__ import annotations

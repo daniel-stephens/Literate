@@ -1,9 +1,8 @@
 """Route group H10-4d1 (``docs/port/routes.md``): title and abstract screening.
 
 Decisions and confirmations, the screening guide and its versions, the blind check, overturns
-and re-screening, learning rounds and screening notes. The logic of these routes, for both
-servers: the FastAPI app (:mod:`literate.api.app`) and the Django server
-(``literate_server.routes.screening``) each wrap these functions in their own route declarations.
+and re-screening, learning rounds and screening notes. The logic of these routes; the Django
+server (``literate_server.routes.screening``) wraps these functions in its route declarations.
 Nothing here imports a web framework; errors are the exceptions
 :data:`~literate.api.context.ERROR_STATUS` maps to a status. Writes hold the project's write lock
 (``ctx.writing``), and the job routes start their job under it (202 with the job id).

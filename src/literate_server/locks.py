@@ -1,8 +1,9 @@
 """The per-project write lock of the Django server: a Postgres advisory lock (SPEC §3.10).
 
-The FastAPI app serialised writes to a project with an in-process ``threading.Lock``; the server may
-run several processes, so it takes a session-level ``pg_advisory_lock`` on the project instead, on
-the request's own connection, and releases it when the route's work under it ends. The lock holds
+The FastAPI app (removed in H10-6b) serialised writes to a project with an in-process
+``threading.Lock``; the server may run several processes, so it takes a session-level
+``pg_advisory_lock`` on the project instead, on the request's own connection, and releases it
+when the route's work under it ends. The lock holds
 no transaction: the store commits each write as it makes it, as the folder store does, so writes
 made before an error are kept (an LLM call's cost and its ``agent.run`` event survive a failure)
 and a job thread sees what the request wrote. If the release fails, the connection is closed,

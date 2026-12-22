@@ -1,7 +1,7 @@
 """Route group H10-4c of ``docs/port/routes.md``: queries, uploads, papers, searches, imports.
 
-Each handler wraps the function of :mod:`literate.api.gather` that the FastAPI app's route wraps
-too; only the declaration (path, status, how the body and query are read) is Django's.
+Each handler wraps the function of :mod:`literate.api.gather`;
+only the declaration (path, status, how the body and query are read) is Django's.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ async def off_loop_chunks(chunks: Generator[bytes]) -> AsyncIterator[bytes]:
 
 
 class InlinePdf(StreamingHttpResponse):
-    """An opened upload streamed as an inline PDF, with the FastAPI app's headers.
+    """An opened upload streamed as an inline PDF, with the headers the FastAPI app sent.
 
     The file is closed when its chunks run out, when the server closes the stream early (a
     disconnect), and again when Django closes the response (closing twice is harmless). The body

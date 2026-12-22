@@ -1,9 +1,9 @@
 """Route group H10-4b (``docs/port/routes.md``): scoping, protocol, attachments and chat.
 
-The logic of these routes, for both servers: the FastAPI app (:mod:`literate.api.app`) and the
-Django server (``literate_server.routes.scoping``) each wrap these functions in their own route
-declarations, as for :mod:`literate.api.projects`. Nothing here imports a web framework; errors
-are the exceptions :data:`~literate.api.context.ERROR_STATUS` maps to a status.
+The logic of these routes; the Django server (``literate_server.routes.scoping``) wraps these
+functions in its route declarations, as for :mod:`literate.api.projects`. Nothing here imports a
+web framework; errors are the exceptions :data:`~literate.api.context.ERROR_STATUS` maps to a
+status.
 
 ``talk`` and ``chat`` make a paid call under the project's write lock; the store commits each
 write as it is made, so the call's cost and ``agent.run`` records are kept when it fails.

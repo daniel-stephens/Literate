@@ -1,4 +1,4 @@
-"""Django's own 404 and 405 under ``/api`` answer as the FastAPI app's do (SPEC §3.10)."""
+"""Django's own 404 and 405 under ``/api`` answer as the FastAPI app's did (SPEC §3.10)."""
 
 from __future__ import annotations
 
