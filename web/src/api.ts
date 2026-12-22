@@ -715,22 +715,52 @@ export class ApiError extends Error {
 export const OFFLINE =
   "Can't reach the Literate server. Start it with `make web` (or `make server`), then this page reconnects.";
 
+/** The logged-in account (GET /auth/me, POST /auth/login; H12-1). */
+export interface Account {
+  username: string;
+  admin: boolean;
+}
+
+/** Every route but health and log-in answers 401 without a session (H12-1). */
+export const NOT_LOGGED_IN = 401;
+
+const loggedOutListeners = new Set<() => void>();
+
+/** Call `listener` whenever the server answers 401 (the session ended); returns the unsubscribe. */
+export function onLoggedOut(listener: () => void): () => void {
+  loggedOutListeners.add(listener);
+  return () => {
+    loggedOutListeners.delete(listener);
+  };
+}
+
+/** The CSRF token Django keeps in the `csrftoken` cookie; every write sends it back as X-CSRFToken. */
+export function csrfToken(): string {
+  const found = document.cookie.split("; ").find((part) => part.startsWith("csrftoken="));
+  return found ? decodeURIComponent(found.slice("csrftoken=".length)) : "";
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 async function call<T>(method: string, path: string, body?: unknown, file?: Blob): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (file) headers["Content-Type"] = "application/pdf";
+  else if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (!SAFE_METHODS.has(method)) headers["X-CSRFToken"] = csrfToken();
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: file
-        ? { "Content-Type": "application/pdf" }
-        : body === undefined
-          ? undefined
-          : { "Content-Type": "application/json" },
+      headers,
       body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
     });
   } catch {
     throw new ApiError(0, OFFLINE); // the browser's "Failed to fetch" says nothing useful
   }
   const data: unknown = await response.json().catch(() => null);
+  if (response.status === NOT_LOGGED_IN && !path.startsWith("/auth/")) {
+    for (const listener of [...loggedOutListeners]) listener();
+  }
   if (!response.ok) {
     if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE); // the dev proxy found no server
     throw new ApiError(response.status, detail(data) ?? `${method} ${path}: HTTP ${response.status}`);
@@ -753,6 +783,10 @@ function detail(data: unknown): string | null {
 const enc = encodeURIComponent;
 
 export const api = {
+  /** Who is logged in; 401 when nobody is. Also sets the CSRF cookie the log-in form needs. */
+  me: () => call<Account>("GET", "/auth/me"),
+  login: (username: string, password: string) => call<Account>("POST", "/auth/login", { username, password }),
+  logout: () => call<Record<string, never>>("POST", "/auth/logout"),
   listProjects: () => call<{ projects: string[] }>("GET", "/projects"),
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),
@@ -876,6 +910,7 @@ export const api = {
     } catch {
       throw new ApiError(0, OFFLINE);
     }
+    if (response.status === NOT_LOGGED_IN) for (const listener of [...loggedOutListeners]) listener();
     if (!response.ok) {
       const data: unknown = await response.json().catch(() => null);
       if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE);

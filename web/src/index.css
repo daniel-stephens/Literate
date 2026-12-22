@@ -129,6 +129,16 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
   padding: 0.85rem 1.75rem 0.5rem;
 }
 
+/* logins (H12-1): who is logged in, and the log-in page shown without a session */
+.account { display: flex; align-items: center; gap: 0.6rem; color: var(--ink-soft); font-size: 0.875rem; }
+.account strong { color: var(--ink); }
+.sign-in { max-width: 24rem; margin: 12vh auto 2rem; padding: 0 1.25rem; }
+.sign-in h1 { display: flex; align-items: center; gap: 0.6rem; font-size: 1.5rem; }
+.sign-in-form { display: grid; gap: 0.9rem; padding: 1.25rem; background: var(--white); border: 1px solid var(--line-strong); border-radius: 0.75rem; }
+.sign-in-form h2 { margin: 0; font-size: 1.15rem; }
+.sign-in-form label { display: grid; gap: 0.3rem; font-weight: 600; }
+.sign-in-form .error, .sign-in-form .hint { margin: 0; }
+
 .crumbs { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
 .crumbs button { background: none; border: 0; color: inherit; padding: 0.25rem 0.1rem; }
 .crumbs button:hover:not(:disabled) { background: none; }
