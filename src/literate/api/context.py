@@ -24,7 +24,7 @@ from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.guide import GuideError
-from literate.core.jobs import JobRunner
+from literate.core.jobs import JobEnv, JobRunner, job_args, job_kinds, run_job
 from literate.core.machine import TransitionError
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import ProtocolError
@@ -141,8 +141,9 @@ def runtime_chooser(build_runtime: RuntimeFactory) -> RuntimeFor:
 
 
 class Projects:
-    """Per-project job runners and the "a run is in progress" flag, in this process (one local
-    user; H10-5 moves runs to Celery)."""
+    """Per-project job runners and the "a run is in progress" flag, in this process: the FastAPI
+    app's job manager (one local user). Jobs are started by kind (:mod:`literate.api.jobs`) with
+    JSON arguments, as a worker in another process would run them (H10-5)."""
 
     def __init__(self, after_job: Callable[[], None] | None = None) -> None:
         """``after_job`` runs on a runner's worker thread after each job (:class:`JobRunner`)."""
@@ -156,6 +157,68 @@ class Projects:
         """The hook every runner of this server gets, also one a route builds itself (the
         upload's)."""
         return self._after_job
+
+    def start(
+        self,
+        store: Store,
+        name: str,
+        kind: str,
+        args: dict[str, Any],
+        *,
+        stage: str,
+        runtime_for: RuntimeFor | None,
+    ) -> str:
+        """Mark the project busy and queue the job kind ``kind`` with ``args`` on its runner, its
+        events named ``name`` under ``stage``; the job id. Call under the project's write lock.
+
+        The project is released only once the job's outcome is stored and its ``job.done`` or
+        ``job.failed`` is written, so no write lands between the run and its record.
+
+        Raises:
+            KeyError: no job kind is registered under ``kind`` (nothing is queued).
+            TypeError: ``args`` cannot be written as JSON (nothing is queued).
+        """
+        if kind not in job_kinds():
+            raise KeyError(f"no job kind {kind!r}")
+        args = job_args(args)  # what a worker in another process would receive
+        env = JobEnv(store, runtime_for)
+        slug = store.slug
+        self.claim(slug)
+        try:
+            return self.runner(store).submit(
+                name,
+                lambda: run_job(kind, env, args),
+                on_finish=lambda _: self.release(slug),
+                stage=stage,
+            )
+        except BaseException:
+            self.release(slug)
+            raise
+
+    def status(self, slug: str, job_id: str) -> dict[str, Any]:
+        """``{"job_id", "state"}`` (``running``, ``done`` or ``failed``) and, once finished,
+        ``result`` and ``error``.
+
+        Raises:
+            JobNotFoundError: no job ``job_id`` was started for the project.
+        """
+        runner = self.find(slug)
+        try:
+            if runner is None:
+                raise KeyError(job_id)
+            outcome = runner.outcome(job_id)
+        except KeyError:
+            raise JobNotFoundError(f"no job {job_id!r} in project {slug!r}") from None
+        if outcome is None or self.is_busy(slug):
+            # "done" only once the project accepts writes again, so a UI that waits for it can
+            # act at once; the outcome is stored a moment before job.done and the release
+            return {"job_id": job_id, "state": "running"}
+        return {
+            "job_id": job_id,
+            "state": "done" if outcome.ok else "failed",
+            "result": outcome.result,
+            "error": outcome.error,
+        }
 
     def runner(self, store: Store) -> JobRunner:
         """The project's job runner, made on first use."""

@@ -407,3 +407,21 @@ def test_fulltext_ignores_papers_no_longer_candidates(systematic: ProjectStore) 
     store.update_meta(current_stage="filter")
     assert last_screening_stage(store) == "filter"
     assert included_papers(store) == ["b", "c"]
+
+
+def test_checks_run_in_module_order_whichever_was_imported_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A later module's check registered first still runs after an earlier module's (#509)."""
+
+    def later(store: object, by: str) -> str | None:
+        return "later"
+
+    def earlier(store: object, by: str) -> str | None:
+        return "earlier"
+
+    later.__module__ = gates.CHECK_MODULES[-1]
+    earlier.__module__ = gates.CHECK_MODULES[0]
+    monkeypatch.setitem(gates.APPROVAL_CHECKS, "project", [later, earlier])
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    assert gates.blocking_reason(store, "project", "dana") == "earlier"

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
+from literate.api import jobs
 from literate.api.context import ApiContext, InputError
 from literate.api.projects import start_job
 from literate.core.appraisal import (
@@ -47,7 +48,7 @@ from literate.core.decisions import DecisionError
 from literate.core.machine import TransitionError
 from literate.core.models import Appraisal
 from literate.core.nul import contains_nul
-from literate.stages.appraisal import CHECKPOINT, run_appraisal
+from literate.stages.appraisal import CHECKPOINT
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
@@ -163,20 +164,13 @@ def start_run(ctx: ApiContext, slug: str, body: RunAppraisal) -> dict[str, Any]:
             )
         with refused():
             project_tool(project.store)
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            outcome = run_appraisal(
-                project,
-                runtime,
-                tracker,
-                request=body.request,
-                model=model,
-                max_studies=body.max_studies,
-            )
-            return outcome.model_dump()
-
-        return start_job(ctx, slug, project, "run appraisal", job, stage=CHECKPOINT)
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(
+            body.runtime, body.model, request=body.request, max_studies=body.max_studies
+        )
+        return start_job(
+            ctx, project.store, "run appraisal", jobs.APPRAISAL_RUN, args, stage=CHECKPOINT
+        )
 
 
 def confirm_judgement(ctx: ApiContext, slug: str, body: ConfirmItem) -> dict[str, Any]:

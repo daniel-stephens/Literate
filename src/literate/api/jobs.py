@@ -1,0 +1,200 @@
+"""Every job the API starts, by name (H10-5, SPEC §3.10 "Jobs").
+
+A route checks, under the project's write lock, that the job may start (and that the runtime the
+person chose can be built), then starts a kind from here with JSON arguments through
+:func:`literate.api.projects.start_job`. The kind opens a fresh :class:`ProjectFlow` on the job's
+store and builds the runtime again from the person's choice, so it runs the same in the server's
+process and in a worker process that has only the kind's name and its arguments.
+
+Arguments every agent kind reads: ``runtime`` and ``model`` (the person's choice, ``None`` for
+the review's config) and, where the route takes one, ``request``. Importing this module registers
+every kind (and the upload's ``ingest``, :mod:`literate.ingest.upload`).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import literate.ingest.upload  # noqa: F401  registers the ingest kind
+from literate.core.flow import ProjectFlow
+from literate.core.jobs import JobEnv, job_kind
+from literate.stages.appraisal import run_appraisal
+from literate.stages.criteria_trial import try_criteria
+from literate.stages.explore import explore_scoping
+from literate.stages.filter import rescreen_with_guide, run_filter
+from literate.stages.fulltext import run_fulltext
+from literate.stages.guide_agent import draft_guide
+from literate.stages.learning import start_next_round
+from literate.stages.review import run_review
+from literate.stages.scoping import run_scoping
+from literate.stages.search import edit_query_plan, run_query_agent, run_searches
+from literate.stages.snowball import run_snowball
+from literate.stages.synthesis import run_synthesis
+from literate.stages.synthesis_plan import run_certainty, run_plan
+
+SCOPING_RUN = "scoping.run"
+SCOPING_EXPLORE = "scoping.explore"
+CRITERIA_TRIAL = "scoping.criteria_trial"
+CHECKPOINT_RUN = "checkpoint.run"
+SEARCHES_RUN = "gather.searches"
+QUERIES_EDIT = "gather.edit_queries"
+GUIDE_DRAFT = "screening.guide_draft"
+RESCREEN = "screening.rescreen"
+LEARNING_ROUND = "screening.round"
+FULLTEXT_RUN = "fulltext.run"
+APPRAISAL_RUN = "appraisal.run"
+PLAN_RUN = "synthesis_plan.run"
+CERTAINTY_RUN = "certainty.run"
+
+
+def choice(runtime: str | None, model: str | None, **more: Any) -> dict[str, Any]:
+    """The arguments of an agent kind: the person's runtime and model, and ``more``."""
+    return {"runtime": runtime, "model": model, **more}
+
+
+@job_kind(SCOPING_RUN)
+def scoping_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Draft the scoping protocol (a run, a revision or a direction's draft).
+
+    Args: ``request``, ``question_files`` (optional), ``runtime``, ``model``.
+    """
+    tracker, runtime, model = env.runtime(args)
+    return run_scoping(
+        ProjectFlow(env.store),
+        runtime,
+        tracker,
+        question_files=args.get("question_files", []),
+        request=args["request"],
+        model=model,
+    ).model_dump()
+
+
+@job_kind(SCOPING_EXPLORE)
+def scoping_explore(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Propose directions with pilot searches. Args: ``request``, ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return explore_scoping(
+        ProjectFlow(env.store), runtime, tracker, request=args["request"], model=model
+    ).model_dump()
+
+
+@job_kind(CRITERIA_TRIAL)
+def criteria_trial(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Try the draft's criteria on the library. Args: ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return try_criteria(ProjectFlow(env.store), runtime, tracker, model=model).model_dump(
+        mode="json"
+    )
+
+
+@job_kind(CHECKPOINT_RUN)
+def checkpoint_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Run a later checkpoint's agent. Args: ``checkpoint`` (``gather.search``,
+    ``gather.snowball``, ``filter``, ``review`` or ``synthesis``), ``request``, ``max_papers``
+    (filter and review), ``runtime``, ``model``."""
+    checkpoint = args["checkpoint"]
+    project = ProjectFlow(env.store)
+    tracker, runtime, model = env.runtime(args)
+    kw: dict[str, Any] = {"request": args["request"], "model": model}
+    if checkpoint == "gather.search":
+        return run_query_agent(project, runtime, tracker, **kw).model_dump()
+    if checkpoint == "gather.snowball":
+        return run_snowball(project, runtime, tracker, **kw).model_dump()
+    if checkpoint == "filter":
+        return run_filter(
+            project, runtime, tracker, max_papers=args.get("max_papers"), **kw
+        ).model_dump()
+    if checkpoint == "review":
+        return run_review(
+            project, runtime, tracker, max_papers=args.get("max_papers"), **kw
+        ).model_dump()
+    if checkpoint == "synthesis":
+        return run_synthesis(project, runtime, tracker, **kw).model_dump()
+    raise ValueError(f"{checkpoint!r} has no agent to run")
+
+
+@job_kind(SEARCHES_RUN)
+def searches_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Run the approved queries on their databases (no model). No args."""
+    return run_searches(ProjectFlow(env.store)).model_dump()
+
+
+@job_kind(QUERIES_EDIT)
+def queries_edit(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Check the person's queries on their databases and store them as the next plan version.
+    Args: ``queries`` (database to query), ``by``."""
+    return {"plan_version": edit_query_plan(ProjectFlow(env.store), args["queries"], args["by"])}
+
+
+@job_kind(GUIDE_DRAFT)
+def guide_draft(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Draft a screening guide. Args: ``request``, ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return draft_guide(
+        ProjectFlow(env.store), runtime, tracker, request=args["request"], model=model
+    ).model_dump()
+
+
+@job_kind(RESCREEN)
+def rescreen(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Re-screen the agent's decisions made under an older guide. Args: ``by``, ``runtime``,
+    ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return rescreen_with_guide(
+        ProjectFlow(env.store), runtime, tracker, args["by"], model=model
+    ).model_dump()
+
+
+@job_kind(LEARNING_ROUND)
+def learning_round(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Start the next learning round. Args: ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return start_next_round(ProjectFlow(env.store), runtime, tracker, model=model).model_dump()
+
+
+@job_kind(FULLTEXT_RUN)
+def fulltext_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Run the full-text agent. Args: ``request``, ``max_papers``, ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return run_fulltext(
+        ProjectFlow(env.store),
+        runtime,
+        tracker,
+        request=args["request"],
+        model=model,
+        max_papers=args.get("max_papers"),
+    ).model_dump()
+
+
+@job_kind(APPRAISAL_RUN)
+def appraisal_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Run the appraisal agent. Args: ``request``, ``max_studies``, ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return run_appraisal(
+        ProjectFlow(env.store),
+        runtime,
+        tracker,
+        request=args["request"],
+        model=model,
+        max_studies=args.get("max_studies"),
+    ).model_dump()
+
+
+@job_kind(PLAN_RUN)
+def plan_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Draft the synthesis plan. Args: ``request``, ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return dict(
+        run_plan(env.store, runtime, tracker, request=args["request"], model=model).model_dump()
+    )
+
+
+@job_kind(CERTAINTY_RUN)
+def certainty_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Rate the certainty of each outcome. Args: ``request``, ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return dict(
+        run_certainty(
+            env.store, runtime, tracker, request=args["request"], model=model
+        ).model_dump()
+    )

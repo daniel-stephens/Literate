@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from literate.api import jobs
 from literate.api.context import ApiContext
 from literate.api.projects import start_job
 from literate.core.decisions import FILTER, FULLTEXT, fulltext_candidates
@@ -29,7 +30,6 @@ from literate.core.fulltext import (
 )
 from literate.core.machine import TransitionError
 from literate.core.studies import studies
-from literate.stages.fulltext import run_fulltext
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
@@ -134,19 +134,13 @@ def start_run(ctx: ApiContext, slug: str, body: RunFulltext) -> dict[str, Any]:
                 f"cannot run {FULLTEXT}: the project is at {machine.current_checkpoint} "
                 f"({machine.status})"
             )
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            return run_fulltext(
-                project,
-                runtime,
-                tracker,
-                request=body.request,
-                model=model,
-                max_papers=body.max_papers,
-            ).model_dump()
-
-        return start_job(ctx, slug, project, f"run {FULLTEXT}", job, stage=FULLTEXT)
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(
+            body.runtime, body.model, request=body.request, max_papers=body.max_papers
+        )
+        return start_job(
+            ctx, project.store, f"run {FULLTEXT}", jobs.FULLTEXT_RUN, args, stage=FULLTEXT
+        )
 
 
 def record_decision(ctx: ApiContext, slug: str, body: FulltextDecision) -> dict[str, Any]:

@@ -30,6 +30,21 @@ OUTPUT: dict[str, Any] = {
 }
 
 
+class _NextScript(FakeRuntime):
+    """A fake runtime that takes the factory's next script when it first runs: the route builds a
+    runtime to check the choice, and the job builds its own and runs it (H10-5)."""
+
+    def __init__(self, factory: Factory, tracker: CostTracker) -> None:
+        super().__init__([], tracker)
+        self._factory: Factory | None = factory
+
+    def run(self, task: Any, tools: Any) -> Any:
+        if self._factory is not None:
+            self._script = self._factory.scripts.pop(0)
+            self._factory = None
+        return super().run(task, tools)
+
+
 class Factory:
     """Hands out fake runtimes playing the next script; records the names asked for."""
 
@@ -48,7 +63,7 @@ class Factory:
             raise TypeError("unexpected keyword")
         if self.runtime is not None:
             return self.runtime
-        return FakeRuntime(self.scripts.pop(0), tracker)
+        return _NextScript(self, tracker)
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +108,7 @@ def test_run_scoping_as_a_job(
     assert job["result"]["ok"] is True and job["result"]["protocol_version"] == 1
     assert job["result"]["stop_reason"] == "completed"
     assert client.get("/projects/demo").json()["status"] == "awaiting_review"
-    assert factory.asked == ["fake"]
+    assert factory.asked == ["fake", "fake"]  # the route checks the choice; the job builds its own
     kinds = [e.kind for e in backend.open("demo").read("events")]
     assert "job.queued" in kinds and "job.done" in kinds and "agent.run" in kinds
 

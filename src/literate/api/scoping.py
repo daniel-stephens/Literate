@@ -16,6 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from literate.api import jobs
 from literate.api.context import ApiContext, InputError, RecordNotFoundError
 from literate.api.projects import HumanAction, start_job
 from literate.core.amend import amend_protocol, amendments
@@ -30,8 +31,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.store import UnknownRecordError
 from literate.stages.chat import MAX_MESSAGE, chat_turn
-from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
-from literate.stages.explore import explore_scoping
+from literate.stages.criteria_trial import check_trial, latest_criteria_trial
 from literate.stages.interview import (
     interview_ready,
     latest_understanding,
@@ -42,7 +42,6 @@ from literate.stages.interview import (
 from literate.stages.scoping import (
     accept_suggestion,
     load_question_lists,
-    run_scoping,
     start_revision,
 )
 
@@ -175,20 +174,11 @@ def run_scoping_job(ctx: ApiContext, slug: str, body: RunScoping) -> dict[str, A
     with ctx.writing(slug):
         project = _require_draftable(ctx, slug, "run scoping")
         load_question_lists(project, body.question_files)  # 422 before anything is written
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            outcome = run_scoping(
-                project,
-                runtime,
-                tracker,
-                question_files=body.question_files,
-                request=body.request,
-                model=model,
-            )
-            return outcome.model_dump()
-
-        return start_job(ctx, slug, project, "run scoping", job, stage="scoping")
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(
+            body.runtime, body.model, question_files=body.question_files, request=body.request
+        )
+        return start_job(ctx, project.store, "run scoping", jobs.SCOPING_RUN, args, stage="scoping")
 
 
 def _no_nul(text: str) -> None:
@@ -231,15 +221,12 @@ def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
     _no_nul(body.text)
     with ctx.writing(slug):
         project = ctx.flow(slug)
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before anything is written
         start_revision(project, body.text, body.by)
-
-        def job() -> dict[str, Any]:
-            return run_scoping(
-                project, runtime, tracker, request=body.text, model=model
-            ).model_dump()
-
-        return start_job(ctx, slug, project, "revise scoping", job, stage="scoping")
+        args = jobs.choice(body.runtime, body.model, request=body.text)
+        return start_job(
+            ctx, project.store, "revise scoping", jobs.SCOPING_RUN, args, stage="scoping"
+        )
 
 
 def explore_job(ctx: ApiContext, slug: str, body: ExploreIn) -> dict[str, Any]:
@@ -253,14 +240,11 @@ def explore_job(ctx: ApiContext, slug: str, body: ExploreIn) -> dict[str, Any]:
                 f"directions are explored at scoping; the project is at "
                 f"{machine.current_checkpoint} ({machine.status})"
             )
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            return explore_scoping(
-                project, runtime, tracker, request=body.request, model=model
-            ).model_dump()
-
-        return start_job(ctx, slug, project, "explore scoping", job, stage="scoping")
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(body.runtime, body.model, request=body.request)
+        return start_job(
+            ctx, project.store, "explore scoping", jobs.SCOPING_EXPLORE, args, stage="scoping"
+        )
 
 
 def directions(ctx: ApiContext, slug: str) -> dict[str, Any]:
@@ -291,13 +275,9 @@ def draft_direction(
         chosen = next((d for d in found if d.id == direction), None)
         if chosen is None:
             raise RecordNotFoundError(f"no direction {direction!r} in the latest directions")
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-        request = draft_request(chosen)
-
-        def job() -> dict[str, Any]:
-            return run_scoping(project, runtime, tracker, request=request, model=model).model_dump()
-
-        return start_job(ctx, slug, project, "run scoping", job, stage="scoping")
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(body.runtime, body.model, request=draft_request(chosen))
+        return start_job(ctx, project.store, "run scoping", jobs.SCOPING_RUN, args, stage="scoping")
 
 
 def criteria_trial_job(ctx: ApiContext, slug: str, body: TryCriteria) -> dict[str, Any]:
@@ -309,12 +289,11 @@ def criteria_trial_job(ctx: ApiContext, slug: str, body: TryCriteria) -> dict[st
         if not project.store.list_papers():
             raise InputError("the library is empty: upload your papers to try the criteria")
         check_trial(project)
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            return try_criteria(project, runtime, tracker, model=model).model_dump(mode="json")
-
-        return start_job(ctx, slug, project, "try the criteria", job, stage="scoping")
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(body.runtime, body.model)
+        return start_job(
+            ctx, project.store, "try the criteria", jobs.CRITERIA_TRIAL, args, stage="scoping"
+        )
 
 
 def criteria_trial(ctx: ApiContext, slug: str) -> dict[str, Any] | None:

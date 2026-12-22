@@ -16,13 +16,15 @@ for the Django server. Nothing at module level imports a web framework.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, ValidationError
 
+from literate.api import jobs
 from literate.api.context import ApiContext, InputError
+from literate.api.projects import start_job
 from literate.core.certainty import CertaintyError, Level
 from literate.core.decisions import DecisionError, require_person
 from literate.core.machine import TransitionError
@@ -39,8 +41,6 @@ from literate.core.synthesis_plan import (
 from literate.stages.synthesis_plan import (
     CHECKPOINT,
     override_certainty,
-    run_certainty,
-    run_plan,
 )
 
 if TYPE_CHECKING:
@@ -88,9 +88,7 @@ def refused() -> Iterator[None]:
         raise InputError(" ".join(str(exc).split())[:500]) from exc
 
 
-def _start(
-    ctx: ApiContext, slug: str, name: str, run: Callable[..., Any], body: RunAgent
-) -> dict[str, Any]:
+def _start(ctx: ApiContext, slug: str, name: str, kind: str, body: RunAgent) -> dict[str, Any]:
     """Check under the write lock that the run may start (a 409 if not), then queue it."""
     with ctx.writing(slug):
         store = ctx.flow(slug).store
@@ -98,23 +96,11 @@ def _start(
             raise TransitionError(f"a {store.meta.review_type} review has no synthesis plan")
         adopted_protocol(store)
         not_closed(store)
-        if run is run_certainty:
+        if kind == jobs.CERTAINTY_RUN:
             require_plan(store)
-        tracker, runtime, model = ctx.runtime_for(store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            outcome = run(store, runtime, tracker, request=body.request, model=model)
-            return dict(outcome.model_dump())
-
-        ctx.projects.claim(slug)
-        try:
-            job_id = ctx.projects.runner(store).submit(
-                name, job, on_finish=lambda _: ctx.projects.release(slug), stage=CHECKPOINT
-            )
-        except BaseException:
-            ctx.projects.release(slug)
-            raise
-        return {"job_id": job_id}
+        ctx.runtime_for(store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(body.runtime, body.model, request=body.request)
+        return start_job(ctx, store, name, kind, args, stage=CHECKPOINT)
 
 
 def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
@@ -140,7 +126,7 @@ def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
 
 def run_plan_job(ctx: ApiContext, slug: str, body: RunAgent) -> dict[str, Any]:
     """``POST /synthesis-plan/run``: draft the next plan version with the agent, as a job."""
-    return _start(ctx, slug, "run synthesis plan", run_plan, body)
+    return _start(ctx, slug, "run synthesis plan", jobs.PLAN_RUN, body)
 
 
 def edit(ctx: ApiContext, slug: str, body: EditPlan) -> dict[str, Any]:
@@ -162,7 +148,7 @@ def approve(ctx: ApiContext, slug: str, body: ApprovePlan) -> dict[str, Any]:
 
 def run_certainty_job(ctx: ApiContext, slug: str, body: RunAgent) -> dict[str, Any]:
     """``POST /certainty/run``: rate certainty per outcome with the agent, as a job."""
-    return _start(ctx, slug, "run certainty", run_certainty, body)
+    return _start(ctx, slug, "run certainty", jobs.CERTAINTY_RUN, body)
 
 
 def override(ctx: ApiContext, slug: str, body: OverrideCertainty) -> dict[str, Any]:

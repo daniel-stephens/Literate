@@ -84,7 +84,6 @@ from literate.api.screening import (
     GuideIn,
     ScreeningNoteIn,
 )
-from literate.core.flow import ProjectFlow
 from literate.core.paths import projects_root
 from literate.runtime.select import make_runtime
 
@@ -231,11 +230,6 @@ def create_app(
     def list_amendments(slug: str) -> dict[str, Any]:
         """Every amendment of the protocol, oldest first."""
         return scoping_routes.list_amendments(context, slug)
-
-    def start_job(
-        slug: str, project: ProjectFlow, name: str, job: Any, *, stage: str
-    ) -> dict[str, Any]:
-        return project_routes.start_job(context, slug, project, name, job, stage=stage)
 
     @app.post("/projects/{slug}/checkpoints/scoping/run", status_code=202)
     def run_scoping_job(slug: str, body: RunScoping) -> dict[str, Any]:

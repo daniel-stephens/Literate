@@ -16,7 +16,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from literate.api.context import ApiContext, InputError, JobNotFoundError
+from literate.api import jobs
+from literate.api.context import ApiContext, InputError
 from literate.connectors.base import searching_enabled
 from literate.core.flow import ProjectFlow, require_searching
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
@@ -27,11 +28,7 @@ from literate.core.store_api import Store
 from literate.core.synthesis_plan import require_plan
 from literate.core.views import checkpoint_view
 from literate.ingest.upload import UploadError, library_summary, submit_library
-from literate.stages.filter import run_filter
-from literate.stages.review import run_review
-from literate.stages.search import queries_ready, run_query_agent, run_searches
-from literate.stages.snowball import run_snowball
-from literate.stages.synthesis import run_synthesis
+from literate.stages.search import queries_ready
 
 API_ACTOR = "literate-api"
 """The ``by`` on the project-creation transitions the API makes itself (never approvals)."""
@@ -200,21 +197,18 @@ def go_back(ctx: ApiContext, slug: str, body: GoBack) -> dict[str, Any]:
 
 
 def start_job(
-    ctx: ApiContext, slug: str, project: ProjectFlow, name: str, job: Any, *, stage: str
+    ctx: ApiContext,
+    store: Store,
+    name: str,
+    kind: str,
+    args: dict[str, Any],
+    *,
+    stage: str,
 ) -> dict[str, Any]:
-    """Mark the project busy and run ``job`` on its runner, its events under ``stage``.
-
-    Released only once the outcome is stored and ``job.done`` is written, so no write can land
-    between the run and the job's own record of it. Call under ``ctx.writing(slug)``.
-    """
-    ctx.projects.claim(slug)
-    try:
-        job_id = ctx.projects.runner(project.store).submit(
-            name, job, on_finish=lambda _: ctx.projects.release(slug), stage=stage
-        )
-    except BaseException:
-        ctx.projects.release(slug)
-        raise
+    """Start the job kind ``kind`` (:mod:`literate.api.jobs`) with JSON ``args`` on the server's
+    job manager, its events named ``name`` under ``stage``; the project is busy until it ends.
+    Call under ``ctx.writing(slug)``, after every check."""
+    job_id = ctx.projects.start(store, name, kind, args, stage=stage, runtime_for=ctx.runtime_for)
     return {"job_id": job_id}
 
 
@@ -250,31 +244,19 @@ def run_agent_job(ctx: ApiContext, slug: str, checkpoint: str, body: RunAgent) -
                     "are for drafting a plan"
                 )
             return start_job(
-                ctx,
-                slug,
-                project,
-                "run gather.search",
-                lambda: run_searches(project).model_dump(),
-                stage=checkpoint,
+                ctx, project.store, "run gather.search", jobs.SEARCHES_RUN, {}, stage=checkpoint
             )
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            kw: dict[str, Any] = {"request": body.request, "model": model}
-            if checkpoint == "gather.search":
-                return run_query_agent(project, runtime, tracker, **kw).model_dump()
-            if checkpoint == "gather.snowball":
-                return run_snowball(project, runtime, tracker, **kw).model_dump()
-            if checkpoint == "filter":
-                outcome = run_filter(project, runtime, tracker, max_papers=body.max_papers, **kw)
-                return outcome.model_dump()
-            if checkpoint == "review":
-                return run_review(
-                    project, runtime, tracker, max_papers=body.max_papers, **kw
-                ).model_dump()
-            return run_synthesis(project, runtime, tracker, **kw).model_dump()
-
-        return start_job(ctx, slug, project, f"run {checkpoint}", job, stage=checkpoint)
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(
+            body.runtime,
+            body.model,
+            checkpoint=checkpoint,
+            request=body.request,
+            max_papers=body.max_papers,
+        )
+        return start_job(
+            ctx, project.store, f"run {checkpoint}", jobs.CHECKPOINT_RUN, args, stage=checkpoint
+        )
 
 
 def submit_manual(ctx: ApiContext, slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
@@ -314,23 +296,7 @@ def job_status(ctx: ApiContext, slug: str, job_id: str) -> dict[str, Any]:
     """``GET /projects/{slug}/jobs/{job_id}``: a job's state (``running``, ``done`` or
     ``failed``) and, once finished, its result."""
     ctx.store(slug)  # 404 for an unknown project
-    runner = ctx.projects.find(slug)
-    try:
-        if runner is None:
-            raise KeyError(job_id)
-        outcome = runner.outcome(job_id)
-    except KeyError:
-        raise JobNotFoundError(f"no job {job_id!r} in project {slug!r}") from None
-    if outcome is None or ctx.projects.is_busy(slug):
-        # "done" only once the project accepts writes again, so a UI that waits for it can
-        # act at once; the outcome is stored a moment before job.done and the release
-        return {"job_id": job_id, "state": "running"}
-    return {
-        "job_id": job_id,
-        "state": "done" if outcome.ok else "failed",
-        "result": outcome.result,
-        "error": outcome.error,
-    }
+    return ctx.projects.status(slug, job_id)
 
 
 # ---- the event stream ----------------------------------------------------------------------------

@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from literate.api import jobs
 from literate.api.context import ApiContext, InputError, RecordNotFoundError
 from literate.api.projects import HumanAction, RunAgent, start_job
 from literate.core.decisions import DecisionError
@@ -36,9 +37,9 @@ from literate.core.overturns import (
     overturns_since_guide,
     stale_decisions,
 )
-from literate.stages.filter import check_rescreen, rescreen_with_guide
-from literate.stages.guide_agent import check_draft, draft_guide
-from literate.stages.learning import check_round, rounds_view, start_next_round
+from literate.stages.filter import check_rescreen
+from literate.stages.guide_agent import check_draft
+from literate.stages.learning import check_round, rounds_view
 
 
 class CheckAcceptance(HumanAction):
@@ -150,13 +151,10 @@ def draft_screening_guide(ctx: ApiContext, slug: str, body: RunAgent) -> dict[st
         if body.max_papers is not None:
             raise InputError("max_papers is for filter and review only")
         check_draft(project)
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            outcome = draft_guide(project, runtime, tracker, request=body.request, model=model)
-            return outcome.model_dump()
-
-        return start_job(ctx, slug, project, "draft the screening guide", job, stage="filter")
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(body.runtime, body.model, request=body.request)
+        name = "draft the screening guide"
+        return start_job(ctx, project.store, name, jobs.GUIDE_DRAFT, args, stage="filter")
 
 
 def put_screening_guide(ctx: ApiContext, slug: str, body: GuideIn) -> dict[str, Any]:
@@ -214,13 +212,10 @@ def rescreen_job(ctx: ApiContext, slug: str, body: HumanAction) -> dict[str, Any
             check_rescreen(project, body.by)
         except DecisionError as exc:
             raise InputError(str(exc)) from exc
-        tracker, runtime, model = ctx.runtime_for(project.store, None, None)
-
-        def job() -> dict[str, Any]:
-            outcome = rescreen_with_guide(project, runtime, tracker, body.by, model=model)
-            return outcome.model_dump()
-
-        return start_job(ctx, slug, project, "re-screen with the guide", job, stage="filter")
+        ctx.runtime_for(project.store, None, None)  # 422 before the job
+        args = jobs.choice(None, None, by=body.by)
+        name = "re-screen with the guide"
+        return start_job(ctx, project.store, name, jobs.RESCREEN, args, stage="filter")
 
 
 def screening_rounds(ctx: ApiContext, slug: str) -> dict[str, Any]:
@@ -239,12 +234,10 @@ def start_screening_round(ctx: ApiContext, slug: str, body: RunAgent) -> dict[st
         if body.max_papers is not None or body.request:
             raise InputError("a learning round takes only runtime and model")
         check_round(project)
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-
-        def job() -> dict[str, Any]:
-            return start_next_round(project, runtime, tracker, model=model).model_dump()
-
-        return start_job(ctx, slug, project, "start a learning round", job, stage="filter")
+        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(body.runtime, body.model)
+        name = "start a learning round"
+        return start_job(ctx, project.store, name, jobs.LEARNING_ROUND, args, stage="filter")
 
 
 def get_screening_notes(ctx: ApiContext, slug: str) -> dict[str, Any]:

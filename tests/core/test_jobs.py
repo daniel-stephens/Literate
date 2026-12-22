@@ -5,10 +5,22 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from literate.core.jobs import JOB_DONE, JOB_FAILED, JOB_QUEUED, JOB_STARTED, JobRunner
+from literate.core.jobs import (
+    JOB_DONE,
+    JOB_FAILED,
+    JOB_QUEUED,
+    JOB_STARTED,
+    JobEnv,
+    JobRunner,
+    job_args,
+    job_kind,
+    job_kinds,
+    run_job,
+)
 from literate.core.models import Event
 from literate.core.store import ProjectStore
 
@@ -199,3 +211,42 @@ def test_runners_submitting_at_once_get_distinct_ids(store: ProjectStore) -> Non
     for runner in runners:
         runner.close()
     assert len(ids) == len(set(ids)) == 20
+
+
+# ---- jobs by name (H10-5) ------------------------------------------------------------------------
+
+
+def test_a_kind_runs_by_name_with_its_env_and_args(store: ProjectStore) -> None:
+    @job_kind("test.echo")
+    def echo(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+        return {"slug": env.store.slug, **args}
+
+    assert "test.echo" in job_kinds()
+    assert run_job("test.echo", JobEnv(store), {"n": 1}) == {"slug": store.slug, "n": 1}
+    assert job_kind("test.echo")(echo) is echo  # registering the same function again is fine
+    with pytest.raises(ValueError, match="already registered"):
+        job_kind("test.echo")(lambda env, args: None)
+    with pytest.raises(KeyError, match="no job kind 'test.nope'"):
+        run_job("test.nope", JobEnv(store), {})
+
+
+def test_job_args_are_what_a_worker_receives() -> None:
+    assert job_args({"queries": {"pubmed": "x"}, "n": (1, 2)}) == {
+        "queries": {"pubmed": "x"},
+        "n": [1, 2],
+    }
+    with pytest.raises(TypeError):
+        job_args({"when": object()})
+
+
+def test_an_env_without_a_runtime_refuses_an_agent_kind(store: ProjectStore) -> None:
+    with pytest.raises(RuntimeError, match="needs a runtime"):
+        JobEnv(store).runtime({"runtime": "fake", "model": None})
+    seen: list[tuple[str | None, str | None]] = []
+
+    def chooser(s: Any, name: str | None, model: str | None) -> tuple[Any, Any, str | None]:
+        seen.append((name, model))
+        return None, None, model
+
+    assert JobEnv(store, chooser).runtime({"runtime": "fake", "model": "m"}) == (None, None, "m")
+    assert seen == [("fake", "m")]
