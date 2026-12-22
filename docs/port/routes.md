@@ -79,6 +79,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/papers/{paper_id}` | `gather.get_paper` | H10-4c | no | no |
 | GET | `/projects/{slug}/papers/{paper_id}/pdf` | `gather.get_paper_pdf` | H10-4c | no | file |
 | GET | `/projects/{slug}/papers/{paper_id}/pages` | `gather.get_paper_pages` | H10-4c | no | no |
+| PUT | `/projects/{slug}/papers/{paper_id}/abstract` | `gather.set_abstract` | H10-4c | write | no |
 | GET | `/projects/{slug}/searches/{run_id}` | `gather.get_search_run` | H10-4c | no | no |
 | GET | `/projects/{slug}/jobs/{job_id}` | `projects.job_status` | H10-4a | no | no |
 | POST | `/projects/{slug}/chat` | `scoping.chat` | H10-4b | write | no |

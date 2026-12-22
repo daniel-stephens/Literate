@@ -88,6 +88,8 @@ GATHER_SKIP_FAILED = "gather.skip_failed"
 SEARCH_CHECKPOINT = "gather.search"
 """Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
 NOTE_WRITTEN = "note.written"
+ABSTRACT_SET = "paper.abstract_set"
+"""A person typed or changed a paper's abstract (one the database or the PDF did not give)."""
 SYNTHESIS = "synthesis"
 """Approving this checkpoint (the sign-off) writes every export (``literate.export.report``)."""
 EXPORT_DONE = "export.done"
@@ -689,6 +691,39 @@ class ProjectFlow:
         record = verification(current, by, self._store.meta.protocol_version)
         self._store.append("answers", record)
         return record
+
+    def set_abstract(self, paper_id: str, text: str, by: str) -> PaperRecord:
+        """Put the person's ``text`` in as the abstract of ``paper_id``, replacing any there.
+
+        For a paper whose record came without one: the filter agent screens on the title and the
+        abstract. Allowed at any checkpoint, like a note; the ``paper.abstract_set`` event names the
+        checkpoint, the person and whether an abstract was replaced, so the audit trail shows which
+        abstracts a person typed. A paper already screened is not screened again by this.
+
+        Raises:
+            DecisionError: ``by`` is not a person's id.
+            AnswerError: the paper is unknown or the text is blank.
+        """
+        require_person(by)
+        if not self._store.has_paper(paper_id):
+            raise AnswerError(f"no paper {paper_id!r} in the library")
+        abstract = " ".join(text.split())
+        if not abstract:
+            raise AnswerError("the abstract must not be blank")
+        record = self._store.read_paper(paper_id)
+        replaced = bool(record.abstract and record.abstract.strip())
+        updated = record.model_copy(update={"abstract": abstract})
+        self._store.write_paper(updated)
+        self._store.append(
+            "events",
+            Event(
+                kind=ABSTRACT_SET,
+                stage=self._machine.current_checkpoint,
+                by=by,
+                data={"paper_id": paper_id, "chars": len(abstract), "replaced": replaced},
+            ),
+        )
+        return updated
 
     def write_note(self, paper_id: str, text: str, by: str) -> None:
         """Store a person's review note for ``paper_id`` (``notes/<paper>.md``, latest wins).

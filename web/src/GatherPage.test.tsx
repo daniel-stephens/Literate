@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
@@ -740,6 +740,53 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(await screen.findByText("1 added")).toBeInTheDocument();
     expect(screen.getByText(/1 of the dropped files is not a PDF and was left out/)).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual(["/projects/demo/files/new.pdf?by=dana"]);
+  });
+
+  it("marks the papers without an abstract and can show only those", async () => {
+    server({
+      status: { ...off("gather.upload", "not_started"), papers: 2 },
+      draft: { slug: "demo", checkpoint: "gather.upload" },
+      library: [
+        { id: "p-1", title: "Has one", has_pdf: true, has_text: true, has_abstract: true },
+        { id: "p-2", title: "Lacks one", has_pdf: true, has_text: true, has_abstract: false },
+      ],
+    });
+    await openGather();
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByText("No abstract")).toHaveLength(1);
+    const only = screen.getByRole("button", { name: "1 without an abstract" });
+    await userEvent.click(only);
+    expect(only).toHaveAttribute("aria-pressed", "true");
+    expect(within(table).queryByText("Has one")).not.toBeInTheDocument();
+    expect(within(table).getByText("Lacks one")).toBeInTheDocument();
+  });
+
+  it("shows the whole library again once the last missing abstract is added with the filter on", async () => {
+    const project = {
+      status: { ...off("gather.upload", "not_started"), papers: 2 },
+      draft: { slug: "demo", checkpoint: "gather.upload" },
+      library: [
+        { id: "p-1", title: "Has one", has_pdf: true, has_text: true, has_abstract: true },
+        { id: "p-2", title: "Lacks one", has_pdf: true, has_text: true, has_abstract: false },
+      ] as unknown[],
+    };
+    server(project);
+    await openGather();
+    const table = await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "1 without an abstract" }));
+    expect(within(table).queryByText("Has one")).not.toBeInTheDocument();
+    // the viewer saved the abstract of the last paper listed and told the library
+    project.library = [
+      { id: "p-1", title: "Has one", has_pdf: true, has_text: true, has_abstract: true },
+      { id: "p-2", title: "Lacks one", has_pdf: true, has_text: true, has_abstract: true },
+    ];
+    act(() => {
+      window.dispatchEvent(new Event("literate:paper-changed"));
+    });
+    expect(await screen.findByText("Has one")).toBeInTheDocument();
+    expect(screen.getByText("Lacks one")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /without an abstract/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("No abstract")).not.toBeInTheDocument();
   });
 
   it("uploads nothing without a name, dropped or chosen", async () => {

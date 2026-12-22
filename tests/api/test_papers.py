@@ -68,6 +68,7 @@ def test_list(client: TestClient) -> None:
     found = papers["Found by a search"]
     assert found["has_pdf"] is False and found["source"] == "openalex"
     assert found["pdf_url"] == "https://example.org/w1.pdf" and "abstract" not in found
+    assert found["has_abstract"] is True
     upload = next(p for p in papers.values() if p["has_pdf"])
     assert upload["has_text"] is True and upload["pages"] == 2 and upload["found_via"] == "upload"
 
@@ -142,3 +143,82 @@ def test_search_run_records(client: TestClient) -> None:
     run = client.get("/projects/demo/searches/s-1").json()
     assert run["database"] == "openalex"
     assert [r["title"] for r in run["records"]] == ["Found by a search"]
+
+
+def test_abstract_typed_in_by_the_person(
+    client: TestClient, backend: ApiBackend, tmp_path: Path
+) -> None:
+    store = backend.open("demo")
+    paper_id = _upload_id(client)
+    before = store.read_paper(paper_id)
+    store.write_paper(before.model_copy(update={"abstract": None}))
+    listed = {p["id"]: p for p in client.get("/projects/demo/papers").json()["papers"]}
+    assert listed[paper_id]["has_abstract"] is False
+
+    put = client.put(
+        f"/projects/demo/papers/{paper_id}/abstract",
+        json={"by": HUMAN, "text": "  We study agents\n that break rules.  "},
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["abstract"] == "We study agents that break rules."
+    assert put.json()["has_abstract"] is True
+    assert (
+        client.get(f"/projects/demo/papers/{paper_id}").json()["abstract"] == put.json()["abstract"]
+    )
+    listed = {p["id"]: p for p in client.get("/projects/demo/papers").json()["papers"]}
+    assert listed[paper_id]["has_abstract"] is True
+    event = [e for e in store.read("events") if e.kind == "paper.abstract_set"][-1]
+    assert event.by == HUMAN and event.data == {
+        "paper_id": paper_id,
+        "chars": 33,
+        "replaced": False,
+    }
+
+    again = client.put(
+        f"/projects/demo/papers/{paper_id}/abstract", json={"by": HUMAN, "text": "Fixed."}
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["abstract"] == "Fixed."
+    replaced = [e for e in store.read("events") if e.kind == "paper.abstract_set"][-1]
+    assert replaced.data["replaced"] is True
+
+    # blank text, unknown paper, invalid id, missing/agent name and overlong text are refused
+    assert (
+        client.put(
+            f"/projects/demo/papers/{paper_id}/abstract", json={"by": HUMAN, "text": "   "}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            "/projects/demo/papers/p-none/abstract", json={"by": HUMAN, "text": "x"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            "/projects/demo/papers/a.b/abstract", json={"by": HUMAN, "text": "x"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/projects/demo/papers/{paper_id}/abstract", json={"by": "", "text": "x"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/projects/demo/papers/{paper_id}/abstract", json={"by": "filter-agent", "text": "x"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/projects/demo/papers/{paper_id}/abstract", json={"by": HUMAN, "text": "x" * 20_001}
+        ).status_code
+        == 422
+    )
+    assert store.read_paper(paper_id).abstract == "Fixed."
+    # a refused request records nothing: still the two events of the two saves
+    assert len([e for e in store.read("events") if e.kind == "paper.abstract_set"]) == 2

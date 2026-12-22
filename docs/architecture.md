@@ -1452,6 +1452,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/answers` `{by, rows: [{paper, question, found, answer, quote, page}]}` | `answer` |
 | `POST /projects/{slug}/answers/verify` `{by, paper, question}` | `answer --verify` |
 | `PUT /projects/{slug}/notes/{paper}` `{by, text}` | `note` |
+| `PUT /projects/{slug}/papers/{paper_id}/abstract` `{by, text}` (a person types in or corrects the abstract, at most 20,000 characters; recorded as a `paper.abstract_set` event; H9-1a) | (web only) |
 | `POST /projects/{slug}/export` | `export` |
 | `GET /projects/{slug}/insights` (the papers' flow and chart counts: `literate.core.insights`) | (API only since H5-17; H5-8) |
 | `GET /projects/{slug}/reports` (each export file in `EXPORT_FILES` order and `report.md`, the latest report version, with `exists`, `bytes`, `modified`; and `report_version`), `GET /projects/{slug}/reports/{name}` (that file as an attachment named `<slug>-<name>`, with its media type; an unknown name or a file not written yet is 404) | (web only; H5-7) |
