@@ -23,6 +23,7 @@ import ProtocolDocument from "./ProtocolDocument";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
 import {
+  approveLabel,
   STAGES,
   aboutStage,
   nextStep,
@@ -549,7 +550,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
                         )
                       }
                     >
-                      {checkpoint === "project" ? "Start scoping" : `Approve ${APPROVE_WHAT[checkpoint] ?? checkpoint}`}
+                      {checkpoint === "project" ? "Start scoping" : approveLabel(checkpoint)}
                     </button>
                   )}
                   {checkpoint === "scoping" && editing === null && (
@@ -608,19 +609,6 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
     </div>
   );
 }
-
-const APPROVE_WHAT: Record<string, string> = {
-  project: "settings",
-  scoping: "scoping",
-  "gather.upload": "the library",
-  "gather.search": "the search results",
-  "gather.snowball": "the selection",
-  filter: "the screening",
-  "filter.fulltext": "the full-text screening",
-  review: "the review",
-  appraisal: "the appraisal",
-  synthesis: "the report",
-};
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
 const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis"]);

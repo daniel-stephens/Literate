@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectStatus } from "./api";
 
-import { aboutStage, nextStep, positionIn, stagesFor, stepLabel } from "./stages";
+import { aboutStage, approveLabel, nextStep, positionIn, stagesFor, stepLabel } from "./stages";
 
 describe("stages a review type uses (H8-0)", () => {
   it("leaves appraisal out of a scoping review and keeps it in a systematic one", () => {
@@ -46,5 +46,15 @@ describe("the next step at full text (H8-3)", () => {
     expect(at("awaiting_review").title).toBe("Settle every report, then approve");
     expect(at("failed").body).toMatch(/waits for its PDF/);
     expect(at("not_started").body).not.toMatch(/calibration/);
+  });
+});
+
+describe("the approve button (H9-3b)", () => {
+  it("names every checkpoint a person approves in words, never by its id", () => {
+    expect(approveLabel("filter")).toBe("Approve the screening");
+    expect(approveLabel("filter.fulltext")).toBe("Approve the full-text screening");
+    for (const checkpoint of ["gather.upload", "filter", "filter.fulltext", "review", "appraisal", "synthesis"]) {
+      expect(approveLabel(checkpoint)).not.toBe(`Approve ${checkpoint}`);
+    }
   });
 });
