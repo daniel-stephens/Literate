@@ -661,6 +661,23 @@ are in place before the database is created, and a second signal cannot cut the 
 not writable on a laptop. A files folder the server may not write to answers 500 with a detail
 naming `LITERATE_FILES_DIR` rather than a bare "Internal Server Error".
 
+### Logins (`literate_server.auth`, `literate_server.accounts`, H12-1)
+
+Django's users (`django.contrib.auth`) and database sessions (`django.contrib.sessions`). The API's
+default auth is `LoggedIn`, a django-ninja `SessionAuth` that checks the session first (none: 401
+`{"detail": "Not logged in"}`, whatever the method) and then, for a write, the CSRF token (Django's
+`CsrfViewMiddleware` check: the `X-CSRFToken` header against the `csrftoken` cookie, and the
+`Origin` against the host and `CSRF_TRUSTED_ORIGINS`; else 403). `/health` and `POST /auth/login`
+have `auth=None`; log-in checks the CSRF token itself (so another site cannot log a browser in to an
+account of its choosing) and Django's `login` gives a new session key and a new CSRF token.
+`GET /auth/me` runs without a session so it can set the CSRF cookie (`get_token`), answering 401
+when nobody is logged in. The event stream is a GET under the same auth, so `EventSource` sends the
+session cookie as any request does.
+
+Accounts are made by an admin (`adduser`, `createsuperuser`); the Django admin site is not
+installed. The API tests' client (`tests/api/backends.py`) is logged in with `force_login` as
+`tester` at its first request and sends a CSRF token; `backend.client(login=False)` has no session.
+
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
 The routes' logic is in `literate.api` (no web framework); the Django server declares them under
