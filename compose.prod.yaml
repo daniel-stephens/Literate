@@ -2,7 +2,12 @@
 # Caddy proxy on the external `literate-proxy` network. No host ports are published here.
 #
 #   docker network create literate-proxy  # once per host
-#   docker compose -f compose.prod.yaml up -d
+#   docker build -t literate:prod .          # no `build:` here: the image must exist first
+#   docker compose -f compose.prod.yaml --env-file .env.prod up -d
+#
+# `--env-file` is required: Compose reads POSTGRES_PASSWORD from it when it fills in this file (a
+# service's `env_file` is not used for that). It and LITERATE_ENV_FILE must name the same file.
+# POSTGRES_PASSWORD goes into DATABASE_URL as it is, so it must be URL-safe: `openssl rand -hex 32`.
 #
 # Secrets and API keys come from LITERATE_ENV_FILE (default: .env.prod), passed into `web` and
 # `worker` (and `migrate` so settings validation succeeds). H10-6 serves the built UI from `web`.
@@ -87,6 +92,8 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    # longer than uvicorn's 10 s, so an open event stream is closed before Docker kills the process
+    stop_grace_period: 20s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -106,6 +113,8 @@ services:
     command: >
       celery -A literate_server.celery worker --loglevel=INFO
       --concurrency=${LITERATE_WORKER_CONCURRENCY:-2}
+    # Celery finishes the running job on SIGTERM: give a short one time before it is cut off
+    stop_grace_period: 60s
     depends_on:
       migrate:
         condition: service_completed_successfully

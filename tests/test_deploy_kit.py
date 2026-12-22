@@ -66,9 +66,9 @@ def test_the_env_file_reaches_web_and_worker_and_no_secret_has_a_default(env: st
     assert "DJANGO_SECRET_KEY" not in text
 
 
-@pytest.mark.parametrize("env", STACKS)
-def test_every_service_rotates_its_stdout_log(env: str) -> None:
-    for name, service in _compose(STACKS[env])["services"].items():
+@pytest.mark.parametrize("path", [*STACKS.values(), "deploy/caddy/compose.yaml"])
+def test_every_service_rotates_its_stdout_log(path: str) -> None:
+    for name, service in _compose(path)["services"].items():
         assert service["logging"] == {
             "driver": "json-file",
             "options": {"max-size": "10m", "max-file": "5"},
@@ -91,6 +91,8 @@ def test_the_stack_runs_what_the_dev_stack_runs(env: str) -> None:
     assert services["redis"]["image"] == dev["redis"]["image"]
     assert " ".join(services["migrate"]["command"]) == dev["migrate"]["command"]
     assert services["worker"]["command"] == dev["worker"]["command"]
+    assert services["web"]["stop_grace_period"] == "20s"  # more than uvicorn's own 10 s
+    assert "--timeout-graceful-shutdown 10" in services["web"]["command"]
     assert "uvicorn literate_server.asgi:application --host 0.0.0.0 --port 8000" in " ".join(
         services["web"]["command"].split()
     )
