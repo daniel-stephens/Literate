@@ -31,21 +31,25 @@ from typing import Any, BinaryIO
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from literate import __version__
 from literate.api import answers as answer_routes
+from literate.api import config as config_routes
 from literate.api import gather, reports, screening
 from literate.api import projects as project_routes
 from literate.api import scoping as scoping_routes
 from literate.api.answers import Answers, Note, Verify
-from literate.api.config import check_all, check_llm, server_config
+from literate.api.config import (
+    ConfigIn,
+    ConnectorCheckIn,
+    LlmCheckIn,
+)
 from literate.api.context import (
     ERROR_STATUS,
     ROUTER_MODULES,
     ApiContext,
-    InputError,
     Projects,
     RuntimeFactory,
     runtime_chooser,
@@ -80,17 +84,7 @@ from literate.api.screening import (
     GuideIn,
     ScreeningNoteIn,
 )
-from literate.connectors.base import FACTORIES
 from literate.core.paths import projects_root
-from literate.core.review_config import (
-    ReviewConfigError,
-    http_url,
-    load_config,
-    save_config,
-)
-from literate.core.store import (
-    ProjectStore,
-)
 from literate.runtime.select import make_runtime
 
 
@@ -124,37 +118,6 @@ def _inline_pdf(handle: BinaryIO, filename: str) -> StreamingResponse:
         headers=headers,
         background=BackgroundTask(handle.close),
     )
-
-
-class ConfigIn(HumanAction):
-    """Body of ``PUT /projects/{slug}/config``: the whole config; ``null`` is the default."""
-
-    runtime: str | None = None
-    model: str | None = Field(default=None, max_length=100)
-    base_url: str | None = Field(default=None, max_length=300)
-    databases: list[str] | None = Field(default=None, max_length=20)
-    budget_usd: float | None = None
-
-
-class ConnectorCheckIn(BaseModel):
-    """Body of ``POST /config/connectors/check``: the databases to test; none means all."""
-
-    names: list[str] | None = Field(default=None, max_length=20)
-
-
-class LlmCheckIn(BaseModel):
-    """Body of ``POST /config/llm/check``: what to check; empty is the server default."""
-
-    runtime: str | None = None
-    model: str | None = Field(default=None, max_length=100)
-    base_url: str | None = Field(default=None, max_length=300)
-
-    @field_validator("base_url", mode="before")
-    @classmethod
-    def _http_url(cls, value: object) -> object:
-        if isinstance(value, str):
-            return http_url(value.strip() or None)
-        return value
 
 
 def create_app(
@@ -201,40 +164,27 @@ def create_app(
     @app.get("/config")
     def config() -> dict[str, Any]:
         """What this server can run with: runtimes, models, budget, connectors (no secrets)."""
-        return server_config()
+        return config_routes.server_config()
 
     @app.post("/config/connectors/check")
     async def check_connectors(body: ConnectorCheckIn | None = None) -> dict[str, Any]:
         """Run a one-record search on the named databases (default: all) and say how each went."""
-        names = body.names if body is not None else None
-        unknown = [n for n in names or () if n not in FACTORIES]
-        if unknown:
-            raise InputError(f"unknown database {', '.join(unknown)}")
-        return {"connectors": await run_in_threadpool(lambda: check_all(names=names))}
+        return await run_in_threadpool(config_routes.connectors_check, body)
 
     @app.post("/config/llm/check")
     async def check_llm_route(body: LlmCheckIn) -> dict[str, Any]:
         """Ask an LLM provider for its models: is the connection active, is the model there."""
-        return await run_in_threadpool(check_llm, body.runtime, body.model, body.base_url)
+        return await run_in_threadpool(config_routes.llm_check, body)
 
     @app.get("/projects/{slug}/config")
     def review_config(slug: str) -> dict[str, Any]:
         """The review's runtime, model, databases and budget (``null`` is the server's default)."""
-        try:
-            return load_config(ProjectStore.open(root, slug)).model_dump(mode="json")
-        except ReviewConfigError as exc:
-            raise InputError(str(exc)) from exc
+        return config_routes.review_config(context, slug)
 
     @app.put("/projects/{slug}/config")
     def set_review_config(slug: str, body: ConfigIn) -> dict[str, Any]:
         """Replace the review's runtime, model, databases and budget; recorded as an event."""
-        values = body.model_dump(exclude={"by"})
-        with writing(slug):
-            try:
-                saved = save_config(ProjectStore.open(root, slug), values, by=body.by)
-            except ReviewConfigError as exc:
-                raise InputError(str(exc)) from exc
-        return saved.model_dump(mode="json")
+        return config_routes.set_review_config(context, slug, body)
 
     @app.get("/projects")
     def list_projects() -> dict[str, Any]:

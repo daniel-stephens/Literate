@@ -2,6 +2,16 @@
 
 Read-only and secret-free: it says whether a key is set and which variable to set, never a value.
 Settings that come from the environment are changed on the server, not through the API.
+
+Route group H10-4h of ``docs/port/routes.md``: :func:`server_config`, :func:`connectors_check`,
+:func:`llm_check`, :func:`review_config` and :func:`set_review_config` hold the routes' logic for
+both servers; the FastAPI app (:mod:`literate.api.app`) and ``literate_server.routes.config``
+each declare them. Nothing here imports a web framework; a refusal is an
+:class:`~literate.api.context.InputError` (422). Only ``PUT /projects/{slug}/config`` writes, under
+the project's write lock; the checks call the databases and the LLM provider, never the store.
+A config or an LLM check holding a NUL character is refused (422) on both servers before the lock
+or any call: Postgres cannot store it, and on Django it would be refused only after the config
+was written, in the event that records who changed it.
 """
 
 from __future__ import annotations
@@ -15,7 +25,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx2
+from pydantic import BaseModel, Field, field_validator
 
+from literate.api.context import ApiContext, InputError
+from literate.api.projects import HumanAction
 from literate.connectors.base import (
     FACTORIES,
     SEARCH_ENV,
@@ -25,6 +38,8 @@ from literate.connectors.base import (
     searching_enabled,
 )
 from literate.core.machine import auto_approve_enabled
+from literate.core.nul import contains_nul
+from literate.core.review_config import ReviewConfigError, http_url, load_config, save_config
 from literate.runtime import (
     anthropic_adapter,
     claude_agent_sdk_adapter,
@@ -361,3 +376,83 @@ def _llm_result(
         "ms": ms,
         "tools": None,
     }
+
+
+# ---- the routes (H10-4h) ---------------------------------------------------------------------
+
+
+class ConfigIn(HumanAction):
+    """Body of ``PUT /projects/{slug}/config``: the whole config; ``null`` is the default."""
+
+    runtime: str | None = None
+    model: str | None = Field(default=None, max_length=100)
+    base_url: str | None = Field(default=None, max_length=300)
+    databases: list[str] | None = Field(default=None, max_length=20)
+    budget_usd: float | None = None
+
+
+class ConnectorCheckIn(BaseModel):
+    """Body of ``POST /config/connectors/check``: the databases to test; none means all."""
+
+    names: list[str] | None = Field(default=None, max_length=20)
+
+
+class LlmCheckIn(BaseModel):
+    """Body of ``POST /config/llm/check``: what to check; empty is the server default."""
+
+    runtime: str | None = None
+    model: str | None = Field(default=None, max_length=100)
+    base_url: str | None = Field(default=None, max_length=300)
+
+    @field_validator("base_url", mode="before")
+    @classmethod
+    def _http_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return http_url(value.strip() or None)
+        return value
+
+
+def connectors_check(body: ConnectorCheckIn | None) -> dict[str, Any]:
+    """``POST /config/connectors/check``: a one-record search on the named databases (default:
+    all), and how each went; an unknown name is refused (422) before any database is called.
+    Blocking: an async server runs it off its event loop."""
+    names = body.names if body is not None else None
+    unknown = [n for n in names or () if n not in FACTORIES]
+    if unknown:
+        raise InputError(f"unknown database {', '.join(unknown)}")
+    return {"connectors": check_all(names=names)}
+
+
+def llm_check(body: LlmCheckIn) -> dict[str, Any]:
+    """``POST /config/llm/check``: ask an LLM provider for its models (is the connection active,
+    is the model there). Blocking: an async server runs it off its event loop."""
+    _refuse_nul(body)
+    return check_llm(body.runtime, body.model, body.base_url)
+
+
+def review_config(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /projects/{slug}/config``: the review's runtime, model, databases and budget
+    (``None`` is the server's default)."""
+    try:
+        return load_config(ctx.store(slug)).model_dump(mode="json")
+    except ReviewConfigError as exc:
+        raise InputError(str(exc)) from exc
+
+
+def set_review_config(ctx: ApiContext, slug: str, body: ConfigIn) -> dict[str, Any]:
+    """``PUT /projects/{slug}/config``: replace the review's runtime, model, databases and
+    budget, recorded as an event, under the project's write lock."""
+    _refuse_nul(body)
+    values = body.model_dump(exclude={"by"})
+    with ctx.writing(slug):
+        try:
+            saved = save_config(ctx.store(slug), values, by=body.by)
+        except ReviewConfigError as exc:
+            raise InputError(str(exc)) from exc
+    return saved.model_dump(mode="json")
+
+
+def _refuse_nul(body: BaseModel) -> None:
+    """422 for a NUL anywhere in ``body``, before the lock is taken or anything is called."""
+    if contains_nul(body.model_dump()):
+        raise InputError("the request contains a NUL character, which cannot be stored")
