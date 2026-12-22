@@ -46,9 +46,14 @@ from literate.api.context import ApiContext, RuntimeFactory
 from literate.core.flow import ProjectFlow
 from literate.core.store_api import Store
 
-UNPORTED: frozenset[str] = frozenset(f"H10-4{letter}" for letter in "cdefgh")
+UNPORTED: frozenset[str] = frozenset(f"H10-4{letter}" for letter in "cefgh") | {"H10-4d2"}
 """Route groups of ``docs/port/routes.md`` the Django server does not serve yet; a group's PR
 removes it."""
+PARTS: dict[str, dict[str, str]] = {
+    "H10-4d": {"app": "H10-4d1", "fulltext": "H10-4d2", "dual": "H10-4d2"},
+}
+"""A group ported in parts: the part of each of its routes, by the module of the route's
+function in the table (``app.decide`` is in ``app``). A group leaves once every part is ported."""
 
 BACKENDS = ("fastapi", "django")
 TABLE = Path(__file__).resolve().parents[2] / "docs" / "port" / "routes.md"
@@ -71,7 +76,8 @@ def route_table() -> list[tuple[str, ...]]:
 def _patterns() -> list[tuple[int, re.Pattern[str], str, str, str]]:
     """``(parameters, regex, method, path, group)`` per row, most specific path first."""
     found = []
-    for method, path, _function, group, _lock, _stream in route_table():
+    for method, path, function, group, _lock, _stream in route_table():
+        group = PARTS.get(group, {}).get(function.split(".")[0], group)
         regex = re.escape(path)
         regex = re.sub(r"\\\{[^}]+\\\}", "[^/]+", regex)
         found.append((path.count("{"), re.compile(f"^{regex}$"), method, path, group))

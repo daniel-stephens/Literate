@@ -39,6 +39,7 @@ from starlette.background import BackgroundTask
 from literate import __version__
 from literate.api import projects as project_routes
 from literate.api import scoping as scoping_routes
+from literate.api import screening
 from literate.api.config import check_all, check_llm, server_config
 from literate.api.context import (
     ERROR_STATUS,
@@ -71,30 +72,19 @@ from literate.api.scoping import (
     TalkIn,
     TryCriteria,
 )
-from literate.connectors.base import FACTORIES
-from literate.core.decisions import DecisionError
-from literate.core.flow import ProjectFlow
-from literate.core.guide import (
-    GuideNotFoundError,
-    add_screening_note,
-    adopt_guide,
-    adopted_guide,
-    guide_to_yaml,
-    read_guide,
-    screening_notes,
-    write_guide,
+from literate.api.screening import (
+    CheckAcceptance,
+    Confirmations,
+    Decisions,
+    GuideAdoption,
+    GuideIn,
+    ScreeningNoteIn,
 )
-from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
-from literate.core.holdout import accept_check
+from literate.connectors.base import FACTORIES
+from literate.core.flow import ProjectFlow
 from literate.core.insights import insights
 from literate.core.machine import ApprovalError
 from literate.core.models import PaperRecord
-from literate.core.overturns import (
-    OVERTURN_BATCH,
-    overturns,
-    overturns_since_guide,
-    stale_decisions,
-)
 from literate.core.paths import projects_root, validate_id
 from literate.core.review_config import (
     ReviewConfigError,
@@ -110,9 +100,6 @@ from literate.core.store_api import Store, StoredFile
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.ingest.upload import UploadError, upload_data
 from literate.runtime.select import make_runtime
-from literate.stages.filter import check_rescreen, rescreen_with_guide
-from literate.stages.guide_agent import check_draft, draft_guide
-from literate.stages.learning import check_round, rounds_view, start_next_round
 from literate.stages.search import (
     edit_query_plan,
     prepare_plan_edit,
@@ -132,12 +119,6 @@ class PlanEdit(HumanAction):
     queries: list[QueryEdit] = Field(min_length=1)
 
 
-class CheckAcceptance(HumanAction):
-    """Body of going ahead after a failed blind check: the person's reason (H3-6)."""
-
-    reason: str = Field(max_length=MAX_CHECK_REASON)
-
-
 class DecisionRow(BaseModel):
     """One screening decision by a person."""
 
@@ -149,43 +130,12 @@ class DecisionRow(BaseModel):
     """The person's own thinking on the paper (H3-4a)."""
 
 
-class Decisions(HumanAction):
-    """Body of ``POST /decisions``: like ``literate decide`` (one row or many)."""
-
-    rows: list[DecisionRow] = Field(min_length=1, max_length=1000)
-
-
 class GuideRuleIn(BaseModel):
     """One rule of a screening guide a person writes."""
 
     criterion: str
     text: str
     from_papers: list[str] = Field(default_factory=list, max_length=100)
-
-
-class GuideIn(HumanAction):
-    """Body of ``PUT /screening/guide``: the rules of a guide the person writes and adopts."""
-
-    rules: list[GuideRuleIn] = Field(max_length=100)
-
-
-class GuideAdoption(HumanAction):
-    """Body of ``POST /screening/guide/adopt``: the version a person adopts."""
-
-    version: int = Field(ge=1)
-
-
-class ScreeningNoteIn(HumanAction):
-    """Body of ``POST /screening/notes``: a person's note on the screening as a whole."""
-
-    text: str = Field(max_length=10_000)  # the core's 2000 applies after whitespace collapses
-
-
-class Confirmations(HumanAction):
-    """Body of ``POST /confirmations``: like ``literate confirm``; no papers means all."""
-
-    papers: list[str] | None = Field(default=None, max_length=1000)
-    only: str | None = None
 
 
 class AnswerRow(BaseModel):
@@ -590,159 +540,72 @@ def create_app(
     @app.post("/projects/{slug}/decisions")
     def decide(slug: str, body: Decisions) -> dict[str, Any]:
         """Record a person's screening decisions, like ``literate decide``."""
-        rows = [(r.paper, r.decision, r.criterion, r.reason) for r in body.rows]
-        notes = [r.note for r in body.rows]
-        with writing(slug):
-            decisions = flow(slug).decide(rows, by=body.by, notes=notes)
-        return {"recorded": [d.model_dump(mode="json") for d in decisions]}
+        return screening.decide(context, slug, body)
 
     @app.get("/projects/{slug}/screening/guide")
     def screening_guide(slug: str) -> dict[str, Any]:
         """The adopted screening guide (``null`` for none) and every version's number."""
-        store = ProjectStore.open(root, slug)
-        current = adopted_guide(store)
-        return {
-            "adopted": (
-                {"version": current.version, **current.guide.model_dump(mode="json")}
-                if current
-                else None
-            ),
-            "versions": store.list_versions("guide"),
-        }
+        return screening.screening_guide(context, slug)
 
     @app.get("/projects/{slug}/screening/guide/{version}")
     def screening_guide_version(slug: str, version: int) -> dict[str, Any]:
         """One screening guide version and its YAML."""
-        store = ProjectStore.open(root, slug)
-        try:
-            guide = read_guide(store, version)
-        except GuideNotFoundError as exc:
-            raise RecordNotFoundError(str(exc)) from exc
-        return {"version": version, **guide.model_dump(mode="json"), "yaml": guide_to_yaml(guide)}
+        return screening.screening_guide_version(context, slug, version)
 
     @app.post("/projects/{slug}/screening/guide/draft", status_code=202)
     def draft_screening_guide(slug: str, body: RunAgent) -> dict[str, Any]:
-        """The guide agent drafts a guide from the person's screening, as a job (H3-4b).
-
-        The draft is the next version, not adopted. Refused (409) away from ``filter``, without an
-        adopted protocol, or before any person's decision; nothing is written then.
-        """
-        with writing(slug):
-            project = flow(slug)
-            if body.max_papers is not None:
-                raise InputError("max_papers is for filter and review only")
-            check_draft(project)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                outcome = draft_guide(project, runtime, tracker, request=body.request, model=model)
-                return outcome.model_dump()
-
-            return start_job(slug, project, "draft the screening guide", job, stage="filter")
+        """The guide agent drafts a guide from the person's screening, as a job (H3-4b)."""
+        return screening.draft_screening_guide(context, slug, body)
 
     @app.post("/projects/{slug}/screening/check/accept")
     def accept_blind_check(slug: str, body: CheckAcceptance) -> dict[str, Any]:
-        """A person goes ahead after a failed blind check, with a reason the checklist reports.
-        409 without a failed check; 422 for a blank or overlong reason."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            try:
-                check = accept_check(store, body.reason, by=body.by)
-            except ValueError as exc:
-                raise InputError(str(exc)) from exc
-        return check.model_dump(mode="json")
+        """A person goes ahead after a failed blind check, with a reason the checklist reports."""
+        return screening.accept_blind_check(context, slug, body)
 
     @app.get("/projects/{slug}/screening/overturns")
     def screening_overturns(slug: str) -> dict[str, Any]:
-        """The person's overturns of the agent, how many a new guide draft has not seen, and how
-        many agent decisions a re-screen with the adopted guide would change (H3-7)."""
-        store = ProjectStore.open(root, slug)
-        return {
-            "overturns": [o.model_dump(mode="json") for o in overturns(store)],
-            "since_guide": len(overturns_since_guide(store)),
-            "batch": OVERTURN_BATCH,
-            "stale": len(stale_decisions(store)),
-        }
+        """The person's overturns of the agent and what a re-screen would change (H3-7)."""
+        return screening.screening_overturns(context, slug)
 
     @app.post("/projects/{slug}/screening/rescreen", status_code=202)
     def rescreen_job(slug: str, body: HumanAction) -> dict[str, Any]:
-        """Re-screen the agent's own decisions made under an older guide, as a job (H3-7).
-        Refused (409/422) before anything is written, as ``check_rescreen``."""
-        with writing(slug):
-            project = flow(slug)
-            try:
-                check_rescreen(project, body.by)
-            except DecisionError as exc:
-                raise InputError(str(exc)) from exc
-            tracker, runtime, model = runtime_for(project.store, None, None)
-
-            def job() -> dict[str, Any]:
-                outcome = rescreen_with_guide(project, runtime, tracker, body.by, model=model)
-                return outcome.model_dump()
-
-            return start_job(slug, project, "re-screen with the guide", job, stage="filter")
+        """Re-screen the agent's own decisions made under an older guide, as a job (H3-7)."""
+        return screening.rescreen_job(context, slug, body)
 
     @app.get("/projects/{slug}/screening/rounds")
     def screening_rounds(slug: str) -> dict[str, Any]:
-        """The learning rounds, the sample, whether the next can start, and the disagreements on
-        labelled papers; never a pool verdict on an unlabelled paper (H3-5b, rule 5)."""
-        return rounds_view(flow(slug)).model_dump(mode="json")
+        """The learning rounds, the sample and the disagreements on labelled papers (H3-5b)."""
+        return screening.screening_rounds(context, slug)
 
     @app.post("/projects/{slug}/screening/rounds", status_code=202)
     def start_screening_round(slug: str, body: RunAgent) -> dict[str, Any]:
-        """Start the next learning round as a job: the agent tries a pool, the least sure are
-        chosen. Refused (409) before anything is written, as ``check_round``."""
-        with writing(slug):
-            project = flow(slug)
-            if body.max_papers is not None or body.request:
-                raise InputError("a learning round takes only runtime and model")
-            check_round(project)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                return start_next_round(project, runtime, tracker, model=model).model_dump()
-
-            return start_job(slug, project, "start a learning round", job, stage="filter")
+        """Start the next learning round as a job."""
+        return screening.start_screening_round(context, slug, body)
 
     @app.put("/projects/{slug}/screening/guide")
     def put_screening_guide(slug: str, body: GuideIn) -> dict[str, Any]:
         """A person writes a screening guide; it is written as the next version and adopted."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            version = write_guide(store, [r.model_dump() for r in body.rules], by=body.by)
-            guide = read_guide(store, version)
-        return {"version": version, **guide.model_dump(mode="json")}
+        return screening.put_screening_guide(context, slug, body)
 
     @app.post("/projects/{slug}/screening/guide/adopt")
     def adopt_screening_guide(slug: str, body: GuideAdoption) -> dict[str, Any]:
         """A person adopts an existing screening guide version (404 for a missing one)."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            try:
-                guide = adopt_guide(store, body.version, by=body.by)
-            except GuideNotFoundError as exc:
-                raise RecordNotFoundError(str(exc)) from exc
-        return {"version": body.version, **guide.model_dump(mode="json")}
+        return screening.adopt_screening_guide(context, slug, body)
 
     @app.get("/projects/{slug}/screening/notes")
     def get_screening_notes(slug: str) -> dict[str, Any]:
         """The people's general screening notes, oldest first."""
-        notes = screening_notes(ProjectStore.open(root, slug))
-        return {"notes": [n.model_dump(mode="json") for n in notes]}
+        return screening.get_screening_notes(context, slug)
 
     @app.post("/projects/{slug}/screening/notes")
     def post_screening_note(slug: str, body: ScreeningNoteIn) -> dict[str, Any]:
         """A person adds a note on the screening as a whole."""
-        with writing(slug):
-            note = add_screening_note(ProjectStore.open(root, slug), body.text, by=body.by)
-        return {"note": note.model_dump(mode="json")}
+        return screening.post_screening_note(context, slug, body)
 
     @app.post("/projects/{slug}/confirmations")
     def confirm(slug: str, body: Confirmations) -> dict[str, Any]:
         """Confirm the agent's current decisions as the person's, like ``literate confirm``."""
-        with writing(slug):
-            records, skipped = flow(slug).confirm(body.papers, by=body.by, only=body.only)
-        return {"confirmed": [d.model_dump(mode="json") for d in records], "skipped": skipped}
+        return screening.confirm(context, slug, body)
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/submit")
     def submit_manual(slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
