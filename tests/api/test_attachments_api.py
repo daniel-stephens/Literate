@@ -22,7 +22,7 @@ def client(backend: ApiBackend, tmp_path: Path) -> TestClient:
     return client
 
 
-def test_attach_list_and_remove(client: TestClient, tmp_path: Path) -> None:
+def test_attach_list_and_remove(client: TestClient, backend: ApiBackend) -> None:
     pdf = client.put(
         "/projects/demo/attachments/proposal.pdf",
         params={"by": "dana"},
@@ -35,7 +35,7 @@ def test_attach_list_and_remove(client: TestClient, tmp_path: Path) -> None:
     assert notes.json() == {"name": "notes.md", "chars": 11}
     listed = client.get("/projects/demo/attachments").json()["attachments"]
     assert [a["name"] for a in listed] == ["notes.md", "proposal.pdf"]
-    assert not any((tmp_path / "demo" / "files").iterdir())  # never the library
+    assert backend.open("demo").list_papers() == []  # never the library
     removed = client.delete("/projects/demo/attachments/notes.md", params={"by": "dana"})
     assert removed.json() == {"removed": "notes.md"}
     assert [a["name"] for a in client.get("/projects/demo/attachments").json()["attachments"]] == [
@@ -61,3 +61,10 @@ def test_refusals(client: TestClient) -> None:
     code, detail = put("big.txt", b"x" * (MAX_ATTACHMENT_BYTES + 1))
     assert code == 422 and "larger than 20 MB" in detail
     assert client.get("/projects/demo/attachments").json() == {"attachments": []}
+
+
+def test_an_attachment_over_django_s_in_memory_limit_is_read(client: TestClient) -> None:
+    """Django refuses ``request.body`` over 2.5 MB; the route reads the body in chunks."""
+    text = b"Tutoring chatbots in schools. " * (3 * 1024 * 1024 // 30)
+    added = client.put("/projects/demo/attachments/long.txt", params={"by": "dana"}, content=text)
+    assert added.status_code == 200 and added.json()["chars"] == len(text.strip())

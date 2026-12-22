@@ -38,6 +38,8 @@ from starlette.background import BackgroundTask
 
 from literate import __version__
 from literate.api import projects as project_routes
+from literate.api import scoping as scoping_routes
+from literate.api import screening
 from literate.api.config import check_all, check_llm, server_config
 from literate.api.context import (
     ERROR_STATUS,
@@ -59,38 +61,30 @@ from literate.api.projects import (
     checkpoint_name,
     event_stream,
 )
+from literate.api.scoping import (
+    ChatIn,
+    ExploreIn,
+    ProtocolAmend,
+    ProtocolEdit,
+    ReviseIn,
+    RunAgentChoice,
+    RunScoping,
+    TalkIn,
+    TryCriteria,
+)
+from literate.api.screening import (
+    CheckAcceptance,
+    Confirmations,
+    Decisions,
+    GuideAdoption,
+    GuideIn,
+    ScreeningNoteIn,
+)
 from literate.connectors.base import FACTORIES
-from literate.core.amend import amend_protocol, amendments
-from literate.core.attachments import (
-    MAX_ATTACHMENT_BYTES,
-    add_attachment,
-    list_attachments,
-    remove_attachment,
-)
-from literate.core.decisions import DecisionError
-from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
-from literate.core.guide import (
-    GuideNotFoundError,
-    add_screening_note,
-    adopt_guide,
-    adopted_guide,
-    guide_to_yaml,
-    read_guide,
-    screening_notes,
-    write_guide,
-)
-from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
-from literate.core.holdout import accept_check
 from literate.core.insights import insights
-from literate.core.machine import ApprovalError, TransitionError
+from literate.core.machine import ApprovalError
 from literate.core.models import PaperRecord
-from literate.core.overturns import (
-    OVERTURN_BATCH,
-    overturns,
-    overturns_since_guide,
-    stale_decisions,
-)
 from literate.core.paths import projects_root, validate_id
 from literate.core.review_config import (
     ReviewConfigError,
@@ -106,25 +100,6 @@ from literate.core.store_api import Store, StoredFile
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.ingest.upload import UploadError, upload_data
 from literate.runtime.select import make_runtime
-from literate.stages.chat import MAX_MESSAGE, chat_turn
-from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
-from literate.stages.explore import explore_scoping
-from literate.stages.filter import check_rescreen, rescreen_with_guide
-from literate.stages.guide_agent import check_draft, draft_guide
-from literate.stages.interview import (
-    interview_ready,
-    latest_understanding,
-    question_limit,
-    questions_asked,
-    scoping_interview,
-)
-from literate.stages.learning import check_round, rounds_view, start_next_round
-from literate.stages.scoping import (
-    accept_suggestion,
-    load_question_lists,
-    run_scoping,
-    start_revision,
-)
 from literate.stages.search import (
     edit_query_plan,
     prepare_plan_edit,
@@ -144,57 +119,6 @@ class PlanEdit(HumanAction):
     queries: list[QueryEdit] = Field(min_length=1)
 
 
-class ProtocolEdit(HumanAction):
-    """Body of the scoping edit: the person's id and the edited protocol (YAML)."""
-
-    text: str = Field(min_length=1)
-
-
-class ProtocolAmend(HumanAction):
-    """Body of an amendment: the person's id, the amended protocol (YAML) and why."""
-
-    text: str = Field(min_length=1)
-    reason: str = Field(min_length=1)
-
-
-class TalkIn(BaseModel):
-    """Body of an interview turn at scoping."""
-
-    text: str = Field(max_length=4000)
-    runtime: str | None = None
-    model: str | None = None
-
-
-class ReviseIn(HumanAction):
-    """Body of a revision: the person's message about the draft awaiting review."""
-
-    text: str = Field(max_length=4000)
-    runtime: str | None = None
-    model: str | None = None
-
-
-class RunScoping(BaseModel):
-    """Body of the scoping run: like ``literate run scoping`` (question lists already uploaded)."""
-
-    request: str = Field(default="", max_length=4000)
-    question_files: list[str] = Field(default_factory=list, max_length=20)
-    runtime: str | None = None
-    model: str | None = None
-
-
-class CheckAcceptance(HumanAction):
-    """Body of going ahead after a failed blind check: the person's reason (H3-6)."""
-
-    reason: str = Field(max_length=MAX_CHECK_REASON)
-
-
-class TryCriteria(BaseModel):
-    """Body of a criteria trial: like ``literate try-criteria`` (H7-2a)."""
-
-    runtime: str | None = None
-    model: str | None = None
-
-
 class DecisionRow(BaseModel):
     """One screening decision by a person."""
 
@@ -206,43 +130,12 @@ class DecisionRow(BaseModel):
     """The person's own thinking on the paper (H3-4a)."""
 
 
-class Decisions(HumanAction):
-    """Body of ``POST /decisions``: like ``literate decide`` (one row or many)."""
-
-    rows: list[DecisionRow] = Field(min_length=1, max_length=1000)
-
-
 class GuideRuleIn(BaseModel):
     """One rule of a screening guide a person writes."""
 
     criterion: str
     text: str
     from_papers: list[str] = Field(default_factory=list, max_length=100)
-
-
-class GuideIn(HumanAction):
-    """Body of ``PUT /screening/guide``: the rules of a guide the person writes and adopts."""
-
-    rules: list[GuideRuleIn] = Field(max_length=100)
-
-
-class GuideAdoption(HumanAction):
-    """Body of ``POST /screening/guide/adopt``: the version a person adopts."""
-
-    version: int = Field(ge=1)
-
-
-class ScreeningNoteIn(HumanAction):
-    """Body of ``POST /screening/notes``: a person's note on the screening as a whole."""
-
-    text: str = Field(max_length=10_000)  # the core's 2000 applies after whitespace collapses
-
-
-class Confirmations(HumanAction):
-    """Body of ``POST /confirmations``: like ``literate confirm``; no papers means all."""
-
-    papers: list[str] | None = Field(default=None, max_length=1000)
-    only: str | None = None
 
 
 class AnswerRow(BaseModel):
@@ -370,29 +263,6 @@ class LlmCheckIn(BaseModel):
         return value
 
 
-class ExploreIn(BaseModel):
-    """Body of the explore route: what the person said, and optionally another runtime/model."""
-
-    request: str = Field(default="", max_length=4000)
-    runtime: str | None = None
-    model: str | None = None
-
-
-class RunAgentChoice(BaseModel):
-    """Body of drafting a direction: optionally another runtime or model."""
-
-    runtime: str | None = None
-    model: str | None = None
-
-
-class ChatIn(BaseModel):
-    """Body of a chat message."""
-
-    text: str
-    runtime: str | None = None
-    model: str | None = None
-
-
 def create_app(
     projects_dir: Path | None = None, runtime_factory: RuntimeFactory | None = None
 ) -> FastAPI:
@@ -506,32 +376,17 @@ def create_app(
     @app.put("/projects/{slug}/checkpoints/scoping/protocol")
     def edit_protocol(slug: str, body: ProtocolEdit) -> dict[str, Any]:
         """Write the scoping protocol, or replace its draft, with the person's (like ``edit``)."""
-        with writing(slug):
-            project = flow(slug)
-            version = project.edit_protocol(body.text, by=body.by)
-        return {
-            "edited": "scoping",
-            "protocol_version": version,
-            "status": project.machine.status,
-        }
+        return scoping_routes.edit_protocol(context, slug, body)
 
     @app.post("/projects/{slug}/protocol/amendments")
     def amend(slug: str, body: ProtocolAmend) -> dict[str, Any]:
         """Amend the adopted protocol after scoping is approved (like ``literate amend``)."""
-        with writing(slug):
-            project = flow(slug)
-            amendment = amend_protocol(project, body.text, body.reason, by=body.by)
-        return {
-            **amendment.model_dump(mode="json"),
-            "checkpoint": project.machine.current_checkpoint,
-            "status": project.machine.status,
-        }
+        return scoping_routes.amend(context, slug, body)
 
     @app.get("/projects/{slug}/protocol/amendments")
     def list_amendments(slug: str) -> dict[str, Any]:
         """Every amendment of the protocol, oldest first."""
-        project = flow(slug)
-        return {"amendments": [a.model_dump(mode="json") for a in amendments(project.store)]}
+        return scoping_routes.list_amendments(context, slug)
 
     def start_job(
         slug: str, project: ProjectFlow, name: str, job: Any, *, stage: str
@@ -540,185 +395,53 @@ def create_app(
 
     @app.post("/projects/{slug}/checkpoints/scoping/run", status_code=202)
     def run_scoping_job(slug: str, body: RunScoping) -> dict[str, Any]:
-        """Start the scoping agent as a background job; follow it with the job route or events.
-
-        Every check runs under the project's write lock, before anything is written; the project
-        is then marked busy until the job ends, so no other write can interleave with the run.
-        """
-        with writing(slug):
-            project = flow(slug)
-            machine = project.machine
-            if machine.current_checkpoint != "scoping" or machine.status in (
-                "awaiting_review",
-                "approved",
-            ):
-                raise TransitionError(
-                    f"cannot run scoping: the project is at {machine.current_checkpoint} "
-                    f"({machine.status})"
-                )
-            load_question_lists(project, body.question_files)  # 422 before anything is written
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                outcome = run_scoping(
-                    project,
-                    runtime,
-                    tracker,
-                    question_files=body.question_files,
-                    request=body.request,
-                    model=model,
-                )
-                return outcome.model_dump()
-
-            return start_job(slug, project, "run scoping", job, stage="scoping")
+        """Start the scoping agent as a background job; follow it with the job route or events."""
+        return scoping_routes.run_scoping_job(context, slug, body)
 
     @app.post("/projects/{slug}/checkpoints/scoping/talk")
     def talk(slug: str, body: TalkIn) -> dict[str, Any]:
         """One interview turn before the draft: the reply, the summary so far, and ``ready``."""
-        if not body.text.strip():
-            raise InputError("a message must not be blank")
-        with writing(slug):  # the turn writes the chat, events and costs
-            project = flow(slug)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            reply = scoping_interview(project, runtime, tracker, body.text, model=model)
-        return reply.model_dump(mode="json")
+        return scoping_routes.talk(context, slug, body)
 
     @app.get("/projects/{slug}/checkpoints/scoping/understanding")
     def understanding(slug: str) -> dict[str, Any]:
-        """What the scoping agent has understood in the interview, whether it can draft, and how
-        many questions it has asked of how many it may ask now."""
-        store = ProjectStore.open(root, slug)
-        return {
-            "understanding": [i.model_dump() for i in latest_understanding(store)],
-            "ready": interview_ready(store),
-            "questions_asked": questions_asked(store),
-            "question_limit": question_limit(store),
-        }
+        """What the scoping agent has understood in the interview, and whether it can draft."""
+        return scoping_routes.understanding(context, slug)
 
     @app.post("/projects/{slug}/checkpoints/scoping/revise", status_code=202)
     def revise_job(slug: str, body: ReviseIn) -> dict[str, Any]:
-        """Revise the draft awaiting review from the person's message, as a background job: the
-        draft is sent back with the message as the note (now), then drafted again (the job)."""
-        if not body.text.strip():
-            raise InputError("say what should change")
-        with writing(slug):
-            project = flow(slug)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            start_revision(project, body.text, body.by)
-
-            def job() -> dict[str, Any]:
-                return run_scoping(
-                    project, runtime, tracker, request=body.text, model=model
-                ).model_dump()
-
-            return start_job(slug, project, "revise scoping", job, stage="scoping")
+        """Revise the draft awaiting review from the person's message, as a background job."""
+        return scoping_routes.revise_job(context, slug, body)
 
     @app.post("/projects/{slug}/checkpoints/scoping/explore", status_code=202)
     def explore_job(slug: str, body: ExploreIn) -> dict[str, Any]:
         """Propose directions with pilot searches, as a background job; the stage does not move."""
-        with writing(slug):
-            project = flow(slug)
-            machine = project.machine
-            if machine.current_checkpoint != "scoping":
-                raise TransitionError(
-                    f"directions are explored at scoping; the project is at "
-                    f"{machine.current_checkpoint} ({machine.status})"
-                )
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                return explore_scoping(
-                    project, runtime, tracker, request=body.request, model=model
-                ).model_dump()
-
-            return start_job(slug, project, "explore scoping", job, stage="scoping")
+        return scoping_routes.explore_job(context, slug, body)
 
     @app.get("/projects/{slug}/checkpoints/scoping/directions")
     def directions(slug: str) -> dict[str, Any]:
         """The latest directions (``version`` is ``null`` when none were explored yet)."""
-        latest = ProjectStore.open(root, slug).read_latest("directions")
-        if latest is None:
-            return {"version": None, "directions": []}
-        try:
-            parsed = directions_from_yaml(latest[1])
-        except DirectionsError as exc:
-            raise InputError(str(exc)) from exc
-        return {"version": latest[0], **parsed.model_dump(mode="json")}
+        return scoping_routes.directions(context, slug)
 
     @app.post("/projects/{slug}/checkpoints/scoping/directions/{direction}/draft", status_code=202)
     def draft_direction(slug: str, direction: str, body: RunAgentChoice) -> dict[str, Any]:
         """Draft the protocol for one of the latest directions: a scoping run with it as request."""
-        with writing(slug):
-            project = flow(slug)
-            machine = project.machine
-            if machine.current_checkpoint != "scoping" or machine.status in (
-                "awaiting_review",
-                "approved",
-            ):
-                raise TransitionError(
-                    f"cannot draft scoping: the project is at {machine.current_checkpoint} "
-                    f"({machine.status}); send the draft back first"
-                )
-            latest = project.store.read_latest("directions")
-            try:
-                chosen = (
-                    next(
-                        (
-                            d
-                            for d in directions_from_yaml(latest[1]).directions
-                            if d.id == direction
-                        ),
-                        None,
-                    )
-                    if latest is not None
-                    else None
-                )
-            except DirectionsError as exc:
-                raise InputError(str(exc)) from exc
-            if chosen is None:
-                raise RecordNotFoundError(f"no direction {direction!r} in the latest directions")
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            request = draft_request(chosen)
-
-            def job() -> dict[str, Any]:
-                return run_scoping(
-                    project, runtime, tracker, request=request, model=model
-                ).model_dump()
-
-            return start_job(slug, project, "run scoping", job, stage="scoping")
+        return scoping_routes.draft_direction(context, slug, direction, body)
 
     @app.post("/projects/{slug}/checkpoints/scoping/criteria-trial", status_code=202)
     def criteria_trial_job(slug: str, body: TryCriteria) -> dict[str, Any]:
-        """Try the draft's criteria on the library's papers as a background job (H7-2a).
-
-        Refused before anything is written: 422 for an empty library, 409 unless a scoping draft
-        with criteria awaits review.
-        """
-        with writing(slug):
-            project = flow(slug)
-            if not project.store.list_papers():
-                raise InputError("the library is empty: upload your papers to try the criteria")
-            check_trial(project)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                return try_criteria(project, runtime, tracker, model=model).model_dump(mode="json")
-
-            return start_job(slug, project, "try the criteria", job, stage="scoping")
+        """Try the draft's criteria on the library's papers as a background job (H7-2a)."""
+        return scoping_routes.criteria_trial_job(context, slug, body)
 
     @app.get("/projects/{slug}/checkpoints/scoping/criteria-trial")
     def criteria_trial(slug: str) -> dict[str, Any] | None:
         """The latest criteria trial and whether it tried the latest draft; ``null`` if none."""
-        view = latest_criteria_trial(flow(slug).store)
-        return None if view is None else view.model_dump(mode="json")
+        return scoping_routes.criteria_trial(context, slug)
 
     @app.post("/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept")
     def accept_suggestion_route(slug: str, suggestion: str, body: HumanAction) -> dict[str, Any]:
         """Move one suggestion into the draft awaiting review, as the person's new version."""
-        with writing(slug):
-            project = flow(slug)
-            version = accept_suggestion(project, suggestion, by=body.by)
-        return {"protocol_version": version, "status": project.machine.status}
+        return scoping_routes.accept_suggestion_route(context, slug, suggestion, body)
 
     @app.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
     def approve_queries(slug: str, body: HumanAction) -> dict[str, Any]:
@@ -796,197 +519,93 @@ def create_app(
     @app.get("/projects/{slug}/attachments")
     def attachments(slug: str) -> dict[str, Any]:
         """The person's own documents for scoping, with the size of their text."""
-        store = ProjectStore.open(root, slug)
-        return {"attachments": [a.model_dump() for a in list_attachments(store)]}
+        return scoping_routes.attachments(context, slug)
 
     @app.put("/projects/{slug}/attachments/{name}")
     async def attach(slug: str, name: str, by: str, request: Request) -> dict[str, Any]:
         """Attach one document (the raw request body): PDF, .docx, .txt or .md. Its text is
         extracted now; a file without text is refused. Never added to the library."""
-        too_big = f"{name} is larger than {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB"
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_ATTACHMENT_BYTES:
-            raise InputError(too_big)
+        scoping_routes.check_declared_size(name, request.headers.get("content-length"))
         buffer = bytearray()
         async for chunk in request.stream():
-            buffer += chunk
-            if len(buffer) > MAX_ATTACHMENT_BYTES:
-                raise InputError(too_big)
+            scoping_routes.add_capped(name, chunk, buffer)
         data = bytes(buffer)
-
-        def save() -> dict[str, Any]:
-            with writing(slug):
-                return add_attachment(ProjectStore.open(root, slug), name, data, by=by).model_dump()
-
-        return await run_in_threadpool(save)
+        return await run_in_threadpool(scoping_routes.attach, context, slug, name, data, by)
 
     @app.delete("/projects/{slug}/attachments/{name}")
     def detach(slug: str, name: str, by: str) -> dict[str, Any]:
         """Remove an attachment; the agents no longer see it."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            try:
-                removed = remove_attachment(store, name, by=by)
-            except UnknownRecordError as exc:
-                raise RecordNotFoundError(str(exc)) from exc
-        return {"removed": removed}
+        return scoping_routes.detach(context, slug, name, by)
 
     @app.post("/projects/{slug}/decisions")
     def decide(slug: str, body: Decisions) -> dict[str, Any]:
         """Record a person's screening decisions, like ``literate decide``."""
-        rows = [(r.paper, r.decision, r.criterion, r.reason) for r in body.rows]
-        notes = [r.note for r in body.rows]
-        with writing(slug):
-            decisions = flow(slug).decide(rows, by=body.by, notes=notes)
-        return {"recorded": [d.model_dump(mode="json") for d in decisions]}
+        return screening.decide(context, slug, body)
 
     @app.get("/projects/{slug}/screening/guide")
     def screening_guide(slug: str) -> dict[str, Any]:
         """The adopted screening guide (``null`` for none) and every version's number."""
-        store = ProjectStore.open(root, slug)
-        current = adopted_guide(store)
-        return {
-            "adopted": (
-                {"version": current.version, **current.guide.model_dump(mode="json")}
-                if current
-                else None
-            ),
-            "versions": store.list_versions("guide"),
-        }
+        return screening.screening_guide(context, slug)
 
     @app.get("/projects/{slug}/screening/guide/{version}")
     def screening_guide_version(slug: str, version: int) -> dict[str, Any]:
         """One screening guide version and its YAML."""
-        store = ProjectStore.open(root, slug)
-        try:
-            guide = read_guide(store, version)
-        except GuideNotFoundError as exc:
-            raise RecordNotFoundError(str(exc)) from exc
-        return {"version": version, **guide.model_dump(mode="json"), "yaml": guide_to_yaml(guide)}
+        return screening.screening_guide_version(context, slug, version)
 
     @app.post("/projects/{slug}/screening/guide/draft", status_code=202)
     def draft_screening_guide(slug: str, body: RunAgent) -> dict[str, Any]:
-        """The guide agent drafts a guide from the person's screening, as a job (H3-4b).
-
-        The draft is the next version, not adopted. Refused (409) away from ``filter``, without an
-        adopted protocol, or before any person's decision; nothing is written then.
-        """
-        with writing(slug):
-            project = flow(slug)
-            if body.max_papers is not None:
-                raise InputError("max_papers is for filter and review only")
-            check_draft(project)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                outcome = draft_guide(project, runtime, tracker, request=body.request, model=model)
-                return outcome.model_dump()
-
-            return start_job(slug, project, "draft the screening guide", job, stage="filter")
+        """The guide agent drafts a guide from the person's screening, as a job (H3-4b)."""
+        return screening.draft_screening_guide(context, slug, body)
 
     @app.post("/projects/{slug}/screening/check/accept")
     def accept_blind_check(slug: str, body: CheckAcceptance) -> dict[str, Any]:
-        """A person goes ahead after a failed blind check, with a reason the checklist reports.
-        409 without a failed check; 422 for a blank or overlong reason."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            try:
-                check = accept_check(store, body.reason, by=body.by)
-            except ValueError as exc:
-                raise InputError(str(exc)) from exc
-        return check.model_dump(mode="json")
+        """A person goes ahead after a failed blind check, with a reason the checklist reports."""
+        return screening.accept_blind_check(context, slug, body)
 
     @app.get("/projects/{slug}/screening/overturns")
     def screening_overturns(slug: str) -> dict[str, Any]:
-        """The person's overturns of the agent, how many a new guide draft has not seen, and how
-        many agent decisions a re-screen with the adopted guide would change (H3-7)."""
-        store = ProjectStore.open(root, slug)
-        return {
-            "overturns": [o.model_dump(mode="json") for o in overturns(store)],
-            "since_guide": len(overturns_since_guide(store)),
-            "batch": OVERTURN_BATCH,
-            "stale": len(stale_decisions(store)),
-        }
+        """The person's overturns of the agent and what a re-screen would change (H3-7)."""
+        return screening.screening_overturns(context, slug)
 
     @app.post("/projects/{slug}/screening/rescreen", status_code=202)
     def rescreen_job(slug: str, body: HumanAction) -> dict[str, Any]:
-        """Re-screen the agent's own decisions made under an older guide, as a job (H3-7).
-        Refused (409/422) before anything is written, as ``check_rescreen``."""
-        with writing(slug):
-            project = flow(slug)
-            try:
-                check_rescreen(project, body.by)
-            except DecisionError as exc:
-                raise InputError(str(exc)) from exc
-            tracker, runtime, model = runtime_for(project.store, None, None)
-
-            def job() -> dict[str, Any]:
-                outcome = rescreen_with_guide(project, runtime, tracker, body.by, model=model)
-                return outcome.model_dump()
-
-            return start_job(slug, project, "re-screen with the guide", job, stage="filter")
+        """Re-screen the agent's own decisions made under an older guide, as a job (H3-7)."""
+        return screening.rescreen_job(context, slug, body)
 
     @app.get("/projects/{slug}/screening/rounds")
     def screening_rounds(slug: str) -> dict[str, Any]:
-        """The learning rounds, the sample, whether the next can start, and the disagreements on
-        labelled papers; never a pool verdict on an unlabelled paper (H3-5b, rule 5)."""
-        return rounds_view(flow(slug)).model_dump(mode="json")
+        """The learning rounds, the sample and the disagreements on labelled papers (H3-5b)."""
+        return screening.screening_rounds(context, slug)
 
     @app.post("/projects/{slug}/screening/rounds", status_code=202)
     def start_screening_round(slug: str, body: RunAgent) -> dict[str, Any]:
-        """Start the next learning round as a job: the agent tries a pool, the least sure are
-        chosen. Refused (409) before anything is written, as ``check_round``."""
-        with writing(slug):
-            project = flow(slug)
-            if body.max_papers is not None or body.request:
-                raise InputError("a learning round takes only runtime and model")
-            check_round(project)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                return start_next_round(project, runtime, tracker, model=model).model_dump()
-
-            return start_job(slug, project, "start a learning round", job, stage="filter")
+        """Start the next learning round as a job."""
+        return screening.start_screening_round(context, slug, body)
 
     @app.put("/projects/{slug}/screening/guide")
     def put_screening_guide(slug: str, body: GuideIn) -> dict[str, Any]:
         """A person writes a screening guide; it is written as the next version and adopted."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            version = write_guide(store, [r.model_dump() for r in body.rules], by=body.by)
-            guide = read_guide(store, version)
-        return {"version": version, **guide.model_dump(mode="json")}
+        return screening.put_screening_guide(context, slug, body)
 
     @app.post("/projects/{slug}/screening/guide/adopt")
     def adopt_screening_guide(slug: str, body: GuideAdoption) -> dict[str, Any]:
         """A person adopts an existing screening guide version (404 for a missing one)."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            try:
-                guide = adopt_guide(store, body.version, by=body.by)
-            except GuideNotFoundError as exc:
-                raise RecordNotFoundError(str(exc)) from exc
-        return {"version": body.version, **guide.model_dump(mode="json")}
+        return screening.adopt_screening_guide(context, slug, body)
 
     @app.get("/projects/{slug}/screening/notes")
     def get_screening_notes(slug: str) -> dict[str, Any]:
         """The people's general screening notes, oldest first."""
-        notes = screening_notes(ProjectStore.open(root, slug))
-        return {"notes": [n.model_dump(mode="json") for n in notes]}
+        return screening.get_screening_notes(context, slug)
 
     @app.post("/projects/{slug}/screening/notes")
     def post_screening_note(slug: str, body: ScreeningNoteIn) -> dict[str, Any]:
         """A person adds a note on the screening as a whole."""
-        with writing(slug):
-            note = add_screening_note(ProjectStore.open(root, slug), body.text, by=body.by)
-        return {"note": note.model_dump(mode="json")}
+        return screening.post_screening_note(context, slug, body)
 
     @app.post("/projects/{slug}/confirmations")
     def confirm(slug: str, body: Confirmations) -> dict[str, Any]:
         """Confirm the agent's current decisions as the person's, like ``literate confirm``."""
-        with writing(slug):
-            records, skipped = flow(slug).confirm(body.papers, by=body.by, only=body.only)
-        return {"confirmed": [d.model_dump(mode="json") for d in records], "skipped": skipped}
+        return screening.confirm(context, slug, body)
 
     @app.post("/projects/{slug}/checkpoints/{checkpoint}/submit")
     def submit_manual(slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:
@@ -1138,26 +757,17 @@ def create_app(
     @app.post("/projects/{slug}/chat")
     def chat(slug: str, body: ChatIn) -> dict[str, Any]:
         """One chat turn: the reply and any proposed command (a failed turn is ``ok: false``)."""
-        if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
-            raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
-        with writing(slug):  # the turn writes the chat, events and costs
-            project = flow(slug)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            reply = chat_turn(project, runtime, tracker, body.text, model=model)
-        return {
-            "ok": reply.ok,
-            "reply": reply.reply,
-            "proposed": reply.action.model_dump() if reply.action is not None else None,
-            "stop_reason": reply.stop_reason,
-            "reason": reply.reason,
-            "cost_usd": reply.cost_usd,
-        }
+        return scoping_routes.chat(context, slug, body)
 
     @app.get("/projects/{slug}/chat")
-    def chat_history(slug: str, limit: int = Query(default=50, ge=1, le=500)) -> dict[str, Any]:
+    def chat_history(
+        slug: str,
+        limit: int = Query(
+            default=scoping_routes.CHAT_HISTORY_DEFAULT, ge=1, le=scoping_routes.CHAT_HISTORY_MAX
+        ),
+    ) -> dict[str, Any]:
         """The most recent chat messages, oldest first."""
-        messages = ProjectStore.open(root, slug).read("chat")[-limit:]
-        return {"messages": [m.model_dump(mode="json") for m in messages]}
+        return scoping_routes.chat_history(context, slug, limit)
 
     @app.get("/projects/{slug}/events")
     def events(

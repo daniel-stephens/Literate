@@ -1,0 +1,153 @@
+"""Route group H10-4b of ``docs/port/routes.md``: scoping, protocol, attachments and chat.
+
+Each handler wraps the function of :mod:`literate.api.scoping` that the FastAPI app's route wraps
+too; only the declaration (path, status, how the body and query are read) is Django's.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+from django.http import HttpRequest
+from ninja import NinjaAPI, Query, Status
+
+from literate.api import scoping as routes
+from literate.api.context import ApiContext
+from literate.api.projects import HumanAction
+from literate.api.scoping import (
+    ChatIn,
+    ExploreIn,
+    ProtocolAmend,
+    ProtocolEdit,
+    ReviseIn,
+    RunAgentChoice,
+    RunScoping,
+    TalkIn,
+    TryCriteria,
+)
+
+CHUNK_BYTES = 64 * 1024
+"""How much of an attachment's body one read takes."""
+
+
+def _body_chunks(request: HttpRequest) -> Iterator[bytes]:
+    """The request's raw body in chunks, read from its stream (``request.body`` would refuse a
+    body over Django's ``DATA_UPLOAD_MAX_MEMORY_SIZE``, which is smaller than an attachment)."""
+    while chunk := request.read(CHUNK_BYTES):
+        yield chunk
+
+
+def register(api: NinjaAPI, ctx: ApiContext) -> None:
+    """Add the group's routes to ``api``, over ``ctx``. Listed before H10-4a's module, whose
+    ``…/{checkpoint}/run`` would otherwise take ``…/scoping/run``."""
+
+    @api.put("/projects/{slug}/checkpoints/scoping/protocol")
+    def edit_protocol(request: HttpRequest, slug: str, body: ProtocolEdit) -> dict[str, Any]:
+        """Write the scoping protocol, or replace its draft, with the person's (like ``edit``)."""
+        return routes.edit_protocol(ctx, slug, body)
+
+    @api.post("/projects/{slug}/protocol/amendments")
+    def amend(request: HttpRequest, slug: str, body: ProtocolAmend) -> dict[str, Any]:
+        """Amend the adopted protocol after scoping is approved (like ``literate amend``)."""
+        return routes.amend(ctx, slug, body)
+
+    @api.get("/projects/{slug}/protocol/amendments")
+    def list_amendments(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """Every amendment of the protocol, oldest first."""
+        return routes.list_amendments(ctx, slug)
+
+    @api.post("/projects/{slug}/checkpoints/scoping/run", response={202: dict[str, Any]})
+    def run_scoping_job(
+        request: HttpRequest, slug: str, body: RunScoping
+    ) -> Status[dict[str, Any]]:
+        """Start the scoping agent as a background job; follow it with the job route or events."""
+        return Status(202, routes.run_scoping_job(ctx, slug, body))
+
+    @api.post("/projects/{slug}/checkpoints/scoping/talk")
+    def talk(request: HttpRequest, slug: str, body: TalkIn) -> dict[str, Any]:
+        """One interview turn before the draft: the reply, the summary so far, and ``ready``."""
+        return routes.talk(ctx, slug, body)
+
+    @api.get("/projects/{slug}/checkpoints/scoping/understanding")
+    def understanding(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """What the scoping agent has understood in the interview, and whether it can draft."""
+        return routes.understanding(ctx, slug)
+
+    @api.post("/projects/{slug}/checkpoints/scoping/revise", response={202: dict[str, Any]})
+    def revise_job(request: HttpRequest, slug: str, body: ReviseIn) -> Status[dict[str, Any]]:
+        """Revise the draft awaiting review from the person's message, as a background job."""
+        return Status(202, routes.revise_job(ctx, slug, body))
+
+    @api.post("/projects/{slug}/checkpoints/scoping/explore", response={202: dict[str, Any]})
+    def explore_job(request: HttpRequest, slug: str, body: ExploreIn) -> Status[dict[str, Any]]:
+        """Propose directions with pilot searches, as a background job; the stage does not move."""
+        return Status(202, routes.explore_job(ctx, slug, body))
+
+    @api.get("/projects/{slug}/checkpoints/scoping/directions")
+    def directions(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """The latest directions (``version`` is ``null`` when none were explored yet)."""
+        return routes.directions(ctx, slug)
+
+    @api.post(
+        "/projects/{slug}/checkpoints/scoping/directions/{direction}/draft",
+        response={202: dict[str, Any]},
+    )
+    def draft_direction(
+        request: HttpRequest, slug: str, direction: str, body: RunAgentChoice
+    ) -> Status[dict[str, Any]]:
+        """Draft the protocol for one of the latest directions: a scoping run with it as request."""
+        return Status(202, routes.draft_direction(ctx, slug, direction, body))
+
+    @api.post("/projects/{slug}/checkpoints/scoping/criteria-trial", response={202: dict[str, Any]})
+    def criteria_trial_job(
+        request: HttpRequest, slug: str, body: TryCriteria
+    ) -> Status[dict[str, Any]]:
+        """Try the draft's criteria on the library's papers as a background job (H7-2a)."""
+        return Status(202, routes.criteria_trial_job(ctx, slug, body))
+
+    @api.get("/projects/{slug}/checkpoints/scoping/criteria-trial")
+    def criteria_trial(request: HttpRequest, slug: str) -> dict[str, Any] | None:
+        """The latest criteria trial and whether it tried the latest draft; ``null`` if none."""
+        return routes.criteria_trial(ctx, slug)
+
+    @api.post("/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept")
+    def accept_suggestion_route(
+        request: HttpRequest, slug: str, suggestion: str, body: HumanAction
+    ) -> dict[str, Any]:
+        """Move one suggestion into the draft awaiting review, as the person's new version."""
+        return routes.accept_suggestion_route(ctx, slug, suggestion, body)
+
+    @api.get("/projects/{slug}/attachments")
+    def attachments(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """The person's own documents for scoping, with the size of their text."""
+        return routes.attachments(ctx, slug)
+
+    @api.put("/projects/{slug}/attachments/{name}")
+    def attach(request: HttpRequest, slug: str, name: str, by: str) -> dict[str, Any]:
+        """Attach one document (the raw request body): PDF, .docx, .txt or .md. Its text is
+        extracted now; a file without text is refused. Never added to the library."""
+        routes.check_declared_size(name, request.headers.get("Content-Length"))
+        data = routes.collect_capped(name, _body_chunks(request))
+        return routes.attach(ctx, slug, name, data, by)
+
+    @api.delete("/projects/{slug}/attachments/{name}")
+    def detach(request: HttpRequest, slug: str, name: str, by: str) -> dict[str, Any]:
+        """Remove an attachment; the agents no longer see it."""
+        return routes.detach(ctx, slug, name, by)
+
+    @api.post("/projects/{slug}/chat")
+    def chat(request: HttpRequest, slug: str, body: ChatIn) -> dict[str, Any]:
+        """One chat turn: the reply and any proposed command (a failed turn is ``ok: false``)."""
+        return routes.chat(ctx, slug, body)
+
+    @api.get("/projects/{slug}/chat")
+    def chat_history(
+        request: HttpRequest,
+        slug: str,
+        limit: int = Query(  # type: ignore[type-arg]
+            routes.CHAT_HISTORY_DEFAULT, ge=1, le=routes.CHAT_HISTORY_MAX
+        ),
+    ) -> dict[str, Any]:
+        """The most recent chat messages, oldest first."""
+        return routes.chat_history(ctx, slug, limit)

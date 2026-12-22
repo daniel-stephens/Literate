@@ -36,7 +36,9 @@ from literate_server.store.postgres import PostgresStore
 log = logging.getLogger(__name__)
 
 ROUTE_MODULES: tuple[str, ...] = (
+    "literate_server.routes.scoping",  # H10-4b: before H10-4a (its …/scoping/run)
     "literate_server.routes.projects",  # H10-4a
+    "literate_server.routes.screening",  # H10-4d1
     "literate_server.routes.fulltext",  # H10-4d2
     "literate_server.routes.dual",  # H10-4d2
 )
