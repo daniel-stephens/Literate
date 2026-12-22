@@ -21,13 +21,14 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DJANGO_SETTINGS_MODULE=literate_server.settings \
-    LITERATE_FILES_DIR=/var/lib/literate/files
+    LITERATE_FILES_DIR=/var/lib/literate/files \
+    LITERATE_WEB_DIR=/app/web/dist
 RUN groupadd --system --gid 10001 literate \
     && useradd --system --uid 10001 --gid literate --home-dir /app --no-create-home literate \
     && mkdir -p /app /var/lib/literate/files \
     && chown literate:literate /var/lib/literate/files
 COPY --from=build /opt/venv /opt/venv
-# The built web UI; Django serves it from H10-6.
+# The built web UI, which Django serves beside /api (literate_server.web).
 COPY --from=web /web/dist /app/web/dist
 WORKDIR /app
 USER literate

@@ -68,26 +68,35 @@ eval:
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)"
 
-## e2e: browser tests of a whole review (Playwright, Chromium): the real web UI against the real API
-## on the fake runtime playing web/e2e/script.json, in a new temporary projects folder; both servers
-## are started and stopped by the run (web/playwright.config.ts). No LLM, no network service. Not
-## part of `check`. LITERATE_API=<address> tests a server that is already running instead.
+## e2e: browser tests of a whole review (Playwright, Chromium): the real web UI against the Django
+## server on the fake runtime playing web/e2e/script.json, with a new Postgres database, a Celery
+## worker on Redis and a new temporary files folder (scripts/e2e_server.py; Postgres and Redis as for
+## `test` and `server`, so Docker unless DATABASE_URL and REDIS_URL are set). Both servers are
+## started and stopped by the run (web/playwright.config.ts). No LLM, no network service. Not part
+## of `check`. LITERATE_API=<address> tests a Django server that is already running instead.
 e2e:
-	@test -x $(VENV)/bin/literate || { echo "Run make setup first"; exit 1; }
+	@test -x $(PY) || { echo "Run make setup first"; exit 1; }
 	@# downloads Chromium only on the first run (network); later runs find it cached
 	@cd web && npx playwright install chromium
 	cd web && npx playwright test
 
-## web: the API (literate serve, 127.0.0.1:8000, which reads .env) and the web UI dev server together; Ctrl-C stops both
+## web: the Django server and its worker (`server`, 127.0.0.1:8001) and the web UI's dev server, which
+## proxies /api to it, together; open the address Vite prints. Ctrl-C stops all three
 web:
 	@trap 'kill 0' INT TERM EXIT; \
-	$(VENV)/bin/literate serve & \
+	$(MAKE) --no-print-directory server & \
 	cd web && npm run dev
 
 ## server: the Django server (SPEC §3.10) under uvicorn (ASGI) on 127.0.0.1:8001, after its migrations, and the
-## Celery worker that runs its jobs; Postgres as for `test`, Redis from scripts/dev-redis.sh unless REDIS_URL is set
+## Celery worker that runs its jobs; Postgres as for `test`, Redis from scripts/dev-redis.sh unless REDIS_URL is set.
+## It reads .env as `eval` does (plain KEY=value lines), so the keys there reach the runtimes, and serves
+## the built web UI (web/dist, from `npm run build`) at http://127.0.0.1:8001/ too. Uploaded files and page
+## text go to LITERATE_FILES_DIR, by default $(SERVER_FILES) (git-ignored), for the server and the worker alike.
+SERVER_FILES := $(CURDIR)/.run/server-files
 server:
-	@$(WITH_DB) if [ -z "$$REDIS_URL" ]; then REDIS_URL=$$(scripts/dev-redis.sh) || exit 1; export REDIS_URL; fi; \
+	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
+	if [ -z "$$LITERATE_FILES_DIR" ]; then LITERATE_FILES_DIR="$(SERVER_FILES)"; export LITERATE_FILES_DIR; fi; \
+	$(WITH_DB) if [ -z "$$REDIS_URL" ]; then REDIS_URL=$$(scripts/dev-redis.sh) || exit 1; export REDIS_URL; fi; \
 	$(PY) -m literate_server migrate --noinput || exit 1; \
 	trap 'kill 0' INT TERM EXIT; \
 	$(VENV)/bin/celery -A literate_server.celery worker --loglevel=INFO --concurrency=2 & \

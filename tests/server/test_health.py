@@ -49,4 +49,5 @@ def test_health_answers_503_with_the_reason_when_the_database_is_down(
 
 
 def test_routes_live_under_api(client: Client, db: None) -> None:
-    assert client.get("/health").status_code == 404
+    response = client.get("/health")  # a page of the web UI (literate_server.web), not the check
+    assert not response.get("Content-Type", "").startswith("application/json")

@@ -2,14 +2,15 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// `make web` runs `literate serve` on 127.0.0.1:8000; the UI calls it as /api/*.
-const API = process.env.LITERATE_API ?? "http://127.0.0.1:8000";
+// `make web` runs the Django server (`make server`) on 127.0.0.1:8001; the UI calls it as /api/*,
+// which Django serves under the same path. LITERATE_API points the proxy at another server.
+const API = process.env.LITERATE_API ?? "http://127.0.0.1:8001";
 
 export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": { target: API, rewrite: (path) => path.replace(/^\/api/, "") },
+      "/api": { target: API },
     },
   },
   test: {

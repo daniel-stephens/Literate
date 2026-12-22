@@ -90,3 +90,9 @@ def test_check_deploy_passes_with_production_settings() -> None:
     result = _manage(PROD, "check", "--deploy", "--fail-level", "WARNING")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "no issues" in result.stdout
+
+
+def test_the_job_queue_defaults_to_celery_and_can_be_named() -> None:
+    assert load({"DATABASE_URL": DB}).celery_queue == "celery"
+    named = load({"DATABASE_URL": DB, "LITERATE_CELERY_QUEUE": " literate_e2e_1 "})
+    assert named.celery_queue == "literate_e2e_1"
