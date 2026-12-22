@@ -8,23 +8,20 @@ paper the person has already decided blind, so it never shows a hidden verdict.
 be a second named person. Writes hold the project's write lock and are refused while a job runs;
 refusals are 409 (the checkpoint) or 422 (the input) through the servers' handlers.
 
-Route group H10-4d2 of ``docs/port/routes.md``: the functions here hold the routes' logic for both
-servers; :func:`router` declares them for the FastAPI app and ``literate_server.routes.dual`` for
-the Django server. Nothing at module level imports a web framework.
+Route group H10-4d2 of ``docs/port/routes.md``: the functions here hold the routes' logic;
+``literate_server.routes.dual`` declares them on the Django server. Nothing at module level
+imports a web framework.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from literate.api.context import ApiContext
 from literate.core.decisions import FILTER, FULLTEXT
 from literate.core.dual import adjudicate, is_dual, phase_report
-
-if TYPE_CHECKING:
-    from fastapi import APIRouter
 
 
 class Adjudication(BaseModel):
@@ -68,23 +65,3 @@ def record(ctx: ApiContext, slug: str, body: Adjudication) -> dict[str, Any]:
             note=body.note,
         )
     return {"adjudication": adjudication.model_dump(mode="json")}
-
-
-def router(ctx: ApiContext) -> APIRouter:
-    """The independent screening routes under ``/projects/{slug}/dual``, for the FastAPI app
-    (imported here so the module itself needs no web framework; removed in H10-6)."""
-    from fastapi import APIRouter
-
-    api = APIRouter()
-
-    @api.get("/projects/{slug}/dual")
-    def dual_state(slug: str) -> dict[str, Any]:
-        """Whether the review screens with two reviewers, and each screening phase's report."""
-        return state(ctx, slug)
-
-    @api.post("/projects/{slug}/dual/adjudications")
-    def record_adjudication(slug: str, body: Adjudication) -> dict[str, Any]:
-        """Record a person's adjudication of a disagreement at ``stage``."""
-        return record(ctx, slug, body)
-
-    return api

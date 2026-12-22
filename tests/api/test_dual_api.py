@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.decisions import FILTER, FULLTEXT, FULLTEXT_AGENT
 from literate.core.dual import REVEALED

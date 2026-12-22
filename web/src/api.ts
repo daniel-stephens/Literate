@@ -1,5 +1,5 @@
 // Typed client for the LITERATE API (src/literate/api/app.py). Every call goes to /api/*, which
-// Vite proxies to `literate serve`. Errors carry the API's own message ({"detail": ...}).
+// Vite proxies to the Django server (`make server`). Errors carry the API's own message ({"detail": ...}).
 
 export type Status =
   | "not_started"
@@ -718,7 +718,7 @@ export class ApiError extends Error {
 }
 
 export const OFFLINE =
-  "Can't reach the Literate server. Start it with `literate serve`, then this page reconnects.";
+  "Can't reach the Literate server. Start it with `make web` (or `make server`), then this page reconnects.";
 
 async function call<T>(method: string, path: string, body?: unknown, file?: Blob): Promise<T> {
   let response: Response;
@@ -748,7 +748,7 @@ function detail(data: unknown): string | null {
     const value = (data as { detail: unknown }).detail;
     if (typeof value === "string") return value;
     if (Array.isArray(value)) {
-      // FastAPI's own validation errors: a list of {loc, msg}
+      // the server's own validation errors (django-ninja): a list of {loc, msg}
       return value.map((item) => (item as { msg?: string }).msg ?? String(item)).join("; ");
     }
   }

@@ -1,16 +1,16 @@
 """Full-text screening endpoints (H8-3): run the agent, decide, confirm, mark reports not
 retrieved, link reports into a study, and read the state and counts.
 
-Route group H10-4d2 of ``docs/port/routes.md``: the functions here hold the routes' logic for both
-servers; :func:`router` declares them for the FastAPI app and ``literate_server.routes.fulltext``
-for the Django server. Nothing at module level imports a web framework. Every write holds the
-project's write lock and is refused while a job runs; refusals are 409 (the checkpoint) or 422
-(the input) through the servers' handlers, before anything is written.
+Route group H10-4d2 of ``docs/port/routes.md``: the functions here hold the routes' logic;
+``literate_server.routes.fulltext`` declares them on the Django server. Nothing at module level
+imports a web framework. Every write holds the project's write lock and is refused while a
+job runs; refusals are 409 (the checkpoint) or 422 (the input) through the server's handlers,
+before anything is written.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -30,9 +30,6 @@ from literate.core.fulltext import (
 )
 from literate.core.machine import TransitionError
 from literate.core.studies import studies
-
-if TYPE_CHECKING:
-    from fastapi import APIRouter
 
 
 class Person(BaseModel):
@@ -181,43 +178,3 @@ def link_study(ctx: ApiContext, slug: str, body: StudyLink) -> dict[str, Any]:
     with ctx.writing(slug):
         study = link_reports(ctx.store(slug), body.reports, body.primary, body.by)
     return {"study": study.model_dump(mode="json")}
-
-
-def router(ctx: ApiContext) -> APIRouter:
-    """The full-text screening routes under ``/projects/{slug}/fulltext``, for the FastAPI app
-    (imported here so the module itself needs no web framework; removed in H10-6)."""
-    from fastapi import APIRouter
-
-    api = APIRouter()
-
-    @api.get("/projects/{slug}/fulltext")
-    def fulltext_state(slug: str) -> dict[str, Any]:
-        """Each sought report's retrieval state, study and decisions, and the PRISMA counts."""
-        return state(ctx, slug)
-
-    @api.post("/projects/{slug}/fulltext/run", status_code=202)
-    def run_job(slug: str, body: RunFulltext) -> dict[str, Any]:
-        """Start the full-text agent as a background job."""
-        return start_run(ctx, slug, body)
-
-    @api.post("/projects/{slug}/fulltext/decisions")
-    def decide(slug: str, body: FulltextDecision) -> dict[str, Any]:
-        """Record a person's full-text decision; an exclusion names exactly one reason."""
-        return record_decision(ctx, slug, body)
-
-    @api.post("/projects/{slug}/fulltext/confirmations")
-    def confirm(slug: str, body: FulltextConfirmations) -> dict[str, Any]:
-        """Confirm the agent's current full-text decisions as the person's."""
-        return confirm_decisions(ctx, slug, body)
-
-    @api.post("/projects/{slug}/fulltext/retrievals")
-    def retrieval(slug: str, body: RetrievalIn) -> dict[str, Any]:
-        """Mark a sought report not retrieved (or retrieved after all), with a reason."""
-        return mark_retrieval(ctx, slug, body)
-
-    @api.post("/projects/{slug}/fulltext/studies")
-    def link(slug: str, body: StudyLink) -> dict[str, Any]:
-        """Link reports of one study; they count as one study."""
-        return link_study(ctx, slug, body)
-
-    return api

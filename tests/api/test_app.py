@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.api.projects import event_stream as _event_stream
 from literate.api.projects import status_view
 from literate.cli import main
@@ -179,14 +177,12 @@ def test_the_person_writes_the_protocol_without_the_agent(client: TestClient) ->
     assert draft["version"] == 1 and "review_question: Why" in draft["text"]
 
 
-def test_no_route_lets_an_agent_advance(tmp_path: Path) -> None:
-    """Only approve moves a stage; every other route is a read, a send-back or an edit (the
-    Django server serves the same routes: ``docs/port/routes.md``)."""
-    routes = {
-        (method, route.path)  # type: ignore[attr-defined]
-        for route in create_app(tmp_path).routes
-        for method in getattr(route, "methods", set())
-    }
+@pytest.mark.postgres
+def test_no_route_lets_an_agent_advance() -> None:
+    """Only approve moves a stage; every other route is a read, a send-back or an edit."""
+    from tests.api.test_route_table import _server_routes
+
+    routes = set(_server_routes())
     writes = {(m, p) for m, p in routes if m in {"POST", "PUT", "PATCH", "DELETE"}}
     assert writes == {
         ("POST", "/projects"),
@@ -237,6 +233,27 @@ def test_no_route_lets_an_agent_advance(tmp_path: Path) -> None:
         ("POST", "/projects/{slug}/screening/notes"),
         ("PUT", "/projects/{slug}/screening/guide"),
         ("POST", "/projects/{slug}/screening/guide/adopt"),
+        # the systematic review's tracks (H8): imports, full text, two reviewers, appraisal, the
+        # synthesis plan and certainty, reporting; a person's records or an agent's drafts, none
+        # approves a checkpoint (the plan's approval is the person's, recorded with their id)
+        ("POST", "/projects/{slug}/imports"),
+        ("POST", "/projects/{slug}/fulltext/run"),
+        ("POST", "/projects/{slug}/fulltext/decisions"),
+        ("POST", "/projects/{slug}/fulltext/confirmations"),
+        ("POST", "/projects/{slug}/fulltext/retrievals"),
+        ("POST", "/projects/{slug}/fulltext/studies"),
+        ("POST", "/projects/{slug}/dual/adjudications"),
+        ("POST", "/projects/{slug}/appraisal/run"),
+        ("POST", "/projects/{slug}/appraisal/confirm"),
+        ("POST", "/projects/{slug}/appraisal/confirm-study"),
+        ("POST", "/projects/{slug}/appraisal/override"),
+        ("POST", "/projects/{slug}/appraisal/design"),
+        ("POST", "/projects/{slug}/synthesis-plan/run"),
+        ("PUT", "/projects/{slug}/synthesis-plan"),
+        ("POST", "/projects/{slug}/synthesis-plan/approve"),
+        ("POST", "/projects/{slug}/certainty/run"),
+        ("POST", "/projects/{slug}/certainty/override"),
+        ("PUT", "/projects/{slug}/reporting"),
     }
 
 
@@ -276,8 +293,6 @@ def test_events_replay_and_resume(backend: ApiBackend, client: TestClient, tmp_p
     messages = _parse_sse(response.text)
     stored = backend.open("demo").read_events_since(0)
     lines = [json.dumps(event.model_dump(mode="json"), sort_keys=True) for _, event in stored]
-    if not backend.is_django:  # the folder store's lines, as written
-        assert lines == (tmp_path / "demo" / "events.jsonl").read_text().splitlines()
     assert [m["id"] for m in messages] == list(range(1, len(lines) + 1))
     assert [m["data"] for m in messages] == lines
     assert [m["event"] for m in messages][:3] == [
@@ -380,25 +395,6 @@ def test_concurrent_approvals_are_decided_one_at_a_time(
     events = backend.open("demo").read("events")
     assert len([e for e in events if e.kind == "stage.approve"]) == 1
     assert backend.open("demo").list_versions("brief") == [1, 2]
-
-
-@pytest.mark.folder_only("corrupts events.jsonl; the 500 itself is in test_backends.py")
-def test_corrupt_store_is_a_server_error(client: TestClient, tmp_path: Path) -> None:
-    _new(client)
-    with (tmp_path / "demo" / "events.jsonl").open("a") as handle:
-        handle.write("{not json\n")
-    response = client.get("/projects/demo")
-    assert response.status_code == 500 and response.json()["detail"]
-
-
-@pytest.mark.folder_only("edits project.yaml by hand")
-def test_an_unknown_review_type_says_so(client: TestClient, tmp_path: Path) -> None:
-    _new(client)
-    meta = tmp_path / "demo" / "project.yaml"
-    meta.write_text(meta.read_text().replace("review_type: scoping", "review_type: scopng"))
-    response = client.get("/projects/demo")
-    assert response.status_code == 500
-    assert "names review type 'scopng'" in response.json()["detail"]  # not a stack trace
 
 
 def test_half_written_multibyte_character_waits(
@@ -584,38 +580,6 @@ def test_views_with_data_at_every_stage_match_the_cli(
     assert answers["calibration"]["sample"]
 
 
-def test_the_event_stream_is_the_same_on_both_servers(
-    request: pytest.FixtureRequest, tmp_path: Path
-) -> None:
-    """The same requests give the same ids, kinds and records on FastAPI and on Django (all but
-    the time each event was recorded)."""
-    if not os.environ.get("DATABASE_URL"):
-        pytest.skip("DATABASE_URL is not set: run `make test`, which starts Postgres")
-    streams = []
-    for name in ("fastapi", "django"):
-        server = ApiBackend(name, tmp_path / name, request)
-        try:
-            client = server.client()
-            _new(client)
-            client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
-            client.post("/projects/demo/go-back", json={"by": HUMAN, "to": "project", "note": "n"})
-            first = _parse_sse(client.get("/projects/demo/events?follow=false").text)
-            rest = _parse_sse(client.get("/projects/demo/events?follow=false&after=2").text)
-            streams.append([first, rest])
-        finally:
-            server.close()
-
-    def without_time(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [
-            {**m, "data": {k: v for k, v in json.loads(m["data"]).items() if k != "time"}}
-            for m in messages
-        ]
-
-    fastapi, django = ([without_time(part) for part in stream] for stream in streams)
-    assert len(fastapi[0]) >= 4 and fastapi[1] == fastapi[0][2:]
-    assert django == fastapi
-
-
 def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
     backend: ApiBackend, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -625,14 +589,12 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
     _new(client)
     store = backend.open("demo")
     first = store.last_event_number()
-    prefix = "/api" if backend.is_django else ""
 
     def record_late() -> None:
         store.append("events", Event(kind="late"))
-        if backend.is_django:  # this thread's connection, closed as a request's would be
-            from django.db import connections
+        from django.db import connections
 
-            connections.close_all()
+        connections.close_all()  # this thread's connection, closed as a request's would be
 
     async def follow() -> tuple[int, bytes]:
         disconnect, late, started = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -656,7 +618,7 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
                 if b"event: late" in body:
                     late.set()
 
-        path = f"{prefix}/projects/demo/events"
+        path = "/api/projects/demo/events"
         scope = {
             "type": "http",
             "asgi": {"version": "3.0"},  # 2.0: the app listens for the disconnect

@@ -1,0 +1,157 @@
+# Staging stack (SPEC §3.10, H11-1): separate compose project from production, behind the shared
+# Caddy proxy on the external `literate-proxy` network. No host ports are published here.
+#
+#   docker network create literate-proxy  # once per host
+#   docker build -t literate:staging .          # no `build:` here: the image must exist first
+#   docker compose -f compose.staging.yaml --env-file .env.staging up -d
+#
+# `--env-file` is required: Compose reads POSTGRES_PASSWORD from it when it fills in this file (a
+# service's `env_file` is not used for that). It and LITERATE_ENV_FILE must name the same file.
+# POSTGRES_PASSWORD goes into DATABASE_URL as it is, so it must be URL-safe: `openssl rand -hex 32`.
+#
+# Secrets and API keys come from LITERATE_ENV_FILE (default: .env.staging), passed into `web` and
+# `worker` (and `migrate` so settings validation succeeds). H10-6 serves the built UI from `web`.
+name: literate-staging
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: ${LITERATE_IMAGE:-literate:staging}
+  env_file:
+    - ${LITERATE_ENV_FILE:-.env.staging}
+  environment:
+    LITERATE_ENV: staging
+    DATABASE_URL: postgres://${POSTGRES_USER:-literate}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.staging}@db:5432/${POSTGRES_DB:-literate}
+    REDIS_URL: redis://redis:6379/0
+    LITERATE_FILES_DIR: /var/lib/literate/files
+  volumes:
+    - files:/var/lib/literate/files
+  logging: *logging
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-literate}
+      POSTGRES_USER: ${POSTGRES_USER:-literate}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.staging}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-literate} -d ${POSTGRES_DB:-literate}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *logging
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["python", "-m", "literate_server", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    command: >
+      sh -c "exec uvicorn literate_server.asgi:application --host 0.0.0.0 --port 8000
+      --workers ${LITERATE_WEB_WORKERS:-2} --timeout-graceful-shutdown 10
+      --proxy-headers --forwarded-allow-ips='*'"
+    healthcheck:
+      # Send an allowed Host header so ALLOWED_HOSTS passes outside dev (#471 R1-2).
+      test:
+        - CMD
+        - python
+        - -c
+        - >
+          import os, urllib.request;
+          host = os.environ["DJANGO_ALLOWED_HOSTS"].split(",")[0].strip();
+          req = urllib.request.Request("http://127.0.0.1:8000/api/health", headers={"Host": host});
+          assert urllib.request.urlopen(req, timeout=3).status == 200
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    # longer than uvicorn's 10 s, so an open event stream is closed before Docker kills the process
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      default:
+      proxy:
+        aliases:
+          - literate-staging-web
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  # Runs the jobs the web server sends (literate_server.celery); on start it fails any job a
+  # stopped worker cut off. One worker service per environment (see literate_server.jobs).
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: >
+      celery -A literate_server.celery worker --loglevel=INFO
+      --concurrency=${LITERATE_WORKER_CONCURRENCY:-2}
+    # Celery finishes the running job on SIGTERM: give a short one time before it is cut off
+    stop_grace_period: 60s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+volumes:
+  db-data:
+  redis-data:
+  files:
+
+networks:
+  proxy:
+    external: true
+    name: literate-proxy

@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.calibration import calibration_sample
 from literate.core.flow import ProjectFlow

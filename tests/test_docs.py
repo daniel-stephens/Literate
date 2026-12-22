@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from literate.api.app import create_app
 from literate.cli import EXIT_OK, main
 from literate.core.flow import ProjectFlow
 from literate.core.protocol import protocol_to_yaml
 from literate.core.store import ProjectStore
+from tests.api.backends import route_table
 from tests.stages.test_filter import PROTOCOL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,8 +119,7 @@ def test_the_systematic_walkthrough_commands_run(
 
 
 def test_the_systematic_walkthrough_names_real_routes() -> None:
-    paths = create_app(ROOT / "projects").openapi()["paths"]
-    routes = {(method.upper(), path) for path, ops in paths.items() for method in ops}
+    routes = {(method, path) for method, path, *_ in route_table()}  # the server's, kept true
     named = ROUTE.findall(_systematic_section())
     assert named
     for method, path in named:

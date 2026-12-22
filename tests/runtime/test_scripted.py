@@ -5,15 +5,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from literate.api.app import create_app
 from literate.api.config import check_llm
 from literate.core.store import ProjectStore
 from literate.runtime.base import AgentTask, Message, RuntimeConfigError, ToolCall, ToolResult
 from literate.runtime.cost import CostTracker
 from literate.runtime.scripted import SCRIPT_ENV, script_reason
 from literate.runtime.select import RUNTIME_ENV, make_runtime
+from tests.api.backends import ApiBackend
 
 RULES: list[dict[str, Any]] = [
     {"stage": "filter", "contains": ["Gamma"], "output": {"verdict": "exclude"}},
@@ -38,7 +37,7 @@ def _task(stage: str, text: str) -> AgentTask:
 
 
 def test_fake_needs_the_explicit_setting(
-    tracker: CostTracker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tracker: CostTracker, backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Naming the fake runtime is not enough: without LITERATE_FAKE_SCRIPT no run starts on it."""
     monkeypatch.setenv(RUNTIME_ENV, "fake")
@@ -46,7 +45,7 @@ def test_fake_needs_the_explicit_setting(
     with pytest.raises(RuntimeConfigError, match=f"{SCRIPT_ENV} is not set"):
         make_runtime("fake", tracker)
     assert check_llm("fake")["reason"] == f"{SCRIPT_ENV} is not set"
-    client = TestClient(create_app(tmp_path / "served"))  # the server as `literate serve` builds it
+    client = backend.client()  # the server with its own runtime factory, as it runs
     new = {"slug": "p", "name": "P", "review_type": "scoping"}
     assert client.post("/projects", json=new).status_code == 201
     assert client.post("/projects/p/checkpoints/project/approve", json={"by": "dana"}).is_success

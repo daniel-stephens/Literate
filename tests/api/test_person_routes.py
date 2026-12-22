@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.decisions import FILTER_AGENT
 from literate.core.flow import ProjectFlow
@@ -383,20 +383,15 @@ def test_upload_name_clash_and_size(
 def test_an_upload_larger_than_djangos_memory_limit_is_accepted(
     backend: ApiBackend, client: TestClient, tmp_path: Path
 ) -> None:
-    """A PDF over Django's ``DATA_UPLOAD_MAX_MEMORY_SIZE`` is read from the stream, on both
-    servers (the body is never read through ``request.body``). The setting is lowered to 1 MiB
+    """A PDF over Django's ``DATA_UPLOAD_MAX_MEMORY_SIZE`` is read from the stream (the
+    body is never read through ``request.body``). The setting is lowered to 1 MiB
     here, so the test still fails if the route goes back to ``request.body``."""
-    import contextlib
-
     _at_upload(tmp_path)
     pdf = make_pdf([["A long paper", "Its text."]])
     big = pdf + b"\n%" + b"x" * (3 * 1024 * 1024) + b"\n"  # a comment after %%EOF: still a PDF
-    lowered: contextlib.AbstractContextManager[Any] = contextlib.nullcontext()
-    if backend.is_django:
-        from django.test import override_settings
+    from django.test import override_settings
 
-        lowered = override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=1024 * 1024)
-    with lowered:
+    with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=1024 * 1024):
         response = client.put(f"/projects/up/files/big.pdf?by={HUMAN}", content=big)
     assert response.status_code == 200, response.text
     (item,) = response.json()["items"]

@@ -14,7 +14,7 @@ reuses an id. Each job's events carry the stage it was submitted for, or the run
 
 **Jobs by name (H10-5).** A job a server starts is a *kind* registered here by name
 (:func:`job_kind`), run as ``run_job(kind, env, args)`` with JSON arguments, so the same job runs
-in the server's process (the FastAPI app, the CLI) or in a worker process that only has the name
+in the caller's process (the CLI, the tests) or in a worker process that only has the name
 and the arguments. :class:`JobEnv` is what a kind gets besides its arguments: the project's store
 and how to build a runtime. The kinds the API starts are in :mod:`literate.api.jobs`; importing it
 registers them all. Nothing here imports a task queue (SPEC §2 rule 8).

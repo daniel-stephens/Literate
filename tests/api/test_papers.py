@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
 from literate.core.models import PaperRecord, SearchRun
@@ -91,7 +91,7 @@ def test_pdf_inline(client: TestClient) -> None:
 def test_the_pdf_is_closed_and_named_as_in_fastapi(
     backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The handle ``open_file`` gave is closed once the body is sent, on both servers; a name
+    """The handle ``open_file`` gave is closed once the body is sent, on the server; a name
     that needs quoting is sent as ``filename*``, an inline disposition either way."""
     from literate.api import gather
 
@@ -131,14 +131,6 @@ def test_pages(client: TestClient) -> None:
 )
 def test_not_found(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 404
-
-
-@pytest.mark.folder_only("deletes a page text file; the Postgres store keeps page text as a row")
-def test_missing_page_text_is_a_404(client: TestClient, tmp_path: Path) -> None:
-    paper_id = _upload_id(client)
-    for pages in (tmp_path / "demo" / "text").glob("*.pages.json"):
-        pages.unlink()
-    assert client.get(f"/projects/demo/papers/{paper_id}/pages").status_code == 404
 
 
 def test_bad_ids_are_refused(client: TestClient) -> None:

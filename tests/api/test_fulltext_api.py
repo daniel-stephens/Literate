@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from literate.runtime.fake import FakeTurn
 from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)

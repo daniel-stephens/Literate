@@ -1,12 +1,11 @@
 """Route group H10-4e (``docs/port/routes.md``): a person's answers, their verification of the
 agent's answers, and their notes on a paper.
 
-The logic of these routes, for both servers: the FastAPI app (:mod:`literate.api.app`) and the
-Django server (``literate_server.routes.answers``) each wrap these functions in their own route
-declarations. Nothing here imports a web framework; errors are the exceptions
+The logic of these routes; the Django server (``literate_server.routes.answers``) wraps these
+functions in its route declarations. Nothing here imports a web framework; errors are the exceptions
 :data:`~literate.api.context.ERROR_STATUS` maps to a status. Writes hold the project's write lock
 (``ctx.writing``); reading a note takes no lock. A NUL in an answer or a note is refused (422)
-on both servers before the lock is taken: Postgres cannot store it, and refusing it there only,
+before the lock is taken: Postgres cannot store it, and refusing it there only,
 row by row, would keep the rows of a batch before the one that holds it.
 """
 

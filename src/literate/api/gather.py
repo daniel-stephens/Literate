@@ -1,8 +1,7 @@
 """Route group H10-4c (``docs/port/routes.md``): queries, uploads, papers, searches and imports.
 
-The logic of these routes, for both servers: the FastAPI app (:mod:`literate.api.app`,
-:mod:`literate.api.imports`) and the Django server (``literate_server.routes.gather``) each wrap
-these functions in their own route declarations. Nothing here imports a web framework; errors are
+The logic of these routes; the Django server (``literate_server.routes.gather``) wraps these
+functions in its route declarations. Nothing here imports a web framework; errors are
 the exceptions :data:`~literate.api.context.ERROR_STATUS` maps to a status.
 """
 

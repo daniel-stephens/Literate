@@ -1,32 +1,25 @@
-"""One API test suite for both servers (H10-4, SPEC §3.10).
+"""The API test suite's server (H10-4, H10-6b, SPEC §3.10).
 
-The ``backend`` fixture runs a test twice: on ``fastapi`` (``create_app`` over the folder store in
-``tmp_path``) and on ``django`` (the django-ninja API under ``/api``, through Django's ASGI handler,
-over :class:`~literate_server.store.postgres.PostgresStore` with its file volume in ``tmp_path``).
-A test asks the backend for what it needs instead of building it::
+The ``backend`` fixture is the Django server: the django-ninja API under ``/api``, through Django's
+ASGI handler, over :class:`~literate_server.store.postgres.PostgresStore` with its file volume in
+``tmp_path``. A test asks the backend for what it needs instead of building it::
 
     def test_x(backend: ApiBackend) -> None:
-        client = backend.client(runtime_factory=factory)   # paths as in FastAPI: "/projects/…"
-        backend.create("demo")                            # a project in the backend's store
+        client = backend.client(runtime_factory=factory)   # paths without /api: "/projects/…"
+        backend.create("demo")                            # a project in the server's store
         store = backend.open("demo")                      # read what the routes wrote
 
-**Unported routes are skipped on Django.** Each request the Django client sends is looked up in
-``docs/port/routes.md``; when the route's group is in :data:`UNPORTED`, the test is skipped there
-with "route group H10-4x not ported yet". Porting a group is: add its handlers to
-``literate_server.routes``, remove the group from :data:`UNPORTED`, and make its tests pass on both
-backends. On Django, ``ProjectFlow.create`` and ``ProjectFlow.open`` (and so the test helpers
-that build a project with them) use the Postgres store; a test that opens ``ProjectStore`` itself
-uses ``backend.open`` instead. A test that must reach past the API into the folder (files on
-disk) is marked ``@pytest.mark.folder_only("why")`` and runs on FastAPI only.
+``ProjectFlow.create`` and ``ProjectFlow.open`` (and so the test helpers that build a project with
+them) use the Postgres store; a test that opens ``ProjectStore`` itself uses ``backend.open``
+instead. The tests ran on the FastAPI app too until H10-6b removed it.
 
-**Jobs on Django run in Celery.** The first Django client starts one Celery worker for the session,
+**Jobs run in Celery.** The first Django client starts one Celery worker for the session,
 in this process, on the in-memory broker (no Redis): its threads run the jobs the routes send, as
 the worker service does, with the client's runtime factory. A test ends by waiting for the jobs its
 servers started, then empties the tables.
 
-On Django the database is touched only once a test sends a request to a ported route or opens a
-store, and the store's tables are emptied after such a test (``TRUNCATE``), so a test skipped at
-its first request costs no database work. Requests run on their own threads with their own
+The database is touched only once a test sends a request or opens a store, and the store's tables
+are emptied after such a test (``TRUNCATE``). Requests run on their own threads with their own
 connections, as under uvicorn, which is why the tables are emptied rather than rolled back.
 """
 
@@ -39,7 +32,6 @@ import typing
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -51,16 +43,6 @@ from literate.api.context import ApiContext, RuntimeFactory
 from literate.core.flow import ProjectFlow
 from literate.core.store_api import Store
 
-UNPORTED: frozenset[str] = frozenset()
-"""Route groups of ``docs/port/routes.md`` the Django server does not serve yet; a group's PR
-removes it."""
-PARTS: dict[str, dict[str, str]] = {
-    "H10-4d": {"app": "H10-4d1", "fulltext": "H10-4d2", "dual": "H10-4d2"},
-}
-"""A group ported in parts: the part of each of its routes, by the module of the route's
-function in the table (``app.decide`` is in ``app``). A group leaves once every part is ported."""
-
-BACKENDS = ("fastapi", "django")
 TABLE = Path(__file__).resolve().parents[2] / "docs" / "port" / "routes.md"
 ROW = re.compile(
     r"^\| (GET|POST|PUT|PATCH|DELETE) \| `([^`]+)` \| `([^`]+)` \| (\S+) \| (\S+) \| (\S+) \|$"
@@ -77,30 +59,9 @@ def route_table() -> list[tuple[str, ...]]:
     return [m.groups() for m in rows if m]
 
 
-@cache
-def _patterns() -> list[tuple[int, re.Pattern[str], str, str, str]]:
-    """``(parameters, regex, method, path, group)`` per row, most specific path first."""
-    found = []
-    for method, path, function, group, _lock, _stream in route_table():
-        group = PARTS.get(group, {}).get(function.split(".")[0], group)
-        regex = re.escape(path)
-        regex = re.sub(r"\\\{[^}]+\\\}", "[^/]+", regex)
-        found.append((path.count("{"), re.compile(f"^{regex}$"), method, path, group))
-    return sorted(found, key=lambda row: row[0])  # stable: table order breaks a tie
-
-
-def route_of(method: str, path: str) -> tuple[str, str] | None:
-    """``(path template, group)`` of the route serving ``method path``, or ``None`` when no row
-    of the table matches (``/health``, a test's own route). A literal segment wins over a
-    parameter (``…/scoping/run`` over ``…/{checkpoint}/run``), as in the FastAPI app."""
-    for _params, regex, row_method, template, group in _patterns():
-        if row_method == method and regex.match(path):
-            return template, group
-    return None
-
-
 class ApiClient(TestClient):
-    """A :class:`TestClient` that skips the test, on Django, at a request to an unported route."""
+    """A :class:`TestClient` of the server that lets the test use the database at its first
+    request."""
 
     def __init__(self, app: Any, backend: ApiBackend, context: ApiContext, **kwargs: Any) -> None:
         super().__init__(app, **kwargs)
@@ -110,15 +71,15 @@ class ApiClient(TestClient):
         self._add_route: Callable[[str, str, Callable[..., Any]], None] | None = None
 
     def add_route(self, method: str, path: str, fn: Callable[..., Any]) -> None:
-        """Serve ``fn`` at ``method path`` (before the first request), in either server: a test's
-        own route, to exercise the server's error handling and locks. ``fn`` takes the path's
-        parameters by name and returns a JSON-able value."""
+        """Serve ``fn`` at ``method path`` (before the first request): a test's own route, to
+        exercise the server's error handling and locks. ``fn`` takes the path's parameters by name
+        and returns a JSON-able value."""
         assert self._add_route is not None
         self._add_route(method, path, fn)
 
     def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
-        """Send ``request``, after skipping the test if its route is not ported yet."""
-        self.backend.before_request(request.method, request.url.path)
+        """Send ``request``, the test's database in use first."""
+        self.backend.database()
         return super().send(request, **kwargs)
 
 
@@ -126,7 +87,6 @@ class ApiClient(TestClient):
 class ApiBackend:
     """The server under test and its store; see the module docstring."""
 
-    name: str
     root: Path
     request: pytest.FixtureRequest
     _stack: ExitStack = field(default_factory=ExitStack)
@@ -134,21 +94,12 @@ class ApiBackend:
     _contexts: list[ApiContext] = field(default_factory=list)
 
     @property
-    def is_django(self) -> bool:
-        """Whether this is the Django server."""
-        return self.name == "django"
-
-    @property
     def store_type(self) -> type[Store]:
-        """The store this backend keeps projects in."""
-        if self.is_django:
-            self.database()
-            from literate_server.store.postgres import PostgresStore
+        """The store the server keeps projects in (the database in use first)."""
+        self.database()
+        from literate_server.store.postgres import PostgresStore
 
-            return PostgresStore
-        from literate.core.store import ProjectStore
-
-        return ProjectStore
+        return PostgresStore
 
     def open(self, slug: str) -> Store:
         """Open a project in this backend's store, under :attr:`root`."""
@@ -167,37 +118,14 @@ class ApiBackend:
         root: Path | None = None,
         raise_server_exceptions: bool = True,
     ) -> ApiClient:
-        """A client of a new server over ``root`` (default :attr:`root`); paths are written as
-        for the FastAPI app (the Django client adds ``/api``)."""
+        """A client of a new server over ``root`` (default :attr:`root`); paths are written
+        without ``/api``, which the client adds."""
         where = root if root is not None else self.root
-        if self.is_django:
-            return self._django_client(where, runtime_factory, raise_server_exceptions)
-        from literate.api.app import create_app
-
-        app = create_app(where, runtime_factory=runtime_factory)
-        client = ApiClient(
-            app, self, app.state.literate, raise_server_exceptions=raise_server_exceptions
-        )
-
-        def add(method: str, path: str, fn: Callable[..., Any]) -> None:
-            app.add_api_route(path, fn, methods=[method])
-
-        client._add_route = add
-        return client
-
-    def before_request(self, method: str, path: str) -> None:
-        """Skip the test at a request to a route of an unported group (Django only)."""
-        if not self.is_django:
-            return
-        path = path.removeprefix("/api")
-        route = route_of(method, path)
-        if route is not None and route[1] in UNPORTED:
-            pytest.skip(f"route group {route[1]} not ported yet ({method} {route[0]})")
-        self.database()
+        return self._django_client(where, runtime_factory, raise_server_exceptions)
 
     def database(self) -> None:
-        """Let this test use the Postgres test database (Django only; once per test)."""
-        if not self.is_django or self._database:
+        """Let this test use the Postgres test database (once per test)."""
+        if self._database:
             return
         self.request.getfixturevalue("django_db_setup")
         blocker = self.request.getfixturevalue("django_db_blocker")
@@ -335,29 +263,17 @@ def celery_worker() -> Iterator[Any]:
         yield worker
 
 
-@pytest.fixture(params=BACKENDS)
+@pytest.fixture
 def backend(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ApiBackend]:
-    """The server under test: each test that uses it runs on FastAPI and on Django."""
-    name: str = request.param
-    if name == "django":
-        if not os.environ.get("DATABASE_URL"):
-            pytest.skip("DATABASE_URL is not set: run `make test`, which starts Postgres")
-        marker = request.node.get_closest_marker("folder_only")
-        if marker is not None:
-            pytest.skip(f"folder only: {marker.args[0] if marker.args else 'no reason given'}")
-    chosen = ApiBackend(name, tmp_path, request)
-    if name == "django":
-        # every ProjectFlow.create/open of the test (and of the helpers it calls) uses Postgres
-        patch = pytest.MonkeyPatch()  # its own: a test's monkeypatch.undo() must not undo it
-        patch.setattr("literate.core.flow.ProjectStore", _PostgresOnDemand(chosen))
-        chosen._stack.callback(patch.undo)
+    """The server under test: the Django server over Postgres."""
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL is not set: run `make test`, which starts Postgres")
+    chosen = ApiBackend(tmp_path, request)
+    # every ProjectFlow.create/open of the test (and of the helpers it calls) uses Postgres
+    patch = pytest.MonkeyPatch()  # its own: a test's monkeypatch.undo() must not undo it
+    patch.setattr("literate.core.flow.ProjectStore", _PostgresOnDemand(chosen))
+    chosen._stack.callback(patch.undo)
     try:
         yield chosen
     finally:
         chosen.close()
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line(
-        "markers", "folder_only(reason): an API test that runs on the FastAPI app only"
-    )

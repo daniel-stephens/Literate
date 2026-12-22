@@ -11,9 +11,9 @@
   how a person judges an item listed in ``needs_person``.
 - ``POST /projects/{slug}/appraisal/design``: a person corrects a study's design, with a reason.
 
-Route group H10-4f of ``docs/port/routes.md``: the functions here hold the routes' logic for both
-servers; :func:`router` declares them for the FastAPI app and ``literate_server.routes.appraisal``
-for the Django server. Nothing at module level imports a web framework: a refused judgement is an
+Route group H10-4f of ``docs/port/routes.md``: the functions here hold the routes' logic;
+``literate_server.routes.appraisal`` declares them on the Django server. Nothing at module level
+imports a web framework: a refused judgement is an
 :class:`~literate.api.context.InputError` (422) through the servers' handlers. Every write holds
 the project's write lock (``ctx.writing``) and is refused while a job runs; the view takes the
 lock without refusing (``ctx.locked``). A body holding a NUL character is refused (422) on both
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -49,9 +49,6 @@ from literate.core.machine import TransitionError
 from literate.core.models import Appraisal
 from literate.core.nul import contains_nul
 from literate.stages.appraisal import CHECKPOINT
-
-if TYPE_CHECKING:
-    from fastapi import APIRouter
 
 
 class RunAppraisal(BaseModel):
@@ -219,43 +216,3 @@ def correct_study_design(ctx: ApiContext, slug: str, body: CorrectDesign) -> dic
             ctx.store(slug), body.study, design=body.design, reason=body.reason, by=body.by
         )
     return {"recorded": study.model_dump(mode="json")}
-
-
-def router(ctx: ApiContext) -> APIRouter:
-    """The appraisal routes for the FastAPI app in ``ctx`` (imported here so the module itself
-    needs no web framework; removed in H10-6)."""
-    from fastapi import APIRouter
-
-    api = APIRouter()
-
-    @api.get("/projects/{slug}/appraisal")
-    def appraisal_view(slug: str) -> dict[str, Any]:
-        """The tool and every included study with its design and current judgements."""
-        return view(ctx, slug)
-
-    @api.post("/projects/{slug}/appraisal/run", status_code=202)
-    def run_job(slug: str, body: RunAppraisal) -> dict[str, Any]:
-        """Start the appraisal agent as a background job (checked under the write lock)."""
-        return start_run(ctx, slug, body)
-
-    @api.post("/projects/{slug}/appraisal/confirm")
-    def confirm_item(slug: str, body: ConfirmItem) -> dict[str, Any]:
-        """A person confirms the agent's current judgement of one item."""
-        return confirm_judgement(ctx, slug, body)
-
-    @api.post("/projects/{slug}/appraisal/confirm-study")
-    def confirm_all(slug: str, body: ConfirmStudy) -> dict[str, Any]:
-        """A person confirms every judgement of a study; not-found quotes are left for them."""
-        return confirm_whole_study(ctx, slug, body)
-
-    @api.post("/projects/{slug}/appraisal/override")
-    def override_item(slug: str, body: OverrideItem) -> dict[str, Any]:
-        """A person's own judgement of one item, with a reason (and its quote, checked)."""
-        return override_judgement(ctx, slug, body)
-
-    @api.post("/projects/{slug}/appraisal/design")
-    def design_item(slug: str, body: CorrectDesign) -> dict[str, Any]:
-        """A person corrects an included study's design, with a reason."""
-        return correct_study_design(ctx, slug, body)
-
-    return api

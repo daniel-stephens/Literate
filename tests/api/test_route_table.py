@@ -1,53 +1,56 @@
-"""``docs/port/routes.md`` lists every FastAPI route exactly once, with its port group (#472)."""
+"""``docs/port/routes.md`` lists every route of the Django server exactly once, with its port group
+(#472; the FastAPI app it was checked against until H10-6b)."""
 
 from __future__ import annotations
 
 import inspect
 from collections import Counter
-from collections.abc import Iterator
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
-from fastapi.routing import APIRoute
+import pytest
 
-from literate.api.app import create_app
 from tests.api.backends import route_table
 
+pytestmark = pytest.mark.postgres  # Django is set up only with a database (tests/conftest.py)
+
 GROUPS = {f"H10-4{letter}" for letter in "abcdefgh"}
+OWN = {("GET", "/health")}
+"""Routes of the server itself, not ported from the FastAPI app (H10-1)."""
 
 
-def _routes(routes: list[Any]) -> Iterator[APIRoute]:
-    """Every APIRoute, including those of included routers (kept unflattened by FastAPI)."""
-    for route in routes:
-        if isinstance(route, APIRoute):
-            yield route
-        elif hasattr(route, "original_router"):
-            yield from _routes(route.original_router.routes)
+def _server_routes() -> dict[tuple[str, str], Callable[..., Any]]:
+    """``(method, path) -> handler`` for every operation of the server's API, under ``/api``."""
+    from literate_server.api import api
 
-
-def _app_routes(tmp_path: Path) -> dict[tuple[str, str], APIRoute]:
-    app = create_app(tmp_path)
-    found = {(m, r.path): r for r in _routes(app.routes) for m in r.methods}
-    assert set(app.openapi()["paths"]) == {path for _, path in found}  # the walk misses nothing
+    found: dict[tuple[str, str], Callable[..., Any]] = {}
+    for _prefix, router in api._routers:
+        for path, view in router.path_operations.items():
+            for operation in view.operations:
+                for method in operation.methods:
+                    assert (method, path) not in found, (method, path)
+                    found[(method, path)] = operation.view_func
     return found
 
 
-def test_the_table_lists_every_route_exactly_once(tmp_path: Path) -> None:
+def test_the_table_lists_every_route_exactly_once() -> None:
     rows = route_table()
     keys = Counter((method, path) for method, path, *_ in rows)
     assert [key for key, n in keys.items() if n > 1] == []
-    app = _app_routes(tmp_path)
-    assert sorted(set(app) - set(keys)) == [], "add these routes to docs/port/routes.md"
-    assert sorted(set(keys) - set(app)) == [], "these rows name no route"
+    server = set(_server_routes()) - OWN
+    assert sorted(server - set(keys)) == [], "add these routes to docs/port/routes.md"
+    assert sorted(set(keys) - server) == [], "these rows name no route"
 
 
-def test_each_row_names_its_function_group_and_stream(tmp_path: Path) -> None:
-    app = _app_routes(tmp_path)
+def test_each_row_names_its_handler_group_and_stream() -> None:
+    server = _server_routes()
     for method, path, function, group, lock, stream in route_table():
-        endpoint = app[(method, path)].endpoint
-        assert function == f"{endpoint.__module__.rsplit('.', 1)[-1]}.{endpoint.__name__}", path
+        handler = server[(method, path)]
+        assert function == f"{handler.__module__.rsplit('.', 1)[-1]}.{handler.__name__}", path
         assert group in GROUPS and lock in {"write", "read", "no"}, path
-        source = inspect.getsource(endpoint)
-        streams_file = any(s in source for s in ("open_file", "open_report", "FileResponse"))
-        expected = "SSE" if "_event_stream" in source else "file" if streams_file else "no"
+        source = inspect.getsource(handler)
+        streams_file = any(
+            s in source for s in ("open_file", "open_report", "InlinePdf", "Download(")
+        )
+        expected = "SSE" if "event_stream" in source else "file" if streams_file else "no"
         assert stream == expected, path

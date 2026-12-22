@@ -7,8 +7,8 @@
 - ``GET  /projects/{slug}/reports``: the export files and the latest synthesis report.
 - ``GET  /projects/{slug}/reports/{name}``: one of them as a download, streamed from the store.
 
-The functions here hold the routes' logic for both servers; the FastAPI app (``app.py``) and
-``literate_server.routes.reports`` only declare them. Nothing here imports a web framework.
+The functions here hold the routes' logic; ``literate_server.routes.reports`` only declares
+them. Nothing here imports a web framework.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 synthesis plan and certainty, and the reporting details.
 
 Each handler wraps the function of :mod:`literate.api.reports`, :mod:`literate.api.synthesis_plan`
-or :mod:`literate.api.reporting` that the FastAPI app's route wraps too; only the declaration
+or :mod:`literate.api.reporting`; only the declaration
 (path, status, how the body is read) is Django's.
 """
 
@@ -21,7 +21,8 @@ from literate_server.routes.gather import off_loop_chunks
 
 
 class Download(StreamingHttpResponse):
-    """A report file streamed as an attachment, with the FastAPI app's headers and media type.
+    """A report file streamed as an attachment, with the headers and media type the
+    FastAPI app sent.
 
     The body is an async iterator reading the file off the event loop, so it is never read whole;
     the file is closed when its chunks run out, at a disconnect, and when Django closes the

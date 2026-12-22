@@ -19,7 +19,7 @@ synthesis and exports; then the eval, views and API routes.
 - Project chat (`literate.stages.chat`, H1-3)
 - Ingestion (`literate.ingest`, H2-1a)
 - Uploads and background jobs (`literate.core.jobs`, `literate.ingest.upload`, H2-1b)
-- HTTP API (`literate.api.app`, H1-4a)
+- HTTP API (`literate.api`, H1-4a; on Django since H10)
 - Web UI (`web/`, H1-5a)
 - Connectors (`literate.connectors`, H2-2)
 - Pilot searches (`literate.tools.search_tools`, H2-4a)
@@ -637,10 +637,36 @@ The web image runs `LITERATE_WEB_WORKERS` uvicorn processes (default 2) and no b
 it has no shutdown hook. In the tests a session-wide Celery worker runs in the test process on the
 in-memory broker (`tests/api/backends.py`); no Redis is needed.
 
-## HTTP API (`literate.api.app`, H1-4a)
+### The web UI on the Django server (`literate_server.web`, H10-6a)
 
-`create_app(projects_dir)` is a FastAPI app over `ProjectFlow`, served by `literate serve` (127.0.0.1:8000
-by default; one local user, no authentication). Routes: `POST /projects` (like `new`), `GET /projects`,
+`literate_server.urls` sends `/api/…` to the django-ninja API and every other path to `web_ui`, which
+answers from the built UI in `LITERATE_WEB_DIR` (default the checkout's `web/dist`; the image sets
+`/app/web/dist`): a file of the build at its path, `index.html` for any other path (the UI's own
+pages), 404 for a missing file (a last path part with a dot, or anything under `assets/`), a path
+outside the build, or any path when nothing is built (the body says how to build it). Hashed files
+under `assets/` carry `Cache-Control: public, max-age=31536000, immutable`; the rest `no-cache`, with
+an `ETag` so a reload is a 304. Files are read whole into the response (the build is small), not
+streamed. Only GET and HEAD reach it.
+
+The browser tests start the server with `scripts/e2e_server.py`: a new database on the Postgres of
+`DATABASE_URL` (else `scripts/dev-db.sh`), `migrate`, a Celery queue of its own on Redis
+(`LITERATE_CELERY_QUEUE`, named as the database, so it never takes another server's jobs), a
+Celery worker and two uvicorn processes on
+the fake runtime, with every `*_API_KEY` and `OPENALEX_EMAIL` removed from their environment. On
+SIGTERM (Playwright's `gracefulShutdown`) it stops both and drops the database; its signal handlers
+are in place before the database is created, and a second signal cannot cut the clean-up short.
+
+`make server` exports `LITERATE_FILES_DIR=<checkout>/.run/server-files` when it is unset (after
+`.env` is read), for the server and its worker; the image's default, `/var/lib/literate/files`, is
+not writable on a laptop. A files folder the server may not write to answers 500 with a detail
+naming `LITERATE_FILES_DIR` rather than a bare "Internal Server Error".
+
+## HTTP API (`literate.api`, H1-4a; on Django since H10)
+
+The routes' logic is in `literate.api` (no web framework); the Django server declares them under
+`/api` (`literate_server.routes`, `docs/port/routes.md`). Until H10-6b a FastAPI app
+(`literate.api.app`, served by `literate serve`) declared them too; what follows describes the
+behaviour both kept. Routes: `POST /projects` (like `new`), `GET /projects`,
 `GET /projects/{slug}` (like `status --json`), `GET /projects/{slug}/checkpoints/{checkpoint}` (like
 `show --json`), `POST .../approve` and `POST .../send-back` (body `by`, and `note`),
 `PUT /projects/{slug}/checkpoints/scoping/protocol` (body `by`, `text`; like `edit`),
@@ -677,12 +703,13 @@ repairs `project.yaml` from a replay a moment older than the job's last transiti
 cache lags, and the next open repairs it from the log (`update_meta` never writes other fields back).
 `POST /projects/{slug}/chat` (body `text`, `runtime`, `model`) runs one `chat_turn` under the write lock
 and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
-failed turn is 200 with `ok: false`. `create_app(..., runtime_factory=)` lets tests use the fake runtime.
+failed turn is 200 with `ok: false`. `create_api(..., runtime_factory=)` (`literate_server.api`) lets tests use the fake runtime.
 ## Web UI (`web/`, H1-5a)
 
 React + TypeScript + Vite, no router or state library (AGENTS §4). `web/src/api.ts` is a typed client
-for the API (every call to `/api/*`, which Vite proxies to `literate serve`; errors carry the API's
-`detail`, FastAPI's validation lists joined into one message). `App.tsx` holds the person's id (kept in
+for the API (every call to `/api/*`, which Vite's dev server proxies unchanged to the Django server,
+`make server`, and which Django serves under the same path in the image; errors carry the API's
+`detail`, the server's validation lists joined into one message). `App.tsx` holds the person's id (kept in
 `localStorage`, editable in the header), the project picker (the URL hash is the chosen project) and the
 new-project form. `StageView.tsx` is screen 1 of SPEC §3.9: the current checkpoint and status, the
 project settings at `project`, the latest protocol (version and YAML) at `scoping`, the send-back
@@ -1678,9 +1705,8 @@ was.
 interests in `project.yaml` (PRISMA 2020 items 24a, 25 and 26) for a named person and logs
 `reporting.updated` with the changed field names; blank text clears a field. `literate.api.reporting`
 serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/ReportingDetails.tsx` is its form on a
-systematic review's Synthesis page. `literate serve` reads `.env` from its working folder
-(`literate.core.dotenv.load_env_file`, `--env-file`) before building the app; the environment
-wins and only names are printed. `literate.export.methods.agent_roles` counts completed `agent.run`
+systematic review's Synthesis page. The server's keys come from its environment (`.env` through
+`make server` or compose's `env_file`). `literate.export.methods.agent_roles` counts completed `agent.run`
 events per agent id for the methods' "Use of AI" section, and
 `literate.core.prisma.imports_matching_uploads` puts an upload that a later import matched in that
 import's PRISMA 2020 column (its `papers.merged` `merges`).

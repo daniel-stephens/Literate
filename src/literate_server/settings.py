@@ -25,6 +25,7 @@ SECRET_KEY = CONFIG.secret_key
 ALLOWED_HOSTS = list(CONFIG.allowed_hosts)
 REDIS_URL = CONFIG.redis_url
 LITERATE_FILES_DIR = CONFIG.files_dir
+LITERATE_WEB_DIR = CONFIG.web_dir  # the built web UI, served beside /api (literate_server.web)
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -63,6 +64,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # literate_server.jobs.recover).
 CELERY_BROKER_URL = REDIS_URL or "memory://"
 CELERY_TASK_IGNORE_RESULT = True
+CELERY_TASK_DEFAULT_QUEUE = CONFIG.celery_queue  # the worker takes jobs from the same queue
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
