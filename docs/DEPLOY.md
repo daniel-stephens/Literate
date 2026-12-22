@@ -174,7 +174,7 @@ docker build -t literate:prod .
 docker tag literate:prod literate:staging
 
 # Start production (runs `migrate` automatically before web and worker start);
-# --wait returns when the services are healthy, or fails if one is not
+# --wait returns when db, redis and web are healthy. The worker has no health check: see below
 docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait
 
 # Start staging
@@ -194,6 +194,13 @@ curl -sf https://app.<domain>/api/health && echo " production answers"
 curl -sf https://staging.<domain>/api/health && echo " staging answers"
 ```
 `curl -sf` prints nothing when the server answers with an error: no "answers" line means it failed.
+`--wait` and `/api/health` say nothing about the worker, which runs the agents' jobs. Check it
+separately: it must show as `Up` for longer than a few seconds (not `Restarting`), and its log must
+end with `celery@… ready.`:
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod ps worker
+docker compose -f compose.prod.yaml --env-file .env.prod logs --tail=20 worker
+```
 The first request to each host can take a few seconds while Caddy gets its certificate.
 
 ### Create the first admin user
@@ -231,12 +238,13 @@ jobs with `PATH=/usr/bin:/bin`, where neither the snap's `aws` (`/snap/bin`) nor
 under `/usr/local/bin` is found, and the backup would fail every night although it works by hand.
 ```cron
 PATH=/usr/local/bin:/usr/bin:/bin:/snap/bin
-15 3 * * * cd /opt/literate && scripts/backup.sh --env prod --bucket <your-backup-bucket> >> /var/log/literate-backup.log 2>&1
-45 3 * * * cd /opt/literate && scripts/backup.sh --env staging --bucket <your-backup-bucket> >> /var/log/literate-backup.log 2>&1
+15 3 * * * cd /opt/literate && scripts/backup.sh --env prod --bucket <your-backup-bucket> >> /var/log/literate-backup-prod.log 2>&1
+45 3 * * * cd /opt/literate && scripts/backup.sh --env staging --bucket <your-backup-bucket> >> /var/log/literate-backup-staging.log 2>&1
 ```
-`/var/log/literate-backup.log` must be writable by the deploy user (`sudo touch` it, then `chown`).
-A good night ends with the line the script prints last, `s3://<bucket>/<env>/<timestamp>`. Anything
-else as the last line for that night (an "error:" line, or a message from `docker`, `pg_dump` or
+Each stack has its own log, so a failed production backup is not hidden by staging's success half
+an hour later. Both files must be writable by the deploy user (`sudo touch` them, then `chown`).
+In each log, a good night ends with the line the script prints last,
+`s3://<bucket>/<env>/<timestamp>`. Anything else as the last line for that night (an "error:" line, or a message from `docker`, `pg_dump` or
 `aws`) means there is no backup. A line "warning: files changed while they were archived" is normal
 on a busy server.
 
@@ -304,8 +312,11 @@ docker tag literate:staging literate:staging-prev
 docker build -t literate:staging .
 docker compose -f compose.staging.yaml --env-file .env.staging up -d --wait
 curl -sf https://staging.<domain>/api/health && echo " staging answers"
+docker compose -f compose.staging.yaml --env-file .env.staging ps worker
+docker compose -f compose.staging.yaml --env-file .env.staging logs --tail=20 worker
 ```
-**Stop here if `up` failed or "staging answers" was not printed**, and look at the logs (section 8).
+**Stop here if `up` failed, "staging answers" was not printed, or the worker is `Restarting` or its
+log does not end with `celery@… ready.`**, and look at the logs (section 8).
 Otherwise open `https://staging.<domain>` and try the release.
 
 Step 2: back up production, then promote the image that staging ran.

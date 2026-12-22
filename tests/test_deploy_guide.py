@@ -71,6 +71,8 @@ def test_the_cron_jobs_can_find_docker_and_the_aws_cli() -> None:
     first, *jobs = cron[1].splitlines()
     assert first.startswith("PATH=") and "/snap/bin" in first.split(":")
     assert "/usr/local/bin" in first and len(jobs) == 2
+    logs = [job.split(">> ")[1].split()[0] for job in jobs]
+    assert len(set(logs)) == 2  # one log a stack: staging's success does not hide a failed prod
     assert "confirm that the scheduled run reached the bucket" in GUIDE
 
 
@@ -81,6 +83,7 @@ def test_an_update_stops_between_staging_and_production() -> None:
     assert "compose.prod.yaml" not in blocks[0] and "literate:prod\n" not in blocks[0]
     assert "Stop here" in update
     assert all("up -d --wait" in block for block in blocks)
+    assert "logs --tail=20 worker" in blocks[0]  # --wait does not prove the worker is well
     rollback = GUIDE[GUIDE.index("### Roll back") : GUIDE.index("## 8.")]
     assert "git checkout" in rollback and "literate:prod-prev" in rollback
 
