@@ -30,12 +30,12 @@ from typing import Any, BinaryIO
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
 from literate import __version__
-from literate.api import gather, screening
+from literate.api import gather, reports, screening
 from literate.api import projects as project_routes
 from literate.api import scoping as scoping_routes
 from literate.api.config import check_all, check_llm, server_config
@@ -45,7 +45,6 @@ from literate.api.context import (
     ApiContext,
     InputError,
     Projects,
-    RecordNotFoundError,
     RuntimeFactory,
     runtime_chooser,
     thread_locks,
@@ -81,7 +80,6 @@ from literate.api.screening import (
 )
 from literate.connectors.base import FACTORIES
 from literate.core.flow import ProjectFlow
-from literate.core.insights import insights
 from literate.core.paths import projects_root
 from literate.core.review_config import (
     ReviewConfigError,
@@ -91,10 +89,7 @@ from literate.core.review_config import (
 )
 from literate.core.store import (
     ProjectStore,
-    UnknownRecordError,
 )
-from literate.core.store_api import Store, StoredFile
-from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.runtime.select import make_runtime
 
 
@@ -145,38 +140,6 @@ class Note(HumanAction):
     """Body of ``PUT /notes/{paper}``: like ``literate note``."""
 
     text: str = Field(max_length=100_000)
-
-
-REPORT_FILE = "report.md"
-"""The name the latest synthesis report version is listed and downloaded under."""
-REPORT_MEDIA_TYPES = {
-    "json": "application/json; charset=utf-8",
-    "md": "text/markdown; charset=utf-8",
-    "bib": "application/x-bibtex; charset=utf-8",
-    "csv": "text/csv; charset=utf-8",
-    "zip": "application/zip",
-}
-
-
-def _report_info(store: Store, name: str) -> StoredFile | None:
-    """Size and time of a report file (the latest report version for :data:`REPORT_FILE`), or
-    ``None`` if it has not been written."""
-    if name == REPORT_FILE:
-        versions = store.list_versions("report")
-        return store.version_info("report", versions[-1]) if versions else None
-    return store.report_artifact_info(name)
-
-
-def _report_bytes(store: Store, name: str) -> bytes | None:
-    """The bytes of a report file (the latest report version for :data:`REPORT_FILE`), or
-    ``None`` if it has not been written."""
-    if name == REPORT_FILE:
-        latest = store.read_latest("report")
-        return latest[1].encode("utf-8") if latest is not None else None
-    try:
-        return store.read_report_artifact_bytes(name)
-    except UnknownRecordError:
-        return None
 
 
 def _inline_pdf(handle: BinaryIO, filename: str) -> StreamingResponse:
@@ -560,47 +523,28 @@ def create_app(
     @app.post("/projects/{slug}/export")
     def export(slug: str) -> dict[str, Any]:
         """Write the PRISMA counts and diagram, BibTeX and CSV tables (``literate export``)."""
-        with writing(slug):
-            files, counts = export_all(ProjectStore.open(root, slug))
-        return {"files": [f"reports/{f}" for f in files], "prisma": counts.model_dump(mode="json")}
+        return reports.export(context, slug)
 
     @app.get("/projects/{slug}/insights")
     def project_insights(slug: str) -> dict[str, Any]:
         """The papers' flow and chart counts, each with the papers behind it (read-only)."""
-        return insights(ProjectStore.open(root, slug)).model_dump(mode="json")
+        return reports.project_insights(context, slug)
 
     @app.get("/projects/{slug}/reports")
     def list_reports(slug: str) -> dict[str, Any]:
         """The export files and the latest synthesis report (``report.md``), each with whether it
         has been written, its size and when."""
-        store = ProjectStore.open(root, slug)
-        files = []
-        for name in (*export_files(store), REPORT_FILE):
-            info = _report_info(store, name)
-            files.append(
-                {
-                    "name": name,
-                    "exists": info is not None,
-                    "bytes": info.size if info is not None else None,
-                    "modified": info.modified.isoformat() if info is not None else None,
-                }
-            )
-        latest = store.list_versions("report")
-        return {"files": files, "report_version": latest[-1] if latest else None}
+        return reports.list_reports(context, slug)
 
     @app.get("/projects/{slug}/reports/{name}")
-    def download_report(slug: str, name: str) -> Response:
+    def download_report(slug: str, name: str) -> StreamingResponse:
         """One export file, or ``report.md`` (the latest synthesis report), as a download."""
-        if name not in (*EXPORT_FILES, *CHECKLIST_2020_FILES, REPORT_FILE):
-            raise RecordNotFoundError(f"no report file {name!r}")
-        content = _report_bytes(ProjectStore.open(root, slug), name)
-        if content is None:
-            raise RecordNotFoundError(f"{name} has not been written yet; export first")
-        filename = f"{slug}-{name}"
-        return Response(
-            content=content,
-            media_type=REPORT_MEDIA_TYPES[name.rsplit(".", 1)[-1]],
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        handle, headers, media_type = reports.open_report(context, slug, name)
+        return StreamingResponse(
+            reports.download_chunks(handle),
+            media_type=media_type,
+            headers=headers,
+            background=BackgroundTask(handle.close),
         )
 
     @app.post("/projects/{slug}/merges")
