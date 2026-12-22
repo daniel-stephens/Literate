@@ -46,7 +46,7 @@ from literate.api.context import ApiContext, RuntimeFactory
 from literate.core.flow import ProjectFlow
 from literate.core.store_api import Store
 
-UNPORTED: frozenset[str] = frozenset(f"H10-4{letter}" for letter in "efh")
+UNPORTED: frozenset[str] = frozenset(f"H10-4{letter}" for letter in "eh")
 """Route groups of ``docs/port/routes.md`` the Django server does not serve yet; a group's PR
 removes it."""
 PARTS: dict[str, dict[str, str]] = {
