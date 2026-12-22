@@ -38,6 +38,7 @@ from starlette.background import BackgroundTask
 
 from literate import __version__
 from literate.api import projects as project_routes
+from literate.api import scoping as scoping_routes
 from literate.api.config import check_all, check_llm, server_config
 from literate.api.context import (
     ERROR_STATUS,
@@ -59,16 +60,19 @@ from literate.api.projects import (
     checkpoint_name,
     event_stream,
 )
-from literate.connectors.base import FACTORIES
-from literate.core.amend import amend_protocol, amendments
-from literate.core.attachments import (
-    MAX_ATTACHMENT_BYTES,
-    add_attachment,
-    list_attachments,
-    remove_attachment,
+from literate.api.scoping import (
+    ChatIn,
+    ExploreIn,
+    ProtocolAmend,
+    ProtocolEdit,
+    ReviseIn,
+    RunAgentChoice,
+    RunScoping,
+    TalkIn,
+    TryCriteria,
 )
+from literate.connectors.base import FACTORIES
 from literate.core.decisions import DecisionError
-from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
 from literate.core.guide import (
     GuideNotFoundError,
@@ -83,7 +87,7 @@ from literate.core.guide import (
 from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
 from literate.core.holdout import accept_check
 from literate.core.insights import insights
-from literate.core.machine import ApprovalError, TransitionError
+from literate.core.machine import ApprovalError
 from literate.core.models import PaperRecord
 from literate.core.overturns import (
     OVERTURN_BATCH,
@@ -106,25 +110,9 @@ from literate.core.store_api import Store, StoredFile
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_all, export_files
 from literate.ingest.upload import UploadError, upload_data
 from literate.runtime.select import make_runtime
-from literate.stages.chat import MAX_MESSAGE, chat_turn
-from literate.stages.criteria_trial import check_trial, latest_criteria_trial, try_criteria
-from literate.stages.explore import explore_scoping
 from literate.stages.filter import check_rescreen, rescreen_with_guide
 from literate.stages.guide_agent import check_draft, draft_guide
-from literate.stages.interview import (
-    interview_ready,
-    latest_understanding,
-    question_limit,
-    questions_asked,
-    scoping_interview,
-)
 from literate.stages.learning import check_round, rounds_view, start_next_round
-from literate.stages.scoping import (
-    accept_suggestion,
-    load_question_lists,
-    run_scoping,
-    start_revision,
-)
 from literate.stages.search import (
     edit_query_plan,
     prepare_plan_edit,
@@ -144,55 +132,10 @@ class PlanEdit(HumanAction):
     queries: list[QueryEdit] = Field(min_length=1)
 
 
-class ProtocolEdit(HumanAction):
-    """Body of the scoping edit: the person's id and the edited protocol (YAML)."""
-
-    text: str = Field(min_length=1)
-
-
-class ProtocolAmend(HumanAction):
-    """Body of an amendment: the person's id, the amended protocol (YAML) and why."""
-
-    text: str = Field(min_length=1)
-    reason: str = Field(min_length=1)
-
-
-class TalkIn(BaseModel):
-    """Body of an interview turn at scoping."""
-
-    text: str = Field(max_length=4000)
-    runtime: str | None = None
-    model: str | None = None
-
-
-class ReviseIn(HumanAction):
-    """Body of a revision: the person's message about the draft awaiting review."""
-
-    text: str = Field(max_length=4000)
-    runtime: str | None = None
-    model: str | None = None
-
-
-class RunScoping(BaseModel):
-    """Body of the scoping run: like ``literate run scoping`` (question lists already uploaded)."""
-
-    request: str = Field(default="", max_length=4000)
-    question_files: list[str] = Field(default_factory=list, max_length=20)
-    runtime: str | None = None
-    model: str | None = None
-
-
 class CheckAcceptance(HumanAction):
     """Body of going ahead after a failed blind check: the person's reason (H3-6)."""
 
     reason: str = Field(max_length=MAX_CHECK_REASON)
-
-
-class TryCriteria(BaseModel):
-    """Body of a criteria trial: like ``literate try-criteria`` (H7-2a)."""
-
-    runtime: str | None = None
-    model: str | None = None
 
 
 class DecisionRow(BaseModel):
@@ -370,29 +313,6 @@ class LlmCheckIn(BaseModel):
         return value
 
 
-class ExploreIn(BaseModel):
-    """Body of the explore route: what the person said, and optionally another runtime/model."""
-
-    request: str = Field(default="", max_length=4000)
-    runtime: str | None = None
-    model: str | None = None
-
-
-class RunAgentChoice(BaseModel):
-    """Body of drafting a direction: optionally another runtime or model."""
-
-    runtime: str | None = None
-    model: str | None = None
-
-
-class ChatIn(BaseModel):
-    """Body of a chat message."""
-
-    text: str
-    runtime: str | None = None
-    model: str | None = None
-
-
 def create_app(
     projects_dir: Path | None = None, runtime_factory: RuntimeFactory | None = None
 ) -> FastAPI:
@@ -506,32 +426,17 @@ def create_app(
     @app.put("/projects/{slug}/checkpoints/scoping/protocol")
     def edit_protocol(slug: str, body: ProtocolEdit) -> dict[str, Any]:
         """Write the scoping protocol, or replace its draft, with the person's (like ``edit``)."""
-        with writing(slug):
-            project = flow(slug)
-            version = project.edit_protocol(body.text, by=body.by)
-        return {
-            "edited": "scoping",
-            "protocol_version": version,
-            "status": project.machine.status,
-        }
+        return scoping_routes.edit_protocol(context, slug, body)
 
     @app.post("/projects/{slug}/protocol/amendments")
     def amend(slug: str, body: ProtocolAmend) -> dict[str, Any]:
         """Amend the adopted protocol after scoping is approved (like ``literate amend``)."""
-        with writing(slug):
-            project = flow(slug)
-            amendment = amend_protocol(project, body.text, body.reason, by=body.by)
-        return {
-            **amendment.model_dump(mode="json"),
-            "checkpoint": project.machine.current_checkpoint,
-            "status": project.machine.status,
-        }
+        return scoping_routes.amend(context, slug, body)
 
     @app.get("/projects/{slug}/protocol/amendments")
     def list_amendments(slug: str) -> dict[str, Any]:
         """Every amendment of the protocol, oldest first."""
-        project = flow(slug)
-        return {"amendments": [a.model_dump(mode="json") for a in amendments(project.store)]}
+        return scoping_routes.list_amendments(context, slug)
 
     def start_job(
         slug: str, project: ProjectFlow, name: str, job: Any, *, stage: str
@@ -540,185 +445,53 @@ def create_app(
 
     @app.post("/projects/{slug}/checkpoints/scoping/run", status_code=202)
     def run_scoping_job(slug: str, body: RunScoping) -> dict[str, Any]:
-        """Start the scoping agent as a background job; follow it with the job route or events.
-
-        Every check runs under the project's write lock, before anything is written; the project
-        is then marked busy until the job ends, so no other write can interleave with the run.
-        """
-        with writing(slug):
-            project = flow(slug)
-            machine = project.machine
-            if machine.current_checkpoint != "scoping" or machine.status in (
-                "awaiting_review",
-                "approved",
-            ):
-                raise TransitionError(
-                    f"cannot run scoping: the project is at {machine.current_checkpoint} "
-                    f"({machine.status})"
-                )
-            load_question_lists(project, body.question_files)  # 422 before anything is written
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                outcome = run_scoping(
-                    project,
-                    runtime,
-                    tracker,
-                    question_files=body.question_files,
-                    request=body.request,
-                    model=model,
-                )
-                return outcome.model_dump()
-
-            return start_job(slug, project, "run scoping", job, stage="scoping")
+        """Start the scoping agent as a background job; follow it with the job route or events."""
+        return scoping_routes.run_scoping_job(context, slug, body)
 
     @app.post("/projects/{slug}/checkpoints/scoping/talk")
     def talk(slug: str, body: TalkIn) -> dict[str, Any]:
         """One interview turn before the draft: the reply, the summary so far, and ``ready``."""
-        if not body.text.strip():
-            raise InputError("a message must not be blank")
-        with writing(slug):  # the turn writes the chat, events and costs
-            project = flow(slug)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            reply = scoping_interview(project, runtime, tracker, body.text, model=model)
-        return reply.model_dump(mode="json")
+        return scoping_routes.talk(context, slug, body)
 
     @app.get("/projects/{slug}/checkpoints/scoping/understanding")
     def understanding(slug: str) -> dict[str, Any]:
-        """What the scoping agent has understood in the interview, whether it can draft, and how
-        many questions it has asked of how many it may ask now."""
-        store = ProjectStore.open(root, slug)
-        return {
-            "understanding": [i.model_dump() for i in latest_understanding(store)],
-            "ready": interview_ready(store),
-            "questions_asked": questions_asked(store),
-            "question_limit": question_limit(store),
-        }
+        """What the scoping agent has understood in the interview, and whether it can draft."""
+        return scoping_routes.understanding(context, slug)
 
     @app.post("/projects/{slug}/checkpoints/scoping/revise", status_code=202)
     def revise_job(slug: str, body: ReviseIn) -> dict[str, Any]:
-        """Revise the draft awaiting review from the person's message, as a background job: the
-        draft is sent back with the message as the note (now), then drafted again (the job)."""
-        if not body.text.strip():
-            raise InputError("say what should change")
-        with writing(slug):
-            project = flow(slug)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            start_revision(project, body.text, body.by)
-
-            def job() -> dict[str, Any]:
-                return run_scoping(
-                    project, runtime, tracker, request=body.text, model=model
-                ).model_dump()
-
-            return start_job(slug, project, "revise scoping", job, stage="scoping")
+        """Revise the draft awaiting review from the person's message, as a background job."""
+        return scoping_routes.revise_job(context, slug, body)
 
     @app.post("/projects/{slug}/checkpoints/scoping/explore", status_code=202)
     def explore_job(slug: str, body: ExploreIn) -> dict[str, Any]:
         """Propose directions with pilot searches, as a background job; the stage does not move."""
-        with writing(slug):
-            project = flow(slug)
-            machine = project.machine
-            if machine.current_checkpoint != "scoping":
-                raise TransitionError(
-                    f"directions are explored at scoping; the project is at "
-                    f"{machine.current_checkpoint} ({machine.status})"
-                )
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                return explore_scoping(
-                    project, runtime, tracker, request=body.request, model=model
-                ).model_dump()
-
-            return start_job(slug, project, "explore scoping", job, stage="scoping")
+        return scoping_routes.explore_job(context, slug, body)
 
     @app.get("/projects/{slug}/checkpoints/scoping/directions")
     def directions(slug: str) -> dict[str, Any]:
         """The latest directions (``version`` is ``null`` when none were explored yet)."""
-        latest = ProjectStore.open(root, slug).read_latest("directions")
-        if latest is None:
-            return {"version": None, "directions": []}
-        try:
-            parsed = directions_from_yaml(latest[1])
-        except DirectionsError as exc:
-            raise InputError(str(exc)) from exc
-        return {"version": latest[0], **parsed.model_dump(mode="json")}
+        return scoping_routes.directions(context, slug)
 
     @app.post("/projects/{slug}/checkpoints/scoping/directions/{direction}/draft", status_code=202)
     def draft_direction(slug: str, direction: str, body: RunAgentChoice) -> dict[str, Any]:
         """Draft the protocol for one of the latest directions: a scoping run with it as request."""
-        with writing(slug):
-            project = flow(slug)
-            machine = project.machine
-            if machine.current_checkpoint != "scoping" or machine.status in (
-                "awaiting_review",
-                "approved",
-            ):
-                raise TransitionError(
-                    f"cannot draft scoping: the project is at {machine.current_checkpoint} "
-                    f"({machine.status}); send the draft back first"
-                )
-            latest = project.store.read_latest("directions")
-            try:
-                chosen = (
-                    next(
-                        (
-                            d
-                            for d in directions_from_yaml(latest[1]).directions
-                            if d.id == direction
-                        ),
-                        None,
-                    )
-                    if latest is not None
-                    else None
-                )
-            except DirectionsError as exc:
-                raise InputError(str(exc)) from exc
-            if chosen is None:
-                raise RecordNotFoundError(f"no direction {direction!r} in the latest directions")
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            request = draft_request(chosen)
-
-            def job() -> dict[str, Any]:
-                return run_scoping(
-                    project, runtime, tracker, request=request, model=model
-                ).model_dump()
-
-            return start_job(slug, project, "run scoping", job, stage="scoping")
+        return scoping_routes.draft_direction(context, slug, direction, body)
 
     @app.post("/projects/{slug}/checkpoints/scoping/criteria-trial", status_code=202)
     def criteria_trial_job(slug: str, body: TryCriteria) -> dict[str, Any]:
-        """Try the draft's criteria on the library's papers as a background job (H7-2a).
-
-        Refused before anything is written: 422 for an empty library, 409 unless a scoping draft
-        with criteria awaits review.
-        """
-        with writing(slug):
-            project = flow(slug)
-            if not project.store.list_papers():
-                raise InputError("the library is empty: upload your papers to try the criteria")
-            check_trial(project)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-
-            def job() -> dict[str, Any]:
-                return try_criteria(project, runtime, tracker, model=model).model_dump(mode="json")
-
-            return start_job(slug, project, "try the criteria", job, stage="scoping")
+        """Try the draft's criteria on the library's papers as a background job (H7-2a)."""
+        return scoping_routes.criteria_trial_job(context, slug, body)
 
     @app.get("/projects/{slug}/checkpoints/scoping/criteria-trial")
     def criteria_trial(slug: str) -> dict[str, Any] | None:
         """The latest criteria trial and whether it tried the latest draft; ``null`` if none."""
-        view = latest_criteria_trial(flow(slug).store)
-        return None if view is None else view.model_dump(mode="json")
+        return scoping_routes.criteria_trial(context, slug)
 
     @app.post("/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept")
     def accept_suggestion_route(slug: str, suggestion: str, body: HumanAction) -> dict[str, Any]:
         """Move one suggestion into the draft awaiting review, as the person's new version."""
-        with writing(slug):
-            project = flow(slug)
-            version = accept_suggestion(project, suggestion, by=body.by)
-        return {"protocol_version": version, "status": project.machine.status}
+        return scoping_routes.accept_suggestion_route(context, slug, suggestion, body)
 
     @app.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
     def approve_queries(slug: str, body: HumanAction) -> dict[str, Any]:
@@ -796,40 +569,23 @@ def create_app(
     @app.get("/projects/{slug}/attachments")
     def attachments(slug: str) -> dict[str, Any]:
         """The person's own documents for scoping, with the size of their text."""
-        store = ProjectStore.open(root, slug)
-        return {"attachments": [a.model_dump() for a in list_attachments(store)]}
+        return scoping_routes.attachments(context, slug)
 
     @app.put("/projects/{slug}/attachments/{name}")
     async def attach(slug: str, name: str, by: str, request: Request) -> dict[str, Any]:
         """Attach one document (the raw request body): PDF, .docx, .txt or .md. Its text is
         extracted now; a file without text is refused. Never added to the library."""
-        too_big = f"{name} is larger than {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB"
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_ATTACHMENT_BYTES:
-            raise InputError(too_big)
+        scoping_routes.check_declared_size(name, request.headers.get("content-length"))
         buffer = bytearray()
         async for chunk in request.stream():
-            buffer += chunk
-            if len(buffer) > MAX_ATTACHMENT_BYTES:
-                raise InputError(too_big)
+            scoping_routes.add_capped(name, chunk, buffer)
         data = bytes(buffer)
-
-        def save() -> dict[str, Any]:
-            with writing(slug):
-                return add_attachment(ProjectStore.open(root, slug), name, data, by=by).model_dump()
-
-        return await run_in_threadpool(save)
+        return await run_in_threadpool(scoping_routes.attach, context, slug, name, data, by)
 
     @app.delete("/projects/{slug}/attachments/{name}")
     def detach(slug: str, name: str, by: str) -> dict[str, Any]:
         """Remove an attachment; the agents no longer see it."""
-        with writing(slug):
-            store = ProjectStore.open(root, slug)
-            try:
-                removed = remove_attachment(store, name, by=by)
-            except UnknownRecordError as exc:
-                raise RecordNotFoundError(str(exc)) from exc
-        return {"removed": removed}
+        return scoping_routes.detach(context, slug, name, by)
 
     @app.post("/projects/{slug}/decisions")
     def decide(slug: str, body: Decisions) -> dict[str, Any]:
@@ -1138,26 +894,17 @@ def create_app(
     @app.post("/projects/{slug}/chat")
     def chat(slug: str, body: ChatIn) -> dict[str, Any]:
         """One chat turn: the reply and any proposed command (a failed turn is ``ok: false``)."""
-        if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
-            raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
-        with writing(slug):  # the turn writes the chat, events and costs
-            project = flow(slug)
-            tracker, runtime, model = runtime_for(project.store, body.runtime, body.model)
-            reply = chat_turn(project, runtime, tracker, body.text, model=model)
-        return {
-            "ok": reply.ok,
-            "reply": reply.reply,
-            "proposed": reply.action.model_dump() if reply.action is not None else None,
-            "stop_reason": reply.stop_reason,
-            "reason": reply.reason,
-            "cost_usd": reply.cost_usd,
-        }
+        return scoping_routes.chat(context, slug, body)
 
     @app.get("/projects/{slug}/chat")
-    def chat_history(slug: str, limit: int = Query(default=50, ge=1, le=500)) -> dict[str, Any]:
+    def chat_history(
+        slug: str,
+        limit: int = Query(
+            default=scoping_routes.CHAT_HISTORY_DEFAULT, ge=1, le=scoping_routes.CHAT_HISTORY_MAX
+        ),
+    ) -> dict[str, Any]:
         """The most recent chat messages, oldest first."""
-        messages = ProjectStore.open(root, slug).read("chat")[-limit:]
-        return {"messages": [m.model_dump(mode="json") for m in messages]}
+        return scoping_routes.chat_history(context, slug, limit)
 
     @app.get("/projects/{slug}/events")
     def events(
