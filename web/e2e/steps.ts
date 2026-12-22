@@ -1,6 +1,6 @@
 // Steps every journey shares: what a person does on the pages, by role and label.
-// The synthesis rule in script.json names paper ids (p-…). Ingest derives them from the fixture
-// PDFs in web/e2e/fixtures, so editing a fixture changes them: update the rule to match.
+// The synthesis and appraisal rules in script.json name paper ids (p-…). Ingest derives them from
+// the fixture PDFs in web/e2e/fixtures, so editing a fixture changes them: update the rules to match.
 import { expect, type Locator, type Page } from "@playwright/test";
 
 export const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
