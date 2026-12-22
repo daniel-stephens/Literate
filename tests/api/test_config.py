@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -98,6 +100,33 @@ def test_route(backend: ApiBackend, tmp_path: Path) -> None:
     assert {r["name"] for r in body["runtimes"]} >= {"openai", "anthropic", "codex"}
     assert body["budget_env"] == "LITERATE_BUDGET_USD"
     assert body["fallback_price"] == {"input_usd": 20.0, "output_usd": 120.0}
+
+
+def test_both_servers_report_the_same_config_and_no_secret(
+    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """H10-4h (#496): ``GET /config`` on Django is the same facts as on FastAPI (both answer
+    :func:`server_config`), with no key, and none of the Django server's own secrets."""
+    secrets = {
+        "OPENAI_API_KEY": "sk-very-secret-value",
+        "SCOPUS_API_KEY": "scopus-secret",
+        "IEEE_API_KEY": "ieee-secret",
+        "DJANGO_SECRET_KEY": "django-secret-key-value",
+        "REDIS_URL": "redis://:redis-secret@cache:6379/0",
+        "LITERATE_LOCAL_API_KEY": "local-secret",
+    }
+    for name, value in secrets.items():
+        monkeypatch.setenv(name, value)
+    response = backend.client().get("/config")
+    assert response.status_code == 200
+    assert response.json() == server_config()
+    for value in (*secrets.values(), "redis-secret"):
+        assert value not in response.text
+    database_url = os.environ.get("DATABASE_URL", "")
+    password = urlsplit(database_url).password
+    assert database_url not in response.text and (
+        not password or f":{password}@" not in response.text
+    )
 
 
 def test_a_broken_connector_factory_is_a_problem_not_a_500(
