@@ -26,8 +26,8 @@ a test that opens `ProjectStore` itself uses `backend.open` instead, and one tha
 disk is marked `@pytest.mark.folder_only("why")`. H10-4a is ported (#487).
 
 A group may be ported in parts: `PARTS` in `tests/api/backends.py` gives each of its routes a part
-by the module of its function, and `UNPORTED` names the parts. H10-4d is ported as H10-4d1 (the
-`app.*` screening routes, #497, ported) and H10-4d2 (`fulltext.*` and `dual.*`, #498).
+by the module of its function, and `UNPORTED` names the parts. H10-4d is ported in two parts:
+H10-4d1 (the `app.*` screening routes, #497) and H10-4d2 (`fulltext.*` and `dual.*`, #498).
 
 | method | path | function | group | lock | stream |
 |---|---|---|---|---|---|
