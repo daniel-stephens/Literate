@@ -82,6 +82,12 @@ read checks the hash, and a write of the same bytes rewrites a damaged copy (`de
 U+0000 is stripped from text where it enters (PDF page text, attachment text), and the Postgres
 store refuses a value still holding one (`NulCharacterError`, a `StoreError`) before writing.
 
+## Jobs (H10-5)
+
+| table | columns | key and notes |
+|---|---|---|
+| `jobs` | `project_id`, `job_id` text, `kind`, `name`, `stage` null, `args` JSONB, `files_dir`, `state` (`queued`, `running`, `done`, `failed`), `result` JSONB null, `error` null, `worker` (`<hostname>:<pid>:<thread>` that runs it) null, `queued`, `started` null, `ended` null | unique `(project_id, job_id)`. Not a record of the review (the `job.*` events are): the worker updates `state` as the job runs. A project with a `queued` or `running` row refuses writes. |
+
 ## The data bundle
 
 `layout_files(names)` renders the same paths and bytes the folder store would hold: `project.yaml`

@@ -24,6 +24,8 @@ dependencies = [
     "django-ninja==1.8.0",
     "psycopg[binary]==3.3.10",
     "dj-database-url==3.2.0",
+    "celery[redis]==5.7.0",  # the redis extra brings kombu's Redis transport (and its packaging pin)
+    "redis==8.2.1",
 ]
 
 [project.optional-dependencies]
@@ -68,6 +70,10 @@ strict = true
 warn_unreachable = true
 mypy_path = "src"
 packages = ["literate", "literate_server"]
+
+[[tool.mypy.overrides]]
+module = ["celery", "celery.*"]  # Celery ships no type information
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

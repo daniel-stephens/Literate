@@ -118,10 +118,18 @@ def run_job(kind: str, env: JobEnv, args: dict[str, Any]) -> Any:
     return fn(env, args)
 
 
-def _submit_lock(store: Store) -> threading.Lock:
+def submit_lock(store: Store) -> threading.Lock:
     """The lock every runner on one project holds while it picks an id and writes job.queued."""
     with _SUBMIT_LOCKS_GUARD:
         return _SUBMIT_LOCKS.setdefault(store.location, threading.Lock())
+
+
+def job_event(kind: str, job_id: str, name: str, stage: str | None, **extra: object) -> Event:
+    """The ``job.*`` event every job manager writes (``error`` on ``job.failed``), so a job's
+    events are the same whichever server ran it."""
+    return Event(
+        kind=kind, stage=stage, by=JOB_ACTOR, data={"job_id": job_id, "name": name, **extra}
+    )
 
 
 def next_job_number(store: Store) -> int:
@@ -204,7 +212,7 @@ class JobRunner:
             raise RuntimeError("the job runner is closed")
         # the runner's lock orders this with its own job events; the project's submit lock keeps
         # two runners on one project from reading the same next id
-        with self._lock, _submit_lock(self._store):
+        with self._lock, submit_lock(self._store):
             number = max(self._next, next_job_number(self._store))
             self._next = number + 1
             job_id = f"job-{number:04d}"
@@ -293,12 +301,5 @@ class JobRunner:
 
     def _record(self, kind: str, job_id: str, name: str, **extra: object) -> None:
         with self._lock:
-            self._store.append(
-                "events",
-                Event(
-                    kind=kind,
-                    stage=self._stages.get(job_id, self._stage),
-                    by=JOB_ACTOR,
-                    data={"job_id": job_id, "name": name, **extra},
-                ),
-            )
+            stage = self._stages.get(job_id, self._stage)
+            self._store.append("events", job_event(kind, job_id, name, stage, **extra))

@@ -140,6 +140,48 @@ def runtime_chooser(build_runtime: RuntimeFactory) -> RuntimeFor:
     return runtime_for
 
 
+def busy(slug: str) -> TransitionError:
+    """The refusal of a write while a job of the project is queued or running (409)."""
+    return TransitionError(f"a scoping run is in progress for {slug!r}; wait for it")
+
+
+class JobManager(Protocol):
+    """How a server runs the jobs its routes start (:func:`literate.api.projects.start_job`):
+    :class:`Projects` in this process (the FastAPI app), or the Django server's Celery jobs, whose
+    state is in Postgres so every web process agrees (H10-5)."""
+
+    @property
+    def after_job(self) -> Callable[[], None] | None:
+        """The hook for a job runner a route builds itself (the upload's)."""
+        ...
+
+    def start(
+        self,
+        store: Store,
+        name: str,
+        kind: str,
+        args: dict[str, Any],
+        *,
+        stage: str,
+        runtime_for: RuntimeFor | None,
+    ) -> str:
+        """Queue the job kind ``kind`` with ``args``; the project is busy until it ends."""
+        ...
+
+    def status(self, slug: str, job_id: str) -> dict[str, Any]:
+        """The job's state (``running``, ``done`` or ``failed``) and, once ended, its result and
+        error (:class:`JobNotFoundError` for an unknown job)."""
+        ...
+
+    def refuse_if_busy(self, slug: str) -> None:
+        """Raise :class:`TransitionError` (409) while a job of the project is queued or runs."""
+        ...
+
+    def close(self) -> None:
+        """Let the jobs this manager started finish."""
+        ...
+
+
 class Projects:
     """Per-project job runners and the "a run is in progress" flag, in this process: the FastAPI
     app's job manager (one local user). Jobs are started by kind (:mod:`literate.api.jobs`) with
@@ -237,7 +279,7 @@ class Projects:
         """Raise if a run is in progress for the project."""
         with self._lock:
             if slug in self._busy:
-                raise TransitionError(f"a scoping run is in progress for {slug!r}; wait for it")
+                raise busy(slug)
 
     def claim(self, slug: str) -> None:
         """Mark the project busy until :meth:`release` (call under the project's write lock)."""
@@ -303,7 +345,7 @@ class ApiContext:
     slug that cannot be a project (422) before any lock is taken."""
     runtime_for: RuntimeFor
     """``(tracker, runtime, model)`` for an agent run: the request's choice, else the config's."""
-    projects: Projects
+    projects: JobManager
     """The server's job manager, for agent runs in the background."""
     store_type: type[Store] = field(default=ProjectStore)
     """The store the server keeps projects in."""

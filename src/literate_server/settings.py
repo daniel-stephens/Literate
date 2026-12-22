@@ -23,7 +23,7 @@ LITERATE_ENV = CONFIG.env
 DEBUG = CONFIG.debug
 SECRET_KEY = CONFIG.secret_key
 ALLOWED_HOSTS = list(CONFIG.allowed_hosts)
-REDIS_URL = CONFIG.redis_url  # read and validated; used from H10-5 (Celery)
+REDIS_URL = CONFIG.redis_url
 LITERATE_FILES_DIR = CONFIG.files_dir
 
 INSTALLED_APPS = [
@@ -54,6 +54,21 @@ _database: dict[str, Any] = dict(dj_database_url.parse(CONFIG.database_url, conn
 _database.setdefault("OPTIONS", {})["connect_timeout"] = 5
 DATABASES = {"default": _database}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Celery (literate_server.celery): jobs are sent to the worker through Redis. Without REDIS_URL (a
+# laptop without the compose stack, or the tests, which run an in-process worker) the broker is in
+# memory and only a worker in the same process sees the jobs. A job's state is in Postgres (`jobs`),
+# so nothing is stored in a result backend. One job at a time per worker process, taken when it
+# starts (a job cut off by a stopped worker is failed when the worker starts again,
+# literate_server.jobs.recover).
+CELERY_BROKER_URL = REDIS_URL or "memory://"
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_WORKER_HIJACK_ROOT_LOGGER = False
+# a pool process looks for lost jobs as it starts (literate_server.jobs.reap_lost): give it longer
+# than the database's connect timeout before Celery kills it (default 4 s)
+CELERY_WORKER_PROC_ALIVE_TIMEOUT = 15
 
 USE_TZ = True
 TIME_ZONE = "UTC"

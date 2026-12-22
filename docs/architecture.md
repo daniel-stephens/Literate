@@ -602,6 +602,41 @@ but its name and arguments, which pass through JSON (`job_args`) even in-process
 behind `ctx.projects` has `start(...)` and `status(slug, job_id)`; `Projects` runs jobs on an
 in-process `JobRunner` per project. The event names (`run scoping`, …) and numbering are unchanged.
 
+### Jobs on the Django server (`literate_server.jobs`, `literate_server.celery`, H10-5)
+
+The Django server's job manager is `CeleryJobs`. `start` (under the project's advisory write lock,
+which is what keeps two web processes from taking one job id) writes `job.queued` and a `jobs` row
+in state `queued`, then sends the row's id to the Celery worker (`literate.run_job`, broker
+`REDIS_URL`). The worker takes the row (`running`, under `SELECT … FOR UPDATE`, so a second message
+for it does nothing), writes `job.started`, runs the kind with the row's arguments, a fresh
+`PostgresStore` and a runtime built from the person's choice, then writes `job.done` or `job.failed`
+and ends the row (`done`/`failed`, with the result as JSON or the error). The events are the ones
+`JobRunner` writes (`job_event`). The 409 on writes (`refuse_if_busy`) and `GET …/jobs/{id}` read the
+row, so every web process agrees; a job reads `running` until its row ends, after its end event.
+If the message cannot be sent, the job is recorded `failed` ("the job could not be queued: …") and
+the request fails (500), leaving the project free.
+
+When the worker starts (`worker_ready`), `recover()` fails every `running` row: `job.failed` with
+"the worker stopped before the job ended", and when the kind drafts its checkpoint (`DRAFTS` in
+`literate.api.jobs`) and the project is still drafting it, the checkpoint goes to `failed` with that
+reason, so the person sees why and can start it again; what the job wrote before (records, costs)
+is kept. `queued` rows are sent again (their message may have gone with the worker). A pool process
+that dies mid-job (killed for memory, a crash) is replaced without a worker restart: each row keeps
+what ran it (`worker`, `<hostname>:<pid>:<thread>`), and every new pool process (`worker_process_init`)
+fails the running rows of its host whose process is gone (`reap_lost`), in the same way. A job's
+end (its event, then its row) is written with retries on new connections for about 30 s, so a
+database restart does not leave it `running`; if the database stays away longer, the next job the
+same process takes fails the stale row. A job that fails because it lost its database fails the
+checkpoint it was drafting too. Each row is claimed (`FOR UPDATE SKIP LOCKED`) before it is
+recorded as cut off, so two processes never record it twice, and recovery skips (and logs) a
+project it cannot record rather than stopping. This assumes
+one worker service, as the compose files run. The upload's ingest still runs inside its request on
+a `JobRunner` (the route waits for it), with `connections.close_all` as its `after_job`.
+
+The web image runs `LITERATE_WEB_WORKERS` uvicorn processes (default 2) and no background job, so
+it has no shutdown hook. In the tests a session-wide Celery worker runs in the test process on the
+in-memory broker (`tests/api/backends.py`); no Redis is needed.
+
 ## HTTP API (`literate.api.app`, H1-4a)
 
 `create_app(projects_dir)` is a FastAPI app over `ProjectFlow`, served by `literate serve` (127.0.0.1:8000

@@ -19,6 +19,11 @@ that build a project with them) use the Postgres store; a test that opens ``Proj
 uses ``backend.open`` instead. A test that must reach past the API into the folder (files on
 disk) is marked ``@pytest.mark.folder_only("why")`` and runs on FastAPI only.
 
+**Jobs on Django run in Celery.** The first Django client starts one Celery worker for the session,
+in this process, on the in-memory broker (no Redis): its threads run the jobs the routes send, as
+the worker service does, with the client's runtime factory. A test ends by waiting for the jobs its
+servers started, then empties the tables.
+
 On Django the database is touched only once a test sends a request to a ported route or opens a
 store, and the store's tables are emptied after such a test (``TRUNCATE``), so a test skipped at
 its first request costs no database work. Requests run on their own threads with their own
@@ -221,8 +226,12 @@ class ApiBackend:
     ) -> ApiClient:
         from django.http import HttpRequest, HttpResponse
 
+        from literate_server import jobs
         from literate_server.api import create_api
 
+        self.request.getfixturevalue("celery_worker")
+        jobs.use_runtime_factory(runtime_factory)
+        self._stack.callback(jobs.use_runtime_factory, None)
         api = create_api(
             root, runtime_factory, urls_namespace=f"api-{id(self)}-{len(self._contexts)}"
         )
@@ -304,6 +313,26 @@ def _handler_for(api: Any) -> Any:
             return request, error
 
     return Handler()
+
+
+@pytest.fixture(scope="session")
+def celery_worker() -> Iterator[Any]:
+    """One Celery worker for the session, in this process, on the in-memory broker: four threads
+    running the jobs the Django server sends. The worker's start-up recovery is not connected (a
+    test calls ``literate_server.jobs.recover`` itself)."""
+    from celery.contrib.testing.worker import start_worker
+    from celery.signals import worker_ready
+
+    from literate_server import jobs
+    from literate_server.celery import app
+
+    app.conf.broker_url = "memory://"
+    # recovery is connected to the worker's start (a test, since every Django test needs it)
+    assert worker_ready.disconnect(jobs._on_worker_ready)
+    with start_worker(
+        app, pool="threads", concurrency=4, perform_ping_check=False, shutdown_timeout=30
+    ) as worker:
+        yield worker
 
 
 @pytest.fixture(params=BACKENDS)

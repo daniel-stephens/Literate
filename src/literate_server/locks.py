@@ -7,8 +7,8 @@ no transaction: the store commits each write as it makes it, as the folder store
 made before an error are kept (an LLM call's cost and its ``agent.run`` event survive a failure)
 and a job thread sees what the request wrote. If the release fails, the connection is closed,
 which ends the session and so releases the lock; a dropped connection releases it the same way.
-A run in progress is still refused in-process (``Projects.refuse_if_busy``) until H10-5 moves runs
-to Celery.
+A write while a job of the project is queued or running is refused from the ``jobs`` table
+(``CeleryJobs.refuse_if_busy``), which every web process reads.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from contextlib import AbstractContextManager, contextmanager
 
 from django.db import DatabaseError, connection
 
-from literate.api.context import Projects
+from literate.api.context import JobManager
 from literate.core.paths import validate_slug
 
 log = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ def project_lock(slug: str) -> Iterator[None]:
 
 
 def advisory_locks(
-    projects: Projects,
+    projects: JobManager,
 ) -> tuple[
     Callable[[str], AbstractContextManager[None]], Callable[[str], AbstractContextManager[None]]
 ]:

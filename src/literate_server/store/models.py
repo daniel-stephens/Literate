@@ -249,3 +249,39 @@ class AttachmentRow(BlobRow):
             ),
             models.UniqueConstraint(fields=["project", "withdrawn_as"], name="attachments_kept"),
         ]
+
+
+class JobRow(models.Model):
+    """A job the server started (H10-5): what the worker runs and where it stands. Not a record
+    of the review (the ``job.*`` events are); its state changes as the job runs: ``queued``,
+    ``running``, then ``done`` or ``failed``. A project with a queued or running job refuses
+    writes (409), in every web process."""
+
+    project = _project()
+    job_id: models.TextField[str, str] = models.TextField(db_collation=C)
+    kind: models.TextField[str, str] = models.TextField()
+    name: models.TextField[str, str] = models.TextField()
+    stage: models.TextField[str | None, str | None] = models.TextField(null=True)
+    args: models.JSONField[Any, Any] = models.JSONField()
+    files_dir: models.TextField[str, str] = models.TextField()
+    """The file volume the job's store opens (the web process's ``LITERATE_FILES_DIR``)."""
+    state: models.TextField[str, str] = models.TextField()
+    result: models.JSONField[Any, Any] = models.JSONField(null=True)
+    error: models.TextField[str | None, str | None] = models.TextField(null=True)
+    worker: models.TextField[str | None, str | None] = models.TextField(null=True)
+    queued: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+    started: models.DateTimeField[datetime | None, datetime | None] = models.DateTimeField(
+        null=True
+    )
+    ended: models.DateTimeField[datetime | None, datetime | None] = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "jobs"
+        constraints = [
+            models.UniqueConstraint(fields=["project", "job_id"], name="jobs_key"),
+            models.CheckConstraint(
+                condition=models.Q(state__in=["queued", "running", "done", "failed"]),
+                name="jobs_state",
+            ),
+        ]
+        indexes = [models.Index(fields=["project", "state"], name="jobs_project_state")]

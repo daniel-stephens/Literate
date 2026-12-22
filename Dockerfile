@@ -32,4 +32,6 @@ COPY --from=web /web/dist /app/web/dist
 WORKDIR /app
 USER literate
 EXPOSE 8000
-CMD ["uvicorn", "literate_server.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "10"]
+# LITERATE_WEB_WORKERS web processes (default 2; jobs run in the worker, `celery -A
+# literate_server.celery worker`, from this same image).
+CMD ["sh", "-c", "exec uvicorn literate_server.asgi:application --host 0.0.0.0 --port 8000 --workers ${LITERATE_WEB_WORKERS:-2} --timeout-graceful-shutdown 10"]
