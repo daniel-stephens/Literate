@@ -24,7 +24,7 @@ from literate.core.brief import BriefMissingError
 from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.guide import GuideError
-from literate.core.jobs import JobEnv, JobRunner, job_args, run_job
+from literate.core.jobs import JobEnv, JobRunner, job_args, job_kinds, run_job
 from literate.core.machine import TransitionError
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import ProtocolError
@@ -217,8 +217,11 @@ class Projects:
         ``job.failed`` is written, so no write lands between the run and its record.
 
         Raises:
+            KeyError: no job kind is registered under ``kind`` (nothing is queued).
             TypeError: ``args`` cannot be written as JSON (nothing is queued).
         """
+        if kind not in job_kinds():
+            raise KeyError(f"no job kind {kind!r}")
         args = job_args(args)  # what a worker in another process would receive
         env = JobEnv(store, runtime_for)
         slug = store.slug

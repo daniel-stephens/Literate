@@ -42,6 +42,7 @@ from literate.core.jobs import (
     JobEnv,
     job_args,
     job_event,
+    job_kinds,
     next_job_number,
     run_job,
     submit_lock,
@@ -98,9 +99,12 @@ class CeleryJobs:
         one id. ``runtime_for`` is not used: the worker builds the runtime from ``args``.
 
         Raises:
+            KeyError: no job kind is registered under ``kind`` (nothing is written).
             TypeError: ``args`` cannot be written as JSON (nothing is written).
             Exception: the message could not be sent; the job is recorded ``failed`` first.
         """
+        if kind not in job_kinds():
+            raise KeyError(f"no job kind {kind!r}")
         args = job_args(args)
         self._started = True
         with submit_lock(store):

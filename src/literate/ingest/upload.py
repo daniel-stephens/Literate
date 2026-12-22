@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import ProjectFlow
-from literate.core.jobs import JobEnv, JobRunner, job_kind, run_job
+from literate.core.jobs import JobEnv, JobRunner, job_args, job_kind, run_job
 from literate.core.machine import TransitionError, require_human
 from literate.core.paths import validate_filename
 from literate.ingest.ingest import IngestError, IngestResult, ingest_file
@@ -159,7 +159,7 @@ def upload_data(
         store.add_file(name, data)
     with JobRunner(store, stage=machine.current_checkpoint, after_job=after_job) as runner:
         for name, _ in files:
-            args = {"file": name, "by": by}
+            args = job_args({"file": name, "by": by})
             runner.submit(f"ingest {name}", partial(run_job, INGEST, JobEnv(store), args))
         outcomes = runner.wait()
     items = []

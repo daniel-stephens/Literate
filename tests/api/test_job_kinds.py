@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
 
@@ -61,8 +60,6 @@ def test_routes_start_jobs_only_through_the_registry() -> None:
         if path.name != "context.py":
             for call in ("JobRunner(", ".runner(", ".claim("):
                 assert call not in text, (path.name, call)
-        for match in re.finditer(r"start_job\(\s*ctx,[^)]*?jobs\.([A-Z_]+)", text):
-            assert getattr(jobs, match.group(1)) in KINDS, (path.name, match.group(1))
 
 
 def test_a_started_job_runs_its_kind_with_json_args(tmp_path: Path) -> None:
@@ -141,3 +138,12 @@ def test_a_cut_off_job_fails_only_the_checkpoint_it_drafts(tmp_path: Path) -> No
         {"job_id": "job-0001", "name": "explore scoping", "error": CUT_OFF},
         {"job_id": "job-0002", "name": "run scoping", "error": CUT_OFF},
     ]
+
+
+def test_an_unknown_kind_queues_nothing(tmp_path: Path) -> None:
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    projects = Projects()
+    with pytest.raises(KeyError, match="no job kind"):
+        projects.start(store, "bad", "no.such-kind", {}, stage="scoping", runtime_for=None)
+    assert not projects.is_busy("demo")
+    assert not [e for e in store.read("events") if e.kind == JOB_QUEUED]

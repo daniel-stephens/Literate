@@ -176,6 +176,20 @@ def test_a_job_that_cannot_be_queued_is_failed_and_frees_the_project(
     assert edited.status_code != 409
 
 
+def test_an_unknown_kind_writes_nothing(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from literate_server.jobs import CeleryJobs
+
+    store = backend.open("demo")
+    with pytest.raises(KeyError, match="no job kind"):
+        CeleryJobs(tmp_path).start(store, "bad", "no.such-kind", {}, stage="scoping")
+    assert not [e for e in store.read("events") if e.kind == JOB_QUEUED]
+
+
 def test_the_web_image_runs_several_processes(backend: ApiBackend) -> None:
     """No request depends on one process now, so the image and the dev stack run two."""
     compose = (ROOT / "compose.dev.yaml").read_text(encoding="utf-8")
