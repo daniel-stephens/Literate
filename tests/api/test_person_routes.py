@@ -344,7 +344,7 @@ def test_more_refusals(client: TestClient, tmp_path: Path) -> None:
 def test_upload_name_clash_and_size(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from literate.api import app as api
+    from literate.api import gather as api
 
     flow = _at_upload(tmp_path)
     flow.store.add_file("paper.pdf", make_pdf([["the first"]]))
@@ -359,7 +359,7 @@ def test_upload_name_clash_and_size(
 def test_the_chunked_cap_refuses_a_body_without_a_length(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from literate.api import app as api
+    from literate.api import gather as api
 
     flow = _at_upload(tmp_path)
     monkeypatch.setattr(api, "MAX_UPLOAD_BYTES", 100)
@@ -498,3 +498,34 @@ def test_adopting_a_guide_for_changed_criteria_is_refused(
     response = client.post("/projects/filt/screening/guide/adopt", json={"by": HUMAN, "version": 1})
     assert response.status_code == 422 and "criteria have changed" in response.text
     assert client.get("/projects/filt/screening/guide").json()["adopted"] is None
+
+
+def test_the_upload_passes_the_servers_after_job_hook(
+    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Django the hook closes the ingest worker's connection (#489 R2-2)."""
+    from literate.api import gather
+
+    client = backend.client()
+    _at_upload(tmp_path)
+    calls: list[str] = []
+    hook = client.context.projects.after_job
+
+    def counting() -> None:
+        calls.append("after")
+        if hook is not None:
+            hook()
+
+    monkeypatch.setattr(client.context.projects, "_after_job", counting)
+    seen: list[object] = []
+    upload_data = gather.upload_data
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("after_job"))
+        return upload_data(*args, **kwargs)
+
+    monkeypatch.setattr(gather, "upload_data", spy)
+    pdf = make_pdf([["A paper about hooks"]])
+    response = client.put(f"/projects/up/files/paper.pdf?by={HUMAN}", content=pdf)
+    assert response.status_code == 200, response.text
+    assert seen == [counting] and calls == ["after"]

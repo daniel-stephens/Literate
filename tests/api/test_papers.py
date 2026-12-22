@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -86,6 +87,32 @@ def test_pdf_inline(client: TestClient) -> None:
     assert response.content == PDF
 
 
+def test_the_pdf_is_closed_and_named_as_in_fastapi(
+    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The handle ``open_file`` gave is closed once the body is sent, on both servers; a name
+    that needs quoting is sent as ``filename*``, an inline disposition either way."""
+    from literate.api import gather
+
+    client = backend.client()
+    client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
+    uploaded = client.put("/projects/demo/files/my study.pdf", params={"by": HUMAN}, content=PDF)
+    assert uploaded.status_code == 200, uploaded.text
+    opened: list[Any] = []
+    real = gather.open_file_of_paper
+
+    def spy(*args: Any) -> Any:
+        handle, name = real(*args)
+        opened.append(handle)
+        return handle, name
+
+    monkeypatch.setattr(gather, "open_file_of_paper", spy)
+    response = client.get(f"/projects/demo/papers/{_upload_id(client)}/pdf")
+    assert response.content == PDF
+    assert response.headers["content-disposition"] == "inline; filename*=utf-8''my%20study.pdf"
+    assert len(opened) == 1 and opened[0].closed
+
+
 def test_pages(client: TestClient) -> None:
     pages = client.get(f"/projects/demo/papers/{_upload_id(client)}/pages").json()["pages"]
     assert [p["page"] for p in pages] == [1, 2] and "Second page." in pages[1]["text"]
@@ -105,6 +132,7 @@ def test_not_found(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 404
 
 
+@pytest.mark.folder_only("deletes a page text file; the Postgres store keeps page text as a row")
 def test_missing_page_text_is_a_404(client: TestClient, tmp_path: Path) -> None:
     paper_id = _upload_id(client)
     for pages in (tmp_path / "demo" / "text").glob("*.pages.json"):

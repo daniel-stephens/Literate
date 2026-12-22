@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+import pytest
+
 from literate.core.flow import ProjectFlow
 from tests.api.backends import ApiBackend
 from tests.ingest.test_upload import HUMAN, _to_upload
@@ -69,6 +71,7 @@ def test_an_import_away_from_gather_upload_is_a_conflict(
     assert response.status_code == 409 and "gather.upload" in response.json()["detail"]
 
 
+@pytest.mark.folder_only("deletes a search run's file; the Postgres store keeps every run")
 def test_an_import_whose_run_is_gone_is_listed_as_missing(
     backend: ApiBackend, tmp_path: Path
 ) -> None:
