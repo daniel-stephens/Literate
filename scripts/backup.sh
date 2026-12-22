@@ -1,28 +1,30 @@
 #!/usr/bin/env bash
 # Back up a Literate compose stack's Postgres database and file volume (H11-2).
 #
-# Writes db.dump (pg_dump custom format), files.tar.gz, SHA256SUMS and manifest.json, then either
-# uploads them to S3 or leaves them in --local-dir (for dry runs and copy-prod-to-staging.sh).
+# Writes db.dump (pg_dump custom format), files.tar.gz, manifest.json and SHA256SUMS, then uploads
+# those four files to s3://BUCKET/PREFIX/<UTC timestamp>/ or leaves them in --local-dir (for a dry
+# run and for copy-prod-to-staging.sh). The stack keeps running.
 #
 # Usage:
-#   scripts/backup.sh --env prod [--compose compose.prod.yaml] [--env-file .env.prod]
-#                     [--bucket BUCKET [--prefix PREFIX]] [--local-dir DIR]
+#   scripts/backup.sh --env prod|staging [--compose FILE] [--env-file FILE]
+#                     (--bucket BUCKET [--prefix PREFIX] | --local-dir DIR)
 #
-# Optional environment variables:
-#   S3_ENDPOINT_URL   Custom S3 endpoint (e.g. local MinIO for restore tests)
-#   AWS_REGION        AWS region passed to the AWS CLI when set
+# Environment variables:
+#   BACKUP_BUCKET     The bucket when neither --bucket nor --local-dir is given (for cron)
+#   S3_ENDPOINT_URL   Another S3 service's address (a local MinIO in a rehearsal)
+#   AWS_REGION        Read by the AWS CLI itself
 set -euo pipefail
 umask 077
 
 usage() {
-  sed -n '2,13p' "$0" | sed -E 's/^# ?//'
+  sed -n '2,15p' "$0" | sed -E 's/^# ?//'
   exit "${1:-2}"
 }
 
 ENV_NAME=""
 COMPOSE_FILE=""
 ENV_FILE=""
-BUCKET="${BACKUP_BUCKET:-}"
+BUCKET=""
 PREFIX=""
 LOCAL_DIR=""
 
@@ -40,6 +42,18 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$ENV_NAME" ]] || { echo "error: --env is required (prod or staging)" >&2; usage 2; }
+if [[ -n "$BUCKET" && -n "$LOCAL_DIR" ]]; then
+  echo "error: pass --bucket or --local-dir, not both" >&2
+  exit 2
+fi
+# BACKUP_BUCKET is only a default: a backup asked into a local folder is never uploaded as well.
+if [[ -z "$BUCKET" && -z "$LOCAL_DIR" ]]; then
+  BUCKET="${BACKUP_BUCKET:-}"
+fi
+if [[ -z "$BUCKET" && -z "$LOCAL_DIR" ]]; then
+  echo "error: set --bucket (or BACKUP_BUCKET) or --local-dir" >&2
+  exit 2
+fi
 if [[ -z "$COMPOSE_FILE" ]]; then
   case "$ENV_NAME" in
     prod|production) COMPOSE_FILE="compose.prod.yaml" ;;
@@ -54,31 +68,16 @@ if [[ -z "$ENV_FILE" ]]; then
     *) ENV_FILE=".env.$ENV_NAME" ;;
   esac
 fi
-if [[ -z "$BUCKET" && -z "$LOCAL_DIR" ]]; then
-  echo "error: set --bucket (or BACKUP_BUCKET) or --local-dir" >&2
-  exit 2
-fi
 if [[ -n "$BUCKET" ]] && ! command -v aws >/dev/null 2>&1; then
-  echo "error: aws CLI is required for S3 uploads" >&2
+  echo "error: the aws CLI is required for an upload to S3" >&2
   exit 1
 fi
 [[ -f "$COMPOSE_FILE" ]] || { echo "error: compose file not found: $COMPOSE_FILE" >&2; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "error: env file not found: $ENV_FILE" >&2; exit 1; }
 
-read_env() {
-  local key="$1" default="${2:-}" line
-  line=$(grep -E "^${key}=" "$ENV_FILE" | tail -n 1 || true)
-  if [[ -n "$line" ]]; then
-    printf '%s' "${line#*=}"
-  else
-    printf '%s' "$default"
-  fi
-}
-
-PG_USER="$(read_env POSTGRES_USER literate)"
-PG_DB="$(read_env POSTGRES_DB literate)"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 PREFIX="${PREFIX:-$ENV_NAME}"
+FILES=(db.dump files.tar.gz manifest.json SHA256SUMS)
 
 WORKDIR=""
 cleanup() {
@@ -97,15 +96,23 @@ fi
 
 compose=(docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE")
 
-echo "Dumping Postgres (${PG_DB}) from ${COMPOSE_FILE}..." >&2
-"${compose[@]}" exec -T db pg_dump -U "$PG_USER" -d "$PG_DB" -Fc --no-owner --no-acl > "$OUT_DIR/db.dump"
+# The user and the database are the db container's own (POSTGRES_USER, POSTGRES_DB), so this
+# script never reads the env file's values and cannot disagree with Compose about them.
+echo "Dumping the database of ${COMPOSE_FILE}..." >&2
+"${compose[@]}" exec -T db sh -c \
+  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-acl' > "$OUT_DIR/db.dump"
 [[ -s "$OUT_DIR/db.dump" ]] || { echo "error: db.dump is empty" >&2; exit 1; }
 
-echo "Archiving file volume (/var/lib/literate/files)..." >&2
-"${compose[@]}" exec -T web tar -C /var/lib/literate/files -czf - . > "$OUT_DIR/files.tar.gz"
+# The server is still writing: tar exits 1 when a file changed or vanished while it was read. That
+# archive is still good (a file caught mid-write is one the next backup has whole), so only a
+# real failure (2 or more) stops the backup.
+echo "Archiving the file volume (/var/lib/literate/files)..." >&2
+"${compose[@]}" exec -T web sh -c \
+  'tar -C /var/lib/literate/files -czf - .; rc=$?
+   if [ "$rc" -eq 1 ]; then echo "warning: files changed while they were archived" >&2; exit 0; fi
+   exit "$rc"' > "$OUT_DIR/files.tar.gz"
 [[ -s "$OUT_DIR/files.tar.gz" ]] || { echo "error: files.tar.gz is empty" >&2; exit 1; }
 
-IMAGE_REF="$(read_env LITERATE_IMAGE "literate:${ENV_NAME}")"
 DB_BYTES="$(wc -c < "$OUT_DIR/db.dump" | tr -d ' ')"
 FILES_BYTES="$(wc -c < "$OUT_DIR/files.tar.gz" | tr -d ' ')"
 cat > "$OUT_DIR/manifest.json" <<EOF
@@ -113,8 +120,6 @@ cat > "$OUT_DIR/manifest.json" <<EOF
   "env": "${ENV_NAME}",
   "timestamp": "${STAMP}",
   "compose_file": "${COMPOSE_FILE}",
-  "database": "${PG_DB}",
-  "image": "${IMAGE_REF}",
   "db_bytes": ${DB_BYTES},
   "files_bytes": ${FILES_BYTES}
 }
@@ -131,12 +136,14 @@ EOF
 
 if [[ -n "$BUCKET" ]]; then
   DEST="s3://${BUCKET}/${PREFIX}/${STAMP}"
-  aws_args=(s3 cp --recursive "$OUT_DIR" "$DEST")
+  endpoint=()
   if [[ -n "${S3_ENDPOINT_URL:-}" ]]; then
-    aws_args+=(--endpoint-url "$S3_ENDPOINT_URL")
+    endpoint=(--endpoint-url "$S3_ENDPOINT_URL")
   fi
-  echo "Uploading backup to ${DEST}..." >&2
-  aws "${aws_args[@]}" >/dev/null
+  echo "Uploading the backup to ${DEST}..." >&2
+  for f in "${FILES[@]}"; do  # these four files only, whatever else the folder holds
+    aws s3 cp "$OUT_DIR/$f" "$DEST/$f" ${endpoint[@]+"${endpoint[@]}"} >/dev/null
+  done
   echo "$DEST"
 else
   echo "$OUT_DIR"

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Copy production's Postgres database and file volume into staging (H11-2).
 #
-# Production is read-only during the dump (web and worker stay up). Staging keeps its own
-# DJANGO_SECRET_KEY, DJANGO_ALLOWED_HOSTS, Redis instance and API keys.
+# Production is only read (two `exec` calls) and stays up. Staging keeps its own
+# DJANGO_SECRET_KEY, DJANGO_ALLOWED_HOSTS, Redis and API keys. Jobs that were queued in production
+# when it was dumped are marked failed in staging, so staging's worker does not run them with
+# staging's keys; jobs that were running are failed by the worker when it starts (H10-5b).
+# The script refuses a staging target that is in fact a production stack.
 #
 # Usage:
 #   scripts/copy-prod-to-staging.sh --yes-overwrite-staging
@@ -25,13 +28,23 @@ while [[ $# -gt 0 ]]; do
     --prod-env) PROD_ENV="${2:?missing value for --prod-env}"; shift 2 ;;
     --staging-compose) STAGING_COMPOSE="${2:?missing value for --staging-compose}"; shift 2 ;;
     --staging-env) STAGING_ENV="${2:?missing value for --staging-env}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "$0" | sed -E 's/^# ?//'; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed -E 's/^# ?//'; exit 0 ;;
     *) echo "error: unknown option: $1" >&2; exit 2 ;;
   esac
 done
 
 if [[ "$CONFIRMED" -ne 1 ]]; then
   echo "error: pass --yes-overwrite-staging to replace staging data with a copy of production" >&2
+  exit 2
+fi
+
+# restore.sh would refuse too, but only after production has been dumped: say so at once.
+TARGET="$(docker compose -f "$STAGING_COMPOSE" --env-file "$STAGING_ENV" config)" || {
+  echo "error: docker compose could not read $STAGING_COMPOSE with $STAGING_ENV" >&2
+  exit 1
+}
+if grep -Eq '^name: "?literate-prod"?$|LITERATE_ENV: "?production"?$' <<< "$TARGET"; then
+  echo "error: $STAGING_COMPOSE with $STAGING_ENV is a production stack; this script only writes to staging" >&2
   exit 2
 fi
 
@@ -48,6 +61,7 @@ trap 'rm -rf "$WORKDIR"' EXIT
   --env staging \
   --compose "$STAGING_COMPOSE" \
   --env-file "$STAGING_ENV" \
+  --fail-queued-jobs \
   --from "$WORKDIR"
 
 echo "Staging now holds a copy of production's database and files (keeping staging's secrets and Redis)." >&2
