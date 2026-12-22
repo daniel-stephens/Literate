@@ -1,0 +1,38 @@
+# Reverse proxy project (SPEC §3.10, H11-1): the only service listening on the internet.
+# Routes app.<domain> to literate-prod-web:8000 and staging.<domain> to literate-staging-web:8000.
+#
+#   docker network create literate-proxy  # once per host
+#   docker compose -f deploy/caddy/compose.yaml --env-file deploy/caddy/.env up -d
+name: literate-caddy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      LITERATE_DOMAIN: ${LITERATE_DOMAIN:?set LITERATE_DOMAIN (e.g. example.org)}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL for Let's Encrypt certificates}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  proxy:
+    external: true
+    name: literate-proxy
