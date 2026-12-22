@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from literate.api import jobs
 from literate.api.context import ApiContext, InputError, RecordNotFoundError
 from literate.api.projects import HumanAction, start_job
 from literate.core.machine import ApprovalError
@@ -34,7 +35,7 @@ from literate.ingest.imports import (
     imported_runs,
 )
 from literate.ingest.upload import UploadError, upload_data
-from literate.stages.search import edit_query_plan, prepare_plan_edit
+from literate.stages.search import prepare_plan_edit
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 """Largest PDF one upload request may carry."""
@@ -105,11 +106,10 @@ def edit_plan(ctx: ApiContext, slug: str, body: PlanEdit) -> dict[str, Any]:
             prepare_plan_edit(project, queries, body.by)
         except ApprovalError as exc:  # a non-person id is a bad input (422)
             raise InputError(str(exc)) from exc
-
-        def job() -> dict[str, Any]:
-            return {"plan_version": edit_query_plan(project, queries, body.by)}
-
-        return start_job(ctx, slug, project, "edit queries", job, stage="gather.search")
+        args = {"queries": queries, "by": body.by}
+        return start_job(
+            ctx, project.store, "edit queries", jobs.QUERIES_EDIT, args, stage="gather.search"
+        )
 
 
 def upload_too_big() -> InputError:

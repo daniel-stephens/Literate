@@ -17,12 +17,20 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.flow import ProjectFlow
-from literate.core.jobs import JobRunner
+from literate.core.jobs import JobEnv, JobRunner, job_kind, run_job
 from literate.core.machine import TransitionError, require_human
 from literate.core.paths import validate_filename
 from literate.ingest.ingest import IngestError, IngestResult, ingest_file
 
 CHECKPOINT = "gather.upload"
+INGEST = "ingest"
+"""The job kind that ingests one stored upload (:mod:`literate.core.jobs`)."""
+
+
+@job_kind(INGEST)
+def ingest_job(env: JobEnv, args: dict[str, object]) -> IngestResult:
+    """Ingest the stored upload ``args["file"]`` as ``args["by"]`` (:func:`ingest_file`)."""
+    return ingest_file(env.store, str(args["file"]), by=str(args["by"]))
 
 
 class UploadError(ValueError):
@@ -151,7 +159,8 @@ def upload_data(
         store.add_file(name, data)
     with JobRunner(store, stage=machine.current_checkpoint, after_job=after_job) as runner:
         for name, _ in files:
-            runner.submit(f"ingest {name}", partial(ingest_file, store, name, by=by))
+            args = {"file": name, "by": by}
+            runner.submit(f"ingest {name}", partial(run_job, INGEST, JobEnv(store), args))
         outcomes = runner.wait()
     items = []
     for (name, _), outcome in zip(files, outcomes, strict=True):
