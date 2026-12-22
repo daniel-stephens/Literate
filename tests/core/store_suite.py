@@ -402,6 +402,10 @@ class StoreSuite:
         assert store.read_report_artifact("papers.csv") == "id,title\n"
         assert store.read_report_artifact("prisma.json") == '{"identified": 10}'
         assert store.read_report_artifact_bytes("availability.zip") == b"PK\x03\x04\xff"
+        with store.open_report_artifact("availability.zip") as handle:
+            assert handle.read() == b"PK\x03\x04\xff"
+        with pytest.raises(UnknownRecordError):
+            store.open_report_artifact("methods.md")
         info = store.report_artifact_info("availability.zip")
         assert info is not None and (info.name, info.size) == ("availability.zip", 5)
         for bad in ["../../evil.txt", "report.v001.md"]:

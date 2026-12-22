@@ -544,18 +544,17 @@ class PostgresStore:
     def open_file(self, name: str) -> BinaryIO:
         """An upload opened for binary reading, checked against its hash first; the caller closes
         it. UnknownRecordError: none; CorruptProjectError: missing or damaged."""
-        row = self._file(name)
+        return self._open(self._file(name), f"file {name}")
+
+    def _open(self, row: m.BlobRow, what: str) -> BinaryIO:
+        """The bytes a row points at, opened and checked against its hash (read in chunks)."""
         try:
             handle = (self._root / row.volume_path).open("rb")
         except FileNotFoundError as exc:
-            raise CorruptProjectError(
-                f"file {name}: its bytes are missing from the volume"
-            ) from exc
+            raise CorruptProjectError(f"{what}: its bytes are missing from the volume") from exc
         if hashlib.file_digest(handle, "sha256").hexdigest() != row.sha256:
             handle.close()
-            raise CorruptProjectError(
-                f"file {name}: its bytes on the volume do not match their hash"
-            )
+            raise CorruptProjectError(f"{what}: its bytes on the volume do not match their hash")
         handle.seek(0)
         return handle
 
@@ -630,6 +629,14 @@ class PostgresStore:
             return data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise CorruptProjectError(f"report artefact {name} is not valid UTF-8") from exc
+
+    def open_report_artifact(self, name: str) -> BinaryIO:
+        """An artefact opened for binary reading, checked against its hash first; the caller
+        closes it. UnknownRecordError: not generated; CorruptProjectError: missing or damaged."""
+        row = self._artifact(name)
+        if row is None:
+            raise UnknownRecordError(f"report artefact {name!r} has not been generated")
+        return self._open(row, f"report artefact {name}")
 
     def report_artifact_info(self, name: str) -> StoredFile | None:
         """Name, size and time of an artefact, or ``None`` if not generated."""
