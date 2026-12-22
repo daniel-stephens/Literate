@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from literate.api.reports import DOWNLOAD_CHUNK_BYTES, download_chunks
 from literate.core.flow import ProjectFlow
 from literate.export.report import EXPORT_FILES
 from tests.api.backends import ApiBackend
@@ -64,6 +67,42 @@ def test_an_export_is_listed_and_each_file_downloads(client: TestClient, flow: P
     }
     for name, kind in kinds.items():
         assert client.get(f"/projects/rev/reports/{name}").headers["content-type"].startswith(kind)
+    archive = client.get("/projects/rev/reports/availability.zip")  # binary, streamed
+    assert archive.content == flow.store.read_report_artifact_bytes("availability.zip")
+    assert archive.headers["content-length"] == str(files["availability.zip"]["bytes"])
+
+
+def test_a_download_closes_the_stores_handle(
+    client: TestClient, flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The handle ``open_report`` gave is closed once the body is sent, on both servers."""
+    from literate.api import reports
+
+    assert client.post("/projects/rev/export").status_code == 200
+    opened: list[Any] = []
+    real = reports.open_report
+
+    def spy(*args: Any) -> Any:
+        handle, headers, media_type = real(*args)
+        opened.append(handle)
+        return handle, headers, media_type
+
+    monkeypatch.setattr(reports, "open_report", spy)
+    got = client.get("/projects/rev/reports/availability.zip")
+    assert got.content == flow.store.read_report_artifact_bytes("availability.zip")
+    assert len(opened) == 1 and opened[0].closed
+
+
+def test_a_download_is_read_in_chunks_and_the_file_closed() -> None:
+    handle = io.BytesIO(b"x" * (2 * DOWNLOAD_CHUNK_BYTES + 1))
+    chunks = list(download_chunks(handle))
+    assert [len(c) for c in chunks] == [DOWNLOAD_CHUNK_BYTES, DOWNLOAD_CHUNK_BYTES, 1]
+    assert handle.closed
+    early = io.BytesIO(b"x" * (2 * DOWNLOAD_CHUNK_BYTES))
+    stream = download_chunks(early)
+    next(stream)
+    stream.close()  # a client that disconnects part way
+    assert early.closed
 
 
 def test_report_md_is_the_latest_report_version(client: TestClient, flow: ProjectFlow) -> None:

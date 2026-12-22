@@ -973,6 +973,18 @@ class ProjectStore:
             raise UnknownRecordError(f"report artefact {name!r} has not been generated")
         return target.read_bytes()
 
+    def open_report_artifact(self, name: str) -> BinaryIO:
+        """A report artefact opened for binary reading; the caller closes it. A regeneration
+        replaces the file, so an open handle keeps reading the bytes it was opened on.
+
+        Raises:
+            UnknownRecordError: Not generated yet.
+        """
+        try:
+            return self._artifact_file(name).open("rb")
+        except FileNotFoundError as exc:
+            raise UnknownRecordError(f"report artefact {name!r} has not been generated") from exc
+
     def report_artifact_info(self, name: str) -> StoredFile | None:
         """Name, size and time of a report artefact, or ``None`` if it has not been generated.
 

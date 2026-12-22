@@ -156,3 +156,72 @@ def test_a_person_judges_an_item_left_to_them_and_corrects_a_design(
     )
     assert fixed.status_code == 200 and fixed.json()["recorded"]["design"] == "case study"
     assert client.post("/projects/sys/checkpoints/appraisal/approve", json={"by": HUMAN}).is_success
+
+
+WRITES: tuple[tuple[str, dict[str, Any]], ...] = (
+    ("run", {}),
+    ("confirm", {"by": HUMAN, "study": "s1", "item": "1"}),
+    ("confirm-study", {"by": HUMAN, "study": "s1"}),
+    ("override", {"by": HUMAN, "study": "c", "item": "1", "judgement": "no", "reason": "r"}),
+    ("design", {"by": HUMAN, "study": "c", "design": "case study", "reason": "one team"}),
+)
+
+
+def test_appraisal_writes_wait_for_a_run_and_the_view_answers(
+    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """H10-4f (#494): on both servers every appraisal write is refused while the agent's run
+    holds the project, and nothing is written; the view still answers."""
+    import threading
+
+    monkeypatch.delenv(AUTO_APPROVE_ENV, raising=False)
+    monkeypatch.setenv("LITERATE_RUNTIME", "fake")
+    stage.at_appraisal(tmp_path)
+    started, release = threading.Event(), threading.Event()
+
+    def factory(name: str, tracker: CostTracker) -> Any:
+        def turn(messages: Any) -> FakeTurn:
+            started.set()
+            assert release.wait(5)
+            study = "s1" if "Report id: a" in (messages[0].content or "") else "c"
+            return FakeTurn.final(stage._output(study))
+
+        return FakeRuntime(turn, tracker)
+
+    client = backend.client(factory, raise_server_exceptions=False)
+    job_id = client.post("/projects/sys/appraisal/run", json={}).json()["job_id"]
+    assert started.wait(5)
+    try:
+        events = len(backend.open("sys").read("events"))
+        appraisals = len(backend.open("sys").read("appraisals"))
+        for path, body in WRITES:
+            response = client.post(f"/projects/sys/appraisal/{path}", json=body)
+            assert response.status_code == 409, (path, response.text)
+            assert "in progress" in response.json()["detail"], path
+        assert client.get("/projects/sys/appraisal").status_code == 200
+        assert len(backend.open("sys").read("events")) == events
+        assert len(backend.open("sys").read("appraisals")) == appraisals
+    finally:
+        release.set()
+    assert _wait_sys(client, job_id)["state"] == "done"
+
+
+def test_a_nul_in_an_appraisal_body_is_refused_before_anything_runs(
+    backend: ApiBackend, client: TestClient
+) -> None:
+    """H10-4f (#494): Postgres cannot store a NUL, so both servers refuse it (422) before the
+    lock, the agent's paid run, or any write."""
+    events = len(backend.open("sys").read("events"))
+    nul: dict[str, dict[str, Any]] = {
+        "run": {"request": "a\x00b"},
+        "confirm": {"item": "1\x00"},
+        "confirm-study": {"study": "s1\x00"},
+        "override": {"reason": "r\x00"},
+        "design": {"design": "case\x00study"},
+    }
+    for path, body in WRITES:
+        response = client.post(f"/projects/sys/appraisal/{path}", json={**body, **nul[path]})
+        assert response.status_code == 422, (path, response.text)
+        assert "NUL" in response.json()["detail"], path
+    assert len(backend.open("sys").read("events")) == events  # no run, no correction
+    assert backend.open("sys").read("appraisals") == []
