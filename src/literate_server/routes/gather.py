@@ -59,7 +59,7 @@ class InlinePdf(StreamingHttpResponse):
 
 def _read_upload(request: HttpRequest) -> bytes:
     """The request body, read from the stream in chunks under the cap (never ``request.body``,
-    which Django refuses over ``DATA_UPLOAD_MAX_MEMORY_SIZE``, 2.5 MB)."""
+    which Django refuses over ``DATA_UPLOAD_MAX_MEMORY_SIZE``, smaller than the upload cap)."""
     gather.check_declared_upload_size(request.headers.get("Content-Length"))
     return gather.collect_upload(iter(lambda: request.read(UPLOAD_READ_BYTES), b""))
 

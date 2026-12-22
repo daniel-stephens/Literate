@@ -128,7 +128,7 @@ def check_declared_upload_size(content_length: str | None) -> None:
 def collect_upload(chunks: Iterable[bytes], buffer: bytearray | None = None) -> bytes:
     """Read an upload's body from ``chunks``, stopping once the cap is passed (a 422); the shape
     of ``literate.api.scoping.collect_capped`` (#490). Never ``request.body`` on Django, which
-    refuses a body over ``DATA_UPLOAD_MAX_MEMORY_SIZE`` (2.5 MB)."""
+    refuses a body over ``DATA_UPLOAD_MAX_MEMORY_SIZE``, which is smaller than the upload cap."""
     buffer = buffer if buffer is not None else bytearray()
     for chunk in chunks:
         add_upload_chunk(chunk, buffer)
