@@ -548,8 +548,8 @@ written, so a job's store writes never interleave with a `job.queued` from the c
 writes made outside the runner while jobs run are the caller's to avoid. The CLI and the upload's
 ingest use it and wait for their jobs; the server's own jobs run in the Celery worker (see "Jobs on
 the Django server" below). Job ids (`job-0001`, …) continue from the highest `job.queued` id in the
-project's events, read at each submit under a lock every runner on the project shares, so two
-commands never reuse an id. `submit(name, fn, stage=)` puts that stage on the job's events (the
+project's events, read at each submit under a lock every runner on the project in the same
+process shares, so a later command never reuses an id. `submit(name, fn, stage=)` puts that stage on the job's events (the
 runner's default otherwise).
 
 `upload_files(flow, paths, by)` is how a person adds PDFs. It refuses a non-human id, then reads and

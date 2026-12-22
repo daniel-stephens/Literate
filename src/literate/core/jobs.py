@@ -126,7 +126,7 @@ def submit_lock(store: Store) -> threading.Lock:
 
 def job_event(kind: str, job_id: str, name: str, stage: str | None, **extra: object) -> Event:
     """The ``job.*`` event every job manager writes (``error`` on ``job.failed``), so a job's
-    events are the same whichever server ran it."""
+    events are the same whichever job manager ran it."""
     return Event(
         kind=kind, stage=stage, by=JOB_ACTOR, data={"job_id": job_id, "name": name, **extra}
     )
