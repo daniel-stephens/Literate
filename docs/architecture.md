@@ -755,7 +755,10 @@ their own rows (no table of its own): over it, 429 with `Retry-After`. `RecordWr
 write (route `/feedback`) and, reading no body, never the text. The admin lists it
 (`admin.FeedbackAdmin`): newest first, filters by status, kind and project, search on text and
 username, every field but `status` read-only, no add; its `str()` (in the `admin` activity rows)
-names kind, sender and time, never the text. The web UI's button and dialog are #584. `GET /api/data-use` says, in
+names kind, sender and time, never the text. The web UI's `Feedback.tsx` is a header button (and
+one on `/data-use` when logged in) opening a dialog (kind, text with a character count, Send,
+Cancel) that sends `window.location.pathname` and the open project; focus goes into the dialog,
+Escape or Cancel closes it and focus returns to the button. `GET /api/data-use` says, in
 `feedback`, that the text is kept in the server's database and its nightly backups and is never sent to a model provider.
 
 ### Members and roles (`literate_server.members`, H12-2a)
