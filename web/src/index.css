@@ -161,19 +161,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 button.crumb:hover { color: var(--ink); text-decoration: underline; }
 .crumb.here { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.person {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.2rem 0.3rem 0.2rem 0.25rem;
-  background: var(--white);
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-}
-.person input { border: 0; padding: 0.25rem 0.5rem 0.25rem 0; width: 11rem; background: transparent; }
-.person input:focus-visible { outline: none; }
-.person:focus-within { border-color: var(--ink); }
-.person.missing { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .avatar {
   width: 1.75rem;
   height: 1.75rem;
@@ -185,7 +172,6 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
   font-size: 0.8125rem;
   font-weight: 700;
 }
-.person.missing .avatar { background: var(--accent); }
 
 .banner { width: calc(100% - 3.5rem); max-width: 92.5rem; margin: 0.25rem auto 0.75rem; }
 
@@ -768,7 +754,6 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
   .app > header { padding: 0.75rem 1rem 0.4rem; }
   .crumb, .sep { display: none; }
   .crumb.here { display: inline; }
-  .person input { width: 8rem; }
   .workspace { padding: 0 1rem 1rem; }
   .workspace:has(.chat.docked) {
     grid-template-columns: 1fr;
