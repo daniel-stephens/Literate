@@ -2,7 +2,8 @@
 // At scoping it sits beside the protocol and a message is the scoping run: the agent drafts the
 // protocol, which the stage view then shows for approval. Elsewhere it is a widget in the corner
 // that answers and may propose a command; it never runs it.
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { CanWrite } from "./access";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { stageOf } from "./stages";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "./api";
@@ -40,6 +41,7 @@ export default function ChatPanel({
   const [attached, setAttached] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(false);
   const named = person.trim() !== "";
+  const canWrite = useContext(CanWrite); // false for a read-only member (H12-2b)
   const agent = useReviewConfig(slug).config;
   const loadedOnce = useRef(false);
   const showingNow = useRef(false);
@@ -399,8 +401,9 @@ export default function ChatPanel({
           {error}
         </p>
       )}
-      {docked && <AttachedList attached={attached} named={named} onDetach={(name) => void detach(name)} />}
-      <form onSubmit={(e) => void send(e)}>
+      {docked && <AttachedList attached={attached} named={named && canWrite} onDetach={(name) => void detach(name)} />}
+      {!canWrite && <p className="hint chat-read-only">Your role in this review is read-only: you can read the chat but not write in it.</p>}
+      <form hidden={!canWrite} onSubmit={(e) => void send(e)}>
         <textarea
           aria-label="Message"
           className="message-input"

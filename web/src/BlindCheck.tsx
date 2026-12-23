@@ -8,6 +8,7 @@ import { api } from "./api";
 import { kappaWords, type BlindCheckFact, type CheckResult } from "./filterView";
 import { useJob } from "./useJob";
 import { Working } from "./PaperUpload";
+import { useCanAct } from "./access";
 
 const THRESHOLD = 0.7; // core/holdout.py KAPPA_THRESHOLD
 const MAX_REASON = 1000; // core/holdout.py MAX_REASON
@@ -29,7 +30,7 @@ export default function BlindCheck({ slug, person, check, labelled, titles, onOp
   const [busy, setBusy] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   useJob(slug, jobId, (message) => {
     setJobId(null);

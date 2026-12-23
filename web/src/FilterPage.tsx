@@ -3,6 +3,7 @@
 // per-criterion checklist and the person's decision. A calibration paper the person has not
 // labelled hides the agent's verdict, so the label is the person's own (rule 5). Approve and
 // Send back stay in the decision dock; this page says what still blocks approval.
+import { useCanAct } from "./access";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
@@ -61,7 +62,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
 
   const current = status.checkpoint === "filter";
   const editable = current && status.status !== "approved";
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const [dual, dualError] = useDual(slug, revision + reload);
   const blindAll = dual?.dual === true; // a two-reviewer review: every paper decided blind (H8-4)
   const phase = dualPhase(dual, "filter");

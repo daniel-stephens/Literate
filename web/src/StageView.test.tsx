@@ -90,6 +90,30 @@ describe("StageView", () => {
     expect(screen.getByText("add a cost question")).toBeInTheDocument();
   });
 
+  it("disables approve, send back and edit for a read-only member, and says why (H12-2b)", async () => {
+    mockApi(scopingAwaitingReview({ status: status({ role: "read-only" }) }));
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send back" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit protocol" })).toBeDisabled();
+    expect(screen.getByText(/Your role in this review is read-only/)).toBeInTheDocument();
+    expect(screen.queryByText(/Enter your name above to approve/)).not.toBeInTheDocument(); // the name is not what is missing
+  });
+
+  it("opens the members panel from the project page", async () => {
+    mockApi((method, path) => {
+      if (path === "/projects/demo/members") return [200, { members: [{ username: "dana", role: "reviewer" }], role: "reviewer" }];
+      return scopingAwaitingReview({ status: status({ role: "reviewer" }) })(method, path, undefined);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    const toggle = await screen.findByRole("button", { name: "Members" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("region", { name: "People on this review" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve scoping" })).toBeEnabled(); // a reviewer may approve
+  });
+
   it("opens a finished review without asking for a checkpoint called done", async () => {
     const finished = status({ checkpoint: "done", status: "approved", done: true });
     mockApi((method, path) => {

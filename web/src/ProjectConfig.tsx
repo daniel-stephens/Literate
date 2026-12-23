@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type ServerConfig } from "./api";
 import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
+import { useCanAct } from "./access";
 
 const OLD_SERVER =
   "This server does not report its configuration. Update Literate and restart the server to see it here.";
@@ -143,7 +144,7 @@ function BudgetModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const value = Number(amount);
   const problem =
     amount.trim() === "" || !Number.isFinite(value) || value < 0

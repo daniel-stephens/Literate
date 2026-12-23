@@ -712,7 +712,11 @@ demoting a project's last owner with an active account answers 409; an unknown o
 404 on `PUT` (an inactive member can still be removed). The `role` beside `members`, and in
 `GET /projects/{slug}`, is always the caller's own role. `GET /users` gives
 the active accounts' usernames (no emails) for the web UI's picker, to anyone logged in.
-`GET /projects/{slug}` also gives the caller's `role`.
+`GET /projects/{slug}` also gives the caller's `role`. The web UI (`web/src/Members.tsx`, opened
+by the Members button of the stage header) lists the members; an owner adds, re-roles and removes
+them. For a read-only member, `CanWrite` (`web/src/access.ts`) is false and every
+`useCanAct(person)` with it: approve, run, upload and the other writes are disabled and the chat has
+no message box.
 
 ### Who did what (`literate_server.activity`, H12-4b)
 
