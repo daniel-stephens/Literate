@@ -323,6 +323,14 @@ export interface QueryPlan {
   missed_seeds: string[];
 }
 
+/** A person's edit of the query plan (H13-1b): a query replaces ``was`` or, with ``add``, is new. */
+export interface PlanEdit {
+  queries: { database: string; query: string; was?: string; add?: boolean }[];
+  remove: { database: string; query: string }[];
+  /** The whole list of concepts with their keywords, when they changed. */
+  concepts?: { name: string; terms: string[] }[];
+}
+
 export interface SearchRunRow {
   run_id: string;
   database: string;
@@ -902,8 +910,8 @@ export const api = {
   goBack: (slug: string, by: string, to: string, note = "") =>
     call<{ checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/go-back`, { by, to, note }),
   /** Save the person's changed queries: a job that checks them and writes a new plan version. */
-  editPlan: (slug: string, by: string, queries: { database: string; query: string }[]) =>
-    call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, queries }),
+  editPlan: (slug: string, by: string, edit: PlanEdit) =>
+    call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, ...edit }),
   approveQueries: (slug: string, by: string) =>
     call<{ approved_plan: number; checkpoint: string; status: Status }>(
       "POST",

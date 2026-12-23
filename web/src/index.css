@@ -779,6 +779,9 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 .run-row input { flex: 1; min-width: 0; }
 .concepts, .queries, .candidates, .problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .concepts li { color: var(--ink); }
+.concept-edit li { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-start; }
+.concept-edit textarea { flex: 1 1 16rem; }
+.query-removed code { text-decoration: line-through; color: var(--ink-soft); }
 .perspectives { margin-top: 1rem; }
 .perspectives li p { margin: 0.15rem 0 0; }
 .perspective-kind { color: var(--ink-soft); font-size: 0.85em; border: 1px solid var(--line, currentColor); border-radius: 3px; padding: 0 0.3rem; }

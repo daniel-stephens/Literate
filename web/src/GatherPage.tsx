@@ -11,6 +11,7 @@ import {
   type Identification,
   type Paper,
   type ProjectStatus,
+  type PlanEdit,
   type QueryPlan,
   type SearchRunRow,
   type ServerConfig,
@@ -20,7 +21,7 @@ import GoBack from "./GoBack";
 import ImportExport from "./ImportExport";
 import PaperViewer from "./PaperViewer";
 import { LibraryPanel, LibraryWorkspace, PaperLink, Working, type OpenPaper } from "./PaperUpload";
-import { connectorLabel, useReviewConfig } from "./reviewConfig";
+import { CONNECTOR_LABEL, connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useJob } from "./useJob";
 import { searchOn, stageIndex } from "./stages";
 
@@ -423,8 +424,11 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
             plan={plan}
             edit={{
               named,
-              save: (queries) =>
-                start(() => api.editPlan(slug, person.trim(), queries), "Checking your queries on each database…"),
+              save: (changes) =>
+                start(
+                  () => api.editPlan(slug, person.trim(), changes),
+                  changes.queries.length + changes.remove.length > 0 ? "Checking your queries on each database…" : "Saving your keywords…",
+                ),
             }}
           />
         ) : (
@@ -484,52 +488,157 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
   );
 }
 
-type QueryEdits = { database: string; query: string }[];
+/** The names of a plan's queries: "arXiv query", and "arXiv query 2" for a database's second. */
+function queryNames(queries: { database: string }[]): string[] {
+  const seen: Record<string, number> = {};
+  return queries.map((q) => {
+    seen[q.database] = (seen[q.database] ?? 0) + 1;
+    return `${connectorLabel(q.database)} query${seen[q.database] > 1 ? ` ${seen[q.database]}` : ""}`;
+  });
+}
 
-/** The plan; with ``edit``, each query can be changed and the changes saved (checked again). */
-function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; save: (queries: QueryEdits) => Promise<void> } }) {
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+type ConceptDraft = { name: string; terms: string };
+
+/** Keywords as typed, one per line, without blanks or repeats. */
+function termsOf(text: string): string[] {
+  return [...new Set(text.split("\n").map((t) => t.trim()).filter(Boolean))];
+}
+
+/**
+ * The plan. With ``edit`` (H2-14, H13-1c) the person can change the keywords, edit, add and remove
+ * queries, and save every pending change at once; the server checks the queries again.
+ */
+function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; save: (changes: PlanEdit) => Promise<void> } }) {
+  // queries are keyed by their position: a database may have several (H13-1b)
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [removed, setRemoved] = useState<number[]>([]);
+  const [added, setAdded] = useState<{ database: string; query: string }[]>([]);
+  const [concepts, setConcepts] = useState<ConceptDraft[] | null>(null);
+  const names = queryNames(plan.queries);
+  const kept = plan.queries.length - removed.length;
   const changed = plan.queries
-    .filter((q) => drafts[q.database] !== undefined && drafts[q.database] !== q.query)
-    .map((q) => ({ database: q.database, query: drafts[q.database] }));
+    .map((q, i) => ({ database: q.database, query: drafts[i], was: q.query, index: i }))
+    .filter((c) => c.query !== undefined && c.query !== c.was && !removed.includes(c.index));
+  const newConcepts = concepts?.map((c) => ({ name: c.name.trim(), terms: termsOf(c.terms) })) ?? null;
+  const conceptsChanged = newConcepts !== null && JSON.stringify(newConcepts) !== JSON.stringify(plan.concepts);
+  const queriesTouched = changed.length + added.length + removed.length;
+  const invalid =
+    changed.some((c) => !c.query.trim()) ||
+    added.some((a) => !a.query.trim()) ||
+    (newConcepts !== null && (newConcepts.length === 0 || newConcepts.some((c) => !c.name || c.terms.length === 0)));
+  const open = Object.keys(drafts).length + added.length + removed.length > 0 || concepts !== null;
+  // what the save will do, from what will be sent: only keywords, or queries to check again
+  const keywordsOnly = queriesTouched === 0 && concepts !== null;
+  const cancel = () => {
+    setDrafts({});
+    setRemoved([]);
+    setAdded([]);
+    setConcepts(null);
+  };
+  const save = () =>
+    edit?.save({
+      queries: [
+        ...changed.map((c) => ({ database: c.database, query: c.query, was: c.was })),
+        ...added.map((a) => ({ database: a.database, query: a.query, add: true })),
+      ],
+      remove: removed.map((i) => ({ database: plan.queries[i].database, query: plan.queries[i].query })),
+      ...(conceptsChanged ? { concepts: newConcepts } : {}),
+    });
   return (
     <div className="plan">
-      <h3>Concepts</h3>
-      <ul className="concepts">
-        {plan.concepts.map((concept) => (
-          <li key={concept.name}>
-            <strong>{concept.name}</strong>: {concept.terms.join(" · ")}
+      <div className="query-head">
+        <h3>Concepts and keywords</h3>
+        {edit && concepts === null && (
+          <button
+            type="button"
+            className="link"
+            disabled={!edit.named}
+            onClick={() => setConcepts(plan.concepts.map((c) => ({ name: c.name, terms: c.terms.join("\n") })))}
+          >
+            Edit the keywords
+          </button>
+        )}
+      </div>
+      {concepts === null ? (
+        <ul className="concepts">
+          {plan.concepts.map((concept, i) => (
+            <li key={i}>
+              <strong>{concept.name}</strong>: {concept.terms.join(" · ")}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="concepts concept-edit">
+          {concepts.map((concept, i) => {
+            const set = (change: Partial<ConceptDraft>) => setConcepts(concepts.map((c, n) => (n === i ? { ...c, ...change } : c)));
+            return (
+              <li key={i}>
+                <input aria-label={`Concept ${i + 1}`} value={concept.name} onChange={(e) => set({ name: e.target.value })} />
+                <textarea
+                  aria-label={`Keywords of concept ${i + 1}`}
+                  rows={Math.max(2, concept.terms.split("\n").length)}
+                  value={concept.terms}
+                  onChange={(e) => set({ terms: e.target.value })}
+                />
+                <button type="button" className="link" aria-label={`Remove concept ${i + 1}`} disabled={concepts.length === 1} onClick={() => setConcepts(concepts.filter((_, n) => n !== i))}>
+                  Remove
+                </button>
+              </li>
+            );
+          })}
+          <li>
+            <button type="button" className="link" onClick={() => setConcepts([...concepts, { name: "", terms: "" }])}>
+              Add a concept
+            </button>
+            <span className="hint"> One keyword per line. The keywords are your record of the search's vocabulary; changing them does not change a query.</span>
           </li>
-        ))}
-      </ul>
+        </ul>
+      )}
       <h3>Queries</h3>
       <ul className="queries">
-        {plan.queries.map((q) => {
-          const editing = edit !== undefined && drafts[q.database] !== undefined;
+        {plan.queries.map((q, i) => {
+          const editing = edit !== undefined && drafts[i] !== undefined;
+          const gone = removed.includes(i);
           return (
-            <li key={q.database}>
+            <li key={i} className={gone ? "query-removed" : undefined}>
               <div className="query-head">
                 <strong>{connectorLabel(q.database)}</strong>
                 {q.check && <PilotLine check={q.check} />}
-                {edit && !editing && (
+                {edit && !editing && !gone && (
                   <button
                     type="button"
                     className="link"
                     disabled={!edit.named}
-                    aria-label={`Edit the ${connectorLabel(q.database)} query`}
-                    onClick={() => setDrafts({ ...drafts, [q.database]: q.query })}
+                    aria-label={`Edit the ${names[i]}`}
+                    onClick={() => setDrafts({ ...drafts, [i]: q.query })}
                   >
                     Edit
                   </button>
                 )}
+                {edit && !gone && (
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={!edit.named || kept + added.length <= 1}
+                    aria-label={`Remove the ${names[i]}`}
+                    onClick={() => setRemoved([...removed, i])}
+                  >
+                    Remove
+                  </button>
+                )}
+                {gone && (
+                  <button type="button" className="link" aria-label={`Keep the ${names[i]}`} onClick={() => setRemoved(removed.filter((n) => n !== i))}>
+                    Removed when you save. Keep it
+                  </button>
+                )}
               </div>
-              {editing ? (
+              {editing && !gone ? (
                 <textarea
                   className="query-edit"
-                  aria-label={`${connectorLabel(q.database)} query`}
+                  aria-label={names[i]}
                   rows={3}
-                  value={drafts[q.database]}
-                  onChange={(e) => setDrafts({ ...drafts, [q.database]: e.target.value })}
+                  value={drafts[i]}
+                  onChange={(e) => setDrafts({ ...drafts, [i]: e.target.value })}
                 />
               ) : (
                 <code className="query">{q.query}</code>
@@ -538,20 +647,45 @@ function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; sa
             </li>
           );
         })}
+        {added.map((a, i) => {
+          const set = (change: Partial<{ database: string; query: string }>) => setAdded(added.map((x, n) => (n === i ? { ...x, ...change } : x)));
+          return (
+            <li key={`new-${i}`}>
+              <div className="query-head">
+                <select aria-label={`Database of your query ${i + 1}`} value={a.database} onChange={(e) => set({ database: e.target.value })}>
+                  {Object.keys(CONNECTOR_LABEL).map((name) => (
+                    <option key={name} value={name}>
+                      {connectorLabel(name)}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="link" aria-label={`Drop your query ${i + 1}`} onClick={() => setAdded(added.filter((_, n) => n !== i))}>
+                  Drop
+                </button>
+              </div>
+              <textarea className="query-edit" aria-label={`Your query ${i + 1}`} rows={3} value={a.query} onChange={(e) => set({ query: e.target.value })} />
+            </li>
+          );
+        })}
       </ul>
-      {edit && Object.keys(drafts).length > 0 && (
+      {edit && (
+        <button type="button" className="link" disabled={!edit.named} onClick={() => setAdded([...added, { database: plan.queries[0].database, query: "" }])}>
+          Add a query of your own
+        </button>
+      )}
+      {edit && open && (
         <div className="query-save">
-          <button
-            type="button"
-            disabled={!edit.named || changed.length === 0 || changed.some((c) => !c.query.trim())}
-            onClick={() => void edit.save(changed)}
-          >
-            Save and check {changed.length === 1 ? "the query" : `${changed.length} queries`}
+          <button type="button" disabled={!edit.named || invalid || (queriesTouched === 0 && !conceptsChanged)} onClick={() => void save()}>
+            {keywordsOnly ? "Save the keywords" : changed.length <= 1 && added.length + removed.length === 0 ? "Save and check the query" : "Save and check the queries"}
           </button>
-          <button type="button" className="secondary" onClick={() => setDrafts({})}>
+          <button type="button" className="secondary" onClick={cancel}>
             Cancel
           </button>
-          <span className="hint">Each changed query runs once on its database. Save before you approve.</span>
+          <span className="hint">
+            {keywordsOnly
+              ? "Saving keywords runs no search."
+              : "Every query runs once on its database when you save. Save before you approve."}
+          </span>
         </div>
       )}
       {plan.recall !== null && (
