@@ -141,3 +141,16 @@ def test_server_keeps_its_files_in_the_checkout_unless_told_otherwise() -> None:
     assert recipe.index("export LITERATE_FILES_DIR") < recipe.index("celery")  # the worker too
     assert "SERVER_FILES := $(CURDIR)/.run/server-files" in MAKEFILE  # absolute, git-ignored
     assert ".run/" in (ROOT / ".gitignore").read_text().splitlines()
+
+
+def test_eval_parity_runs_both_stores_with_env_a_database_and_local_files() -> None:
+    # H10-8: live, so outside `check`; the keys from .env, Postgres as `test`, files as `server`
+    assert "eval-parity" not in _prerequisites("check")
+    recipe = _recipe("eval-parity")
+    assert ". ./.env" in recipe and "LITERATE_AUTO_APPROVE=1" in recipe
+    assert "$(WITH_DB)" in recipe and "migrate --noinput" in recipe
+    assert recipe.index("migrate") < recipe.index("-m literate_server evalparity")
+    assert 'LITERATE_FILES_DIR="$(SERVER_FILES)"' in recipe
+    for option in ('--papers "$(EVAL_PAPERS)"', '--labels "$(EVAL_LABELS)"'):
+        assert option in recipe
+    assert '--protocol "$(EVAL_PROTOCOL)"' in recipe and '--slug "$(PARITY_SLUG)"' in recipe
