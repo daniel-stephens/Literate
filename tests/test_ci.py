@@ -59,3 +59,17 @@ def test_ci_gives_the_browser_tests_postgres_and_redis() -> None:
     assert str(job["services"]["redis"]["image"]).startswith("redis:")
     assert job["env"]["DATABASE_URL"].startswith("postgres://")
     assert job["env"]["REDIS_URL"].startswith("redis://")
+
+
+def test_ci_runs_the_load_tests_at_full_size_in_their_own_job() -> None:
+    """H10-7: the 2,000-paper size runs in CI's ``load`` job, with a Postgres, beside ``check``."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    job = workflow["jobs"]["load"]
+    runs = [step.get("run", "").strip() for step in job["steps"]]
+    assert "make load" in runs and runs.index("make setup") < runs.index("make load")
+    assert str(job["services"]["postgres"]["image"]).startswith("postgres:")
+    assert job["env"]["DATABASE_URL"].startswith("postgres://")
+    assert "needs" not in job  # it does not wait for, or hold up, the other jobs
+    assert all(
+        "make load" not in step.get("run", "") for step in workflow["jobs"]["check"]["steps"]
+    )
