@@ -1021,8 +1021,25 @@ find them. The prompt has it draw concepts and keywords from the research questi
 questions asked of each paper as well as the review question and criteria, and name those
 perspectives. They are kept in the plan (a person's query edit keeps them; older plan files load
 without any), shown under the queries on the Gather page and listed in the search-strategy
-appendix as missing from the queries the agent drafted. `QueryPlan` refuses a repeated database, which
+appendix as missing from the queries the agent drafted. `plan_from_output` refuses a repeated database, which
 JSON schema cannot express, so that fails the run as `invalid_output`.
+
+A person edits the plan while it awaits review (H2-14, H13-1b; `edit_query_plan(flow, edit, by)`,
+`PlanChanges`): replace a query (naming the one it replaces, `was`), add one, remove one (one must
+remain), and replace the concepts with their keywords. So a plan may hold several queries on a
+database (`QueryPlan`: two on one database must differ, compared by `query_key`, the database and
+the text with whitespace collapsed; at most 5 on one). A replaced query's rationale becomes
+"Edited by <person>." and an added one's "Added by <person>."; an added query goes after its
+database's last. When a query changed, every query is checked again (pilot runs by that person);
+an edit of the concepts alone runs nothing and the checks stand. The `query_plan.edited` event
+records the versions, the databases touched, how many queries were edited, added and removed
+(counted from the edit itself, `edit_counts`), whether the concepts changed and whether the plan
+was checked. After a send-back the agent's first message lists the queries a person added or
+edited and asks it to build on them; it still submits one query per database (#595). A `database -> query` mapping (the
+form from before H13-1b) still replaces a database's one query or adds a first one, and is refused
+when the database has several. Full runs are matched to a plan's queries by `query_key`, not by
+database: `plan_runs`, resuming in `run_searches` (only the query whose run failed is run again)
+and the search-strategy appendix.
 
 Code then checks the plan (`check_plan`): each query is run once with `CHECK_LIMIT` = 100 through
 `run_search` (`by: query-agent`), and its `PilotCheck` records the run id, status, reason, the
@@ -1644,7 +1661,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves), `GET …/scoping/understanding` (the summary, `ready`, `questions_asked`, `question_limit`), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
 | `POST /projects/{slug}/go-back` `{by, to, note}` (a person returns the review to an earlier checkpoint, at awaiting review) | `go-back` |
 | `POST /projects/{slug}/protocol/amendments` `{by, text, reason}` (after scoping is approved: the edited protocol becomes the adopted next version; a change to an approved stage's criteria or questions returns the review there), `GET /projects/{slug}/protocol/amendments` | `amend` |
-| `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query}]}` (a job: re-checks the queries, writes a new plan version; the plan stays awaiting review) | (web only) |
+| `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query, was?, add?}], remove: [{database, query}], concepts?: [{name, terms}]}` (a job: puts the edit in, re-checks the queries when one changed, writes a new plan version; the plan stays awaiting review. `was` names the query replaced, `add` adds one beside the database's others; with neither, the database's one query is replaced) | (web only) |
 | `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |
 | `POST /projects/{slug}/confirmations` `{by, papers?, only?}` | `confirm` |
 | `POST /projects/{slug}/checkpoints/{filter or review}/submit` `{by}` | `submit` |

@@ -144,6 +144,43 @@ def test_the_person_edits_the_queries(
     assert arxiv["query"] == "ti:benchmark" and arxiv["check"]["status"] == "ok"
     assert client.get("/projects/edit").json()["status"] == "awaiting_review"
 
+    # H13-1b: add a query beside a database's own, replace a named one, remove one, edit keywords
+    def edit(body: dict[str, Any]) -> Any:
+        sent = client.put(url, json={"by": HUMAN, **body})
+        assert sent.status_code == 202, sent.text
+        assert _wait(client, "edit", sent.json()["job_id"])["state"] == "done"
+        return client.get("/projects/edit/checkpoints/gather.search").json()["plan"]
+
+    plan = edit({"queries": [{"database": "arxiv", "query": "abs:context", "add": True}]})
+    assert [q["query"] for q in plan["queries"] if q["database"] == "arxiv"] == [
+        "ti:benchmark",
+        "abs:context",
+    ]
+    for body, message in (
+        ({"queries": [{"database": "arxiv", "query": "x"}]}, "arxiv has 2 queries"),
+        (
+            {"queries": [{"database": "arxiv", "query": "x", "was": "abs:context", "add": True}]},
+            "either added or replaces",
+        ),
+        ({"remove": [{"database": "arxiv", "query": "never there"}]}, "no such query"),
+        ({"concepts": [{"name": "LLM", "terms": []}]}, "concepts:"),
+        ({}, "no queries to change"),
+        # an overlong query is a refusal (422), not a server error
+        ({"queries": [{"database": "arxiv", "query": "x" * 1001, "add": True}]}, "at most 1000"),
+    ):
+        refused = client.put(url, json={"by": HUMAN, **body})
+        assert refused.status_code == 422 and message in refused.json()["detail"], body
+    plan = edit(
+        {
+            "queries": [{"database": "arxiv", "query": "abs:window", "was": "abs:context"}],
+            "remove": [{"database": "arxiv", "query": "ti:benchmark"}],
+            "concepts": [{"name": "LLM", "terms": ["LLM", "foundation model"]}],
+        }
+    )
+    assert [q["query"] for q in plan["queries"] if q["database"] == "arxiv"] == ["abs:window"]
+    assert plan["concepts"] == [{"name": "LLM", "terms": ["LLM", "foundation model"]}]
+    assert client.get("/projects/edit").json()["status"] == "awaiting_review"
+
 
 def test_gather_snowball(
     client: TestClient, runtimes: Runtimes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

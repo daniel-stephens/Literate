@@ -43,7 +43,12 @@ from literate.core.flow import (
 )
 from literate.core.models import Event, SearchRun
 from literate.core.prisma import IMPORT_RUN, Identification, reported_identification
-from literate.core.queryplan import PERSPECTIVE_KINDS, Perspective, plan_from_yaml
+from literate.core.queryplan import (
+    PERSPECTIVE_KINDS,
+    Perspective,
+    plan_from_yaml,
+    query_key,
+)
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import CorruptProjectError, UnknownRecordError
 from literate.core.store_api import Store
@@ -314,8 +319,8 @@ def _plan(store: Store, events: list[Event], merge: Event) -> PlanSearch:
         plan = plan_from_yaml(store.read_version("query_plan", version))
     except UnknownRecordError as exc:
         # the runs still say what was searched (identification lists the plan in missing_plans);
-        # the plan's concepts and seed check are lost. Newest run per database, in run order.
-        runs = {run.database: run for run in full_runs(store, version)}
+        # the plan's concepts and seed check are lost. Newest run per query, in run order.
+        runs = {query_key(run.database, run.query): run for run in full_runs(store, version)}
         first = next(iter(runs.values()), None)
         return PlanSearch(
             plan_version=version,
@@ -326,12 +331,14 @@ def _plan(store: Store, events: list[Event], merge: Event) -> PlanSearch:
             seeds=0,
             recall=None,
             missed_seeds=(),
-            searches=tuple(_database_search(db, run.query, run) for db, run in runs.items()),
+            searches=tuple(_database_search(run.database, run.query, run) for run in runs.values()),
             plan_missing=str(exc),
         )
-    runs = {run.database: run for run in plan_runs(store, version)}
+    # a run belongs to the query with its database and text: several per database (H13-1b)
+    runs = {query_key(run.database, run.query): run for run in plan_runs(store, version)}
     searches = tuple(
-        _database_search(q.database, q.query, runs.get(q.database)) for q in plan.queries
+        _database_search(q.database, q.query, runs.get(query_key(q.database, q.query)))
+        for q in plan.queries
     )
     return PlanSearch(
         plan_version=version,

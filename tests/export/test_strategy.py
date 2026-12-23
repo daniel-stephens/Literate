@@ -84,6 +84,30 @@ def test_the_appendix_lists_the_perspectives_the_plan_names(tmp_path: Path) -> N
     assert "- An opposing view: Critiques of benchmarks. May not say 'reasoning'." in text
 
 
+def test_two_queries_on_one_database_are_each_a_search_in_the_appendix(tmp_path: Path) -> None:
+    # H13-1b: a run belongs to its query, not to its database
+    from literate.stages.search import PlanChanges, QueryChange, edit_query_plan
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_gather_search(flow, SEEDS)
+    _planned(flow, CostTracker(flow.store, budget_usd=5.0))
+    own = PlanChanges(queries=(QueryChange(database="arxiv", query="ti:benchmark"),))
+    edit_query_plan(flow, own, by=HUMAN, provider=Provider())
+    flow.approve_queries(by=APPROVER)
+    run_searches(flow, Provider())
+    flow.approve("gather.search", by=HUMAN)
+    (plan,) = search_strategy(flow.store).plans
+    assert [(s.database, s.query, s.status) for s in plan.searches] == [
+        ("openalex", '("large language model" OR LLM) AND "long context"', "ok"),
+        ("arxiv", 'all:"long context" AND all:reasoning', "ok"),
+        ("arxiv", "ti:benchmark", "ok"),
+    ]
+    runs = {s.run_id for s in plan.searches}
+    assert len(runs) == 3  # each query has its own run
+    text = search_strategy_md(search_strategy(flow.store))
+    assert "ti:benchmark" in text and 'all:"long context" AND all:reasoning' in text
+
+
 def test_every_planned_database_with_its_query_date_counts_and_approvers(tmp_path: Path) -> None:
     flow = _searched(tmp_path)
     strategy = search_strategy(flow.store)

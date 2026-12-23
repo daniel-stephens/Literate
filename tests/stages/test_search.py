@@ -14,7 +14,7 @@ from literate.connectors.base import Connector, ConnectorUnavailableError
 from literate.connectors.openalex import OpenAlexConnector
 from literate.core.flow import QUERIES_APPROVED, ProjectFlow, full_runs, queries_approval
 from literate.core.machine import ApprovalError, TransitionError
-from literate.core.models import PaperRecord
+from literate.core.models import PaperRecord, SearchRun
 from literate.core.protocol import Criterion, Protocol, Question, protocol_to_yaml
 from literate.core.queryplan import QUERY_AGENT_OUTPUT_SCHEMA, QueryPlanError, plan_from_yaml
 from literate.runtime.base import AgentResult, AgentTask, ToolCall, ToolExecutor, check_submission
@@ -273,6 +273,7 @@ def test_sent_back_path(flow: ProjectFlow, tracker: CostTracker) -> None:
     assert NOTES_HEADING in task.system and "add PubMed with MeSH terms" in task.system
     first = task.messages[0].content
     assert "The latest plan (v1)" in first  # the agent can see what it is asked to revise
+    assert "The person added or edited" not in first  # nothing in v1 is the person's
     assert '("large language model" OR LLM) AND "long context"' in first
     assert "total: 287135" in first and "found_seeds:" in first and "- p-doi" in first
     plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
@@ -523,7 +524,7 @@ def test_run_searches_resumes_after_a_crash(flow: ProjectFlow, tracker: CostTrac
         flow.store,
         Provider(),
         "openalex",
-        "x",
+        _output()["queries"][0]["query"],  # a run belongs to its query (database and text)
         FULL_LIMIT,
         protocol_version=1,
         by=HUMAN,
@@ -882,7 +883,16 @@ def test_the_person_edits_queries_and_they_are_checked_again(
     assert len(new_runs) == 3 and {r.by for r in new_runs} == {HUMAN}
     (event,) = _events(flow, PLAN_EDITED)
     assert event.by == HUMAN
-    assert event.data == {"version": 2, "from": 1, "databases": ["arxiv", "pubmed"]}
+    assert event.data == {
+        "version": 2,
+        "from": 1,
+        "databases": ["arxiv", "pubmed"],
+        "edited": 1,
+        "added": 1,
+        "removed": 0,
+        "concepts": False,
+        "checked": True,
+    }
     assert flow.approve_queries(by=HUMAN) == 2  # approving now approves the edited plan
 
 
@@ -910,6 +920,194 @@ def test_the_plan_keeps_the_perspectives_through_a_persons_edit(
     edit_query_plan(flow, {"arxiv": "ti:benchmark"}, by=HUMAN, provider=Provider())
     edited = plan_from_yaml(flow.store.read_version("query_plan", 2))
     assert edited.perspectives == plan.perspectives
+
+
+# ---- the person's own queries and keywords (H13-1b) ---------------------------------------------
+
+OPENALEX = '("large language model" OR LLM) AND "long context"'
+ARXIV = 'all:"long context" AND all:reasoning'
+
+
+def test_a_second_query_on_a_database_is_checked_run_and_merged(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.flow import plan_runs
+    from literate.stages.search import PlanChanges, QueryChange
+
+    _planned(flow, tracker)
+    own = QueryChange(database="arxiv", query="ti:benchmark AND abs:context")
+    version = edit_query_plan(flow, PlanChanges(queries=(own,)), by=HUMAN, provider=Provider())
+    plan = plan_from_yaml(flow.store.read_version("query_plan", version))
+    # after its database's other query, saying who added it, and checked like the rest
+    assert [(q.database, q.query) for q in plan.queries] == [
+        ("openalex", OPENALEX),
+        ("arxiv", ARXIV),
+        ("arxiv", "ti:benchmark AND abs:context"),
+    ]
+    assert plan.queries[2].rationale == f"Added by {HUMAN}."
+    assert all(q.check is not None and q.check.status == "ok" for q in plan.queries)
+    event = _events(flow, PLAN_EDITED)[-1]
+    assert (event.data["edited"], event.data["added"], event.data["removed"]) == (0, 1, 0)
+    assert event.data["databases"] == ["arxiv"] and event.data["checked"] is True
+
+    flow.approve_queries(by=HUMAN)
+    results = run_searches(flow, Provider())
+    assert [(r.database, r.query) for r in results.runs] == [
+        ("openalex", OPENALEX),
+        ("arxiv", ARXIV),
+        ("arxiv", "ti:benchmark AND abs:context"),
+    ]
+    assert results.summary.count("arxiv ") == 2  # both arXiv queries are in the summary
+    assert [r.run_id for r in plan_runs(flow.store, version)] == [r.run_id for r in results.runs]
+    flow.approve("gather.search", by=HUMAN)  # the merge takes all three runs' records
+    from literate.core.flow import PAPERS_MERGED
+
+    (merged,) = _events(flow, PAPERS_MERGED)
+    assert merged.data["identified"] == sum(len(r.records) for r in results.runs)
+    assert len(results.runs[2].records) > 0  # the second arXiv query's records are among them
+
+
+def test_resuming_runs_only_the_query_whose_run_failed(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.stages.search import PlanChanges, QueryChange
+
+    _planned(flow, tracker)
+    own = QueryChange(database="arxiv", query="ti:benchmark")
+    version = edit_query_plan(flow, PlanChanges(queries=(own,)), by=HUMAN, provider=Provider())
+    flow.approve_queries(by=HUMAN)
+    earlier = ((OPENALEX, "ok"), (ARXIV, "ok"), ("ti:benchmark", "failed"))
+    for n, (query, status) in enumerate(earlier, start=1):
+        database = "openalex" if query == OPENALEX else "arxiv"
+        flow.store.create_search_run(
+            SearchRun(
+                run_id=f"full-2020010{n}T000000-{database}-aaaaaa",  # before any run made now
+                database=database,
+                query=query,
+                status=status,  # type: ignore[arg-type]
+                reason="HTTP 500" if status == "failed" else None,
+                kind="full",
+                plan_version=version,
+                by=HUMAN,
+            )
+        )
+    provider = Provider()
+    results = run_searches(flow, provider)
+    # one request: the failed arXiv query; the other arXiv query's ok run stands
+    assert len(provider.requests) == 1 and "benchmark" in str(provider.requests[0].url)
+    assert [(r.query, r.status) for r in results.runs] == [
+        (OPENALEX, "ok"),
+        (ARXIV, "ok"),
+        ("ti:benchmark", "ok"),
+    ]
+    assert len(full_runs(flow.store, version)) == 4  # the failed run is kept
+
+
+def test_a_person_replaces_and_removes_named_queries(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.stages.search import PlanChanges, QueryChange, QueryRef, prepare_plan_edit
+
+    _planned(flow, tracker)
+    add = PlanChanges(queries=(QueryChange(database="arxiv", query="ti:benchmark"),))
+    edit_query_plan(flow, add, by=HUMAN, provider=Provider())
+    changes = PlanChanges(
+        queries=(QueryChange(database="arxiv", query="ti:evaluation", was="ti:benchmark"),),
+        remove=(QueryRef(database="openalex", query=OPENALEX),),
+    )
+    version = edit_query_plan(flow, changes, by=HUMAN, provider=Provider())
+    plan = plan_from_yaml(flow.store.read_version("query_plan", version))
+    assert [(q.database, q.query, q.rationale) for q in plan.queries] == [
+        ("arxiv", ARXIV, "Preprints dominate this field."),
+        ("arxiv", "ti:evaluation", f"Edited by {HUMAN}."),
+    ]
+    event = _events(flow, PLAN_EDITED)[-1]
+    assert (event.data["edited"], event.data["added"], event.data["removed"]) == (1, 0, 1)
+    assert event.data["databases"] == ["arxiv", "openalex"]
+    # a removal and an unrelated addition are recorded as that, not as one edit
+    swap = PlanChanges(
+        queries=(QueryChange(database="openalex", query="long context"),),
+        remove=(QueryRef(database="arxiv", query="ti:evaluation"),),
+    )
+    edit_query_plan(flow, swap, by=HUMAN, provider=Provider())
+    event = _events(flow, PLAN_EDITED)[-1]
+    assert (event.data["edited"], event.data["added"], event.data["removed"]) == (0, 1, 1)
+    assert event.data["databases"] == ["arxiv", "openalex"] and event.data["checked"] is True
+    version = flow.store.list_versions("query_plan")[-1]
+    plan = plan_from_yaml(flow.store.read_version("query_plan", version))
+
+    def refused(edit: Any, match: str) -> None:
+        with pytest.raises(QueryPlanError, match=match):
+            prepare_plan_edit(flow, edit, HUMAN)
+
+    everything = tuple(QueryRef(database=q.database, query=q.query) for q in plan.queries)
+    refused(PlanChanges(remove=everything), "needs at least one query")
+    gone = QueryRef(database="openalex", query=OPENALEX)
+    refused(PlanChanges(remove=(gone,)), "no such query on openalex to remove")
+    edit_query_plan(  # two arXiv queries again, for the refusal below
+        flow,
+        PlanChanges(queries=(QueryChange(database="arxiv", query="ti:two"),)),
+        by=HUMAN,
+        provider=Provider(),
+    )
+    version = flow.store.list_versions("query_plan")[-1]
+    missing = QueryChange(database="arxiv", query="x", was="never there")
+    refused(PlanChanges(queries=(missing,)), "no such query on arxiv to replace")
+    again = QueryChange(database="arxiv", query=ARXIV)
+    refused(PlanChanges(queries=(again,)), "the same query twice on arxiv")
+    refused(PlanChanges(), "no queries to change")
+    # every change is checked, not the last one per database; an overlong query is refused too
+    blank = (QueryChange(database="arxiv", query="  "), QueryChange(database="arxiv", query="x"))
+    refused(PlanChanges(queries=blank), "the query for arxiv is empty")
+    long = QueryChange(database="arxiv", query="x" * 1001)
+    refused(PlanChanges(queries=(long,)), "the query for arxiv: query: String should have at most")
+    edited_long = QueryChange(database="arxiv", query="y" * 1001, was=ARXIV)
+    refused(PlanChanges(queries=(edited_long,)), "the query for arxiv: query: String should have")
+    # the form from before H13-1b cannot say which of two arXiv queries it replaces
+    refused({"arxiv": "ti:other"}, "arxiv has 2 queries; say which one to replace")
+    assert flow.store.list_versions("query_plan")[-1] == version  # refusals wrote nothing
+
+
+def test_after_a_send_back_the_agent_is_told_which_queries_are_the_persons(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.stages.search import PlanChanges, QueryChange
+
+    _planned(flow, tracker)
+    own = PlanChanges(queries=(QueryChange(database="arxiv", query="ti:benchmark"),))
+    edit_query_plan(flow, own, by=HUMAN, provider=Provider())
+    flow.send_back("gather.search", "tighten openalex", by=HUMAN)
+    outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    first = runtime.tasks[0].messages[0].content
+    assert "The person added or edited these queries themselves" in first
+    assert "- arxiv: ti:benchmark" in first and f"- arxiv: {ARXIV}" not in first
+    assert "Submit one query per database, as always" in first
+    assert outcome.ok  # one query per database again
+
+
+def test_a_person_replaces_the_keywords_and_no_search_runs(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.queryplan import Concept
+    from literate.stages.search import PlanChanges
+
+    _planned(flow, tracker)
+    before = plan_from_yaml(flow.store.read_version("query_plan", 1))
+    runs = set(flow.store.list_search_runs())
+    concepts = (
+        Concept(name="large language models", terms=("LLM", "foundation model")),
+        Concept(name="evaluation", terms=("benchmark",)),
+    )
+    provider = Provider()
+    version = edit_query_plan(flow, PlanChanges(concepts=concepts), by=HUMAN, provider=provider)
+    plan = plan_from_yaml(flow.store.read_version("query_plan", version))
+    assert plan.concepts == concepts
+    assert plan.queries == before.queries  # with their checks: nothing was run again
+    assert provider.requests == [] and set(flow.store.list_search_runs()) == runs
+    event = _events(flow, PLAN_EDITED)[-1]
+    assert event.data["concepts"] is True and event.data["checked"] is False
+    assert event.data["databases"] == [] and event.data["edited"] == 0
+    assert flow.approve_queries(by=HUMAN) == version
 
 
 def test_the_agent_is_told_to_use_the_questions_and_name_missed_perspectives() -> None:
