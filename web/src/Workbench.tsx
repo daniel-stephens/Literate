@@ -83,6 +83,9 @@ export function Chips<T extends string>({
 /** Whether a key press belongs to a field (or comes with a modifier), not to a page shortcut. */
 export function typing(event: KeyboardEvent): boolean {
   if (event.metaKey || event.ctrlKey || event.altKey) return true;
+  // a dialog marked data-keys="own" (Feedback) has the keyboard: no page shortcut acts behind it
+  // (H12-5c); the Review and Appraisal panels are dialogs whose shortcuts are meant to act
+  if (document.querySelector('[data-keys="own"]')) return true;
   const target = event.target;
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
