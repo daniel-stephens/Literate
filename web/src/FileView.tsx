@@ -1,10 +1,12 @@
-// One export file shown on the page (H5-18): Markdown as headings, lists, tables and code; CSV as a
-// table with a row filter; JSON indented; BibTeX as a list of references (H9-1b); other text as it
-// is. A file shown in any form but its own text can be switched to its source. The pieces come from
-// fileFormats.ts and are rendered as React elements only, so nothing in a file becomes HTML.
+// One export file shown on the page (H5-18): Markdown as headings, lists, tables and code, with the
+// PRISMA flowchart drawn (H9-1b); CSV as a table with a row filter; JSON indented; BibTeX as a list
+// of references; other text as it is. A file shown in any form but its own text can be switched to
+// its source. The pieces come from fileFormats.ts and are rendered as React elements only, so
+// nothing in a file becomes HTML.
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { api } from "./api";
-import { bibtex, csv, fileKind, markdown, prettyJson, type BibEntry, type Block, type Inline } from "./fileFormats";
+import { bibtex, csv, fileKind, flowchart, markdown, prettyJson, type BibEntry, type Block, type Inline } from "./fileFormats";
+import FlowDiagram from "./FlowDiagram";
 
 /** Rows drawn for a CSV file; the rest stay in the download. */
 export const MAX_ROWS = 500;
@@ -148,12 +150,19 @@ function BlockView({ block }: { block: Block }) {
         </div>
       );
     case "code":
-      return (
-        <pre className="file-text" data-lang={block.lang || undefined}>
-          {block.text}
-        </pre>
-      );
+      return <Code lang={block.lang} text={block.text} />;
   }
+}
+
+/** A fenced block: a Mermaid flowchart this page can read is drawn; anything else is its text. */
+function Code({ lang, text }: { lang: string; text: string }) {
+  const flow = useMemo(() => (lang === "mermaid" ? flowchart(text) : null), [lang, text]);
+  if (flow) return <FlowDiagram flow={flow} label="Flow diagram" />;
+  return (
+    <pre className="file-text" data-lang={lang || undefined}>
+      {text}
+    </pre>
+  );
 }
 
 function Inlines({ pieces }: { pieces: Inline[] }) {
