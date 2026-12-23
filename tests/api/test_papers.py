@@ -243,7 +243,7 @@ def test_abstract_typed_in_by_the_person(
         client.as_user("filter-agent", "demo")
         .put(f"/projects/demo/papers/{paper_id}/abstract", json={"by": "filter-agent", "text": "x"})
         .status_code
-        == 422
+        == 403
     )
     assert (
         client.put(

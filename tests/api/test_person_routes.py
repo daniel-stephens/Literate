@@ -524,7 +524,7 @@ def test_screening_guide_refusals(client: TestClient, tmp_path: Path) -> None:
     agent = _as(client, "x-agent", "filt").post(
         "/projects/filt/screening/guide/adopt", json={"by": "x-agent", "version": 9}
     )
-    assert agent.status_code == 422
+    assert agent.status_code == 403
     early = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
     assert early.store.slug == "early"
     for method, url, body in [

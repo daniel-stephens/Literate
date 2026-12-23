@@ -64,7 +64,7 @@ def test_run_confirm_override_and_approve(client: TestClient) -> None:
         "/projects/sys/appraisal/confirm",
         json={"by": "appraisal-agent", "study": "s1", "item": "4"},
     )
-    assert agent.status_code == 422
+    assert agent.status_code == 403
     made = client.post(
         "/projects/sys/appraisal/override",
         json={
