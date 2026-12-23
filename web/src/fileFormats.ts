@@ -301,11 +301,13 @@ const BIB_ESCAPES: Record<string, string> = {
   "\\textasciitilde{}": "~",
 };
 
-/** A TeX-escaped value as plain text: the exporter's escapes undone, and grouping braces dropped. */
-function bibText(value: string): string {
+/** A TeX-escaped value as plain text: the exporter's escapes undone, and grouping braces dropped.
+ * White space becomes one space; with `lines`, line breaks stay (an abstract's paragraphs). */
+function bibText(value: string, lines = false): string {
   return value
     .replace(/\\text(?:backslash|asciicircum|asciitilde)\{\}|\\([{}&%$#_])|[{}]/g, (found, char?: string) => char ?? BIB_ESCAPES[found] ?? "")
-    .replace(/\s+/g, " ")
+    .replace(lines ? /[^\S\n]+/g : /\s+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
     .trim();
 }
 
@@ -333,8 +335,9 @@ export function bibtex(source: string): BibEntry[] {
     if (type === null || key === null) return [];
     const fields: Record<string, string> = {};
     for (;;) {
-      take(/,\s*/y);
+      const comma = take(/,\s*/y);
       if (source[i] === "}") break;
+      if (comma === null) return []; // a comma comes before every field
       const name = take(/(\w+)\s*=\s*/y);
       if (name === null) return [];
       let value: string;
@@ -355,7 +358,7 @@ export function bibtex(source: string): BibEntry[] {
         value = bare;
       }
       const field = name.toLowerCase();
-      fields[field] = BIB_VERBATIM.has(field) ? value.trim() : bibText(value);
+      fields[field] = BIB_VERBATIM.has(field) ? value.trim() : bibText(value, field === "abstract");
       space();
     }
     i += 1;

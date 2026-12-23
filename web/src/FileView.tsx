@@ -1,7 +1,7 @@
 // One export file shown on the page (H5-18): Markdown as headings, lists, tables and code; CSV as a
-// table with a row filter; JSON indented; BibTeX as a list of references (H9-1b); other text as it is. A file shown in any form but its own text can be switched to
-// its source. The pieces come from fileFormats.ts and are rendered as React elements only, so
-// nothing in a file becomes HTML.
+// table with a row filter; JSON indented; BibTeX as a list of references (H9-1b); other text as it
+// is. A file shown in any form but its own text can be switched to its source. The pieces come from
+// fileFormats.ts and are rendered as React elements only, so nothing in a file becomes HTML.
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { api } from "./api";
 import { bibtex, csv, fileKind, markdown, prettyJson, type BibEntry, type Block, type Inline } from "./fileFormats";
@@ -282,7 +282,7 @@ function References({ entries, text }: { entries: BibEntry[]; text: string }) {
               {f.abstract && (
                 <details>
                   <summary>Abstract</summary>
-                  <p>{f.abstract}</p>
+                  <p className="file-ref-abstract">{f.abstract}</p>
                 </details>
               )}
             </li>

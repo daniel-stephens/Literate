@@ -235,12 +235,16 @@ describe("ReportsPanel viewer extras (H9-1b)", () => {
     expect(doi).toHaveAttribute("href", "https://doi.org/10.1000/j_t.2021(3)");
     expect(doi).toHaveAttribute("rel", "noreferrer noopener");
     expect(within(first).getByText("Abstract").closest("details")).not.toHaveAttribute("open");
-    expect(within(first).getByText("First line. Second line, with a comma.")).toBeInTheDocument();
+    expect(first.querySelector("details p")?.textContent).toBe("First line.\nSecond line, with a comma.");
     expect(within(second).getByRole("link", { name: "arXiv:2101.00001" })).toHaveAttribute("href", "https://arxiv.org/abs/2101.00001");
     // an entry with no fields shows its key, and no link
     expect(within(third).getAllByText("NODATEp3")).toHaveLength(2);
     expect(within(third).queryByRole("link")).toBeNull();
     expect(within(third).queryByText("Abstract")).toBeNull();
+    // a .bib file shown as a list has its source too
+    await userEvent.click(within(region).getByRole("button", { name: "Show the source" }));
+    expect(within(region).queryByRole("list")).toBeNull();
+    expect(region.querySelector("pre")?.textContent).toBe(fixture("references.bib"));
   });
 
   it("links a reference's URL only when it is http or https", async () => {

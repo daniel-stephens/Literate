@@ -1172,6 +1172,7 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .file-refs p { margin: 0; overflow-wrap: anywhere; }
 .file-ref-title { font-weight: 600; }
 .file-refs details { margin-top: 0.25rem; }
+.file-ref-abstract { white-space: pre-wrap; }
 @media (max-width: 640px) {
   .report-files li { grid-template-columns: 1fr; gap: 0.1rem; }
 }

@@ -168,7 +168,7 @@ describe("bibtex", () => {
     // written as they are by the exporter, read as they are
     expect(first.fields.doi).toBe("10.1000/j_t.2021(3)");
     expect(first.fields.url).toBe("https://example.org/a?b=1&c=2");
-    expect(first.fields.abstract).toBe("First line. Second line, with a comma.");
+    expect(first.fields.abstract).toBe("First line.\nSecond line, with a comma."); // its line breaks stay
     expect(second).toEqual({ type: "misc", key: "TuringNODATEAp2", fields: { title: "A preprint", author: "Alan Turing", eprint: "2101.00001", archiveprefix: "arXiv" } });
     expect(third).toEqual({ type: "misc", key: "NODATEp3", fields: {} });
   });
@@ -184,5 +184,7 @@ describe("bibtex", () => {
     expect(bibtex("Just some notes.")).toEqual([]);
     expect(bibtex("@misc{a,\n title = {fine}\n}\n@misc{b,\n title = {never closed\n}")).toEqual([]);
     expect(bibtex("@misc{a, title}")).toEqual([]);
+    expect(bibtex("@misc{a, title = {x} year = {2001}}")).toEqual([]); // no comma between fields
+    expect(bibtex("@misc{a title = {x}}")).toEqual([]);
   });
 });
