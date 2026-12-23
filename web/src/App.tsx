@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
+import { DataUseLink } from "./DataUse";
 import type { Session } from "./SignIn";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
@@ -117,6 +118,7 @@ export default function App({ session }: { session?: Session }) {
             onChange={(e) => rememberPerson(e.target.value)}
           />
         </label>
+        <DataUseLink />
         {session && (
           <div className="account">
             <span>

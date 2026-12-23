@@ -16,6 +16,7 @@ pytestmark = pytest.mark.postgres  # Django is set up only with a database (test
 
 GROUPS = {f"H10-4{letter}" for letter in "abcdefgh"}
 OWN = {
+    ("GET", "/data-use"),  # where papers are sent (H12-4b, literate_server.routes.data_use)
     ("GET", "/health"),
     ("GET", "/users"),  # members (H12-2b, literate_server.routes.members)
     ("GET", "/projects/{slug}/members"),
@@ -25,7 +26,7 @@ OWN = {
     ("POST", "/auth/logout"),
     ("GET", "/auth/me"),
 }
-"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1, H12-2b)."""
+"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1, H12-2b, H12-4b)."""
 
 
 def _server_routes() -> dict[tuple[str, str], Callable[..., Any]]:

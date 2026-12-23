@@ -736,6 +736,15 @@ export interface Account {
   admin: boolean;
 }
 
+/** Where this server sends papers and questions (GET /data-use, H12-4b), from its own config. */
+export interface DataUse {
+  providers: { runtime: string; host: string; on_this_server: boolean; default: boolean; models: string[]; note: string | null }[];
+  stages: { stage: string; sends: string }[];
+  search: { enabled: boolean; databases: { name: string; host: string }[] };
+  storage: { files_dir: string; database_host: string | null; backup_bucket: string | null };
+  policy: { written: boolean; text: string; problem: string | null };
+}
+
 /** Every route but health and log-in answers 401 without a session (H12-1). */
 export const NOT_LOGGED_IN = 401;
 
@@ -811,6 +820,7 @@ export const api = {
   me: () => call<Account>("GET", "/auth/me"),
   login: (username: string, password: string) => call<Account>("POST", "/auth/login", { username, password }),
   logout: () => call<Record<string, never>>("POST", "/auth/logout"),
+  dataUse: () => call<DataUse>("GET", "/data-use"),
   listProjects: () => call<{ projects: string[] }>("GET", "/projects"),
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),

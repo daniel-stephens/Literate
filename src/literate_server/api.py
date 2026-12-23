@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 
 ROUTE_MODULES: tuple[str, ...] = (
     "literate_server.routes.scoping",  # H10-4b: before H10-4a (its …/scoping/run)
+    "literate_server.routes.data_use",  # H12-4b: where papers are sent
     "literate_server.routes.projects",  # H10-4a
     "literate_server.routes.gather",  # H10-4c
     "literate_server.routes.screening",  # H10-4d1
