@@ -117,7 +117,7 @@ def test_going_ahead_after_a_failed_check_over_the_api(
     run_filter(flow, *_agent(flow))
     blank = client.post("/projects/r/screening/check/accept", json={"by": HUMAN, "reason": "  "})
     assert blank.status_code == 422
-    agent = client.post(
+    agent = client.as_user("filter-agent", "r").post(
         "/projects/r/screening/check/accept", json={"by": "filter-agent", "reason": "fine"}
     )
     assert agent.status_code == 422

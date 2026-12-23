@@ -47,7 +47,8 @@ def test_attach_list_and_remove(client: TestClient, backend: ApiBackend) -> None
 
 def test_refusals(client: TestClient) -> None:
     def put(name: str, data: bytes, by: str = "dana") -> tuple[int, str]:
-        response = client.put(f"/projects/demo/attachments/{name}", params={"by": by}, content=data)
+        sender = client if by == "dana" else client.as_user(by, "demo")
+        response = sender.put(f"/projects/demo/attachments/{name}", params={"by": by}, content=data)
         return response.status_code, response.json()["detail"]
 
     assert put("slides.pptx", b"x") == (

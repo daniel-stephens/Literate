@@ -36,7 +36,7 @@ def test_refusals(backend: ApiBackend, tmp_path: Path) -> None:
     _to_review(flow)
     same = client.post(URL, json={"by": HUMAN, "text": _text(), "reason": "Why"})
     assert same.status_code == 422 and "changes nothing" in same.json()["detail"]
-    agent = client.post(
+    agent = client.as_user("review-agent", "demo").post(
         URL, json={"by": "review-agent", "text": _text(review_question="Q?"), "reason": "Why"}
     )
     assert agent.status_code == 409

@@ -60,7 +60,7 @@ def test_run_confirm_override_and_approve(client: TestClient) -> None:
         json={"by": HUMAN, "study": "s1", "item": "4", "judgement": "maybe", "reason": "r"},
     )
     assert bad.status_code == 422 and "not one of" in bad.json()["detail"]
-    agent = client.post(
+    agent = client.as_user("appraisal-agent", "sys").post(
         "/projects/sys/appraisal/confirm",
         json={"by": "appraisal-agent", "study": "s1", "item": "4"},
     )

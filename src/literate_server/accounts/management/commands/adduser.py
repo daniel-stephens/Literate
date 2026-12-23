@@ -17,6 +17,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from literate.core.decisions import is_person
 from literate_server.activity.record import record
 
 PASSWORD_ENV = "LITERATE_NEW_PASSWORD"
@@ -47,6 +48,10 @@ class Command(BaseCommand):
         username = model.normalize_username(options["username"].strip())  # as create_user does
         if not username:
             raise CommandError("the username is empty")
+        if not is_person(username):  # the server records the username as `by` (H12-3)
+            raise CommandError(
+                f"{username!r} is kept for the agents and the CLI: choose a person's name"
+            )
         if model.objects.filter(username=username).exists():
             raise CommandError(
                 f"a user named {username!r} already exists"

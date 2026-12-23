@@ -217,15 +217,15 @@ def test_abstract_typed_in_by_the_person(
         == 422
     )
     assert (
-        client.put(
-            f"/projects/demo/papers/{paper_id}/abstract", json={"by": "", "text": "x"}
-        ).status_code
+        client.as_user("", "demo")
+        .put(f"/projects/demo/papers/{paper_id}/abstract", json={"by": "", "text": "x"})
+        .status_code
         == 422
     )
     assert (
-        client.put(
-            f"/projects/demo/papers/{paper_id}/abstract", json={"by": "filter-agent", "text": "x"}
-        ).status_code
+        client.as_user("filter-agent", "demo")
+        .put(f"/projects/demo/papers/{paper_id}/abstract", json={"by": "filter-agent", "text": "x"})
+        .status_code
         == 422
     )
     assert (

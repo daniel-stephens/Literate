@@ -9,7 +9,7 @@ but GET, HEAD, OPTIONS, TRACE) from a logged-in session also needs the CSRF toke
 CSRF cookie the log-in form needs, and answers 401 itself when nobody is logged in.
 
 Users are created by an admin (``python -m literate_server adduser`` or ``createsuperuser``); there
-is no sign-up. Until H12-3, the ``by`` the browser sends is unchanged.
+is no sign-up. The ``by`` of a write is the session's user (:mod:`literate_server.actor`).
 """
 
 from __future__ import annotations
