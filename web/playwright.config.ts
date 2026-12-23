@@ -26,6 +26,7 @@ const projects = process.env.LITERATE_E2E_PROJECTS;
 // the account the journeys log in as (H12-1): e2e_server.py creates it in the run's new database;
 // a server at LITERATE_API needs the same user (`python -m literate_server adduser`)
 process.env.LITERATE_E2E_USER ??= "dana";
+process.env.LITERATE_E2E_SECOND_USER ??= "lee"; // a second person, same password (H12-3)
 process.env.LITERATE_E2E_PASSWORD ??= "e2e-journeys-only-password";
 
 const api = {

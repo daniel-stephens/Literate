@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import App, { PERSON_KEY } from "./App";
+import App from "./App";
 import { ApiError, OFFLINE, api } from "./api";
 
 beforeEach(() => {
@@ -12,6 +12,25 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** A project whose scoping protocol awaits the person's review. */
+const PROJECT = {
+  slug: "demo",
+  name: "Demo review",
+  review_type: "scoping",
+  settings_bundle: "scoping",
+  protocol_version: 1,
+  checkpoint: "scoping",
+  status: "awaiting_review",
+  done: false,
+  papers: 0,
+  decisions: 0,
+  answers: 0,
+  spent_usd: 0,
+  send_back_notes: [],
+};
+
+const PROTOCOL = "review_question: Why\nquestions:\n- id: Q1\n  text: How\n";
 
 function stubFetch(handler: (method: string, path: string, body: unknown) => [number, unknown]) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -27,12 +46,41 @@ function stubFetch(handler: (method: string, path: string, body: unknown) => [nu
 }
 
 describe("App", () => {
-  it("remembers the person's id", async () => {
+  it("shows the logged-in name in the header, with no name box (H12-3)", async () => {
+    localStorage.setItem("literate.person", "mallory"); // the old box's key is not read
     stubFetch(() => [200, { projects: [] }]);
-    render(<App />);
-    await userEvent.type(screen.getByLabelText("Your name"), "dana");
-    expect(localStorage.getItem(PERSON_KEY)).toBe("dana");
+    render(<App session={{ account: { username: "ana", admin: false }, logOut: () => {} }} />);
+    expect(screen.getByText("ana", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your name")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /name/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back, ana" })).toBeInTheDocument();
+    expect(screen.queryByText(/mallory/)).not.toBeInTheDocument();
   });
+
+  it.each(["owner", "reviewer"] as const)(
+    "lets a logged-in %s act with no typing (H12-3)",
+    async (role) => {
+      window.location.hash = "#demo";
+      const approvals: unknown[] = [];
+      stubFetch((method, path, body) => {
+        if (path === "/projects") return [200, { projects: ["demo"] }];
+        if (method === "GET" && path === "/projects/demo") return [200, { ...PROJECT, role }];
+        if (method === "GET" && path === "/projects/demo/checkpoints/scoping") {
+          return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL }];
+        }
+        if (method === "POST" && path === "/projects/demo/checkpoints/scoping/approve") {
+          approvals.push(body);
+          return [200, { approved: "scoping", checkpoint: "gather.upload", status: "not_started", done: false }];
+        }
+        return [404, { detail: `not in this test: ${method} ${path}` }];
+      });
+      render(<App session={{ account: { username: "ana", admin: false }, logOut: () => {} }} />);
+      const approve = await screen.findByRole("button", { name: "Approve scoping" });
+      expect(approve).toBeEnabled();
+      await userEvent.click(approve);
+      await waitFor(() => expect(approvals).toEqual([{ by: "ana" }]));
+    },
+  );
 
   it("creates a project and shows the API's error", async () => {
     stubFetch((method, path, body) => {

@@ -1,4 +1,5 @@
-// The app shell: the person's id, the reviews, and the stage view of the chosen one.
+// The app shell: who is logged in, the reviews, and the stage view of the chosen one. The person
+// who acts is the logged-in account (H12-3): the server records the session's user as `by`.
 // No router or state library (AGENTS §4): the chosen project is the URL hash.
 import { useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
@@ -8,8 +9,6 @@ import { DataUseLink } from "./DataUse";
 import type { Session } from "./SignIn";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
-
-export const PERSON_KEY = "literate.person";
 
 function currentSlug(): string {
   try {
@@ -24,7 +23,7 @@ function showProject(slug: string) {
 }
 
 export default function App({ session }: { session?: Session }) {
-  const [person, setPerson] = useState(() => localStorage.getItem(PERSON_KEY) ?? "");
+  const person = session?.account.username ?? "";
   const [slug, setSlug] = useState(currentSlug);
   const [projects, setProjects] = useState<string[] | null>(null);
   const [statuses, setStatuses] = useState<Record<string, ProjectStatus | null>>({});
@@ -67,11 +66,6 @@ export default function App({ session }: { session?: Session }) {
     };
   }, [slug]);
 
-  function rememberPerson(value: string) {
-    setPerson(value);
-    localStorage.setItem(PERSON_KEY, value);
-  }
-
   function open(next: string) {
     showProject(next);
     setSlug(next);
@@ -106,21 +100,12 @@ export default function App({ session }: { session?: Session }) {
             </>
           )}
         </nav>
-        <label className={person.trim() === "" ? "person missing" : "person"}>
-          <span className="avatar" aria-hidden="true">
-            {person.trim() ? person.trim()[0].toUpperCase() : "?"}
-          </span>
-          <input
-            id="person"
-            aria-label="Your name"
-            placeholder="Your name, e.g. dana"
-            value={person}
-            onChange={(e) => rememberPerson(e.target.value)}
-          />
-        </label>
         <DataUseLink />
         {session && (
           <div className="account">
+            <span className="avatar" aria-hidden="true">
+              {person ? person[0].toUpperCase() : "?"}
+            </span>
             <span>
               Logged in as <strong>{session.account.username}</strong>
             </span>

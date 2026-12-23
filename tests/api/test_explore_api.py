@@ -122,7 +122,7 @@ def test_accept_a_suggestion(client: TestClient, factory: Factory) -> None:
         "/projects/demo/checkpoints/scoping/suggestions/S1/accept", json={"by": HUMAN}
     )
     assert missing.status_code == 422
-    agent = client.post(
+    agent = client.as_user("agent", "demo").post(
         "/projects/demo/checkpoints/scoping/suggestions/S2/accept", json={"by": "agent"}
     )
     assert agent.status_code == 409

@@ -195,8 +195,7 @@ function Disagreement({
   onChanged: () => void;
 }) {
   const [changing, setChanging] = useState(false);
-  const [typed, setBy] = useState<string | null>(null); // until typed, the name in the header
-  const by = typed ?? person.trim();
+  const by = person.trim(); // the logged-in account: a second person settles by logging in (H12-3)
   const [decision, setDecision] = useState<"include" | "exclude" | null>(null);
   const [because, setBecause] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -264,10 +263,7 @@ function Disagreement({
             void save();
           }}
         >
-          <label className="reason-field">
-            Adjudicator
-            <input value={by} onChange={(e) => setBy(e.target.value)} placeholder="Who settles it: you or a second person" />
-          </label>
+          <p className="hint">Settled as {by}. A second person settles it by logging in as themselves.</p>
           <div className="segmented" role="radiogroup" aria-label="Final decision">
             {(["include", "exclude"] as const).map((value) => (
               <button
