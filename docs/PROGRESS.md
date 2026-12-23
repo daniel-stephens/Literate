@@ -5,7 +5,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 ## Run summary, session 11 (2026-12-22 evening to 2026-12-23, with the owner and a second session)
 
-**Merged (8 PRs).** Django serves the web UI and FastAPI is gone (#521, #525, #529). Logins: every API route needs a session, accounts are made with `python -m literate_server adduser`, and the browser tests log in (#533). A second session built the deploy kit: staging and production compose files with Caddy (#522), backups to S3 with a tested restore (#527) and `docs/DEPLOY.md` (#536), plus typing in a missing abstract (#524).
+**Merged (8 PRs).** Django serves the web UI and FastAPI is gone (#521, #525, #529). Logins: every API route needs a session, accounts are made with `python -m literate_server adduser`, and the browser tests log in (#533). `docs/DEPLOY.md` updated to match. A second session built the deploy kit: staging and production compose files with Caddy (#522), backups to S3 with a tested restore (#527) and `docs/DEPLOY.md` (#536), plus typing in a missing abstract (#524).
 
 **Learned.** Two sessions can work in parallel without overlap when each owns whole backlog items and checks GitHub before starting one. A PR whose commits arrive through another PR is marked merged by GitHub.
 
@@ -415,7 +415,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-22 22:18Z | #523 H9-1a | #524 | 4 | Second session. Type in a missing abstract. | 8.94 |
 | 2026-12-22 22:29Z | #528 chore | #529 | 3 | Follow-up from #525: two error-branch tests; Django is the only server. | 8.94 |
 | 2026-12-22 22:59Z | #535 H11-3 | #536 | 2 | Second session. docs/DEPLOY.md, rehearsed locally. | 8.94 |
-| 2026-12-22 23:00Z | #520 H12-1 | #533 | 2 | Logins; every API route behind a session; CSRF after the session. #534 (log-in page) folded in. Deferred: #537. | 8.94 |
+| 2026-12-22 23:00Z | #520 H12-1 (#530, #531) | #533 | 2 | Logins; every API route behind a session; CSRF after the session. #534 (log-in page) folded in. Deferred: #537. | 8.94 |
 
 ## Lead notes
 
