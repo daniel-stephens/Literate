@@ -127,6 +127,19 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             Close
           </button>
         </header>
+        {(paper.text_problems ?? []).length > 0 && (
+          <section className="text-problems" aria-label="Text problems">
+            <p>
+              <strong>The text of this PDF could not be read well.</strong> The agents screen and answer from that text,
+              and quotes are checked against it, so check this paper's decisions and answers yourself.
+            </p>
+            <ul>
+              {(paper.text_problems ?? []).map((problem, i) => (
+                <li key={i}>{problem}</li>
+              ))}
+            </ul>
+          </section>
+        )}
         <nav className="viewer-tabs" role="tablist" aria-label="View">
           {tabs.map((t) => (
             <button

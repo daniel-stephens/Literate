@@ -24,6 +24,7 @@ from literate.core.models import Event, PaperRecord
 from literate.core.store_api import Store
 from literate.ingest.metadata import extract_metadata
 from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages
+from literate.ingest.quality import text_problems
 
 INGEST_ACTOR = "literate-ingest"
 INGEST_DONE = "ingest.done"
@@ -81,6 +82,9 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
     pages_written = False
     try:  # everything after extraction is recorded too; the paper record is written last
         meta = extract_metadata(extraction.pages, extraction.title)
+        # the pages that failed; a title the layout could not give ("title: …") lost no text
+        failed = [w for w in extraction.warnings if w.startswith("page ")]
+        problems = text_problems(extraction.pages, failed)
         imported = imported_match(store, meta.doi, meta.title, meta.year)
         if imported is not None:
             paper = imported.model_copy(
@@ -92,6 +96,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
                     "file": name,
                     "text_path": f"text/{imported.id}.pages.json",
                     "page_count": len(extraction.pages),
+                    "text_problems": problems,
                 }
             )
         else:
@@ -107,6 +112,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
                 file=name,
                 text_path=f"text/{paper_id}.pages.json",
                 page_count=len(extraction.pages),
+                text_problems=problems,
             )
         store.write_pages(paper.id, extraction.pages)
         pages_written = True
@@ -141,6 +147,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
             "chars": sum(len(p.text) for p in extraction.pages),
             "title_found": meta.title is not None,
             "warnings": extraction.warnings,
+            "text_problems": problems,
         },
     )
     return IngestResult(paper=paper, warnings=tuple(extraction.warnings))

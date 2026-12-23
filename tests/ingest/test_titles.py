@@ -197,6 +197,23 @@ def test_a_failure_reading_the_layout_keeps_the_page_and_says_so(
     assert extraction.pages[0].text.startswith("A Benchmark For Reasoning")  # the text is kept
 
 
+def test_a_title_the_layout_could_not_give_is_not_a_page_read_poorly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # H13-11a counts the pages that failed as a text problem; a failed title is not one of them
+    def broken(*args: object) -> str:
+        raise ValueError("no sizes")
+
+    monkeypatch.setattr("literate.ingest.pdf.layout_title", broken)
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    page: list[Sized] = [(72, 740, 17, "A Benchmark For Reasoning Over Long Documents"), *_body()]
+    store.add_file("paper.pdf", make_sized_pdf([page, page, page]))
+    result = ingest_file(store, "paper.pdf")
+    assert result.warnings == ("title: ValueError: no sizes",)  # still reported
+    assert result.paper.text_problems == []
+    assert result.paper.title.startswith("A Benchmark For Reasoning")  # from the text
+
+
 def test_ingest_gives_the_paper_its_layout_title(tmp_path: Path) -> None:
     store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
     page: list[Sized] = [
