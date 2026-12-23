@@ -76,7 +76,8 @@ class Extraction:
 
     pages: list[PageText]
     warnings: list[str] = field(default_factory=list)
-    """One line per page whose text could not be extracted (that page's text is empty)."""
+    """One line per page whose text could not be extracted (that page's text is empty), and
+    ``title: …`` when the first page's layout could not be read for its title (its text is kept)."""
     title: str | None = None
     """The first page's title as its layout marks it (:func:`layout_title`), when it does."""
 
@@ -109,7 +110,10 @@ def extract_pages(data: bytes) -> Extraction:
                     text = "\n".join(part for part in [*margin, body, *inner] if part)
                     if number == 1:
                         try:  # the title is extra: failing to read it must not lose the page
-                            title = layout_title(words, upright.chars, float(page.height))
+                            found = layout_title(words, upright.chars, float(page.height))
+                            # as the page text: Postgres stores no NUL, and a title holding
+                            # one would make the whole paper fail to ingest
+                            title = strip_nul(found) if found else None
                         except Exception as exc:
                             warnings.append(f"title: {type(exc).__name__}: {exc}")
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
@@ -170,12 +174,20 @@ def layout_title(words: Sequence[Word], chars: Sequence[Word], height: float) ->
     largest = max(candidates)
     title: list[str] = []
     for size, text in read:
+        if not any(c.isalpha() for c in text):
+            continue  # a footnote mark set apart from its line (*, †, 1) does not end the title
         # in the title's type: not smaller, and not a drop cap or logo larger than it
-        if abs(size - largest) <= TITLE_SIZE_TOLERANCE and any(c.isalpha() for c in text):
+        if abs(size - largest) <= TITLE_SIZE_TOLERANCE:
             title.append(text)
         elif title:
             break  # the title is one block: a later line in large type is something else
-    return " ".join(title[:TITLE_MAX_LINES]) or None
+    joined = ""
+    for piece in title[:TITLE_MAX_LINES]:
+        if joined.endswith("-") and piece[:1].islower():
+            joined = joined[:-1] + piece  # a word hyphenated across the line break
+        else:
+            joined = f"{joined} {piece}" if joined else piece
+    return joined or None
 
 
 def page_text(words: Sequence[Word], width: float, origin: float = 0.0) -> str:

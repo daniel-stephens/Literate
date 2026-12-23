@@ -110,8 +110,7 @@ def test_a_page_in_one_size_of_type_says_nothing_and_the_text_is_searched() -> N
         "Ann Author, Bob Writer and Cy Third",  # the authors set large
         "arXiv:2502.07747v1 [cs.CL] 11 Feb 2025",
         "Proceedings of the 2024 Conference on Things",
-        "Preface",  # one word
-        "Abstract",
+        "Acknowledgements",  # one word
     ],
 )
 def test_large_type_that_cannot_be_a_title_falls_back_to_the_text(large: str) -> None:
@@ -121,9 +120,48 @@ def test_large_type_that_cannot_be_a_title_falls_back_to_the_text(large: str) ->
         (72, 686, 10, "Ann Author, Bob Writer"),
         *_body(640),
     ]
-    _, title = _title_of(page)
-    assert title != large
-    assert title in ("A Study Of Models Reading Long Documents", None)
+    layout, title = _title_of(page)
+    assert layout == large  # the layout offers it; it is refused as a title
+    assert title == "A Study Of Models Reading Long Documents"  # found in the text instead
+
+
+def test_a_large_abstract_heading_is_not_a_title_and_none_is_invented() -> None:
+    # the heading comes first in the text too, so the text search gives none either
+    page: list[Sized] = [(72, 740, 17, "Abstract: Summary"), *_body()]
+    assert _title_of(page) == ("Abstract: Summary", None)
+
+
+def test_a_footnote_mark_between_title_lines_does_not_cut_the_title() -> None:
+    page: list[Sized] = [
+        (72, 740, 17, "A Benchmark For Reasoning Over"),
+        (330, 728, 8, "*"),  # a raised mark, set apart: a line of its own between the two
+        (72, 720, 17, "Very Long Documents"),
+        (72, 695, 11, "Ann Author, Bob Writer"),
+        *_body(),
+    ]
+    assert _title_of(page)[1] == "A Benchmark For Reasoning Over Very Long Documents"
+
+
+def test_a_title_hyphenated_at_a_line_break_is_joined() -> None:
+    page: list[Sized] = [
+        (72, 740, 17, "Evaluating Multi-Step Reason-"),
+        (72, 720, 17, "ing Over Long-"),
+        (72, 700, 17, "Context Narratives"),
+        *_body(),
+    ]
+    # a hyphen before a capital is the title's own
+    assert _title_of(page)[1] == "Evaluating Multi-Step Reasoning Over Long- Context Narratives"
+
+
+def test_a_nul_in_the_title_does_not_reach_the_paper(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Postgres stores no NUL: a title holding one would make the whole paper fail to ingest
+    monkeypatch.setattr(
+        "literate.ingest.pdf.layout_title", lambda *args: "A Bench\x00mark For Long Documents"
+    )
+    page: list[Sized] = [(72, 740, 17, "A Benchmark For Long Documents"), *_body()]
+    extraction = extract_pages(make_sized_pdf([page]))
+    assert extraction.title == "A Benchmark For Long Documents"
+    assert "\x00" not in (extract_metadata(extraction.pages, extraction.title).title or "")
 
 
 def test_a_very_long_run_of_large_type_is_cut_to_four_lines_and_300_characters() -> None:
