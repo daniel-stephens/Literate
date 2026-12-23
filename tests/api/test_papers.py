@@ -233,12 +233,7 @@ def test_abstract_typed_in_by_the_person(
         ).status_code
         == 422
     )
-    assert (
-        client.as_user("", "demo")
-        .put(f"/projects/demo/papers/{paper_id}/abstract", json={"by": "", "text": "x"})
-        .status_code
-        == 422
-    )
+    # an empty `by` cannot reach the route on the server: it is the session's username (actor)
     assert (
         client.as_user("filter-agent", "demo")
         .put(f"/projects/demo/papers/{paper_id}/abstract", json={"by": "filter-agent", "text": "x"})

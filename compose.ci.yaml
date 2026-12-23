@@ -61,17 +61,20 @@ services:
       db:
         condition: service_healthy
 
-  # The account the browser journeys log in as (web/playwright.config.ts has the same defaults);
-  # test-only, in a database that lasts as long as the run.
+  # The accounts the browser journeys log in as (web/playwright.config.ts has the same defaults):
+  # the first person, and a second one with the same password who adjudicates the systematic
+  # journey's blind screening (H12-3); test-only, in a database that lasts as long as the run.
   e2e-user:
     <<: *app
     environment:
       <<: *env
       LITERATE_E2E_USER: ${LITERATE_E2E_USER:-dana}
+      LITERATE_E2E_SECOND_USER: ${LITERATE_E2E_SECOND_USER:-lee}
       LITERATE_E2E_PASSWORD: ${LITERATE_E2E_PASSWORD:-e2e-journeys-only-password}
     command: >
-      sh -c 'printf "%s\n" "$$LITERATE_E2E_PASSWORD"
-      | python -m literate_server adduser "$$LITERATE_E2E_USER" --password-stdin'
+      sh -c 'for account in "$$LITERATE_E2E_USER" "$$LITERATE_E2E_SECOND_USER"; do
+      printf "%s\n" "$$LITERATE_E2E_PASSWORD"
+      | python -m literate_server adduser "$$account" --password-stdin || exit 1; done'
     depends_on:
       migrate:
         condition: service_completed_successfully
