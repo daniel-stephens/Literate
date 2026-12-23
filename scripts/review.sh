@@ -15,7 +15,7 @@ set -euo pipefail
 PR="${1:?usage: scripts/review.sh <pr-number>}"
 ROOT="$(git rev-parse --show-toplevel)"
 WORK="$ROOT/.review/pr-$PR"
-WT="$WORK/checkout"
+WT="$WORK/checkout-pr$PR" # its own compose project and test database: make check names them after the folder
 mkdir -p "$WORK"
 
 # ---- choose the reviewer -------------------------------------------------------------------------
