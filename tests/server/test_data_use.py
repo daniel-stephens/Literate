@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from django.conf import settings
 
 from literate.connectors.base import FACTORIES
 from literate.runtime import openai_adapter
@@ -54,7 +55,8 @@ def test_it_names_the_configured_providers_hosts_and_models(
     backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     providers = {p["runtime"]: p for p in _facts(backend)["providers"]}
-    assert set(providers) == {"openai", "local"}  # no Anthropic key, no fake script, no codex
+    # the CLI runtimes (codex, the Claude Agent SDK) appear only where their tools are installed
+    assert {"openai", "local"} <= set(providers) and not {"anthropic", "fake"} & set(providers)
     openai = providers["openai"]
     assert openai["host"] == "api.openai.com" and openai["default"] is True
     assert openai["models"][0] == openai_adapter.DEFAULT_MODEL
@@ -98,7 +100,8 @@ def test_every_connector_that_can_run_has_its_address() -> None:
 def test_it_says_where_files_are_kept(backend: ApiBackend, monkeypatch: pytest.MonkeyPatch) -> None:
     storage = _facts(backend)["storage"]
     assert storage["files_dir"] and storage["backup_bucket"] is None
-    assert storage["database_host"] == "127.0.0.1"
+    assert storage["database_host"] == settings.DATABASES["default"]["HOST"]
+    assert "@" not in storage["database_host"] and storage["database_host"]  # no credentials
     assert "@" not in str(storage)  # no credentials of the database's URL
     monkeypatch.setenv(data_use.BUCKET_ENV, "org-literate-backups")
     assert _facts(backend)["storage"]["backup_bucket"] == "org-literate-backups"
@@ -126,4 +129,4 @@ def test_the_policy_is_shown_as_is_or_said_to_be_unwritten(
     monkeypatch.setenv(data_use.POLICY_ENV, str(tmp_path / "missing.txt"))
     missing = _facts(backend)["policy"]
     assert missing["written"] is False and missing["text"] == data_use.NO_POLICY
-    assert "missing.txt" in missing["problem"]
+    assert missing["problem"] == data_use.POLICY_UNREADABLE  # no server path or error text

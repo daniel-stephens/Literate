@@ -11,6 +11,7 @@ credentials.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ from literate.connectors import (
     semantic_scholar,
 )
 from literate.runtime import local_adapter
+
+log = logging.getLogger(__name__)
 
 POLICY_ENV = "LITERATE_DATA_POLICY"
 BUCKET_ENV = "BACKUP_BUCKET"
@@ -74,6 +77,14 @@ CONNECTOR_URLS: dict[str, str] = {
 }
 """Each database's address, from its connector's module."""
 
+POLICY_UNREADABLE = "The policy file set on the server cannot be read: ask the server's admin."
+"""What the page says when the policy file cannot be read (the details go to the server's log)."""
+
+CODEX_NOTE = (
+    "the Codex CLI may take its address from its own settings on the server rather than"
+    " OPENAI_BASE_URL"
+)
+
 LOCAL_NOTE = (
     "a project's own settings may name another address for this model server; the project's"
     " settings page shows it"
@@ -115,7 +126,7 @@ def _providers(facts: dict[str, Any]) -> list[dict[str, Any]]:
                 "on_this_server": host in LOCAL_HOSTS,
                 "default": runtime["name"] == facts["default_runtime"],
                 "models": models,
-                "note": LOCAL_NOTE if runtime["name"] == "local" else None,
+                "note": {"local": LOCAL_NOTE, "codex": CODEX_NOTE}.get(runtime["name"]),
             }
         )
     return providers
@@ -130,8 +141,8 @@ def _policy() -> dict[str, Any]:
         try:
             return {"written": True, "text": path.read_text(encoding="utf-8"), "problem": None}
         except (OSError, UnicodeDecodeError) as exc:
-            problem = f"{POLICY_ENV} names {value}, which cannot be read: {exc}"
-            return {"written": False, "text": NO_POLICY, "problem": problem}
+            log.error("%s names %s, which cannot be read: %s", POLICY_ENV, value, exc)
+            return {"written": False, "text": NO_POLICY, "problem": POLICY_UNREADABLE}
     return {"written": True, "text": value, "problem": None}
 
 
