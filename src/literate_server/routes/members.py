@@ -40,14 +40,17 @@ def _row(member: Membership) -> dict[str, str]:
 
 
 def _keeps_an_owner(slug: str, username: str) -> None:
-    """409 when ``username`` is the project's only owner. Locks the owners' rows, so two owners
-    stepping down at once cannot both pass."""
+    """409 when ``username`` is an owner and no other owner has an active account (an owner who
+    cannot log in does not count). Locks the owners' rows, so two owners stepping down at once
+    cannot both pass."""
     owners = list(
-        Membership.objects.select_for_update()
+        Membership.objects.select_for_update(of=("self",))
         .filter(project__slug=slug, role=OWNER)
-        .values_list("user__username", flat=True)
+        .values_list("user__username", "user__is_active")
     )
-    if owners == [username]:
+    if username in {name for name, _ in owners} and not any(
+        active for name, active in owners if name != username
+    ):
         raise HttpError(409, LAST_OWNER)
 
 
