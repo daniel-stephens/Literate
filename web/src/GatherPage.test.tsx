@@ -244,11 +244,20 @@ describe("Gather page", () => {
     expect(await screen.findByRole("button", { name: /Next: search the databases/ })).toBeDisabled();
   });
 
-  it("offers no Next while the library is empty", async () => {
-    server({ status: { ...status("gather.upload", "not_started"), papers: 0 }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+  it("goes on to the searches from an empty library, saying what is lost without known papers (H13-1d)", async () => {
+    const project = { status: { ...status("gather.upload", "not_started"), papers: 0 }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } };
+    const calls = server(project, {
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "0 papers in the library", status: "awaiting_review" },
+      "POST /projects/demo/checkpoints/gather.upload/approve": { checkpoint: "gather.search", status: "not_started" },
+      "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-1" },
+      "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "running" },
+    });
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Goes on without uploaded papers, with your name/)).toHaveTextContent("it cannot check that the queries find them");
+    await userEvent.click(screen.getByRole("button", { name: /Next: search the databases/ }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/gather.search/run"))).toBe(true));
+    expect(calls.filter((c) => c.method === "POST" && c.path.includes("/checkpoints/")).map((c) => c.path.split("/checkpoints/")[1])).toEqual(["gather.upload/submit", "gather.upload/approve", "gather.search/run"]);
   });
 
   it("uploads papers from the Project page before Gather", async () => {
@@ -722,6 +731,13 @@ describe("Gather page", () => {
 
 describe("Gather page with searching switched off (H2-16b)", () => {
   const off = (checkpoint: string, state: ProjectStatus["status"]): ProjectStatus => ({ ...status(checkpoint, state), search: false });
+
+  it("offers no Next on an empty library: with searching off there would be nothing to screen", async () => {
+    server({ status: { ...off("gather.upload", "not_started"), papers: 0 }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    await openGather();
+    expect(await screen.findByRole("heading", { name: "Upload" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Next/ })).not.toBeInTheDocument();
+  });
 
   it("shows the Upload step alone and no databases line", async () => {
     server({ status: off("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
