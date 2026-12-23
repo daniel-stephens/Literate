@@ -2,7 +2,8 @@
 // `src/literate/export/` and `src/literate/core/synthesis.py`, so only what they use is read:
 // Markdown headings, paragraphs, `-` and numbered lists, pipe tables, fenced code blocks, inline code,
 // `**bold**`, `*italic*`, `[text](target "title")` links, backslash escapes and the entities `&amp;`
-// `&lt;` `&gt;` `&quot;`; and CSV as RFC 4180 writes it. Nothing becomes HTML: the viewer renders
+// `&lt;` `&gt;` `&quot;`; CSV as RFC 4180 writes it; and BibTeX as
+// `src/literate/export/citations.py` writes it (H9-1b). Nothing becomes HTML: the viewer renders
 // these pieces as React elements, so a `<script>` in a file stays text.
 
 export type Inline =
@@ -21,7 +22,7 @@ export type Block =
   | { kind: "code"; lang: string; text: string };
 
 /** How the viewer shows a file, from its name; `null` for a file it cannot show (the zip). */
-export type FileKind = "markdown" | "csv" | "json" | "text";
+export type FileKind = "markdown" | "csv" | "json" | "bibtex" | "text";
 
 export function fileKind(name: string): FileKind | null {
   const dot = name.lastIndexOf(".");
@@ -29,7 +30,8 @@ export function fileKind(name: string): FileKind | null {
   if (ext === "md") return "markdown";
   if (ext === "csv") return "csv";
   if (ext === "json") return "json";
-  if (ext === "bib" || ext === "txt" || ext === "yaml") return "text";
+  if (ext === "bib") return "bibtex";
+  if (ext === "txt" || ext === "yaml") return "text";
   return null;
 }
 
@@ -282,4 +284,85 @@ export function prettyJson(source: string): string {
   } catch {
     return source;
   }
+}
+
+/** One BibTeX entry: its type and field names in lower case, its values as plain text. */
+export interface BibEntry {
+  type: string;
+  key: string;
+  fields: Record<string, string>;
+}
+
+/** Fields the exporter writes as they are; every other field is TeX-escaped. */
+const BIB_VERBATIM = new Set(["doi", "url", "eprint"]);
+const BIB_ESCAPES: Record<string, string> = {
+  "\\textbackslash{}": "\\",
+  "\\textasciicircum{}": "^",
+  "\\textasciitilde{}": "~",
+};
+
+/** A TeX-escaped value as plain text: the exporter's escapes undone, and grouping braces dropped.
+ * White space becomes one space; with `lines`, line breaks stay (an abstract's paragraphs). */
+function bibText(value: string, lines = false): string {
+  return value
+    .replace(/\\text(?:backslash|asciicircum|asciitilde)\{\}|\\([{}&%$#_])|[{}]/g, (found, char?: string) => char ?? BIB_ESCAPES[found] ?? "")
+    .replace(lines ? /[^\S\n]+/g : /\s+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .trim();
+}
+
+/**
+ * The entries of a BibTeX file, in order: `@type{key, name = {value}, …}` with values in braces or
+ * double quotes, or bare (a number). No entries when any part of the file cannot be read, so the
+ * viewer shows the text and never a list with a reference missing.
+ */
+export function bibtex(source: string): BibEntry[] {
+  const entries: BibEntry[] = [];
+  let i = 0;
+  const space = () => {
+    while (i < source.length && /\s/.test(source[i])) i += 1;
+  };
+  const take = (pattern: RegExp): string | null => {
+    pattern.lastIndex = i;
+    const match = pattern.exec(source);
+    if (!match) return null;
+    i = pattern.lastIndex;
+    return match[1] ?? match[0];
+  };
+  for (space(); i < source.length; space()) {
+    const type = take(/@(\w+)\s*\{\s*/y);
+    const key = type === null ? null : take(/([^,\s{}]+)\s*/y);
+    if (type === null || key === null) return [];
+    const fields: Record<string, string> = {};
+    for (;;) {
+      const comma = take(/,\s*/y);
+      if (source[i] === "}") break;
+      if (comma === null) return []; // a comma comes before every field
+      const name = take(/(\w+)\s*=\s*/y);
+      if (name === null) return [];
+      let value: string;
+      if (source[i] === "{") {
+        const start = i + 1;
+        let depth = 0;
+        for (; i < source.length; i++) {
+          if (source[i] === "\\") i += 1; // an escaped brace does not open or close
+          else if (source[i] === "{") depth += 1;
+          else if (source[i] === "}" && --depth === 0) break;
+        }
+        if (i >= source.length) return [];
+        value = source.slice(start, i);
+        i += 1;
+      } else {
+        const bare = take(/"((?:\\.|[^"\\])*)"/y) ?? take(/([^,}\s]+)/y);
+        if (bare === null) return [];
+        value = bare;
+      }
+      const field = name.toLowerCase();
+      fields[field] = BIB_VERBATIM.has(field) ? value.trim() : bibText(value, field === "abstract");
+      space();
+    }
+    i += 1;
+    entries.push({ type: type.toLowerCase(), key, fields });
+  }
+  return entries;
 }

@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { csv, fileKind, inlines, markdown, prettyJson } from "./fileFormats";
+import { readFileSync } from "node:fs";
+import { bibtex, csv, fileKind, inlines, markdown, prettyJson } from "./fileFormats";
+
+/** A file the real exporter wrote (`tests/export/test_viewer_fixtures.py` keeps it current). */
+const fixture = (name: string) => readFileSync(`../tests/fixtures/viewer/${name}`, "utf-8");
 
 describe("fileKind", () => {
   it("shows Markdown, CSV, JSON and BibTeX, and not the zip", () => {
     expect(fileKind("methods.md")).toBe("markdown");
     expect(fileKind("appraisal.csv")).toBe("csv");
     expect(fileKind("prisma.json")).toBe("json");
-    expect(fileKind("references.bib")).toBe("text");
+    expect(fileKind("references.bib")).toBe("bibtex");
+    expect(fileKind("notes.txt")).toBe("text");
     expect(fileKind("availability.zip")).toBeNull();
     expect(fileKind("md")).toBeNull(); // a name with no dot has no extension
   });
@@ -147,5 +152,39 @@ describe("prettyJson", () => {
   it("indents valid JSON and leaves anything else as it is", () => {
     expect(prettyJson('{"a":[1,2]}')).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
     expect(prettyJson("{broken")).toBe("{broken");
+  });
+});
+
+describe("bibtex", () => {
+  it("reads the exporter's entries: types, keys, fields, and its TeX escapes as the characters", () => {
+    const [first, second, third, ...rest] = bibtex(fixture("references.bib"));
+    expect(rest).toEqual([]);
+    expect(first.type).toBe("article");
+    expect(first.key).toBe("Lovelace2021Costsp1");
+    expect(first.fields.title).toBe("Costs & benefits of {braces}: 50% of $10 at #1, a_b, x^2, ~, and a \\ backslash");
+    expect(first.fields.author).toBe("Ada Lovelace and Grace Hopper");
+    expect(first.fields.year).toBe("2021");
+    expect(first.fields.journal).toBe("Journal of Tests");
+    // written as they are by the exporter, read as they are
+    expect(first.fields.doi).toBe("10.1000/j_t.2021(3)");
+    expect(first.fields.url).toBe("https://example.org/a?b=1&c=2");
+    expect(first.fields.abstract).toBe("First line.\nSecond line, with a comma."); // its line breaks stay
+    expect(second).toEqual({ type: "misc", key: "TuringNODATEAp2", fields: { title: "A preprint", author: "Alan Turing", eprint: "2101.00001", archiveprefix: "arXiv" } });
+    expect(third).toEqual({ type: "misc", key: "NODATEp3", fields: {} });
+  });
+
+  it("reads quoted and bare values and grouping braces, as other tools write them", () => {
+    expect(bibtex('@Book{k1, Title = "A {B}ook, with \\"quotes\\"", year = 1999, publisher={P}}')).toEqual([
+      { type: "book", key: "k1", fields: { title: 'A Book, with \\"quotes\\"', year: "1999", publisher: "P" } },
+    ]);
+  });
+
+  it("reads nothing from a file it cannot read whole", () => {
+    expect(bibtex("")).toEqual([]);
+    expect(bibtex("Just some notes.")).toEqual([]);
+    expect(bibtex("@misc{a,\n title = {fine}\n}\n@misc{b,\n title = {never closed\n}")).toEqual([]);
+    expect(bibtex("@misc{a, title}")).toEqual([]);
+    expect(bibtex("@misc{a, title = {x} year = {2001}}")).toEqual([]); // no comma between fields
+    expect(bibtex("@misc{a title = {x}}")).toEqual([]);
   });
 });
