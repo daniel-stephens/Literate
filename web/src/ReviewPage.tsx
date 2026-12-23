@@ -4,6 +4,7 @@
 // A cell opens the evidence panel: the quote highlighted in the paper's
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
+import { useCanAct } from "./access";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
@@ -67,7 +68,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
 
   const current = status.checkpoint === "review";
   const editable = current && status.status !== "approved";
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   useEffect(() => {
     let live = true;

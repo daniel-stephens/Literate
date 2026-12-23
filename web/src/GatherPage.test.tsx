@@ -1,4 +1,4 @@
-import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
@@ -441,6 +441,25 @@ describe("Gather page", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Run the searches" }));
     expect(calls.find((c) => c.path.endsWith("/gather.search/run"))?.body).toEqual({});
     expect(await screen.findByText("Running the approved queries…")).toBeInTheDocument();
+  });
+
+  it("offers a read-only member no run and no approval (H12-2b)", async () => {
+    const readOnly = (checkpoint: string, state: ProjectStatus["status"]) => ({ ...status(checkpoint, state), role: "read-only" as const });
+    server({ status: readOnly("gather.search", "drafting"), draft: { slug: "demo", checkpoint: "gather.search", version: 1, queries_approved_by: "dana", plan: PLAN, runs: [] } });
+    await openGather();
+    expect(await screen.findByRole("button", { name: "Run the searches" })).toBeDisabled();
+    cleanup();
+    server({ status: readOnly("gather.search", "not_started"), draft: { slug: "demo", checkpoint: "gather.search", version: null } });
+    await openGather();
+    expect(await screen.findByRole("button", { name: "Draft the queries" })).toBeDisabled();
+    cleanup();
+    server({
+      status: readOnly("gather.search", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan: PLAN },
+    });
+    await openGather();
+    expect(await screen.findByRole("button", { name: "Approve queries" })).toBeDisabled();
+    expect(screen.getByText(/Your role in this review is read-only/)).toBeInTheDocument();
   });
 
   it("shows the search results for approval", async () => {

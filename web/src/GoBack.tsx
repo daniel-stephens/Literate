@@ -2,6 +2,7 @@
 // person's review again with what was approved; the steps after it run again once it is approved.
 import { useState } from "react";
 import { api } from "./api";
+import { useCanAct } from "./access";
 
 interface Props {
   slug: string;
@@ -20,7 +21,7 @@ export default function GoBack({ slug, person, to, label, onDone }: Props) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   async function goBack() {
     setBusy(true);

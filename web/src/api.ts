@@ -1,6 +1,7 @@
 // Typed client for the LITERATE API (src/literate_server/routes; the route table is
 // docs/port/routes.md). Every call goes to /api/*, which Vite proxies to the Django server
 // (`make server`). Errors carry the API's own message ({"detail": ...}).
+import type { Role } from "./access";
 
 export type Status =
   | "not_started"
@@ -30,6 +31,14 @@ export interface ProjectStatus {
   failure_reason?: string | null;
   /** Whether the server searches databases (`LITERATE_SEARCH=on`); absent from older servers, which search. */
   search?: boolean;
+  /** The caller's role in the project (H12-2b); absent from older servers, where anyone may write. */
+  role?: Role;
+}
+
+/** A project member and their role (GET /projects/{slug}/members, H12-2b). */
+export interface Member {
+  username: string;
+  role: Role;
 }
 
 /** One criterion or question an amendment added, removed or changed. */
@@ -806,6 +815,15 @@ export const api = {
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),
   status: (slug: string) => call<ProjectStatus>("GET", `/projects/${enc(slug)}`),
+  /** The project's members and the caller's own role; any member may read it. */
+  members: (slug: string) => call<{ members: Member[]; role: Role }>("GET", `/projects/${enc(slug)}/members`),
+  /** Add a person to the project or change their role (owners only). */
+  setMember: (slug: string, username: string, role: Role) =>
+    call<Member>("PUT", `/projects/${enc(slug)}/members/${enc(username)}`, { role }),
+  removeMember: (slug: string, username: string) =>
+    call<{ removed: string }>("DELETE", `/projects/${enc(slug)}/members/${enc(username)}`),
+  /** The usernames of the active accounts, for the members picker. */
+  users: () => call<{ users: string[] }>("GET", "/users"),
   draft: (slug: string, checkpoint: string) =>
     call<Draft>("GET", `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}`),
   approve: (slug: string, checkpoint: string, by: string) =>

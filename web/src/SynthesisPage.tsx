@@ -11,6 +11,7 @@ import ReportDocument from "./ReportDocument";
 import ReportingDetails from "./ReportingDetails";
 import SynthesisPlanPanel from "./SynthesisPlanPanel";
 import { useJob } from "./useJob";
+import { useCanAct } from "./access";
 
 interface Props {
   slug: string;
@@ -31,7 +32,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   const [planError, setPlanError] = useState<string | null>(null);
 
   const current = status.checkpoint === "synthesis";
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const running = jobId !== null || (current && status.status === "drafting");
 
   useEffect(() => {

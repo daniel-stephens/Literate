@@ -710,7 +710,11 @@ member: the members, and the caller's own `role`), `PUT /projects/{slug}/members
 `role`; adds or re-roles) and `DELETE` of the same path (owners only, by `OWNER_ONLY`). Removing or
 demoting a project's last owner answers 409; an unknown or inactive account 404. `GET /users` gives
 the active accounts' usernames (no emails) for the web UI's picker, to anyone logged in.
-`GET /projects/{slug}` also gives the caller's `role`.
+`GET /projects/{slug}` also gives the caller's `role`. The web UI (`web/src/Members.tsx`, opened
+by the Members button of the stage header) lists the members; an owner adds, re-roles and removes
+them. For a read-only member, `CanWrite` (`web/src/access.ts`) is false and every
+`useCanAct(person)` with it: approve, run, upload and the other writes are disabled and the chat has
+no message box.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 

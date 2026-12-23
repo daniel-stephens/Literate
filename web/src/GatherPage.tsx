@@ -3,6 +3,7 @@
 // page polls it and reloads when it ends. Approve and Send back stay in the decision dock.
 // While the server's searching is switched off (H2-16), Gather is the Upload step alone: a bar with
 // the one decision (move on to screening, or go back) above the library as a full-width table.
+import { useCanAct } from "./access";
 import { useEffect, useState } from "react";
 import {
   api,
@@ -68,7 +69,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
   const [jobLabel, setJobLabel] = useState<string | null>(null); // what the running job is doing
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{ paper: Paper; inLibrary: boolean } | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const onOpen = (paper: Paper, inLibrary: boolean) => setViewing({ paper, inLibrary });
 
   useJob(slug, jobId, (message) => {
@@ -357,7 +358,7 @@ function NextStep({ slug, person, status, start, onChanged, setError, search }: 
   const papers = status.papers;
   const awaiting = status.status === "awaiting_review";
   const [advancing, setAdvancing] = useState(false);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   async function next() {
     setError(null);

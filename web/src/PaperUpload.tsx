@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, PAPER_CHANGED, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
+import { useCanAct } from "./access";
 
 type Item = UploadResult["items"][number];
 
@@ -50,7 +51,7 @@ export function UploadControl(props: UploadHookProps) {
 
 function UploadButton({ person, progress, upload }: { person: string; progress: string | null; upload: (files: File[]) => Promise<void> }) {
   const input = useRef<HTMLInputElement>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   return (
     <>
       <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`}>
@@ -288,7 +289,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
   const [dragging, setDragging] = useState(false);
   const { progress, upload } = useUpload({ slug, person, onChanged, setError, onDone: setUploaded });
   const id = useId();
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const droppable = canUpload && named && progress === null;
 
   const all = papers ?? [];
