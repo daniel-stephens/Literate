@@ -412,13 +412,19 @@ def _miss_rate(doc: _Doc, store: Store) -> None:
         return num(None if value is None else f"{value * 100:.1f}%", key)
 
     left = len(check.remaining)
+    draws = "" if check.draws == 1 else f", in {check.draws} draws that are pooled here"
+    unsure = (
+        ""
+        if not check.found_unsure
+        else f" ({check.found_unsure} of them marked unsure, counted as found)"
+    )
     doc.add(
         f"Miss-rate check: {num(len(check.sample), 'sample')} of the "
         f"{num(check.population, 'population')} records the agent had excluded without a "
-        "person's decision were drawn at random (seeded) and screened by "
+        f"person's decision were drawn at random (seeded{draws}) and screened by "
         f"{', '.join(check.checkers)}, who saw the agent's verdict. Of the "
         f"{num(len(check.checked), 'checked')} checked, {num(len(check.misses), 'misses')} "
-        "should not have been excluded"
+        f"should not have been excluded{unsure}"
         + (f" ({left} of the sample not yet checked)." if left else "."),
         f"Estimated share of the agent's excludes that are relevant: {pct(check.rate, 'rate')} "
         f"(95% Wilson interval {pct(check.rate_low, 'rate_low')} to "

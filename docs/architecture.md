@@ -1274,11 +1274,16 @@ the first `size` of `agent_alone_excludes` (papers the agent excluded at title-a
 screening that no person has decided) in a seeded order (`<slug>:miss-rate-v<protocol>:<nth
 check>`), recorded with the population's size in a `miss_rate.started` event. It is refused for a
 non-person, when there is no such paper, and while an earlier check has papers left. The person
-screens the sampled papers with ordinary decisions; `miss_rate(store)` reads the latest check from
-the log: the sampled papers a person decided after the start (`checked`), those not excluded
+screens the sampled papers with ordinary decisions; `miss_rate(store)` reads the check of the
+current screening from the log. Samples drawn before the last send-back of `filter`, or under
+other criteria (`screening_versions`; the event records its `protocol_version`), do not count, as
+for the blind check: the screening they measured is gone. Further samples for the same screening
+are pooled (`draws`), so a later one never hides what an earlier one found. The check gives the
+sampled papers a person decided after their sample was drawn (`checked`), those not excluded
 (`misses`: `include` or `unsure`), the estimated share missed `m / n` with its 95% Wilson interval
 (`wilson`), and the estimated recall `I / (I + p * U)` with the interval the share's bounds give,
-where `I` is the papers finally included at the stage and `U` the agent's excludes still without a
+where `I` is the relevant papers found at the stage (finally included, plus the sampled papers
+marked `unsure`, `found_unsure`) and `U` the agent's excludes still without a
 person's decision. Nothing is estimated before one paper is checked. The filter checkpoint's view
 carries the state as `miss_rate`, and `methods.md` reports the sample, the misses, both estimates
 with their intervals and who checked (each number linked, `miss_rate.*`), or says that no check

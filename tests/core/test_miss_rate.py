@@ -62,7 +62,7 @@ def test_the_sample_is_seeded_and_drawn_only_from_the_agents_own_excludes(tmp_pa
     other = _screened(tmp_path / "c", slug="other")
     assert start_check(other.store, HUMAN, size=30).sample != check.sample
     small = _screened(tmp_path / "d", papers=14)
-    assert sorted(start_check(small.store, HUMAN, size=5).sample) != []
+    assert len(start_check(small.store, HUMAN, size=3).sample) == 3
     assert len(start_check(_screened(tmp_path / "e", papers=14).store, HUMAN).sample) == 4  # all
 
 
@@ -78,23 +78,62 @@ def test_misses_are_counted_from_decisions_made_after_the_start(tmp_path: Path) 
     assert check is not None and len(check.checked) == 29 and check.remaining == (sample[29],)
     assert check.misses == (sample[27], sample[28])  # an unsure is not an exclude
     assert check.checkers == (HUMAN,) and not check.complete
-    # 2 of 29; 21 agent excludes still unchecked; 11 included (10 and the found include)
-    assert (check.unchecked_excludes, check.included) == (21, 11)
+    # 2 of 29; 21 agent excludes still unchecked; 11 included (10 and the found include), and
+    # the paper marked unsure is found too, though not included
+    assert (check.unchecked_excludes, check.included, check.found_unsure) == (21, 11, 1)
     assert check.rate == pytest.approx(2 / 29)
     low, high = wilson(2, 29)
     assert (check.rate_low, check.rate_high) == (pytest.approx(low), pytest.approx(high))
-    assert check.recall == pytest.approx(11 / (11 + 21 * 2 / 29))
-    assert check.recall_low == pytest.approx(11 / (11 + 21 * high))  # more missed, lower recall
-    assert check.recall_high == pytest.approx(11 / (11 + 21 * low))
+    assert check.recall == pytest.approx(12 / (12 + 21 * 2 / 29))
+    assert check.recall_low == pytest.approx(12 / (12 + 21 * high))  # more missed, lower recall
+    assert check.recall_high == pytest.approx(12 / (12 + 21 * low))
     assert check.recall_low < check.recall < check.recall_high
 
     with pytest.raises(TransitionError, match="still has 1 papers to decide"):
         start_check(flow.store, HUMAN)
     flow.decide([(sample[29], "exclude", "I1", "rightly out")], by=HUMAN)
     assert miss_rate(flow.store).complete  # type: ignore[union-attr]
-    second = start_check(flow.store, HUMAN, size=5)  # a further sample, from what is left
-    assert not set(second.sample) & set(sample) and second.population == 20
-    assert second.checked == ()  # the earlier check's decisions are not this one's
+    # a further sample is drawn from what is left and pooled with the first: nothing found
+    # earlier drops out of the count
+    pooled = start_check(flow.store, HUMAN, size=5)
+    assert pooled.draws == 2 and pooled.sample[:30] == tuple(sample)
+    assert len(pooled.sample) == 35 == len(set(pooled.sample)) and pooled.population == 50
+    assert len(pooled.checked) == 30 and len(pooled.misses) == 2 and not pooled.complete
+    flow.decide([(p, "exclude", "I1", "rightly out") for p in pooled.remaining], by=HUMAN)
+    pooled = miss_rate(flow.store)
+    assert pooled is not None and pooled.complete
+    assert pooled.rate == pytest.approx(2 / 35) and pooled.unchecked_excludes == 15
+    text, numbers = methods(flow.store)
+    assert numbers["miss_rate.sample"] == "35" and numbers["miss_rate.misses"] == "2"
+    assert "(seeded, in 2 draws that are pooled here)" in text
+    assert "(1 of them marked unsure, counted as found)" in text
+
+
+def test_a_send_back_or_new_criteria_starts_the_check_afresh(tmp_path: Path) -> None:
+    from literate.core.models import Event
+
+    flow = _screened(tmp_path)
+    check = start_check(flow.store, HUMAN, size=5)
+    flow.decide([(p, "include", "I1", "fits") for p in check.sample], by=HUMAN)
+    assert miss_rate(flow.store).rate == 1.0  # type: ignore[union-attr]
+    # the agent's screening is sent back: what was measured on it says nothing about the next
+    flow.store.append("events", Event(kind="stage.send_back", stage="filter", by=HUMAN, data={}))
+    assert miss_rate(flow.store) is None
+    assert "no sample of the records the agent excluded was checked" in methods(flow.store)[0]
+    with pytest.raises(TransitionError, match="nothing to check"):
+        start_check(flow.store, HUMAN)  # the agent has not screened again yet
+    for n in range(60):  # it screens again, as before
+        _agent(flow, f"p-{n:02d}", "include" if n < 10 else "exclude")
+    assert miss_rate(flow.store) is None
+    again = start_check(flow.store, HUMAN, size=5)  # not blocked by the old check
+    assert again.draws == 1 and again.checked == () and again.population == 45
+    assert not set(again.sample) & set(check.sample)  # those have a person's decision now
+
+    other = _screened(tmp_path / "amended")
+    first = start_check(other.store, HUMAN, size=5)
+    other.store.update_meta(protocol_version=2)  # other criteria: the decisions stop counting
+    assert miss_rate(other.store) is None  # and so does the sample drawn for them
+    assert first.sample  # (the event stays in the log)
 
 
 def test_no_misses_and_every_exclude_checked(tmp_path: Path) -> None:

@@ -30,7 +30,7 @@ from literate.core.guide import (
 )
 from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
 from literate.core.holdout import accept_check
-from literate.core.miss_rate import DEFAULT_SAMPLE, MAX_SAMPLE, MissRate, start_check
+from literate.core.miss_rate import DEFAULT_SAMPLE, MAX_SAMPLE, start_check
 from literate.core.overturns import (
     OVERTURN_BATCH,
     overturns,
@@ -207,16 +207,7 @@ def start_miss_rate(ctx: ApiContext, slug: str, body: MissRateStart) -> dict[str
             check = start_check(store, body.by, body.size)
         except ValueError as exc:  # not a person's id, or a size out of range
             raise InputError(str(exc)) from exc
-    return miss_rate_view(check)
-
-
-def miss_rate_view(check: MissRate) -> dict[str, Any]:
-    """A miss-rate check as the API sends it: the model and what is derived from it."""
-    return {
-        **check.model_dump(mode="json"),
-        "complete": check.complete,
-        "remaining": list(check.remaining),
-    }
+    return check.view()
 
 
 def screening_overturns(ctx: ApiContext, slug: str) -> dict[str, Any]:

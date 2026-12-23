@@ -105,6 +105,9 @@ def test_a_miss_rate_check_over_the_api(
         _agent(flow, f"p-{n:02d}", "include" if n < 4 else "exclude")
     assert "miss_rate" not in client.get("/projects/miss/checkpoints/filter").json()
     assert client.post(url, json={"by": HUMAN, "size": 0}).status_code == 422
+    agent = client.as_user("filter-agent", "miss").post(url, json={"by": "filter-agent"})
+    assert agent.status_code == 403  # an account named like an agent (literate_server.actor)
+    assert "miss_rate" not in client.get("/projects/miss/checkpoints/filter").json()
     started = client.post(url, json={"by": HUMAN, "size": 5})
     assert started.status_code == 200, started.text
     check = started.json()

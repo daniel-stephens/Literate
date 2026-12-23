@@ -418,11 +418,7 @@ def _show_filter(store: Store, out: View) -> None:
     if measured is not None:  # a person started a miss-rate check (H13-9)
         out.fact(
             "miss_rate",
-            {
-                **measured.model_dump(mode="json"),
-                "complete": measured.complete,
-                "remaining": list(measured.remaining),
-            },
+            measured.view(),
             f"miss-rate check: {len(measured.checked)} of {len(measured.sample)} checked, "
             f"{len(measured.misses)} missed"
             + ("" if measured.recall is None else f", estimated recall {measured.recall:.2f}"),

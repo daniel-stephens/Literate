@@ -9,8 +9,11 @@ log: a sampled paper the person did not exclude (``include`` or ``unsure``) is a
 
 From ``m`` misses among ``n`` checked papers, the estimated share missed is ``m / n`` with a 95%
 Wilson score interval (:func:`wilson`), and the estimated recall of the screening is
-``I / (I + p * U)``: ``I`` the papers finally included at this stage (found misses among them)
-and ``U`` the agent's excludes that still have no person's decision. The person checking sees the
+``I / (I + p * U)``: ``I`` the relevant papers found at this stage (those finally included, and
+the sampled papers a person marked ``unsure``) and ``U`` the agent's excludes that still have no
+person's decision. The check belongs to one screening: a send-back of ``filter`` or a change of
+the criteria starts it afresh (:func:`_starts`); further samples for the same screening are
+pooled. The person checking sees the
 agent's verdict, so this measures the agent's excludes against a person's reading; it is not a
 second, blind screening.
 """
@@ -22,7 +25,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.calibration import seeded_order
+from literate.core.calibration import seeded_order, since_send_back
 from literate.core.decisions import (
     FILTER,
     final_decisions,
@@ -33,10 +36,11 @@ from literate.core.decisions import (
 from literate.core.machine import TransitionError
 from literate.core.models import Event
 from literate.core.store_api import Store
-from literate.core.versions import screening_base
+from literate.core.versions import screening_base, screening_versions
 
 MISS_RATE_STARTED = "miss_rate.started"
-"""The event of a check's start: its sample, the population it was drawn from, and the seed."""
+"""The event of a sample's draw: its papers, the population it was drawn from, the seed and the
+protocol version."""
 DEFAULT_SAMPLE = 30
 MAX_SAMPLE = 500
 Z_95 = 1.959963984540054
@@ -48,32 +52,40 @@ class MissRateError(ValueError):
 
 
 class MissRate(BaseModel):
-    """One miss-rate check as it stands."""
+    """The miss-rate check of the current screening as it stands: every sample drawn since the
+    agent last screened under the current criteria, pooled."""
 
     model_config = ConfigDict(frozen=True)
 
     started: datetime
+    """When the first sample was drawn."""
     by: str
-    """Who started it."""
+    """Who started it (the first sample)."""
+    draws: int
+    """How many samples were drawn; a later one extends the earlier ones."""
     sample: tuple[str, ...]
+    """Every sampled paper, in the order drawn."""
     population: int
-    """The agent's excludes with no person's decision when the sample was drawn."""
+    """The agent's excludes with no person's decision when the first sample was drawn."""
     checked: tuple[str, ...]
-    """The sampled papers a person has decided since the start, in sample order."""
+    """The sampled papers a person has decided since their sample was drawn, in sample order."""
     misses: tuple[str, ...]
-    """The checked papers the person did not exclude."""
+    """The checked papers the person did not exclude (``include`` or ``unsure``)."""
     checkers: tuple[str, ...]
     unchecked_excludes: int
     """The agent's excludes that have no person's decision now (``U`` in the module doc)."""
     included: int
-    """Papers finally included at this stage now (``I``)."""
+    """Papers finally included at this stage now."""
+    found_unsure: int
+    """The misses a person marked ``unsure``: found, though not (yet) included. They count as
+    found in the recall estimate, as an unchecked paper like them counts as missed."""
     rate: float | None
     """The estimated share of the agent's excludes that are misses; ``None`` until one is
     checked."""
     rate_low: float | None
     rate_high: float | None
     recall: float | None
-    """The estimated recall; ``None`` until one is checked, or when nothing is included and
+    """The estimated recall; ``None`` until one is checked, or when nothing is found and
     nothing is estimated missed."""
     recall_low: float | None
     recall_high: float | None
@@ -88,6 +100,15 @@ class MissRate(BaseModel):
         """The sampled papers still to check, in sample order."""
         done = set(self.checked)
         return tuple(p for p in self.sample if p not in done)
+
+    def view(self) -> dict[str, object]:
+        """The check as the API and the checkpoint's view send it: the fields and what is
+        derived from them."""
+        return {
+            **self.model_dump(mode="json"),
+            "complete": self.complete,
+            "remaining": list(self.remaining),
+        }
 
 
 def wilson(successes: int, n: int, z: float = Z_95) -> tuple[float, float]:
@@ -115,19 +136,32 @@ def agent_alone_excludes(store: Store) -> list[str]:
 
 
 def _starts(store: Store) -> list[Event]:
-    return [e for e in store.read("events") if e.kind == MISS_RATE_STARTED]
+    """The samples drawn for the current screening, oldest first: after the last send-back of
+    ``filter`` (which voids the agent's screening they measured) and under the current criteria
+    (:func:`~literate.core.versions.screening_versions`), as the blind check's are."""
+    versions = screening_versions(store)
+    since = since_send_back(store)
+    return [
+        e
+        for e in store.read("events")
+        if e.kind == MISS_RATE_STARTED
+        and (since is None or e.time > since)
+        and e.data.get("protocol_version") in versions
+    ]
 
 
 def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
-    """Draw and record the sample of a new miss-rate check.
+    """Draw and record a sample for the miss-rate check.
 
     The sample is the first ``size`` of :func:`agent_alone_excludes` in a seeded order (the slug,
-    the screening's protocol version and how many checks came before), or all of them if fewer.
+    the screening's protocol version and how many samples came before), or all of them if fewer.
+    A further sample, once the earlier ones are decided, extends the check: :func:`miss_rate`
+    pools them.
 
     Raises:
-        ApprovalError: ``by`` is not a person's id.
+        DecisionError: ``by`` is not a person's id.
         MissRateError: ``size`` is not between 1 and :data:`MAX_SAMPLE`.
-        TransitionError: the agent has excluded no paper on its own, or the latest check still
+        TransitionError: the agent has excluded no paper on its own, or an earlier sample still
             has papers to decide.
     """
     require_person(by)
@@ -137,7 +171,7 @@ def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
     if latest is not None and not latest.complete:
         raise TransitionError(
             f"the miss-rate check started by {latest.by} still has "
-            f"{len(latest.remaining)} papers to decide; finish it before starting another"
+            f"{len(latest.remaining)} papers to decide; finish it before drawing more"
         )
     population = agent_alone_excludes(store)
     if not population:
@@ -153,24 +187,41 @@ def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
             kind=MISS_RATE_STARTED,
             stage=FILTER,
             by=by,
-            data={"papers": sample, "population": len(population), "seed": seed},
+            data={
+                "papers": sample,
+                "population": len(population),
+                "seed": seed,
+                "protocol_version": store.meta.protocol_version,
+            },
         ),
     )
     found = miss_rate(store)
-    assert found is not None
+    if found is None:  # the event just written is in scope by construction
+        raise RuntimeError("the miss-rate sample was recorded but cannot be read back")
     return found
 
 
 def miss_rate(store: Store) -> MissRate | None:
-    """The latest miss-rate check and what it shows so far; ``None`` when none was started."""
+    """The miss-rate check of the current screening and what it shows so far; ``None`` when no
+    sample was drawn for it (none at all, or only before a send-back or under other criteria).
+
+    Samples are pooled: each later one was drawn at random from the excludes the earlier ones
+    left, so together they are one random sample of the first population."""
     starts = _starts(store)
     if not starts:
         return None
-    start = starts[-1]
-    sample = tuple(str(p) for p in start.data.get("papers", []))
     human = latest_human_decisions(store, FILTER)
-    checked = tuple(p for p in sample if p in human and human[p].time > start.time)
+    sample: list[str] = []
+    checked: list[str] = []
+    for start in starts:
+        for paper in (str(p) for p in start.data.get("papers", [])):
+            if paper in sample:
+                continue
+            sample.append(paper)
+            if paper in human and human[paper].time > start.time:
+                checked.append(paper)
     misses = tuple(p for p in checked if human[p].decision != "exclude")
+    found_unsure = sum(1 for p in misses if human[p].decision == "unsure")
     included = sum(1 for f in final_decisions(store, FILTER).values() if _included(f.decision))
     unchecked = len(agent_alone_excludes(store))
     rate = low = high = recall = recall_low = recall_high = None
@@ -179,18 +230,21 @@ def miss_rate(store: Store) -> MissRate | None:
         rate = len(misses) / n
         low, high = wilson(len(misses), n)
         recall, recall_low, recall_high = (
-            _recall(included, share * unchecked) for share in (rate, high, low)
+            _recall(included + found_unsure, share * unchecked) for share in (rate, high, low)
         )
+    first = starts[0]
     return MissRate(
-        started=start.time,
-        by=start.by or "",
-        sample=sample,
-        population=int(start.data.get("population", len(sample))),
-        checked=checked,
+        started=first.time,
+        by=first.by or "",
+        draws=len(starts),
+        sample=tuple(sample),
+        population=int(first.data.get("population", len(sample))),
+        checked=tuple(checked),
         misses=misses,
         checkers=tuple(sorted({human[p].by for p in checked})),
         unchecked_excludes=unchecked,
         included=included,
+        found_unsure=found_unsure,
         rate=rate,
         rate_low=low,
         rate_high=high,
