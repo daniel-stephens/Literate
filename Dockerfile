@@ -23,6 +23,11 @@ ENV PATH=/opt/venv/bin:$PATH \
     DJANGO_SETTINGS_MODULE=literate_server.settings \
     LITERATE_FILES_DIR=/var/lib/literate/files \
     LITERATE_WEB_DIR=/app/web/dist
+# Tesseract reads scanned papers (literate.ingest.ocr); the package brings the English data, and
+# tesseract-ocr-<lang> packages add languages for LITERATE_OCR_LANGS.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 literate \
     && useradd --system --uid 10001 --gid literate --home-dir /app --no-create-home literate \
     && mkdir -p /app /var/lib/literate/files \

@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.dedupe import normalise_doi, titles_match
 from literate.core.models import Event, PaperRecord
 from literate.core.store_api import Store
+from literate.ingest import ocr
 from literate.ingest.metadata import extract_metadata
 from literate.ingest.pdf import NoTextError, PdfReadError, extract_pages
 from literate.ingest.quality import text_problems
@@ -74,7 +75,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
         _event(store, INGEST_DUPLICATE, by, {"file": name, "paper_id": holder})
         return IngestResult(paper=existing, duplicate=True)
     try:
-        extraction = extract_pages(data)
+        extraction = extract_pages(data, ocr.reader())
     except (PdfReadError, NoTextError) as exc:
         reason = f"{type(exc).__name__}: {exc}"
         _event(store, INGEST_FAILED, by, {"file": name, "paper_id": paper_id, "error": reason})
@@ -97,6 +98,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
                     "text_path": f"text/{imported.id}.pages.json",
                     "page_count": len(extraction.pages),
                     "text_problems": problems,
+                    "ocr_pages": extraction.ocr_pages,
                 }
             )
         else:
@@ -113,6 +115,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
                 text_path=f"text/{paper_id}.pages.json",
                 page_count=len(extraction.pages),
                 text_problems=problems,
+                ocr_pages=extraction.ocr_pages,
             )
         store.write_pages(paper.id, extraction.pages)
         pages_written = True
@@ -148,6 +151,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
             "title_found": meta.title is not None,
             "warnings": extraction.warnings,
             "text_problems": problems,
+            "ocr_pages": extraction.ocr_pages,
         },
     )
     return IngestResult(paper=paper, warnings=tuple(extraction.warnings))

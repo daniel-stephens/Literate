@@ -140,6 +140,20 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             </ul>
           </section>
         )}
+        {(paper.ocr_pages ?? []).length > 0 && (
+          <section className="text-problems" aria-label="Text recognition">
+            <p>
+              <strong>
+                {paper.ocr_pages!.length === paper.pages
+                  ? "Every page of this PDF is a scan"
+                  : `${pageList(paper.ocr_pages!)} of this PDF ${paper.ocr_pages!.length === 1 ? "is a scan" : "are scans"}`}
+                , read by text recognition (OCR).
+              </strong>{" "}
+              That text can differ from the page by a character or a word, so check quotes from{" "}
+              {paper.ocr_pages!.length === 1 ? "that page" : "those pages"} against the PDF.
+            </p>
+          </section>
+        )}
         <nav className="viewer-tabs" role="tablist" aria-label="View">
           {tabs.map((t) => (
             <button
@@ -367,4 +381,19 @@ function AbstractSection({
       )}
     </div>
   );
+}
+
+/** "Page 3", "Pages 2, 3 and 7", runs joined: "Pages 1–12 and 14". */
+export function pageList(pages: number[]): string {
+  const runs: string[] = [];
+  const sorted = [...pages].sort((a, b) => a - b);
+  for (let i = 0; i < sorted.length; i++) {
+    let end = i;
+    while (end + 1 < sorted.length && sorted[end + 1] === sorted[end] + 1) end++;
+    runs.push(end > i + 1 ? `${sorted[i]}–${sorted[end]}` : String(sorted[i]));
+    if (end > i + 1) i = end;
+  }
+  const last = runs.pop();
+  const list = runs.length ? `${runs.join(", ")} and ${last}` : last;
+  return `${sorted.length === 1 ? "Page" : "Pages"} ${list}`;
 }

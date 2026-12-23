@@ -32,6 +32,8 @@ export RUFF_CACHE_DIR=/tmp/ruff-cache MYPY_CACHE_DIR=/tmp/mypy-cache PYTHONPYCAC
 ruff format --check src tests
 ruff check src tests
 mypy src
+# the OCR test on the real tesseract must run here, not skip: the image is where it is used
+export LITERATE_REQUIRE_OCR=1
 # -o pythonpath= : pyproject.toml puts src/ first for a checkout; here the image's package is used.
 # Two tests are about a checkout and cannot hold in the image; `make check` runs them:
 #   - the web folder's default is the checkout's web/dist (the image sets LITERATE_WEB_DIR);

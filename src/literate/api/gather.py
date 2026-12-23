@@ -187,6 +187,7 @@ def paper_summary(paper: PaperRecord) -> dict[str, Any]:
         "has_text": paper.text_path is not None,
         "has_abstract": bool(paper.abstract and paper.abstract.strip()),
         "text_problems": paper.text_problems,
+        "ocr_pages": paper.ocr_pages,
         "url": paper.url,
         "pdf_url": paper.pdf_url,
     }

@@ -739,6 +739,18 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(titles()).toEqual(["Gamma study"]);
   });
 
+  it("marks a paper whose pages were read by OCR (H13-11c)", async () => {
+    const library = [
+      { id: "p-1", title: "A scan", year: 1998, pages: 8, has_pdf: true, has_text: true, source: "upload", found_via: "upload", ocr_pages: [1, 2, 3] },
+      { id: "p-2", title: "A text PDF", year: 2021, pages: 9, has_pdf: true, has_text: true, source: "upload", found_via: "upload", ocr_pages: [] },
+    ];
+    server({ status: { ...off("gather.upload", "not_started"), papers: 2 }, draft: null, library });
+    await openGather();
+    const table = await within(screen.getByRole("region", { name: "Your library" })).findByRole("table");
+    expect(within(table).getByText("Read by OCR")).toHaveAttribute("title", "Some or all pages are scans, read by text recognition (OCR).");
+    expect(within(table).getAllByText("Read")).toHaveLength(1);
+  });
+
   it("uploads PDFs dropped on the library and leaves other files out", async () => {
     const project = {
       status: { ...off("gather.upload", "not_started"), papers: 1 },
