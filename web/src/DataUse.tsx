@@ -117,7 +117,12 @@ function Facts({ facts }: { facts: DataUse }) {
           <p>Searching is on, but no database can be reached from this server.</p>
         ) : (
           <>
-            <p>A search sends its queries (never a paper or its text) to these databases:</p>
+            <p>
+              A search sends its queries to these databases. Citation searching also sends them the identifiers
+              (DOI, arXiv or database id) of the papers in the library, uploaded ones included, so these services
+              can tell which papers are in the review. No paper's text is sent to them.
+            </p>
+            <p>The databases:</p>
             <ul>
               {search.databases.map((d) => (
                 <li key={d.name}>

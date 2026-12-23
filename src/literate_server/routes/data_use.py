@@ -44,27 +44,58 @@ NO_POLICY = (
     " not share."
 )
 
-STAGES: tuple[tuple[str, str], ...] = (
+STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (
         "Scoping",
-        "your brief, the files you add to it, your answers in the interview, and the"
-        " questions and criteria it drafts",
+        ("scoping",),
+        "your brief, the files you add to it, your answers in the interview, and the questions"
+        " and criteria it drafts; it can also read the full text of papers in the project",
     ),
     (
         "Search",
-        "the questions and criteria, to draft the queries (the queries themselves go to the"
-        " databases below)",
+        ("gather.search",),
+        "the questions and criteria, and the titles and DOIs of papers already in the library"
+        " (as seed papers), to draft the queries (the queries themselves go to the databases"
+        " below)",
     ),
-    ("Screening", "each paper's title and abstract, with the criteria"),
     (
-        "Full text and answers",
-        "passages of each paper's full text (the pages of the PDFs you"
-        " upload), with the questions and criteria",
+        "Citation searching",
+        ("gather.snowball",),
+        "the protocol and the records of the candidate papers found through references and"
+        " citations (titles, abstracts and other details)",
     ),
-    ("Appraisal and synthesis", "the passages and answers already drawn from the papers"),
-    ("Chat", "what you type in the chat, with the parts of the review it is about"),
+    (
+        "Screening",
+        ("filter",),
+        "each paper's title and abstract with the criteria, or the start of its text when it has"
+        " no abstract; outside a systematic review the agent can also read a paper's full text",
+    ),
+    (
+        "Full-text screening and answers",
+        ("filter.fulltext", "review"),
+        "the full text of each paper (the pages of the PDFs you upload), with the questions and"
+        " criteria",
+    ),
+    (
+        "Appraisal",
+        ("appraisal",),
+        "the full text of every report of each study, with the appraisal tool's questions",
+    ),
+    (
+        "Synthesis",
+        ("synthesis",),
+        "the answers drawn from the papers; it can also read the full text of papers in the"
+        " project",
+    ),
+    (
+        "Chat",
+        ("chat",),
+        "what you type in the chat, the documents you attach to it, and the parts of the review"
+        " it is about; it can also read the full text of any paper in the project",
+    ),
 )
-"""What each stage sends to the model provider (SPEC §3.8): a fact of the code, not of config."""
+"""What each stage sends to the model provider (SPEC §3.8), as (stage, the checkpoints or agent
+contexts it covers, what is sent): a fact of the code, tied to the tool allowlists by a test."""
 
 CONNECTOR_URLS: dict[str, str] = {
     "arxiv": arxiv.API_URL,
@@ -157,7 +188,7 @@ def data_use() -> dict[str, Any]:
     bucket = os.environ.get(BUCKET_ENV, "").strip() or None
     return {
         "providers": _providers(facts),
-        "stages": [{"stage": stage, "sends": sends} for stage, sends in STAGES],
+        "stages": [{"stage": stage, "sends": sends} for stage, _, sends in STAGES],
         "search": {"enabled": facts["search"], "databases": databases},
         "storage": {
             "files_dir": str(settings.LITERATE_FILES_DIR),

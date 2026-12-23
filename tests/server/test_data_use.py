@@ -77,6 +77,18 @@ def test_it_names_the_configured_providers_hosts_and_models(
     assert providers["local"]["on_this_server"] is False
 
 
+def test_every_agent_that_can_read_full_text_says_so() -> None:
+    from literate.tools.allowlists import ALLOWLISTS, CONTEXT_ALLOWLISTS, PAGE_TOOLS
+
+    covered = {name: sends for _, names, sends in data_use.STAGES for name in names}
+    for name, tools in {**ALLOWLISTS, **CONTEXT_ALLOWLISTS}.items():
+        if tools & PAGE_TOOLS:
+            assert name in covered and "full text" in covered[name], name
+    assert "full text" in covered["appraisal"]  # its first message carries the reports' pages
+    assert "gather.snowball" in covered and "DOIs" in covered["gather.search"]
+    assert "attach" in covered["chat"]
+
+
 def test_it_says_what_each_stage_sends(backend: ApiBackend) -> None:
     sends = " ".join(s["stage"] + ": " + s["sends"] for s in _facts(backend)["stages"])
     for words in ("questions and criteria", "title and abstract", "full text", "Chat"):
