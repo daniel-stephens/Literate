@@ -12,6 +12,10 @@ two-column page (:func:`find_gutter`) is read column by column, with full-width 
 wide caption) kept in place between the column blocks. Rotated text, such as arXiv's side stamp
 (``arXiv:2502.07747v1 [cs.CL] 11 Feb 2025``), is kept out of the body and read in its own order
 (:func:`rotated_lines`): margin text first on the page, other rotated text after the body.
+
+The first page's title is also read from its layout (:func:`layout_title`, H13-11): the lines set
+in the largest type in the top half of the page, which is how a paper marks its title. The text
+alone cannot tell a title from the author line under it, or where a wrapped title ends (#431).
 """
 
 from __future__ import annotations
@@ -42,6 +46,17 @@ MAX_GUTTER_LINES = 0.4
 """At most this share of a page's lines may cross the gutter of a two-column page."""
 MIN_COLUMN_SHARE = 0.25
 """Each column holds at least this share of the page's words."""
+TITLE_REGION = 0.5
+"""A title is in this top share of the first page."""
+TITLE_MIN_RATIO = 1.15
+"""A title's type is at least this much larger than the page's most common size; where nothing
+is, the layout says nothing and the text heuristics of ``ingest/metadata.py`` are used."""
+TITLE_SIZE_TOLERANCE = 0.6
+"""Lines within this many points of the largest size are set in it (small caps mix two sizes)."""
+TITLE_MIN_LETTERS = 10
+"""The largest type is looked for among lines with at least this many letters, so a drop cap or a
+logo letter does not set it."""
+TITLE_MAX_LINES = 4
 
 Word = dict[str, Any]
 """A pdfplumber word: ``text``, ``x0``, ``x1``, ``top`` and more."""
@@ -62,6 +77,8 @@ class Extraction:
     pages: list[PageText]
     warnings: list[str] = field(default_factory=list)
     """One line per page whose text could not be extracted (that page's text is empty)."""
+    title: str | None = None
+    """The first page's title as its layout marks it (:func:`layout_title`), when it does."""
 
 
 def extract_pages(data: bytes) -> Extraction:
@@ -77,6 +94,7 @@ def extract_pages(data: bytes) -> Extraction:
         raise PdfReadError("not a PDF (no %PDF- header)")
     pages: list[PageText] = []
     warnings: list[str] = []
+    title: str | None = None
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             if not pdf.pages:
@@ -89,6 +107,11 @@ def extract_pages(data: bytes) -> Extraction:
                     rotated = [c for c in page.chars if not _is_upright(c)]
                     margin, inner = rotated_lines(rotated, _extent(words))
                     text = "\n".join(part for part in [*margin, body, *inner] if part)
+                    if number == 1:
+                        try:  # the title is extra: failing to read it must not lose the page
+                            title = layout_title(words, upright.chars, float(page.height))
+                        except Exception as exc:
+                            warnings.append(f"title: {type(exc).__name__}: {exc}")
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
@@ -103,7 +126,56 @@ def extract_pages(data: bytes) -> Extraction:
         raise NoTextError(
             f"no text on any of {len(pages)} pages; it may be scanned images without OCR"
         )
-    return Extraction(pages=pages, warnings=warnings)
+    return Extraction(pages=pages, warnings=warnings, title=title)
+
+
+def layout_title(words: Sequence[Word], chars: Sequence[Word], height: float) -> str | None:
+    """The title of a first page from its layout: the consecutive lines, in the top
+    :data:`TITLE_REGION` of the page, set in the page's largest type, when that type is larger than
+    the body's. ``words`` and ``chars`` are the page's upright words and characters (pdfplumber's,
+    with ``top``/``bottom`` from the top of a page ``height`` points tall; characters carry
+    ``size``). ``None`` when no type stands out (a plain page), so the caller can fall back."""
+    sizes: dict[float, int] = {}
+    for char in chars:
+        if str(char.get("text", "")).strip():
+            size = round(float(char["size"]), 1)
+            sizes[size] = sizes.get(size, 0) + 1
+    if not sizes:
+        return None
+    body = max(sizes, key=lambda size: sizes[size])
+    lines: list[list[Word]] = []  # by baseline: small caps set two sizes on one line
+    for word in sorted(words, key=lambda w: (w["bottom"], w["x0"])):
+        if word["top"] >= height * TITLE_REGION:
+            continue
+        if lines and abs(lines[-1][-1]["bottom"] - word["bottom"]) < LINE_TOLERANCE:
+            lines[-1].append(word)
+        else:
+            lines.append([word])
+    read: list[tuple[float, str]] = []  # each line's largest type and its text
+    for line in lines:
+        line.sort(key=lambda w: w["x0"])
+        left, right, bottom = line[0]["x0"], line[-1]["x1"], line[0]["bottom"]
+        on_line = [
+            float(c["size"])
+            for c in chars
+            if abs(c["bottom"] - bottom) < LINE_TOLERANCE and left - 1 <= c["x0"] <= right + 1
+        ]
+        if on_line:
+            read.append((max(on_line), _joined(line)))
+    candidates = [
+        size for size, text in read if sum(c.isalpha() for c in text) >= TITLE_MIN_LETTERS
+    ]
+    if not candidates or max(candidates) < body * TITLE_MIN_RATIO:
+        return None
+    largest = max(candidates)
+    title: list[str] = []
+    for size, text in read:
+        # in the title's type: not smaller, and not a drop cap or logo larger than it
+        if abs(size - largest) <= TITLE_SIZE_TOLERANCE and any(c.isalpha() for c in text):
+            title.append(text)
+        elif title:
+            break  # the title is one block: a later line in large type is something else
+    return " ".join(title[:TITLE_MAX_LINES]) or None
 
 
 def page_text(words: Sequence[Word], width: float, origin: float = 0.0) -> str:
