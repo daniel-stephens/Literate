@@ -133,6 +133,10 @@ make image && make image-check && make image-e2e   # build the Docker image, the
 `db` service of `compose.dev.yaml` themselves; without Docker, set `DATABASE_URL` to a Postgres database
 you may create databases in (CI does this), or they stop and say so.
 
+Scanned PDFs are read by text recognition (OCR) when the `tesseract` program is installed
+(`brew install tesseract`, or `apt-get install tesseract-ocr`; the Docker image has it). Without it
+a scanned paper is refused with a message saying so, and the test on the real program is skipped.
+
 ### The server in Docker
 
 The Django server (`src/literate_server`, SPEC §3.10) serves the API under `/api` and the built web

@@ -247,6 +247,8 @@ export interface Paper {
   /** What is wrong with the text read from the PDF, a sentence each; empty or absent when it read
    * well (H13-11). */
   text_problems?: string[];
+  /** The pages whose text was read from their picture by OCR; empty or absent for none (H13-11). */
+  ocr_pages?: number[];
 }
 
 /** Sent on ``window`` when a paper's record changed in the viewer, so open library lists reload. */

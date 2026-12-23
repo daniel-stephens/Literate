@@ -175,3 +175,23 @@ def test_ci_builds_the_image_and_tests_it_in_two_jobs_and_deploys_nothing() -> N
         assert word not in everything, word
     workflow = yaml.safe_load(everything)
     assert workflow["permissions"] == {"contents": "read"}
+
+
+def test_tesseract_is_in_the_image_and_its_real_test_cannot_be_skipped() -> None:
+    """OCR for scanned papers (H13-11c, #578): the image installs the program, CI's check job
+    installs it too, and both make the test on the real program run instead of skipping."""
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    final = dockerfile.rsplit("\nFROM ", 1)[1]  # the stage that is shipped
+    assert re.search(r"apt-get install -y --no-install-recommends tesseract-ocr\b", final)
+    assert "rm -rf /var/lib/apt/lists/*" in final
+    assert final.index("tesseract-ocr") < final.index("USER literate")
+    assert "export LITERATE_REQUIRE_OCR=1" in SCRIPT
+    assert SCRIPT.index("LITERATE_REQUIRE_OCR") < SCRIPT.index("pytest -o")
+    check = _jobs()["check"]
+    runs = _runs(check)
+    install = next(i for i, run in enumerate(runs) if "apt-get install" in run)
+    assert "tesseract-ocr" in runs[install] and install < runs.index("make check")
+    step = next(step for step in check["steps"] if step.get("run") == "make check")
+    assert step["env"]["LITERATE_REQUIRE_OCR"] == "1"
+    test = (ROOT / "tests/ingest/test_ocr.py").read_text()
+    assert "not os.environ.get(REQUIRE_ENV)" in test

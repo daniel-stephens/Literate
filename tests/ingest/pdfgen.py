@@ -132,3 +132,32 @@ def _pdf(streams: list[bytes], width: int = 612, left: int = 0) -> bytes:
         f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     )
     return bytes(out)
+
+
+def make_scanned_pdf(pages: list[list[str]], resolution: int = 150) -> bytes:
+    """A PDF whose pages are pictures of the given lines, as a scanner makes them: each page of
+    :func:`make_pdf` is drawn and saved as one image over the page, with no text."""
+    import io
+
+    import pdfplumber
+
+    with pdfplumber.open(io.BytesIO(make_pdf(pages))) as pdf:
+        images = [page.to_image(resolution=resolution).original.convert("L") for page in pdf.pages]
+    out = io.BytesIO()
+    images[0].save(out, "PDF", save_all=True, append_images=images[1:], resolution=resolution)
+    return out.getvalue()
+
+
+def join_pdfs(*parts: bytes) -> bytes:
+    """The pages of several PDFs as one PDF, in order (a paper with some pages scanned)."""
+    import io
+
+    import pypdfium2
+
+    joined = pypdfium2.PdfDocument.new()
+    for part in parts:
+        source = pypdfium2.PdfDocument(part)
+        joined.import_pages(source)
+    out = io.BytesIO()
+    joined.save(out)
+    return out.getvalue()

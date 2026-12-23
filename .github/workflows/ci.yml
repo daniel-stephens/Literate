@@ -38,8 +38,12 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install
         run: make setup
+      - name: Install Tesseract (OCR for scanned papers, as in the image)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
       - name: Check (format, lint, types, tests)
         run: make check
+        env:
+          LITERATE_REQUIRE_OCR: "1" # the OCR test on the real program must run, not skip
 
   # The image is what is deployed (H11-4): these two jobs build it and test it, with nothing of the
   # checkout's code mounted over the image's (compose.ci.yaml). No job pushes or deploys anything.
