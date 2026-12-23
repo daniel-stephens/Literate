@@ -413,21 +413,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-23 08:53Z | #542 H9-1b2 | #547 | – | Second session. The viewer draws the PRISMA flow. | 8.94 |
-| 2026-12-23 09:40Z | #551 H10-7 | #552 | – | Second session. Load and failure tests. | 8.94 |
+| 2026-12-23 08:53Z | #542 H9-1b2 | #547 | 1 | Second session. The viewer draws the PRISMA flow. | 8.94 |
+| 2026-12-23 09:40Z | #551 H10-7 | #552 | 2 | Second session. Load and failure tests. | 8.94 |
 | 2026-12-23 09:52Z | #549 H12-2b | #555 | 2 | Members routes and GET /users; the last active owner cannot be removed (409). Deferred: #558. | 8.94 |
 | 2026-12-23 10:10Z | #550 H12-4b | #553 | 2 | The append-only who-did-what record; never bodies or passwords. | 8.94 |
 | 2026-12-23 10:27Z | #549 H12-2b | #556 | 2 | The members panel; read-only members are offered no writes. Stacked on #555: conflicts resolved by taking main. | 8.94 |
-| 2026-12-23 10:51Z | #554 H10-8 | #560 | – | Second session. The port-parity eval. | 8.94 |
+| 2026-12-23 10:51Z | #554 H10-8 | #560 | 2 | Second session. The port-parity eval. | 8.94 |
 | 2026-12-23 11:26Z | #550 H12-4b | #557 | 4 | The "where your papers go" page. Round 3 (after merging main) found it understated what is sent; a test now ties it to the tool allowlists. | 8.94 |
-| 2026-12-23 11:54Z | #561 H11-4 | #563 | – | Second session. CI builds the image and runs the checks and browser tests in it. | 8.94 |
-| 2026-12-23 12:07Z | #564 H13-12 | #565 | – | Second session. A warning when the model behind a name changes. | 8.94 |
-| 2026-12-23 13:07Z | #567 H13-11a | #568 | – | Second session. A could-not-read flag; two-column papers, tables, long papers. | 8.94 |
-| 2026-12-23 13:26Z | #569 H13-11b | #570 | – | Second session. Titles from the first page's layout; closes #431. | 8.94 |
+| 2026-12-23 11:54Z | #561 H11-4 | #563 | 2 | Second session. CI builds the image and runs the checks and browser tests in it. | 8.94 |
+| 2026-12-23 12:07Z | #564 H13-12 | #565 | 2 | Second session. A warning when the model behind a name changes. | 8.94 |
+| 2026-12-23 13:07Z | #567 H13-11a | #568 | 2 | Second session. A could-not-read flag; two-column papers, tables, long papers. | 8.94 |
+| 2026-12-23 13:26Z | #569 H13-11b | #570 | 3 | Second session. Titles from the first page's layout; closes #431. | 8.94 |
 | 2026-12-23 15:49Z | #571 H12-3a | #566 | 3 | `by` is the logged-in user on every route (one wrapper, route-table test); no name box; e2e adjudicates as a second account. Split from #562 (two-person blind screening waits for the owner). Deferred: #572. | 8.94 |
 | 2026-12-23 16:00Z | #575 chore | #576 | 1 | Concurrent reviews shared one test database; each review's checkout is now named after its PR, and its containers are removed on exit. | 8.94 |
 | 2026-12-23 16:31Z | #573 H12-5a | #574 | 3 | The admin page at /admin (superusers): users, members, read-only activity, unlock by deleting failure rows; the same login limits. Round 1 found a blank password reset the count. Deferred: #577. | 8.94 |
-| 2026-12-23 16:31Z | #578 H13-11c | #579 | – | Second session. Scanned papers read by OCR. | 8.94 |
+| 2026-12-23 16:31Z | #578 H13-11c | #579 | 1 | Second session. Scanned papers read by OCR. | 8.94 |
 
 ## Lead notes
 

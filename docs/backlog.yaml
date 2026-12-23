@@ -219,9 +219,10 @@ items:
     title: "by is the logged-in user; blind screening between real accounts"
     milestone: H12
     depends_on: [H12-2]
-    status: open
+    status: blocked
     issue: 562
     pr: 566
+    note: "H12-3a merged (#571, #566). Two people screening blind against each other (#562) waits for the owner: in the pilot or after, hidden per paper or per set, who settles a disagreement"
   - id: H12-4
     title: "Security: encrypted keys, upload limits, login rate limits, who-did-what, where papers go"
     milestone: H12
@@ -229,13 +230,14 @@ items:
     status: done
     issue: 540
     pr: 544
+    note: "H12-4a #544, H12-4b #553 and #557. Encrypted keys (H12-4c) moved to H13-6: no per-user key is stored until users bring their own models (#540)"
   - id: H12-5
     title: "A feedback button read in the Django admin"
     milestone: H12
     depends_on: [H12-1]
     status: open
-    issue: 573
-    pr: 574
+    issue: 580
+    note: "H12-5a, the admin page, merged (#573, #574); H12-5b, the feedback button, is #580"
   - id: H13-1
     title: "Searching returns, with query and keyword help and missing perspectives"
     milestone: H13
@@ -266,6 +268,7 @@ items:
     milestone: H13
     depends_on: [H12-4, H13-5]
     status: todo
+    note: "Includes H12-4c: users' own API keys, stored encrypted at rest (#540)"
   - id: H13-7
     title: "A protocol page across every stage"
     milestone: H13
