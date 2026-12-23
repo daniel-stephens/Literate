@@ -38,6 +38,7 @@ from literate.evaluation import (
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import make_runtime, runtime_name_from_env
+from literate_server.store.models import Project
 from literate_server.store.postgres import PostgresStore
 
 
@@ -87,19 +88,36 @@ class Command(BaseCommand):
         attempts = max(1, options["scoping_attempts"])
         given_up: dict[str, list[dict[str, Any]]] = {"folder": [], "postgres": []}
 
+        slugs = [slug, *(f"{slug}-{attempt}" for attempt in range(2, attempts + 1))]
+        # every slug a run may use must be free on both stores before either runs: a run costs
+        # money and leaves a project, and a refusal halfway would leave one store's without a report
+        taken = [f"{s!r} in {root}" for s in slugs if (root / s).exists()]
+        in_database = Project.objects.filter(slug__in=slugs).values_list("slug", flat=True)
+        taken += [f"{s!r} in the database" for s in sorted(in_database)]
+        if taken:
+            raise CommandError(
+                f"project {', '.join(taken)} exists; the eval never overwrites, choose another "
+                "--slug (with --scoping-attempts N, the slug with -2 to -N added must be free too)"
+            )
+
         def run(store: str, where: Path, **how: Any) -> EvalResult:
             """The eval on one store; a run that stops at scoping is tried again."""
-            for attempt in range(1, attempts + 1):
-                name = slug if attempt == 1 else f"{slug}-{attempt}"
+            for attempt_slug in slugs:
                 result = run_eval(
-                    where, pdfs, Path(options["labels"]), runtime_for, slug=name, **common, **how
+                    where,
+                    pdfs,
+                    Path(options["labels"]),
+                    runtime_for,
+                    slug=attempt_slug,
+                    **common,
+                    **how,
                 )
-                if result.reached != "scoping" or attempt == attempts:
+                if result.reached != "scoping" or attempt_slug == slugs[-1]:
                     break
                 given_up[store].append(
-                    {"slug": name, "stopped": result.stopped, "usd": result.total_cost_usd}
+                    {"slug": attempt_slug, "stopped": result.stopped, "usd": result.total_cost_usd}
                 )
-                self.stdout.write(f"{store}: {name} stopped at scoping; trying again")
+                self.stdout.write(f"{store}: {attempt_slug} stopped at scoping; trying again")
             return result
 
         try:

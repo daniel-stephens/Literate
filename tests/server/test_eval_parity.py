@@ -163,8 +163,40 @@ def test_evalparity_runs_both_stores_and_writes_the_report(
     assert backend.open("parity").meta.slug == "parity"
 
     # run again: the slug is taken, and nothing is run or written over
-    with pytest.raises(CommandError, match="'parity' exists"):
+    with pytest.raises(CommandError, match="'parity' in .*projects, 'parity' in the database"):
         _command(backend, tmp_path, pdfs, labels)
+
+
+@pytest.mark.parametrize("taken", ["parity", "parity-2"])
+def test_evalparity_runs_nothing_when_a_slug_it_may_use_is_taken_in_postgres_only(
+    backend: ApiBackend,
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    taken: str,
+) -> None:
+    started = _scoping_fails_in(set(), monkeypatch)
+    ProjectFlow.create(backend.root, taken, "Taken", "scoping", store_type=backend.store_type)
+    with pytest.raises(CommandError, match=f"project '{taken}' in the database exists"):
+        _command(backend, tmp_path, pdfs, labels, scoping_attempts=2)
+    assert started == []  # no runtime was built: nothing ran and nothing was spent
+    assert not (tmp_path / "projects").exists()  # the folder run left no project
+    assert not (tmp_path / "report.json").exists()
+
+
+def test_evalparity_runs_nothing_when_a_retry_slug_is_taken_in_the_folder(
+    backend: ApiBackend,
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = _scoping_fails_in(set(), monkeypatch)
+    (tmp_path / "projects" / "parity-3").mkdir(parents=True)
+    with pytest.raises(CommandError, match="'parity-3' in .*projects exists"):
+        _command(backend, tmp_path, pdfs, labels)
+    assert started == [] and not backend.store_type.list_projects(tmp_path / "files")
 
 
 def test_evalparity_fails_when_the_two_stores_differ(
