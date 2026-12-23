@@ -64,6 +64,20 @@ def _upload_id(client: TestClient) -> str:
     return next(p["id"] for p in papers if p["has_pdf"])
 
 
+def test_a_paper_whose_text_read_poorly_says_so_in_the_list_and_its_record(
+    client: TestClient, tmp_path: Path
+) -> None:
+    # H13-11: the routes pass the paper's own list on, they do not make one up
+    problems = ["3 pages have no text out of 4: they may be scanned images."]
+    store = ProjectFlow.open(tmp_path, "demo").store
+    paper_id = _upload_id(client)
+    store.write_paper(store.read_paper(paper_id).model_copy(update={"text_problems": problems}))
+    listed = {p["id"]: p for p in client.get("/projects/demo/papers").json()["papers"]}
+    assert listed[paper_id]["text_problems"] == problems
+    assert listed["openalex-W1"]["text_problems"] == []
+    assert client.get(f"/projects/demo/papers/{paper_id}").json()["text_problems"] == problems
+
+
 def test_list(client: TestClient) -> None:
     papers = {p["title"]: p for p in client.get("/projects/demo/papers").json()["papers"]}
     found = papers["Found by a search"]

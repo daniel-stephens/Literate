@@ -535,7 +535,7 @@ pages, characters, whether a title was found, the page warnings and `text_proble
 (H13-11, `ingest/quality.py::text_problems`, also kept on the paper record and sent with the paper
 list) says in sentences what is wrong with the text read: pages that failed, more than 30% of pages
 (and at least two) without text, more than 5% of words with glyphs the PDF does not map to characters, more than 5% of
-words run together, or under 200 characters a page; it is empty when the text reads as text. The
+words run together, or half the pages with text under 200 characters; it is empty when the text reads as text. The
 library shows such a paper as "Read poorly" and the viewer says why; nothing is refused. Any failure, during
 extraction or while writing, records `ingest.failed` with the reason (and `pages_written` when a
 page map was left without its paper; ingesting the same bytes again rewrites it), writes no paper

@@ -67,15 +67,38 @@ def test_words_run_together_are_a_problem_and_links_are_not() -> None:
     ]
     link = "https://example.org/a/very/long/path/to/a/dataset/that/is/not/a/word/at/all"
     assert text_problems(_pages(" ".join([link, "see", "the", "data"] * 50))) == []
+    assert text_problems(_pages(" ".join([f"(<{link}>)", "see", "the", "data"] * 50))) == []
+
+
+def test_unmapped_glyphs_and_unspaced_scripts_are_not_words_run_together() -> None:
+    # five unmapped glyphs are 40 characters: that is the font's problem, said once
+    glyphs = "(cid:12)(cid:40)(cid:41)(cid:42)(cid:43)"
+    assert len(glyphs) == 40
+    problems = text_problems(_pages(" ".join([glyphs, "and", "so", "on"] * 50)))
+    assert len(problems) == 1 and "does not describe" in problems[0]
+    # Chinese and Japanese are written without spaces: a long run is a sentence, read well
+    sentence = (
+        "大型语言模型在长文档推理任务上的评估方法各不相同"
+        "每个基准都有自己的选择包括长度问题类型和评分方式"
+    )
+    assert len(sentence) >= 40
+    assert text_problems(_pages(" ".join([sentence, "LLM", "2024", "QA"] * 50))) == []
 
 
 def test_very_little_text_on_every_page_is_a_problem_for_a_paper_not_a_poster() -> None:
     caption = "Figure 3: results on the long split."
     problems = text_problems(_pages(*[caption] * 12))
     assert problems == [
-        "The pages with text hold 36 characters each on average: most of the paper may be images."
+        "Half the pages with text hold 36 characters or fewer: most of the paper may be images."
     ]
     assert text_problems(_pages(caption, caption)) == []  # two pages: not judged on this
+    # one full cover page does not hide ten scanned pages that carry only a stamp
+    stamp = "Downloaded from a library on 3 March 2025; for personal use only. " * 2
+    assert 100 < len(stamp) < 200
+    assert text_problems(_pages(PROSE * 2, *[stamp] * 10)) == [
+        f"Half the pages with text hold {len(stamp)} characters or fewer: most of the paper may "
+        "be images."
+    ]
 
 
 def test_pages_that_failed_are_said_first_and_not_counted_as_blank() -> None:
