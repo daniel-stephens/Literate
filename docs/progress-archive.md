@@ -202,6 +202,6 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-22 22:29Z | #528 chore | #529 | 3 | Follow-up from #525: two error-branch tests; Django is the only server. | 8.94 |
 | 2026-12-22 22:59Z | #535 H11-3 | #536 | 2 | Second session. docs/DEPLOY.md, rehearsed locally. | 8.94 |
 | 2026-12-22 23:00Z | #520 H12-1 (#530, #531) | #533 | 2 | Logins; every API route behind a session; CSRF after the session. #534 (log-in page) folded in. Deferred: #537. | 8.94 |
-| 2026-12-23 08:20Z | #539 H9-1b | #543 | – | Second session. The viewer's extras: references, CSV filter, show the source. | 8.94 |
+| 2026-12-23 08:20Z | #539 H9-1b | #543 | 1 | Second session. The viewer's extras: references, CSV filter, show the source. | 8.94 |
 | 2026-12-23 08:31Z | #540 H12-4a | #544 | 1 | Login limits per username and address (429 with Retry-After); tested type and size limit on every upload. Deferred: #546. | 8.94 |
 | 2026-12-23 08:42Z | #541 H12-2a | #545 | 2 | Members and roles; a non-member gets 404, read-only gets 403 on writes; the event stream re-checks every 15 s. | 8.94 |
