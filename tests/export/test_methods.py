@@ -584,9 +584,19 @@ def test_a_model_name_that_moved_is_said_in_models_and_cost(tmp_path: Path) -> N
     store.append("costs", call("gpt-4o-mini-2026-01-01"))
     text, numbers = methods(store)
     assert "The provider moved a model name to another model during the review" in text
+    day = _t().date().isoformat()
     assert (
-        "- The model behind `gpt-4o-mini` (openai) changed from `gpt-4o-mini-2024-07-18` to "
-        "`gpt-4o-mini-2026-01-01` on " in text
+        "- `gpt-4o-mini` (`openai`): from `gpt-4o-mini-2024-07-18` to `gpt-4o-mini-2026-01-01` on "
+        f'[{day}](../costs.jsonl "model_change.1.date"), during `filter`, after '
+        '[1](../costs.jsonl "model_change.1.calls") call answered by the earlier model.' in text
     )
-    assert "during filter, after 1 call." in text
-    assert _parsed(text) == numbers  # the sentence adds no number of its own to check
+    assert "Work done before and after a change comes from different models." in text
+    # the date and the count are numbers like any other: linked, and equal to the log's
+    parsed = _parsed(text)
+    assert parsed == numbers
+    assert (parsed["model_change.1.date"], parsed["model_change.1.calls"]) == (day, "1")
+    for _ in range(2):  # a second move, after two more calls on the new model
+        store.append("costs", call("gpt-4o-mini-2026-01-01"))
+    store.append("costs", call("gpt-4o-mini-2024-07-18"))
+    parsed = _parsed(methods(store)[0])
+    assert parsed["model_change.2.calls"] == "3" and parsed["model_change.1.calls"] == "1"

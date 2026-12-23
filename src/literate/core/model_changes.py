@@ -80,6 +80,24 @@ def model_changes(costs: Iterable[CostRecord]) -> list[ModelChange]:
     return changes
 
 
+SHOWN = 3
+"""How many changes a person is shown at once: a provider moving a name step by step can answer
+with the old and the new model in turn for a while, and each turn is a change."""
+
+
+def model_change_lines(changes: list[ModelChange], shown: int = SHOWN) -> list[str]:
+    """The latest ``shown`` changes as sentences, newest last, after a line counting the earlier
+    ones when there are more (the JSON facts and ``methods.md`` list them all)."""
+    earlier = len(changes) - shown
+    if earlier <= 0:
+        return [change.message for change in changes]
+    count = "1 earlier change" if earlier == 1 else f"{earlier} earlier changes"
+    return [
+        f"{count} of a model name are listed in methods.md.",
+        *(change.message for change in changes[-shown:]),
+    ]
+
+
 def model_change_facts(costs: Iterable[CostRecord]) -> list[dict[str, object]]:
     """:func:`model_changes` as JSON facts, each with its ``message``."""
     return [{**c.model_dump(mode="json"), "message": c.message} for c in model_changes(costs)]

@@ -606,7 +606,17 @@ def _costs(doc: _Doc, store: Store) -> None:
             "The provider moved a model name to another model during the review "
             "(from the cost log, which holds the name asked for and the model that answered):",
             "",
-            *(f"- {change.message}" for change in changes),
+            *(
+                f"- {_code(change.name)} ({_code(change.runtime)}): from {_code(change.before)} to "
+                f"{_code(change.after)} on "
+                f"{doc.n(change.time.date().isoformat(), src, f'model_change.{i}.date')}"
+                + (f", during {_code(change.stage)}" if change.stage else "")
+                + f", after {doc.n(change.calls_before, src, f'model_change.{i}.calls')} "
+                f"{'call' if change.calls_before == 1 else 'calls'} answered by the earlier model."
+                for i, change in enumerate(changes, start=1)
+            ),
+            "",
+            "Work done before and after a change comes from different models.",
             "",
         )
 

@@ -76,6 +76,10 @@ interface Props {
   onRole?: (role: Role | undefined) => void;
 }
 
+/** How many model changes the warning lists: a provider moving a name step by step can flip
+ * between two models many times (H13-12). */
+const MODEL_CHANGES_SHOWN = 3;
+
 export default function StageView({ slug, person, view: shownView, onView, onRole }: Props) {
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -316,11 +320,16 @@ export default function StageView({ slug, person, view: shownView, onView, onRol
             <section className="notes" aria-label="Model change">
               <h2>The model changed during this review</h2>
               <ul>
-                {(status.model_changes ?? []).map((change, i) => (
+                {(status.model_changes ?? []).slice(-MODEL_CHANGES_SHOWN).map((change, i) => (
                   <li key={i}>{change.message.replaceAll("`", "")}</li>
                 ))}
               </ul>
-              <p>The Methods download (methods.md) records this.</p>
+              <p>
+                {(status.model_changes ?? []).length > MODEL_CHANGES_SHOWN
+                  ? `These are the latest of ${(status.model_changes ?? []).length} changes. `
+                  : ""}
+                The Methods download (methods.md) records {(status.model_changes ?? []).length === 1 ? "it" : "them all"}.
+              </p>
             </section>
           )}
 

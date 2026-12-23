@@ -109,8 +109,16 @@ describe("StageView", () => {
     expect(within(warning).getByRole("listitem")).toHaveTextContent(
       "The model behind gpt-4o-mini (openai) changed from gpt-4o-mini-2024-07-18 to gpt-4o-mini-2026-01-01 on 2026-12-03, during filter, after 412 calls.",
     );
-    expect(within(warning).getByText(/methods\.md/)).toBeInTheDocument();
+    expect(within(warning).getByText("The Methods download (methods.md) records it.")).toBeInTheDocument();
     unmount();
+    // many flips (a provider moving a name step by step): the latest three, and a count
+    const flips = Array.from({ length: 7 }, (_, i) => ({ ...change, message: `Change ${i + 1}.` }));
+    mockApi(scopingAwaitingReview({ status: status({ model_changes: flips }) }));
+    const many = render(<StageView slug="demo" person="dana" />);
+    const long = await screen.findByRole("region", { name: "Model change" });
+    expect(within(long).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Change 5.", "Change 6.", "Change 7."]);
+    expect(within(long).getByText("These are the latest of 7 changes. The Methods download (methods.md) records them all.")).toBeInTheDocument();
+    many.unmount();
     // no change, or a server from before H13-12: no warning
     for (const quiet of [status({ model_changes: [] }), status()]) {
       mockApi(scopingAwaitingReview({ status: quiet }));

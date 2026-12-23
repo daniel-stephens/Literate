@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from literate.core.model_changes import model_change_facts, model_changes
+from literate.core.model_changes import model_change_facts, model_change_lines, model_changes
 from literate.core.models import CostRecord
 
 START = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -104,6 +104,19 @@ def test_a_change_with_no_stage_says_no_stage() -> None:
     costs = [_call(OLD), CostRecord(**{**_call(NEW).model_dump(), "stage": None})]
     [change] = model_changes(costs)
     assert ", during" not in change.message and "on 2026-12-01, after 1 call." in change.message
+
+
+def test_a_person_is_shown_the_latest_few_changes_and_a_count_of_the_rest() -> None:
+    # a provider moving a name step by step answers with the old and new model in turn
+    flips = [_call(OLD if i % 2 == 0 else NEW, day=i) for i in range(6)]
+    changes = model_changes(flips)
+    assert len(changes) == 5
+    assert model_change_lines(changes[:3]) == [c.message for c in changes[:3]]  # all of three
+    lines = model_change_lines(changes)
+    assert lines[0] == "2 earlier changes of a model name are listed in methods.md."
+    assert lines[1:] == [c.message for c in changes[-3:]]
+    assert model_change_lines(changes[:4])[0].startswith("1 earlier change of")
+    assert len(model_change_facts(flips)) == 5  # the JSON has them all
 
 
 def test_the_facts_are_json_with_the_message() -> None:

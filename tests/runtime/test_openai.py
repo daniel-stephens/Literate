@@ -526,3 +526,14 @@ def test_the_name_asked_for_is_recorded_beside_the_model_that_answered(
     assert client.requests[0]["model"] == "gpt-4o-mini"
     assert record.requested_model == "gpt-4o-mini"
     assert record.model == "gpt-4o-mini-2024-07-18"  # what the response says it ran
+
+
+def test_a_response_that_names_no_model_records_no_requested_name(
+    tracker: CostTracker, store: ProjectStore
+) -> None:
+    # some compatible servers leave the model out: the name recorded as the model is then the
+    # request's own, and recording it as requested too would make a later dated answer a "move"
+    rt, _ = runtime(tracker, [fixture("submit_output", model="")], model="some-model")
+    assert rt.run(_task(), Tools()).stop_reason == "completed"
+    [record] = store.read("costs")
+    assert (record.model, record.requested_model) == ("some-model", None)

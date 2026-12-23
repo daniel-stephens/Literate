@@ -177,7 +177,9 @@ in another process (H5-5) can receive them. `prompt_hash(task)` is a sha256 of w
 
 `literate.runtime.cost.CostTracker(store, budget_usd, prices)` records every LLM call to `costs.jsonl`
 through the store (`record(...)` → `CostRecord` with runtime, model, tokens, USD, stage, prompt hash,
-protocol version) and refuses a call before it is made when `spent + estimate > budget` (`check(model,
+protocol version, and `requested_model`: the model name the call asked for, where `model` is the model
+the provider says answered; set by the OpenAI and Anthropic adapters when the response names a model,
+`None` otherwise and in records from before H13-12) and refuses a call before it is made when `spent + estimate > budget` (`check(model,
 tokens_in, max_tokens_out)` raises `BudgetExceededError`). It starts from the USD already in the log, so
 a restart keeps counting. The budget is the review's own `budget_usd` from `config.yaml`, capped
 by `LITERATE_BUDGET_USD` (default 25), which is also the budget of a review that sets none
@@ -361,7 +363,15 @@ runs the `project` checkpoint to `awaiting_review` (`start_drafting` and `submit
 so the user's first action is `approve <slug> project --by <id>`. `status` prints checkpoint, status,
 counts of papers, decisions and answers, USD spent (summed from `costs.jsonl`; the raw sum in JSON,
 four decimals in text) and the current checkpoint's send-back notes (the list in JSON, the count in
-text). `show project` nests the bundle under `settings`, so the project's `name` and the bundle's
+text), and `model_changes` (H13-12): each time a provider moved a requested model name to another
+model during the review (`literate.core.model_changes.model_changes` reads them from `costs.jsonl`:
+on one runtime, a call whose `requested_model` equals an earlier call's and whose `model` differs
+from that name's previous call; choosing another name is not a change, and records without
+`requested_model` are left out). JSON and `GET /projects/{slug}` list every change with its runtime,
+name, `before`, `after`, time, stage, `calls_before` and a `message`; the text, and the warning on
+every stage page of the web UI, show the latest three and count the rest; `methods.md` lists them all
+under "Models, runtime and cost", each date and call count linked to `costs.jsonl`. It is a warning
+only and blocks nothing. `show project` nests the bundle under `settings`, so the project's `name` and the bundle's
 do not collide. Text mode prints booleans as `true`/`false` and sequences comma-separated. `approve` and `send-back` pass straight to the machine with `--by`
 (default `$USER`; refused if empty), so the human-only rule stays in the machine and the CLI only
 reports its errors. `show` prints the settings bundle for `project`, the latest protocol for
@@ -1447,7 +1457,9 @@ is not described as the agent's. Report items are `partly` until the sign-off. A
 or settings are not scoping gets a note and no items. It is written as `prisma_scr_checklist.md` and `.csv`.
 Then (H8-8, `export/methods.py`) `methods.md`: the methods section generated from the log, each number
 written as `[value](../<source file> "key")` so a test reads every one back and compares it with the
-log; a stage not run is said to be not run. Agreement uses the agent's decision as it stood before a
+log; a stage not run is said to be not run. When a provider moved a model name to another model
+during the review (H13-12, `core/model_changes.py`), "Models, runtime and cost" lists each move with
+its date and the number of calls the earlier model answered, both linked to `costs.jsonl`. Agreement uses the agent's decision as it stood before a
 `screening.revealed` event; the agent's recall is the share of final includes it did not exclude. The
 AI-use statement follows PRISMA 2020 items 8, 9 and 23c and the 2025 joint position statement
 (Cochrane, Campbell, JBI, CEE). Last, `availability.zip` (PRISMA 2020 item 27): the logs, protocol,
