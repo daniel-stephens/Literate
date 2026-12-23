@@ -381,6 +381,7 @@ def test_five_people_deciding_at_once_on_a_large_review_lose_and_repeat_nothing(
     finally:
         reading.set()
         reader_thread.join(timeout=60)
+    assert not reader_thread.is_alive(), "a read of the library hung"
 
     assert failures == []
     store = backend.open("demo")
