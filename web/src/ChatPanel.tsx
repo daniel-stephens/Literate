@@ -401,7 +401,7 @@ export default function ChatPanel({
           {error}
         </p>
       )}
-      {docked && <AttachedList attached={attached} named={named} onDetach={(name) => void detach(name)} />}
+      {docked && <AttachedList attached={attached} named={named && canWrite} onDetach={(name) => void detach(name)} />}
       {!canWrite && <p className="hint chat-read-only">Your role in this review is read-only: you can read the chat but not write in it.</p>}
       <form hidden={!canWrite} onSubmit={(e) => void send(e)}>
         <textarea

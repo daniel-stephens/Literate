@@ -18,6 +18,7 @@ interface Props {
   onChanged?: () => void;
 }
 
+/** The members panel: the list and roles for everyone; adding, re-roling and removing for an owner. */
 export default function Members({ slug, onChanged }: Props) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [mine, setMine] = useState<Role | null>(null);
@@ -34,11 +35,12 @@ export default function Members({ slug, onChanged }: Props) {
     api
       .members(slug)
       .then(async (found) => {
-        const names = found.role === "owner" ? (await api.users()).users : [];
         if (!current) return;
-        setMembers(found.members);
+        setMembers(found.members); // shown even if the account list below fails
         setMine(found.role);
-        setUsers(names);
+        if (found.role !== "owner") return;
+        const names = (await api.users()).users;
+        if (current) setUsers(names);
       })
       .catch((err: Error) => {
         if (current) setError(err.message);

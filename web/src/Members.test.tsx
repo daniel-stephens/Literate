@@ -39,6 +39,20 @@ function server(rows: Row[], mine: Role, users: string[] = [], refuse?: { status
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Members", () => {
+  it("keeps the members list when the account list fails to load", async () => {
+    server([{ username: "dana", role: "owner" }], "owner");
+    const fetched = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        url === "/api/users" ? new Response(JSON.stringify({ detail: "users down" }), { status: 500 }) : fetched(url, init),
+      ),
+    );
+    render(<Members slug="demo" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("users down");
+    expect(within(screen.getByRole("table")).getByText("dana")).toBeInTheDocument();
+  });
+
   it("lets an owner add a person, who is then listed", async () => {
     const calls = server([{ username: "dana", role: "owner" }], "owner", ["ana", "dana"]);
     render(<Members slug="demo" />);
@@ -58,7 +72,7 @@ describe("Members", () => {
     expect(screen.getByLabelText("Role of ana")).toHaveValue("read-only");
   });
 
-  it("lets an owner change a role and remove a person, by keyboard", async () => {
+  it("lets an owner change a role and remove a person (Remove by keyboard)", async () => {
     const calls = server(
       [
         { username: "ana", role: "reviewer" },
