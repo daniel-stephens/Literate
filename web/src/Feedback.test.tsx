@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { typing } from "./Workbench";
 import type { Session } from "./SignIn";
 
 const SESSION: Session = {
@@ -116,5 +117,36 @@ describe("The Feedback button", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  it("keeps page shortcuts (a, i, e, u) from acting behind the open dialog", async () => {
+    serve([201, { id: 1 }]);
+    render(<App session={SESSION} />);
+    const press = () => new KeyboardEvent("keydown", { key: "a" });
+    expect(typing(press())).toBe(false); // no dialog: the screening shortcut may act
+    await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    expect(typing(press())).toBe(true); // the dialog has the keyboard
+  });
+
+  it("keeps the comment read-only while it is being sent", async () => {
+    let finish: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url === "/api/feedback"
+          ? new Promise<Response>((resolve) => (finish = resolve))
+          : Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 })),
+      ),
+    );
+    render(<App session={SESSION} />);
+    await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Your comment" }), "slow");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByRole("textbox", { name: "Your comment" })).toHaveAttribute("readonly");
+    finish(new Response(JSON.stringify({ id: 2 }), { status: 201 }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Your comment" })).not.toHaveAttribute("readonly"),
+    );
   });
 });

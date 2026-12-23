@@ -45,9 +45,9 @@ export default function DataUsePage() {
 
   return (
     <main className="data-use" aria-labelledby="data-use-title">
-      <p>
+      <div className="back-row">
         <a href="/">Back to Literate</a> {state.kind === "ready" && <FeedbackButton project="" />}
-      </p>
+      </div>
       <h1 id="data-use-title">Where your papers go</h1>
       {state.kind === "loading" && <p role="status">Reading this server's settings…</p>}
       {state.kind === "out" && (

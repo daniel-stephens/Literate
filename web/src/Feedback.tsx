@@ -3,6 +3,7 @@
 // POST /api/feedback. The server saves it with the logged-in user; admins read it in /admin/.
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError, type FeedbackIn } from "./api";
 
 /** The longest comment the server takes (after trimming). */
@@ -34,7 +35,7 @@ export default function FeedbackButton({ project }: { project: string }) {
       >
         Feedback
       </button>
-      {open && <FeedbackDialog project={project} onClose={close} />}
+      {open && createPortal(<FeedbackDialog project={project} onClose={close} />, document.body)}
     </>
   );
 }
@@ -88,6 +89,7 @@ function FeedbackDialog({
         className="modal"
         role="dialog"
         aria-modal="true"
+        data-keys="own"
         aria-labelledby="feedback-title"
         onClick={(event) => event.stopPropagation()}
         onSubmit={(event) => {
@@ -122,6 +124,7 @@ function FeedbackDialog({
             rows={6}
             maxLength={MAX_FEEDBACK}
             value={text}
+            readOnly={sending} // what is typed during a send would be cleared unsent
             aria-describedby="feedback-count"
             onChange={(event) => {
               setText(event.target.value);
