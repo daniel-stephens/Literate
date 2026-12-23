@@ -49,6 +49,28 @@ def make_placed_pdf(
     return _pdf(streams, width, left)
 
 
+Sized = tuple[float, float, float, str]
+"""A line at ``(x, y)`` set in type of the given size: ``(x, y, size, text)``. ``|`` joins two
+runs with no gap, and a run starting with ``^`` is set at 80% of the size (small caps)."""
+
+
+def make_sized_pdf(pages: list[list[Sized]]) -> bytes:
+    """A PDF whose lines are placed and sized one by one (for titles in large type)."""
+    streams = []
+    for lines in pages:
+        ops = []
+        for x, y, size, text in lines:
+            runs = "".join(
+                f"/F1 {size * 0.8:g} Tf ({_escape(run[1:])}) Tj "
+                if run.startswith("^")
+                else f"/F1 {size:g} Tf ({_escape(run)}) Tj "
+                for run in text.split("|")
+            )
+            ops.append(f"BT {x} {y} Td {runs}ET")
+        streams.append(" ".join(ops).encode("latin-1"))
+    return _pdf(streams)
+
+
 def _turned_stream(lines: list[Turned]) -> bytes:
     ops = []
     for x, y, text, counter_clockwise in lines:

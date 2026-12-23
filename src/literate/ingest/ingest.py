@@ -81,8 +81,10 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
         raise IngestError(f"{name}: {reason}") from exc
     pages_written = False
     try:  # everything after extraction is recorded too; the paper record is written last
-        meta = extract_metadata(extraction.pages)
-        problems = text_problems(extraction.pages, extraction.warnings)
+        meta = extract_metadata(extraction.pages, extraction.title)
+        # the pages that failed; a title the layout could not give ("title: …") lost no text
+        failed = [w for w in extraction.warnings if w.startswith("page ")]
+        problems = text_problems(extraction.pages, failed)
         imported = imported_match(store, meta.doi, meta.title, meta.year)
         if imported is not None:
             paper = imported.model_copy(

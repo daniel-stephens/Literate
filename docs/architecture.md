@@ -526,7 +526,12 @@ on the page, others (a turned figure label, a sideways table) after the body (H6
 body, the stamp came out backwards (`1v74770.2052:viXra`). Projects ingested before H6-3 keep
 their old page maps.
 
-`extract_metadata(pages)` reads the first two pages: the title (the first line of at least three
+`extract_metadata(pages, layout_title)` reads the first two pages. The title is the layout's when
+there is one (H13-11b, `pdf.layout_title`, carried in `Extraction.title`: the consecutive lines in
+the top half of the first page set in the page's largest type, when that type is at least 15%
+larger than the body's; lines are grouped by baseline so small caps stay one line, and a drop cap,
+a running head or a list of names is not taken) and it can be a title; otherwise the text is
+searched: the title (the first line of at least three
 words before the abstract heading that is not a venue, licence, arXiv, e-mail or author-list line,
 joined with a wrapped second line; none if the abstract comes first), the
 abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index terms`, de-hyphenated,

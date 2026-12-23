@@ -95,20 +95,40 @@ class PaperMetadata(BaseModel):
     year: int | None = None
 
 
-def extract_metadata(pages: Sequence[PageText]) -> PaperMetadata:
-    """Read title, abstract, DOI, arXiv id and year from the first pages of a paper."""
+def extract_metadata(pages: Sequence[PageText], layout_title: str | None = None) -> PaperMetadata:
+    """Read title, abstract, DOI, arXiv id and year from the first pages of a paper.
+
+    ``layout_title`` is the title as the first page's layout marks it
+    (:func:`literate.ingest.pdf.layout_title`); it is used when it can be a title
+    (:func:`_usable`), and the text is searched otherwise."""
     head = [p.text for p in pages[:SEARCH_PAGES]]
     first = head[0] if head else ""
     text = "\n".join(head)
     arxiv = _ARXIV.search(text)
     arxiv_id = arxiv.group(1) if arxiv else None
     return PaperMetadata(
-        title=_title(first),
+        title=_usable(layout_title) or _title(first),
         abstract=_abstract(text),
         doi=_doi(text),
         arxiv_id=arxiv_id,
         year=_year(first, arxiv_id),
     )
+
+
+def _usable(layout_title: str | None) -> str | None:
+    """``layout_title`` when it reads as a title: several words of a sensible length, not an
+    arXiv, venue or contact line and not a list of names (large type is sometimes a running head
+    or the authors). ``None`` otherwise."""
+    title = " ".join((layout_title or "").split())
+    if (
+        len(title) < 10
+        or len(title.split()) < 2
+        or _NOT_TITLE.search(title)
+        or _is_author_line(title)
+        or _ABSTRACT.match(title)
+    ):
+        return None
+    return title[:MAX_TITLE]
 
 
 def _title(first_page: str) -> str | None:
