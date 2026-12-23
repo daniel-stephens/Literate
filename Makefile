@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-parity e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -73,6 +73,19 @@ eval:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)"
+
+## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
+## folder store and on the server's Postgres store (the database as for `test`, the files as for
+## `server`), and a report in eval/results/ of both results and every difference; exit 1 when the
+## counts differ or a rate is further apart than run-to-run noise. Live: about twice `eval`'s cost.
+## Not part of `check`.
+PARITY_SLUG ?= eval-parity-$(shell date -u +%Y%m%d-%H%M)
+eval-parity:
+	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
+	if [ -z "$$LITERATE_FILES_DIR" ]; then LITERATE_FILES_DIR="$(SERVER_FILES)"; export LITERATE_FILES_DIR; fi; \
+	$(WITH_DB) $(PY) -m literate_server migrate --noinput || exit 1; \
+	LITERATE_AUTO_APPROVE=1 $(PY) -m literate_server evalparity --papers "$(EVAL_PAPERS)" \
+		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(PARITY_SLUG)"
 
 ## e2e: browser tests of a whole review (Playwright, Chromium): the real web UI against the Django
 ## server on the fake runtime playing web/e2e/script.json, with a new Postgres database, a Celery

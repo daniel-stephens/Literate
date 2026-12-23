@@ -7,10 +7,15 @@ the synthesis when its approval is allowed. Every approval is by ``auto``. Label
 verifications are recorded by :data:`STAND_IN`, which stands in for the person and is never
 mistaken for one in the results. A failed stage or a refused approval stops the run there, and
 the metrics of what ran are still computed.
+
+The run can keep its project in another store than the folder store (``store_type``): the Django
+server's Postgres store, for the port-parity eval (H10-8). :func:`parity_differences` compares two
+runs: the counts must be the same, and the rates within run-to-run noise (:data:`RATE_NOISE`).
 """
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -39,8 +44,10 @@ from literate.core.models import Event
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.review_types import DECISION_VALUES
+from literate.core.store import ProjectExistsError
+from literate.core.store_api import Store
 from literate.ingest.ingest import paper_id_for as ingest_paper_id
-from literate.ingest.upload import upload_files
+from literate.ingest.upload import read_uploads, upload_data
 from literate.runtime.base import AgentRuntime
 from literate.runtime.cost import CostTracker
 from literate.stages.filter import run_filter
@@ -59,6 +66,17 @@ QUESTION = (
 """The eval's review question (SPEC §6, DECISIONS)."""
 
 RuntimeFactory = Callable[[CostTracker], AgentRuntime]
+
+PARITY_COUNTS = ("papers", "labels", "reached", "filter_compared", "protocol")
+"""What two runs of the eval on the same papers must agree on whatever the model answers: how far
+the run got, and how many papers and labels it handled. (Not the words of why a run stopped: they
+name the papers a live model happened to get wrong.)"""
+RATE_NOISE = {"quote_check_rate": 0.2, "filter_agreement": 0.23, "answers_filled": 0.1}
+"""How far a rate may differ between two live runs of the same eval and still be run-to-run noise.
+From the spread of the runs on the fixed protocol in ``eval/results/`` (2026-10-20 to 2026-11-02):
+the quote-check rate ran from 0.81 to 1.0; filter agreement moves by 0.11 for each of the nine
+papers, and two papers is the most two like runs differed by; answers filled ran from 0.96 to
+1.0."""
 
 
 class EvalError(ValueError):
@@ -194,8 +212,14 @@ def run_eval(
     budget_usd: float | None = None,
     preflight: Callable[[], None] | None = None,
     protocol: Path | None = None,
+    store_type: type[Store] | None = None,
+    after_job: Callable[[], None] | None = None,
 ) -> EvalResult:
     """Run the pipeline on ``pdfs`` and measure it (see the module doc).
+
+    ``store_type`` is the store the project is kept in (the folder store by default); with another
+    store, ``root`` is where it keeps its file bytes. ``after_job`` runs at the end of each ingest
+    job, on its thread (the Postgres store closes that thread's database connection there).
 
     Raises:
         EvalError: ``LITERATE_AUTO_APPROVE`` is not ``1``, the project ``slug`` exists, there are
@@ -209,8 +233,9 @@ def run_eval(
         validate_slug(slug)
     except InvalidNameError as exc:
         raise EvalError(f"bad project slug: {exc}") from exc
-    if (root / slug).exists():
-        raise EvalError(f"project {slug!r} exists; the eval never overwrites, choose another slug")
+    taken = f"project {slug!r} exists; the eval never overwrites, choose another slug"
+    if store_type is None and (root / slug).exists():
+        raise EvalError(taken)
     if not pdfs:
         raise EvalError("no PDFs to evaluate")
     by_file = {pdf.name: paper_id_for(pdf) for pdf in pdfs}
@@ -228,7 +253,12 @@ def run_eval(
     drafted: list[str] = []
     if preflight is not None:
         preflight()  # e.g. the runtime can be built: fail before a project exists
-    flow = ProjectFlow.create(root, slug, "Eval: benchmark papers", "scoping")
+    try:
+        flow = ProjectFlow.create(
+            root, slug, "Eval: benchmark papers", "scoping", store_type=store_type
+        )
+    except ProjectExistsError as exc:  # another store says so when it is asked to create it
+        raise EvalError(taken) from exc
     store = flow.store
     tracker = (
         CostTracker(store) if budget_usd is None else CostTracker(store, budget_usd=budget_usd)
@@ -266,7 +296,7 @@ def run_eval(
         return None
 
     def upload() -> str | None:
-        upload_files(flow, list(pdfs), by=STAND_IN)
+        upload_data(flow, read_uploads(flow, list(pdfs)), STAND_IN, after_job=after_job)
         return None
 
     def skip(checkpoint: str) -> str | None:
@@ -409,6 +439,31 @@ def _measure(
     return EvalResult.model_validate(result)
 
 
+def parity_differences(
+    first: EvalResult, second: EvalResult, *, noise: dict[str, float] | None = None
+) -> list[str]:
+    """How ``second`` differs from ``first`` beyond what two runs of one eval may: one line for
+    each of :data:`PARITY_COUNTS` that is not the same, and for each rate further apart than its
+    ``noise`` (default :data:`RATE_NOISE`; ``{}`` asks for every rate to be the same, as two runs
+    on a scripted runtime are). A rate one run has and the other lacks is a difference, and so is
+    a rate neither has: two runs that both stopped before measuring anything show no parity.
+    Empty when the two runs agree."""
+    allowed = RATE_NOISE if noise is None else noise
+    lines = []
+    for name in PARITY_COUNTS:
+        a, b = getattr(first, name), getattr(second, name)
+        if a != b:
+            lines.append(f"{name}: {a!r} and {b!r}")
+    for name in RATE_NOISE:
+        a, b = getattr(first, name), getattr(second, name)
+        limit = allowed.get(name, 0.0)
+        if a is None and b is None:
+            lines.append(f"{name}: neither run measured it")
+        elif a is None or b is None or abs(a - b) > limit + 1e-9:
+            lines.append(f"{name}: {a!r} and {b!r} (more than {limit} apart)")
+    return lines
+
+
 def write_result(result: EvalResult, target: Path) -> None:
     """Write ``result`` as JSON to ``target`` (``eval/results/<date>.json``), outside any project.
 
@@ -417,6 +472,13 @@ def write_result(result: EvalResult, target: Path) -> None:
     """
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(result.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+
+def write_report(report: dict[str, Any], target: Path) -> None:
+    """Write a report of several runs (the port-parity eval's) as JSON to ``target``, outside any
+    project, as :func:`write_result` does for one run."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
 def _labelled(stop_reason: str, reason: str | None) -> str:
