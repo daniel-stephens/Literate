@@ -29,7 +29,7 @@ from literate.stages.guide_agent import draft_guide
 from literate.stages.learning import start_next_round
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
-from literate.stages.search import edit_query_plan, run_query_agent, run_searches
+from literate.stages.search import PlanChanges, edit_query_plan, run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 from literate.stages.synthesis_plan import run_certainty, run_plan
@@ -160,8 +160,10 @@ def searches_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
 @job_kind(QUERIES_EDIT)
 def queries_edit(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
     """Check the person's queries on their databases and store them as the next plan version.
-    Args: ``queries`` (database to query), ``by``."""
-    return {"plan_version": edit_query_plan(ProjectFlow(env.store), args["queries"], args["by"])}
+    Args: ``edit`` (a :class:`~literate.stages.search.PlanChanges` as JSON), ``by``; a job
+    queued before H13-1b has ``queries`` (database to query) instead."""
+    changes = PlanChanges.model_validate(args["edit"]) if "edit" in args else args["queries"]
+    return {"plan_version": edit_query_plan(ProjectFlow(env.store), changes, args["by"])}
 
 
 @job_kind(GUIDE_DRAFT)

@@ -106,6 +106,27 @@ def test_bad_output_is_refused(output: Any, message: str) -> None:
         plan_from_output(output, protocol_version=1)
 
 
+def test_a_plan_may_hold_several_different_queries_on_a_database() -> None:
+    # H13-1b: the agent drafts one per database; a person adds more
+    from literate.core.queryplan import MAX_QUERIES_PER_DATABASE, query_key
+
+    base = plan_from_output(_output(), protocol_version=1)
+    second = PlannedQuery(database="openalex", query="long context", rationale="Added by dana.")
+    plan = QueryPlan(**{**base.model_dump(), "queries": [*base.queries, second]})
+    assert [q.database for q in plan.queries] == ["openalex", "openalex"]
+    assert plan_from_yaml(plan_to_yaml(plan)) == plan
+    same = PlannedQuery(database="openalex", query="  LLM\n")  # the same text, spaced otherwise
+    with pytest.raises(ValueError, match="the same query twice on openalex"):
+        QueryPlan(**{**base.model_dump(), "queries": [*base.queries, same]})
+    assert query_key("openalex", " a\n b ") == ("openalex", "a b")
+    many = [
+        PlannedQuery(database="arxiv", query=f"q{n}") for n in range(MAX_QUERIES_PER_DATABASE + 1)
+    ]
+    with pytest.raises(ValueError, match="at most 5 queries on a database; more on arxiv"):
+        QueryPlan(**{**base.model_dump(), "queries": many})
+    QueryPlan(**{**base.model_dump(), "queries": many[:-1]})  # five is allowed
+
+
 def test_schema_allows_one_query_per_database_at_most() -> None:
     from literate.connectors.base import FACTORIES
 
