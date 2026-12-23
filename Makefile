@@ -11,11 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-<<<<<<< HEAD
-.PHONY: setup install-dev web-setup check format lint type test web-check eval eval-parity e2e web server clean
-=======
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval e2e web server clean
->>>>>>> origin/main
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-parity e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
