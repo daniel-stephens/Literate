@@ -15,7 +15,8 @@ set -euo pipefail
 PR="${1:?usage: scripts/review.sh <pr-number>}"
 ROOT="$(git rev-parse --show-toplevel)"
 WORK="$ROOT/.review/pr-$PR"
-WT="$WORK/checkout"
+WT="$WORK/checkout-pr$PR" # its own compose project and test database: make check names them after the folder
+# (unique per PR, not per round: two rounds of one PR at once would still share them, and $WORK)
 mkdir -p "$WORK"
 
 # ---- choose the reviewer -------------------------------------------------------------------------
@@ -58,7 +59,15 @@ ROUND=$(( $(grep -c '^REVIEW VERDICT:' "$WORK/history.md" || true) + 1 ))
 git fetch --quiet origin "$HEAD_REF"
 git worktree remove --force "$WT" >/dev/null 2>&1 || true
 git worktree add --quiet --detach "$WT" "origin/$HEAD_REF"
-trap 'git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || true' EXIT
+# On exit: remove the checkout, and the containers and volumes a local `make check` started in it
+# (compose.dev.yaml's project is named after the folder, so only this review's).
+cleanup() {
+  if [[ -f "$WT/compose.dev.yaml" ]] && command -v docker >/dev/null 2>&1; then
+    (cd "$WT" && docker compose -f compose.dev.yaml down -v --remove-orphans >/dev/null 2>&1) || true
+  fi
+  git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 # The check result the reviewer reports. By default it is CI's result for the PR's head commit
 # (AGENTS.md §2 step 4): CI already runs `make check`, so running it again here only costs time.
