@@ -7,7 +7,8 @@ FastAPI app's did (removed in H10-6b), so the web UI saw no change:
 ``{"detail": <message>}`` with the status :data:`~literate.api.context.ERROR_STATUS` gives.
 
 Every route needs a logged-in session (:class:`~literate_server.auth.LoggedIn`, H12-1) except
-``/api/health`` and the log-in routes of :mod:`literate_server.auth`.
+``/api/health`` and the log-in routes of :mod:`literate_server.auth`; on a project's routes it
+also checks the caller's role in that project (:class:`~literate_server.members.Member`, H12-2).
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from literate.api.context import (
     runtime_chooser,
 )
 from literate.runtime.select import make_runtime
-from literate_server import auth
+from literate_server import auth, members
 from literate_server.jobs import CeleryJobs
 from literate_server.locks import advisory_locks
 from literate_server.store.postgres import PostgresStore
@@ -161,7 +162,7 @@ def create_api(
     api = LiterateApi(
         title="Literate",
         urls_namespace=urls_namespace,
-        auth=auth.LoggedIn(),
+        auth=members.Member(),  # a session (H12-1), then the project's role (H12-2)
         # ninja's docs page and schema are plain views outside `auth`: not served (H12-1)
         docs_url=None,
         openapi_url=None,
