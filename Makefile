@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -85,6 +85,31 @@ e2e:
 	@# downloads Chromium only on the first run (network); later runs find it cached
 	@cd web && npx playwright install chromium
 	cd web && npx playwright test
+
+## image, image-check, image-e2e: the built image under test (H11-4, compose.ci.yaml; needs Docker).
+## `image` builds $(IMAGE). `image-check` runs ruff, mypy and pytest inside it, on the package installed
+## in it (scripts/image-check.sh). `image-e2e` starts a stack made only of the image (Postgres, Redis,
+## the web server and the worker, on the fake runtime) and walks the browser journeys against the web
+## UI it serves; the stack is removed afterwards, or kept with LITERATE_CI_KEEP=1 after a failure.
+## CI's `image` job runs all three. Not part of `check`.
+IMAGE ?= literate:ci
+CI_COMPOSE = LITERATE_IMAGE=$(IMAGE) docker compose -f compose.ci.yaml
+CI_PORT ?= 18766
+image:
+	docker build -t $(IMAGE) .
+
+image-check:
+	@$(CI_COMPOSE) --profile check run --rm tests; code=$$?; \
+	$(CI_COMPOSE) --profile check down --volumes --remove-orphans >/dev/null 2>&1; exit $$code
+
+image-e2e:
+	@cd web && npx playwright install chromium
+	@LITERATE_CI_PORT=$(CI_PORT) $(CI_COMPOSE) up --detach --wait db redis web worker || \
+		{ $(CI_COMPOSE) logs --tail 80 migrate e2e-user web worker; $(CI_COMPOSE) down --volumes; exit 1; }
+	@(cd web && LITERATE_UI=http://localhost:$(CI_PORT) npx playwright test); code=$$?; \
+	if [ $$code -ne 0 ]; then $(CI_COMPOSE) logs --tail 80 web worker; fi; \
+	if [ $$code -eq 0 ] || [ "$$LITERATE_CI_KEEP" != "1" ]; then $(CI_COMPOSE) down --volumes >/dev/null 2>&1; fi; \
+	exit $$code
 
 ## web: the Django server and its worker (`server`, 127.0.0.1:8001) and the web UI's dev server, which
 ## proxies /api to it, together; open the address Vite prints. Ctrl-C stops all three

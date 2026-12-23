@@ -40,8 +40,41 @@ jobs:
         run: make setup
       - name: Check (format, lint, types, tests)
         run: make check
+
+  # The image is what is deployed (H11-4): these two jobs build it and test it, with nothing of the
+  # checkout's code mounted over the image's (compose.ci.yaml). No job pushes or deploys anything.
+  image-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
       - name: Build the image
-        run: docker build -t literate:ci .
+        run: make image
+      - name: Ruff, mypy and pytest inside the image, on the package installed in it
+        run: make image-check
+
+  image-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the image
+        run: make image
+      - name: Install the browser tests and Chromium
+        run: make web-setup && cd web && npx playwright install --with-deps chromium
+      - name: Browser tests against a stack made only of the image (fake runtime, no LLM)
+        run: make image-e2e
+      - name: Keep the traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-e2e-traces
+          path: web/test-results
 
   load:
     # The load and failure tests at full size (H10-7): a 2,000-paper review. `check` runs the same

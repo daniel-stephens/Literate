@@ -1,0 +1,122 @@
+# The built image under test (SPEC §3.10, H11-4): `make image-check` runs the Python checks inside
+# it, and `make image-e2e` walks the browser journeys against a stack made only of it. Nothing of
+# the checkout's code is mounted over the image's: what is tested is what would be deployed.
+#   make image          builds literate:ci
+#   make image-check    ruff, mypy and pytest in the image (the `tests` service)
+#   make image-e2e      db, redis, migrate, e2e-user, web and worker, then Playwright against web
+# No .env is read and no key reaches a container: the stack runs on the fake runtime playing
+# web/e2e/script.json, and searching is off, as in `make e2e`.
+name: ${LITERATE_CI_PROJECT:-literate-ci}
+
+x-image: &image
+  image: ${LITERATE_IMAGE:-literate:ci}
+
+x-env: &env
+  LITERATE_ENV: dev
+  DATABASE_URL: postgres://literate:literate@db:5432/literate
+  REDIS_URL: redis://redis:6379/0
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+  LITERATE_FILES_DIR: /var/lib/literate/files
+  LITERATE_RUNTIME: fake
+  LITERATE_FAKE_SCRIPT: /e2e/script.json
+  LITERATE_SEARCH: "off"
+  LITERATE_AUTO_APPROVE: ""
+
+x-app: &app
+  <<: *image
+  environment: *env
+  volumes:
+    - ./web/e2e/script.json:/e2e/script.json:ro
+    - files:/var/lib/literate/files
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: literate
+      POSTGRES_USER: literate
+      POSTGRES_PASSWORD: literate
+    tmpfs:
+      - /var/lib/postgresql/data  # nothing of a run is kept
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U literate -d literate"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: python -m literate_server migrate --noinput
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The account the browser journeys log in as (web/playwright.config.ts has the same defaults);
+  # test-only, in a database that lasts as long as the run.
+  e2e-user:
+    <<: *app
+    environment:
+      <<: *env
+      LITERATE_E2E_USER: ${LITERATE_E2E_USER:-dana}
+      LITERATE_E2E_PASSWORD: ${LITERATE_E2E_PASSWORD:-e2e-journeys-only-password}
+    command: >
+      sh -c 'printf "%s\n" "$$LITERATE_E2E_PASSWORD"
+      | python -m literate_server adduser "$$LITERATE_E2E_USER" --password-stdin'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # The image's own command: uvicorn on 8000, serving /api and the web UI built into the image.
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:${LITERATE_CI_PORT:-18766}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      e2e-user:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: celery -A literate_server.celery worker --loglevel=WARNING --concurrency=2
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # The Python checks, run with the image's interpreter and the package installed in it. The
+  # checkout is mounted read-only for the tests and the tools' settings; `scripts/image-check.sh`
+  # adds the dev tools to the container (never to the image) and keeps src/ off the import path.
+  tests:
+    <<: *image
+    profiles: [check]
+    user: root  # to add the dev tools to this container's /opt/venv
+    working_dir: /work
+    environment:
+      DATABASE_URL: postgres://literate:literate@db:5432/literate
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_ROOT_USER_ACTION: ignore
+    volumes:
+      - .:/work:ro
+    command: sh scripts/image-check.sh
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  files:

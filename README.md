@@ -125,6 +125,7 @@ make server   # the Django server and its Celery worker on 127.0.0.1:8001, which
 make eval     # the live, budget-capped evaluation (SPEC §6); never part of `make check`
 make e2e      # browser tests of a whole review on the fake runtime; never part of `make check`
 make load     # load and failure tests on a 2,000-paper review (a few minutes); `make check` runs them on 100
+make image && make image-check && make image-e2e   # build the Docker image, then run the Python checks inside it and the browser tests against it
 ```
 
 `make check` and `make test` need Postgres for the server's tests: with Docker running they start the
