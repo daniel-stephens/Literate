@@ -25,6 +25,7 @@ from ninja.security import SessionAuth
 from ninja.utils import check_csrf
 
 from literate_server import ratelimit
+from literate_server.activity.record import LOGIN_ATTEMPT
 
 NOT_LOGGED_IN = "Not logged in"
 CSRF_FAILED = "The page's security token is missing or stale: reload the page and try again"
@@ -79,6 +80,7 @@ def register(api: NinjaAPI) -> None:
         browser in to an account of its choosing. Django gives the session a new key and the
         CSRF cookie a new token on log-in. Over the limit of wrong passwords for the username or
         the client's address: 429 with ``Retry-After``, whatever the password."""
+        setattr(request, LOGIN_ATTEMPT, body.username)  # recorded only if the account exists
         _require_csrf(request)
         address = ratelimit.client_address(request)
         wait = ratelimit.retry_after(body.username, address)

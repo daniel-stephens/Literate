@@ -149,3 +149,10 @@ def test_the_log_in_limits_have_defaults_and_read_the_environment() -> None:
 def test_a_malformed_log_in_limit_stops_the_start(name: str, value: str, message: str) -> None:
     with pytest.raises(ConfigError, match=f"{name} must be.*{message}"):
         load({"DATABASE_URL": DB, name: value})
+
+
+def test_activity_days_default_to_a_year_and_must_be_positive() -> None:
+    assert load({"DATABASE_URL": DB}).activity_days == 365
+    assert load({"DATABASE_URL": DB, "LITERATE_ACTIVITY_DAYS": "30"}).activity_days == 30
+    with pytest.raises(ConfigError, match="LITERATE_ACTIVITY_DAYS must be a whole number"):
+        load({"DATABASE_URL": DB, "LITERATE_ACTIVITY_DAYS": "0"})

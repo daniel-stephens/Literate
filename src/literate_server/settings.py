@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "literate_server.store",
     "literate_server.accounts",  # `adduser` (H12-1), log-in failures (H12-4a)
+    "literate_server.activity",  # who did what (H12-4b)
 ]
 
 MIDDLEWARE = [
@@ -41,6 +42,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "literate_server.activity.record.RecordWrites",  # every write under /api (H12-4b)
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "literate_server.middleware.JsonErrors",  # 404 and 405 under /api as {"detail"}
 ]
@@ -66,6 +68,9 @@ LOGIN_MAX_FAILURES = CONFIG.login_max_failures
 LOGIN_MAX_FAILURES_PER_ADDRESS = CONFIG.login_max_failures_per_address
 LOGIN_WINDOW_SECONDS = CONFIG.login_window_seconds
 LITERATE_TRUSTED_PROXY = CONFIG.trusted_proxy
+# Who did what (H12-4b, literate_server.activity): rows older than this many days are deleted by
+# `python -m literate_server pruneactivity`.
+LITERATE_ACTIVITY_DAYS = CONFIG.activity_days
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {

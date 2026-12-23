@@ -43,6 +43,7 @@ class ServerConfig:
     login_max_failures_per_address: int = 20
     login_window_seconds: int = 900
     trusted_proxy: bool = False
+    activity_days: int = 365
 
 
 TRUE = ("1", "true", "yes", "on")
@@ -101,6 +102,9 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
     ``LITERATE_TRUSTED_PROXY=1`` takes the client address from the first hop of
     ``X-Forwarded-For``; set it only when a proxy (Caddy) sets that header and nothing else can
     reach the server.
+
+    ``LITERATE_ACTIVITY_DAYS`` (default 365) is how many days a row of who did what is kept
+    (H12-4b, ``pruneactivity``).
     """
     env = environ.get("LITERATE_ENV", "dev").strip() or "dev"
     if env not in ENVIRONMENTS:
@@ -174,4 +178,5 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
         ),
         login_window_seconds=_positive(environ, "LITERATE_LOGIN_WINDOW_SECONDS", 900),
         trusted_proxy=_flag(environ, "LITERATE_TRUSTED_PROXY"),
+        activity_days=_positive(environ, "LITERATE_ACTIVITY_DAYS", 365),
     )

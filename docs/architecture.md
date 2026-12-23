@@ -714,6 +714,21 @@ demoting a project's last owner with an active account answers 409; an unknown o
 the active accounts' usernames (no emails) for the web UI's picker, to anyone logged in.
 `GET /projects/{slug}` also gives the caller's `role`.
 
+### Who did what (`literate_server.activity`, H12-4b)
+
+The `activity` app owns one table, `activity` (time, username or blank, client address as
+`ratelimit.client_address` gives it, kind, project slug or blank, method, route as the API declares
+it, status). One middleware, `activity.record.RecordWrites` (after Django's authentication), records
+every POST, PUT, PATCH and DELETE under `/api` once the response is made: kind `write`, or `login`,
+`login-failed`, `login-refused` (429) and `logout` for the auth routes. It reads the session user
+before the view (so a log-out still names who left) and never reads a body; the log-in route leaves
+the username it was given on the request, and a failure keeps it only when that account exists, so
+a password typed into the name field is never stored. `adduser` and `addmember` call
+`activity.record.record` themselves (method blank, route the command line, status empty). A row
+that cannot be written is logged, never raised. Rows are append-only from the app (the model and
+its queryset refuse update and delete); `record.prune`, run by `pruneactivity`, deletes the rows
+older than `LITERATE_ACTIVITY_DAYS`. `python -m literate_server activity` prints them, newest first.
+
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
 The routes' logic is in `literate.api` (no web framework); the Django server declares them under
