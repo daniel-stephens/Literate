@@ -76,7 +76,8 @@ def test_a_refused_import_over_the_api_writes_nothing(backend: ApiBackend, tmp_p
         (_body(content_base64=base64.b64encode(b"Name\nx\n").decode()), 422, "no title column"),
         (_body(by="agent"), 422, "agent"),
     ]:
-        response = api.post("/projects/demo/imports", json=body)
+        sender = api if body["by"] == "dana" else api.as_user(body["by"], "demo")
+        response = sender.post("/projects/demo/imports", json=body)
         assert response.status_code == status, response.text
         assert words in response.text
     assert store.read("events") == before and store.list_search_runs() == []

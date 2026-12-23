@@ -16,10 +16,10 @@ export function stage(page: Page, name: string): Locator {
   return page.getByRole("navigation", { name: "Review stages" }).getByRole("button", { name });
 }
 
-/** Log in on the log-in page every visit without a session shows (H12-1). */
-export async function logIn(page: Page): Promise<void> {
+/** Log in on the log-in page every visit without a session shows (H12-1), as ``user``. */
+export async function logIn(page: Page, user = process.env.LITERATE_E2E_USER ?? "dana"): Promise<void> {
   const form = page.getByRole("form", { name: "Log in" });
-  await form.getByRole("textbox", { name: "Username" }).fill(process.env.LITERATE_E2E_USER ?? "dana");
+  await form.getByRole("textbox", { name: "Username" }).fill(user);
   await form.getByLabel("Password").fill(process.env.LITERATE_E2E_PASSWORD ?? "");
   await form.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
@@ -32,7 +32,6 @@ export async function startReview(page: Page, type: "Scoping" | "Systematic"): P
   await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
   await page.goto("/");
   await logIn(page);
-  await page.getByRole("textbox", { name: "Your name" }).fill("dana");
   await page.getByRole("textbox", { name: "Review title" }).fill(title);
   await page.getByRole("radio", { name: new RegExp(`^${type}`) }).check();
   await page.getByRole("button", { name: "Create" }).click();

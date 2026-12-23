@@ -10,8 +10,8 @@ A scoping review in the web UI, from a question to a report you can cite. You de
 step; the agents draft, and nothing moves on until you approve it.
 
 1. **Start the app.** `make setup` once, then `make web` (it needs Docker running, for Postgres and
-   Redis), and open the address it prints (usually http://localhost:5173). Create a project and type your name in the header: every decision is
-   recorded under it. The Project page shows the LLM in use and the spending so far.
+   Redis), and open the address it prints (usually http://localhost:5173). Log in, and create a project: every decision is recorded under
+   your account's name, shown in the header. The Project page shows the LLM in use and the spending so far.
 2. **Scoping: the protocol.** Describe your review in the chat; the agent asks a few questions,
    then **Draft the protocol** writes the research questions, what to extract from each paper, and
    the inclusion and exclusion criteria. Edit it with **Edit protocol** or send it back. Before
@@ -187,8 +187,11 @@ until someone logs in (or after the session ends), and a Log out button in its h
 session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` outside `dev`. Writes need the CSRF
 token: `GET /api/auth/me` sets the `csrftoken` cookie and a write sends it back as `X-CSRFToken`. Behind a proxy the browser's origin
 must match the `Host` the server sees (Caddy passes it through); otherwise list the site in
-`DJANGO_CSRF_TRUSTED_ORIGINS` (`https://app.example.org`, comma-separated). The `by` the UI sends
-with a decision is still the "Your name" field until H12-3.
+`DJANGO_CSRF_TRUSTED_ORIGINS` (`https://app.example.org`, comma-separated). Every approval, decision,
+answer and overturn is recorded as the logged-in account (H12-3): there is no name to type, and a
+`by` a client sends is replaced with the session's username. A second person (a blind screening's
+adjudicator, say) logs in as themselves. `adduser` refuses names kept for the agents and the CLI
+(`agent`, `auto`, `system`, `…-agent`, `literate-cli`).
 
 Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5):

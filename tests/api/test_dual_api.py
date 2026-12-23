@@ -229,13 +229,14 @@ def test_deciding_reveals_and_adjudicating_settles(
     shown = phase["disagreements"][0]  # both sides' reasons, for the Disagreements panel (H8-4b)
     assert (shown["person_reason"], shown["person_criterion"]) == ("no", "manual")
     assert "SECRET" in shown["agent_reason"] and shown["adjudication_reason"] is None
-    settled = client.post(
+    second = client.as_user(SECOND, hidden)  # a second person adjudicates, logged in (H12-3)
+    settled = second.post(
         f"/projects/{hidden}/dual/adjudications",
         json={"by": SECOND, "paper": "p2", "decision": "include", "reason": "fits"},
     )
     assert settled.status_code == 200, settled.text
     assert settled.json()["adjudication"]["role"] == "adjudicate"
-    none = client.post(
+    none = second.post(
         f"/projects/{hidden}/dual/adjudications",
         json={"by": SECOND, "paper": "p1", "decision": "include", "reason": "fits"},
     )

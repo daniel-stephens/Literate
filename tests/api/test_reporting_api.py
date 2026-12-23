@@ -65,7 +65,9 @@ def test_blank_text_clears_and_no_change_logs_nothing(backend: ApiBackend) -> No
 
 def test_refusals(backend: ApiBackend) -> None:
     client = _client(backend)
-    agent = client.put("/projects/sr/reporting", json={**BODY, "by": "agent"})
+    agent = client.as_user("agent", "sr").put(
+        "/projects/sr/reporting", json={**BODY, "by": "agent"}
+    )
     assert agent.status_code == 422 and "human id" in agent.json()["detail"]
     bad_date = {**BODY, "registration": {**BODY["registration"], "registered_on": "soon"}}  # type: ignore[dict-item]
     assert client.put("/projects/sr/reporting", json=bad_date).status_code == 422

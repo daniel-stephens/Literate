@@ -82,7 +82,9 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
 def test_put_refuses_bad_values(client: TestClient) -> None:
     bad = client.put("/projects/demo/config", json={"by": HUMAN, "databases": ["jstor"]})
     assert bad.status_code == 422 and "unknown database jstor" in bad.json()["detail"]
-    agent = client.put("/projects/demo/config", json={"by": "agent", "runtime": "openai"})
+    agent = client.as_user("agent", "demo").put(
+        "/projects/demo/config", json={"by": "agent", "runtime": "openai"}
+    )
     assert agent.status_code == 409
     assert client.get("/projects/ghost/config").status_code == 404
 

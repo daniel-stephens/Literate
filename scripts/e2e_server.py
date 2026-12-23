@@ -8,7 +8,9 @@ Starts what production runs, on the fake runtime playing ``web/e2e/script.json``
   (``LITERATE_CELERY_QUEUE``), so it never takes another server's jobs (and empties none);
 - the ASGI server (uvicorn, two processes) on ``--port``, serving ``/api``;
 - a user the journeys log in as (``LITERATE_E2E_USER``, ``LITERATE_E2E_PASSWORD``: H12-1), made with
-  ``adduser`` (defaults :data:`E2E_USER` and :data:`E2E_PASSWORD`, test-only, never a real account).
+  ``adduser`` (defaults :data:`E2E_USER` and :data:`E2E_PASSWORD`, test-only, never a real account),
+  and a second person with the same password (``LITERATE_E2E_SECOND_USER``, default
+  :data:`E2E_SECOND_USER`), who settles the systematic journey's disagreements (H12-3).
 
 No LLM key and no database key reaches the server, and searching is off. On SIGTERM or SIGINT
 (Playwright's ``gracefulShutdown``) it stops both processes and drops the database, unless
@@ -35,6 +37,7 @@ import psycopg
 ROOT = Path(__file__).resolve().parents[1]
 BIN = Path(sys.executable).parent
 E2E_USER = "dana"
+E2E_SECOND_USER = "lee"
 E2E_PASSWORD = "e2e-journeys-only-password"
 """The browser tests' account (web/playwright.config.ts passes the same)."""
 KEYS = ("OPENALEX_EMAIL",)
@@ -136,13 +139,15 @@ def main() -> int:
         subprocess.run([python, "-m", "literate_server", "migrate", "-v", "0"], env=env, check=True)
         user = os.environ.get("LITERATE_E2E_USER") or E2E_USER
         password = os.environ.get("LITERATE_E2E_PASSWORD") or E2E_PASSWORD
-        subprocess.run(
-            [python, "-m", "literate_server", "adduser", user, "--password-stdin"],
-            env=env,
-            input=f"{password}\n".encode(),
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
+        second = os.environ.get("LITERATE_E2E_SECOND_USER") or E2E_SECOND_USER
+        for account in (user, second):
+            subprocess.run(
+                [python, "-m", "literate_server", "adduser", account, "--password-stdin"],
+                env=env,
+                input=f"{password}\n".encode(),
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
         celery = [str(BIN / "celery"), "-A", "literate_server.celery"]
         children.append(
             subprocess.Popen([*celery, "worker", "--loglevel=WARNING", "--concurrency=2"], env=env)

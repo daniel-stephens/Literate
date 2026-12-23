@@ -1,10 +1,13 @@
 // Journey 2 (H9-3b): a systematic review from a new project to its PRISMA 2020 downloads, as a
 // person does it: three uploaded PDFs and a database export (fixtures/ieee.ris, copied from
 // tests/fixtures/exports), blind title/abstract and full-text screening with a second person
-// adjudicating, extraction, appraisal, the synthesis plan and certainty, then the downloads.
+// adjudicating (a second account, logged in in its own browser context: H12-3), extraction,
+// appraisal, the synthesis plan and certainty, then the downloads.
 // The script rules it plays are told apart from the scoping journey's by its review question.
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectPlace, FIXTURES, stage, startReview } from "./steps";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { expectPlace, FIXTURES, logIn, stage, startReview } from "./steps";
+
+const SECOND = process.env.LITERATE_E2E_SECOND_USER ?? "lee";
 
 const QUESTION = "How accurately do LLMs read long documents?";
 
@@ -39,17 +42,44 @@ async function decide(page: Page, decision: string, reason: string, other = fals
   await mine.getByRole("button", { name: "Save decision" }).click();
 }
 
-/** The second person settles a disagreement in the form ``form``. */
-async function settle(form: Locator, reason: string, other = false): Promise<void> {
-  await form.getByRole("textbox", { name: "Adjudicator" }).fill("lee");
+/** The owner adds the second person to the open review as a reviewer (H12-2b). */
+async function addSecondPerson(page: Page): Promise<void> {
+  const toggle = page.getByRole("button", { name: "Members" });
+  await toggle.click();
+  const panel = page.getByRole("region", { name: "People on this review" });
+  await panel.getByLabel("Person").selectOption(SECOND);
+  // the role to add with is Reviewer unless another is chosen
+  await panel.getByRole("button", { name: "Add" }).click();
+  await expect(panel.getByRole("cell", { name: SECOND, exact: true })).toBeVisible();
+  await toggle.click();
+}
+
+/** The second person, logged in in a browser context of their own, at the review ``slug``. */
+async function secondPerson(browser: Browser, slug: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
+  await page.goto(`/#${encodeURIComponent(slug)}`);
+  await logIn(page, SECOND);
+  return page;
+}
+
+/** The second person settles the disagreement on ``paper`` with an exclusion, as themselves: no
+ * name is typed, the server records the logged-in account (H12-3). */
+async function settle(second: Page, paper: RegExp, reason: string, other = false): Promise<void> {
+  await second.reload();
+  const form = second.getByRole("region", { name: "Disagreements" }).getByRole("form", { name: paper });
+  await expect(form).toContainText(`Settled as ${SECOND}.`);
   await form.getByRole("radio", { name: "Exclude" }).check();
   if (other) await form.getByRole("radio", { name: /^Other/ }).check();
   await form.getByRole("textbox", { name: "Reason" }).fill(reason);
   await form.getByRole("button", { name: "Settle" }).click();
 }
 
-test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page }) => {
+test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
   await startReview(page, "Systematic");
+  const slug = decodeURIComponent(new URL(page.url()).hash.slice(1));
+  await addSecondPerson(page);
+  const second = await secondPerson(browser, slug);
 
   // Scoping: the interview, then a protocol with an outcome, approved
   const chat = page.getByRole("complementary", { name: "Project chat" });
@@ -116,8 +146,9 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(screening).toContainText(/3 include\s*3 exclude\s*0 unsure/);
   await expect.poll(() => terms(blind)).toMatchObject({ Agreement: "83% of 6 papers", "Cohen's κ": "0.67, substantial" });
   await expect(blind).toContainText("1 disagreement to settle. Approval waits for both.");
-  await settle(blind.getByRole("form", { name: /^Settle Neural Ranking/ }), "A neural ranker is not an LLM.");
-  await expect(blind).toContainText("Settled by lee: ExcludeA neural ranker is not an LLM.");
+  await settle(second, /^Settle Neural Ranking/, "A neural ranker is not an LLM.");
+  await page.reload();
+  await expect(blind).toContainText(`Settled by ${SECOND}: ExcludeA neural ranker is not an LLM.`);
   await expect(blind).not.toContainText("disagreement to settle");
   await page.getByRole("button", { name: "Approve the screening" }).click();
 
@@ -148,8 +179,9 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expectPlace(page, "Filter papers", "filter.fulltext · awaiting review", "protocol v1", "6 papers");
   await expect.poll(() => terms(blind)).toMatchObject({ Agreement: "50% of 2 papers" });
   await expect(blind).toContainText("1 disagreement to settle. Approval waits for both.");
-  await settle(blind.getByRole("form", { name: /^Settle Beta/ }), "No accuracy figure is reported.", true);
-  await expect(blind).toContainText("Settled by lee: Exclude");
+  await settle(second, /^Settle Beta/, "No accuracy figure is reported.", true);
+  await page.reload();
+  await expect(blind).toContainText(`Settled by ${SECOND}: Exclude`);
   await expect(blind).not.toContainText("disagreement to settle");
   const fulltextCounts = {
     "Reports sought for retrieval": "3",
