@@ -8,6 +8,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
+from literate.core.models import PaperRecord
 from tests.api.backends import ApiBackend
 from tests.api.test_run import client, factory  # noqa: F401  (fixtures)
 from tests.stages.test_search import HUMAN, _to_gather_search
@@ -39,7 +40,9 @@ def test_approving_queries_is_refused(client: TestClient) -> None:  # noqa: F811
 
 def test_approving_upload_over_the_api_goes_to_filter(backend: ApiBackend, tmp_path: Path) -> None:
     flow = ProjectFlow.create(tmp_path, "upl", "Upload only", "scoping")
-    _to_gather_search(flow, [])  # approves upload in the core; now the same over the API
+    # approves upload in the core; now the same over the API (with a paper: an empty library is
+    # not approved while searching is off, H13-1d)
+    _to_gather_search(flow, [PaperRecord(id="p-one", title="An uploaded paper")])
     flow.go_back("gather.upload", "one more paper", by=HUMAN)
     api = backend.client()
     response = api.post("/projects/upl/checkpoints/gather.upload/approve", json={"by": HUMAN})
