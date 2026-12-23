@@ -129,6 +129,23 @@ def test_a_send_back_or_new_criteria_starts_the_check_afresh(tmp_path: Path) -> 
     assert again.draws == 1 and again.checked == () and again.population == 45
     assert not set(again.sample) & set(check.sample)  # those have a person's decision now
 
+    assert again.sample != check.sample and '"demo:miss-rate-v1:2"' not in repr(check)
+    seeds = [e.data["seed"] for e in flow.store.read("events") if e.kind == MISS_RATE_STARTED]
+    assert seeds == ["demo:miss-rate-v1:1", "demo:miss-rate-v1:2"]  # never the same order twice
+
+    # a re-screen with a new guide: the agent decides its own excludes again, no send-back
+    rescreened = _screened(tmp_path / "rescreened")
+    drawn = start_check(rescreened.store, HUMAN, size=5)
+    rescreened.decide([(p, "include", "I1", "fits") for p in drawn.sample[:4]], by=HUMAN)
+    assert miss_rate(rescreened.store).rate == 1.0  # type: ignore[union-attr]
+    for n in range(10, 60):
+        if f"p-{n:02d}" not in drawn.sample[:4]:  # papers a person decided are not re-screened
+            _agent(rescreened, f"p-{n:02d}", "exclude")
+    assert miss_rate(rescreened.store) is None  # measured on the earlier guide's excludes
+    assert "no sample of the records the agent excluded" in methods(rescreened.store)[0]
+    fresh = start_check(rescreened.store, HUMAN, size=5)  # not blocked by the undecided paper
+    assert fresh.draws == 1 and fresh.population == 46 and fresh.checked == ()
+
     other = _screened(tmp_path / "amended")
     first = start_check(other.store, HUMAN, size=5)
     other.store.update_meta(protocol_version=2)  # other criteria: the decisions stop counting

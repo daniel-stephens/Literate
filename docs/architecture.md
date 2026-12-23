@@ -1275,9 +1275,11 @@ screening that no person has decided) in a seeded order (`<slug>:miss-rate-v<pro
 check>`), recorded with the population's size in a `miss_rate.started` event. It is refused for a
 non-person, when there is no such paper, and while an earlier check has papers left. The person
 screens the sampled papers with ordinary decisions; `miss_rate(store)` reads the check of the
-current screening from the log. Samples drawn before the last send-back of `filter`, or under
-other criteria (`screening_versions`; the event records its `protocol_version`), do not count, as
-for the blind check: the screening they measured is gone. Further samples for the same screening
+current screening from the log. Samples drawn before the last send-back of `filter`, under
+other criteria (`screening_versions`; the event records its `protocol_version`), or before the
+agent's latest title-and-abstract decision (a re-screen with a new guide, a run that went on) do
+not count: the screening they measured is gone. The seed counts every sample ever drawn, so a
+draw for a new screening never repeats an earlier order. Further samples for the same screening
 are pooled (`draws`), so a later one never hides what an earlier one found. The check gives the
 sampled papers a person decided after their sample was drawn (`checked`), those not excluded
 (`misses`: `include` or `unsure`), the estimated share missed `m / n` with its 95% Wilson interval

@@ -11,9 +11,9 @@ From ``m`` misses among ``n`` checked papers, the estimated share missed is ``m 
 Wilson score interval (:func:`wilson`), and the estimated recall of the screening is
 ``I / (I + p * U)``: ``I`` the relevant papers found at this stage (those finally included, and
 the sampled papers a person marked ``unsure``) and ``U`` the agent's excludes that still have no
-person's decision. The check belongs to one screening: a send-back of ``filter`` or a change of
-the criteria starts it afresh (:func:`_starts`); further samples for the same screening are
-pooled. The person checking sees the
+person's decision. The check belongs to one screening: a send-back of ``filter``, a change of
+the criteria, or the agent screening again (a re-screen with a new guide) starts it afresh
+(:func:`_starts`); further samples for the same screening are pooled. The person checking sees the
 agent's verdict, so this measures the agent's excludes against a person's reading; it is not a
 second, blind screening.
 """
@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.calibration import seeded_order, since_send_back
 from literate.core.decisions import (
     FILTER,
+    FILTER_AGENT,
     final_decisions,
     latest_agent_decisions,
     latest_human_decisions,
@@ -66,7 +67,8 @@ class MissRate(BaseModel):
     sample: tuple[str, ...]
     """Every sampled paper, in the order drawn."""
     population: int
-    """The agent's excludes with no person's decision when the first sample was drawn."""
+    """The agent's excludes with no person's decision when the first sample was drawn; later
+    samples were drawn from what the earlier ones left of it."""
     checked: tuple[str, ...]
     """The sampled papers a person has decided since their sample was drawn, in sample order."""
     misses: tuple[str, ...]
@@ -135,18 +137,30 @@ def agent_alone_excludes(store: Store) -> list[str]:
     ]
 
 
+def _all_starts(store: Store) -> list[Event]:
+    return [e for e in store.read("events") if e.kind == MISS_RATE_STARTED]
+
+
 def _starts(store: Store) -> list[Event]:
-    """The samples drawn for the current screening, oldest first: after the last send-back of
-    ``filter`` (which voids the agent's screening they measured) and under the current criteria
-    (:func:`~literate.core.versions.screening_versions`), as the blind check's are."""
+    """The samples drawn for the current screening, oldest first. A sample measures the agent's
+    excludes as they stood when it was drawn, so it stops counting when the agent screens again:
+
+    * after a send-back of ``filter`` (which voids the agent's screening), as for the blind check;
+    * under other criteria (:func:`~literate.core.versions.screening_versions`);
+    * once the agent has made any later title-and-abstract decision: a re-screen with a new
+      guide (H3-7) replaces exactly the excludes the rate is extrapolated over, and a run that
+      goes on after the draw changes the population it was drawn from.
+    """
     versions = screening_versions(store)
     since = since_send_back(store)
+    agent = [d.time for d in store.read("decisions") if d.stage == FILTER and d.by == FILTER_AGENT]
+    last_screened = max(agent, default=None)
     return [
         e
-        for e in store.read("events")
-        if e.kind == MISS_RATE_STARTED
-        and (since is None or e.time > since)
+        for e in _all_starts(store)
+        if (since is None or e.time > since)
         and e.data.get("protocol_version") in versions
+        and (last_screened is None or e.time > last_screened)
     ]
 
 
@@ -154,7 +168,9 @@ def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
     """Draw and record a sample for the miss-rate check.
 
     The sample is the first ``size`` of :func:`agent_alone_excludes` in a seeded order (the slug,
-    the screening's protocol version and how many samples came before), or all of them if fewer.
+    the screening's protocol version and how many samples were ever drawn in the project, so a
+    draw after a send-back or a re-screen never repeats an earlier one's order), or all of them if
+    fewer.
     A further sample, once the earlier ones are decided, extends the check: :func:`miss_rate`
     pools them.
 
@@ -179,7 +195,7 @@ def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
             "there is nothing to check: the agent has excluded no paper that a person has not "
             "decided"
         )
-    seed = f"{store.slug}:miss-rate-v{screening_base(store)}:{len(_starts(store)) + 1}"
+    seed = f"{store.slug}:miss-rate-v{screening_base(store)}:{len(_all_starts(store)) + 1}"
     sample = seeded_order(seed, population)[:size]
     store.append(
         "events",
