@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from literate.core.flow import ProjectFlow
 from literate.runtime.cost import BUDGET_WARNING, BudgetExceededError, CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -34,10 +36,13 @@ def _warnings(flow: ProjectFlow) -> list[Any]:
     return [e for e in flow.store.read("events") if e.kind == BUDGET_WARNING]
 
 
-def test_a_run_warns_once_at_80_and_once_at_95_percent(tmp_path: Path) -> None:
+def test_a_run_warns_at_80_and_95_percent_and_is_refused_past_the_budget(tmp_path: Path) -> None:
     flow = _library(tmp_path)
     outcome, tracker = _run(flow, budget=20.0)  # 22 papers at $1 each: 20 fit
-    assert not outcome.ok and outcome.stop_reason == "budget"
+    assert not outcome.ok and outcome.stop_reason == "budget" and flow.machine.status == "failed"
+    assert len(flow.store.read("costs")) == 20 and tracker.spent_usd == 20.0  # never past it
+    with pytest.raises(BudgetExceededError):
+        tracker.check("metered", 10, 0)
     warnings = _warnings(flow)
     assert [w.data["threshold"] for w in warnings] == [0.8, 0.95]
     assert [w.data["spent_usd"] for w in warnings] == [16.0, 19.0]  # the call that crossed it
@@ -47,22 +52,6 @@ def test_a_run_warns_once_at_80_and_once_at_95_percent(tmp_path: Path) -> None:
     assert events.index(BUDGET_WARNING) < events.index("stage.fail")  # live, during the run
     _run(flow, budget=20.0)  # a second run on the same budget: refused again, no new warning
     assert len(_warnings(flow)) == 2
-
-
-def test_the_tracker_refuses_a_call_past_the_budget_through_a_run(tmp_path: Path) -> None:
-    flow = _library(tmp_path)
-    outcome, tracker = _run(flow, budget=20.0)
-    assert not outcome.ok and outcome.stop_reason == "budget"
-    costs = flow.store.read("costs")
-    assert len(costs) == 20 and tracker.spent_usd == 20.0  # never past the budget
-    assert sum(c.usd for c in costs) <= tracker.budget_usd
-    assert flow.machine.status == "failed"
-    try:
-        tracker.check("metered", 10, 0)
-    except BudgetExceededError as exc:
-        assert exc.spent_usd == 20.0 and exc.budget_usd == 20.0
-    else:  # pragma: no cover - the refusal is the point
-        raise AssertionError("a call past the budget was not refused")
 
 
 def _charge(tracker: CostTracker, usd: float) -> None:

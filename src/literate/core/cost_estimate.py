@@ -6,18 +6,11 @@ do (papers, studies, or one call for a run that drafts a single document), takes
 agent run used at that checkpoint, and prices them for each model in the price table
 (:data:`~literate.runtime.cost.DEFAULT_PRICES`).
 
-**Tokens per item.** The mean of the ``agent.run`` events already recorded at the run's checkpoint
-with known usage (``source: history``); with none, the run's documented default in :data:`RUNS`
-(``source: defaults``, listed in ``docs/architecture.md``). The defaults are rough and on the high
-side, set from the prompt sizes of each stage: a paper's abstract and the protocol for screening
-(3,000 in, 500 out per paper), page text for full text, extraction and appraisal (15,000 in), and
-several tool-calling turns for an agent that drafts one document (10,000 to 30,000 in).
-
-**The range.** ``low`` is :data:`LOW_FACTOR` times the per-item tokens, ``high`` is
-:data:`HIGH_FACTOR` times (a retry, a longer paper). ``fits`` compares the configured model's range
-with what is left of the budget: ``yes`` when the high end fits, ``maybe`` when only the low end
-does, ``no`` otherwise. The estimate never stops a run; the tracker still refuses a call past the
-budget (SPEC §3.4).
+Tokens per item are the mean of the ``agent.run`` events already at the run's checkpoint
+(``source: history``), else the run's default in :data:`RUNS` (``source: defaults``); the range is
+:data:`LOW_FACTOR` to :data:`HIGH_FACTOR` times that. The defaults, the range and ``fits`` are
+documented in ``docs/architecture.md`` ("Budget warnings and the cost estimate"). The estimate
+never stops a run; the tracker still refuses a call past the budget (SPEC §3.4).
 """
 
 from __future__ import annotations
