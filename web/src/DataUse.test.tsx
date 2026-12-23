@@ -58,7 +58,7 @@ describe("Where your papers go", () => {
     expect(screen.getByText("each paper's title and abstract, with the criteria")).toBeInTheDocument();
     expect(screen.getByText("api.openalex.org")).toBeInTheDocument();
     const searches = screen.getByRole("region", { name: "Searches" });
-    expect(searches).toHaveTextContent("Citation searching also sends them the identifiers");
+    expect(searches).toHaveTextContent("Citation searching also sends OpenAlex and Semantic Scholar the identifiers");
     expect(searches).toHaveTextContent("uploaded ones included");
     expect(screen.getByText("org-backups")).toBeInTheDocument();
     expect(screen.getByText("Unpublished drafts may go to OpenAI.")).toBeInTheDocument();

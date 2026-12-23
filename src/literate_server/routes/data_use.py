@@ -68,7 +68,9 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         "Screening",
         ("filter",),
         "each paper's title and abstract with the criteria, or the start of its text when it has"
-        " no abstract; outside a systematic review the agent can also read a paper's full text",
+        " no abstract, and the screening guide in use; outside a systematic review the agent can"
+        " also read a paper's full text. Drafting a screening guide sends your decisions,"
+        " reasons and notes, and your screening chat",
     ),
     (
         "Full-text screening and answers",
@@ -84,8 +86,8 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     (
         "Synthesis",
         ("synthesis",),
-        "the answers drawn from the papers; it can also read the full text of papers in the"
-        " project",
+        "the answers drawn from the papers and your notes on them; it can also read the full"
+        " text of papers in the project",
     ),
     (
         "Chat",

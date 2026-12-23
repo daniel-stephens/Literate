@@ -118,7 +118,7 @@ function Facts({ facts }: { facts: DataUse }) {
         ) : (
           <>
             <p>
-              A search sends its queries to these databases. Citation searching also sends them the identifiers
+              A search sends its queries to these databases. Citation searching also sends OpenAlex and Semantic Scholar the identifiers
               (DOI, arXiv or database id) of the papers in the library, uploaded ones included, so these services
               can tell which papers are in the review. No paper's text is sent to them.
             </p>
