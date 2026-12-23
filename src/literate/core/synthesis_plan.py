@@ -342,7 +342,9 @@ def refresh_report(store: Store, protocol: Protocol) -> int | None:
     text = found[1]
     head = f"\n## Summary of findings ({cert.LABEL})"
     start = text.find(head)
-    end = text.find("\n## Evidence", start)
+    # up to the next section: the quote and claim checks (H13-10), or Evidence in older reports
+    ends = [text.find(f"\n## {name}", start) for name in ("Quote and claim checks", "Evidence")]
+    end = min((e for e in ends if e >= 0), default=-1)
     if start < 0 or end < 0:
         return None
     _, sof = report_sections(store, protocol)

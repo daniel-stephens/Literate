@@ -24,6 +24,7 @@ const TEXT = [
   '- Q1: LongBench (p. 3: "We introduce LongBench"; quote check: exact; agent)',
   "- Q2: not reported (person)",
   '- Q3: \\-0.3 dB (p. 4: "\\-0.3 dB drop, p&lt;0.05*"; quote check: fuzzy; agent)',
+  '- Q4: QA (p. 5: "Tasks are question answering"; quote check: no_text; agent)',
   "",
   "## References",
   "",
@@ -85,6 +86,8 @@ describe("ReportDocument", () => {
     expect(within(panel).getByText(/We introduce LongBench/)).toBeInTheDocument();
     expect(within(panel).getByText("p. 3", { exact: false })).toBeInTheDocument();
     expect(within(panel).getByText("Exact")).toBeInTheDocument();
+    // the report's own check (H13-10) can also say the paper has no text to look in
+    expect(within(panel).getByText("No text to check")).toHaveClass("qc", "no_text");
     expect(within(panel).getByText("Not reported")).toBeInTheDocument();
     expect(await within(panel).findByText("Jane Smith")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Open the paper" })).toBeEnabled();

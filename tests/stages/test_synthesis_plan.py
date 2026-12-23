@@ -181,7 +181,11 @@ def test_a_scoping_project_is_byte_for_byte_unchanged(tmp_path: Path) -> None:
     tracker = CostTracker(flow.store, budget_usd=5.0)
     runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="fake-1")
     assert run_synthesis(flow, runtime, tracker).ok  # no plan needed
-    report = flow.store.read_version("report", 1).encode()
+    text = flow.store.read_version("report", 1)
+    # the quote and claim checks (H13-10) are the one section added since; the rest is unchanged
+    start, end = text.index("\n## Quote and claim checks"), text.index("\n## Evidence")
+    assert "4 checked; 4 found word for word" in text[start:end]
+    report = (text[:start] + text[end:]).encode()
     message = runtime.tasks[0].messages[0].content.encode()
     # hashes of the report and the agent's message from the code before H8-6
     assert hashlib.sha256(report).hexdigest() == (
@@ -436,6 +440,9 @@ def test_summary_of_findings_override_and_gate(flow: ProjectFlow) -> None:
     report = flow.store.read_version("report", 3)
     assert f"Moderate (set by {HUMAN}: two large experiments)" in report
     assert report.count("## Summary of findings") == 1 and report.count("## Evidence") == 1
+    # the rewrite keeps the quote and claim checks that follow the summary (H13-10)
+    assert report.count("## Quote and claim checks") == 1
+    assert report.index("## Summary of findings") < report.index("## Quote and claim checks")
     # a new rating keeps the person's override; clearing it goes back to the default
     rerun = _rows(_domain("serious", ["ok-p-two"]))
     assert _agent(flow, run_certainty, FakeTurn.final(rerun))[0].version == 3

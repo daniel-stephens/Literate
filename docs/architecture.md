@@ -1443,7 +1443,19 @@ review question; a methods line with the identification counts (`identification`
 screened (`final_decisions`) and included (`included_papers`); one section per question with
 `[key]` citations; an evidence appendix giving each cited paper's final answers with quote, page,
 quote check and source, so every claim traces to a quote (rule 2); and the references of the cited
-papers. Keys come from `export.citations.citation_keys` over the library in store order, the same
+papers. Before the evidence comes "Quote and claim checks" (H13-10, `core.report_checks`,
+`report_with_checks` returns the text and the `ReportChecks`): every quote of a cited paper is
+looked for again in the stored page text with `check_quote` (`exact`, `fuzzy`, `wrong_page`,
+`not_found`, or `no_text` when the paper has none), and the evidence prints that result, not the
+one recorded with the answer. Every paper cited by a theme or contradiction, or named in the
+prose, is then checked for a found answer whose quote passed: the answer to the claim's own
+question when it is asked of each paper, any answer for an across-the-papers question and for the
+prose (`CheckedCitation.scope` is `question` or `any`; its status is `supported`,
+`quote_failed`, `not_reported`, or `not_answered` when the question has no answer for the paper). The section gives both counts and lists each
+failure with its key, question and reason, and says so when there is none. The synthesis run puts
+the two failure counts in its outcome (`quotes_failed`, `citations_untraced`) and in the submit
+summary. Nothing is refused and no model is called. `synthesis_plan.refresh_report` keeps the
+section when it rewrites the summary of findings. Keys come from `export.citations.citation_keys` over the library in store order, the same
 keys `export_library` writes to `references.bib`. Paper and agent text is put on one line, `&`, `<` and
 `>` become entities (no raw HTML renders), and a leading Markdown marker is escaped, so it cannot
 open a heading or a block. The output is deterministic.
