@@ -524,11 +524,14 @@ def _plan_md(plan: PlanSearch) -> list[str]:
         out += [f"- {name}: {'; '.join(_code(t) for t in terms)}" for name, terms in plan.concepts]
         out.append("")
     if plan.perspectives:
-        out.append("Perspectives the query agent named as not covered by these queries:")
+        out.append(
+            "Perspectives the query agent named as missing from the queries it drafted (before "
+            "any edit by a person):"
+        )
         for view in plan.perspectives:
             terms = f" Terms: {'; '.join(_code(t) for t in view.terms)}." if view.terms else ""
-            why = " ".join(view.why.split())
-            out.append(f"- {PERSPECTIVE_KINDS[view.kind]}: {view.name}. {why}{terms}")
+            name, why = " ".join(view.name.split()), " ".join(view.why.split())
+            out.append(f"- {PERSPECTIVE_KINDS[view.kind]}: {name}. {why}{terms}")
         out.append("")
     if plan.seeds:
         found = f"recall {round(plan.recall * 100)}%" if plan.recall is not None else "not checked"

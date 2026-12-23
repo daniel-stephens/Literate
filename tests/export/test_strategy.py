@@ -73,7 +73,10 @@ def test_the_appendix_lists_the_perspectives_the_plan_names(tmp_path: Path) -> N
         "Critiques of benchmarks",
     ]
     text = search_strategy_md(strategy)
-    assert "Perspectives the query agent named as not covered by these queries:" in text
+    assert (
+        "Perspectives the query agent named as missing from the queries it drafted (before any "
+        "edit by a person):" in text
+    )
     assert (
         "- Another field's terms: Cognitive science. Studies the same limits as working memory "
         "in people. Terms: `working memory`; `discourse comprehension`." in text

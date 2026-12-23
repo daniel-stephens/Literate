@@ -335,10 +335,13 @@ describe("Gather page", () => {
 
   it("shows no perspectives for a plan that names none, or from before they existed", async () => {
     const draft = { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null };
-    server({ status: status("gather.search", "awaiting_review"), draft: { ...draft, plan: { ...PLAN, perspectives: [] } } });
-    await openGather();
-    expect(await screen.findByText('"large language model" AND evaluation')).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Perspectives the queries may miss" })).not.toBeInTheDocument();
+    for (const plan of [{ ...PLAN, perspectives: [] }, PLAN]) {
+      server({ status: status("gather.search", "awaiting_review"), draft: { ...draft, plan } });
+      await openGather();
+      expect(await screen.findByText('"large language model" AND evaluation')).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Perspectives the queries may miss" })).not.toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it("shows the query plan and approves the queries from the dock", async () => {

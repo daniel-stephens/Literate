@@ -563,8 +563,8 @@ function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; sa
       {plan.notes && <p className="doc-note">{plan.notes}</p>}
       {(plan.perspectives ?? []).length > 0 && (
         <section className="perspectives" aria-label="Perspectives the queries may miss">
-          <h3>Perspectives these queries may miss</h3>
-          <p className="hint">The agent's own reading of what its queries leave out. You decide whether the search should cover them.</p>
+          <h3>Perspectives the agent's queries may miss</h3>
+          <p className="hint">The agent's own reading of what the queries it drafted leave out; it is not updated when you edit a query. You decide whether the search should cover them.</p>
           <ul className="concepts">
             {(plan.perspectives ?? []).map((view, i) => (
               <li key={i}>
