@@ -203,6 +203,9 @@ class AnthropicRuntime:
                 stage=task.stage,
                 prompt_hash=digest,
                 protocol_version=task.protocol_version,
+                # only when the response says which model ran: without that, the name recorded as
+                # the model is the request's own, and a later dated answer would look like a move
+                requested_model=model if getattr(response, "model", None) else None,
             )
             cost += record.usd
             usage = Usage(

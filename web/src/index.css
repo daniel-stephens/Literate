@@ -438,6 +438,7 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 }
 .notes h2 { font-size: 1rem; }
 .notes ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
+.notes p { margin: 0.4rem 0 0; }
 
 /* ---------- documents ---------- */
 
@@ -797,6 +798,9 @@ table.data tr:last-child td { border-bottom: none; }
 .viewer-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; padding: 1.1rem 1.4rem 0.6rem; border-bottom: 1px solid var(--line); }
 .viewer-head h2 { margin: 0 0 0.2rem; font-size: 1.15rem; }
 .viewer-head .hint { margin: 0; }
+.text-problems { margin: 0; padding: 0.7rem 1.4rem; background: var(--warn-soft); border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+.text-problems p { margin: 0; }
+.text-problems ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
 .viewer-tabs { display: flex; align-items: center; gap: 0.35rem; padding: 0.6rem 1.4rem; border-bottom: 1px solid var(--line); }
 .viewer-tabs button[role="tab"] { background: transparent; color: var(--ink-soft); border: 1px solid transparent; padding: 0.3rem 0.8rem; border-radius: 999px; font-weight: 600; }
 .viewer-tabs button.chosen { background: var(--white); color: var(--ink); border-color: var(--line); }
@@ -1380,6 +1384,15 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .abstract-edit textarea { width: 100%; font: inherit; line-height: 1.5; }
 .abstract-edit label h3 { margin-bottom: 0.25rem; }
 .no-abstract { margin-left: 0.5rem; font-size: 0.78em; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--warn-soft, #f6ead2); color: var(--warn, #8a5a00); white-space: nowrap; }
+
+/* "Where your papers go" (H12-4b, DataUse.tsx) */
+.data-use-link { font-size: 0.875rem; }
+.data-use { max-width: 44rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.5; }
+.data-use h2 { font-size: 1.15rem; margin-top: 1.75rem; }
+.data-use dt { font-weight: 600; margin-top: 0.6rem; }
+.data-use dd { margin: 0.15rem 0 0; }
+.data-use .policy { white-space: pre-wrap; padding: 0.75rem 1rem; background: var(--white); border: 1px solid var(--line-strong); border-radius: 0.5rem; }
+.data-use .policy.missing { font-weight: 600; }
 
 /* the members panel (H12-2b) */
 .members { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; padding: 1rem; background: var(--white); border: 1px solid var(--line); border-radius: 0.6rem; }

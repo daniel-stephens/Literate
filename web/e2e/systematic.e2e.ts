@@ -1,7 +1,8 @@
 // Journey 2 (H9-3b): a systematic review from a new project to its PRISMA 2020 downloads, as a
 // person does it: three uploaded PDFs and a database export (fixtures/ieee.ris, copied from
 // tests/fixtures/exports), blind title/abstract and full-text screening with a second person
-// adjudicating (a second account, logged in in its own browser context: H12-3), extraction, appraisal, the synthesis plan and certainty, then the downloads.
+// adjudicating (a second account, logged in in its own browser context: H12-3), extraction,
+// appraisal, the synthesis plan and certainty, then the downloads.
 // The script rules it plays are told apart from the scoping journey's by its review question.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectPlace, FIXTURES, logIn, stage, startReview } from "./steps";

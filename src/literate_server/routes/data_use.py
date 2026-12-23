@@ -1,0 +1,210 @@
+"""``GET /data-use``: where a project's papers and questions are sent (H12-4b, SPEC §7 H12-4).
+
+Built from the running server's own config at each request, never from a list of hosts written
+here: the model providers a project may run with (:func:`literate.api.config.server_config`'s
+ready runtimes) and each one's host, the databases searches go to (the connectors that can run),
+where the files are kept (``LITERATE_FILES_DIR``, the database's host and the S3 bucket of the
+backups, ``BACKUP_BUCKET``), and the organisation's own policy, ``LITERATE_DATA_POLICY`` (a file's
+path or the text itself), shown as is. Nothing here is a secret: no key, no password, no URL with
+credentials.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.http import HttpRequest
+from ninja import NinjaAPI
+
+from literate.api import config as api_config
+from literate.api.context import ApiContext
+from literate.connectors import (
+    arxiv,
+    crossref,
+    ieee,
+    openalex,
+    pubmed,
+    scopus,
+    semantic_scholar,
+)
+from literate.runtime import local_adapter
+
+log = logging.getLogger(__name__)
+
+POLICY_ENV = "LITERATE_DATA_POLICY"
+BUCKET_ENV = "BACKUP_BUCKET"
+NO_POLICY = (
+    "Your organisation's policy on sending unpublished material to a model provider has not"
+    " been written yet. Ask the person who runs this server before you upload anything you may"
+    " not share."
+)
+
+STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    (
+        "Scoping",
+        ("scoping",),
+        "your brief, the files you add to it, your answers in the interview, and the questions"
+        " and criteria it drafts; it can also read the full text of papers in the project",
+    ),
+    (
+        "Search",
+        ("gather.search",),
+        "the questions and criteria, and the titles and DOIs of papers already in the library"
+        " (as seed papers), to draft the queries (the queries themselves go to the databases"
+        " below)",
+    ),
+    (
+        "Citation searching",
+        ("gather.snowball",),
+        "the protocol and the records of the candidate papers found through references and"
+        " citations (titles, abstracts and other details)",
+    ),
+    (
+        "Screening",
+        ("filter",),
+        "each paper's title and abstract with the criteria, or the start of its text when it has"
+        " no abstract, and the screening guide in use; outside a systematic review the agent can"
+        " also read a paper's full text. Drafting a screening guide sends your decisions,"
+        " reasons and notes, and your screening chat",
+    ),
+    (
+        "Full-text screening and answers",
+        ("filter.fulltext", "review"),
+        "the full text of each paper (the pages of the PDFs you upload), with the questions and"
+        " criteria",
+    ),
+    (
+        "Appraisal",
+        ("appraisal",),
+        "the full text of every report of each study, with the appraisal tool's questions",
+    ),
+    (
+        "Synthesis",
+        ("synthesis",),
+        "the answers drawn from the papers and your notes on them; it can also read the full"
+        " text of papers in the project",
+    ),
+    (
+        "Chat",
+        ("chat",),
+        "what you type in the chat, the documents you attach to it, and the parts of the review"
+        " it is about; it can also read the full text of any paper in the project",
+    ),
+)
+"""What each stage sends to the model provider (SPEC §3.8), as (stage, the checkpoints or agent
+contexts it covers, what is sent): a fact of the code, tied to the tool allowlists by a test."""
+
+CONNECTOR_URLS: dict[str, str] = {
+    "arxiv": arxiv.API_URL,
+    "pubmed": pubmed.BASE_URL,
+    "openalex": openalex.API_URL,
+    "semantic_scholar": semantic_scholar.API_URL,
+    "crossref": crossref.API_URL,
+    "ieee": ieee.API_URL,
+    "scopus": scopus.API_URL,
+}
+"""Each database's address, from its connector's module."""
+
+POLICY_UNREADABLE = "The policy file set on the server cannot be read: ask the server's admin."
+"""What the page says when the policy file cannot be read (the details go to the server's log)."""
+
+CODEX_NOTE = (
+    "the Codex CLI may take its address from its own settings on the server rather than"
+    " OPENAI_BASE_URL"
+)
+
+LOCAL_NOTE = (
+    "a project's own settings may name another address for this model server; the project's"
+    " settings page shows it"
+)
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _host(url: str) -> str:
+    return urlsplit(url).hostname or url
+
+
+def _runtime_url(name: str) -> str | None:
+    """The address runtime ``name`` sends to: the SDKs' own base-URL variables when set, else the
+    provider's address from :mod:`literate.api.config`; ``None`` for the scripted fake."""
+    openai_url = os.environ.get("OPENAI_BASE_URL") or api_config.OPENAI_BASE_URL
+    anthropic_url = os.environ.get("ANTHROPIC_BASE_URL") or api_config.ANTHROPIC_MODELS_URL
+    return {
+        "openai": openai_url,
+        "codex": openai_url,
+        "anthropic": anthropic_url,
+        "claude_agent_sdk": anthropic_url,
+        "local": local_adapter.base_url_from_env(),
+    }.get(name)
+
+
+def _providers(facts: dict[str, Any]) -> list[dict[str, Any]]:
+    providers = []
+    for runtime in facts["runtimes"]:
+        url = _runtime_url(runtime["name"])
+        if not runtime["ready"] or url is None:
+            continue
+        host = _host(url)
+        models = [runtime["default_model"]] if runtime["default_model"] else []
+        models += [m["id"] for m in runtime["models"] if m["id"] not in models]
+        providers.append(
+            {
+                "runtime": runtime["name"],
+                "host": host,
+                "on_this_server": host in LOCAL_HOSTS,
+                "default": runtime["name"] == facts["default_runtime"],
+                "models": models,
+                "note": {"local": LOCAL_NOTE, "codex": CODEX_NOTE}.get(runtime["name"]),
+            }
+        )
+    return providers
+
+
+def _policy() -> dict[str, Any]:
+    value = os.environ.get(POLICY_ENV, "").strip()
+    if not value:
+        return {"written": False, "text": NO_POLICY, "problem": None}
+    path = Path(value)
+    if "\n" not in value and path.is_absolute():
+        try:
+            return {"written": True, "text": path.read_text(encoding="utf-8"), "problem": None}
+        except (OSError, UnicodeDecodeError) as exc:
+            log.error("%s names %s, which cannot be read: %s", POLICY_ENV, value, exc)
+            return {"written": False, "text": NO_POLICY, "problem": POLICY_UNREADABLE}
+    return {"written": True, "text": value, "problem": None}
+
+
+def data_use() -> dict[str, Any]:
+    """The facts behind ``GET /data-use``."""
+    facts = api_config.server_config()
+    databases = [
+        {"name": c["name"], "host": _host(CONNECTOR_URLS[c["name"]])}
+        for c in facts["connectors"]
+        if c["ready"] and c["name"] in CONNECTOR_URLS
+    ]
+    bucket = os.environ.get(BUCKET_ENV, "").strip() or None
+    return {
+        "providers": _providers(facts),
+        "stages": [{"stage": stage, "sends": sends} for stage, _, sends in STAGES],
+        "search": {"enabled": facts["search"], "databases": databases},
+        "storage": {
+            "files_dir": str(settings.LITERATE_FILES_DIR),
+            "database_host": settings.DATABASES["default"].get("HOST") or None,
+            "backup_bucket": bucket,
+        },
+        "policy": _policy(),
+    }
+
+
+def register(api: NinjaAPI, ctx: ApiContext) -> None:
+    """Add ``GET /data-use`` (any logged-in person)."""
+
+    @api.get("/data-use", response={200: dict[str, Any]})
+    def data_use_route(request: HttpRequest) -> dict[str, Any]:
+        """Where this server sends a project's papers and questions."""
+        return data_use()

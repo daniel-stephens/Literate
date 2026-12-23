@@ -177,7 +177,9 @@ in another process (H5-5) can receive them. `prompt_hash(task)` is a sha256 of w
 
 `literate.runtime.cost.CostTracker(store, budget_usd, prices)` records every LLM call to `costs.jsonl`
 through the store (`record(...)` → `CostRecord` with runtime, model, tokens, USD, stage, prompt hash,
-protocol version) and refuses a call before it is made when `spent + estimate > budget` (`check(model,
+protocol version, and `requested_model`: the model name the call asked for, where `model` is the model
+the provider says answered; set by the OpenAI and Anthropic adapters when the response names a model,
+`None` otherwise and in records from before H13-12) and refuses a call before it is made when `spent + estimate > budget` (`check(model,
 tokens_in, max_tokens_out)` raises `BudgetExceededError`). It starts from the USD already in the log, so
 a restart keeps counting. The budget is the review's own `budget_usd` from `config.yaml`, capped
 by `LITERATE_BUDGET_USD` (default 25), which is also the budget of a review that sets none
@@ -361,7 +363,15 @@ runs the `project` checkpoint to `awaiting_review` (`start_drafting` and `submit
 so the user's first action is `approve <slug> project --by <id>`. `status` prints checkpoint, status,
 counts of papers, decisions and answers, USD spent (summed from `costs.jsonl`; the raw sum in JSON,
 four decimals in text) and the current checkpoint's send-back notes (the list in JSON, the count in
-text). `show project` nests the bundle under `settings`, so the project's `name` and the bundle's
+text), and `model_changes` (H13-12): each time a provider moved a requested model name to another
+model during the review (`literate.core.model_changes.model_changes` reads them from `costs.jsonl`:
+on one runtime, a call whose `requested_model` equals an earlier call's and whose `model` differs
+from that name's previous call; choosing another name is not a change, and records without
+`requested_model` are left out). JSON and `GET /projects/{slug}` list every change with its runtime,
+name, `before`, `after`, time, stage, `calls_before` and a `message`; the text, and the warning on
+every stage page of the web UI, show the latest three and count the rest; `methods.md` lists them all
+under "Models, runtime and cost", each date and call count linked to `costs.jsonl`. It is a warning
+only and blocks nothing. `show project` nests the bundle under `settings`, so the project's `name` and the bundle's
 do not collide. Text mode prints booleans as `true`/`false` and sequences comma-separated. `approve` and `send-back` pass straight to the machine with `--by`
 (default `$USER`; refused if empty), so the human-only rule stays in the machine and the CLI only
 reports its errors. `show` prints the settings bundle for `project`, the latest protocol for
@@ -516,7 +526,12 @@ on the page, others (a turned figure label, a sideways table) after the body (H6
 body, the stamp came out backwards (`1v74770.2052:viXra`). Projects ingested before H6-3 keep
 their old page maps.
 
-`extract_metadata(pages)` reads the first two pages: the title (the first line of at least three
+`extract_metadata(pages, layout_title)` reads the first two pages. The title is the layout's when
+there is one (H13-11b, `pdf.layout_title`, carried in `Extraction.title`: the consecutive lines in
+the top half of the first page set in the page's largest type, when that type is at least 15%
+larger than the body's; lines are grouped by baseline so small caps stay one line, and a drop cap,
+a running head or a list of names is not taken) and it can be a title; otherwise the text is
+searched: the title (the first line of at least three
 words before the abstract heading that is not a venue, licence, arXiv, e-mail or author-list line,
 joined with a wrapped second line; none if the abstract comes first), the
 abstract (after an `Abstract` heading up to `Introduction`/`Keywords`/`Index terms`, de-hyphenated,
@@ -531,7 +546,12 @@ usually a citation (H6-4). It returns `None` for anything it does not find.
 either records `ingest.duplicate` (the same bytes are already a paper) or writes
 `text/<id>.pages.json` and `papers/<id>.json` (`source` and `found_via` `upload`, `file`,
 `text_path`, `page_count`; the title falls back to the file name) and records `ingest.done` with
-pages, characters, whether a title was found, and the page warnings. Any failure, during
+pages, characters, whether a title was found, the page warnings and `text_problems`. That list
+(H13-11, `ingest/quality.py::text_problems`, also kept on the paper record and sent with the paper
+list) says in sentences what is wrong with the text read: pages that failed, more than 30% of pages
+(and at least two) without text, more than 5% of words with glyphs the PDF does not map to characters, more than 5% of
+words run together, or half the pages with text under 200 characters; it is empty when the text reads as text. The
+library shows such a paper as "Read poorly" and the viewer says why; nothing is refused. Any failure, during
 extraction or while writing, records `ingest.failed` with the reason (and `pages_written` when a
 page map was left without its paper; ingesting the same bytes again rewrites it), writes no paper
 record and raises `IngestError`. Encrypted PDFs are recognised by pdfminer's exception classes along
@@ -723,11 +743,12 @@ no message box.
 The `literate.api` functions and the CLI take `by` as before (the CLI's `--by`). On the server,
 `actor.record_the_session_user`, run once by `create_api` after every route is registered, wraps
 each operation that takes `by` (a `?by=` query parameter, or a body model with a `by` field: found
-from the operation's signature) so the handler gets the session's username as `by`, whatever the
+from the operation's signature, inside `X | None` and `Annotated` too) so the handler gets the session's username as `by`, whatever the
 client sent. A different name is ignored rather than refused (`decisions/562.md`).
 `tests/server/test_actor.py` checks every such route is wrapped and that no route takes a body the
-wrapper cannot read (a `dict`). A username that is not a person's id is refused by the core's
-checks as a typed one was; `adduser` does not create one. The web UI has no name box: the person
+wrapper cannot read (a `dict`). A username that is not a person's id (`is_person`: `agent`, `auto`,
+`system`, `…-agent`, `literate-cli`) is refused by the wrapper with 403 before the handler runs, on
+every such route; `adduser` does not create one, though `createsuperuser` can. The web UI has no name box: the person
 is `GET /api/auth/me`'s username (`App.tsx`), shown in the header, and the `literate.person` key is
 no longer read. A blind screening's adjudicator is whoever is logged in; a second person logs in
 as themselves (the systematic journey's `lee`, in a second browser context).
@@ -746,6 +767,20 @@ a password typed into the name field is never stored. `adduser` and `addmember` 
 that cannot be written is logged, never raised. Rows are append-only from the app (the model and
 its queryset refuse update and delete); `record.prune`, run by `pruneactivity`, deletes the rows
 older than `LITERATE_ACTIVITY_DAYS`. `python -m literate_server activity` prints them, newest first.
+
+### Where your papers go (`literate_server.routes.data_use`, H12-4b)
+
+`GET /api/data-use` (any logged-in person) is built at each request from the running server's
+config, so it cannot go stale: the ready runtimes of `literate.api.config.server_config` (the
+scripted fake excluded) with each one's host (`OPENAI_BASE_URL` or `literate.api.config`'s OpenAI
+address for `openai` and `codex`, `ANTHROPIC_BASE_URL` or its Anthropic address for `anthropic` and
+`claude_agent_sdk`, `LITERATE_LOCAL_BASE_URL` for `local`) and model names; what each stage sends
+(`data_use.STAGES`, a fact of the code); the databases that can run, each host taken from its
+connector module's own URL constant; `LITERATE_FILES_DIR`, the database's host and `BACKUP_BUCKET`;
+and `LITERATE_DATA_POLICY` (text, or the path of a file) as is, or a "not written yet" line. Never
+a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `/data-use` outside
+`SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
+to log in.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
@@ -1461,7 +1496,9 @@ is not described as the agent's. Report items are `partly` until the sign-off. A
 or settings are not scoping gets a note and no items. It is written as `prisma_scr_checklist.md` and `.csv`.
 Then (H8-8, `export/methods.py`) `methods.md`: the methods section generated from the log, each number
 written as `[value](../<source file> "key")` so a test reads every one back and compares it with the
-log; a stage not run is said to be not run. Agreement uses the agent's decision as it stood before a
+log; a stage not run is said to be not run. When a provider moved a model name to another model
+during the review (H13-12, `core/model_changes.py`), "Models, runtime and cost" lists each move with
+its date and the number of calls the earlier model answered, both linked to `costs.jsonl`. Agreement uses the agent's decision as it stood before a
 `screening.revealed` event; the agent's recall is the share of final includes it did not exclude. The
 AI-use statement follows PRISMA 2020 items 8, 9 and 23c and the 2025 joint position statement
 (Cochrane, Campbell, JBI, CEE). Last, `availability.zip` (PRISMA 2020 item 27): the logs, protocol,

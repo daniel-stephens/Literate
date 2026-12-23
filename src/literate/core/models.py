@@ -83,6 +83,10 @@ class PaperRecord(StoreModel):
     text_path: str | None = None
     """Relative path of the page-text file under ``text/``, once ingested."""
     page_count: int | None = Field(default=None, ge=0)
+    text_problems: list[str] = Field(default_factory=list)
+    """What is wrong with the text read from the PDF, one sentence each (H13-11,
+    :func:`literate.ingest.quality.text_problems`); empty when it read well, and for a paper
+    ingested before the check existed."""
     added: datetime = Field(default_factory=utcnow)
 
 
@@ -255,6 +259,10 @@ class CostRecord(StoreModel):
 
     runtime: str
     model: str
+    """The model that answered, as the provider names it (a dated model, where it says)."""
+    requested_model: str | None = None
+    """The model name the call asked for, when the runtime knows the provider may answer with
+    another (H13-12: :mod:`literate.core.model_changes`); ``None`` in older records."""
     tokens_in: int = Field(ge=0)
     tokens_out: int = Field(ge=0)
     usd: float = Field(ge=0.0)

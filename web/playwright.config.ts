@@ -6,13 +6,18 @@ import { defineConfig } from "@playwright/test";
 // Browser tests of a whole review (`make e2e`): the real web UI against the Django server, which
 // runs on the fake runtime playing e2e/script.json, so no LLM and no network service is called.
 //
-// LITERATE_API is the one setting that says where the API is. Unset, the tests start the server
+// LITERATE_API says where the API is. Unset, the tests start the server
 // themselves with ../scripts/e2e_server.py: a new Postgres database, a Celery worker on Redis and
 // uvicorn, as in production, on LITERATE_RUNTIME: "fake" with LITERATE_FAKE_SCRIPT; set, they use
 // the Django server at that address (started with the same settings).
-const external = process.env.LITERATE_API;
+//
+// LITERATE_UI is a server that serves the built web UI and the API itself, at one address: the
+// built image (`make image-e2e`, H11-4). Set, nothing is started here: the journeys walk that
+// server's own pages, not this checkout's.
+const served = process.env.LITERATE_UI;
+const external = served ?? process.env.LITERATE_API;
 const API = external ?? "http://127.0.0.1:18765";
-const UI = "http://localhost:15273";
+const UI = served ?? "http://localhost:15273";
 // a new folder per run for the uploaded files, left in the temporary folder afterwards (with
 // LITERATE_E2E_KEEP_DB=1 the database stays too); workers inherit the environment, so it is made once
 process.env.LITERATE_E2E_PROJECTS ??= mkdtempSync(join(tmpdir(), "literate-e2e-"));
@@ -47,5 +52,5 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: "list",
   use: { baseURL: UI, browserName: "chromium", trace: "retain-on-failure" },
-  webServer: external ? [ui] : [api, ui],
+  webServer: served ? [] : external ? [ui] : [api, ui],
 });

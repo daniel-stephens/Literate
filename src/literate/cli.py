@@ -43,6 +43,7 @@ from literate.core.flow import ProjectFlow, require_searching
 from literate.core.guide import GuideError, adopt_guide
 from literate.core.holdout import accept_check
 from literate.core.machine import StageMachine, TransitionError
+from literate.core.model_changes import model_change_facts, model_change_lines, model_changes
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.prisma import Prisma2020
 from literate.core.protocol import ProtocolError, parse_question_list
@@ -202,8 +203,15 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("papers", len(store.list_papers()))
     out.fact("decisions", len(store.read("decisions")))
     out.fact("answers", len(store.read("answers")))
-    spent = sum(c.usd for c in store.read("costs"))
+    costs = store.read("costs")
+    spent = sum(c.usd for c in costs)
     out.fact("spent_usd", spent, f"spent_usd: {spent:.4f}")
+    changes = model_changes(costs)
+    out.fact(
+        "model_changes",
+        model_change_facts(costs),
+        "model_changes: " + (" ".join(model_change_lines(changes)) if changes else "none"),
+    )
     notes = machine.send_back_notes(machine.current_checkpoint)
     out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
     reason = machine.failure_reason()

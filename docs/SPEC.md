@@ -75,7 +75,7 @@ notes/                manual review notes per paper
 reports/              report.v001.md, prisma.json, references.bib, papers.csv
 chat.jsonl            project chat messages
 events.jsonl          every stage transition, job, tool call (summary), error
-costs.jsonl           every LLM call: runtime, model, tokens in/out, USD, stage, prompt hash
+costs.jsonl           every LLM call: runtime, model (and the name asked for), tokens in/out, USD, stage, prompt hash
 ```
 All writes go through one `ProjectStore` class: append-only for `.jsonl`, new version files for versioned
 documents, atomic file replace. Nothing else writes to the project folder.

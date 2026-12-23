@@ -1,0 +1,105 @@
+{
+  "slug": "eval-parity-20261223-0951",
+  "runtime": "openai",
+  "noise": {
+    "quote_check_rate": 0.2,
+    "filter_agreement": 0.23,
+    "answers_filled": 0.1
+  },
+  "differences": [],
+  "given_up_at_scoping": {
+    "folder": [],
+    "postgres": []
+  },
+  "folder": {
+    "slug": "eval-parity-20261223-0951",
+    "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+    "papers": 9,
+    "labels": 9,
+    "labels_provisional": true,
+    "reached": "review",
+    "stopped": "review: TransitionError: review cannot be auto-approved: answers in 2 papers cite quotes that were not found (p-060c8184f32c, p-4b6f903cb1d7); a person must check them",
+    "quote_check_rate": 0.9148936170212766,
+    "quote_checks": {
+      "exact": 19,
+      "fuzzy": 24,
+      "wrong_page": 2,
+      "not_found": 2
+    },
+    "filter_agreement": 1.0,
+    "filter_kappa": 1.0,
+    "filter_compared": 9,
+    "answers_filled": 0.9791666666666666,
+    "cost_by_stage": {
+      "scoping": 0.004033,
+      "filter": 0.024017,
+      "review": 0.077836
+    },
+    "total_cost_usd": 0.105886,
+    "wall_seconds": {
+      "scoping": 38.348,
+      "gather.upload": 12.758,
+      "gather.search": 0.0,
+      "gather.snowball": 0.0,
+      "filter": 123.573,
+      "review": 126.442
+    },
+    "total_wall_seconds": 301.121,
+    "stand_in": "eval-provisional",
+    "protocol": "fixed:eval/protocol.yaml (provisional)",
+    "drafted_criteria": [
+      "I1: Studies that evaluate large language models.",
+      "I2: Studies focusing on multi-step reasoning.",
+      "I3: Studies involving the evaluation of long documents or narratives.",
+      "I4: Empirical studies published in English.",
+      "E1: Studies of systems other than large language models.",
+      "E2: Opinion pieces, editorials, and narrative reviews.",
+      "E3: Studies published before 2015."
+    ]
+  },
+  "postgres": {
+    "slug": "eval-parity-20261223-0951",
+    "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+    "papers": 9,
+    "labels": 9,
+    "labels_provisional": true,
+    "reached": "review",
+    "stopped": "review: TransitionError: review cannot be auto-approved: answers in 1 paper cite quotes that were not found (p-dc1f0a9f9dbc); a person must check them",
+    "quote_check_rate": 0.9166666666666666,
+    "quote_checks": {
+      "exact": 22,
+      "fuzzy": 22,
+      "wrong_page": 3,
+      "not_found": 1
+    },
+    "filter_agreement": 1.0,
+    "filter_kappa": 1.0,
+    "filter_compared": 9,
+    "answers_filled": 1.0,
+    "cost_by_stage": {
+      "scoping": 0.002954,
+      "filter": 0.022771,
+      "review": 0.06655
+    },
+    "total_cost_usd": 0.092275,
+    "wall_seconds": {
+      "scoping": 26.687,
+      "gather.upload": 14.227,
+      "gather.search": 0.0,
+      "gather.snowball": 0.0,
+      "filter": 99.293,
+      "review": 168.564
+    },
+    "total_wall_seconds": 308.771,
+    "stand_in": "eval-provisional",
+    "protocol": "fixed:eval/protocol.yaml (provisional)",
+    "drafted_criteria": [
+      "I1: Studies focusing on large language models.",
+      "I2: Empirical evaluations regarding multi-step reasoning and investigations over long documents or narratives.",
+      "I3: Publications in English.",
+      "E1: Studies of systems other than large language models.",
+      "E2: Opinion pieces, editorials and narrative reviews.",
+      "E3: Studies published before 2015."
+    ]
+  }
+}

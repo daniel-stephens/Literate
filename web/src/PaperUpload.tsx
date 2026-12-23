@@ -461,6 +461,11 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
                       <span className="quiet">No PDF</span>
                     ) : paper.has_text === false ? (
                       <span className="warn">Not read</span>
+                    ) : (paper.text_problems ?? []).length > 0 ? (
+                      // the reasons are in the paper's viewer, which the title opens
+                      <span className="warn" title={(paper.text_problems ?? []).join(" ")}>
+                        Read poorly
+                      </span>
                     ) : (
                       <span className="ok">Read</span>
                     )}

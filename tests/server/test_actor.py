@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Union
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
+from pydantic import BaseModel
 
 from literate_server import actor, members
 from literate_server.api import create_api
@@ -105,14 +106,31 @@ def test_a_read_only_member_cannot_screen(backend: ApiBackend, tmp_path: Path) -
     assert len(backend.open("filt").read("decisions")) == before
 
 
-def test_an_account_named_like_an_agent_is_refused_by_the_core(backend: ApiBackend) -> None:
+@pytest.mark.parametrize("username", ["agent", "auto", "system", "filter-agent", "literate-cli"])
+def test_an_account_named_like_an_agent_cannot_act(backend: ApiBackend, username: str) -> None:
+    """``createsuperuser`` can still make such an account; it cannot approve, upload or decide."""
     backend.create("demo")
-    backend.own("demo", "agent", members.REVIEWER)
-    response = backend.client(user="agent").post(
-        "/projects/demo/checkpoints/project/approve", json={"by": "dana"}
-    )
-    assert response.status_code == 409
-    assert "human id" in response.json()["detail"]
+    backend.own("demo", username, members.REVIEWER)
+    client = backend.client(user=username)
+    response = client.post("/projects/demo/checkpoints/project/approve", json={"by": "dana"})
+    assert response.status_code == 403
+    assert response.json() == {"detail": actor.NOT_A_PERSON}
+    events = backend.open("demo").read("events")
+    assert not [e for e in events if e.kind == "stage.approve"]
+
+
+def test_the_models_inside_an_optional_or_annotated_body_are_found() -> None:
+    class WithBy(BaseModel):
+        by: str = ""
+
+    class WithoutBy(BaseModel):
+        name: str = ""
+
+    assert actor._models(WithBy | None) == [WithBy]
+    assert actor._models(Union[WithBy, None]) == [WithBy]  # noqa: UP007 (typing.Union)
+    assert actor._models(Annotated[WithBy | None, "body"]) == [WithBy]
+    assert actor._models(WithoutBy | WithBy) == [WithoutBy, WithBy]
+    assert actor._models(str | None) == []
 
 
 @pytest.mark.parametrize("username", ["agent", "auto", "filter-agent", "literate-cli"])
