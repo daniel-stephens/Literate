@@ -18,7 +18,7 @@ const FACTS: DataUse = {
   search: { enabled: true, databases: [{ name: "openalex", host: "api.openalex.org" }] },
   storage: { files_dir: "/var/lib/literate/files", database_host: "db", backup_bucket: "org-backups" },
   policy: { written: true, text: "Unpublished drafts may go to OpenAI.", problem: null },
-  feedback: "What you send with the Feedback button stays on this server.",
+  feedback: "Feedback is kept in this server's database and its backups; it is not sent to a model provider.",
 };
 
 /** A server answering ``/data-use`` with ``status`` and ``data``, and 401 for ``/auth/me``. */
@@ -63,6 +63,7 @@ describe("Where your papers go", () => {
     expect(searches).toHaveTextContent("uploaded ones included");
     expect(screen.getByText("org-backups")).toBeInTheDocument();
     expect(screen.getByText("Unpublished drafts may go to OpenAI.")).toBeInTheDocument();
+    expect(screen.getByText(/Feedback is kept in this server's database and its backups/)).toBeInTheDocument();
   });
 
   it("says plainly when the policy is not written, searching is off and nothing is backed up", async () => {
