@@ -32,7 +32,7 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.sessions",
     "literate_server.store",
-    "literate_server.accounts",  # `adduser` (H12-1)
+    "literate_server.accounts",  # `adduser` (H12-1), log-in failures (H12-4a)
 ]
 
 MIDDLEWARE = [
@@ -60,6 +60,12 @@ SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = 14 * 24 * 3600  # two weeks, renewed by logging in again
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_TRUSTED_ORIGINS = list(CONFIG.csrf_trusted_origins)
+# Log-in limits (H12-4a, literate_server.ratelimit): failures per username and per client address
+# within a window, counted in Postgres so every web process sees them.
+LOGIN_MAX_FAILURES = CONFIG.login_max_failures
+LOGIN_MAX_FAILURES_PER_ADDRESS = CONFIG.login_max_failures_per_address
+LOGIN_WINDOW_SECONDS = CONFIG.login_window_seconds
+LITERATE_TRUSTED_PROXY = CONFIG.trusted_proxy
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {

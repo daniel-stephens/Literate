@@ -21,7 +21,9 @@ afterEach(() => {
 });
 
 /** A server with one account (dana / the right password), a session flag and the CSRF check. */
-function server(options: { logout?: [number, unknown]; hold?: Map<string, Promise<void>> } = {}) {
+function server(
+  options: { logout?: [number, unknown]; hold?: Map<string, Promise<void>>; limited?: string } = {},
+) {
   let loggedIn = false;
   const calls: { method: string; path: string; csrf: string | null }[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -35,6 +37,7 @@ function server(options: { logout?: [number, unknown]; hold?: Map<string, Promis
     const answer = (code: number, data: unknown) => new Response(JSON.stringify(data), { status: code });
     if (method !== "GET" && csrf !== "token-1") return answer(403, { detail: "CSRF" });
     if (path === "/auth/me") return (held ? wasLoggedIn : loggedIn) ? answer(200, DANA) : answer(401, { detail: "Not logged in" });
+    if (path === "/auth/login" && options.limited) return answer(429, { detail: options.limited });
     if (path === "/auth/login") {
       const body = JSON.parse(String(init?.body)) as { username: string; password: string };
       if (body.username !== "dana" || body.password !== "right password") {
@@ -86,7 +89,7 @@ describe("SignIn", () => {
     server();
     renderApp();
     expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Username")).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText("Username")).toHaveFocus());
     expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
     expect(screen.queryByRole("button", { name: "Log out" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your name")).not.toBeInTheDocument();
@@ -99,6 +102,17 @@ describe("SignIn", () => {
     await userEvent.type(screen.getByLabelText("Password"), "wrong{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong username or password");
     expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Log out" })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's message when there were too many failed log-ins (429), even for the right password", async () => {
+    const message = "Too many failed log-ins: try again in 10 minutes.";
+    server({ limited: message });
+    renderApp();
+    await userEvent.type(await screen.findByLabelText("Username"), "dana");
+    await userEvent.type(screen.getByLabelText("Password"), "right password{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Log in" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Log out" })).not.toBeInTheDocument();
   });
 

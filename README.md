@@ -262,7 +262,7 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    search-strategy appendix `search_strategy.md` (and as a table, `search_strategy.csv`), and the PRISMA-ScR checklist filled from the project
    (`prisma_scr_checklist.md` and `.csv`), the methods section generated from the log (`methods.md`: who decided
    what, agreement, kappa, the agent's recall, models and cost, each number linked to its source file) and the data
-   bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Downloads** panel exports, shows and downloads them. On the page `references.bib` is a list of references, a CSV table can be filtered by any text, and **Show the source** shows any of them as written.
+   bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Downloads** panel exports, shows and downloads them. On the page the PRISMA flow is drawn as a diagram, `references.bib` is a list of references, a CSV table can be filtered by any text, and **Show the source** shows any of them as written.
 
 The Django server (`make server`) exposes the same operations over HTTP under `/api`
 (`docs/architecture.md`, API sections; `docs/port/routes.md` lists every route).

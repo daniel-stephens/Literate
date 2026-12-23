@@ -28,6 +28,9 @@ x-app: &app
     DATABASE_URL: postgres://${POSTGRES_USER:-literate}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}@db:5432/${POSTGRES_DB:-literate}
     REDIS_URL: redis://redis:6379/0
     LITERATE_FILES_DIR: /var/lib/literate/files
+    # Caddy is the only way in and sets X-Forwarded-For: the log-in limits count the client's
+    # address from it (docs/DEPLOY.md, "Log-in limits")
+    LITERATE_TRUSTED_PROXY: "1"
   volumes:
     - files:/var/lib/literate/files
   logging: *logging

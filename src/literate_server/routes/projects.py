@@ -6,6 +6,8 @@ only the declaration (path, status, how the body and query are read) is Django's
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -18,6 +20,12 @@ from literate.api import projects as routes
 from literate.api.context import ApiContext
 from literate.api.projects import GoBack, HumanAction, NewProject, RunAgent, SendBack
 from literate.core.models import Event
+from literate_server import members
+
+log = logging.getLogger(__name__)
+
+stream_clock: Callable[[], float] = time.monotonic
+"""The clock an event stream's re-check of the session and membership reads (a test sets it)."""
 
 
 async def _on_request_thread(read: Callable[[int], list[tuple[int, Event]]], after: int) -> Any:
@@ -39,12 +47,19 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     @api.post("/projects", response={201: dict[str, Any]})
     def create_project(request: HttpRequest, body: NewProject) -> Status[dict[str, Any]]:
         """Create a project and submit its settings for the person's approval (like ``new``)."""
-        return Status(201, routes.create_project(ctx, body))
+        created = routes.create_project(ctx, body)
+        try:
+            members.add_member(body.slug, request.user, members.OWNER)  # H12-2: the creator owns it
+        except Exception:
+            log.exception("project %s was created without an owner: run addmember", body.slug)
+            raise
+        return Status(201, created)
 
     @api.get("/projects")
     def list_projects(request: HttpRequest) -> dict[str, Any]:
-        """The slugs of every project."""
-        return routes.list_projects(ctx)
+        """The slugs of the projects the caller is a member of (every project for a superuser)."""
+        listed = routes.list_projects(ctx)
+        return {**listed, "projects": members.visible(request.user, listed["projects"])}
 
     @api.get("/projects/{slug}")
     def status(request: HttpRequest, slug: str) -> dict[str, Any]:
@@ -114,7 +129,13 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         last_event_id = request.headers.get("Last-Event-ID")
         start = routes.event_start(store, after, new_only, last_event_id)
         response = StreamingHttpResponse(
-            routes.event_stream(store, start, follow, read=_on_request_thread),
+            routes.event_stream(
+                store,
+                start,
+                follow,
+                read=_on_request_thread,
+                still_allowed=members.StreamGuard(request, slug, clock=stream_clock),
+            ),
             content_type="text/event-stream",
         )
         response["Cache-Control"] = "no-cache"

@@ -242,6 +242,7 @@ def test_chat_refusals(
         == 422
     )
     backend.store_type.create(tmp_path, "bare", "Bare", "scoping")  # no brief
+    backend.own("bare")
     factory.scripts.append([FakeTurn.final({"reply": "never used"})])
     no_brief = client.post("/projects/bare/chat", json={"text": "hi"})
     assert no_brief.status_code == 409 and "no brief" in no_brief.json()["detail"]

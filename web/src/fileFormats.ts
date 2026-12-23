@@ -2,9 +2,10 @@
 // `src/literate/export/` and `src/literate/core/synthesis.py`, so only what they use is read:
 // Markdown headings, paragraphs, `-` and numbered lists, pipe tables, fenced code blocks, inline code,
 // `**bold**`, `*italic*`, `[text](target "title")` links, backslash escapes and the entities `&amp;`
-// `&lt;` `&gt;` `&quot;`; CSV as RFC 4180 writes it; and BibTeX as
-// `src/literate/export/citations.py` writes it (H9-1b). Nothing becomes HTML: the viewer renders
-// these pieces as React elements, so a `<script>` in a file stays text.
+// `&lt;` `&gt;` `&quot;`; CSV as RFC 4180 writes it; the Mermaid flowchart of `prisma.md` as
+// `src/literate/core/prisma.py` writes it; and BibTeX as `src/literate/export/citations.py` writes it
+// (H9-1b). Nothing becomes HTML: the viewer renders these pieces as React elements, so a `<script>`
+// in a file stays text.
 
 export type Inline =
   | { kind: "text"; text: string }
@@ -284,6 +285,127 @@ export function prettyJson(source: string): string {
   } catch {
     return source;
   }
+}
+
+/** One box of a flowchart: its label, one string per line, the row it sits in (0 at the top), the
+ * subgraph it was given its label in (`null` outside any), and the box it is drawn beside, if any. */
+export interface FlowNode {
+  id: string;
+  lines: string[];
+  layer: number;
+  group: string | null;
+  /** The box this one hangs off to the side of, in the same row: where records leave the flow. */
+  beside: string | null;
+}
+
+export interface Flow {
+  nodes: FlowNode[];
+  edges: { from: string; to: string }[];
+  /** The subgraphs, in the order written; they are drawn as columns. */
+  groups: { id: string; title: string }[];
+}
+
+const FLOW_ID = "[A-Za-z_][\\w-]*";
+/** One box of a line, `id` or `id["label"]`, and the arrow or the end of the line after it. A label
+ * holds no `"` (`prisma.py` writes it as `#quot;`), so an arrow inside a label stays in the label. */
+const FLOW_PIECE = new RegExp(`\\s*(${FLOW_ID})(?:\\["([^"]*)"\\])?\\s*(-->|$)`, "y");
+const FLOW_GROUP = new RegExp(`^subgraph\\s+(${FLOW_ID})\\s*\\[(.*)\\]$`);
+const FLOW_ESCAPES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "#quot;": '"' };
+
+/** The lines of a box's label: `<br/>` breaks a line, and the escapes `prisma.py` writes for a
+ * person's text (`&amp;`, `&lt;`, `#quot;`) are the characters again. (`prisma.py` does not escape
+ * `#`, so a person's own `#quot;` also shows as a quote mark.) */
+function flowLines(label: string): string[] {
+  return label.split(/<br\s*\/?>/).map((line) => line.replace(/&amp;|&lt;|&gt;|#quot;/g, (e) => FLOW_ESCAPES[e]).trim());
+}
+
+/**
+ * A Mermaid flowchart as boxes in rows, with its arrows; `null` for anything this does not read.
+ *
+ * Only what `prisma.py` writes is read: `flowchart TD`, boxes as `id["label"]`, arrows as
+ * `a --> b`, and `subgraph id [title]` … `end`. One line of anything else makes the whole chart
+ * `null`, so the viewer shows the text and never a diagram with a piece missing. A box is in the row
+ * below the lowest box that points at it; a box nothing points at sits just above the first box it
+ * feeds. A box where the flow ends, with one box pointing at it, sits beside that box and not below
+ * it when the flow goes on from there to another box, as the exclusions of a PRISMA diagram do, so
+ * no arrow to a later row has to pass behind it.
+ */
+export function flowchart(source: string): Flow | null {
+  const lines = source
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("%%"));
+  if (!lines.length || !/^flowchart\s+(TD|TB)$/.test(lines[0])) return null;
+  const nodes = new Map<string, { label: string | null; group: string | null }>();
+  const edges: { from: string; to: string }[] = [];
+  const groups: { id: string; title: string }[] = [];
+  let group: string | null = null;
+  for (const line of lines.slice(1)) {
+    const opened = FLOW_GROUP.exec(line);
+    if (opened) {
+      if (group !== null) return null; // a subgraph inside a subgraph
+      group = opened[1];
+      groups.push({ id: group, title: opened[2].trim() });
+      continue;
+    }
+    if (line === "end") {
+      if (group === null) return null;
+      group = null;
+      continue;
+    }
+    const ids: string[] = [];
+    for (let at = 0, more = true; more; at = FLOW_PIECE.lastIndex) {
+      FLOW_PIECE.lastIndex = at;
+      const match = FLOW_PIECE.exec(line);
+      if (!match) return null;
+      const [, id, label, arrow] = match;
+      more = arrow !== "";
+      const known = nodes.get(id);
+      // where a box gets its label is where it belongs: `inc` is named inside both columns of the
+      // PRISMA 2020 flow and labelled below them
+      if (!known) nodes.set(id, { label: label ?? null, group });
+      else if (label !== undefined && known.label === null) nodes.set(id, { label, group });
+      ids.push(id);
+    }
+    for (let i = 1; i < ids.length; i++) edges.push({ from: ids[i - 1], to: ids[i] });
+  }
+  if (group !== null || nodes.size === 0) return null;
+  const order = [...nodes.keys()];
+  const layer = new Map(order.map((id) => [id, 0]));
+  for (let pass = 0; pass < order.length; pass++) {
+    let moved = false;
+    for (const { from, to } of edges) {
+      const row = layer.get(from)! + 1;
+      if (row > layer.get(to)! && row < order.length) {
+        layer.set(to, row);
+        moved = true;
+      }
+    }
+    if (!moved) break; // arrows in a circle stop pushing each other down at the number of boxes
+  }
+  const fed = new Set(edges.map((edge) => edge.to));
+  for (const id of order) {
+    if (fed.has(id)) continue;
+    const below = edges.filter((edge) => edge.from === id).map((edge) => layer.get(edge.to)!);
+    if (below.length) layer.set(id, Math.min(...below) - 1);
+  }
+  /** Whether the flow ends at this box, and one box alone points at it. */
+  const ends = (id: string) => !edges.some((edge) => edge.from === id) && edges.filter((edge) => edge.to === id).length === 1;
+  const beside = new Map<string, string>();
+  for (const id of order.filter(ends)) {
+    const source = edges.find((edge) => edge.to === id)!.from;
+    if (!edges.some((edge) => edge.from === source && !ends(edge.to))) continue; // nothing to stand aside for
+    beside.set(id, source);
+    layer.set(id, layer.get(source)!);
+  }
+  return {
+    nodes: order.map((id) => {
+      const node = nodes.get(id)!;
+      return { id, lines: flowLines(node.label ?? id), layer: layer.get(id)!, group: node.group, beside: beside.get(id) ?? null };
+    }),
+    edges,
+    groups,
+  };
 }
 
 /** One BibTeX entry: its type and field names in lower case, its values as plain text. */
