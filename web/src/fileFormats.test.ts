@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { bibtex, csv, fileKind, inlines, markdown, prettyJson } from "./fileFormats";
+import { bibtex, csv, fileKind, flowchart, inlines, markdown, prettyJson, type Flow } from "./fileFormats";
 
 /** A file the real exporter wrote (`tests/export/test_viewer_fixtures.py` keeps it current). */
 const fixture = (name: string) => readFileSync(`../tests/fixtures/viewer/${name}`, "utf-8");
+/** The Mermaid block of a `prisma.md`. */
+const mermaid = (file: string) => markdown(file).flatMap((block) => (block.kind === "code" && block.lang === "mermaid" ? [block.text] : []))[0];
+const node = (flow: Flow, id: string) => flow.nodes.find((n) => n.id === id)!;
+/** Every box is below the box that points at it, or in its row when it is drawn beside it. */
+function below(flow: Flow) {
+  for (const { from, to } of flow.edges) {
+    if (node(flow, to).beside === from) expect(node(flow, to).layer).toBe(node(flow, from).layer);
+    else expect(node(flow, to).layer).toBeGreaterThan(node(flow, from).layer);
+  }
+}
 
 describe("fileKind", () => {
   it("shows Markdown, CSV, JSON and BibTeX, and not the zip", () => {
@@ -152,6 +162,69 @@ describe("prettyJson", () => {
   it("indents valid JSON and leaves anything else as it is", () => {
     expect(prettyJson('{"a":[1,2]}')).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
     expect(prettyJson("{broken")).toBe("{broken");
+  });
+});
+
+describe("flowchart", () => {
+  it("reads the simple PRISMA flow as the exporter writes it: every box, its lines and every arrow", () => {
+    const flow = flowchart(mermaid(fixture("prisma.md")))!;
+    expect(flow.nodes.map((n) => n.id)).toEqual(["db", "up", "cs", "dup", "scr", "exc", "uns", "nr", "inc", "wait"]);
+    expect(flow.groups).toEqual([]);
+    expect(flow.nodes.every((n) => n.group === null)).toBe(true);
+    expect(node(flow, "exc").lines).toEqual(["Records excluded (n = 25)", "E1: 20", "E2: 5"]);
+    expect(flow.edges).toHaveLength(9);
+    expect(flow.edges).toContainEqual({ from: "scr", to: "inc" });
+    // where records leave the flow, the box sits beside its source; "not retrieved" is the one
+    // box after "included", so it stays below
+    expect(flow.nodes.filter((n) => n.beside).map((n) => [n.id, n.beside])).toEqual([["exc", "scr"], ["uns", "scr"], ["wait", "dup"]]);
+    expect(node(flow, "nr").layer).toBe(node(flow, "inc").layer + 1);
+    below(flow);
+    // citation searching feeds "screened" from the row just above it, beside "duplicates removed"
+    expect(node(flow, "cs").layer).toBe(node(flow, "dup").layer);
+    expect(node(flow, "db").layer).toBe(0);
+  });
+
+  it("reads the PRISMA 2020 flow: two titled columns, the included box below both, escapes undone", () => {
+    const flow = flowchart(mermaid(fixture("prisma_2020.md")))!;
+    expect(flow.groups).toEqual([
+      { id: "dr", title: "Identification of studies via databases and registers" },
+      { id: "om", title: "Identification of studies via other methods" },
+    ]);
+    expect(flow.nodes).toHaveLength(19);
+    expect(flow.edges).toHaveLength(18);
+    expect(node(flow, "dr_ws").group).toBe("dr");
+    expect(node(flow, "om_rx").group).toBe("om");
+    // named in both columns, labelled outside them
+    expect(node(flow, "inc").group).toBeNull();
+    expect(node(flow, "inc").lines).toEqual(["Studies included in review (n = 11)", "Reports of included studies (n = 12)"]);
+    expect(node(flow, "id_db").lines).toEqual(["Records identified from:", "Databases (n = 30)", "Registers (n = 0)", 'Scopus "core" & <more>: 30']);
+    // each column runs straight down, one box a row, with its exclusions and waits beside it
+    const through = (group: string) => flow.nodes.filter((n) => n.group === group && !n.beside).map((n) => [n.id, n.layer]);
+    expect(through("dr")).toEqual([["id_db", 0], ["dup", 1], ["dr_scr", 2], ["dr_sought", 3], ["dr_ass", 4]]);
+    expect(through("om")).toEqual([["id_om", 0], ["om_scr", 1], ["om_sought", 2], ["om_ass", 3]]);
+    expect(flow.nodes.filter((n) => n.beside === "dr_sought").map((n) => n.id)).toEqual(["dr_nr", "dr_wa"]);
+    expect(node(flow, "dr_ws").beside).toBe("dup");
+    expect(node(flow, "inc").beside).toBeNull(); // two boxes lead to it
+    expect(node(flow, "inc").layer).toBe(5);
+    below(flow);
+  });
+
+  it("is null for anything it does not read, so the text is shown and no diagram has a piece missing", () => {
+    expect(flowchart("flowchart TD")).toBeNull(); // no boxes
+    expect(flowchart("sequenceDiagram\n  a->>b: hi")).toBeNull();
+    expect(flowchart("flowchart LR\n  a --> b")).toBeNull();
+    expect(flowchart('flowchart TD\n  a["A"]\n  a -.-> b')).toBeNull();
+    expect(flowchart("flowchart TD\n  a(round)")).toBeNull();
+    expect(flowchart("flowchart TD\n  subgraph g [G]\n  a --> b")).toBeNull(); // never closed
+    expect(flowchart("flowchart TD\n  a --> b\n  end")).toBeNull();
+  });
+
+  it("uses a box's id when it has no label, skips comments, and survives arrows in a circle", () => {
+    const flow = flowchart("flowchart TB\n%% a note\n  a --> b --> c\n  c --> a")!;
+    expect(flow.nodes.map((n) => n.lines)).toEqual([["a"], ["b"], ["c"]]);
+    expect(flow.nodes.every((n) => n.beside === null)).toBe(true);
+    expect(flow.edges).toEqual([{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "a" }]);
+    expect(flow.nodes.every((n) => n.layer >= 0 && n.layer < 3)).toBe(true);
   });
 });
 
