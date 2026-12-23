@@ -7,6 +7,11 @@ its base entry (``gpt-4o-mini``, ``claude-haiku-4-5``), so the pre-call estimate
 record agree; nothing else is inferred, because variants such as ``gpt-5-pro`` or ``o3-pro`` cost
 many times their base. A model not in the table is priced at a conservative fallback
 so a typo or an unlisted variant over-estimates rather than under-estimates.
+
+Near the limit (H13-5): when a recorded call takes spending to 80% and then 95% of the budget, the
+tracker appends one ``budget.warning`` event for each to the project's events, so the run's live
+stream shows it. Each threshold warns once per budget value, read back from the events, so a
+second process or a later run on the same budget does not warn again; a changed budget may.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ import math
 import os
 import re
 
-from literate.core.models import CostRecord
+from literate.core.models import CostRecord, Event
 from literate.core.store_api import Store
 
 BUDGET_ENV = "LITERATE_BUDGET_USD"
@@ -61,6 +66,12 @@ _SNAPSHOT = re.compile(r"^(?P<base>.+?)-\d{4}-\d{2}-\d{2}$")
 _COMPACT_SNAPSHOT = re.compile(r"^(?P<base>.+?)-\d{8}$")
 FALLBACK_PRICE: tuple[float, float] = (20.00, 120.00)
 """Price for a model not in the table: the most expensive tier, so the budget errs on caution."""
+
+BUDGET_WARNING = "budget.warning"
+"""The event a call that takes spending past a :data:`WARN_AT` share of the budget leaves."""
+WARN_AT: tuple[float, ...] = (0.80, 0.95)
+"""Shares of the budget at which a run warns, once each (H13-5)."""
+WARNING_ACTOR = "literate-cost"
 
 
 class BudgetExceededError(Exception):
@@ -109,6 +120,7 @@ class CostTracker:
         self._prices = {**DEFAULT_PRICES, **(prices or {})}
         self._free_runtimes: set[str] = set()
         self._spent = sum(record.usd for record in store.read("costs"))
+        self._warned: set[float] = set()
 
     @property
     def budget_usd(self) -> float:
@@ -222,4 +234,41 @@ class CostTracker:
         )
         self._store.append("costs", record)
         self._spent += usd
+        self._warn(stage)
         return record
+
+    def _warn(self, stage: str | None) -> None:
+        """Append a ``budget.warning`` for each :data:`WARN_AT` share the spending has reached
+        and no event has warned of yet at this budget (none for a budget of 0)."""
+        if self._budget <= 0:
+            return
+        due = [t for t in WARN_AT if t not in self._warned and self._spent >= t * self._budget]
+        if not due:
+            return
+        recorded = {  # another tracker on the project (a worker, an earlier run) may have warned
+            float(event.data.get("threshold", -1))
+            for event in self._store.read("events")
+            if event.kind == BUDGET_WARNING and event.data.get("budget_usd") == self._budget
+        }
+        for threshold in due:
+            self._warned.add(threshold)
+            if threshold in recorded:
+                continue
+            percent = round(threshold * 100)
+            self._store.append(
+                "events",
+                Event(
+                    kind=BUDGET_WARNING,
+                    stage=stage,
+                    by=WARNING_ACTOR,
+                    data={
+                        "threshold": threshold,
+                        "budget_usd": self._budget,
+                        "spent_usd": round(self._spent, 6),
+                        "message": (
+                            f"{percent}% of the budget is spent: ${self._spent:.2f} of "
+                            f"${self._budget:.2f}"
+                        ),
+                    },
+                ),
+            )
