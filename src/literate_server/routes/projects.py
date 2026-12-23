@@ -63,8 +63,9 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.get("/projects/{slug}")
     def status(request: HttpRequest, slug: str) -> dict[str, Any]:
-        """Where the project is and what it has done and spent (like ``status --json``)."""
-        return routes.status(ctx, slug)
+        """Where the project is and what it has done and spent (like ``status --json``), and the
+        caller's ``role`` in it (H12-2b), so the web UI can hide what that role may not do."""
+        return {**routes.status(ctx, slug), "role": request.role}  # type: ignore[attr-defined]
 
     @api.get("/projects/{slug}/checkpoints/{checkpoint}")
     def show(request: HttpRequest, slug: str, checkpoint: str) -> dict[str, Any]:

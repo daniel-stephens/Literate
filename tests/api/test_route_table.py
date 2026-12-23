@@ -17,11 +17,15 @@ pytestmark = pytest.mark.postgres  # Django is set up only with a database (test
 GROUPS = {f"H10-4{letter}" for letter in "abcdefgh"}
 OWN = {
     ("GET", "/health"),
+    ("GET", "/users"),  # members (H12-2b, literate_server.routes.members)
+    ("GET", "/projects/{slug}/members"),
+    ("PUT", "/projects/{slug}/members/{username}"),
+    ("DELETE", "/projects/{slug}/members/{username}"),
     ("POST", "/auth/login"),  # logins (H12-1, literate_server.auth)
     ("POST", "/auth/logout"),
     ("GET", "/auth/me"),
 }
-"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1)."""
+"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1, H12-2b)."""
 
 
 def _server_routes() -> dict[tuple[str, str], Callable[..., Any]]:
