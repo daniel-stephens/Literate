@@ -188,8 +188,12 @@ class CostTracker:
         prompt_hash: str,
         protocol_version: int = 0,
         reported_usd: float | None = None,
+        requested_model: str | None = None,
     ) -> CostRecord:
         """Append one call to ``costs.jsonl`` and add its cost to the running total.
+
+        ``model`` is the model that answered; ``requested_model`` the name that was asked for,
+        from a runtime whose provider says which model it ran (H13-12).
 
         ``reported_usd`` is the provider's own figure when it gives one (an agent SDK reporting a
         whole run); the larger of it and the price table's is charged, so the budget never
@@ -201,6 +205,7 @@ class CostTracker:
         record = CostRecord(
             runtime=runtime,
             model=model,
+            requested_model=requested_model,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             usd=usd,

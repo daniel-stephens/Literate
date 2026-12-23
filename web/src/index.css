@@ -452,6 +452,7 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 }
 .notes h2 { font-size: 1rem; }
 .notes ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
+.notes p { margin: 0.4rem 0 0; }
 
 /* ---------- documents ---------- */
 

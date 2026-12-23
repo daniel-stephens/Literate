@@ -559,3 +559,44 @@ def test_the_role_table_uses_the_agents_own_ids() -> None:
         synthesis_plan.CERTAINTY_AGENT, synthesis.AGENT_ID, chat.AGENT_ID,
     }  # fmt: skip
     assert {role for role, _ in AGENT_ROLES} == ids | {"criteria-trial"}
+
+
+def test_a_model_name_that_moved_is_said_in_models_and_cost(tmp_path: Path) -> None:
+    # H13-12: a paper's methods must say when the model behind a name was not one model
+    store = ProjectStore.create(tmp_path, "moved", "Moved", "scoping")
+
+    def call(model: str) -> CostRecord:
+        return CostRecord(
+            runtime="openai",
+            model=model,
+            requested_model="gpt-4o-mini",
+            tokens_in=10,
+            tokens_out=5,
+            usd=0.001,
+            stage="filter",
+            prompt_hash="h",
+            time=_t(),
+        )
+
+    store.append("costs", call("gpt-4o-mini-2024-07-18"))
+    text, numbers = methods(store)
+    assert "The provider moved a model name" not in text  # one model: nothing to say
+    store.append("costs", call("gpt-4o-mini-2026-01-01"))
+    text, numbers = methods(store)
+    assert "The provider moved a model name to another model during the review" in text
+    day = _t().date().isoformat()
+    assert (
+        "- `gpt-4o-mini` (`openai`): from `gpt-4o-mini-2024-07-18` to `gpt-4o-mini-2026-01-01` on "
+        f'[{day}](../costs.jsonl "model_change.1.date"), during `filter`, after '
+        '[1](../costs.jsonl "model_change.1.calls") call answered by the earlier model.' in text
+    )
+    assert "Work done before and after a change comes from different models." in text
+    # the date and the count are numbers like any other: linked, and equal to the log's
+    parsed = _parsed(text)
+    assert parsed == numbers
+    assert (parsed["model_change.1.date"], parsed["model_change.1.calls"]) == (day, "1")
+    for _ in range(2):  # a second move, after two more calls on the new model
+        store.append("costs", call("gpt-4o-mini-2026-01-01"))
+    store.append("costs", call("gpt-4o-mini-2024-07-18"))
+    parsed = _parsed(methods(store)[0])
+    assert parsed["model_change.2.calls"] == "3" and parsed["model_change.1.calls"] == "1"

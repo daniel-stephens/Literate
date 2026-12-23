@@ -255,6 +255,10 @@ class CostRecord(StoreModel):
 
     runtime: str
     model: str
+    """The model that answered, as the provider names it (a dated model, where it says)."""
+    requested_model: str | None = None
+    """The model name the call asked for, when the runtime knows the provider may answer with
+    another (H13-12: :mod:`literate.core.model_changes`); ``None`` in older records."""
     tokens_in: int = Field(ge=0)
     tokens_out: int = Field(ge=0)
     usd: float = Field(ge=0.0)

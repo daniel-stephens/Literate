@@ -20,6 +20,7 @@ from literate.api.context import ApiContext, InputError
 from literate.connectors.base import searching_enabled
 from literate.core.flow import ProjectFlow, require_searching
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
+from literate.core.model_changes import model_change_facts
 from literate.core.models import Event
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.stages import CHECKPOINTS, is_checkpoint
@@ -90,6 +91,7 @@ def checkpoint_name(name: str) -> str:
 def status_view(store: Store) -> dict[str, Any]:
     """The facts of ``literate status --json``."""
     machine = StageMachine(store)
+    costs = store.read("costs")
     return {
         "slug": store.slug,
         "name": store.meta.name,
@@ -103,7 +105,8 @@ def status_view(store: Store) -> dict[str, Any]:
         "papers": len(store.list_papers()),
         "decisions": len(store.read("decisions")),
         "answers": len(store.read("answers")),
-        "spent_usd": sum(c.usd for c in store.read("costs")),
+        "spent_usd": sum(c.usd for c in costs),
+        "model_changes": model_change_facts(costs),
         "send_back_notes": machine.send_back_notes(machine.current_checkpoint),
         "failure_reason": machine.failure_reason(),
         "search": searching_enabled(),
