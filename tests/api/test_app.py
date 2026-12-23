@@ -62,7 +62,9 @@ def test_create_list_status_show_match_the_cli(
     created = _new(client)
     assert created["checkpoint"] == "project" and created["status"] == "awaiting_review"
     assert client.get("/projects").json() == {"projects": ["demo"]}
-    assert client.get("/projects/demo").json() == _cli_json(backend, capsys, "status", "demo")
+    status = client.get("/projects/demo").json()
+    assert status.pop("role") == "owner"  # the caller's role, which the CLI has not (H12-2b)
+    assert status == _cli_json(backend, capsys, "status", "demo")
     for checkpoint in ("project", "scoping"):
         api = client.get(f"/projects/demo/checkpoints/{checkpoint}").json()
         assert api == _cli_json(backend, capsys, "show", "demo", checkpoint), checkpoint
@@ -187,6 +189,8 @@ def test_no_route_lets_an_agent_advance() -> None:
     assert writes == {
         ("POST", "/auth/login"),  # a session; no project is touched (H12-1)
         ("POST", "/auth/logout"),
+        ("PUT", "/projects/{slug}/members/{username}"),  # who is on it; no stage moves (H12-2b)
+        ("DELETE", "/projects/{slug}/members/{username}"),
         ("POST", "/projects"),
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/approve"),
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/send-back"),

@@ -705,6 +705,13 @@ only superusers see it until an admin runs `python -m literate_server addmember 
 <role>`. In the API tests, a project built through `ProjectFlow.create` or `backend.create` is owned
 by `tester`; `backend.own(slug, user, role)` gives others a role.
 
+The members routes (`literate_server.routes.members`, H12-2b): `GET /projects/{slug}/members` (any
+member: the members, and the caller's own `role`), `PUT /projects/{slug}/members/{username}` (body
+`role`; adds or re-roles) and `DELETE` of the same path (owners only, by `OWNER_ONLY`). Removing or
+demoting a project's last owner answers 409; an unknown or inactive account 404. `GET /users` gives
+the active accounts' usernames (no emails) for the web UI's picker, to anyone logged in.
+`GET /projects/{slug}` also gives the caller's `role`.
+
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
 The routes' logic is in `literate.api` (no web framework); the Django server declares them under
