@@ -68,6 +68,8 @@ def test_words_run_together_are_a_problem_and_links_are_not() -> None:
     link = "https://example.org/a/very/long/path/to/a/dataset/that/is/not/a/word/at/all"
     assert text_problems(_pages(" ".join([link, "see", "the", "data"] * 50))) == []
     assert text_problems(_pages(" ".join([f"(<{link}>)", "see", "the", "data"] * 50))) == []
+    leaders = "." * 60  # a contents page's dot leaders are not words
+    assert text_problems(_pages(" ".join(["Chapter", leaders, "12", "and"] * 50))) == []
 
 
 def test_unmapped_glyphs_and_unspaced_scripts_are_not_words_run_together() -> None:

@@ -30,7 +30,7 @@ MAX_RUN_TOGETHER_SHARE = 0.05
 MIN_CHARS_PER_PAGE = 200
 """For the middle page of those that have text (the median, so one full cover page does not hide
 ten stamped scans); a paper's page has thousands."""
-MIN_PAGES_FOR_AVERAGE = 3
+MIN_PAGES_FOR_MEDIAN = 3
 """Shorter documents (an abstract, a poster) are not judged on text per page."""
 
 _UNREADABLE = re.compile(r"\(cid:\d+\)|\ufffd")
@@ -66,7 +66,7 @@ def text_problems(pages: Sequence[PageText], warnings: Sequence[str] = ()) -> li
                 f"{_share(run_together, len(words))} of the words are {LONG_WORD} characters or "
                 "longer: the spaces between words were lost."
             )
-    if len(with_text) >= MIN_PAGES_FOR_AVERAGE:
+    if len(with_text) >= MIN_PAGES_FOR_MEDIAN:
         middle = round(median(len(page.text) for page in with_text))
         if middle < MIN_CHARS_PER_PAGE:
             problems.append(
@@ -81,6 +81,7 @@ def _run_together(word: str) -> bool:
     of unmapped glyphs (counted on their own) and not in a script written without spaces."""
     return (
         len(word) >= LONG_WORD
+        and sum(c.isalpha() for c in word) >= LONG_WORD // 2  # not a row of dots or a form line
         and not _LINK.match(word)
         and not _UNREADABLE.search(word)
         and not _UNSPACED.search(word)
