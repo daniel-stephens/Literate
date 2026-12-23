@@ -306,12 +306,15 @@ export interface Flow {
 }
 
 const FLOW_ID = "[A-Za-z_][\\w-]*";
-const FLOW_NODE = new RegExp(`^(${FLOW_ID})(?:\\["(.*)"\\])?$`);
+/** One box of a line, `id` or `id["label"]`, and the arrow or the end of the line after it. A label
+ * holds no `"` (`prisma.py` writes it as `#quot;`), so an arrow inside a label stays in the label. */
+const FLOW_PIECE = new RegExp(`\\s*(${FLOW_ID})(?:\\["([^"]*)"\\])?\\s*(-->|$)`, "y");
 const FLOW_GROUP = new RegExp(`^subgraph\\s+(${FLOW_ID})\\s*\\[(.*)\\]$`);
 const FLOW_ESCAPES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "#quot;": '"' };
 
 /** The lines of a box's label: `<br/>` breaks a line, and the escapes `prisma.py` writes for a
- * person's text (`&amp;`, `&lt;`, `#quot;`) are the characters again. */
+ * person's text (`&amp;`, `&lt;`, `#quot;`) are the characters again. (`prisma.py` does not escape
+ * `#`, so a person's own `#quot;` also shows as a quote mark.) */
 function flowLines(label: string): string[] {
   return label.split(/<br\s*\/?>/).map((line) => line.replace(/&amp;|&lt;|&gt;|#quot;/g, (e) => FLOW_ESCAPES[e]).trim());
 }
@@ -351,10 +354,12 @@ export function flowchart(source: string): Flow | null {
       continue;
     }
     const ids: string[] = [];
-    for (const part of line.split(/\s*-->\s*/)) {
-      const match = FLOW_NODE.exec(part);
+    for (let at = 0, more = true; more; at = FLOW_PIECE.lastIndex) {
+      FLOW_PIECE.lastIndex = at;
+      const match = FLOW_PIECE.exec(line);
       if (!match) return null;
-      const [, id, label] = match;
+      const [, id, label, arrow] = match;
+      more = arrow !== "";
       const known = nodes.get(id);
       // where a box gets its label is where it belongs: `inc` is named inside both columns of the
       // PRISMA 2020 flow and labelled below them

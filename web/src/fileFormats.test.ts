@@ -217,6 +217,14 @@ describe("flowchart", () => {
     expect(flowchart("flowchart TD\n  a(round)")).toBeNull();
     expect(flowchart("flowchart TD\n  subgraph g [G]\n  a --> b")).toBeNull(); // never closed
     expect(flowchart("flowchart TD\n  a --> b\n  end")).toBeNull();
+    expect(flowchart("flowchart TD\n  a -->")).toBeNull();
+    expect(flowchart('flowchart TD\n  a["A"] b["B"]')).toBeNull();
+  });
+
+  it("keeps an arrow typed in a person's text inside the label", () => {
+    const flow = flowchart('flowchart TD\n  a["Registry --> export: 3"] --> b["B"]\n  b-->c')!;
+    expect(flow.nodes.map((n) => n.lines)).toEqual([["Registry --> export: 3"], ["B"], ["c"]]);
+    expect(flow.edges).toEqual([{ from: "a", to: "b" }, { from: "b", to: "c" }]);
   });
 
   it("uses a box's id when it has no label, skips comments, and survives arrows in a circle", () => {

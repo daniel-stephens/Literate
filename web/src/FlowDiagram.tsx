@@ -14,8 +14,12 @@ interface Arrow {
 
 /** The grid rows in use, top to bottom: a row of boxes inside the columns, or one across them all. */
 function rowsOf(flow: Flow): string[] {
-  const key = (node: FlowNode) => `${String(node.layer).padStart(4, "0")} ${node.group === null ? "b" : "a"}`;
-  return [...new Set(flow.nodes.map(key))].sort();
+  return [...new Set(flow.nodes.map(rowKey))].sort();
+}
+
+/** A box's grid row as a key that sorts top to bottom: its row of the chart, columns before across. */
+function rowKey(node: FlowNode): string {
+  return `${String(node.layer).padStart(4, "0")} ${node.group === null ? "b" : "a"}`;
 }
 
 export default function FlowDiagram({ flow, label }: { flow: Flow; label: string }) {
@@ -26,7 +30,7 @@ export default function FlowDiagram({ flow, label }: { flow: Flow; label: string
   const columns = Math.max(flow.groups.length, 1);
   const titled = flow.groups.length > 0 ? 1 : 0; // the columns' titles take the first grid row
   const rows = rowsOf(flow);
-  const rowOf = (node: FlowNode) => rows.indexOf(`${String(node.layer).padStart(4, "0")} ${node.group === null ? "b" : "a"}`) + 1 + titled;
+  const rowOf = (node: FlowNode) => rows.indexOf(rowKey(node)) + 1 + titled;
   const firstLine = (id: string) => flow.nodes.find((node) => node.id === id)?.lines[0] ?? id;
   /** The arrows drawn sideways, as "from to". */
   const besides = useMemo(() => new Set(flow.nodes.filter((node) => node.beside).map((node) => `${node.beside} ${node.id}`)), [flow]);
