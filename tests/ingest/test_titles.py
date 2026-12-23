@@ -149,8 +149,18 @@ def test_a_title_hyphenated_at_a_line_break_is_joined() -> None:
         (72, 700, 17, "Context Narratives"),
         *_body(),
     ]
-    # a hyphen before a capital is the title's own
-    assert _title_of(page)[1] == "Evaluating Multi-Step Reasoning Over Long- Context Narratives"
+    # a hyphen before a capital is the title's own, kept with no space after it
+    assert _title_of(page)[1] == "Evaluating Multi-Step Reasoning Over Long-Context Narratives"
+
+
+def test_a_title_line_of_years_in_the_titles_type_is_kept() -> None:
+    page: list[Sized] = [
+        (72, 740, 17, "A Survey of Evaluation Methods,"),
+        (72, 720, 17, "2020-2024"),
+        (72, 695, 11, "Ann Author, Bob Writer"),
+        *_body(),
+    ]
+    assert _title_of(page)[1] == "A Survey of Evaluation Methods, 2020-2024"
 
 
 def test_a_nul_in_the_title_does_not_reach_the_paper(monkeypatch: pytest.MonkeyPatch) -> None:

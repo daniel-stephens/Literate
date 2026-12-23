@@ -174,17 +174,20 @@ def layout_title(words: Sequence[Word], chars: Sequence[Word], height: float) ->
     largest = max(candidates)
     title: list[str] = []
     for size, text in read:
-        if not any(c.isalpha() for c in text):
-            continue  # a footnote mark set apart from its line (*, †, 1) does not end the title
         # in the title's type: not smaller, and not a drop cap or logo larger than it
         if abs(size - largest) <= TITLE_SIZE_TOLERANCE:
-            title.append(text)
+            if title or any(c.isalpha() for c in text):  # a line of years is part of a title
+                title.append(text)
+        elif not any(c.isalpha() for c in text):
+            continue  # a footnote mark set apart from its line (*, †, 1) does not end the title
         elif title:
             break  # the title is one block: a later line in large type is something else
     joined = ""
     for piece in title[:TITLE_MAX_LINES]:
         if joined.endswith("-") and piece[:1].islower():
             joined = joined[:-1] + piece  # a word hyphenated across the line break
+        elif joined[-2:-1].isalpha() and joined.endswith("-") and piece[:1].isupper():
+            joined += piece  # the title's own hyphen at the break: "Long-" "Context"
         else:
             joined = f"{joined} {piece}" if joined else piece
     return joined or None
