@@ -813,6 +813,9 @@ table.data tr:last-child td { border-bottom: none; }
 .viewer-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; padding: 1.1rem 1.4rem 0.6rem; border-bottom: 1px solid var(--line); }
 .viewer-head h2 { margin: 0 0 0.2rem; font-size: 1.15rem; }
 .viewer-head .hint { margin: 0; }
+.text-problems { margin: 0; padding: 0.7rem 1.4rem; background: var(--warn-soft); border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+.text-problems p { margin: 0; }
+.text-problems ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
 .viewer-tabs { display: flex; align-items: center; gap: 0.35rem; padding: 0.6rem 1.4rem; border-bottom: 1px solid var(--line); }
 .viewer-tabs button[role="tab"] { background: transparent; color: var(--ink-soft); border: 1px solid transparent; padding: 0.3rem 0.8rem; border-radius: 999px; font-weight: 600; }
 .viewer-tabs button.chosen { background: var(--white); color: var(--ink); border-color: var(--line); }

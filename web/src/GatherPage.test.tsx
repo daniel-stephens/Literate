@@ -710,7 +710,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     const library = [
       { id: "p-1", title: "Beta study", year: 2024, pages: 10, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
       { id: "p-2", title: "Alpha study", year: 2021, pages: 30, has_pdf: true, has_text: false, source: "upload", found_via: "upload" },
-      { id: "p-3", title: "Gamma study", year: null, pages: 50, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
+      { id: "p-3", title: "Gamma study", year: null, pages: 50, has_pdf: true, has_text: true, source: "upload", found_via: "upload", text_problems: ["3 pages have no text out of 50: they may be scanned images."] },
     ];
     server({ status: { ...off("gather.upload", "not_started"), papers: 3 }, draft: null, library });
     await openGather();
@@ -721,6 +721,9 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     // the unread paper's 30 pages are not counted as read
     expect(region).toHaveTextContent("3 papers · 60 pages read · 2021–2024 · 1 without text");
     expect(within(table).getByText("Not read")).toBeInTheDocument();
+    // a PDF whose text read badly is marked, with why (H13-11); the others are "Read"
+    expect(within(table).getByText("Read poorly")).toHaveAttribute("title", "3 pages have no text out of 50: they may be scanned images.");
+    expect(within(table).getAllByText("Read")).toHaveLength(1);
     const sortBy = (name: string) => userEvent.click(within(table).getByRole("button", { name: new RegExp(`^${name}`) }));
     await sortBy("Year");
     expect(titles()).toEqual(["Beta study", "Alpha study", "Gamma study"]); // newest first, unknown year last

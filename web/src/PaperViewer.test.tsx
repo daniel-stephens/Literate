@@ -31,6 +31,23 @@ function stub(routes: Record<string, unknown>) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("PaperViewer", () => {
+  it("says when the PDF's text could not be read well, with why (H13-11)", async () => {
+    stub({ "/projects/demo/papers/p-1": { ...UPLOAD, abstract: "An abstract." } });
+    const problems = ["3 pages have no text out of 12: they may be scanned images.", "40% of the words hold characters the PDF does not describe (a font without a character map)."];
+    const { unmount } = render(<PaperViewer slug="demo" paper={{ ...UPLOAD, text_problems: problems }} inLibrary onClose={() => {}} />);
+    const note = screen.getByRole("region", { name: "Text problems" });
+    expect(note).toHaveTextContent("The text of this PDF could not be read well.");
+    expect(note).toHaveTextContent("check this paper's decisions and answers yourself");
+    expect([...note.querySelectorAll("li")].map((li) => li.textContent)).toEqual(problems);
+    unmount();
+    // a paper that read well, or a server from before the check: no note
+    for (const paper of [{ ...UPLOAD, text_problems: [] }, UPLOAD]) {
+      const viewer = render(<PaperViewer slug="demo" paper={paper} inLibrary onClose={() => {}} />);
+      expect(screen.queryByRole("region", { name: "Text problems" })).toBeNull();
+      viewer.unmount();
+    }
+  });
+
   it("shows an uploaded PDF and jumps to a page", async () => {
     stub({ "/projects/demo/papers/p-1": { ...UPLOAD, abstract: "Uploaded abstract." } });
     render(<PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => {}} />);
