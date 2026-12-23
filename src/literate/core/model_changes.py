@@ -91,9 +91,9 @@ def model_change_lines(changes: list[ModelChange], shown: int = SHOWN) -> list[s
     earlier = len(changes) - shown
     if earlier <= 0:
         return [change.message for change in changes]
-    count = "1 earlier change" if earlier == 1 else f"{earlier} earlier changes"
+    count = "1 earlier change is" if earlier == 1 else f"{earlier} earlier changes are"
     return [
-        f"{count} of a model name are listed in methods.md.",
+        f"{count} listed by `literate status --json` and in methods.md.",
         *(change.message for change in changes[-shown:]),
     ]
 

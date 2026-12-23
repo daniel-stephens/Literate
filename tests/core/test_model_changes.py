@@ -113,9 +113,9 @@ def test_a_person_is_shown_the_latest_few_changes_and_a_count_of_the_rest() -> N
     assert len(changes) == 5
     assert model_change_lines(changes[:3]) == [c.message for c in changes[:3]]  # all of three
     lines = model_change_lines(changes)
-    assert lines[0] == "2 earlier changes of a model name are listed in methods.md."
+    assert lines[0] == "2 earlier changes are listed by `literate status --json` and in methods.md."
     assert lines[1:] == [c.message for c in changes[-3:]]
-    assert model_change_lines(changes[:4])[0].startswith("1 earlier change of")
+    assert model_change_lines(changes[:4])[0].startswith("1 earlier change is listed")
     assert len(model_change_facts(flips)) == 5  # the JSON has them all
 
 
