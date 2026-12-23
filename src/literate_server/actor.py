@@ -9,11 +9,12 @@ refused: the session is the only source of who did it, so a stale page or a scri
 someone else still records the person who is logged in (``decisions/562.md``). The CLI and the
 folder store keep the typed ``--by``; :mod:`literate` does not know about sessions.
 
-A username that is not a person's id (``agent``, ``auto``, ``system``, ``…-agent``,
-``literate-cli``: :func:`literate.core.decisions.is_person`) is refused here with 403 on every route
-that takes ``by``, before the handler runs: the core's own checks do not refuse every such name on
-every route (``require_human`` knows only the reserved names), and ``createsuperuser`` can still
-create one. ``adduser`` refuses them too.
+A username that is not a person's id (:func:`literate.core.decisions.is_person`) cannot act. The
+reserved names (``agent``, ``system``, ``""``, and ``auto`` unless the eval flag allows it) are
+refused by the core's own checks on every route (``require_human``: 409 or 422), as a typed one was.
+The core does not refuse the others (``…-agent``, ``literate-cli``) on every route, so they are
+refused here with 403 before the handler runs. ``createsuperuser`` can still create such an
+account; ``adduser`` refuses them all.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from ninja.operation import Operation
 from pydantic import BaseModel
 
 from literate.core.decisions import is_person
+from literate.core.machine import RESERVED_APPROVERS
 
 BY = "by"
 """The name of the parameter, or body field, that says who did it."""
@@ -79,7 +81,7 @@ def _wrap(view: Callable[..., Any], query: bool, bodies: tuple[str, ...]) -> Cal
     @functools.wraps(view)
     def handler(request: HttpRequest, **values: Any) -> Any:
         who = actor(request)
-        if not is_person(who):
+        if not is_person(who) and who not in RESERVED_APPROVERS:
             raise HttpError(403, NOT_A_PERSON)
         if query:
             values[BY] = who

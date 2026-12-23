@@ -207,7 +207,7 @@ def test_person_refusals(client: TestClient, tmp_path: Path) -> None:
                 "by": FILTER_AGENT,
                 "rows": [{"paper": "p-abs", "decision": "include", "reason": "r"}],
             },
-            422,
+            403,
         ),
         ("/projects/filt/confirmations", {"by": HUMAN, "papers": ["p-abs"]}, 422),
         ("/projects/filt/checkpoints/review/submit", {"by": HUMAN}, 409),
@@ -345,7 +345,8 @@ def test_more_refusals(client: TestClient, tmp_path: Path) -> None:
         ("/projects/rev/answers/verify", {"by": HUMAN, "paper": "p-long", "question": "Q9"}),
     ):
         response = _as(client, str(body["by"]), "rev").post(path, json=body)
-        assert response.status_code == 422, (path, response.text)
+        agent = body["by"] == "review-agent"  # an account named like an agent: 403 (actor)
+        assert response.status_code == (403 if agent else 422), (path, response.text)
     assert len(flow.store.read("answers")) == before
 
 
@@ -445,7 +446,7 @@ def test_merges_route_retries_a_failed_merge(
     by_agent = _as(client, "search-agent", "merge").post(
         "/projects/merge/merges", json={"by": "search-agent"}
     )
-    assert by_agent.status_code == 409 and client.get("/projects/merge").json()["failed_merges"]
+    assert by_agent.status_code == 403 and client.get("/projects/merge").json()["failed_merges"]
     retried = client.post("/projects/merge/merges", json={"by": HUMAN})
     assert retried.status_code == 200, retried.text
     assert retried.json() == {"merges": [{"key": "plan_version", "version": 1, "merged": True}]}
@@ -499,7 +500,7 @@ def test_screening_guide_refusals(client: TestClient, tmp_path: Path) -> None:
     bad_rule = [{"criterion": "Z9", "text": "x"}]
     cases = [
         ("put", "/projects/filt/screening/guide", {"by": HUMAN, "rules": bad_rule}, 422),
-        ("put", "/projects/filt/screening/guide", {"by": "filter-agent", "rules": []}, 422),
+        ("put", "/projects/filt/screening/guide", {"by": "filter-agent", "rules": []}, 403),
         ("post", "/projects/filt/screening/guide/adopt", {"by": HUMAN, "version": 3}, 404),
         ("post", "/projects/filt/screening/notes", {"by": HUMAN, "text": "  "}, 422),
         (

@@ -746,9 +746,10 @@ each operation that takes `by` (a `?by=` query parameter, or a body model with a
 from the operation's signature, inside `X | None` and `Annotated` too) so the handler gets the session's username as `by`, whatever the
 client sent. A different name is ignored rather than refused (`decisions/562.md`).
 `tests/server/test_actor.py` checks every such route is wrapped and that no route takes a body the
-wrapper cannot read (a `dict`). A username that is not a person's id (`is_person`: `agent`, `auto`,
-`system`, `…-agent`, `literate-cli`) is refused by the wrapper with 403 before the handler runs, on
-every such route; `adduser` does not create one, though `createsuperuser` can. The web UI has no name box: the person
+wrapper cannot read (a `dict`). A username that is not a person's id cannot act: the reserved names
+(`agent`, `system`, `auto` without the eval flag) are refused by the core's checks as a typed one was
+(409 or 422); the others (`…-agent`, `literate-cli`), which the core does not refuse on every route,
+get 403 from the wrapper. `adduser` creates none of them, though `createsuperuser` can. The web UI has no name box: the person
 is `GET /api/auth/me`'s username (`App.tsx`), shown in the header, and the `literate.person` key is
 no longer read. A blind screening's adjudicator is whoever is logged in; a second person logs in
 as themselves (the systematic journey's `lee`, in a second browser context).

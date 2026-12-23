@@ -106,9 +106,11 @@ def test_a_read_only_member_cannot_screen(backend: ApiBackend, tmp_path: Path) -
     assert len(backend.open("filt").read("decisions")) == before
 
 
-@pytest.mark.parametrize("username", ["agent", "auto", "system", "filter-agent", "literate-cli"])
+@pytest.mark.parametrize("username", ["filter-agent", "literate-cli"])
 def test_an_account_named_like_an_agent_cannot_act(backend: ApiBackend, username: str) -> None:
-    """``createsuperuser`` can still make such an account; it cannot approve, upload or decide."""
+    """``createsuperuser`` can still make such an account; it cannot approve, upload or decide.
+    The reserved names are refused by the core
+    (``tests/api/test_app.py::test_approve_needs_a_person``)."""
     backend.create("demo")
     backend.own("demo", username, members.REVIEWER)
     client = backend.client(user=username)
