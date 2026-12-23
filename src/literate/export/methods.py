@@ -54,6 +54,7 @@ from literate.core.decisions import (
 from literate.core.guide import GUIDE_ADOPTED, adopted_guide
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
+from literate.core.miss_rate import miss_rate
 from literate.core.model_changes import model_changes
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
@@ -371,6 +372,8 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
         f"{num(len(adjudications), 'adjudications')}" + (f", by {', '.join(by)}." if by else "."),
         "",
     )
+    if stage == FILTER:
+        _miss_rate(doc, store)
     if stage == FULLTEXT:
         reasons = Counter(
             f.decision.criterion for f in final.values() if f.decision.decision == "exclude"
@@ -387,6 +390,45 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
     if stage == FILTER:
         _calibration(doc, store)
     return {"agent": len(agent), "unchecked": unchecked, "overturns": overturned}
+
+
+def _miss_rate(doc: _Doc, store: Store) -> None:
+    """The measured miss rate of title-and-abstract screening (H13-9): the checked sample of the
+    agent's excludes and what it says about recall, or that no check was made."""
+    check = miss_rate(store)
+    if check is None or not check.checked:
+        started = "" if check is None else " A check was started but none of its sample is decided."
+        doc.add(
+            "Miss-rate check: no sample of the records the agent excluded was checked by a "
+            f"person, so the share of relevant records it excluded is not measured.{started}",
+            "",
+        )
+        return
+
+    def num(value: object, key: str) -> str:
+        return doc.n(value, "../events.jsonl", f"miss_rate.{key}")
+
+    def pct(value: float | None, key: str) -> str:
+        return num(None if value is None else f"{value * 100:.1f}%", key)
+
+    left = len(check.remaining)
+    doc.add(
+        f"Miss-rate check: {num(len(check.sample), 'sample')} of the "
+        f"{num(check.population, 'population')} records the agent had excluded without a "
+        "person's decision were drawn at random (seeded) and screened by "
+        f"{', '.join(check.checkers)}, who saw the agent's verdict. Of the "
+        f"{num(len(check.checked), 'checked')} checked, {num(len(check.misses), 'misses')} "
+        "should not have been excluded"
+        + (f" ({left} of the sample not yet checked)." if left else "."),
+        f"Estimated share of the agent's excludes that are relevant: {pct(check.rate, 'rate')} "
+        f"(95% Wilson interval {pct(check.rate_low, 'rate_low')} to "
+        f"{pct(check.rate_high, 'rate_high')}). Estimated recall of this screening, with "
+        f"{num(check.included, 'included')} records included and "
+        f"{num(check.unchecked_excludes, 'unchecked')} agent excludes left unchecked: "
+        f"{pct(check.recall, 'recall')} ({pct(check.recall_low, 'recall_low')} to "
+        f"{pct(check.recall_high, 'recall_high')}).",
+        "",
+    )
 
 
 def _calibration(doc: _Doc, store: Store) -> None:

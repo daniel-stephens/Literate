@@ -22,6 +22,7 @@ from literate.api.screening import (
     Decisions,
     GuideAdoption,
     GuideIn,
+    MissRateStart,
     ScreeningNoteIn,
 )
 
@@ -76,6 +77,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     ) -> dict[str, Any]:
         """A person goes ahead after a failed blind check, with a reason the checklist reports."""
         return routes.accept_blind_check(ctx, slug, body)
+
+    @api.post("/projects/{slug}/screening/miss-rate")
+    def start_miss_rate(request: HttpRequest, slug: str, body: MissRateStart) -> dict[str, Any]:
+        """A person starts a miss-rate check: a random sample of the agent's excludes (H13-9)."""
+        return routes.start_miss_rate(ctx, slug, body)
 
     @api.get("/projects/{slug}/screening/overturns")
     def screening_overturns(request: HttpRequest, slug: str) -> dict[str, Any]:

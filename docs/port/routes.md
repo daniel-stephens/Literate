@@ -56,6 +56,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/screening/guide/{version}` | `screening.screening_guide_version` | H10-4d | no | no |
 | POST | `/projects/{slug}/screening/guide/draft` | `screening.draft_screening_guide` | H10-4d | write | no |
 | POST | `/projects/{slug}/screening/check/accept` | `screening.accept_blind_check` | H10-4d | write | no |
+| POST | `/projects/{slug}/screening/miss-rate` | `screening.start_miss_rate` | H10-4d | write | no |
 | GET | `/projects/{slug}/screening/overturns` | `screening.screening_overturns` | H10-4d | no | no |
 | POST | `/projects/{slug}/screening/rescreen` | `screening.rescreen_job` | H10-4d | write | no |
 | GET | `/projects/{slug}/screening/rounds` | `screening.screening_rounds` | H10-4d | no | no |

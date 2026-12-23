@@ -1266,6 +1266,25 @@ its latest human decision. It reports the papers labelled and screened, `n` comp
 compared) and the disagreements. A send-back voids only the agent's side. `show <slug> filter`
 prints the calibration line and each disagreement.
 
+## A measured miss rate (`literate.core.miss_rate`, H13-9a)
+
+How many relevant papers the agent excluded on its own is measured, not assumed. A person starts a
+check (`start_check(store, by, size=30)`, `POST /projects/{slug}/screening/miss-rate`): the sample is
+the first `size` of `agent_alone_excludes` (papers the agent excluded at title-and-abstract
+screening that no person has decided) in a seeded order (`<slug>:miss-rate-v<protocol>:<nth
+check>`), recorded with the population's size in a `miss_rate.started` event. It is refused for a
+non-person, when there is no such paper, and while an earlier check has papers left. The person
+screens the sampled papers with ordinary decisions; `miss_rate(store)` reads the latest check from
+the log: the sampled papers a person decided after the start (`checked`), those not excluded
+(`misses`: `include` or `unsure`), the estimated share missed `m / n` with its 95% Wilson interval
+(`wilson`), and the estimated recall `I / (I + p * U)` with the interval the share's bounds give,
+where `I` is the papers finally included at the stage and `U` the agent's excludes still without a
+person's decision. Nothing is estimated before one paper is checked. The filter checkpoint's view
+carries the state as `miss_rate`, and `methods.md` reports the sample, the misses, both estimates
+with their intervals and who checked (each number linked, `miss_rate.*`), or says that no check
+was made. The checker sees the agent's verdict: it is a check of the agent's excludes, not a
+blind second screening. It never blocks approval.
+
 ## Calibration first, human checks at approval (H3-2c)
 
 `run_filter` begins with the calibration (rule 5). While a paper of the calibration sample has no

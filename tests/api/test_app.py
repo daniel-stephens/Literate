@@ -208,6 +208,8 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/screening/rounds"),
         # a person's reason to go ahead after a failed blind check; refused for an agent (H3-6)
         ("POST", "/projects/{slug}/screening/check/accept"),
+        # a person draws a sample of the agent's excludes to check: an event, no decision (H13-9)
+        ("POST", "/projects/{slug}/screening/miss-rate"),
         # re-screens the agent's own stale decisions and submits; never approves (H3-7)
         ("POST", "/projects/{slug}/screening/rescreen"),
         ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)

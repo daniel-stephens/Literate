@@ -29,6 +29,7 @@ from literate.core.dual import hidden_verdicts, is_dual, shown_final_decisions
 from literate.core.flow import full_runs, queries_approval
 from literate.core.holdout import check_state
 from literate.core.learning import learning_needs
+from literate.core.miss_rate import miss_rate
 from literate.core.models import PaperRecord
 from literate.core.prisma import identification
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml
@@ -413,6 +414,19 @@ def _show_filter(store: Store, out: View) -> None:
         f"final: {totals['include']} include, {totals['exclude']} exclude, "
         f"{totals['unsure']} unsure ({by_people} by people)",
     )
+    measured = miss_rate(store)
+    if measured is not None:  # a person started a miss-rate check (H13-9)
+        out.fact(
+            "miss_rate",
+            {
+                **measured.model_dump(mode="json"),
+                "complete": measured.complete,
+                "remaining": list(measured.remaining),
+            },
+            f"miss-rate check: {len(measured.checked)} of {len(measured.sample)} checked, "
+            f"{len(measured.misses)} missed"
+            + ("" if measured.recall is None else f", estimated recall {measured.recall:.2f}"),
+        )
     due = checks_due(store)
     out.fact(
         "checks_due",
