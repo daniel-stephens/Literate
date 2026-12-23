@@ -562,8 +562,9 @@ program on it, image on stdin and text on stdout, with the languages of `LITERAT
 list; the library shows "Read by OCR" and the viewer names the pages. A page OCR fails on, and
 pages past the limit, are `ocr: …` warnings in the event; such a page keeps its own text and is
 counted by `text_problems` as before. Without `tesseract` on the machine `reader()` is `None` and
-nothing changes, except that the "no text on any page" failure says text recognition is not
-installed. Attachments are read without OCR. Any failure, during
+no page is read by OCR; the "no text on any page" failure says why (text recognition is not
+installed, found nothing, or was not tried because the pages are not scans). A page larger than
+40 million pixels at 300 dpi is drawn at a lower resolution (`page_dpi`). Attachments are read without OCR. Any failure, during
 extraction or while writing, records `ingest.failed` with the reason (and `pages_written` when a
 page map was left without its paper; ingesting the same bytes again rewrites it), writes no paper
 record and raises `IngestError`. Encrypted PDFs are recognised by pdfminer's exception classes along

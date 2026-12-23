@@ -28,6 +28,9 @@ DPI = 300
 """The resolution a page is drawn at; Tesseract is built for print at about this."""
 PAGE_TIMEOUT = 120
 """Seconds one page may take before it is given up on."""
+MAX_PIXELS = 40_000_000
+"""The most pixels a page is drawn with: a larger page (a poster, a map, a PDF that declares a huge
+page) is drawn at a lower resolution, so drawing it cannot use up the worker's memory."""
 MAX_PAGES = 200
 """The most pages of one PDF read by OCR (a scanned book would hold a worker for an hour)."""
 MAX_TEXT_CHARS = 200
@@ -63,12 +66,13 @@ def read_page(page: Any, program: str, langs: str = DEFAULT_LANGS) -> str:
         OcrError: the page could not be drawn, or ``program`` failed or took too long.
     """
     try:
-        image = page.to_image(resolution=DPI).original.convert("L")
+        dpi = page_dpi(float(page.width), float(page.height))
+        image = page.to_image(resolution=dpi).original.convert("L")
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
     except Exception as exc:
         raise OcrError(f"the page could not be drawn: {type(exc).__name__}: {exc}") from exc
-    command = [program, "stdin", "stdout", "-l", langs, "--dpi", str(DPI)]
+    command = [program, "stdin", "stdout", "-l", langs, "--dpi", str(dpi)]
     try:
         done = subprocess.run(
             command, input=buffer.getvalue(), capture_output=True, timeout=PAGE_TIMEOUT, check=False
@@ -84,6 +88,15 @@ def read_page(page: Any, program: str, langs: str = DEFAULT_LANGS) -> str:
         )
     # Tesseract ends each page with a form feed
     return done.stdout.decode("utf-8", errors="replace").replace("\f", "").strip()
+
+
+def page_dpi(width: float, height: float) -> int:
+    """The resolution a page of ``width`` by ``height`` points is drawn at: :data:`DPI`, or less
+    for a page that would take more than :data:`MAX_PIXELS` at it."""
+    pixels = width * height * (DPI / 72) ** 2
+    if pixels <= MAX_PIXELS:
+        return DPI
+    return max(1, int(DPI * (MAX_PIXELS / pixels) ** 0.5))
 
 
 def wants_ocr(text: str, images: Sequence[dict[str, Any]], width: float, height: float) -> bool:

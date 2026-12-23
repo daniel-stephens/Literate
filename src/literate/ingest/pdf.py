@@ -168,7 +168,8 @@ def extract_pages(data: bytes, ocr: PageReader | None = None) -> Extraction:
         if ocr is None:
             why = "it may be scanned images, and text recognition (Tesseract) is not installed"
         elif tried:
-            why = f"text recognition found none on the {tried} scanned pages either"
+            scanned_pages = "scanned page" if tried == 1 else f"{tried} scanned pages"
+            why = f"text recognition found none on the {scanned_pages} either"
         else:
             why = "the pages are not scanned images, so text recognition was not tried"
         raise NoTextError(f"no text on any of {len(pages)} pages; {why}")

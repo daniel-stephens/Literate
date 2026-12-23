@@ -119,7 +119,7 @@ def test_why_a_pdf_has_no_text() -> None:
     with pytest.raises(NoTextError, match="text recognition \\(Tesseract\\) is not installed"):
         extract_pages(scan)
     read, _ = _fake("")
-    with pytest.raises(NoTextError, match="found none on the 1 scanned pages either"):
+    with pytest.raises(NoTextError, match="found none on the scanned page either"):
         extract_pages(scan, read)
     with pytest.raises(NoTextError, match="not scanned images"):
         extract_pages(make_pdf([[]]), read)
@@ -154,8 +154,35 @@ def test_ingest_records_the_pages_read_by_ocr(
     assert event.kind == "ingest.done" and event.data["ocr_pages"] == [2]
 
 
+def test_a_page_ocr_fails_on_is_flagged_as_a_page_without_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def read(page: Any) -> str:
+        raise ocr.OcrError("tesseract failed (1): no message")
+
+    monkeypatch.setattr(ocr, "reader", lambda: read)
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    store.add_file("mixed.pdf", join_pdfs(make_pdf([TEXT_PAGE]), make_scanned_pdf([PROSE, PROSE])))
+    paper = ingest_file(store, "mixed.pdf").paper
+    assert paper.ocr_pages == []
+    # as before OCR: pages without text, not pages that "could not be read at all"
+    assert paper.text_problems == ["2 pages have no text out of 3: they may be scanned images."]
+    assert len(store.read("events")[-1].data["warnings"]) == 2
+
+
+def test_a_very_large_page_is_drawn_at_a_lower_resolution() -> None:
+    assert ocr.page_dpi(612, 792) == ocr.DPI  # US Letter
+    assert ocr.page_dpi(2384, 3370) < ocr.DPI  # A0
+    for width, height in [(2384, 3370), (14400, 14400)]:
+        dpi = ocr.page_dpi(width, height)
+        assert width * height * (dpi / 72) ** 2 <= ocr.MAX_PIXELS
+    assert ocr.page_dpi(1e7, 1e7) == 1
+
+
 class _Page:
     """A page that draws as a small white picture."""
+
+    width, height = 612.0, 792.0
 
     def to_image(self, resolution: int) -> Any:
         from PIL import Image
