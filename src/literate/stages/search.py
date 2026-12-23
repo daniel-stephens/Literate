@@ -13,7 +13,7 @@ nothing is submitted in its place. Approving the queries and running them is H2-
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -374,11 +374,11 @@ def prepare_plan_edit(
     if not isinstance(edit, PlanChanges):
         if not edit:
             raise QueryPlanError("no queries to change")
-        _known({name: query for name, query in edit.items()})
+        _known(edit.items())
         edit = changes_from_mapping(plan, edit)
     if not edit.touches_queries and edit.concepts is None:
         raise QueryPlanError("no queries to change")
-    _known({c.database: c.query for c in edit.queries})
+    _known((c.database, c.query) for c in edit.queries)  # every change, not one per database
     queries = list(plan.queries)
 
     def position(database: str, query: str, verb: str) -> int:
@@ -392,9 +392,7 @@ def prepare_plan_edit(
         del queries[position(gone.database, gone.query, "remove")]
     for change in edit.queries:
         if change.was is None:
-            added = PlannedQuery(
-                database=change.database, query=change.query, rationale=f"Added by {by}."
-            )
+            added = _planned(change.database, change.query, f"Added by {by}.")
             last = max(
                 (i for i, q in enumerate(queries) if q.database == change.database), default=None
             )
@@ -402,9 +400,7 @@ def prepare_plan_edit(
             continue
         index = position(change.database, change.was, "replace")
         if query_key(change.database, change.query) != query_key(change.database, change.was):
-            queries[index] = PlannedQuery(
-                database=change.database, query=change.query, rationale=f"Edited by {by}."
-            )
+            queries[index] = _planned(change.database, change.query, f"Edited by {by}.")
     if not queries:
         raise QueryPlanError("a plan needs at least one query; add one before removing the last")
     update: dict[str, Any] = {"queries": queries}
@@ -413,14 +409,49 @@ def prepare_plan_edit(
     try:
         return QueryPlan(**{**plan.model_dump(), **update})
     except ValidationError as exc:
-        problem = exc.errors()[0]
-        where = ".".join(str(p) for p in problem["loc"])
-        message = str(problem["msg"]).removeprefix("Value error, ")
-        raise QueryPlanError(f"{where}: {message}" if where else message) from exc
+        raise _plan_error(exc) from exc
 
 
-def _known(queries: Mapping[str, str]) -> None:
-    for name, query in queries.items():
+def _plan_error(exc: ValidationError, about: str = "") -> QueryPlanError:
+    problem = exc.errors()[0]
+    where = ".".join(str(p) for p in problem["loc"])
+    message = str(problem["msg"]).removeprefix("Value error, ")
+    return QueryPlanError(f"{about}{where}: {message}" if where else f"{about}{message}")
+
+
+def _planned(database: str, query: str, rationale: str) -> PlannedQuery:
+    """A person's query for the plan; an overlong one is a :class:`QueryPlanError`."""
+    try:
+        return PlannedQuery(database=database, query=query, rationale=rationale)
+    except ValidationError as exc:
+        raise _plan_error(exc, f"the query for {database}: ") from exc
+
+
+def edit_counts(before: QueryPlan, edit: PlanChanges) -> dict[str, Any]:
+    """What a person's ``edit`` of the plan ``before`` did, for the ``query_plan.edited`` event,
+    counted from the edit itself: a query replacing another with a different text is ``edited``,
+    one without ``was`` is ``added``, one in ``remove`` is ``removed``; ``databases`` are those
+    of these queries. (Counting from the plans before and after would call an unrelated removal
+    and addition one edit.)"""
+    edited = [
+        c
+        for c in edit.queries
+        if c.was is not None and query_key(c.database, c.query) != query_key(c.database, c.was)
+    ]
+    added = [c for c in edit.queries if c.was is None]
+    touched = [c.database for c in (*edited, *added)] + [r.database for r in edit.remove]
+    return {
+        "databases": sorted(set(touched)),
+        "edited": len(edited),
+        "added": len(added),
+        "removed": len(edit.remove),
+        "concepts": edit.concepts is not None and edit.concepts != before.concepts,
+        "checked": bool(touched),
+    }
+
+
+def _known(queries: Iterable[tuple[str, str]]) -> None:
+    for name, query in queries:
         if name not in FACTORIES:
             raise QueryPlanError(
                 f"unknown database {name!r}; expected one of {', '.join(FACTORIES)}"
@@ -453,9 +484,10 @@ def edit_query_plan(
     plan = prepare_plan_edit(flow, edit, by)  # refuses when there is no plan
     previous = store.list_versions("query_plan")[-1]
     before = plan_from_yaml(store.read_version("query_plan", previous))
-    old = {query_key(q.database, q.query) for q in before.queries}
-    new = {query_key(q.database, q.query) for q in plan.queries}
-    if old != new:
+    if not isinstance(edit, PlanChanges):
+        edit = changes_from_mapping(before, edit)
+    counts = edit_counts(before, edit)
+    if counts["checked"]:
         seeds = [store.read_paper(paper_id) for paper_id in store.list_papers()]
         plan = check_plan(store, plan, seeds, provider or review_connectors(store), by=by)
     version = store.write_version("query_plan", plan_to_yaml(plan))
@@ -465,17 +497,7 @@ def edit_query_plan(
             kind=PLAN_EDITED,
             stage=CHECKPOINT,
             by=by,
-            data={
-                "version": version,
-                "from": previous,
-                "databases": sorted({database for database, _ in old ^ new}),
-                # a replaced query is one gone and one new: counted as edited, not as both
-                "edited": min(len(new - old), len(old - new)),
-                "added": max(len(new - old) - len(old - new), 0),
-                "removed": max(len(old - new) - len(new - old), 0),
-                "concepts": plan.concepts != before.concepts,
-                "checked": old != new,
-            },
+            data={"version": version, "from": previous, **counts},
         ),
     )
     return version
@@ -520,7 +542,29 @@ def _first_message(
             f"found and missed. If notes from the reviewer are present, revise it as they ask:\n"
             f"{previous.rstrip()}{cut}"
         )
+        own = _own_queries(text)
+        if own:
+            parts.append(
+                "The person added or edited these queries themselves (their rationale says so):\n"
+                + "\n".join(f"- {database}: {query}" for database, query in own)
+                + "\nSubmit one query per database, as always: where the person has a query on "
+                "a database, build on theirs rather than dropping what it searches for."
+            )
     return "\n\n".join(parts)
+
+
+def _own_queries(text: str) -> list[tuple[str, str]]:
+    """The queries of a stored plan that a person added or edited (by their rationale), for the
+    agent's message; none when the plan cannot be read."""
+    try:
+        plan = plan_from_yaml(text)
+    except QueryPlanError:
+        return []
+    return [
+        (q.database, q.query)
+        for q in plan.queries
+        if q.rationale and q.rationale.startswith(("Added by ", "Edited by "))
+    ]
 
 
 def _summary(plan: QueryPlan, version: int) -> str:

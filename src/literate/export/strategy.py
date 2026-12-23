@@ -319,7 +319,7 @@ def _plan(store: Store, events: list[Event], merge: Event) -> PlanSearch:
         plan = plan_from_yaml(store.read_version("query_plan", version))
     except UnknownRecordError as exc:
         # the runs still say what was searched (identification lists the plan in missing_plans);
-        # the plan's concepts and seed check are lost. Newest run per database, in run order.
+        # the plan's concepts and seed check are lost. Newest run per query, in run order.
         runs = {query_key(run.database, run.query): run for run in full_runs(store, version)}
         first = next(iter(runs.values()), None)
         return PlanSearch(

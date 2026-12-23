@@ -273,6 +273,7 @@ def test_sent_back_path(flow: ProjectFlow, tracker: CostTracker) -> None:
     assert NOTES_HEADING in task.system and "add PubMed with MeSH terms" in task.system
     first = task.messages[0].content
     assert "The latest plan (v1)" in first  # the agent can see what it is asked to revise
+    assert "The person added or edited" not in first  # nothing in v1 is the person's
     assert '("large language model" OR LLM) AND "long context"' in first
     assert "total: 287135" in first and "found_seeds:" in first and "- p-doi" in first
     plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
@@ -959,6 +960,11 @@ def test_a_second_query_on_a_database_is_checked_run_and_merged(
     assert results.summary.count("arxiv ") == 2  # both arXiv queries are in the summary
     assert [r.run_id for r in plan_runs(flow.store, version)] == [r.run_id for r in results.runs]
     flow.approve("gather.search", by=HUMAN)  # the merge takes all three runs' records
+    from literate.core.flow import PAPERS_MERGED
+
+    (merged,) = _events(flow, PAPERS_MERGED)
+    assert merged.data["identified"] == sum(len(r.records) for r in results.runs)
+    assert len(results.runs[2].records) > 0  # the second arXiv query's records are among them
 
 
 def test_resuming_runs_only_the_query_whose_run_failed(
@@ -1018,6 +1024,17 @@ def test_a_person_replaces_and_removes_named_queries(
     event = _events(flow, PLAN_EDITED)[-1]
     assert (event.data["edited"], event.data["added"], event.data["removed"]) == (1, 0, 1)
     assert event.data["databases"] == ["arxiv", "openalex"]
+    # a removal and an unrelated addition are recorded as that, not as one edit
+    swap = PlanChanges(
+        queries=(QueryChange(database="openalex", query="long context"),),
+        remove=(QueryRef(database="arxiv", query="ti:evaluation"),),
+    )
+    edit_query_plan(flow, swap, by=HUMAN, provider=Provider())
+    event = _events(flow, PLAN_EDITED)[-1]
+    assert (event.data["edited"], event.data["added"], event.data["removed"]) == (0, 1, 1)
+    assert event.data["databases"] == ["arxiv", "openalex"] and event.data["checked"] is True
+    version = flow.store.list_versions("query_plan")[-1]
+    plan = plan_from_yaml(flow.store.read_version("query_plan", version))
 
     def refused(edit: Any, match: str) -> None:
         with pytest.raises(QueryPlanError, match=match):
@@ -1027,14 +1044,45 @@ def test_a_person_replaces_and_removes_named_queries(
     refused(PlanChanges(remove=everything), "needs at least one query")
     gone = QueryRef(database="openalex", query=OPENALEX)
     refused(PlanChanges(remove=(gone,)), "no such query on openalex to remove")
+    edit_query_plan(  # two arXiv queries again, for the refusal below
+        flow,
+        PlanChanges(queries=(QueryChange(database="arxiv", query="ti:two"),)),
+        by=HUMAN,
+        provider=Provider(),
+    )
+    version = flow.store.list_versions("query_plan")[-1]
     missing = QueryChange(database="arxiv", query="x", was="never there")
     refused(PlanChanges(queries=(missing,)), "no such query on arxiv to replace")
     again = QueryChange(database="arxiv", query=ARXIV)
     refused(PlanChanges(queries=(again,)), "the same query twice on arxiv")
     refused(PlanChanges(), "no queries to change")
+    # every change is checked, not the last one per database; an overlong query is refused too
+    blank = (QueryChange(database="arxiv", query="  "), QueryChange(database="arxiv", query="x"))
+    refused(PlanChanges(queries=blank), "the query for arxiv is empty")
+    long = QueryChange(database="arxiv", query="x" * 1001)
+    refused(PlanChanges(queries=(long,)), "the query for arxiv: query: String should have at most")
+    edited_long = QueryChange(database="arxiv", query="y" * 1001, was=ARXIV)
+    refused(PlanChanges(queries=(edited_long,)), "the query for arxiv: query: String should have")
     # the form from before H13-1b cannot say which of two arXiv queries it replaces
     refused({"arxiv": "ti:other"}, "arxiv has 2 queries; say which one to replace")
     assert flow.store.list_versions("query_plan")[-1] == version  # refusals wrote nothing
+
+
+def test_after_a_send_back_the_agent_is_told_which_queries_are_the_persons(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.stages.search import PlanChanges, QueryChange
+
+    _planned(flow, tracker)
+    own = PlanChanges(queries=(QueryChange(database="arxiv", query="ti:benchmark"),))
+    edit_query_plan(flow, own, by=HUMAN, provider=Provider())
+    flow.send_back("gather.search", "tighten openalex", by=HUMAN)
+    outcome, runtime, _ = _run(flow, tracker, FakeTurn.final(_output()))
+    first = runtime.tasks[0].messages[0].content
+    assert "The person added or edited these queries themselves" in first
+    assert "- arxiv: ti:benchmark" in first and f"- arxiv: {ARXIV}" not in first
+    assert "Submit one query per database, as always" in first
+    assert outcome.ok  # one query per database again
 
 
 def test_a_person_replaces_the_keywords_and_no_search_runs(

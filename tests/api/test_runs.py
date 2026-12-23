@@ -165,6 +165,8 @@ def test_the_person_edits_the_queries(
         ({"remove": [{"database": "arxiv", "query": "never there"}]}, "no such query"),
         ({"concepts": [{"name": "LLM", "terms": []}]}, "concepts:"),
         ({}, "no queries to change"),
+        # an overlong query is a refusal (422), not a server error
+        ({"queries": [{"database": "arxiv", "query": "x" * 1001, "add": True}]}, "at most 1000"),
     ):
         refused = client.put(url, json={"by": HUMAN, **body})
         assert refused.status_code == 422 and message in refused.json()["detail"], body

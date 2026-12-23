@@ -310,7 +310,7 @@ export interface PilotCheck {
   missed_seeds: string[];
 }
 
-/** A query plan (``query_plan.vNNN.yaml``): concept blocks and one query per database. */
+/** A query plan (``query_plan.vNNN.yaml``): concept blocks and one or more queries per database. */
 export interface QueryPlan {
   protocol_version: number;
   concepts: { name: string; terms: string[] }[];

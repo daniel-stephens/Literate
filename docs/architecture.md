@@ -1032,8 +1032,10 @@ the text with whitespace collapsed; at most 5 on one). A replaced query's ration
 "Edited by <person>." and an added one's "Added by <person>."; an added query goes after its
 database's last. When a query changed, every query is checked again (pilot runs by that person);
 an edit of the concepts alone runs nothing and the checks stand. The `query_plan.edited` event
-records the versions, the databases touched, how many queries were edited, added and removed,
-whether the concepts changed and whether the plan was checked. A `database -> query` mapping (the
+records the versions, the databases touched, how many queries were edited, added and removed
+(counted from the edit itself, `edit_counts`), whether the concepts changed and whether the plan
+was checked. After a send-back the agent's first message lists the queries a person added or
+edited and asks it to build on them; it still submits one query per database (#595). A `database -> query` mapping (the
 form from before H13-1b) still replaces a database's one query or adds a first one, and is refused
 when the database has several. Full runs are matched to a plan's queries by `query_key`, not by
 database: `plan_runs`, resuming in `run_searches` (only the query whose run failed is run again)
