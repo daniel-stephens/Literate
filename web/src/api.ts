@@ -227,6 +227,9 @@ export interface Paper {
   has_text?: boolean;
   /** The record has an abstract (the filter agent screens on the title and the abstract). */
   has_abstract?: boolean;
+  /** What is wrong with the text read from the PDF, a sentence each; empty or absent when it read
+   * well (H13-11). */
+  text_problems?: string[];
 }
 
 /** Sent on ``window`` when a paper's record changed in the viewer, so open library lists reload. */

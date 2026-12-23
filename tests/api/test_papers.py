@@ -72,6 +72,9 @@ def test_list(client: TestClient) -> None:
     assert found["has_abstract"] is True
     upload = next(p for p in papers.values() if p["has_pdf"])
     assert upload["has_text"] is True and upload["pages"] == 2 and upload["found_via"] == "upload"
+    # H13-11: what was wrong with the text read from the PDF (nothing here), for every paper
+    assert upload["text_problems"] == [] and found["text_problems"] == []
+    assert client.get(f"/projects/demo/papers/{upload['id']}").json()["text_problems"] == []
 
 
 def test_one_paper(client: TestClient) -> None:

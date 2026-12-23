@@ -83,6 +83,10 @@ class PaperRecord(StoreModel):
     text_path: str | None = None
     """Relative path of the page-text file under ``text/``, once ingested."""
     page_count: int | None = Field(default=None, ge=0)
+    text_problems: list[str] = Field(default_factory=list)
+    """What is wrong with the text read from the PDF, one sentence each (H13-11,
+    :func:`literate.ingest.quality.text_problems`); empty when it read well, and for a paper
+    ingested before the check existed."""
     added: datetime = Field(default_factory=utcnow)
 
 
