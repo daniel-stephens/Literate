@@ -4,6 +4,7 @@
 // There is no sign-up: an admin creates accounts on the server (README, "Accounts").
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, onLoggedOut, type Account } from "./api";
+import { DataUseLink } from "./DataUse";
 
 /** What the app gets once someone is logged in. */
 export interface Session {
@@ -195,6 +196,9 @@ function LogInForm({ note, onLoggedIn }: { note: string | null; onLoggedIn: (acc
         {busy ? "Logging in…" : "Log in"}
       </button>
       <p className="hint">No account? Ask the person who runs this server to create one.</p>
+      <p className="hint">
+        <DataUseLink />
+      </p>
     </form>
   );
 }

@@ -720,6 +720,20 @@ that cannot be written is logged, never raised. Rows are append-only from the ap
 its queryset refuse update and delete); `record.prune`, run by `pruneactivity`, deletes the rows
 older than `LITERATE_ACTIVITY_DAYS`. `python -m literate_server activity` prints them, newest first.
 
+### Where your papers go (`literate_server.routes.data_use`, H12-4b)
+
+`GET /api/data-use` (any logged-in person) is built at each request from the running server's
+config, so it cannot go stale: the ready runtimes of `literate.api.config.server_config` (the
+scripted fake excluded) with each one's host (`OPENAI_BASE_URL` or `literate.api.config`'s OpenAI
+address for `openai` and `codex`, `ANTHROPIC_BASE_URL` or its Anthropic address for `anthropic` and
+`claude_agent_sdk`, `LITERATE_LOCAL_BASE_URL` for `local`) and model names; what each stage sends
+(`data_use.STAGES`, a fact of the code); the databases that can run, each host taken from its
+connector module's own URL constant; `LITERATE_FILES_DIR`, the database's host and `BACKUP_BUCKET`;
+and `LITERATE_DATA_POLICY` (text, or the path of a file) as is, or a "not written yet" line. Never
+a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `/data-use` outside
+`SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
+to log in.
+
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
 The routes' logic is in `literate.api` (no web framework); the Django server declares them under

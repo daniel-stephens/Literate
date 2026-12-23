@@ -190,6 +190,22 @@ The compose files set `LITERATE_TRUSTED_PROXY=1`: Caddy is the only way in (the 
 no port) and replaces any `X-Forwarded-For` a client sends. Never set it on a server a client can
 reach directly, or a client could pick its own address. Without it the address is the connection's.
 
+### Where your papers go
+
+The page "Where your papers go" (`/data-use`, linked from the header and the log-in page; its
+content needs a login) tells researchers where their papers and questions are sent. The server
+builds it from its own settings at each request: the model providers it can run with and their
+hosts (`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` change them), what each stage sends, the
+databases searches go to (only with `LITERATE_SEARCH=on`), where files are kept, and two settings
+that exist only for this page. Before researchers get access, confirm your organisation's rules on
+sending unpublished material to a model provider and put them in `LITERATE_DATA_POLICY`
+(SPEC §7 release gates):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LITERATE_DATA_POLICY` | unset | the organisation's rules, shown as is: the text itself on one line, or the absolute path of a UTF-8 file inside the container (mount it with a volume). Unset, the page says the policy has not been written yet |
+| `BACKUP_BUCKET` | unset | the S3 bucket of the backups (section 5), named on the page; unset, the page says no bucket is named |
+
 ### Upload limits
 
 Every route that takes a file or a large body checks its type and its size, and refuses with 422
