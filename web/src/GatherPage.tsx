@@ -499,9 +499,9 @@ function queryNames(queries: { database: string }[]): string[] {
 
 type ConceptDraft = { name: string; terms: string };
 
-/** Keywords as typed, one per line or separated by semicolons, without blanks or repeats. */
+/** Keywords as typed, one per line, without blanks or repeats. */
 function termsOf(text: string): string[] {
-  return [...new Set(text.split(/[\n;]/).map((t) => t.trim()).filter(Boolean))];
+  return [...new Set(text.split("\n").map((t) => t.trim()).filter(Boolean))];
 }
 
 /**
@@ -526,8 +526,9 @@ function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; sa
     changed.some((c) => !c.query.trim()) ||
     added.some((a) => !a.query.trim()) ||
     (newConcepts !== null && (newConcepts.length === 0 || newConcepts.some((c) => !c.name || c.terms.length === 0)));
-  const queryEditing = Object.keys(drafts).length + added.length + removed.length > 0;
-  const open = queryEditing || concepts !== null;
+  const open = Object.keys(drafts).length + added.length + removed.length > 0 || concepts !== null;
+  // what the save will do, from what will be sent: only keywords, or queries to check again
+  const keywordsOnly = queriesTouched === 0 && concepts !== null;
   const cancel = () => {
     setDrafts({});
     setRemoved([]);
@@ -560,8 +561,8 @@ function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; sa
       </div>
       {concepts === null ? (
         <ul className="concepts">
-          {plan.concepts.map((concept) => (
-            <li key={concept.name}>
+          {plan.concepts.map((concept, i) => (
+            <li key={i}>
               <strong>{concept.name}</strong>: {concept.terms.join(" · ")}
             </li>
           ))}
@@ -675,13 +676,13 @@ function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; sa
       {edit && open && (
         <div className="query-save">
           <button type="button" disabled={!edit.named || invalid || (queriesTouched === 0 && !conceptsChanged)} onClick={() => void save()}>
-            {!queryEditing ? "Save the keywords" : changed.length <= 1 && added.length + removed.length === 0 ? "Save and check the query" : "Save and check the queries"}
+            {keywordsOnly ? "Save the keywords" : changed.length <= 1 && added.length + removed.length === 0 ? "Save and check the query" : "Save and check the queries"}
           </button>
           <button type="button" className="secondary" onClick={cancel}>
             Cancel
           </button>
           <span className="hint">
-            {!queryEditing
+            {keywordsOnly
               ? "Saving keywords runs no search."
               : "Every query runs once on its database when you save. Save before you approve."}
           </span>

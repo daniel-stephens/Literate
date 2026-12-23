@@ -444,11 +444,15 @@ describe("Gather page", () => {
     expect(save).toBeDisabled(); // nothing changed yet
     const terms = screen.getByRole("textbox", { name: "Keywords of concept 1" });
     expect(terms).toHaveValue("large language model\nLLM");
-    await userEvent.type(terms, "\nfoundation model; LLM");
+    await userEvent.type(terms, "\nfoundation model; FM\nLLM"); // a semicolon is part of a keyword
     await userEvent.click(screen.getByRole("button", { name: "Add a concept" }));
     expect(save).toBeDisabled(); // the new concept has no name or keywords yet
     await userEvent.type(screen.getByRole("textbox", { name: "Concept 2" }), "evaluation");
     await userEvent.type(screen.getByRole("textbox", { name: "Keywords of concept 2" }), "benchmark");
+    expect(screen.getByText("Saving keywords runs no search.")).toBeInTheDocument();
+    // a query opened and left as it was does not make this a save that runs searches
+    await userEvent.click(screen.getByRole("button", { name: "Edit the arXiv query" }));
+    expect(screen.getByRole("button", { name: "Save the keywords" })).toBeEnabled();
     expect(screen.getByText("Saving keywords runs no search.")).toBeInTheDocument();
     await userEvent.click(save);
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
@@ -456,7 +460,7 @@ describe("Gather page", () => {
       queries: [],
       remove: [],
       concepts: [
-        { name: "LLM", terms: ["large language model", "LLM", "foundation model"] }, // the repeat is dropped
+        { name: "LLM", terms: ["large language model", "LLM", "foundation model; FM"] }, // the repeat is dropped
         { name: "evaluation", terms: ["benchmark"] },
       ],
     });
