@@ -173,7 +173,11 @@ the `login_failures` table, so both web processes share the count). Over either 
 `POST /api/auth/login` answers 429 with `Retry-After` and "Too many failed log-ins: try again in N
 minutes", even for the right password, until the oldest counted failure is out of the window. A
 refused attempt is not counted, and a successful log-in clears its username's failures, so no
-account stays locked. Set these in the `.env` file only to change the defaults:
+account stays locked once the guessing stops. Someone who keeps guessing one username keeps it
+refused; to let the person in sooner, an admin deletes that username's rows:
+`docker compose -f compose.prod.yaml --env-file .env.prod exec db psql -U literate -c "DELETE FROM login_failures WHERE key = 'user:<name in lower case>'"`.
+Everyone behind one network address (an office NAT) shares the per-address count: if that refuses
+people too often, raise `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`. Set these in the `.env` file only to change the defaults:
 
 | Variable | Default | Meaning |
 |---|---|---|
