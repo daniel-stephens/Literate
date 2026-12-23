@@ -19,6 +19,7 @@ from typing import Any
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.forms import AdminAuthenticationForm
+from django.contrib.admin.utils import unquote
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
@@ -31,7 +32,7 @@ from literate_server import members, ratelimit
 from literate_server.accounts.models import LoginFailure
 from literate_server.accounts.names import refused
 from literate_server.activity.models import Activity
-from literate_server.activity.record import _known, record
+from literate_server.activity.record import known_username, record
 from literate_server.store.models import ROLES, Membership
 
 LOGIN_ROUTE = "/admin/login/"
@@ -47,8 +48,8 @@ class LimitedLoginForm(AdminAuthenticationForm):
     right_password = False
 
     def clean(self) -> dict[str, Any]:
-        """Refuse over the limit, whatever the password; count a wrong password; clear the
-        username's failures on success."""
+        """Refuse over the limit, whatever the password; count a wrong or blank password; clear
+        the username's failures only when the log-in succeeded."""
         username = str(self.cleaned_data.get("username") or "")
         address = ratelimit.client_address(self.request) if self.request else "unknown"
         self.wait = ratelimit.retry_after(username, address)
@@ -61,6 +62,9 @@ class LimitedLoginForm(AdminAuthenticationForm):
             if not self.right_password:  # a person without admin rights is not an attacker
                 ratelimit.record_failure(username, address)
             raise
+        if self.user_cache is None or self.errors:  # e.g. a blank password: nothing was checked
+            ratelimit.record_failure(username, address)
+            return cleaned
         ratelimit.clear(username)
         self.outcome = "login"
         return cleaned
@@ -99,7 +103,7 @@ class LiterateAdminSite(admin.AdminSite):
             response["Retry-After"] = str(form.wait)
         record(
             outcome,
-            username=_known(request.POST.get("username", "")),
+            username=known_username(request.POST.get("username", "")),
             address=ratelimit.client_address(request),
             method="POST",
             route=LOGIN_ROUTE,
@@ -209,8 +213,7 @@ class Members(Recorded):
     ) -> HttpResponse:
         """Django's delete page, unless it would remove the project's last active owner."""
         with transaction.atomic():  # the owners' rows stay locked until the delete
-            found = Membership.objects.select_related("project", "user").filter(pk=object_id)
-            member = found.first()
+            member = self.get_object(request, unquote(object_id))  # None for a bad id
             if member is not None and members.leaves_no_owner(
                 member.project.slug, member.user.username
             ):

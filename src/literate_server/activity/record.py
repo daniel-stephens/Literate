@@ -69,7 +69,7 @@ def _kind(route: str, status: int) -> str:
     return "write"
 
 
-def _known(username: object) -> str:
+def known_username(username: object) -> str:
     """``username`` when an account of that name exists, else blank: a name typed by mistake (or
     a password typed into the name field) is not kept."""
     if not isinstance(username, str) or not username:
@@ -109,7 +109,7 @@ class RecordWrites:
             )
             kind = _kind(route, status)
             if not username and kind.startswith("login"):
-                username = _known(getattr(request, LOGIN_ATTEMPT, ""))
+                username = known_username(getattr(request, LOGIN_ATTEMPT, ""))
             match = request.resolver_match
             slug = match.kwargs.get("slug", "") if match is not None else ""
             record(

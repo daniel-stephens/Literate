@@ -100,6 +100,17 @@ def test_the_admin_login_is_limited_counted_recorded_and_unlocked_by_deleting_th
     assert _kinds("/admin/login/")[-1] == ("root", "login", 302)
 
 
+def test_a_blank_password_counts_as_a_failure_and_never_as_a_log_in(users: None) -> None:
+    client = Client()
+    for _ in range(4):
+        assert _log_in(client, WRONG).status_code == 200
+    assert _log_in(client, "").status_code == 200  # the form again: the password is required
+    assert LoginFailure.objects.filter(key="user:root").count() == 5  # not cleared
+    _log_in(client, WRONG)
+    assert _log_in(client, PASSWORD).status_code == 429
+    assert not Activity.objects.filter(kind="login").exists()
+
+
 def test_the_lists_open_and_the_activity_record_is_read_only(
     users: None, backend: ApiBackend
 ) -> None:
@@ -151,6 +162,8 @@ def test_the_last_active_owner_is_neither_demoted_nor_removed(
     removed = admin.post(page + "delete/", {"post": "yes"}, follow=True)
     assert LAST_OWNER.encode() in removed.content
     assert Membership.objects.get(pk=owner.pk).role == "owner"
+
+    assert admin.get("/admin/store/membership/abc/delete/").status_code == 302  # no such row
 
     sam = get_user_model().objects.get(username="sam")
     added = admin.post("/admin/store/membership/add/", {**fields, "user": sam.pk, "role": "owner"})

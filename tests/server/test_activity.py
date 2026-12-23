@@ -181,4 +181,4 @@ def test_a_failed_username_lookup_keeps_the_row_without_the_name(
         raise DatabaseError("connection lost")
 
     monkeypatch.setattr(activity_record, "get_user_model", broken)
-    assert activity_record._known("ana") == ""
+    assert activity_record.known_username("ana") == ""
