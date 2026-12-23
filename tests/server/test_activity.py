@@ -168,3 +168,17 @@ def test_pruning_removes_only_rows_older_than_the_setting(
         call_command("pruneactivity", stdout=out)
     assert out.getvalue().strip() == "Deleted 1 activity rows older than 10 days."
     assert sorted(Activity.objects.values_list("username", flat=True)) == ["new", "young"]
+
+
+def test_a_failed_username_lookup_keeps_the_row_without_the_name(
+    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.db import DatabaseError
+
+    from literate_server.activity import record as activity_record
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise DatabaseError("connection lost")
+
+    monkeypatch.setattr(activity_record, "get_user_model", broken)
+    assert activity_record._known("ana") == ""

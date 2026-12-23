@@ -274,7 +274,9 @@ request body, a password, an API key or a paper's text. There is no admin site; 
 docker compose -f compose.prod.yaml --env-file .env.prod exec web \
   python -m literate_server activity --user dana --since 2026-12-01 --limit 50
 ```
-(`--project <slug>` filters by project; newest first, 100 rows unless `--limit`). Rows older than
+(`--project <slug>` filters by project; newest first, 100 rows unless `--limit`). For the
+`adduser` and `addmember` rows the username is the account the command acted on, not who ran it: the
+commands run in a shell on the server, with no log-in. Rows older than
 `LITERATE_ACTIVITY_DAYS` days (default 365; set it in the `.env` file to change it) are deleted by
 `python -m literate_server pruneactivity`: add it to the cron table of section 5, for example
 `30 2 * * * cd /opt/literate && docker compose -f compose.prod.yaml --env-file .env.prod exec -T web python -m literate_server pruneactivity >> /var/log/literate-prune-prod.log 2>&1`.
