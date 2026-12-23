@@ -166,6 +166,43 @@ Lock down permissions:
 chmod 600 .env.prod .env.staging deploy/caddy/.env
 ```
 
+### Log-in limits
+
+Wrong passwords are counted per username and per client address (`literate_server.ratelimit`, in
+the `login_failures` table, so both web processes share the count). Over either limit,
+`POST /api/auth/login` answers 429 with `Retry-After` and "Too many failed log-ins: try again in N
+minutes", even for the right password, until the oldest counted failure is out of the window. A
+refused attempt is not counted, and a successful log-in clears its username's failures, so no
+account stays locked once the guessing stops. Someone who keeps guessing one username keeps it
+refused; to let the person in sooner, an admin deletes that username's rows:
+`docker compose -f compose.prod.yaml --env-file .env.prod exec db psql -U literate -c "DELETE FROM login_failures WHERE key = 'user:<name in lower case>'"`.
+Everyone behind one network address (an office NAT) shares the per-address count: if that refuses
+people too often, raise `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`. Set these in the `.env` file only to change the defaults:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LITERATE_LOGIN_MAX_FAILURES` | 5 | wrong passwords per username within the window |
+| `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS` | 20 | wrong passwords per client address, any username |
+| `LITERATE_LOGIN_WINDOW_SECONDS` | 900 | the window, in seconds |
+| `LITERATE_TRUSTED_PROXY` | 0 | 1: the client address is the first hop of `X-Forwarded-For` |
+
+The compose files set `LITERATE_TRUSTED_PROXY=1`: Caddy is the only way in (the web service publishes
+no port) and replaces any `X-Forwarded-For` a client sends. Never set it on a server a client can
+reach directly, or a client could pick its own address. Without it the address is the connection's.
+
+### Upload limits
+
+Every route that takes a file or a large body checks its type and its size, and refuses with 422
+and a message naming the limit (`tests/server/test_upload_limits.py`). Caddy also refuses any body
+over 55 MB (`deploy/caddy/Caddyfile`).
+
+| Method | Route | Type check | Size limit |
+|---|---|---|---|
+| PUT | `/api/projects/{slug}/files/{name}` | the body starts with `%PDF` | 50 MB (`MAX_UPLOAD_BYTES`), read from the stream |
+| PUT | `/api/projects/{slug}/attachments/{name}` | `.pdf`, `.docx`, `.txt` or `.md`, and readable as that type | 20 MB (`MAX_ATTACHMENT_BYTES`), read from the stream |
+| POST | `/api/projects/{slug}/imports` | RIS, MEDLINE (.nbib), BibTeX or CSV, by extension or content; valid base64 | 20 MB decoded (`MAX_EXPORT_BYTES`) |
+| ANY | every other JSON body | valid JSON of the route's schema | `DATA_UPLOAD_MAX_MEMORY_SIZE` (about 28 MB, sized for an import) |
+
 ## 4. Build and first start
 
 ```bash

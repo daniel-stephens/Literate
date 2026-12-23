@@ -192,7 +192,11 @@ class ApiBackend:
         from django.db import connection, connections
 
         connections.close_all()
-        tables = [model._meta.db_table for model in apps.get_app_config("store").get_models()]
+        tables = [  # the store's, and the log-in failures (H12-4a)
+            model._meta.db_table
+            for app in ("store", "accounts")
+            for model in apps.get_app_config(app).get_models()
+        ]
         with connection.cursor() as cursor:
             cursor.execute(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE")
         connection.close()

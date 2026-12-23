@@ -39,6 +39,30 @@ class ServerConfig:
     web_dir: Path
     celery_queue: str
     csrf_trusted_origins: tuple[str, ...] = ()
+    login_max_failures: int = 5
+    login_max_failures_per_address: int = 20
+    login_window_seconds: int = 900
+    trusted_proxy: bool = False
+
+
+TRUE = ("1", "true", "yes", "on")
+FALSE = ("", "0", "false", "no", "off")
+
+
+def _positive(environ: Mapping[str, str], name: str, default: int) -> int:
+    value = environ.get(name, "").strip()
+    if not value:
+        return default
+    if not value.isdigit() or int(value) < 1:
+        raise ConfigError(f"{name} must be a whole number of at least 1, not {value!r}")
+    return int(value)
+
+
+def _flag(environ: Mapping[str, str], name: str) -> bool:
+    value = environ.get(name, "").strip().lower()
+    if value not in TRUE + FALSE:
+        raise ConfigError(f"{name} must be 1 or 0 (true or false), not {value!r}")
+    return value in TRUE
 
 
 def _required(environ: Mapping[str, str], name: str, why: str) -> str:
@@ -70,6 +94,13 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
     comma-separated) a logged-in browser may send writes from besides the server's own address
     (H12-1); behind Caddy the server's own address already matches, so it is needed only when the
     browser's origin differs from the ``Host`` the server sees.
+
+    Log-in limits (H12-4, :mod:`literate_server.ratelimit`): ``LITERATE_LOGIN_MAX_FAILURES``
+    wrong passwords per username (default 5) and ``LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`` per
+    client address (default 20) within ``LITERATE_LOGIN_WINDOW_SECONDS`` (default 900).
+    ``LITERATE_TRUSTED_PROXY=1`` takes the client address from the first hop of
+    ``X-Forwarded-For``; set it only when a proxy (Caddy) sets that header and nothing else can
+    reach the server.
     """
     env = environ.get("LITERATE_ENV", "dev").strip() or "dev"
     if env not in ENVIRONMENTS:
@@ -137,4 +168,10 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
         web_dir=web_dir,
         celery_queue=celery_queue,
         csrf_trusted_origins=origins,
+        login_max_failures=_positive(environ, "LITERATE_LOGIN_MAX_FAILURES", 5),
+        login_max_failures_per_address=_positive(
+            environ, "LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS", 20
+        ),
+        login_window_seconds=_positive(environ, "LITERATE_LOGIN_WINDOW_SECONDS", 900),
+        trusted_proxy=_flag(environ, "LITERATE_TRUSTED_PROXY"),
     )

@@ -4,7 +4,8 @@
 without a logged-in session answers 401 ``{"detail": "Not logged in"}``, and a write (any method
 but GET, HEAD, OPTIONS, TRACE) from a logged-in session also needs the CSRF token, sent back as the
 ``X-CSRFToken`` header from the ``csrftoken`` cookie, else 403. Only ``/api/health`` and
-``POST /api/auth/login`` are open; ``GET /api/auth/me`` runs without a session so it can set the
+``POST /api/auth/login`` are open (its wrong passwords are limited:
+:mod:`literate_server.ratelimit`); ``GET /api/auth/me`` runs without a session so it can set the
 CSRF cookie the log-in form needs, and answers 401 itself when nobody is logged in.
 
 Users are created by an admin (``python -m literate_server adduser`` or ``createsuperuser``); there
@@ -16,12 +17,14 @@ from __future__ import annotations
 from typing import Any
 
 from django.contrib import auth
-from django.http import HttpRequest
+from django.http import HttpRequest, JsonResponse
 from django.middleware.csrf import get_token
 from ninja import NinjaAPI, Schema, Status
 from ninja.errors import AuthenticationError, HttpError
 from ninja.security import SessionAuth
 from ninja.utils import check_csrf
+
+from literate_server import ratelimit
 
 NOT_LOGGED_IN = "Not logged in"
 CSRF_FAILED = "The page's security token is missing or stale: reload the page and try again"
@@ -70,15 +73,24 @@ def register(api: NinjaAPI) -> None:
     """Add ``/auth/login``, ``/auth/logout`` and ``/auth/me`` to ``api``."""
 
     @api.post("/auth/login", auth=None, response={200: dict[str, Any]})
-    def login(request: HttpRequest, body: Credentials) -> dict[str, Any]:
+    def login(request: HttpRequest, body: Credentials) -> dict[str, Any] | JsonResponse:
         """Start a session for a right username and password; 401 and no session otherwise. The
         CSRF token is required here too (from ``GET /auth/me``), so another site cannot log a
         browser in to an account of its choosing. Django gives the session a new key and the
-        CSRF cookie a new token on log-in."""
+        CSRF cookie a new token on log-in. Over the limit of wrong passwords for the username or
+        the client's address: 429 with ``Retry-After``, whatever the password."""
         _require_csrf(request)
+        address = ratelimit.client_address(request)
+        wait = ratelimit.retry_after(body.username, address)
+        if wait is not None:
+            return JsonResponse(
+                {"detail": ratelimit.too_many(wait)}, status=429, headers={"Retry-After": str(wait)}
+            )
         user = auth.authenticate(request, username=body.username, password=body.password)
         if user is None:
+            ratelimit.record_failure(body.username, address)
             raise HttpError(401, WRONG_LOGIN)
+        ratelimit.clear(body.username)
         auth.login(request, user)
         return _account(request)
 

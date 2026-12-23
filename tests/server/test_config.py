@@ -119,3 +119,33 @@ def test_csrf_trusted_origins_are_read_and_default_to_none() -> None:
 def test_a_malformed_csrf_trusted_origin_stops_the_start(origin: str) -> None:
     with pytest.raises(ConfigError, match="DJANGO_CSRF_TRUSTED_ORIGINS must list origins"):
         load({**PROD, "DJANGO_CSRF_TRUSTED_ORIGINS": f"https://ok.example.org,{origin}"})
+
+
+def test_the_log_in_limits_have_defaults_and_read_the_environment() -> None:
+    default = load({"DATABASE_URL": DB})
+    assert (default.login_max_failures, default.login_max_failures_per_address) == (5, 20)
+    assert (default.login_window_seconds, default.trusted_proxy) == (900, False)
+    config = load(
+        {
+            "DATABASE_URL": DB,
+            "LITERATE_LOGIN_MAX_FAILURES": "3",
+            "LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS": "50",
+            "LITERATE_LOGIN_WINDOW_SECONDS": "60",
+            "LITERATE_TRUSTED_PROXY": "1",
+        }
+    )
+    assert (config.login_max_failures, config.login_max_failures_per_address) == (3, 50)
+    assert (config.login_window_seconds, config.trusted_proxy) == (60, True)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("LITERATE_LOGIN_MAX_FAILURES", "0", "at least 1"),
+        ("LITERATE_LOGIN_WINDOW_SECONDS", "15m", "whole number"),
+        ("LITERATE_TRUSTED_PROXY", "caddy", "1 or 0"),
+    ],
+)
+def test_a_malformed_log_in_limit_stops_the_start(name: str, value: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=f"{name} must be.*{message}"):
+        load({"DATABASE_URL": DB, name: value})
