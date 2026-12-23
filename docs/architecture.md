@@ -1004,7 +1004,7 @@ find them. The prompt has it draw concepts and keywords from the research questi
 questions asked of each paper as well as the review question and criteria, and name those
 perspectives. They are kept in the plan (a person's query edit keeps them; older plan files load
 without any), shown under the queries on the Gather page and listed in the search-strategy
-appendix as not covered. `QueryPlan` refuses a repeated database, which
+appendix as missing from the queries the agent drafted. `QueryPlan` refuses a repeated database, which
 JSON schema cannot express, so that fails the run as `invalid_output`.
 
 Code then checks the plan (`check_plan`): each query is run once with `CHECK_LIMIT` = 100 through
