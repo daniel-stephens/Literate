@@ -9,7 +9,8 @@ to each research question (H1-9b).
 protocol and the included papers. :func:`render_report` turns a :class:`Synthesis` into
 ``reports/report.vNNN.md``: the review question, a methods line with counts from the log, the
 findings with ``[key]`` citations (the keys of ``references.bib``), grouped by research question
-when the protocol has them, an evidence appendix with each cited paper's answers to the extract
+when the protocol has them, the quote and claim checks (:mod:`literate.core.report_checks`,
+H13-10), an evidence appendix with each cited paper's answers to the extract
 questions, quotes and pages, and the references.
 """
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Collection
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import jsonschema
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -31,6 +32,9 @@ from literate.core.prisma import reported_identification
 from literate.core.protocol import MAX_RESEARCH_QUESTIONS, Protocol
 from literate.core.store_api import Store
 from literate.export.citations import citation_keys
+
+if TYPE_CHECKING:
+    from literate.core.report_checks import ReportChecks
 
 MAX_TEXT = 4000
 MAX_ITEMS = 30
@@ -316,6 +320,13 @@ def synthesis_from_output(output: Any, protocol: Protocol, included: set[str]) -
 
 def render_report(synthesis: Synthesis, store: Store, protocol: Protocol) -> str:
     """The report as Markdown (see the module doc); the same inputs give the same text."""
+    return report_with_checks(synthesis, store, protocol)[0]
+
+
+def report_with_checks(
+    synthesis: Synthesis, store: Store, protocol: Protocol
+) -> tuple[str, ReportChecks]:
+    """The report (:func:`render_report`) and the quote and claim checks written into it."""
     papers = {pid: store.read_paper(pid) for pid in store.list_papers()}
     keys = citation_keys([papers[pid] for pid in store.list_papers()])
     questions = {q.id: q for q in protocol.questions}
@@ -401,7 +412,10 @@ def render_report(synthesis: Synthesis, store: Store, protocol: Protocol) -> str
             for q in unmapped:
                 lines += findings_of(findings[q.id], "###")
     cited = sorted(cited_papers(synthesis, included_ids), key=lambda p: keys[p])
-    lines += [*summary, "", "## Evidence", ""]
+    from literate.core.report_checks import check_report, checks_section
+
+    checks = check_report(synthesis, store, protocol, answers, cited, included_ids)
+    lines += [*summary, *checks_section(checks, keys), "", "## Evidence", ""]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
         for question in protocol.extract_questions:
@@ -414,7 +428,8 @@ def render_report(synthesis: Synthesis, store: Store, protocol: Protocol) -> str
             if answer.found:
                 lines.append(
                     f"- {qid}: {_plain(answer.answer)} (p. {answer.page}: "
-                    f'"{_plain(answer.quote or "")}"; quote check: {answer.quote_check}; '
+                    f'"{_plain(answer.quote or "")}"; quote check: '
+                    f"{checks.status_of(pid, qid) or 'not_found'}; "
                     f"{final.source})"
                 )
             else:
@@ -422,7 +437,7 @@ def render_report(synthesis: Synthesis, store: Store, protocol: Protocol) -> str
         lines.append("")
     lines += ["## References", ""]
     lines += [f"- [{keys[pid]}] {_reference(papers[pid])}" for pid in cited]
-    return "\n".join(lines).rstrip() + "\n"
+    return "\n".join(lines).rstrip() + "\n", checks
 
 
 def _citable(ids: list[str]) -> re.Pattern[str] | None:

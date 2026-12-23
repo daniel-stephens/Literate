@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "./api";
 import PaperViewer from "./PaperViewer";
 import { readReport, type Block, type EvidenceLine, type Inline } from "./reportView";
-import { CHECK_WORDS, type QuoteCheck } from "./reviewView";
+import { REPORT_CHECK_WORDS } from "./reviewView";
 
 interface Props {
   slug: string;
@@ -257,7 +257,7 @@ function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
                   <footer>
                     p. {line.page}
                     {line.check && (
-                      <span className={`qc ${line.check}`}>{CHECK_WORDS[line.check as QuoteCheck] ?? line.check}</span>
+                      <span className={`qc ${line.check}`}>{REPORT_CHECK_WORDS[line.check] ?? line.check}</span>
                     )}
                     {line.source && <span className="quiet">by {line.source}</span>}
                   </footer>

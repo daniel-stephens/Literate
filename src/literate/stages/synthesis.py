@@ -6,7 +6,8 @@ questions and gap questions, and for each extract question every included paper'
 report too. It submits :func:`~literate.core.synthesis.synthesis_output_schema` (rules from
 :func:`~literate.core.synthesis.synthesis_output_rules` give it correction turns). Code checks it
 (:func:`~literate.core.synthesis.synthesis_from_output`), renders the report
-(:func:`~literate.core.synthesis.render_report`), writes it as the next ``reports/report.vNNN.md``
+(:func:`~literate.core.synthesis.report_with_checks`), writes it as the next
+``reports/report.vNNN.md``
 and submits the checkpoint. With no included papers the agent is not called. Any failure fails the
 checkpoint with the reason and writes no report, except when submitting fails after the report was
 written: the reason then names the version left behind. The person signs off by approving.
@@ -30,7 +31,7 @@ from literate.core.synthesis import (
     Synthesis,
     SynthesisError,
     cited_papers,
-    render_report,
+    report_with_checks,
     synthesis_from_output,
     synthesis_output_rules,
     synthesis_output_schema,
@@ -84,6 +85,10 @@ class SynthesisOutcome(BaseModel):
     gaps: int = 0
     contradictions: int = 0
     cited: int = 0
+    quotes_failed: int = 0
+    """Quotes of cited papers not found where cited when the report was written (H13-10)."""
+    citations_untraced: int = 0
+    """Citations with no found quote behind them (H13-10)."""
     reason: str | None = None
     cost_usd: float = 0.0
 
@@ -267,7 +272,9 @@ def _write_and_submit(
     }
     written: int | None = None
     try:
-        written = flow.store.write_version("report", render_report(synthesis, flow.store, protocol))
+        report, checks = report_with_checks(synthesis, flow.store, protocol)
+        written = flow.store.write_version("report", report)
+        failed, untraced = len(checks.failed_quotes), len(checks.untraced)
         if flow.store.meta.protocol_version != adopted:  # amended while the report was written
             return _fail(
                 flow,
@@ -281,6 +288,11 @@ def _write_and_submit(
             f"{counts['gaps']} gaps, {counts['contradictions']} contradictions, "
             f"{counts['cited']} papers cited"
         )
+        if failed or untraced:  # shown where the person approves, as in the report's own section
+            summary += (
+                f"; checks: {failed} quote{'' if failed == 1 else 's'} not found where cited, "
+                f"{untraced} citation{'' if untraced == 1 else 's'} without a found quote"
+            )
         flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     except Exception as exc:  # the run may be paid for; its failure must be recorded
         _log.exception("writing or submitting the report failed")
@@ -297,6 +309,8 @@ def _write_and_submit(
         gaps=counts["gaps"],
         contradictions=counts["contradictions"],
         cited=counts["cited"],
+        quotes_failed=failed,
+        citations_untraced=untraced,
         cost_usd=cost,
     )
 

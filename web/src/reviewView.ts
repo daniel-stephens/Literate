@@ -205,6 +205,9 @@ export const CHECK_WORDS: Record<QuoteCheck, string> = {
   not_found: "Not found",
 };
 
+/** The report's own check (H13-10) has one more result: the paper has no text to look in. */
+export const REPORT_CHECK_WORDS: Record<string, string> = { ...CHECK_WORDS, no_text: "No text to check" };
+
 /** What a quote check means, for a person deciding whether to trust the answer. */
 export const CHECK_HELP: Record<QuoteCheck, string> = {
   exact: "The quote is on the cited page, word for word.",

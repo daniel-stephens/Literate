@@ -252,7 +252,8 @@ def test_the_report_is_grouped_by_research_question(flow: ProjectFlow) -> None:
         "## RQ2. What is left untested?\n\nVery long inputs.\n\n"
         f"### Q4. {GAP_TEXT} (across the papers)\n\nNothing beyond 128k.\n\n"
         "#### Gaps\n\n- No 1M inputs.\n\n"
-        "## Other questions\n\n### Q3. Which task family?\n\nMostly QA.\n\n## Evidence"
+        "## Other questions\n\n### Q3. Which task family?\n\nMostly QA.\n\n"
+        "## Quote and claim checks"
     ) in report
     evidence = report.split("## Evidence", 1)[1]
     assert "- Q1: LongBench" in evidence and "- Q4" not in evidence
@@ -404,13 +405,13 @@ def test_an_amendment_while_the_report_is_written_fails_the_run(
 
     flow.submit_manual_review(by=HUMAN)
     flow.approve("review", by=HUMAN)
-    real = stage.render_report
+    real = stage.report_with_checks
 
-    def amend_then_render(*args: Any) -> str:  # after the run's own check, before the submit
+    def amend_then_render(*args: Any) -> Any:  # after the run's own check, before the submit
         amend_protocol(flow, _amended(text="Which inputs are never tested?"), "wider", HUMAN)
         return real(*args)
 
-    monkeypatch.setattr(stage, "render_report", amend_then_render)
+    monkeypatch.setattr(stage, "report_with_checks", amend_then_render)
     tracker = CostTracker(flow.store, budget_usd=5.0)
     outcome = run_synthesis(flow, FakeRuntime([FakeTurn.final(_synthesis())], tracker), tracker)
     assert not outcome.ok and outcome.stop_reason == "protocol_amended"

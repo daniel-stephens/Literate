@@ -1092,7 +1092,7 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .qc { font-size: 0.7rem; font-weight: 700; white-space: nowrap; padding: 0.02rem 0.4rem; border-radius: 999px; background: var(--paper); color: var(--ink-soft); }
 .qc.exact, .qc.fuzzy { background: var(--ok-soft); color: var(--ok); }
 .qc.wrong_page { background: var(--warn-soft); color: var(--warn); }
-.qc.not_found { background: var(--accent-soft); color: var(--accent); }
+.qc.not_found, .qc.no_text { background: var(--accent-soft); color: var(--accent); }
 
 .viewer.evidence { width: min(78rem, 100%); }
 .viewer.evidence .eyebrow { margin: 0 0 0.2rem; }
