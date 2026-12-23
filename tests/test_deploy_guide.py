@@ -35,10 +35,10 @@ def test_the_guide_covers_every_operator_step() -> None:
         assert step in GUIDE, step
 
 
-def test_the_admin_user_step_is_marked_as_coming_with_logins() -> None:
+def test_the_admin_user_step_says_logins_are_in() -> None:
     step = GUIDE[GUIDE.index("### Create the first admin user") : GUIDE.index("## 5.")]
-    assert "Coming with #520" in step and "no accounts" in step
-    assert "createsuperuser" in step
+    assert "Coming with #520" not in step and "every API route needs a login" in step.lower()
+    assert "createsuperuser" in step and "adduser" in step
 
 
 def test_the_commands_name_files_and_options_that_exist() -> None:
