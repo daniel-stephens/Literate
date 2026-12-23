@@ -45,6 +45,12 @@ def client(backend: ApiBackend, tmp_path: Path, runtimes: Runtimes) -> TestClien
     return backend.client(runtimes, raise_server_exceptions=False)
 
 
+def _as(client: TestClient, by: str, slug: str) -> TestClient:
+    """``client``, or one logged in as ``by`` (a member of ``slug``) when ``by`` is not the test's
+    person: the server records the session's user, not the ``by`` sent (H12-3)."""
+    return client if by == HUMAN else client.as_user(by, slug)
+
+
 def _at_upload(tmp_path: Path) -> ProjectFlow:
     return _at_upload_from(ProjectFlow.create(tmp_path, "up", "Upload", "scoping"))
 
@@ -92,7 +98,7 @@ def test_upload_refusals_write_nothing(
 ) -> None:
     flow = _at_upload(tmp_path)
     data = content if content is not None else make_pdf([["x"]])
-    response = client.put(f"/projects/up/files/{name}?by={by}", content=data)
+    response = _as(client, by, "up").put(f"/projects/up/files/{name}?by={by}", content=data)
     assert response.status_code == status and message in response.json()["detail"]
     assert flow.store.list_files() == [] and flow.store.list_papers() == []
 
@@ -106,7 +112,7 @@ def test_submit_the_library_uploaded_early(client: TestClient, tmp_path: Path) -
     refused = client.post(url, json={"by": HUMAN})
     assert refused.status_code == 409 and "submitted at gather.upload" in refused.json()["detail"]
     _at_upload_from(flow)
-    agent = client.post(url, json={"by": "agent"})
+    agent = _as(client, "agent", "up").post(url, json={"by": "agent"})
     assert agent.status_code == 422 and "human id" in agent.json()["detail"]
     assert flow.machine.status == "not_started"
     response = client.post(url, json={"by": HUMAN})
@@ -132,7 +138,7 @@ def test_go_back_to_the_uploads(client: TestClient, tmp_path: Path) -> None:
         ({"by": HUMAN, "to": "filter"}, 409, "not before the current checkpoint"),
         ({"by": HUMAN, "to": "nowhere"}, 409, "not a checkpoint"),
     ):
-        refused = client.post("/projects/up/go-back", json=body)
+        refused = _as(client, body["by"], "up").post("/projects/up/go-back", json=body)
         assert refused.status_code == status and message in refused.json()["detail"], body
     response = client.post(
         "/projects/up/go-back", json={"by": HUMAN, "to": "gather.upload", "note": "more papers"}
@@ -201,7 +207,7 @@ def test_person_refusals(client: TestClient, tmp_path: Path) -> None:
                 "by": FILTER_AGENT,
                 "rows": [{"paper": "p-abs", "decision": "include", "reason": "r"}],
             },
-            422,
+            403,
         ),
         ("/projects/filt/confirmations", {"by": HUMAN, "papers": ["p-abs"]}, 422),
         ("/projects/filt/checkpoints/review/submit", {"by": HUMAN}, 409),
@@ -213,7 +219,7 @@ def test_person_refusals(client: TestClient, tmp_path: Path) -> None:
         ),
     ]
     for path, body, status in cases:
-        response = client.post(path, json=body)
+        response = _as(client, str(body["by"]), "filt").post(path, json=body)
         assert response.status_code == status, (path, response.text)
     assert len(flow.store.read("decisions")) == before
 
@@ -338,8 +344,9 @@ def test_more_refusals(client: TestClient, tmp_path: Path) -> None:
         ),
         ("/projects/rev/answers/verify", {"by": HUMAN, "paper": "p-long", "question": "Q9"}),
     ):
-        response = client.post(path, json=body)
-        assert response.status_code == 422, (path, response.text)
+        response = _as(client, str(body["by"]), "rev").post(path, json=body)
+        agent = body["by"] == "review-agent"  # an account named like an agent: 403 (actor)
+        assert response.status_code == (403 if agent else 422), (path, response.text)
     assert len(flow.store.read("answers")) == before
 
 
@@ -436,8 +443,10 @@ def test_merges_route_retries_a_failed_merge(
     flow.approve("gather.search", by=HUMAN)
     monkeypatch.undo()
     assert client.get("/projects/merge").json()["failed_merges"] == ["plan_version 1"]
-    by_agent = client.post("/projects/merge/merges", json={"by": "search-agent"})
-    assert by_agent.status_code == 409 and client.get("/projects/merge").json()["failed_merges"]
+    by_agent = _as(client, "search-agent", "merge").post(
+        "/projects/merge/merges", json={"by": "search-agent"}
+    )
+    assert by_agent.status_code == 403 and client.get("/projects/merge").json()["failed_merges"]
     retried = client.post("/projects/merge/merges", json={"by": HUMAN})
     assert retried.status_code == 200, retried.text
     assert retried.json() == {"merges": [{"key": "plan_version", "version": 1, "merged": True}]}
@@ -491,7 +500,7 @@ def test_screening_guide_refusals(client: TestClient, tmp_path: Path) -> None:
     bad_rule = [{"criterion": "Z9", "text": "x"}]
     cases = [
         ("put", "/projects/filt/screening/guide", {"by": HUMAN, "rules": bad_rule}, 422),
-        ("put", "/projects/filt/screening/guide", {"by": "filter-agent", "rules": []}, 422),
+        ("put", "/projects/filt/screening/guide", {"by": "filter-agent", "rules": []}, 403),
         ("post", "/projects/filt/screening/guide/adopt", {"by": HUMAN, "version": 3}, 404),
         ("post", "/projects/filt/screening/notes", {"by": HUMAN, "text": "  "}, 422),
         (
@@ -507,15 +516,15 @@ def test_screening_guide_refusals(client: TestClient, tmp_path: Path) -> None:
         ),
     ]
     for method, url, body, status in cases:
-        response = getattr(client, method)(url, json=body)
+        response = getattr(_as(client, str(body["by"]), "filt"), method)(url, json=body)
         assert response.status_code == status, (url, response.text)
     assert client.get("/projects/filt/screening/guide/9").status_code == 404
     client.put("/projects/filt/screening/guide", json={"by": HUMAN, "rules": []})
     # a person's id is checked before the version: an agent is refused, not told it is missing
-    agent = client.post(
+    agent = _as(client, "x-agent", "filt").post(
         "/projects/filt/screening/guide/adopt", json={"by": "x-agent", "version": 9}
     )
-    assert agent.status_code == 422
+    assert agent.status_code == 403
     early = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
     assert early.store.slug == "early"
     for method, url, body in [

@@ -61,6 +61,8 @@ def test_overturns_and_a_rescreen_over_the_api(
     assert done["state"] == "done" and done["result"]["ok"] is True, done
     assert client.get("/projects/o/screening/overturns").json()["stale"] == 0
     assert (
-        client.post("/projects/o/screening/rescreen", json={"by": "filter-agent"}).status_code
-        == 422
+        client.as_user("filter-agent", "o")
+        .post("/projects/o/screening/rescreen", json={"by": "filter-agent"})
+        .status_code
+        == 403
     )

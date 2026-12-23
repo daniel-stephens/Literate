@@ -11,6 +11,7 @@ from django.conf import settings
 from django.test import RequestFactory, override_settings
 
 from literate_server import ratelimit
+from literate_server.accounts.models import LoginFailure
 from literate_server.auth import WRONG_LOGIN
 from tests.api.backends import ApiBackend, ApiClient
 from tests.server.test_auth import PASSWORD, _user
@@ -167,3 +168,10 @@ def test_without_a_trusted_proxy_a_forged_header_does_not_dodge_the_address_limi
             assert _try(client, WRONG, username=hop).status_code == 401
         client.headers["X-Forwarded-For"] = "203.0.113.3"
         assert _try(client, PASSWORD).status_code == 429
+
+
+def test_a_blank_username_counts_against_the_address_only(backend: ApiBackend) -> None:
+    backend.database()
+    LoginFailure.objects.all().delete()
+    ratelimit.record_failure("", "203.0.113.9")
+    assert sorted(LoginFailure.objects.values_list("key", flat=True)) == ["addr:203.0.113.9"]

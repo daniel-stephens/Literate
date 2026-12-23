@@ -63,7 +63,9 @@ def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None
     assert view["latest"]["version"] == 2 and view["approved"]["version"] == 2
     assert view["latest"]["plan"]["sensitivity"] == "None planned."
     assert view["blocked"] is None
-    wrong = client.post("/projects/sys/synthesis-plan/approve", json={"by": "agent", "version": 2})
+    wrong = client.as_user("agent", "sys").post(
+        "/projects/sys/synthesis-plan/approve", json={"by": "agent", "version": 2}
+    )
     assert wrong.status_code == 422
     assert _job(client, "/projects/sys/certainty/run")["result"]["version"] == 1
     body = {"by": HUMAN, "outcome": "O2", "level": "low", "reason": "small samples"}

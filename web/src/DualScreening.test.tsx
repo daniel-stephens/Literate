@@ -102,7 +102,7 @@ const PHASE: DualPhase = {
 const SETTLED: DualPhase = {
   ...PHASE,
   without_blind: [],
-  disagreements: [{ ...PHASE.disagreements[0], adjudication: "include", adjudicated_by: "Sam", adjudication_reason: "it does evaluate one", settled: true }],
+  disagreements: [{ ...PHASE.disagreements[0], adjudication: "include", adjudicated_by: "dana", adjudication_reason: "it does evaluate one", settled: true }],
   unsettled: 0,
 };
 
@@ -246,29 +246,26 @@ describe("the Disagreements panel (H8-4)", () => {
     expect(panel).toHaveTextContent("1 paper without your blind decision; 1 disagreement to settle. Approval waits for both.");
   });
 
-  it("records an adjudication by a named second person, and shows it settled", async () => {
+  it("records an adjudication as the logged-in person, with no name to type, and shows it settled (H12-3)", async () => {
     const calls = server();
     await openFilter();
     const panel = await screen.findByRole("region", { name: "Disagreements" });
     const form = within(panel).getByRole("form", { name: "Settle Disputed paper" });
-    const name = within(form).getByRole("textbox", { name: "Adjudicator" });
-    expect(name).toHaveValue("dana");
+    expect(within(form).queryByRole("textbox", { name: "Adjudicator" })).not.toBeInTheDocument();
+    expect(form).toHaveTextContent("Settled as dana.");
     await userEvent.click(within(form).getByRole("radio", { name: "Include" }));
     await userEvent.type(within(form).getByRole("textbox", { name: "Reason" }), "it does evaluate one");
-    await userEvent.clear(name);
-    expect(within(form).getByRole("button", { name: "Settle" })).toBeDisabled(); // the name is required
-    await userEvent.type(name, "Sam");
     await userEvent.click(within(form).getByRole("button", { name: "Settle" }));
     await waitFor(() => expect(posted(calls, "/dual/adjudications")).toHaveLength(1));
     expect(posted(calls, "/dual/adjudications")[0].body).toEqual({
-      by: "Sam",
+      by: "dana",
       stage: "filter",
       paper: "p-a",
       decision: "include",
       criterion: "manual",
       reason: "it does evaluate one",
     });
-    const item = await within(panel).findByText(/Settled by Sam:/);
+    const item = await within(panel).findByText(/Settled by dana:/);
     expect(item.closest(".decided")).toHaveTextContent("it does evaluate one");
   });
 

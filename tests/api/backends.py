@@ -20,7 +20,8 @@ the worker service does, with the client's runtime factory. A test ends by waiti
 servers started, then empties the tables.
 
 **Logged in.** Every route but health and log-in needs a session (H12-1): a client is logged in
-as :data:`TEST_USER` at its first request, with the CSRF token sent on every write, as the web UI
+as :data:`TEST_USER` (or the ``user`` it is given) at its first request, with the CSRF token sent
+on every write, as the web UI
 does. ``backend.client(login=False)`` is a client without a session, for the tests of the 401s.
 
 The database is touched only once a test sends a request or opens a store, and the store's tables
@@ -49,8 +50,9 @@ from literate.api.context import ApiContext, RuntimeFactory
 from literate.core.flow import ProjectFlow
 from literate.core.store_api import Store
 
-TEST_USER = "tester"
-"""The user an API test's client is logged in as."""
+TEST_USER = "dana"
+"""The user an API test's client is logged in as: the ``HUMAN`` of the tests, since the server
+records the session's user as ``by`` (H12-3)."""
 
 TABLE = Path(__file__).resolve().parents[2] / "docs" / "port" / "routes.md"
 ROW = re.compile(
@@ -79,11 +81,14 @@ class ApiClient(TestClient):
         context: ApiContext,
         *,
         login: bool = True,
+        user: str = TEST_USER,
         **kwargs: Any,
     ) -> None:
         super().__init__(app, **kwargs)
         self.backend = backend
         self._login = login
+        self._user = user
+        self._kwargs = kwargs
         self._login_lock = threading.Lock()  # tests send from several threads
         self.context = context
         """The server's context: what its routes are built with."""
@@ -96,6 +101,16 @@ class ApiClient(TestClient):
         assert self._add_route is not None
         self._add_route(method, path, fn)
 
+    def as_user(self, username: str, *slugs: str, role: str = "reviewer") -> ApiClient:
+        """A client of the same server logged in as ``username`` (made if missing), with ``role``
+        in each of ``slugs``: the server records the session's user as ``by`` (H12-3), so a test
+        of who may act logs in as them."""
+        for slug in slugs:
+            self.backend.own(slug, username, role)
+        other = ApiClient(self.app, self.backend, self.context, user=username, **self._kwargs)
+        other._add_route = self._add_route
+        return other
+
     def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
         """Send ``request``, the test's database in use first."""
         self.backend.database()
@@ -105,7 +120,7 @@ class ApiClient(TestClient):
         """The request, this client logged in before its first one (unless ``login=False``)."""
         with self._login_lock:
             if self._login:
-                self.log_in()
+                self.log_in(self._user)
                 self._login = False
         return super().build_request(*args, **kwargs)
 
@@ -182,11 +197,13 @@ class ApiBackend:
         root: Path | None = None,
         raise_server_exceptions: bool = True,
         login: bool = True,
+        user: str = TEST_USER,
     ) -> ApiClient:
         """A client of a new server over ``root`` (default :attr:`root`); paths are written
-        without ``/api``, which the client adds. ``login=False``: a client without a session."""
+        without ``/api``, which the client adds. ``login=False``: a client without a session;
+        ``user``: the account it logs in as (made if missing; its role is :meth:`own`'s)."""
         where = root if root is not None else self.root
-        return self._django_client(where, runtime_factory, raise_server_exceptions, login)
+        return self._django_client(where, runtime_factory, raise_server_exceptions, login, user)
 
     def database(self) -> None:
         """Let this test use the Postgres test database (once per test)."""
@@ -224,6 +241,7 @@ class ApiBackend:
         runtime_factory: RuntimeFactory | None,
         raise_server_exceptions: bool,
         login: bool,
+        user: str = TEST_USER,
     ) -> ApiClient:
         from django.http import HttpRequest, HttpResponse
 
@@ -251,6 +269,7 @@ class ApiBackend:
             self,
             api.context,
             login=login,
+            user=user,
             base_url="http://testserver/api/",
             raise_server_exceptions=raise_server_exceptions,
         )

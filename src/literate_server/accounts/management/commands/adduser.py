@@ -48,8 +48,8 @@ class Command(BaseCommand):
         username = model.normalize_username(options["username"].strip())  # as create_user does
         if not username:
             raise CommandError("the username is empty")
-        if (reason := refused(username)) is not None:
-            raise CommandError(f"the user is refused: {reason}")
+        if (reason := refused(username)) is not None:  # the username is recorded as `by` (H12-3)
+            raise CommandError(reason)
         if model.objects.filter(username=username).exists():
             raise CommandError(
                 f"a user named {username!r} already exists"

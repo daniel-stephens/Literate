@@ -128,7 +128,8 @@ def test_the_person_edits_the_queries(
             "one query per database",
         ),
     ):
-        refused = client.put(url, json=body)
+        sender = client if body["by"] == HUMAN else client.as_user(str(body["by"]), "edit")
+        refused = sender.put(url, json=body)
         assert refused.status_code == status and message in refused.json()["detail"], body
     response = client.put(
         url, json={"by": HUMAN, "queries": [{"database": "arxiv", "query": "ti:benchmark"}]}

@@ -9,6 +9,8 @@ FastAPI app's did (removed in H10-6b), so the web UI saw no change:
 Every route needs a logged-in session (:class:`~literate_server.auth.LoggedIn`, H12-1) except
 ``/api/health`` and the log-in routes of :mod:`literate_server.auth`; on a project's routes it
 also checks the caller's role in that project (:class:`~literate_server.members.Member`, H12-2).
+The ``by`` of every write is the logged-in user, whatever the client sent
+(:mod:`literate_server.actor`, H12-3).
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from literate.api.context import (
     runtime_chooser,
 )
 from literate.runtime.select import make_runtime
-from literate_server import auth, members
+from literate_server import actor, auth, members
 from literate_server.jobs import CeleryJobs
 from literate_server.locks import advisory_locks
 from literate_server.store.postgres import PostgresStore
@@ -180,6 +182,7 @@ def create_api(
     api.add_exception_handler(Exception, _internal_error)
     for module in ROUTE_MODULES:
         importlib.import_module(module).register(api, context)
+    actor.record_the_session_user(api)  # every `by` is the logged-in user (H12-3)
     return api
 
 

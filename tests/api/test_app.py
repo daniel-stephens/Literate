@@ -104,7 +104,8 @@ def test_approve_needs_a_person(
 ) -> None:
     _new(client)
     events = len(backend.open("demo").read("events"))
-    response = client.post("/projects/demo/checkpoints/project/approve", json={"by": by})
+    as_by = client.as_user(by, "demo")
+    response = as_by.post("/projects/demo/checkpoints/project/approve", json={"by": by})
     assert response.status_code == 409 and response.json()["detail"]
     assert len(backend.open("demo").read("events")) == events
     assert client.post("/projects/demo/checkpoints/project/approve", json={}).status_code == 422
@@ -115,7 +116,9 @@ def test_auto_only_with_the_eval_flag(
 ) -> None:
     _new(client)
     monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
-    response = client.post("/projects/demo/checkpoints/project/approve", json={"by": "auto"})
+    response = client.as_user("auto", "demo").post(
+        "/projects/demo/checkpoints/project/approve", json={"by": "auto"}
+    )
     assert response.status_code == 200 and response.json()["checkpoint"] == "scoping"
 
 
@@ -149,7 +152,7 @@ def test_approve_send_back_edit(backend: ApiBackend, client: TestClient, tmp_pat
         json={"by": HUMAN, "text": "review_question: x\nquestions: []\n"},
     )
     assert invalid.status_code == 422 and "invalid protocol" in invalid.json()["detail"]
-    by_agent = client.put(
+    by_agent = client.as_user("agent", "demo").put(
         "/projects/demo/checkpoints/scoping/protocol", json={"by": "agent", "text": PROTOCOL}
     )
     assert by_agent.status_code == 409
