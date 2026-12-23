@@ -26,6 +26,7 @@ import PaperViewer from "./PaperViewer";
 import { Working } from "./PaperUpload";
 import { Retrieval, StudyLink } from "./ReportRecords";
 import { FILTER_STEPS } from "./stages";
+import { CostEstimate } from "./CostEstimate";
 import { useJob } from "./useJob";
 import { Blockers } from "./Workbench";
 
@@ -215,6 +216,9 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
             </div>
           </section>
         ) : null)}
+      {current && status.status !== "approved" && status.status !== "awaiting_review" && (
+        <CostEstimate slug={slug} run="filter.fulltext" running={jobId !== null} />
+      )}
       {dualError && (
         <p className="error" role="alert">
           {dualError}

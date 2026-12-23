@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
 
-// jsdom has no EventSource: a stand-in that tests can drive with FakeEventSource.emit(kind).
+// jsdom has no EventSource: a stand-in that tests can drive with FakeEventSource.emit(kind, data?).
 export class FakeEventSource {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
@@ -49,9 +49,11 @@ export class FakeEventSource {
     }
   }
 
-  static emit(kind: string) {
+  /** Send a named event to every open stream; ``data`` is its record, as the server's JSON. */
+  static emit(kind: string, data?: string) {
     for (const source of FakeEventSource.instances.filter((s) => !s.closed)) {
-      for (const listener of source.listeners.get(kind) ?? []) listener(new Event(kind));
+      for (const listener of source.listeners.get(kind) ?? [])
+        listener(data === undefined ? new Event(kind) : new MessageEvent(kind, { data }));
     }
   }
 }

@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
 import type { ProjectStatus } from "./api";
+import { FakeEventSource } from "./setupTests";
 
 function status(state: ProjectStatus["status"]): ProjectStatus {
   return {
@@ -303,6 +304,34 @@ describe("Filter page", () => {
       expect(screen.getByText(/screened 1 of 3 papers before it stopped/)).toBeInTheDocument();
       view.unmount();
     }
+  });
+
+  it("shows the cost beside the run button, starts the run anyway, and warns near the budget during it (H13-5)", async () => {
+    const labelled = { ...SCREENED, decisions: [], checks_due: [], calibration: { ...SCREENED.calibration, labelled: ["p-cal", "p-done"], screened: [] }, human_decisions: ["p-cal", "p-done"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })) };
+    const estimate = {
+      run: "filter", checkpoint: "filter", items: 3, unit: "paper", tokens_in_per_item: 3000, tokens_out_per_item: 500,
+      source: "defaults", history_runs: 0, runtime: "openai", model: "gpt-4o-mini",
+      estimates: [{ model: "gpt-4o-mini", low_usd: 1.5, high_usd: 3, configured: true, price_source: "table" }],
+      budget_usd: 2, spent_usd: 1.25, left_usd: 0.75, fits: "no",
+    };
+    const calls = server("not_started", labelled, {
+      "GET /projects/demo/cost-estimate?run=filter": estimate,
+      "POST /projects/demo/checkpoints/filter/run": { job_id: "job-3" },
+      "GET /projects/demo/jobs/job-3": { job_id: "job-3", state: "running" },
+    });
+    render(<StageView slug="demo" person="dana" />);
+    const panel = await screen.findByRole("region", { name: "Cost estimate" });
+    expect(panel).toHaveTextContent("Estimated cost on gpt-4o-mini: $1.50 to $3.00 for 3 papers. Budget $2.00, $0.75 left.");
+    expect(within(panel).getByRole("alert")).toHaveTextContent("This run does not fit the budget");
+    await userEvent.click(screen.getByRole("button", { name: "Run the filter agent" }));
+    expect(await screen.findByText(/The agent is screening/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/filter/run")).toBe(true);
+    expect(screen.queryByRole("region", { name: "Cost estimate" })).not.toBeInTheDocument();
+    const record = { kind: "budget.warning", data: { threshold: 0.8, budget_usd: 2, spent_usd: 1.6, message: "80% of the budget is spent: $1.60 of $2.00" } };
+    act(() => FakeEventSource.emit("budget.warning", JSON.stringify(record)));
+    expect(screen.getByRole("status", { name: "Budget warnings during the run" })).toHaveTextContent(
+      "Budget warning: 80% of the budget is spent: $1.60 of $2.00",
+    );
   });
 
   it("says which papers to label when a run stops for calibration labels", async () => {

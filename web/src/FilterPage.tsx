@@ -13,6 +13,7 @@ import { Disagreements, HiddenVerdict, dualPhase, useDual } from "./DualScreenin
 import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
 import { Working } from "./PaperUpload";
+import { CostEstimate } from "./CostEstimate";
 import { useJob } from "./useJob";
 import { Blockers, Chips, Steps, count, typing } from "./Workbench";
 import {
@@ -180,6 +181,9 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
           onSubmit={() => void act(() => api.submit(slug, "filter", person.trim()), "Submitted. Approve the screening below.")}
           onShowCalibration={() => setChip("calibration")}
         />
+      )}
+      {current && status.status !== "approved" && status.status !== "awaiting_review" && (
+        <CostEstimate slug={slug} run="filter" running={jobId !== null} />
       )}
       {current && facts.check && (
         <BlindCheck
