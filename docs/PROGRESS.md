@@ -3,6 +3,18 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 12 (2026-12-23, with the owner and a second session)
+
+**Merged (18 PRs).** Accounts and security for the pilot (H12): login limits and upload limits (#544); project members and roles with a members panel (#545, #555, #556); a who-did-what record and a page saying where papers are sent (#553, #557); the logged-in account is who did it, with no name box (#566); an admin page at `/admin` for users, members, the activity record and lock-outs (#574). The second session finished H9-1b (#543, #547), H10-7 (#552), H10-8 (#560), H11-4 (#563), H13-11 (#568, #570, #579) and H13-12 (#565). Review tooling: concurrent reviews no longer share a test database (#576).
+
+**Learned.** Two reviews running `make check` at once shared one Postgres container (every checkout was named `checkout`) and failed each other; reviews now default to CI's checks, and local checks get their own project. A CI job added while a PR is open (H11-4's image e2e) can fail that PR for a reason outside its diff: here the second e2e account.
+
+**Open.** H12-5b, the feedback button (#580), in build. H12-3b, two people screening blind against each other (#562), waits for the owner's answers. Tech debt #546, #558, #572, #577 and earlier ones.
+
+**Next.** H12-5b; then H13 (search with query help, gap analysis, progress, budget). **needs-human:** the owner's call on two-person blind screening (pilot or after; hidden per paper or per set; who settles disagreements) and on the Terraform branch (region, domain, SSH address). The owner needs an AWS server, a domain, an S3 bucket and the NIST data policy text before the pilot.
+
+**Cost.** No live LLM calls; **$8.94** of the $25 cap.
+
 ## Run summary, session 11 (2026-12-22 evening to 2026-12-23, with the owner and a second session)
 
 **Merged (8 PRs).** Django serves the web UI and FastAPI is gone (#521, #525, #529). Logins: every API route needs a session, accounts are made with `python -m literate_server adduser`, and the browser tests log in (#533). `docs/DEPLOY.md` updated to match. A second session built the deploy kit: staging and production compose files with Caddy (#522), backups to S3 with a tested restore (#527) and `docs/DEPLOY.md` (#536), plus typing in a missing abstract (#524).
@@ -401,21 +413,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-22 02:52Z | #494 H10-4f | #504 | 1 | Appraisal. | 8.94 |
-| 2026-12-22 03:16Z | #495 H10-4g | #505 | 1 | Streaming and NUL-check duplication deferred: #507. | 8.94 |
-| 2026-12-22 03:23Z | #493 H10-4e | #503 | 2 | Merged on local checks while CI could not start (GitHub billing); explained on the PR. Not repeated. | 8.94 |
-| 2026-12-22 19:17Z | #496 H10-4h | #506 | 2 | Waited a day for CI (billing). Re-reviewed after merging main. Every route group now on Django. | 8.94 |
-| 2026-12-22 19:34Z | #509 H10-5a | #510 | 3 | Approval checks now run in a fixed order (CHECK_MODULES); kind checked before claim. | 8.94 |
-| 2026-12-22 19:55Z | #511 H10-5b | #512 | 4 | Three review rounds plus one after merging main. Recovery: worker restart, dead pool process, ~30 s of end-write retries, stale rows, row claim. Deferred: #513. | 8.94 |
-| 2026-12-22 20:06Z | #467 H9-3b | #515 | 1 | Systematic journey in make e2e. Full-text approve label fixed; bug #514 filed. | 8.94 |
-| 2026-12-22 21:13Z | #518 H10-6a | #521 | 2 | Django serves the built UI; the Vite proxy and `make e2e` use Django. | 8.94 |
-| 2026-12-22 21:20Z | #516 H11-1 | #522 | 1 | Second session. compose.staging, compose.prod, Caddy for HTTPS. | 8.94 |
-| 2026-12-22 21:37Z | #519 H10-6b | #525 | 1 | FastAPI and `literate serve` removed; keys reach Docker from `.env`. Conflicts after #521's squash resolved by taking ours. | 8.94 |
-| 2026-12-22 22:15Z | #526 H11-2 | #527 | 2 | Second session. Backups to S3, a tested restore, production copied into staging. | 8.94 |
-| 2026-12-22 22:18Z | #523 H9-1a | #524 | 4 | Second session. Type in a missing abstract. | 8.94 |
-| 2026-12-22 22:29Z | #528 chore | #529 | 3 | Follow-up from #525: two error-branch tests; Django is the only server. | 8.94 |
-| 2026-12-22 22:59Z | #535 H11-3 | #536 | 2 | Second session. docs/DEPLOY.md, rehearsed locally. | 8.94 |
-| 2026-12-22 23:00Z | #520 H12-1 (#530, #531) | #533 | 2 | Logins; every API route behind a session; CSRF after the session. #534 (log-in page) folded in. Deferred: #537. | 8.94 |
+| 2026-12-23 08:53Z | #542 H9-1b2 | #547 | – | Second session. The viewer draws the PRISMA flow. | 8.94 |
+| 2026-12-23 09:40Z | #551 H10-7 | #552 | – | Second session. Load and failure tests. | 8.94 |
+| 2026-12-23 09:52Z | #549 H12-2b | #555 | 2 | Members routes and GET /users; the last active owner cannot be removed (409). Deferred: #558. | 8.94 |
+| 2026-12-23 10:10Z | #550 H12-4b | #553 | 2 | The append-only who-did-what record; never bodies or passwords. | 8.94 |
+| 2026-12-23 10:27Z | #549 H12-2b | #556 | 2 | The members panel; read-only members are offered no writes. Stacked on #555: conflicts resolved by taking main. | 8.94 |
+| 2026-12-23 10:51Z | #554 H10-8 | #560 | – | Second session. The port-parity eval. | 8.94 |
+| 2026-12-23 11:26Z | #550 H12-4b | #557 | 4 | The "where your papers go" page. Round 3 (after merging main) found it understated what is sent; a test now ties it to the tool allowlists. | 8.94 |
+| 2026-12-23 11:54Z | #561 H11-4 | #563 | – | Second session. CI builds the image and runs the checks and browser tests in it. | 8.94 |
+| 2026-12-23 12:07Z | #564 H13-12 | #565 | – | Second session. A warning when the model behind a name changes. | 8.94 |
+| 2026-12-23 13:07Z | #567 H13-11a | #568 | – | Second session. A could-not-read flag; two-column papers, tables, long papers. | 8.94 |
+| 2026-12-23 13:26Z | #569 H13-11b | #570 | – | Second session. Titles from the first page's layout; closes #431. | 8.94 |
+| 2026-12-23 15:49Z | #571 H12-3a | #566 | 3 | `by` is the logged-in user on every route (one wrapper, route-table test); no name box; e2e adjudicates as a second account. Split from #562 (two-person blind screening waits for the owner). Deferred: #572. | 8.94 |
+| 2026-12-23 16:00Z | #575 chore | #576 | 1 | Concurrent reviews shared one test database; each review's checkout is now named after its PR, and its containers are removed on exit. | 8.94 |
+| 2026-12-23 16:31Z | #573 H12-5a | #574 | 3 | The admin page at /admin (superusers): users, members, read-only activity, unlock by deleting failure rows; the same login limits. Round 1 found a blank password reset the count. Deferred: #577. | 8.94 |
+| 2026-12-23 16:31Z | #578 H13-11c | #579 | – | Second session. Scanned papers read by OCR. | 8.94 |
 
 ## Lead notes
 

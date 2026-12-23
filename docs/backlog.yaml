@@ -20,7 +20,9 @@ items:
     title: "The viewer's extras: the PRISMA flow drawn, references as a list, CSV filter, show the source"
     milestone: H9
     depends_on: []
-    status: todo
+    status: done
+    issue: 539
+    pr: 543
   - id: H9-1c
     title: "Small page changes: Go to Filter, protocol panel, Review full screen, minimise the chat"
     milestone: H9
@@ -161,12 +163,16 @@ items:
     title: "Load and failure tests"
     milestone: H10
     depends_on: [H10-6]
-    status: todo
+    status: done
+    issue: 551
+    pr: 552
   - id: H10-8
     title: "The port-parity eval"
     milestone: H10
     depends_on: [H10-6]
-    status: todo
+    status: done
+    issue: 554
+    pr: 560
   - id: H11-1
     title: "compose.staging, compose.prod and the Caddy project"
     milestone: H11
@@ -192,7 +198,9 @@ items:
     title: "CI builds the image and runs make check and make e2e in it"
     milestone: H11
     depends_on: [H10-6]
-    status: todo
+    status: done
+    issue: 561
+    pr: 563
   - id: H12-1
     title: "Logins; every API route behind a session"
     milestone: H12
@@ -204,22 +212,30 @@ items:
     title: "Project members and roles"
     milestone: H12
     depends_on: [H12-1]
-    status: todo
+    status: done
+    issue: 541
+    pr: 545
   - id: H12-3
     title: "by is the logged-in user; blind screening between real accounts"
     milestone: H12
     depends_on: [H12-2]
-    status: todo
+    status: open
+    issue: 562
+    pr: 566
   - id: H12-4
     title: "Security: encrypted keys, upload limits, login rate limits, who-did-what, where papers go"
     milestone: H12
     depends_on: [H12-1]
-    status: todo
+    status: done
+    issue: 540
+    pr: 544
   - id: H12-5
     title: "A feedback button read in the Django admin"
     milestone: H12
     depends_on: [H12-1]
-    status: todo
+    status: open
+    issue: 573
+    pr: 574
   - id: H13-1
     title: "Searching returns, with query and keyword help and missing perspectives"
     milestone: H13
@@ -274,12 +290,16 @@ items:
     title: "Difficult PDFs: OCR fallback, a could-not-read flag, titles (#431)"
     milestone: H13
     depends_on: [H10-6]
-    status: todo
+    status: done
+    issue: 578
+    pr: 579
   - id: H13-12
     title: "A warning when the model behind a name changes"
     milestone: H13
     depends_on: [H10-6]
-    status: todo
+    status: done
+    issue: 564
+    pr: 565
   - id: H13-13
     title: "The replication and planted-instructions evals"
     milestone: H13
