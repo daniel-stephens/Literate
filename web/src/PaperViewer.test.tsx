@@ -48,6 +48,27 @@ describe("PaperViewer", () => {
     }
   });
 
+  it("says which pages were read by OCR (H13-11c)", () => {
+    stub({ "/projects/demo/papers/p-1": UPLOAD });
+    const view = (ocr_pages?: number[]) => render(<PaperViewer slug="demo" paper={{ ...UPLOAD, ocr_pages }} inLibrary onClose={() => {}} />);
+    const some = view([7, 2, 3, 4, 9, 10]);
+    const note = screen.getByRole("region", { name: "Text recognition" });
+    expect(note).toHaveTextContent("Pages 2–4, 7, 9 and 10 of this PDF are scans, read by text recognition (OCR).");
+    expect(note).toHaveTextContent("check quotes from those pages against the PDF");
+    some.unmount();
+    const one = view([5]);
+    expect(screen.getByRole("region", { name: "Text recognition" })).toHaveTextContent("Page 5 of this PDF is a scan, read by text recognition (OCR). That text can differ from the page by a character or a word, so check quotes from that page against the PDF.");
+    one.unmount();
+    const all = view(Array.from({ length: 12 }, (_, i) => i + 1));
+    expect(screen.getByRole("region", { name: "Text recognition" })).toHaveTextContent("Every page of this PDF is a scan, read by text recognition (OCR).");
+    all.unmount();
+    for (const pages of [[], undefined]) {
+      const none = view(pages);
+      expect(screen.queryByRole("region", { name: "Text recognition" })).toBeNull();
+      none.unmount();
+    }
+  });
+
   it("shows an uploaded PDF and jumps to a page", async () => {
     stub({ "/projects/demo/papers/p-1": { ...UPLOAD, abstract: "Uploaded abstract." } });
     render(<PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => {}} />);

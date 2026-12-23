@@ -206,6 +206,11 @@ sending unpublished material to a model provider and put them in `LITERATE_DATA_
 | `LITERATE_DATA_POLICY` | unset | the organisation's rules, shown as is: the text itself on one line, or the absolute path of a UTF-8 file inside the container (mount it with a volume). Unset, the page says the policy has not been written yet |
 | `BACKUP_BUCKET` | unset | the S3 bucket of the backups (section 5), named on the page; unset, the page says no bucket is named |
 
+Scanned papers are read by text recognition (OCR) with Tesseract, which is in the image with its
+English data; it runs in the worker, and no page leaves the server for it. For papers in other
+languages, build an image that adds the `tesseract-ocr-<lang>` packages and set
+`LITERATE_OCR_LANGS` in the `.env` file (for example `eng+deu`; default `eng`).
+
 ### Upload limits
 
 Every route that takes a file or a large body checks its type and its size, and refuses with 422

@@ -87,6 +87,9 @@ class PaperRecord(StoreModel):
     """What is wrong with the text read from the PDF, one sentence each (H13-11,
     :func:`literate.ingest.quality.text_problems`); empty when it read well, and for a paper
     ingested before the check existed."""
+    ocr_pages: list[int] = Field(default_factory=list)
+    """The pages whose text was read from their picture by OCR (H13-11,
+    :mod:`literate.ingest.ocr`): a scan's text is less certain than text the PDF holds."""
     added: datetime = Field(default_factory=utcnow)
 
 

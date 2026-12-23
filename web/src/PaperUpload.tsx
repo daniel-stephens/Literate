@@ -466,6 +466,10 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
                       <span className="warn" title={(paper.text_problems ?? []).join(" ")}>
                         Read poorly
                       </span>
+                    ) : (paper.ocr_pages ?? []).length > 0 ? (
+                      <span className="ok" title="Some or all pages are scans, read by text recognition (OCR).">
+                        Read by OCR
+                      </span>
                     ) : (
                       <span className="ok">Read</span>
                     )}

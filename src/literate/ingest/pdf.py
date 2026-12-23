@@ -16,6 +16,10 @@ wide caption) kept in place between the column blocks. Rotated text, such as arX
 The first page's title is also read from its layout (:func:`layout_title`, H13-11): the lines set
 in the largest type in the top half of the page, which is how a paper marks its title. The text
 alone cannot tell a title from the author line under it, or where a wrapped title ends (#431).
+
+A page that is a picture of text (a scan) is read by OCR when the caller passes a reader
+(:mod:`literate.ingest.ocr`, H13-11): :func:`extract_pages` keeps the longer of the two texts and
+lists the pages read that way in ``Extraction.ocr_pages``.
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ import pdfplumber
 
 from literate.core.models import PageText
 from literate.core.nul import strip_nul
+from literate.ingest.ocr import MAX_PAGES as MAX_OCR_PAGES
+from literate.ingest.ocr import PageReader, wants_ocr
 
 PDF_MAGIC = b"%PDF-"
 MAGIC_WINDOW = 1024
@@ -77,13 +83,21 @@ class Extraction:
     pages: list[PageText]
     warnings: list[str] = field(default_factory=list)
     """One line per page whose text could not be extracted (that page's text is empty), and
-    ``title: …`` when the first page's layout could not be read for its title (its text is kept)."""
+    ``title: …`` when the first page's layout could not be read for its title (its text is kept),
+    and ``ocr: …`` for a scanned page OCR failed on or did not get to (its own text is kept)."""
     title: str | None = None
     """The first page's title as its layout marks it (:func:`layout_title`), when it does."""
+    ocr_pages: list[int] = field(default_factory=list)
+    """The pages whose text was read from their picture by OCR (:mod:`literate.ingest.ocr`)."""
 
 
-def extract_pages(data: bytes) -> Extraction:
+def extract_pages(data: bytes, ocr: PageReader | None = None) -> Extraction:
     """Extract the text of every page, numbered from 1, empty pages included.
+
+    With ``ocr`` (:func:`literate.ingest.ocr.reader`), a page that is a picture of text
+    (:func:`~literate.ingest.ocr.wants_ocr`) is read by it, up to
+    :data:`~literate.ingest.ocr.MAX_PAGES` pages; the OCR text replaces the page's own when it is
+    longer. A page OCR fails on keeps its own text and is reported.
 
     Raises:
         PdfReadError: empty, not a PDF, corrupt, encrypted or without pages.
@@ -96,6 +110,9 @@ def extract_pages(data: bytes) -> Extraction:
     pages: list[PageText] = []
     warnings: list[str] = []
     title: str | None = None
+    ocr_pages: list[int] = []
+    scans = 0  # pages that are pictures of text, read or not
+    tried = 0
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             if not pdf.pages:
@@ -119,6 +136,22 @@ def extract_pages(data: bytes) -> Extraction:
                 except Exception as exc:  # one bad page must not lose the paper; it is reported
                     warnings.append(f"page {number}: {type(exc).__name__}: {exc}")
                     text = ""
+                try:
+                    scanned = wants_ocr(text, page.images, float(page.width), float(page.height))
+                except Exception:  # a page whose images cannot be listed is not treated as a scan
+                    scanned = False
+                if scanned:
+                    scans += 1
+                if scanned and ocr is not None and tried < MAX_OCR_PAGES:
+                    tried += 1
+                    try:
+                        read = ocr(page)
+                    except Exception as exc:  # the page keeps its own text; it is reported
+                        warnings.append(f"ocr: page {number}: {type(exc).__name__}: {exc}")
+                    else:
+                        if len(read.strip()) > len(text.strip()):
+                            text = read
+                            ocr_pages.append(number)
                 pages.append(PageText(page=number, text=strip_nul(text)))
     except PdfReadError:
         raise
@@ -126,11 +159,20 @@ def extract_pages(data: bytes) -> Extraction:
         if _is_encryption_error(exc):
             raise PdfReadError("the PDF is password-protected or encrypted") from exc
         raise PdfReadError(f"cannot read the PDF: {type(exc).__name__}: {exc}") from exc
-    if not any(page.text.strip() for page in pages):
-        raise NoTextError(
-            f"no text on any of {len(pages)} pages; it may be scanned images without OCR"
+    if ocr is not None and scans > tried:
+        warnings.append(
+            f"ocr: {scans - tried} scanned pages were not read: text recognition stops after "
+            f"{MAX_OCR_PAGES} pages"
         )
-    return Extraction(pages=pages, warnings=warnings, title=title)
+    if not any(page.text.strip() for page in pages):
+        if ocr is None:
+            why = "it may be scanned images, and text recognition (Tesseract) is not installed"
+        elif tried:
+            why = f"text recognition found none on the {tried} scanned pages either"
+        else:
+            why = "the pages are not scanned images, so text recognition was not tried"
+        raise NoTextError(f"no text on any of {len(pages)} pages; {why}")
+    return Extraction(pages=pages, warnings=warnings, title=title, ocr_pages=ocr_pages)
 
 
 def layout_title(words: Sequence[Word], chars: Sequence[Word], height: float) -> str | None:
