@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test web-check eval e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -52,6 +52,12 @@ type:
 WITH_DB = if [ -z "$$DATABASE_URL" ]; then DATABASE_URL=$$(scripts/dev-db.sh) || exit 1; export DATABASE_URL; fi;
 test:
 	@$(WITH_DB) $(VENV)/bin/pytest
+
+## load: the load and failure tests at full size (H10-7): a 2,000-paper review with five people at
+## once and a worker killed mid-run. `check` runs the same tests on 100 papers. Needs Postgres, as
+## `test` does. Takes a few minutes. Not part of `check`.
+load:
+	@$(WITH_DB) LITERATE_LOAD_PAPERS=2000 $(VENV)/bin/pytest tests/server/test_load.py
 
 ## web-check: the web UI's lint, type-checked build and tests (AGENTS.md §3)
 web-check:

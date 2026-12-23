@@ -87,6 +87,16 @@ def test_the_last_owner_cannot_be_removed_or_demoted(backend: ApiBackend) -> Non
     }
 
 
+def test_an_owner_whose_account_is_inactive_does_not_count(backend: ApiBackend) -> None:
+    backend.create("demo")
+    owner = backend.client()
+    backend.own("demo", "ana", members.OWNER)
+    get_user_model().objects.filter(username="ana").update(is_active=False)
+    answer = owner.delete(f"projects/demo/members/{TEST_USER}")
+    assert answer.status_code == 409, answer.text
+    assert owner.delete("projects/demo/members/ana").status_code == 200  # an inactive one may go
+
+
 def test_an_unknown_username_gets_404_with_a_plain_message(backend: ApiBackend) -> None:
     backend.create("demo")
     _account(backend, "gone", active=False)

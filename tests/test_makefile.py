@@ -141,3 +141,12 @@ def test_server_keeps_its_files_in_the_checkout_unless_told_otherwise() -> None:
     assert recipe.index("export LITERATE_FILES_DIR") < recipe.index("celery")  # the worker too
     assert "SERVER_FILES := $(CURDIR)/.run/server-files" in MAKEFILE  # absolute, git-ignored
     assert ".run/" in (ROOT / ".gitignore").read_text().splitlines()
+
+
+def test_load_runs_the_load_tests_at_full_size_outside_check() -> None:
+    # H10-7: `check` runs tests/server/test_load.py on 100 papers; `load` on 2,000, with Postgres
+    assert "load" not in _prerequisites("check")
+    recipe = _recipe("load")
+    assert "LITERATE_LOAD_PAPERS=2000" in recipe and "tests/server/test_load.py" in recipe
+    assert "$(WITH_DB)" in recipe
+    assert "LITERATE_LOAD_PAPERS" not in _recipe("test")

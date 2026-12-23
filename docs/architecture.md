@@ -708,7 +708,9 @@ by `tester`; `backend.own(slug, user, role)` gives others a role.
 The members routes (`literate_server.routes.members`, H12-2b): `GET /projects/{slug}/members` (any
 member: the members, and the caller's own `role`), `PUT /projects/{slug}/members/{username}` (body
 `role`; adds or re-roles) and `DELETE` of the same path (owners only, by `OWNER_ONLY`). Removing or
-demoting a project's last owner answers 409; an unknown or inactive account 404. `GET /users` gives
+demoting a project's last owner with an active account answers 409; an unknown or inactive account
+404 on `PUT` (an inactive member can still be removed). The `role` beside `members`, and in
+`GET /projects/{slug}`, is always the caller's own role. `GET /users` gives
 the active accounts' usernames (no emails) for the web UI's picker, to anyone logged in.
 `GET /projects/{slug}` also gives the caller's `role`. The web UI (`web/src/Members.tsx`, opened
 by the Members button of the stage header) lists the members; an owner adds, re-roles and removes
