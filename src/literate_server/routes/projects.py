@@ -6,6 +6,7 @@ only the declaration (path, status, how the body and query are read) is Django's
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from typing import Any
@@ -20,6 +21,8 @@ from literate.api.context import ApiContext
 from literate.api.projects import GoBack, HumanAction, NewProject, RunAgent, SendBack
 from literate.core.models import Event
 from literate_server import members
+
+log = logging.getLogger(__name__)
 
 stream_clock: Callable[[], float] = time.monotonic
 """The clock an event stream's re-check of the session and membership reads (a test sets it)."""
@@ -45,7 +48,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def create_project(request: HttpRequest, body: NewProject) -> Status[dict[str, Any]]:
         """Create a project and submit its settings for the person's approval (like ``new``)."""
         created = routes.create_project(ctx, body)
-        members.add_member(body.slug, request.user, members.OWNER)  # H12-2: the creator owns it
+        try:
+            members.add_member(body.slug, request.user, members.OWNER)  # H12-2: the creator owns it
+        except Exception:
+            log.exception("project %s was created without an owner: run addmember", body.slug)
+            raise
         return Status(201, created)
 
     @api.get("/projects")

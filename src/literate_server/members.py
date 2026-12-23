@@ -47,7 +47,6 @@ log = logging.getLogger(__name__)
 OWNER = "owner"
 REVIEWER = "reviewer"
 READ_ONLY = "read-only"
-assert (OWNER, REVIEWER, READ_ONLY) == ROLES
 
 READS = frozenset({"GET", "HEAD", "OPTIONS"})
 """Methods a ``read-only`` member may use."""

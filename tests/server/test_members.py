@@ -16,7 +16,7 @@ from django.core.management import CommandError, call_command
 from ninja.errors import HttpError
 
 from literate_server import members
-from literate_server.store.models import Membership
+from literate_server.store.models import ROLES, Membership
 from tests.api.backends import TEST_USER, ApiBackend, ApiClient
 from tests.api.test_route_table import _server_routes
 
@@ -145,6 +145,7 @@ class _Clock:
         self._on_poll = on_poll
 
     def __call__(self) -> float:
+        assert self.now < 20 * members.RECHECK_SECONDS, "the stream did not end"  # fail, not hang
         if self.now:  # the guard's first reading is at the request; later ones are polls
             worker = threading.Thread(target=self._on_poll)  # the poll runs on the event loop
             worker.start()
@@ -186,11 +187,19 @@ def test_the_stream_guard_rechecks_only_after_the_interval(backend: ApiBackend) 
     request: Any = type("R", (), {"session": type("S", (), {"session_key": key})()})()
     now = [0.0]
     guard = members.StreamGuard(request, "demo", clock=lambda: now[0])
-    Membership.objects.all().delete()
-    assert asyncio.run(guard()) is True  # within the interval: no check yet
     now[0] = members.RECHECK_SECONDS
+    assert asyncio.run(guard()) is True  # checked: a live session of a current member stays
+    assert members.still_allowed(key, "demo") is True
+    Membership.objects.all().delete()
+    now[0] = 1.5 * members.RECHECK_SECONDS
+    assert asyncio.run(guard()) is True  # within the interval of the last check: no check yet
+    now[0] = 2 * members.RECHECK_SECONDS
     assert asyncio.run(guard()) is False
     assert members.still_allowed(None, "demo") is False
+
+
+def test_the_role_names_match_the_model() -> None:
+    assert (members.OWNER, members.REVIEWER, members.READ_ONLY) == ROLES
 
 
 def test_addmember_gives_an_owner_to_a_project_without_members(backend: ApiBackend) -> None:
