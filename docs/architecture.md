@@ -741,6 +741,23 @@ The admin's static files are served by WhiteNoise (right after `SecurityMiddlewa
 `static/`; Vite's dev server proxies both. The header shows an "Admin" link when `/auth/me` says
 `admin`.
 
+### Feedback (`literate_server.feedback`, H12-5b)
+
+The `feedback` app owns one table, `feedback` (created, user (FK, `PROTECT`: an account with
+feedback is deactivated, not deleted), project slug or blank, page (the web UI's path, without a
+query string), text, kind `problem`/`idea`/`other`, status `new`/`read`/`done`).
+`POST /api/feedback` (`literate_server.routes.feedback`, any logged-in person, CSRF as every write)
+takes `text` (1–5000 characters after trimming), `kind`, `page` (at most 500) and `project`, and
+answers 201 with the `id`; bad input 422. The user is the session's (a `user` in the body is ignored;
+the body has no `by`, so `actor` leaves it alone). A project named must be one the caller can see
+(`members.role_of`), else the project routes' 404. Each user may send 20 an hour, counted from
+their own rows (no table of its own): over it, 429 with `Retry-After`. `RecordWrites` records the
+write (route `/feedback`) and, reading no body, never the text. The admin lists it
+(`admin.FeedbackAdmin`): newest first, filters by status, kind and project, search on text and
+username, every field but `status` read-only, no add; its `str()` (in the `admin` activity rows)
+names kind, sender and time, never the text. The web UI's button and dialog are #584. `GET /api/data-use` says, in
+`feedback`, that the text is kept in the server's database and its nightly backups and is never sent to a model provider.
+
 ### Members and roles (`literate_server.members`, H12-2a)
 
 A project has members (`store.Membership`, table `members`: project, user, role `owner`,
