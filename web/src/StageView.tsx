@@ -2,6 +2,7 @@
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
 import { useEffect, useState } from "react";
+import { CanWrite, type Role } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import AppraisalPage from "./AppraisalPage";
 import { api, type Draft, type ProjectStatus } from "./api";
@@ -17,6 +18,7 @@ import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
 import GoBack from "./GoBack";
 import LlmConnection, { LlmPill } from "./LlmConnection";
+import Members from "./Members";
 import PaperUpload from "./PaperUpload";
 import ProjectConfig from "./ProjectConfig";
 import ProtocolDocument from "./ProtocolDocument";
@@ -70,9 +72,11 @@ interface Props {
   /** The stage the person is looking at (null follows the current one); kept here if not given. */
   view?: string | null;
   onView?: (stage: string) => void;
+  /** Told the caller's role in the project once it is known (H12-2b). */
+  onRole?: (role: Role | undefined) => void;
 }
 
-export default function StageView({ slug, person, view: shownView, onView }: Props) {
+export default function StageView({ slug, person, view: shownView, onView, onRole }: Props) {
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +88,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0); // bump to reload after an action
   const [ownView, setOwnView] = useState<string | null>(null);
+  const [showMembers, setShowMembers] = useState(false);
   const view = onView ? (shownView ?? null) : ownView;
   const setView = onView ?? setOwnView;
 
@@ -117,6 +122,9 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
       current = false;
     };
   }, [slug, revision]);
+
+  const role = status?.role;
+  useEffect(() => onRole?.(role), [role, onRole]);
 
   // a finished stage that has a document (the settings, the approved protocol) can be read again
   const pastStage =
@@ -179,29 +187,34 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   }
 
   if (status === null) {
+    // under the same provider as the loaded page, so the rail is not remounted once it loads
     return (
-      <div className="stage">
-        <StageRail checkpoint="" viewing="" onSelect={() => {}} />
-        <div className="stage-column">
-          <div className="stage-scroll stage-loading">
-            {error ? (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            ) : (
-              <div className="skeleton" aria-label="Loading">
-                <span />
-                <span />
-                <span />
-              </div>
-            )}
+      <CanWrite.Provider value={true}>
+        <div className="stage">
+          <StageRail checkpoint="" viewing="" onSelect={() => {}} />
+          <div className="stage-column">
+            <div className="stage-scroll stage-loading">
+              {error ? (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              ) : (
+                <div className="skeleton" aria-label="Loading">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </CanWrite.Provider>
     );
   }
   const awaiting = status.status === "awaiting_review";
-  const named = person.trim() !== "";
+  // a read-only member reads everything but is offered no write (H12-2b); the server refuses them too
+  const readOnly = status.role === "read-only";
+  const named = person.trim() !== "" && !readOnly;
   const canDecide = awaiting && named && !busy;
   const checkpoint = status.checkpoint;
   // before any draft, or after a send back or a failure, the person may write the protocol (H1-12a)
@@ -217,7 +230,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
   const queriesPending =
     checkpoint === "gather.search" && awaiting && draft?.checkpoint === checkpoint && !draft.queries_approved_by;
 
-  return (
+  const page = (
     <div className="stage">
       <StageRail
         checkpoint={checkpoint}
@@ -241,9 +254,25 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
             </span>
             <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
             <LlmPill slug={slug} onOpen={() => setView("project")} />
+            <button
+              type="button"
+              className="link"
+              aria-expanded={showMembers}
+              aria-controls={showMembers ? "members-panel" : undefined}
+              onClick={() => setShowMembers((open) => !open)}
+            >
+              Members{readOnly ? " (you can read only)" : ""}
+            </button>
           </p>
         </header>
         <div className="stage-scroll">
+          {showMembers && <Members slug={slug} onChanged={() => setRevision((n) => n + 1)} />}
+          {readOnly && (
+            <p className="notice read-only-note">
+              Your role in this review is read-only: you can read everything, but not approve, run, upload or change
+              anything. A project owner can change your role.
+            </p>
+          )}
           {notice && (
             <p className="notice" role="status">
               {notice}
@@ -504,7 +533,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
           {showingCurrent && awaiting && (
             <div className="dock" role="group" aria-label="Your decision">
-              {!named && (
+              {!named && !readOnly && (
                 <p className="error dock-wide">
                   {checkpoint === "project"
                     ? "Enter your name above to start the review."
@@ -608,6 +637,7 @@ export default function StageView({ slug, person, view: shownView, onView }: Pro
       </div>
     </div>
   );
+  return <CanWrite.Provider value={!readOnly}>{page}</CanWrite.Provider>;
 }
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */

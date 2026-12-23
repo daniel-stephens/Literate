@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ConnectorCheck, type ReviewConfig, type ServerConfig } from "./api";
 import { DEFAULTS, announceConfig, connectorLabel, useReviewConfig } from "./reviewConfig";
+import { useCanAct } from "./access";
 
 export default function DatabaseConnection({ slug, person }: { slug: string; person: string }) {
   const [server, setServer] = useState<ServerConfig | null>(null);
@@ -15,7 +16,7 @@ export default function DatabaseConnection({ slug, person }: { slug: string; per
   const [error, setError] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
   const [saving, setSaving] = useState(false);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   useEffect(() => {
     let current = true;

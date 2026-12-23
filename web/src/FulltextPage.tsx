@@ -4,6 +4,7 @@
 // reason, a protocol criterion or "other" in words; reports of one study are linked under a
 // primary report and count once. The paper table is the title/abstract one (FilterPage `Queue`).
 // `FilterSteps` puts the two steps side by side when the review type has both.
+import { useCanAct } from "./access";
 import { useEffect, useMemo, useState } from "react";
 import { api, type FulltextState, type Paper, type ProjectStatus } from "./api";
 import { Disagreements, dualPhase, useDual } from "./DualScreening";
@@ -97,7 +98,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
 
   const current = status.checkpoint === FULLTEXT;
   const editable = current && status.status !== "approved";
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const by = person.trim();
   const [dual, dualError] = useDual(slug, revision + reload);
   const phase = dualPhase(dual, FULLTEXT);

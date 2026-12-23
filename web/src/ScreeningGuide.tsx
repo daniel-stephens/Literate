@@ -6,6 +6,7 @@ import { api, type Guide, type GuideRule, type ScreeningNote } from "./api";
 import { MAX_NOTE, type Criterion } from "./filterView";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
+import { useCanAct } from "./access";
 
 interface Props {
   slug: string;
@@ -48,7 +49,7 @@ export default function ScreeningGuide({
   const [loaded, setLoaded] = useState(0);
   const [overturns, setOverturns] = useState<Overturns | null>(null);
   const [rescreenJob, setRescreenJob] = useState<string | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   // the project is busy (a re-screen or a guide draft running): other actions would conflict
   const working = busy || rescreenJob !== null || jobId !== null;
 

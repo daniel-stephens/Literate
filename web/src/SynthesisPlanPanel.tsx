@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { api, type Outcome, type PlanGroup, type SynthesisMethod, type SynthesisPlan, type SynthesisPlanView } from "./api";
 import { useJob } from "./useJob";
+import { useCanAct } from "./access";
 
 export const METHODS: Record<SynthesisMethod, string> = {
   vote_counting_direction_of_effect: "Vote counting based on direction of effect",
@@ -32,7 +33,7 @@ export default function SynthesisPlanPanel({ slug, person, view, closed, onChang
   const [edit, setEdit] = useState<SynthesisPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const latest = view.latest;
   const approved = view.approved;
   const outcomes = outcomesOf(view, latest?.plan);

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type LlmCheck, type ReviewConfig, type ServerConfig } from "./api";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
+import { useCanAct } from "./access";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
@@ -135,7 +136,7 @@ function LlmModal({
   const first = useRef<HTMLSelectElement>(null);
   const latest = useRef(0); // only the newest test's answer is shown
   const asked = useRef(""); // the model the newest test asked about
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   useEffect(() => {
     first.current?.focus();

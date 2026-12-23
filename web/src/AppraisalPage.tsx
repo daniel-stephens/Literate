@@ -7,6 +7,7 @@
 // Approve and Send back stay in the decision dock; the server's approval check has the last word.
 // An item the agent could not judge (H8-10) is a "Needs you" cell that opens straight on the
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
+import { useCanAct } from "./access";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -96,7 +97,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const [designing, setDesigning] = useState<{ study: string; design: string; reason: string } | null>(null);
 
   const current = status.checkpoint === "appraisal";
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const editable = current && jobId === null;
 
   useEffect(() => {

@@ -278,6 +278,8 @@ docker compose -f compose.prod.yaml --env-file .env.prod exec web \
 ```
 The role is `owner`, `reviewer` (may change the project but not delete it or manage its members) or
 `read-only`; running it again with another role changes the role.
+A project's owner can do the same in the web UI: the Members button above a review lists its
+people, adds anyone with an account, changes roles and removes people.
 Copying production into staging (section 6) replaces staging's accounts with production's.
 
 ### Who did what

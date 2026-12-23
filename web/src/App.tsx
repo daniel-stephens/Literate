@@ -1,6 +1,7 @@
 // The app shell: the person's id, the reviews, and the stage view of the chosen one.
 // No router or state library (AGENTS §4): the chosen project is the URL hash.
 import { useEffect, useState, type FormEvent } from "react";
+import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
 import { DataUseLink } from "./DataUse";
@@ -29,6 +30,7 @@ export default function App({ session }: { session?: Session }) {
   const [statuses, setStatuses] = useState<Record<string, ProjectStatus | null>>({});
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<{ slug: string; stage: string } | null>(null);
+  const [role, setRole] = useState<{ slug: string; role: Role | undefined } | null>(null);
   const viewing = view?.slug === slug ? view.stage : null; // a new project starts at its current stage
 
   useEffect(() => {
@@ -141,8 +143,11 @@ export default function App({ session }: { session?: Session }) {
             person={person}
             view={viewing}
             onView={(stage) => setView({ slug, stage })}
+            onRole={(found) => setRole((old) => (old?.slug === slug && old.role === found ? old : { slug, role: found }))}
           />
-          <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} person={person} />
+          <CanWrite.Provider value={!(role?.slug === slug && role.role === "read-only")}>
+            <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} person={person} />
+          </CanWrite.Provider>
         </div>
       ) : (
         <Home projects={projects} statuses={statuses} person={person} onOpen={open} onCreated={open} />
