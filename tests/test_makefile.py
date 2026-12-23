@@ -154,3 +154,12 @@ def test_eval_parity_runs_both_stores_with_env_a_database_and_local_files() -> N
     for option in ('--papers "$(EVAL_PAPERS)"', '--labels "$(EVAL_LABELS)"'):
         assert option in recipe
     assert '--protocol "$(EVAL_PROTOCOL)"' in recipe and '--slug "$(PARITY_SLUG)"' in recipe
+
+
+def test_load_runs_the_load_tests_at_full_size_outside_check() -> None:
+    # H10-7: `check` runs tests/server/test_load.py on 100 papers; `load` on 2,000, with Postgres
+    assert "load" not in _prerequisites("check")
+    recipe = _recipe("load")
+    assert "LITERATE_LOAD_PAPERS=2000" in recipe and "tests/server/test_load.py" in recipe
+    assert "$(WITH_DB)" in recipe
+    assert "LITERATE_LOAD_PAPERS" not in _recipe("test")
