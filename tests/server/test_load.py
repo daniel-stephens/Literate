@@ -47,6 +47,8 @@ from tests.stages.test_filter import _output, _to_filter
 PAPERS_ENV = "LITERATE_LOAD_PAPERS"
 PAPERS = int(os.environ.get(PAPERS_ENV) or 100)
 LIMITED_PAPERS = 120  # the rate-limit tests: enough for an outage in the middle of a run
+RETRIES = 3  # the adapter's retries of a request the provider refused
+STAGE_TRIES = 2  # run_filter screens a paper, and once more when that fails
 PEOPLE = ("dana", "eli", "femi", "gus", "hana")
 SUBMIT = json.loads(
     (
@@ -71,11 +73,16 @@ def _row(paper_id: str) -> dict[str, str]:
     return {"paper": paper_id, "decision": decision, "criterion": criterion, "reason": "read it"}
 
 
-def _screened(messages: list[Any]) -> FakeTurn:
-    """The agent's answer for the paper in the prompt: the decision the paper deserves."""
+def _paper_in(messages: list[Any]) -> str:
+    """The id of the paper a screening prompt is about."""
     number = re.search(r"Paper (\d+) on evaluating", str(messages))
     assert number, "the prompt names no paper"
-    include = _decision(f"p{int(number[1]):04d}") == "include"
+    return f"p{int(number[1]):04d}"
+
+
+def _screened(messages: list[Any]) -> FakeTurn:
+    """The agent's answer for the paper in the prompt: the decision the paper deserves."""
+    include = _decision(_paper_in(messages)) == "include"
     return FakeTurn.final(_output() if include else _output(e1="met"))
 
 
@@ -222,6 +229,7 @@ class Provider:
     def __init__(self) -> None:
         self.requests = 0
         self.answers = 0
+        self.answered: list[str] = []  # the paper of each answer, in order
         self.limited: Any = lambda request: False
         self.chat = self
         self.completions = self
@@ -235,6 +243,7 @@ class Provider:
                 response = httpx.Response(429, request=request)
                 raise openai.RateLimitError("rate limited", response=response, body=None)
             self.answers += 1
+            self.answered.append(_paper_in(params["messages"]))
         turn = _screened(params["messages"])
         answer = copy.deepcopy(SUBMIT)
         call = answer["choices"][0]["message"]["tool_calls"][0]
@@ -247,7 +256,7 @@ def _provider_client(backend: ApiBackend, provider: Provider, waits: list[float]
     rate limit, the waits between them recorded and not slept."""
 
     def runtime(name: str, tracker: CostTracker) -> OpenAIRuntime:
-        return OpenAIRuntime(tracker, client=provider, max_retries=3, sleep=waits.append)
+        return OpenAIRuntime(tracker, client=provider, max_retries=RETRIES, sleep=waits.append)
 
     return backend.client(runtime, raise_server_exceptions=False)
 
@@ -278,7 +287,10 @@ def test_a_provider_that_stays_rate_limited_fails_the_checkpoint_and_the_next_ru
     papers = LIMITED_PAPERS
     _at_filter(backend, papers)
     provider, waits = Provider(), []
-    down_from, down_for = 41, 80  # ten papers' worth: two tries a paper, four requests a try
+    # down for ten papers' worth of requests: each paper is tried twice by the stage, and each try
+    # is a request and the adapter's retries of it
+    lost = 10
+    down_from, down_for = 41, lost * STAGE_TRIES * (RETRIES + 1)
     provider.limited = lambda request: down_from <= request < down_from + down_for
     client = _provider_client(backend, provider, waits)
 
@@ -288,18 +300,24 @@ def test_a_provider_that_stays_rate_limited_fails_the_checkpoint_and_the_next_ru
     assert job["state"] == "done"  # the job ran; the checkpoint failed, with the reason
     result = job["result"]
     assert (result["ok"], result["stop_reason"]) == (False, "unscreened"), result
-    assert f"10 of {papers} papers have no decision" in result["reason"]
+    assert f"{lost} of {papers} papers have no decision" in result["reason"]
     status = client.get("/projects/demo").json()
     assert (status["status"], status["failure_reason"]) == ("failed", result["reason"])
     store = backend.open("demo")
-    assert len(latest_agent_decisions(store)) == papers - 10  # the others are kept
-    assert waits.count(4.0) == 20  # each try waited 1, 2 and 4 seconds before giving up
-    assert provider.answers == papers - 10
+    kept = set(latest_agent_decisions(store))
+    left = {paper for paper in store.list_papers() if paper not in kept}
+    assert len(left) == lost and kept == set(provider.answered)  # the others are kept
+    named = re.findall(r"p\d{4}", result["reason"])  # the reason names the first of them
+    assert named and set(named) <= left
+    # each try waited 1, 2 and 4 seconds before giving up
+    assert waits.count(2.0 ** (RETRIES - 1)) == lost * STAGE_TRIES
+    asked_before = len(provider.answered)
 
     result = _run_to_the_end(client)  # the provider is back
 
     assert result["ok"] is True, result["reason"]
-    assert provider.answers == papers  # only the ten were asked about again
+    # only the ten were asked about again, once each
+    assert sorted(provider.answered[asked_before:]) == sorted(left)
     store = backend.open("demo")
     _screened_once(store, papers)
     assert len(store.read("costs")) == papers
