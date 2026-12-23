@@ -124,6 +124,7 @@ make web      # the Django server, its worker and the web UI's dev server togeth
 make server   # the Django server and its Celery worker on 127.0.0.1:8001, which also serves web/dist
 make eval     # the live, budget-capped evaluation (SPEC §6); never part of `make check`
 make e2e      # browser tests of a whole review on the fake runtime; never part of `make check`
+make load     # load and failure tests on a 2,000-paper review (a few minutes); `make check` runs them on 100
 ```
 
 `make check` and `make test` need Postgres for the server's tests: with Docker running they start the
@@ -261,7 +262,7 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    search-strategy appendix `search_strategy.md` (and as a table, `search_strategy.csv`), and the PRISMA-ScR checklist filled from the project
    (`prisma_scr_checklist.md` and `.csv`), the methods section generated from the log (`methods.md`: who decided
    what, agreement, kappa, the agent's recall, models and cost, each number linked to its source file) and the data
-   bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Downloads** panel exports, shows and downloads them. On the page `references.bib` is a list of references, a CSV table can be filtered by any text, and **Show the source** shows any of them as written.
+   bundle `availability.zip` (the records with a SHA-256 manifest; uploaded PDFs listed by hash only) at any time. In the web UI, the Synthesis view's **Downloads** panel exports, shows and downloads them. On the page the PRISMA flow is drawn as a diagram, `references.bib` is a list of references, a CSV table can be filtered by any text, and **Show the source** shows any of them as written.
 
 The Django server (`make server`) exposes the same operations over HTTP under `/api`
 (`docs/architecture.md`, API sections; `docs/port/routes.md` lists every route).

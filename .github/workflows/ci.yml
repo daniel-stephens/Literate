@@ -43,6 +43,40 @@ jobs:
       - name: Build the image
         run: docker build -t literate:ci .
 
+  load:
+    # The load and failure tests at full size (H10-7): a 2,000-paper review. `check` runs the same
+    # tests on 100 papers, so this job is the only place the full size runs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: literate
+          POSTGRES_USER: literate
+          POSTGRES_PASSWORD: literate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U literate -d literate"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://literate:literate@localhost:5432/literate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: make setup
+      - name: Load and failure tests on 2,000 papers (fake runtime, no LLM)
+        run: make load
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15

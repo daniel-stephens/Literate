@@ -187,6 +187,56 @@ async function view(name: string) {
 }
 
 describe("ReportsPanel viewer extras (H9-1b)", () => {
+  it("draws the PRISMA flow of prisma.md: a box per node with its lines, an arrow per edge, and where each leads as text", async () => {
+    serving({ "prisma.md": fixture("prisma.md") });
+    const region = await view("prisma.md");
+    const figure = await within(region).findByRole("figure", { name: "Flow diagram" });
+    const boxes = [...figure.querySelectorAll("[data-node]")];
+    expect(boxes).toHaveLength(10);
+    const excluded = figure.querySelector('[data-node="exc"]')!;
+    expect([...excluded.querySelectorAll("span")].map((s) => s.textContent)).toEqual(["Records excluded (n = 25)", "E1: 20", "E2: 5"]);
+    await waitFor(() => expect(figure.querySelectorAll("svg > path")).toHaveLength(9));
+    expect(figure.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    // the arrows as text, for a screen reader
+    expect(figure.querySelector('[data-node="scr"] .visually-hidden')).toHaveTextContent(
+      "Leads to: Records excluded (n = 25); Unsure (n = 2); Studies included (n = 13).",
+    );
+    expect(figure.querySelector('[data-node="nr"] .visually-hidden')).toBeNull(); // leads nowhere
+    // the Mermaid text is not also shown, and the rest of the file still is
+    expect(within(region).queryByText(/flowchart TD/)).toBeNull();
+    expect(within(region).getByRole("heading", { name: "PRISMA flow" })).toBeInTheDocument();
+    // the source is the Mermaid text, and switching back draws the diagram again
+    await userEvent.click(within(region).getByRole("button", { name: "Show the source" }));
+    expect(within(region).queryByRole("figure")).toBeNull();
+    expect(region.querySelector("pre")?.textContent).toBe(fixture("prisma.md"));
+    await userEvent.click(within(region).getByRole("button", { name: "Show the source" }));
+    expect(within(region).getByRole("figure", { name: "Flow diagram" })).toBeInTheDocument();
+  });
+
+  it("draws the PRISMA 2020 flow in its two titled columns, with a person's text as text", async () => {
+    serving({ "prisma.md": fixture("prisma_2020.md") });
+    const region = await view("prisma.md");
+    const figure = await within(region).findByRole("figure", { name: "Flow diagram" });
+    expect(figure.querySelectorAll("[data-node]")).toHaveLength(19);
+    await waitFor(() => expect(figure.querySelectorAll("svg > path")).toHaveLength(18));
+    const titles = [...figure.querySelectorAll(".flow-group")];
+    expect(titles.map((t) => t.textContent)).toEqual([
+      "Identification of studies via databases and registers",
+      "Identification of studies via other methods",
+    ]);
+    // each column's boxes are in its grid column; the included box runs across both
+    const column = (id: string) => figure.querySelector<HTMLElement>(`[data-node="${id}"]`)!.closest<HTMLElement>(".flow-cell")!.style.gridColumn;
+    // an exclusion is in the same cell as the box it leaves, in the half beside it
+    const cell = figure.querySelector('[data-node="dr_ass"]')!.closest(".flow-cell")!;
+    expect([...cell.querySelectorAll(".flow-beside [data-node]")].map((b) => b.getAttribute("data-node"))).toEqual(["dr_rx", "dr_un"]);
+    expect(cell.querySelector('.flow-through [data-node="dr_ass"]')).not.toBeNull();
+    expect(column("dr_scr")).toBe("1");
+    expect(column("om_scr")).toBe("2");
+    expect(column("inc")).toBe("1 / -1");
+    expect(within(figure).getByText('Scopus "core" & <more>: 30')).toBeInTheDocument();
+    expect(figure.querySelector("more")).toBeNull();
+  });
+
   it("shows the source of a formatted file and switches back", async () => {
     const text = "# Methods\n\n- one **bold** point\n";
     serving({ "methods.md": text });

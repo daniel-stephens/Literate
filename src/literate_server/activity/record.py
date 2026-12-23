@@ -74,7 +74,12 @@ def _known(username: object) -> str:
     a password typed into the name field) is not kept."""
     if not isinstance(username, str) or not username:
         return ""
-    return username if get_user_model().objects.filter(username=username).exists() else ""
+    try:
+        known = get_user_model().objects.filter(username=username).exists()
+    except DatabaseError as exc:  # the request still answers; the row is kept without the name
+        log.error("activity: could not look up a log-in's username: %s", exc)
+        return ""
+    return username if known else ""
 
 
 class RecordWrites:
