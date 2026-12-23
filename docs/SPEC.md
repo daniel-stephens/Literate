@@ -559,8 +559,8 @@ depend on each other may be built in parallel.
 - H12-2 Project members and roles (owner, reviewer, read-only); a user sees only their projects.
 - H12-3 `by` is the logged-in user on every approval, decision, answer and overturn; the blind screening
   of H8-4 runs between real accounts, and two people can screen the same papers independently.
-- H12-4 Security: users' API keys encrypted at rest; upload type and size limits; login rate limits; a
-  who-did-what record; a page that says where papers are sent.
+- H12-4 Security: upload type and size limits; login rate limits; a who-did-what record; a page that
+  says where papers are sent. (Users' API keys encrypted at rest moved to H13-6, #540.)
 - H12-5 A feedback button: the comment is saved with the user, project and page and read in the Django admin.
 
 **H13 — Features from the researchers' feedback**
@@ -576,7 +576,7 @@ depend on each other may be built in parallel.
 - H13-5 A budget per project and a cost agent: before a run, the estimated range per model, whether
   the budget covers it and what is left; during a run, warnings near the limit; the tracker still refuses
   a call past the budget (§3.4).
-- H13-6 A user's own models (OpenAI-compatible, Ollama, Anthropic) with prices for the estimates, and
+- H13-6 A user's own models (OpenAI-compatible, Ollama, Anthropic), their API keys encrypted at rest (from H12-4, #540), with prices for the estimates, and
   a check of a new model against papers the person has already decided.
 - H13-7 A protocol page: the protocol and its versions, and what each stage did under each version.
 - H13-8 A metadata view of the gathered papers: year, venue, authors, source and how found, with counts.
