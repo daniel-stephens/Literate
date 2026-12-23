@@ -8,8 +8,9 @@ Two questions a reader of the report should not have to take on trust:
   text it is checked against.
 * **Does every citation rest on a quote?** A theme or contradiction cites papers for one protocol
   question. For a question asked of each paper, the cited paper must have a found answer to *that*
-  question whose quote is in the paper. For a question answered across the papers, and for a paper
-  only named in the prose, any such answer of the paper counts.
+  question whose quote is in the paper. For a question answered across the papers, and for every
+  paper named in the prose (whether or not a theme cites it too), any such answer of the paper
+  counts.
 
 No model is called, so this shows whether the words are in the paper, not whether the finding
 reads them rightly. Nothing is refused: :func:`checks_section` writes the result into the report
@@ -18,7 +19,7 @@ with every failure listed, and the person decides.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -33,7 +34,7 @@ from literate.core.synthesis import Synthesis, prose_citations
 
 QuoteStatus = QuoteCheck | Literal["no_text"]
 """A quote check's result, or ``no_text`` when the paper has no page text to check against."""
-ClaimStatus = Literal["supported", "quote_failed", "not_reported"]
+ClaimStatus = Literal["supported", "quote_failed", "not_reported", "not_answered"]
 MAX_LABEL = 80
 """Most characters of a theme's name or a contradiction's text shown to say which claim."""
 
@@ -68,9 +69,15 @@ class CheckedCitation(_Frozen):
     label: str
     """The theme's name or the start of the contradiction; empty for the prose."""
     paper_id: str
+    scope: Literal["question", "any"]
+    """``question``: checked against the paper's answer to ``question_id`` (a question asked of
+    each paper). ``any``: any answer of the paper counts (an across-the-papers question, or the
+    prose)."""
     status: ClaimStatus
     """``supported``: a found answer whose quote is in the paper. ``quote_failed``: found answers,
-    none with a quote that is. ``not_reported``: no found answer to go on."""
+    none with a quote that is. ``not_reported``: the answer says the paper does not report it
+    (for ``any``: no found answer at all). ``not_answered``: the question has no answer for the
+    paper."""
 
 
 class ReportChecks(_Frozen):
@@ -149,14 +156,19 @@ def check_report(
     for checked in quotes:
         by_paper.setdefault(checked.paper_id, {})[checked.question_id] = checked
 
-    def trace(paper_id: str, question_id: str | None) -> ClaimStatus:
+    def trace(paper_id: str, question_id: str | None) -> tuple[str, ClaimStatus]:
         found = by_paper.get(paper_id, {})
-        relevant = [found[question_id]] if question_id in found else []
-        if question_id is None or question_id not in extract:
-            relevant = list(found.values())  # an across-the-papers question, or the prose
-        if not relevant:
-            return "not_reported"
-        return "supported" if any(not q.failed for q in relevant) else "quote_failed"
+        if question_id in extract:
+            checked = found.get(question_id or "")
+            if checked is not None:
+                return "question", "quote_failed" if checked.failed else "supported"
+            answered = question_id in answers.get(paper_id, {})
+            return "question", "not_reported" if answered else "not_answered"
+        # an across-the-papers question, or the prose: any quote of the paper
+        if not found:
+            return "any", "not_reported"
+        passed = any(not q.failed for q in found.values())
+        return "any", "supported" if passed else "quote_failed"
 
     citations: list[CheckedCitation] = []
     for item in synthesis.questions:
@@ -164,13 +176,15 @@ def check_report(
         claims += [("contradiction", c.description, c.papers) for c in item.contradictions]
         for kind, label, papers in claims:
             for paper_id in papers:
+                scope, status = trace(paper_id, item.question_id)
                 citations.append(
                     CheckedCitation(
                         question_id=item.question_id,
                         kind=kind,  # type: ignore[arg-type]
                         label=_label(label),
                         paper_id=paper_id,
-                        status=trace(paper_id, item.question_id),
+                        scope=scope,  # type: ignore[arg-type]
+                        status=status,
                     )
                 )
     for paper_id in prose_citations(synthesis, included):
@@ -180,15 +194,20 @@ def check_report(
                 kind="prose",
                 label="",
                 paper_id=paper_id,
-                status=trace(paper_id, None),
+                scope="any",
+                status=trace(paper_id, None)[1],
             )
         )
     return ReportChecks(quotes=tuple(quotes), citations=tuple(citations))
 
 
-def checks_section(checks: ReportChecks, keys: Mapping[str, str]) -> list[str]:
+def checks_section(
+    checks: ReportChecks, keys: Mapping[str, str], prose: Callable[[str], str]
+) -> list[str]:
     """The report's "Quote and claim checks" section as Markdown lines: what was checked, the
-    counts, then every failure. ``keys`` are the papers' citation keys."""
+    counts, then every failure, or a sentence saying there is none. ``keys`` are the papers'
+    citation keys; ``prose`` makes agent text safe for the report as the findings' text is made
+    (plain, one line, paper ids as ``[key]``)."""
     quotes, citations = checks.quotes, checks.citations
     exact = sum(1 for q in quotes if q.status == "exact")
     fuzzy = sum(1 for q in quotes if q.status == "fuzzy")
@@ -207,6 +226,8 @@ def checks_section(checks: ReportChecks, keys: Mapping[str, str]) -> list[str]:
         f"- Citations: {len(citations)} checked; {len(citations) - len(untraced)} rest on a "
         f"quote that was found, {len(untraced)} {'does' if len(untraced) == 1 else 'do'} not.",
     ]
+    if not failed and not untraced:
+        lines += ["", "No failures were found."]
     if failed:
         lines += ["", "### Quotes not found where cited", ""]
         lines += [
@@ -215,7 +236,9 @@ def checks_section(checks: ReportChecks, keys: Mapping[str, str]) -> list[str]:
         ]
     if untraced:
         lines += ["", "### Citations without a quote that was found", ""]
-        lines += [f"- {_where(c)}: [{keys[c.paper_id]}] {_citation_reason(c)}" for c in untraced]
+        lines += [
+            f"- {_where(c, prose)}: [{keys[c.paper_id]}] {_citation_reason(c)}" for c in untraced
+        ]
     return lines
 
 
@@ -227,19 +250,27 @@ def _quote_reason(quote: CheckedQuote) -> str:
     return "the quote is not in the paper's text."
 
 
-def _where(citation: CheckedCitation) -> str:
+def _where(citation: CheckedCitation, prose: Callable[[str], str]) -> str:
     if citation.kind == "prose":
         return "Named in the text"
-    return f'{citation.question_id}, {citation.kind} "{citation.label}"'
+    return f'{citation.question_id}, {citation.kind} "{prose(citation.label)}"'
 
 
 def _citation_reason(citation: CheckedCitation) -> str:
-    about = f"to {citation.question_id}" if citation.kind != "prose" else "to any question"
+    if citation.scope == "any":  # an across-the-papers question or the prose: no one answer
+        if citation.status == "quote_failed":
+            return "has answers, but none of their quotes was found where cited."
+        return "has no answer with a quote to any question."
+    question = citation.question_id
     if citation.status == "quote_failed":
-        return f"has an answer {about}, but its quote was not found where cited."
-    return f"has no answer {about} with a quote: the paper does not report on it."
+        return f"has an answer to {question}, but its quote was not found where cited."
+    if citation.status == "not_answered":
+        return f"has no answer to {question}."
+    return f"answers {question} as not reported, so no quote backs the citation."
 
 
 def _label(text: str) -> str:
+    """The raw text of a claim, on one line and cut to :data:`MAX_LABEL`; escaped when rendered
+    (cutting first, so an entity is never cut in half)."""
     plain = " ".join(text.split()).replace('"', "'")
     return plain if len(plain) <= MAX_LABEL else plain[: MAX_LABEL - 1].rstrip() + "…"

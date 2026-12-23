@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from literate.core.flow import ProjectFlow
@@ -54,7 +55,9 @@ def test_quotes_in_their_papers_and_citations_resting_on_them(flow: ProjectFlow)
         "found where cited.\n"
         "- Citations: 4 checked; 4 rest on a quote that was found, 0 do not.\n" in section
     )
-    assert "###" not in section  # nothing failed: no list of failures
+    assert "###" not in section  # nothing failed: no list of failures, and it says so
+    assert section.rstrip().endswith("0 do not.\n\nNo failures were found.")
+    assert {c.scope for c in checks.citations} == {"question"}
     assert report.index("## Quote and claim checks") < report.index("## Evidence")
     assert report.rstrip().rpartition("\n## ")[2].startswith("References")  # still last
     assert _checked(flow)[0] == report  # the same inputs give the same text
@@ -95,6 +98,7 @@ def test_a_quote_no_longer_in_the_text_another_page_and_no_text(flow: ProjectFlo
         ("contradiction", "p-long", "quote_failed"),
     ]
     assert "- Citations: 4 checked; 2 rest on a quote that was found, 2 do not." in report
+    assert "No failures were found." not in report
     assert (
         "### Citations without a quote that was found\n\n"
         f'- Q1, theme "Shared benchmark": [{long}] has an answer to Q1, but its quote was not '
@@ -116,7 +120,11 @@ def test_a_citation_of_a_paper_that_does_not_report_on_the_question(flow: Projec
         "question_id": "Q2",
         "summary": "Code is released.",
         "themes": [
-            {"name": 'Open "code"\nfor all', "description": "Both release.", "papers": ["p-two"]},
+            {
+                "name": 'Open "code"\nfor <b>all</b> & p-long',
+                "description": "Both release.",
+                "papers": ["p-two"],
+            },
             {"name": "x" * 200, "description": "One releases.", "papers": ["p-long"]},
         ],
     }
@@ -128,10 +136,12 @@ def test_a_citation_of_a_paper_that_does_not_report_on_the_question(flow: Projec
         "p-two",
         "not_reported",
     )
+    # the theme's name is agent text: one line, no raw HTML, a paper id shown as its key
     assert (
-        f"- Q2, theme \"Open 'code' for all\": [{two}] has no answer to Q2 with a quote: the "
-        "paper does not report on it.\n" in report
+        f"- Q2, theme \"Open 'code' for &lt;b&gt;all&lt;/b&gt; &amp; [{_keys(flow)['p-long']}]\": "
+        f"[{two}] answers Q2 as not reported, so no quote backs the citation.\n" in report
     )
+    assert "<b>" not in report
     assert "- Citations: 6 checked; 5 rest on a quote that was found, 1 does not." in report
     long_label = next(
         c.label for c in checks.citations if c.paper_id == "p-long" and "x" in c.label
@@ -155,8 +165,8 @@ def test_a_paper_named_only_in_the_prose_needs_any_found_quote(flow: ProjectFlow
     report, checks = _checked(flow, output)
     assert [c.status for c in checks.citations] == ["quote_failed"]
     assert (
-        f"- Named in the text: [{two}] has an answer to any question, but its quote was not "
-        "found where cited.\n" in report
+        f"- Named in the text: [{two}] has answers, but none of their quotes was found where "
+        "cited.\n" in report
     )
 
 
@@ -172,7 +182,35 @@ def test_a_question_answered_across_the_papers_takes_any_quote_of_the_paper(
     checks = report_with_checks(synthesis, flow.store, RQ_PROTOCOL)[1]
     across = [c for c in checks.citations if c.question_id == "Q4"]
     # Q4 is not asked of each paper, so p-two has no answer to it; its other quotes stand
-    assert [(c.paper_id, c.status) for c in across] == [("p-two", "supported")]
+    assert [(c.paper_id, c.scope, c.status) for c in across] == [("p-two", "any", "supported")]
+    # the reasons for a failure do not speak of "an answer to Q4": no paper is asked Q4
+    key = _keys(flow)["p-two"]
+    flow.store.write_pages("p-two", [PageText(page=n, text="Other words.") for n in (1, 2, 3)])
+    report = report_with_checks(synthesis, flow.store, RQ_PROTOCOL)[0]
+    assert (
+        f'- Q4, theme "Untested": [{key}] has answers, but none of their quotes was found '
+        "where cited.\n" in report
+    )
+    flow.answer(
+        [("p-two", "Q1", False, "", None, None), ("p-two", "Q3", False, "", None, None)], by=HUMAN
+    )
+    report = report_with_checks(synthesis, flow.store, RQ_PROTOCOL)[0]
+    assert (
+        f'- Q4, theme "Untested": [{key}] has no answer with a quote to any question.\n' in report
+    )
+
+
+def test_a_question_with_no_answer_for_the_paper_is_not_called_not_reported(
+    tmp_path: Path,
+) -> None:
+    from tests.stages.test_review import _to_review
+
+    flow = ProjectFlow.create(tmp_path, "synth", "Synthesis demo", "scoping")
+    _to_review(flow, start=False, blank=False)  # no answers at all
+    report, checks = _checked(flow)
+    assert {c.status for c in checks.citations} == {"not_answered"}
+    key = _keys(flow)["p-two"]
+    assert f'- Q1, theme "Shared benchmark": [{key}] has no answer to Q1.\n' in report
 
 
 def test_the_run_reports_the_failures_where_the_person_approves(flow: ProjectFlow) -> None:
