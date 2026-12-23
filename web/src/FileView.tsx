@@ -1,9 +1,10 @@
 // One export file shown on the page (H5-18): Markdown as headings, lists, tables and code; CSV as a
-// table; JSON indented; BibTeX and other text as it is. The pieces come from fileFormats.ts and are
-// rendered as React elements only, so nothing in a file becomes HTML.
-import { Fragment, useEffect, useState } from "react";
+// table with a row filter; JSON indented; BibTeX as a list of references (H9-1b); other text as it is. A file shown in any form but its own text can be switched to
+// its source. The pieces come from fileFormats.ts and are rendered as React elements only, so
+// nothing in a file becomes HTML.
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { api } from "./api";
-import { csv, fileKind, markdown, prettyJson, type Block, type Inline } from "./fileFormats";
+import { bibtex, csv, fileKind, markdown, prettyJson, type BibEntry, type Block, type Inline } from "./fileFormats";
 
 /** Rows drawn for a CSV file; the rest stay in the download. */
 export const MAX_ROWS = 500;
@@ -18,6 +19,13 @@ interface Props {
 export default function FileView({ slug, name, onClose }: Props) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState(false);
+  // a .bib file with no entry that can be read is shown as its text, like a .txt
+  const formatted = useMemo(() => {
+    const kind = fileKind(name);
+    if (text === null || kind === null || kind === "text") return false;
+    return kind !== "bibtex" || bibtex(text).length > 0;
+  }, [name, text]);
 
   useEffect(() => {
     let current = true;
@@ -34,6 +42,12 @@ export default function FileView({ slug, name, onClose }: Props) {
     <section className="file-view" aria-label={`Viewing ${name}`}>
       <div className="file-view-head">
         <h3>{name}</h3>
+        {formatted && (
+          // its name stays the same and aria-pressed says which view is on (WCAG 2.5.3)
+          <button type="button" aria-pressed={source} onClick={() => setSource(!source)}>
+            Show the source
+          </button>
+        )}
         <a href={api.reportUrl(slug, name)} download>
           Download
         </a>
@@ -49,7 +63,7 @@ export default function FileView({ slug, name, onClose }: Props) {
         <p className="hint">Loading…</p>
       ) : (
         <div className="file-view-body">
-          <Content name={name} text={text} />
+          {source ? <pre className="file-text">{text}</pre> : <Content name={name} text={text} />}
         </div>
       )}
     </section>
@@ -64,6 +78,8 @@ function Content({ name, text }: { name: string; text: string }) {
       return <CsvTable rows={csv(text)} />;
     case "json":
       return <pre className="file-text">{prettyJson(text)}</pre>;
+    case "bibtex":
+      return <References entries={bibtex(text)} text={text} />;
     default:
       return <pre className="file-text">{text}</pre>;
   }
@@ -175,40 +191,104 @@ function Inlines({ pieces }: { pieces: Inline[] }) {
 }
 
 function CsvTable({ rows }: { rows: string[][] }) {
+  const [find, setFind] = useState("");
+  const box = useId();
   if (rows.length === 0) return <p className="hint">The file is empty.</p>;
   const [head, ...body] = rows;
-  const shown = body.slice(0, MAX_ROWS);
-  const more = body.length - shown.length;
+  const needle = find.trim().toLowerCase();
+  const matching = needle ? body.filter((row) => row.some((cell) => cell.toLowerCase().includes(needle))) : body;
+  const shown = matching.slice(0, MAX_ROWS);
+  const more = matching.length - shown.length;
+  const count = body.length === 1 ? "1 row" : `${body.length} rows`;
   return (
     <>
-      <p className="hint">{body.length === 1 ? "1 row" : `${body.length} rows`}</p>
-      <div className="file-table">
-        <table className="data">
-          <thead>
-            <tr>
-              {head.map((cell, i) => (
-                <th key={i} scope="col">
-                  {cell}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row, r) => (
-              <tr key={r}>
-                {row.map((cell, i) => (
-                  <td key={i}>{cell}</td>
+      <div className="file-filter">
+        <label htmlFor={box}>Filter rows</label>
+        <input id={box} type="search" value={find} onChange={(e) => setFind(e.target.value)} />
+        <p className="hint" role="status">
+          {needle ? `${matching.length} of ${count} ${matching.length === 1 ? "matches" : "match"}` : count}
+        </p>
+      </div>
+      {shown.length > 0 && (
+        <div className="file-table">
+          <table className="data">
+            <thead>
+              <tr>
+                {head.map((cell, i) => (
+                  <th key={i} scope="col">
+                    {cell}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {shown.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, i) => (
+                    <td key={i}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {more > 0 && (
         <p className="hint">
-          {more === 1 ? "1 more row is" : `${more} more rows are`} in the download.
+          {more === 1 ? "1 more" : `${more} more`}
+          {needle ? " matching" : ""}
+          {more === 1 ? " row is" : " rows are"} in the download.
         </p>
       )}
+    </>
+  );
+}
+
+/** A link for a reference: its DOI, an http(s) URL, or its arXiv page; nothing else becomes a link. */
+function referenceLink(fields: Record<string, string>): { href: string; text: string } | null {
+  if (fields.doi) return { href: `https://doi.org/${fields.doi.split("/").map(encodeURIComponent).join("/")}`, text: `doi:${fields.doi}` };
+  if (/^https?:\/\//i.test(fields.url ?? "")) return { href: fields.url, text: "Open the page" };
+  if (fields.eprint && fields.archiveprefix?.toLowerCase() === "arxiv") {
+    return { href: `https://arxiv.org/abs/${encodeURIComponent(fields.eprint)}`, text: `arXiv:${fields.eprint}` };
+  }
+  return null;
+}
+
+function References({ entries, text }: { entries: BibEntry[]; text: string }) {
+  if (entries.length === 0) return <pre className="file-text">{text}</pre>;
+  return (
+    <>
+      <p className="hint">{entries.length === 1 ? "1 reference" : `${entries.length} references`}</p>
+      <ol className="file-refs">
+        {entries.map((entry, i) => {
+          const f = entry.fields;
+          const link = referenceLink(f);
+          const facts = [f.author?.split(" and ").join("; "), f.year, f.journal ?? f.booktitle ?? f.publisher].filter(Boolean);
+          return (
+            <li key={i}>
+              <p className="file-ref-title">{f.title || entry.key}</p>
+              {facts.length > 0 && <p>{facts.join(" · ")}</p>}
+              <p className="hint">
+                <code>{entry.key}</code> · {entry.type}
+                {link && (
+                  <>
+                    {" · "}
+                    <a href={link.href} target="_blank" rel="noreferrer noopener">
+                      {link.text}
+                    </a>
+                  </>
+                )}
+              </p>
+              {f.abstract && (
+                <details>
+                  <summary>Abstract</summary>
+                  <p>{f.abstract}</p>
+                </details>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -173,5 +174,113 @@ describe("ReportsPanel viewer (H5-18)", () => {
     const failed = await screen.findByRole("region", { name: "Viewing references.bib" });
     expect(screen.queryByRole("region", { name: "Viewing prisma.json" })).toBeNull();
     expect(await within(failed).findByRole("alert")).toHaveTextContent("references.bib has not been written yet; export first");
+  });
+});
+
+/** A file the real exporter wrote (`tests/export/test_viewer_fixtures.py` keeps it current). */
+const fixture = (name: string) => readFileSync(`../tests/fixtures/viewer/${name}`, "utf-8");
+
+async function view(name: string) {
+  render(<ReportsPanel slug="demo" revision={0} />);
+  await userEvent.click(await screen.findByRole("button", { name: `View ${name}` }));
+  return screen.findByRole("region", { name: `Viewing ${name}` });
+}
+
+describe("ReportsPanel viewer extras (H9-1b)", () => {
+  it("shows the source of a formatted file and switches back", async () => {
+    const text = "# Methods\n\n- one **bold** point\n";
+    serving({ "methods.md": text });
+    const region = await view("methods.md");
+    await within(region).findByRole("heading", { name: "Methods" });
+    const source = within(region).getByRole("button", { name: "Show the source" });
+    expect(source).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(source);
+    expect(source).toHaveAttribute("aria-pressed", "true");
+    expect(within(region).queryByRole("heading", { name: "Methods" })).toBeNull();
+    expect(region.querySelector("pre")?.textContent).toBe(text);
+    await userEvent.click(source);
+    expect(within(region).getByRole("heading", { name: "Methods" })).toBeInTheDocument();
+  });
+
+  it("offers the source for JSON and CSV, and not for a file already shown as its text", async () => {
+    serving({ "prisma.json": '{"a":1}', "papers.csv": "id\np-1\n", "references.bib": "notes, not BibTeX" });
+    const json = await view("prisma.json");
+    await waitFor(() => expect(json.querySelector("pre")?.textContent).toBe('{\n  "a": 1\n}'));
+    await userEvent.click(within(json).getByRole("button", { name: "Show the source" }));
+    expect(json.querySelector("pre")?.textContent).toBe('{"a":1}');
+    await userEvent.click(screen.getByRole("button", { name: "View papers.csv" }));
+    const csv = await screen.findByRole("region", { name: "Viewing papers.csv" });
+    await within(csv).findByRole("table");
+    await userEvent.click(within(csv).getByRole("button", { name: "Show the source" }));
+    expect(csv.querySelector("pre")?.textContent).toBe("id\np-1\n");
+    // a .bib file with nothing to read is its text, with no switch
+    await userEvent.click(screen.getByRole("button", { name: "View references.bib" }));
+    const bib = await screen.findByRole("region", { name: "Viewing references.bib" });
+    await waitFor(() => expect(bib.querySelector("pre")?.textContent).toBe("notes, not BibTeX"));
+    expect(within(bib).queryByRole("button", { name: "Show the source" })).toBeNull();
+    expect(within(bib).queryByRole("list")).toBeNull();
+  });
+
+  it("shows references.bib as a list: title, authors, year, venue, key and a link", async () => {
+    serving({ "references.bib": fixture("references.bib") });
+    const region = await view("references.bib");
+    const items = await within(region).findAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(within(region).getByText("3 references")).toBeInTheDocument();
+    const [first, second, third] = items;
+    expect(within(first).getByText(/^Costs & benefits of \{braces\}: 50% of \$10 at #1, a_b, x\^2, ~, and a \\ backslash$/)).toBeInTheDocument();
+    expect(within(first).getByText("Ada Lovelace; Grace Hopper · 2021 · Journal of Tests")).toBeInTheDocument();
+    expect(within(first).getByText("Lovelace2021Costsp1")).toBeInTheDocument();
+    const doi = within(first).getByRole("link", { name: "doi:10.1000/j_t.2021(3)" });
+    expect(doi).toHaveAttribute("href", "https://doi.org/10.1000/j_t.2021(3)");
+    expect(doi).toHaveAttribute("rel", "noreferrer noopener");
+    expect(within(first).getByText("Abstract").closest("details")).not.toHaveAttribute("open");
+    expect(within(first).getByText("First line. Second line, with a comma.")).toBeInTheDocument();
+    expect(within(second).getByRole("link", { name: "arXiv:2101.00001" })).toHaveAttribute("href", "https://arxiv.org/abs/2101.00001");
+    // an entry with no fields shows its key, and no link
+    expect(within(third).getAllByText("NODATEp3")).toHaveLength(2);
+    expect(within(third).queryByRole("link")).toBeNull();
+    expect(within(third).queryByText("Abstract")).toBeNull();
+  });
+
+  it("links a reference's URL only when it is http or https", async () => {
+    serving({ "references.bib": "@misc{a,\n    title = {A},\n    url = {javascript:alert(1)}\n}\n\n@misc{b,\n    title = {B},\n    url = {https://example.org/b}\n}\n" });
+    const region = await view("references.bib");
+    const [a, b] = await within(region).findAllByRole("listitem");
+    expect(within(a).queryByRole("link")).toBeNull();
+    expect(within(b).getByRole("link", { name: "Open the page" })).toHaveAttribute("href", "https://example.org/b");
+  });
+
+  it("filters a CSV file's rows by any cell, ignoring case, and counts the matches", async () => {
+    serving({ "screening.csv": "id,decision,reason\np-1,include,On topic\np-2,exclude,Off TOPIC\np-3,exclude,Not a trial\n" });
+    const region = await view("screening.csv");
+    await within(region).findByRole("table");
+    expect(within(region).getByRole("status")).toHaveTextContent("3 rows");
+    const box = within(region).getByRole("searchbox", { name: "Filter rows" });
+    await userEvent.type(box, " topic ");
+    expect(within(region).getByRole("status")).toHaveTextContent("2 of 3 rows match");
+    expect(within(region).getAllByRole("row")).toHaveLength(3); // the header and two rows
+    expect(within(region).queryByRole("cell", { name: "p-3" })).toBeNull();
+    await userEvent.clear(box);
+    await userEvent.type(box, "p-3");
+    expect(within(region).getByRole("status")).toHaveTextContent("1 of 3 rows matches");
+    await userEvent.clear(box);
+    await userEvent.type(box, "zebra");
+    expect(within(region).getByRole("status")).toHaveTextContent("0 of 3 rows match");
+    expect(within(region).queryByRole("table")).toBeNull();
+    await userEvent.clear(box);
+    expect(within(region).getAllByRole("row")).toHaveLength(4);
+  });
+
+  it("applies the 500-row limit to the rows that match", async () => {
+    const rows = Array.from({ length: 1100 }, (_, i) => `p-${i},${i % 2 ? "odd" : "even"}`).join("\n");
+    serving({ "papers.csv": `id,kind\n${rows}\n` });
+    const region = await view("papers.csv");
+    await within(region).findByRole("table");
+    const box = within(region).getByRole("searchbox", { name: "Filter rows" });
+    await userEvent.type(box, "odd");
+    expect(within(region).getByRole("status")).toHaveTextContent("550 of 1100 rows match");
+    expect(within(region).getAllByRole("row")).toHaveLength(501);
+    expect(within(region).getByText("50 more matching rows are in the download.")).toBeInTheDocument();
   });
 });

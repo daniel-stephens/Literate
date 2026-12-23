@@ -1162,6 +1162,16 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .file-table td { white-space: pre-wrap; min-width: 9rem; max-width: 32rem; overflow-wrap: anywhere; }
 .file-text { margin: 0.5rem 0; padding: 0.75rem; background: var(--sheet); border-radius: 0.4rem; font-size: 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .file-ref { text-decoration: underline dotted; text-underline-offset: 0.2em; }
+.file-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.file-filter label { font-weight: 600; }
+.file-filter input { width: 16rem; max-width: 100%; }
+.file-filter .hint { margin: 0; }
+.file-refs { margin: 0.5rem 0 0; padding-left: 1.5rem; max-width: 60rem; }
+.file-refs li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.file-refs li:last-child { border-bottom: 0; }
+.file-refs p { margin: 0; overflow-wrap: anywhere; }
+.file-ref-title { font-weight: 600; }
+.file-refs details { margin-top: 0.25rem; }
 @media (max-width: 640px) {
   .report-files li { grid-template-columns: 1fr; gap: 0.1rem; }
 }
