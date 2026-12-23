@@ -201,11 +201,45 @@ def test_status_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
         "decisions": 0,
         "answers": 0,
         "spent_usd": 0.0,
+        "model_changes": [],
         "send_back_notes": [],
         "failure_reason": None,
         "search": True,  # the tests switch searching on (tests/conftest.py)
         "failed_merges": [],
     }
+
+
+def test_status_says_when_the_model_behind_a_name_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from literate.core.models import CostRecord
+
+    store = new(tmp_path, capsys)
+    _, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
+    assert "model_changes: none" in out
+    for model in ("gpt-4o-mini-2024-07-18", "gpt-4o-mini-2026-01-01"):
+        store.append(
+            "costs",
+            CostRecord(
+                runtime="openai",
+                model=model,
+                requested_model="gpt-4o-mini",
+                tokens_in=1,
+                tokens_out=1,
+                usd=0.0,
+                stage="filter",
+                prompt_hash="h",
+            ),
+        )
+    _, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
+    assert "model_changes: The model behind `gpt-4o-mini` (openai) changed from" in out
+    _, out, _ = run(tmp_path, "--json", "status", "demo", capsys=capsys)
+    [change] = json.loads(out)["model_changes"]
+    assert (change["before"], change["after"]) == (
+        "gpt-4o-mini-2024-07-18",
+        "gpt-4o-mini-2026-01-01",
+    )
+    assert change["stage"] == "filter" and change["message"].startswith("The model behind")
 
 
 # ---- approve and send-back ----------------------------------------------------------------------

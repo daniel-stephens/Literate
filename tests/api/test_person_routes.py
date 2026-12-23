@@ -572,3 +572,30 @@ def test_the_upload_passes_the_servers_after_job_hook(
     response = client.put(f"/projects/up/files/paper.pdf?by={HUMAN}", content=pdf)
     assert response.status_code == 200, response.text
     assert seen == [counting] and calls == ["after"]
+
+
+def test_status_lists_a_change_of_the_model_behind_a_name(
+    backend: ApiBackend, client: TestClient
+) -> None:
+    # H13-12
+    from literate.core.models import CostRecord
+
+    flow = backend.create("moved", "Moved")
+    assert client.get("/projects/moved").json()["model_changes"] == []
+    for model in ("gpt-4o-mini-2024-07-18", "gpt-4o-mini-2026-01-01"):
+        flow.store.append(
+            "costs",
+            CostRecord(
+                runtime="openai",
+                model=model,
+                requested_model="gpt-4o-mini",
+                tokens_in=1,
+                tokens_out=1,
+                usd=0.0,
+                stage="filter",
+                prompt_hash="h",
+            ),
+        )
+    [change] = client.get("/projects/moved").json()["model_changes"]
+    assert change["name"] == "gpt-4o-mini" and change["after"] == "gpt-4o-mini-2026-01-01"
+    assert change["calls_before"] == 1 and "changed from" in change["message"]

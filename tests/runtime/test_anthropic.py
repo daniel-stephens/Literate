@@ -574,3 +574,15 @@ def test_the_last_turn_estimate_includes_the_notice(
     assert rt.run(_task(max_turns=2), Tools()).ok
     assert estimated[-1][-1].content == LAST_TURN
     assert all(m.content != LAST_TURN for m in estimated[0])
+
+
+def test_the_name_asked_for_is_recorded_beside_the_model_that_answered(
+    tracker: CostTracker, store: ProjectStore
+) -> None:
+    # H13-12: the provider answers with a dated model; both names go into the cost log
+    rt, client = runtime(tracker, [fixture("submit_output")], model="claude-haiku-4-5")
+    assert rt.run(_task(), Tools()).stop_reason == "completed"
+    [record] = store.read("costs")
+    assert client.requests[0]["model"] == "claude-haiku-4-5"
+    assert record.requested_model == "claude-haiku-4-5"
+    assert record.model == "claude-haiku-4-5-20251001"  # what the response says it ran

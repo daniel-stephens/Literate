@@ -33,6 +33,23 @@ export interface ProjectStatus {
   search?: boolean;
   /** The caller's role in the project (H12-2b); absent from older servers, where anyone may write. */
   role?: Role;
+  /** Each time the provider moved a model name to another model during the review (H13-12);
+   * absent from older servers. */
+  model_changes?: ModelChange[];
+}
+
+/** A model name that the provider moved to another model between two calls (H13-12). */
+export interface ModelChange {
+  runtime: string;
+  /** The name the review asked for. */
+  name: string;
+  before: string;
+  after: string;
+  time: string;
+  stage: string | null;
+  calls_before: number;
+  /** The change as a sentence. */
+  message: string;
 }
 
 /** A project member and their role (GET /projects/{slug}/members, H12-2b). */

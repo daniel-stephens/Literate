@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
@@ -88,6 +88,37 @@ describe("StageView", () => {
     expect(screen.getByText("How")).toBeInTheDocument();
     expect(screen.getByTestId("draft")).toHaveTextContent("review_question: Why");
     expect(screen.getByText("add a cost question")).toBeInTheDocument();
+  });
+
+  it("warns when the model behind a name changed, and says nothing when it did not (H13-12)", async () => {
+    const change = {
+      runtime: "openai",
+      name: "gpt-4o-mini",
+      before: "gpt-4o-mini-2024-07-18",
+      after: "gpt-4o-mini-2026-01-01",
+      time: "2026-12-03T09:00:00Z",
+      stage: "filter",
+      calls_before: 412,
+      message:
+        "The model behind `gpt-4o-mini` (openai) changed from `gpt-4o-mini-2024-07-18` to `gpt-4o-mini-2026-01-01` on 2026-12-03, during filter, after 412 calls. Work done before and after comes from different models.",
+    };
+    mockApi(scopingAwaitingReview({ status: status({ model_changes: [change] }) }));
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    const warning = await screen.findByRole("region", { name: "Model change" });
+    expect(within(warning).getByRole("heading", { name: "The model changed during this review" })).toBeInTheDocument();
+    expect(within(warning).getByRole("listitem")).toHaveTextContent(
+      "The model behind gpt-4o-mini (openai) changed from gpt-4o-mini-2024-07-18 to gpt-4o-mini-2026-01-01 on 2026-12-03, during filter, after 412 calls.",
+    );
+    expect(within(warning).getByText(/methods\.md/)).toBeInTheDocument();
+    unmount();
+    // no change, or a server from before H13-12: no warning
+    for (const quiet of [status({ model_changes: [] }), status()]) {
+      mockApi(scopingAwaitingReview({ status: quiet }));
+      const page = render(<StageView slug="demo" person="dana" />);
+      await screen.findByTestId("position");
+      expect(screen.queryByRole("region", { name: "Model change" })).toBeNull();
+      page.unmount();
+    }
   });
 
   it("disables approve, send back and edit for a read-only member, and says why (H12-2b)", async () => {

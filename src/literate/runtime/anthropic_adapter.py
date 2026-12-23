@@ -203,6 +203,7 @@ class AnthropicRuntime:
                 stage=task.stage,
                 prompt_hash=digest,
                 protocol_version=task.protocol_version,
+                requested_model=model,
             )
             cost += record.usd
             usage = Usage(

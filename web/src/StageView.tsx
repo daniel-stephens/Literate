@@ -311,6 +311,19 @@ export default function StageView({ slug, person, view: shownView, onView, onRol
             />
           )}
 
+          {(status.model_changes ?? []).length > 0 && (
+            // on every stage: work on either side of the change is from different models (H13-12)
+            <section className="notes" aria-label="Model change">
+              <h2>The model changed during this review</h2>
+              <ul>
+                {(status.model_changes ?? []).map((change, i) => (
+                  <li key={i}>{change.message.replaceAll("`", "")}</li>
+                ))}
+              </ul>
+              <p>The Methods download (methods.md) records this.</p>
+            </section>
+          )}
+
           {showingCurrent && status.send_back_notes.length > 0 && (
             <section className="notes">
               <h2>Your notes to the agent</h2>

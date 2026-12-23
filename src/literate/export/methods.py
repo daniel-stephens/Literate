@@ -54,6 +54,7 @@ from literate.core.decisions import (
 from literate.core.guide import GUIDE_ADOPTED, adopted_guide
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
+from literate.core.model_changes import model_changes
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
 from literate.core.prisma import prisma_2020, uses_prisma_2020
@@ -599,6 +600,15 @@ def _costs(doc: _Doc, store: Store) -> None:
         "and tokens are in the cost log.",
         "",
     )
+    changes = model_changes(costs)
+    if changes:  # H13-12: a paper's methods must say when its model was not one model
+        doc.add(
+            "The provider moved a model name to another model during the review "
+            "(from the cost log, which holds the name asked for and the model that answered):",
+            "",
+            *(f"- {change.message}" for change in changes),
+            "",
+        )
 
 
 AGENT_RUN_EVENT = "agent.run"
