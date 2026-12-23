@@ -14,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from literate.core.store import ProjectNotFoundError
+from literate_server.activity.record import record
 from literate_server.members import add_member
 from literate_server.store.models import ROLES
 
@@ -45,4 +46,10 @@ class Command(BaseCommand):
             add_member(slug, user, role)
         except ProjectNotFoundError as exc:
             raise CommandError(str(exc)) from None
+        record(
+            "addmember",
+            username=username,
+            project=slug,
+            route=f"addmember {slug} {username} {role}",
+        )
         self.stdout.write(f"{username} is now {role} of {slug}.")

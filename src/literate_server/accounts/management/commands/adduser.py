@@ -17,6 +17,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from literate_server.activity.record import record
+
 PASSWORD_ENV = "LITERATE_NEW_PASSWORD"
 
 
@@ -64,6 +66,7 @@ class Command(BaseCommand):
             raise CommandError("the password is refused: " + " ".join(exc.messages)) from None
         user.set_password(password)
         user.save()
+        record("adduser", username=username, route=f"adduser {username}" + (" --admin" * admin))
         kind = "admin user" if admin else "user"
         self.stdout.write(f"Created {kind} {username!r}.")
 

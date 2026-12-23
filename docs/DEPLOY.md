@@ -264,6 +264,21 @@ The role is `owner`, `reviewer` (may change the project but not delete it or man
 `read-only`; running it again with another role changes the role.
 Copying production into staging (section 6) replaces staging's accounts with production's.
 
+### Who did what
+
+The server records who did what in its `activity` table (H12-4b): every write under `/api`, each
+log-in (success, failure, refusal) and log-out, and each `adduser` and `addmember`, with the time,
+the username, the client address, the project, the method and route and the status. Never a
+request body, a password, an API key or a paper's text. There is no admin site; read it with
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod exec web \
+  python -m literate_server activity --user dana --since 2026-12-01 --limit 50
+```
+(`--project <slug>` filters by project; newest first, 100 rows unless `--limit`). Rows older than
+`LITERATE_ACTIVITY_DAYS` days (default 365; set it in the `.env` file to change it) are deleted by
+`python -m literate_server pruneactivity`: add it to the cron table of section 5, for example
+`30 2 * * * cd /opt/literate && docker compose -f compose.prod.yaml --env-file .env.prod exec -T web python -m literate_server pruneactivity >> /var/log/literate-prune-prod.log 2>&1`.
+
 ## 5. Backups to S3
 
 `scripts/backup.sh` dumps the stack's database (`pg_dump -Fc`), archives its file volume
