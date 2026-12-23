@@ -9,6 +9,7 @@ import { api, type Paper, type ProjectStatus } from "./api";
 import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import BlindCheck from "./BlindCheck";
+import MissRate from "./MissRate";
 import { Disagreements, HiddenVerdict, dualPhase, useDual } from "./DualScreening";
 import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
@@ -191,6 +192,23 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
           person={person}
           check={facts.check}
           labelled={new Set(rows.filter((r) => r.person !== null).map((r) => r.paper.id))}
+          titles={new Map(papers.map((p) => [p.id, p.title]))}
+          onOpen={(id) => {
+            setChip("all");
+            setSelected(id);
+          }}
+          onChanged={() => {
+            setReload((n) => n + 1);
+            onChanged();
+          }}
+        />
+      )}
+      {current && !blindAll && (
+        <MissRate
+          slug={slug}
+          person={person}
+          check={facts.miss_rate}
+          unchecked={rows.filter((r) => r.agent?.decision === "exclude" && r.person === null).length}
           titles={new Map(papers.map((p) => [p.id, p.title]))}
           onOpen={(id) => {
             setChip("all");

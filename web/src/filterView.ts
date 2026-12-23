@@ -76,6 +76,30 @@ export interface FilterFacts {
   check: BlindCheckFact | null;
   /** Papers whose agent verdict the server withholds until the person decides (H3-6, H8-4). */
   hidden: string[];
+  /** The miss-rate check of the current screening, once a person drew a sample (H13-9). */
+  miss_rate: MissRateFact | null;
+}
+
+/** A miss-rate check as the server sends it (``MissRate.view`` of core/miss_rate.py). */
+export interface MissRateFact {
+  by: string;
+  draws: number;
+  sample: string[];
+  population: number;
+  checked: string[];
+  misses: string[];
+  checkers: string[];
+  unchecked_excludes: number;
+  included: number;
+  found_unsure: number;
+  rate: number | null;
+  rate_low: number | null;
+  rate_high: number | null;
+  recall: number | null;
+  recall_low: number | null;
+  recall_high: number | null;
+  complete: boolean;
+  remaining: string[];
 }
 
 /** The filter facts of a draft, with empty defaults for anything missing. */
@@ -98,6 +122,7 @@ export function filterFacts(draft: Record<string, unknown> | null): FilterFacts 
     checks_due: list<string>(draft?.checks_due),
     check: (draft?.check as BlindCheckFact | undefined) ?? null,
     hidden: list<string>(draft?.hidden),
+    miss_rate: (draft?.miss_rate as MissRateFact | undefined) ?? null,
   };
 }
 
