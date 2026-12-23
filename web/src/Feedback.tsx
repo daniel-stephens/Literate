@@ -53,16 +53,20 @@ function FeedbackDialog({
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const pressedOutside = useRef(false); // a selection dragged out of the dialog must not close it
   const trimmed = text.trim().length;
 
   useEffect(() => {
     box.current?.focus();
+  }, []);
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      // no closing while a send is in progress: its answer (an error) must be seen
+      if (event.key === "Escape" && !sending) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, sending]);
 
   async function send() {
     setSending(true);
@@ -84,7 +88,15 @@ function FeedbackDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => {
+        pressedOutside.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (pressedOutside.current && event.target === event.currentTarget && !sending) onClose();
+      }}
+    >
       <form
         className="modal"
         role="dialog"
@@ -143,7 +155,7 @@ function FeedbackDialog({
         )}
         <div className="modal-actions">
           <span className="spacer" />
-          <button type="button" className="secondary" onClick={onClose}>
+          <button type="button" className="secondary" onClick={onClose} disabled={sending}>
             {sent ? "Close" : "Cancel"}
           </button>
           <button
