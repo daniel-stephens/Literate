@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the image
         run: make image
-      - name: Ruff, mypy and pytest inside the image, on the package installed in it
+      - name: pytest inside the image on the package installed in it (after ruff and mypy)
         run: make image-check
 
   image-e2e:

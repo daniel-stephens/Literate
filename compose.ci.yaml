@@ -2,11 +2,12 @@
 # it, and `make image-e2e` walks the browser journeys against a stack made only of it. Nothing of
 # the checkout's code is mounted over the image's: what is tested is what would be deployed.
 #   make image          builds literate:ci
-#   make image-check    ruff, mypy and pytest in the image (the `tests` service)
+#   make image-check    pytest in the image, after ruff and mypy (the `tests` service)
 #   make image-e2e      db, redis, migrate, e2e-user, web and worker, then Playwright against web
 # No .env is read and no key reaches a container: the stack runs on the fake runtime playing
 # web/e2e/script.json, and searching is off, as in `make e2e`.
-name: ${LITERATE_CI_PROJECT:-literate-ci}
+# The make targets name the image (LITERATE_IMAGE) and the compose project (-p) after the checkout.
+name: literate-ci
 
 x-image: &image
   image: ${LITERATE_IMAGE:-literate:ci}
@@ -101,11 +102,13 @@ services:
 
   # The Python checks, run with the image's interpreter and the package installed in it. The
   # checkout is mounted read-only for the tests and the tools' settings; `scripts/image-check.sh`
-  # adds the dev tools to the container (never to the image) and keeps src/ off the import path.
+  # adds the dev tools to the container (never to the image), keeps src/ off the import path and
+  # runs the checks as the image's own user.
   tests:
     <<: *image
     profiles: [check]
-    user: root  # to add the dev tools to this container's /opt/venv
+    user: root  # only to add the dev tools to this container's /opt/venv; the checks run as literate
+    init: true  # reaps the processes the tests orphan (the codex runtime's process-group tests)
     working_dir: /work
     environment:
       DATABASE_URL: postgres://literate:literate@db:5432/literate

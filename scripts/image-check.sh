@@ -1,18 +1,23 @@
 #!/bin/sh
 # The Python checks inside the built image (H11-4; the `tests` service of compose.ci.yaml runs
-# this). The package under test is the one installed in the image: src/ is kept off the import
-# path, and the script fails if `literate` would come from the checkout. The dev tools (the `dev`
-# extra of pyproject.toml, at their pinned versions) are added to this container only.
+# this). pytest tests the package installed in the image: src/ is kept off the import path, and the
+# script fails if `literate` would come from the checkout. ruff and mypy read the checkout's src/
+# (they check source text), with the image's Python. The dev tools (the `dev` extra of
+# pyproject.toml, at their pinned versions) are added to this container only, as root; everything
+# else runs as the image's own user, `literate`, as the server does.
 set -eu
 
 cd /work
-python - <<'PY' > /tmp/dev-requirements.txt
+if [ "$(id -u)" = 0 ]; then
+  python - <<'PY' > /tmp/dev-requirements.txt
 import tomllib
 
 with open("pyproject.toml", "rb") as file:
     print("\n".join(tomllib.load(file)["project"]["optional-dependencies"]["dev"]))
 PY
-pip install -q -r /tmp/dev-requirements.txt
+  pip install -q -r /tmp/dev-requirements.txt
+  exec runuser -u literate -- sh "$0" "$@"
+fi
 
 where=$(python -c 'import literate, literate_server; print(literate.__file__); print(literate_server.__file__)')
 case "$where" in
@@ -21,8 +26,9 @@ esac
 echo "image-check: testing the package installed in the image:"
 echo "$where"
 
-# every cache goes to /tmp: the checkout is mounted read-only
-export RUFF_CACHE_DIR=/tmp/ruff-cache MYPY_CACHE_DIR=/tmp/mypy-cache
+# every cache goes to /tmp: the checkout is mounted read-only, and a __pycache__ in it was written
+# on the host, with the host's paths in it
+export RUFF_CACHE_DIR=/tmp/ruff-cache MYPY_CACHE_DIR=/tmp/mypy-cache PYTHONPYCACHEPREFIX=/tmp/pycache
 ruff format --check src tests
 ruff check src tests
 mypy src

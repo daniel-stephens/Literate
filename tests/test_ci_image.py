@@ -73,6 +73,8 @@ def test_the_tests_service_runs_the_script_on_a_read_only_checkout() -> None:
     assert tests["profiles"] == ["check"]  # `up` of the stack never starts it
     assert tests["volumes"] == [".:/work:ro"] and tests["working_dir"] == "/work"
     assert tests["command"] == "sh scripts/image-check.sh"
+    assert tests["init"] is True  # orphaned test processes are reaped, as on a normal machine
+    assert "PYTHONPYCACHEPREFIX=/tmp/pycache" in SCRIPT  # the host's __pycache__ is not used
     assert tests["environment"]["DATABASE_URL"].endswith("@db:5432/literate")
     assert tests["depends_on"] == {"db": {"condition": "service_healthy"}}
     assert os.access(ROOT / "scripts" / "image-check.sh", os.X_OK)
@@ -83,11 +85,17 @@ def test_image_check_tests_the_installed_package_with_the_pinned_dev_tools() -> 
     # the dev tools come from pyproject.toml's dev extra, never a list of its own
     assert '["project"]["optional-dependencies"]["dev"]' in SCRIPT
     assert "pip install -q -r /tmp/dev-requirements.txt" in SCRIPT
+    # root only adds the tools; the checks run as the image's user, so a test that needs a folder
+    # it may not write (tests/server/test_files_dir.py) is not skipped as it is for root
+    as_root = SCRIPT[SCRIPT.index('if [ "$(id -u)" = 0 ]; then') : SCRIPT.index("\nfi\n")]
+    assert "pip install" in as_root and "pytest" not in as_root and "ruff" not in as_root
+    assert as_root.rstrip().endswith('exec runuser -u literate -- sh "$0" "$@"')
+    assert _compose()["services"]["tests"]["user"] == "root"
     assert "pip install ." not in SCRIPT and "pip install -e" not in SCRIPT
     # it stops when the package would come from the checkout, before any check runs
     guard = SCRIPT.index("*/work/*) echo")
     assert "exit 1" in SCRIPT[guard : guard + 200]
-    checks = ["ruff format --check src tests", "ruff check src tests", "mypy src", "pytest "]
+    checks = ["ruff format --check src tests", "ruff check src tests", "mypy src\n", "pytest -o"]
     places = [SCRIPT.index(check) for check in checks]
     assert guard < places[0] and places == sorted(places)
     assert "pytest -o pythonpath= " in SCRIPT  # src/ is not put before the image's package
@@ -110,15 +118,36 @@ def test_the_make_targets_build_check_and_walk_the_image_outside_check() -> None
         assert target not in _prerequisites("check"), target
     assert _recipe("image").strip() == "docker build -t $(IMAGE) ."
     check = _recipe("image-check")
-    assert "--profile check run --rm tests" in check and "exit $$code" in check
-    assert "down --volumes" in check  # the database it started is removed either way
+    assert "$(CI_CHECK) run --rm tests" in check and "exit $$code" in check
+    assert "$(CI_CHECK) down --volumes" in check  # the database it started is removed either way
     e2e = _recipe("image-e2e")
-    assert "up --detach --wait db redis web worker" in e2e
+    assert "$(CI_E2E) up --detach --wait db redis web worker" in e2e
     assert "LITERATE_UI=http://localhost:$(CI_PORT) npx playwright test" in e2e
-    assert e2e.index("up --detach") < e2e.index("playwright test") < e2e.rindex("down --volumes")
+    # a stack kept from a failed run is removed before the next one starts
+    assert e2e.index("down --volumes") < e2e.index("up --detach") < e2e.index("playwright test")
+    assert e2e.index("playwright test") < e2e.rindex("down --volumes")
     assert "LITERATE_CI_KEEP" in e2e and "exit $$code" in e2e
+
+
+def test_worktrees_do_not_share_an_image_or_a_stack() -> None:
     makefile = (ROOT / "Makefile").read_text()
-    assert "CI_COMPOSE = LITERATE_IMAGE=$(IMAGE) docker compose -f compose.ci.yaml" in makefile
+    # the tag and both compose projects carry the checkout's folder name, in lower case
+    assert (
+        "CI_NAME := $(shell basename \"$(CURDIR)\" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\\n' '-')"
+        in makefile
+    )
+    assert "IMAGE ?= literate:ci-$(CI_NAME)" in makefile
+    assert (
+        "CI_COMPOSE = LITERATE_IMAGE=$(IMAGE) LITERATE_CI_PORT=$(CI_PORT) docker compose"
+        in makefile
+    )
+    # the checks and the journeys are two projects: removing one's leftovers never stops the other
+    assert "CI_CHECK = $(CI_COMPOSE) -p literate-ci-$(CI_NAME)-check --profile check" in makefile
+    assert "CI_E2E = $(CI_COMPOSE) -p literate-ci-$(CI_NAME)-e2e" in makefile
+    readme = (ROOT / "README.md").read_text()
+    for word in ("make image-e2e", "LITERATE_UI", "LITERATE_CI_KEEP", "CI_PORT"):
+        assert word in readme, word
+    assert "is the one setting that says where the API is" not in readme
 
 
 def test_the_journeys_walk_a_server_that_serves_its_own_ui_and_start_nothing() -> None:

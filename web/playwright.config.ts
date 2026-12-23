@@ -6,7 +6,7 @@ import { defineConfig } from "@playwright/test";
 // Browser tests of a whole review (`make e2e`): the real web UI against the Django server, which
 // runs on the fake runtime playing e2e/script.json, so no LLM and no network service is called.
 //
-// LITERATE_API is the one setting that says where the API is. Unset, the tests start the server
+// LITERATE_API says where the API is. Unset, the tests start the server
 // themselves with ../scripts/e2e_server.py: a new Postgres database, a Celery worker on Redis and
 // uvicorn, as in production, on LITERATE_RUNTIME: "fake" with LITERATE_FAKE_SCRIPT; set, they use
 // the Django server at that address (started with the same settings).
