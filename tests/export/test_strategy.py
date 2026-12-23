@@ -56,10 +56,41 @@ def _searched(
     return flow
 
 
+def test_the_appendix_lists_the_perspectives_the_plan_names(tmp_path: Path) -> None:
+    # H13-1a: what the search did not cover, as the query agent named it
+    from tests.stages.test_search import VIEWS
+
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_gather_search(flow, SEEDS)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    _planned(flow, tracker, perspectives=VIEWS)
+    flow.approve_queries(by=APPROVER)
+    run_searches(flow, Provider())
+    flow.approve("gather.search", by=HUMAN)
+    strategy = search_strategy(flow.store)
+    assert [v.name for v in strategy.plans[0].perspectives] == [
+        "Cognitive science",
+        "Critiques of benchmarks",
+    ]
+    text = search_strategy_md(strategy)
+    assert (
+        "Perspectives the query agent named as missing from the queries it drafted (before any "
+        "edit by a person):" in text
+    )
+    assert (
+        "- Another field's terms: Cognitive science. Studies the same limits as working memory "
+        "in people. Terms: `working memory`; `discourse comprehension`." in text
+    )
+    assert "- An opposing view: Critiques of benchmarks. May not say 'reasoning'." in text
+
+
 def test_every_planned_database_with_its_query_date_counts_and_approvers(tmp_path: Path) -> None:
     flow = _searched(tmp_path)
     strategy = search_strategy(flow.store)
     (plan,) = strategy.plans
+    assert plan.perspectives == () and "Perspectives the query agent" not in search_strategy_md(
+        strategy
+    )
     assert (plan.plan_version, plan.protocol_version) == (1, 1)
     assert (plan.queries_approved_by, plan.results_approved_by) == (APPROVER, HUMAN)
     assert [name for name, _ in plan.concepts] == [

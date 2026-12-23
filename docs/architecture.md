@@ -997,7 +997,14 @@ the seed papers (the library's papers, up to 50 shown) and, after a send-back, t
 with its checks (up to 20,000 characters), so the agent revises what the reviewer saw. Its tools are
 the `gather.search` allowlist: `read_brief`, `read_protocol` and `search_database` (pilots it runs
 are logged like any other). It submits `QUERY_AGENT_OUTPUT_SCHEMA`: 1–8 concepts with 1–30 terms,
-and up to one query per database with a rationale; `QueryPlan` refuses a repeated database, which
+up to one query per database with a rationale, and optionally up to 8 `perspectives` (H13-1a):
+views of the topic its queries leave out, each with a kind (`field`: another field's terms,
+`synonyms`, `opposing`, `other`), a name, why papers from it could matter, and terms that would
+find them. The prompt has it draw concepts and keywords from the research questions and the
+questions asked of each paper as well as the review question and criteria, and name those
+perspectives. They are kept in the plan (a person's query edit keeps them; older plan files load
+without any), shown under the queries on the Gather page and listed in the search-strategy
+appendix as missing from the queries the agent drafted. `QueryPlan` refuses a repeated database, which
 JSON schema cannot express, so that fails the run as `invalid_output`.
 
 Code then checks the plan (`check_plan`): each query is run once with `CHECK_LIMIT` = 100 through

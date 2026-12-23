@@ -886,6 +886,44 @@ def test_the_person_edits_queries_and_they_are_checked_again(
     assert flow.approve_queries(by=HUMAN) == 2  # approving now approves the edited plan
 
 
+VIEWS: list[dict[str, Any]] = [
+    {
+        "kind": "field",
+        "name": "Cognitive science",
+        "why": "Studies the same limits as working memory in people.",
+        "terms": ["working memory", "discourse comprehension"],
+    },
+    {"kind": "opposing", "name": "Critiques of benchmarks", "why": "May not say 'reasoning'."},
+]
+
+
+def test_the_plan_keeps_the_perspectives_through_a_persons_edit(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # H13-1a: what the agent says its queries miss is in the plan, and an edit does not drop it
+    _planned(flow, tracker, perspectives=VIEWS)
+    plan = plan_from_yaml(flow.store.read_version("query_plan", 1))
+    assert [(v.kind, v.name) for v in plan.perspectives] == [
+        ("field", "Cognitive science"),
+        ("opposing", "Critiques of benchmarks"),
+    ]
+    edit_query_plan(flow, {"arxiv": "ti:benchmark"}, by=HUMAN, provider=Provider())
+    edited = plan_from_yaml(flow.store.read_version("query_plan", 2))
+    assert edited.perspectives == plan.perspectives
+
+
+def test_the_agent_is_told_to_use_the_questions_and_name_missed_perspectives() -> None:
+    from literate.core.queryplan import PERSPECTIVE_KINDS
+    from literate.stages.search import SYSTEM_PROMPT
+
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert "its research questions, the questions asked of each paper" in prompt
+    assert "list keywords for each" in prompt
+    assert "Name the perspectives your queries leave out, in `perspectives`" in prompt
+    for kind in PERSPECTIVE_KINDS:  # each kind the schema takes is explained
+        assert f"(`{kind}`)" in prompt or f"use `{kind}`" in prompt
+
+
 @pytest.mark.parametrize(
     ("queries", "by", "error", "match"),
     [

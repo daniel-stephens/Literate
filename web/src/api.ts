@@ -316,6 +316,8 @@ export interface QueryPlan {
   concepts: { name: string; terms: string[] }[];
   queries: { database: string; query: string; rationale: string | null; check: PilotCheck | null }[];
   notes: string | null;
+  /** What the queries leave out, as the query agent sees it (H13-1); absent in older plans. */
+  perspectives?: { kind: "field" | "synonyms" | "opposing" | "other"; name: string; why: string; terms: string[] }[];
   seeds: string[];
   recall: number | null;
   missed_seeds: string[];

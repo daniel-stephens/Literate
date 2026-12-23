@@ -314,6 +314,36 @@ describe("Gather page", () => {
     await waitFor(() => expect(screen.queryByText(/drafting and pilot-testing/)).not.toBeInTheDocument());
   });
 
+  it("lists the perspectives the agent says its queries miss (H13-1a)", async () => {
+    const perspectives: QueryPlan["perspectives"] = [
+      { kind: "field", name: "Cognitive science", why: "Studies the same limits as working memory.", terms: ["working memory", "discourse comprehension"] },
+      { kind: "opposing", name: "Critiques of benchmarks", why: "May not use the word reasoning.", terms: [] },
+    ];
+    const draft = { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null };
+    server({ status: status("gather.search", "awaiting_review"), draft: { ...draft, plan: { ...PLAN, perspectives } } });
+    await openGather();
+    const region = await screen.findByRole("region", { name: "Perspectives the queries may miss" });
+    const items = within(region).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Another field's terms Cognitive science");
+    expect(items[0]).toHaveTextContent("Studies the same limits as working memory.");
+    expect(items[0]).toHaveTextContent("Terms: working memory · discourse comprehension");
+    expect(items[1]).toHaveTextContent("An opposing view Critiques of benchmarks");
+    expect(items[1]).not.toHaveTextContent("Terms:");
+    expect(region).toHaveTextContent("You decide whether the search should cover them.");
+  });
+
+  it("shows no perspectives for a plan that names none, or from before they existed", async () => {
+    const draft = { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null };
+    for (const plan of [{ ...PLAN, perspectives: [] }, PLAN]) {
+      server({ status: status("gather.search", "awaiting_review"), draft: { ...draft, plan } });
+      await openGather();
+      expect(await screen.findByText('"large language model" AND evaluation')).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Perspectives the queries may miss" })).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it("shows the query plan and approves the queries from the dock", async () => {
     const calls = server(
       {

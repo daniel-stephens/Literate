@@ -1,4 +1,5 @@
-"""The query plan: concept blocks and one query per database, with pilot checks (SPEC §3.8).
+"""The query plan: concept blocks and one query per database, with pilot checks (SPEC §3.8), and
+the perspectives the queries leave out (H13-1).
 
 The query agent drafts it at ``gather.search`` and the store keeps every version as
 ``searches/plan.vNNN.yaml``. The agent submits concepts and queries only
@@ -31,6 +32,7 @@ from literate.core.models import PaperRecord
 MAX_CONCEPTS = 8
 MAX_TERMS = 30
 MAX_TERM = 200
+MAX_PERSPECTIVES = 8
 MAX_QUERY = 1000
 MAX_TEXT = 1000
 _NOT_BLANK = r"\S"
@@ -59,6 +61,27 @@ class Concept(_Frozen):
 
     name: Term
     terms: tuple[Term, ...] = Field(min_length=1, max_length=MAX_TERMS)
+
+
+PerspectiveKind = Literal["field", "synonyms", "opposing", "other"]
+PERSPECTIVE_KINDS: dict[str, str] = {
+    "field": "Another field's terms",
+    "synonyms": "Other words for the same thing",
+    "opposing": "An opposing view",
+    "other": "Something else",
+}
+"""Each kind of perspective and how it is named to a person (the report and the web UI)."""
+
+
+class Perspective(_Frozen):
+    """A view of the topic the plan's queries do not cover (H13-1): what it is, why papers written
+    from it could matter to the review, and terms that would find them. The agent names it; the
+    person decides whether the search should cover it."""
+
+    kind: PerspectiveKind
+    name: Term
+    why: Text
+    terms: tuple[Term, ...] = Field(default=(), max_length=MAX_TERMS)
 
 
 class PilotCheck(_Frozen):
@@ -97,6 +120,8 @@ class QueryPlan(_Frozen):
     concepts: tuple[Concept, ...] = Field(min_length=1, max_length=MAX_CONCEPTS)
     queries: tuple[PlannedQuery, ...] = Field(min_length=1, max_length=len(FACTORIES))
     notes: Text | None = None
+    perspectives: tuple[Perspective, ...] = Field(default=(), max_length=MAX_PERSPECTIVES)
+    """What the queries leave out, as the agent sees it; empty in plans from before H13-1."""
     seeds: tuple[str, ...] = ()
     """Library paper ids the queries should find."""
     recall: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -189,6 +214,21 @@ QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
             },
         },
         "notes": _string(MAX_TEXT),
+        "perspectives": {
+            "type": "array",
+            "maxItems": MAX_PERSPECTIVES,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": list(PERSPECTIVE_KINDS)},
+                    "name": _string(MAX_TERM),
+                    "why": _string(MAX_TEXT),
+                    "terms": {"type": "array", "maxItems": MAX_TERMS, "items": _string(MAX_TERM)},
+                },
+                "required": ["kind", "name", "why"],
+                "additionalProperties": False,
+            },
+        },
     },
     "required": ["concepts", "queries"],
     "additionalProperties": False,
