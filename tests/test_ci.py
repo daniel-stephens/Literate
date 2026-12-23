@@ -40,8 +40,6 @@ def test_ci_gives_the_server_tests_a_postgres() -> None:
         f"postgres://{env['POSTGRES_USER']}:{env['POSTGRES_PASSWORD']}"
         f"@localhost:5432/{env['POSTGRES_DB']}"
     )
-    runs = [str(step.get("run", "")) for step in job["steps"]]
-    assert any(run.startswith("docker build") for run in runs)
 
 
 def test_ci_runs_the_browser_tests_in_their_own_job() -> None:

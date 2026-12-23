@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-parity e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-parity e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -98,6 +98,38 @@ e2e:
 	@# downloads Chromium only on the first run (network); later runs find it cached
 	@cd web && npx playwright install chromium
 	cd web && npx playwright test
+
+## image, image-check, image-e2e: the built image under test (H11-4, compose.ci.yaml; needs Docker).
+## `image` builds $(IMAGE). `image-check` runs pytest inside it on the package installed in it, after
+## ruff and mypy on the checkout's source with the image's Python (scripts/image-check.sh).
+## `image-e2e` starts a stack made only of the image (Postgres, Redis, the web server and the worker,
+## on the fake runtime) and walks the browser journeys against the web UI it serves; the stack is
+## removed afterwards, or kept with LITERATE_CI_KEEP=1 after a failed journey (the next run removes it first).
+## The image tag and the two compose projects are named after the checkout's folder, so worktrees do
+## not replace each other's image or stop each other's stack; two `image-e2e` at once need two
+## CI_PORTs. CI runs them in two jobs, `image-check` and `image-e2e`. Not part of `check`.
+CI_NAME := $(shell basename "$(CURDIR)" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-')
+IMAGE ?= literate:ci-$(CI_NAME)
+CI_PORT ?= 18766
+CI_COMPOSE = LITERATE_IMAGE=$(IMAGE) LITERATE_CI_PORT=$(CI_PORT) docker compose -f compose.ci.yaml
+CI_CHECK = $(CI_COMPOSE) -p literate-ci-$(CI_NAME)-check --profile check
+CI_E2E = $(CI_COMPOSE) -p literate-ci-$(CI_NAME)-e2e
+image:
+	docker build -t $(IMAGE) .
+
+image-check:
+	@$(CI_CHECK) run --rm tests; code=$$?; \
+	$(CI_CHECK) down --volumes --remove-orphans >/dev/null 2>&1; exit $$code
+
+image-e2e:
+	@cd web && npx playwright install chromium
+	@$(CI_E2E) down --volumes >/dev/null 2>&1; \
+	$(CI_E2E) up --detach --wait db redis web worker || \
+		{ $(CI_E2E) logs --tail 80 migrate e2e-user web worker; $(CI_E2E) down --volumes; exit 1; }
+	@(cd web && LITERATE_UI=http://localhost:$(CI_PORT) npx playwright test); code=$$?; \
+	if [ $$code -ne 0 ]; then $(CI_E2E) logs --tail 80 web worker; fi; \
+	if [ $$code -eq 0 ] || [ "$$LITERATE_CI_KEEP" != "1" ]; then $(CI_E2E) down --volumes >/dev/null 2>&1; fi; \
+	exit $$code
 
 ## web: the Django server and its worker (`server`, 127.0.0.1:8001) and the web UI's dev server, which
 ## proxies /api to it, together; open the address Vite prints. Ctrl-C stops all three
