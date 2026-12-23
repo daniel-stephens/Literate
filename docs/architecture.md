@@ -193,6 +193,43 @@ estimate and the post-call record use the same rate. Nothing else is inferred: `
 are listed at their own (much higher) rates, and any other unlisted variant or unknown model is charged
 at a conservative fallback rate and its record carries `price_source: "fallback"`.
 
+**Budget warnings and the cost estimate (H13-5).** When a recorded call takes spending to 80% and
+then 95% of the budget, the tracker appends a `budget.warning` event (`threshold`, `budget_usd`,
+`spent_usd`, `message`) to the project's events, so the run's live event stream carries it. Each
+threshold warns once per budget value (read back from the events, so another process or a later run
+does not repeat it); a raised budget may warn again at its own thresholds. The refusal past the
+budget is unchanged.
+
+`literate.core.cost_estimate.estimate_run` is the "cost agent": deterministic arithmetic, not an
+LLM. For a run it counts the items still to do, takes the mean tokens of the `agent.run` events
+already at the run's checkpoint (`source: "history"`), else the defaults below (`source:
+"defaults"`), and prices them for the review's model and every other model in the price table:
+`low` is 0.75 times, `high` 1.5 times the per-item tokens times the items. `fits` is `yes` when the
+review's model's high end fits in what is left of the budget, `maybe` when only the low end does,
+`no` otherwise; the `local` runtime is free. `GET /projects/{slug}/cost-estimate?run=<run>` answers
+it (any member may read it). The runs and their defaults (tokens per item, in / out):
+
+| run | checkpoint | items | in | out |
+|---|---|---|---|---|
+| `scoping` | scoping | 1 | 12,000 | 3,000 |
+| `scoping.explore` | scoping | 1 | 20,000 | 4,000 |
+| `scoping.criteria_trial` | scoping | papers, at most 10 | 3,000 | 500 |
+| `gather.search` | gather.search | 1 | 15,000 | 3,000 |
+| `gather.snowball` | gather.snowball | 1 | 20,000 | 3,000 |
+| `screening.guide_draft` | filter | 1 | 10,000 | 3,000 |
+| `filter` | filter | papers without the agent's decision | 3,000 | 500 |
+| `screening.rescreen` | filter | decisions under an older guide | 3,000 | 500 |
+| `screening.round` | filter | papers, at most 40 (the pool) | 3,000 | 500 |
+| `filter.fulltext` | filter.fulltext | candidates without a final decision | 15,000 | 800 |
+| `review` | review | papers to review without answers | 15,000 | 1,500 |
+| `appraisal` | appraisal | included studies | 15,000 | 2,000 |
+| `synthesis_plan` | synthesis | 1 | 15,000 | 3,000 |
+| `certainty` | synthesis | 1 | 15,000 | 3,000 |
+| `synthesis` | synthesis | 1 | 30,000 | 6,000 |
+
+History is per checkpoint, so runs that share one (the scoping draft, its exploration and the
+criteria trial) share their mean.
+
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
 tool calls (executed through the executor, results fed back as `tool` messages; an executor exception
 becomes an error result), a final output (schema-checked), or an error. Every turn is charged through

@@ -25,6 +25,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/config/llm/check` | `config.check_llm_route` | H10-4h | no | no |
 | GET | `/projects/{slug}/config` | `config.review_config` | H10-4h | no | no |
 | PUT | `/projects/{slug}/config` | `config.set_review_config` | H10-4h | write | no |
+| GET | `/projects/{slug}/cost-estimate` | `config.cost_estimate` | H10-4h | no | no |
 | GET | `/projects` | `projects.list_projects` | H10-4a | no | no |
 | GET | `/projects/{slug}` | `projects.status` | H10-4a | read | no |
 | GET | `/projects/{slug}/checkpoints/{checkpoint}` | `projects.show` | H10-4a | no | no |
