@@ -205,12 +205,8 @@ The first request to each host can take a few seconds while Caddy gets its certi
 
 ### Create the first admin user
 
-> **Coming with #520 (H12-1, logins).** Until #520 is merged the server has no accounts: every API
-> route is open to anyone who can reach the site, and this step does nothing useful. Do not put real
-> review data on a public address before then. The exact command is confirmed when #520 lands.
-
-Once #520 is deployed, create the first account on each stack, production and staging separately
-(each has its own database):
+Every API route needs a login (H12-1, #520), so nobody can use the site until an account exists.
+Create the first account on each stack, production and staging separately (each has its own database):
 ```bash
 docker compose -f compose.prod.yaml --env-file .env.prod exec web \
   python -m literate_server createsuperuser
@@ -218,6 +214,8 @@ docker compose -f compose.staging.yaml --env-file .env.staging exec web \
   python -m literate_server createsuperuser
 ```
 The command asks for the name and password; nothing is written to a file or the shell history.
+Add the other people with `python -m literate_server adduser <name>` in the same way (it asks for
+the password; `--admin` makes an admin).
 Copying production into staging (section 6) replaces staging's accounts with production's.
 
 ## 5. Backups to S3
@@ -290,7 +288,7 @@ staging. Staging keeps its own `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, Redi
 ```bash
 scripts/copy-prod-to-staging.sh --yes-overwrite-staging
 ```
-- Staging's data is replaced, including (once #520 lands) its accounts.
+- Staging's data is replaced, including its accounts.
 - A job that was queued in production at that moment is marked failed in staging, so it does not
   run there on staging's API keys. Its checkpoint may show as still drafting: run it again in
   staging if you need it (#532).

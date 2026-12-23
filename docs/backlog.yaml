@@ -13,7 +13,9 @@ items:
     title: "Type in a missing abstract (from the gather-upload-workspace commit)"
     milestone: H9
     depends_on: []
-    status: todo
+    status: done
+    issue: 523
+    pr: 524
   - id: H9-1b
     title: "The viewer's extras: the PRISMA flow drawn, references as a list, CSV filter, show the source"
     milestone: H9
@@ -152,7 +154,9 @@ items:
     title: "Django serves the web UI; make e2e passes against Django; FastAPI removed"
     milestone: H10
     depends_on: [H9-3, H9-3b, H10-4b, H10-4c, H10-4d, H10-4e, H10-4f, H10-4g, H10-4h, H10-5]
-    status: open
+    status: done
+    issue: 518
+    pr: 525
   - id: H10-7
     title: "Load and failure tests"
     milestone: H10
@@ -167,18 +171,23 @@ items:
     title: "compose.staging, compose.prod and the Caddy project"
     milestone: H11
     depends_on: [H10-6]
-    status: open
+    status: done
     issue: 516
+    pr: 522
   - id: H11-2
     title: "Backups to S3, a tested restore, copy production into staging"
     milestone: H11
     depends_on: [H11-1]
-    status: todo
+    status: done
+    issue: 526
+    pr: 527
   - id: H11-3
     title: "docs/DEPLOY.md, rehearsed locally"
     milestone: H11
     depends_on: [H11-1, H11-2]
-    status: todo
+    status: done
+    issue: 535
+    pr: 536
   - id: H11-4
     title: "CI builds the image and runs make check and make e2e in it"
     milestone: H11
@@ -188,7 +197,9 @@ items:
     title: "Logins; every API route behind a session"
     milestone: H12
     depends_on: [H10-6]
-    status: todo
+    status: done
+    issue: 520
+    pr: 533
   - id: H12-2
     title: "Project members and roles"
     milestone: H12
