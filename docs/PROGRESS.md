@@ -3,6 +3,18 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 11 (2026-12-22 evening to 2026-12-23, with the owner and a second session)
+
+**Merged (8 PRs).** Django serves the web UI and FastAPI is gone (#521, #525, #529). Logins: every API route needs a session, accounts are made with `python -m literate_server adduser`, and the browser tests log in (#533). A second session built the deploy kit: staging and production compose files with Caddy (#522), backups to S3 with a tested restore (#527) and `docs/DEPLOY.md` (#536), plus typing in a missing abstract (#524).
+
+**Learned.** Two sessions can work in parallel without overlap when each owns whole backlog items and checks GitHub before starting one. A PR whose commits arrive through another PR is marked merged by GitHub.
+
+**Open.** Bugs #468, #514; tech debt #471, #482, #489, #507, #513, #532, #537.
+
+**Next.** H12-4 (security: login limits, upload limits, encrypted keys, where papers go), H12-2 (project members and roles), H11-4 (CI builds the image). Then H13. **needs-human:** none. The owner needs an AWS server (~4 GB), a domain and an S3 bucket before the pilot.
+
+**Cost.** No live LLM calls; **$8.94** of the $25 cap.
+
 ## Run summary, session 10 (2026-12-22, with the owner)
 
 **Merged (13 PRs).** Every API route group is on Django (H10-4a–h: #486, #488, #499–#506). Jobs run by name through one registry (#510) and, on Django, in a Celery worker with their state in Postgres (#512). A run cut off by a restart, a dead pool process or a database outage is recorded failed with a reason and can run again. The web image runs two processes. `make e2e` now also walks a whole systematic review to the PRISMA 2020 downloads (#515).
@@ -389,14 +401,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-21 20:43Z | #481 H10-3a | #479 | 2 | NUL rule; damaged blobs repaired on write. Attachment replace atomicity deferred: #482. | 8.94 |
-| 2026-12-21 21:18Z | #478 H10-3b | #480 | 3 | Stacked PR re-reviewed after merging main. Append-only trigger; advisory-lock numbering. | 8.94 |
-| 2026-12-21 23:43Z | #485 H10-4a1 | #486 | 2 | One API test suite for both servers; session-level write lock with no transaction, so failed writes keep their records. | 8.94 |
-| 2026-12-22 00:26Z | #487 H10-4a2 | #488 | 2 | Stacked PR closed when land.sh deleted its base; branch recreated, reopened, retargeted. | 8.94 |
-| 2026-12-22 01:18Z | #490 H10-4b | #499 | 2 | NUL refused with 422 before any paid call; UnstorableValueError moved to core. | 8.94 |
-| 2026-12-22 01:43Z | #497 H10-4d1 | #501 | 1 | Merge of main dropped an UNPORTED entry once; caught by the dual tests. | 8.94 |
-| 2026-12-22 01:59Z | #498 H10-4d2 | #502 | 1 | Full text and dual screening. | 8.94 |
-| 2026-12-22 02:14Z | #491 H10-4c | #500 | 2 | Django's 2.5 MB body limit broke imports over ~1.9 MB; limit set from MAX_EXPORT_BYTES, 422 above it. | 8.94 |
 | 2026-12-22 02:52Z | #494 H10-4f | #504 | 1 | Appraisal. | 8.94 |
 | 2026-12-22 03:16Z | #495 H10-4g | #505 | 1 | Streaming and NUL-check duplication deferred: #507. | 8.94 |
 | 2026-12-22 03:23Z | #493 H10-4e | #503 | 2 | Merged on local checks while CI could not start (GitHub billing); explained on the PR. Not repeated. | 8.94 |
@@ -404,6 +408,14 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-22 19:34Z | #509 H10-5a | #510 | 3 | Approval checks now run in a fixed order (CHECK_MODULES); kind checked before claim. | 8.94 |
 | 2026-12-22 19:55Z | #511 H10-5b | #512 | 4 | Three review rounds plus one after merging main. Recovery: worker restart, dead pool process, ~30 s of end-write retries, stale rows, row claim. Deferred: #513. | 8.94 |
 | 2026-12-22 20:06Z | #467 H9-3b | #515 | 1 | Systematic journey in make e2e. Full-text approve label fixed; bug #514 filed. | 8.94 |
+| 2026-12-22 21:13Z | #518 H10-6a | #521 | 2 | Django serves the built UI; the Vite proxy and `make e2e` use Django. | 8.94 |
+| 2026-12-22 21:20Z | #516 H11-1 | #522 | 1 | Second session. compose.staging, compose.prod, Caddy for HTTPS. | 8.94 |
+| 2026-12-22 21:37Z | #519 H10-6b | #525 | 1 | FastAPI and `literate serve` removed; keys reach Docker from `.env`. Conflicts after #521's squash resolved by taking ours. | 8.94 |
+| 2026-12-22 22:15Z | #526 H11-2 | #527 | 2 | Second session. Backups to S3, a tested restore, production copied into staging. | 8.94 |
+| 2026-12-22 22:18Z | #523 H9-1a | #524 | 4 | Second session. Type in a missing abstract. | 8.94 |
+| 2026-12-22 22:29Z | #528 chore | #529 | 3 | Follow-up from #525: two error-branch tests; Django is the only server. | 8.94 |
+| 2026-12-22 22:59Z | #535 H11-3 | #536 | 2 | Second session. docs/DEPLOY.md, rehearsed locally. | 8.94 |
+| 2026-12-22 23:00Z | #520 H12-1 | #533 | 2 | Logins; every API route behind a session; CSRF after the session. #534 (log-in page) folded in. Deferred: #537. | 8.94 |
 
 ## Lead notes
 

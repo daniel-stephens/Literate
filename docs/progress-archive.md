@@ -179,3 +179,11 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-21 18:43Z | #472 H10-0 | #473 | 2 | read_events_since skips bad lines, keeps their numbers. | 8.94 |
 | 2026-12-21 19:31Z | #475 H10-2a | #476 | 1 | Event reads moved off the loop; PDF view streams via open_file. | 8.94 |
 | 2026-12-21 19:38Z | #475 H10-2b | #477 | 2 | Restored the lost unsafe-paper-id test. | 8.94 |
+| 2026-12-21 20:43Z | #481 H10-3a | #479 | 2 | NUL rule; damaged blobs repaired on write. Attachment replace atomicity deferred: #482. | 8.94 |
+| 2026-12-21 21:18Z | #478 H10-3b | #480 | 3 | Stacked PR re-reviewed after merging main. Append-only trigger; advisory-lock numbering. | 8.94 |
+| 2026-12-21 23:43Z | #485 H10-4a1 | #486 | 2 | One API test suite for both servers; session-level write lock with no transaction, so failed writes keep their records. | 8.94 |
+| 2026-12-22 00:26Z | #487 H10-4a2 | #488 | 2 | Stacked PR closed when land.sh deleted its base; branch recreated, reopened, retargeted. | 8.94 |
+| 2026-12-22 01:18Z | #490 H10-4b | #499 | 2 | NUL refused with 422 before any paid call; UnstorableValueError moved to core. | 8.94 |
+| 2026-12-22 01:43Z | #497 H10-4d1 | #501 | 1 | Merge of main dropped an UNPORTED entry once; caught by the dual tests. | 8.94 |
+| 2026-12-22 01:59Z | #498 H10-4d2 | #502 | 1 | Full text and dual screening. | 8.94 |
+| 2026-12-22 02:14Z | #491 H10-4c | #500 | 2 | Django's 2.5 MB body limit broke imports over ~1.9 MB; limit set from MAX_EXPORT_BYTES, 422 above it. | 8.94 |
