@@ -718,6 +718,20 @@ them. For a read-only member, `CanWrite` (`web/src/access.ts`) is false and ever
 `useCanAct(person)` with it: approve, run, upload and the other writes are disabled and the chat has
 no message box.
 
+### `by` is the logged-in user (`literate_server.actor`, H12-3)
+
+The `literate.api` functions and the CLI take `by` as before (the CLI's `--by`). On the server,
+`actor.record_the_session_user`, run once by `create_api` after every route is registered, wraps
+each operation that takes `by` (a `?by=` query parameter, or a body model with a `by` field: found
+from the operation's signature) so the handler gets the session's username as `by`, whatever the
+client sent. A different name is ignored rather than refused (`decisions/562.md`).
+`tests/server/test_actor.py` checks every such route is wrapped and that no route takes a body the
+wrapper cannot read (a `dict`). A username that is not a person's id is refused by the core's
+checks as a typed one was; `adduser` does not create one. The web UI has no name box: the person
+is `GET /api/auth/me`'s username (`App.tsx`), shown in the header, and the `literate.person` key is
+no longer read. A blind screening's adjudicator is whoever is logged in; a second person logs in
+as themselves (the systematic journey's `lee`, in a second browser context).
+
 ### Who did what (`literate_server.activity`, H12-4b)
 
 The `activity` app owns one table, `activity` (time, username or blank, client address as
