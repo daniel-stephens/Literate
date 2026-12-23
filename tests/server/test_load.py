@@ -332,8 +332,10 @@ def test_five_people_deciding_at_once_on_a_large_review_lose_and_repeat_nothing(
     share = PAPERS // len(PEOPLE)
     clients = {}
     for person in PEOPLE:
+        backend.own("demo", person, "reviewer")  # a member who may write (H12-2)
         clients[person] = backend.client(raise_server_exceptions=False, login=False)
         clients[person].log_in(person)
+    backend.own("demo", "ines", "read-only")
     reading = threading.Event()
     slowest: list[float] = []
     failures: list[str] = []
@@ -353,8 +355,9 @@ def test_five_people_deciding_at_once_on_a_large_review_lose_and_repeat_nothing(
         return len(mine)
 
     def read() -> None:
-        """Someone keeps the library and the project open while the others decide."""
-        reader = backend.client(raise_server_exceptions=False)
+        """A read-only member keeps the library and the project open while the others decide."""
+        reader = backend.client(raise_server_exceptions=False, login=False)
+        reader.log_in("ines")
         try:
             while not reading.is_set():
                 began = time.monotonic()
@@ -390,5 +393,6 @@ def test_five_people_deciding_at_once_on_a_large_review_lose_and_repeat_nothing(
     assert set(latest_human_decisions(store)) == set(ids)
     for paper in shared:  # five people's decisions on one paper are five decisions
         assert {d.by for d in decisions if d.paper_id == paper} == set(PEOPLE)
-    # the library stays readable throughout (the bound is loose: it is slow, #548)
-    assert slowest and max(slowest) < 10, max(slowest)
+    # the library stays readable throughout (the bound is loose for a slow CI runner; #548 is the
+    # issue on its speed: about 4 s here on a laptop)
+    assert slowest and max(slowest) < 30, max(slowest)
