@@ -767,6 +767,8 @@ export interface DataUse {
   search: { enabled: boolean; databases: { name: string; host: string }[] };
   storage: { files_dir: string; database_host: string | null; backup_bucket: string | null };
   policy: { written: boolean; text: string; problem: string | null };
+  /** Where the Feedback button's comments go (H12-5b): the server's database and its backups. */
+  feedback: string;
 }
 
 /** Every route but health and log-in answers 401 without a session (H12-1). */

@@ -8,6 +8,8 @@ server's owner, to manage accounts from a browser instead of the command line.
 - Users (add, deactivate, set a password; a name kept for the agents is refused), project members
   (a project keeps an active owner, as the API's 409), the activity record (read-only, for
   superusers too) and log-in failures (deleting a ``user:<name>`` row unlocks that account).
+- Feedback sent with the web UI's Feedback button (H12-5b): listed newest first, filtered and
+  searched; only its status can be changed, nothing added; a superuser may delete it.
 - Every add, change and delete made here is recorded as an ``admin`` row: the model and the
   object's id and name, never the field values or a password.
 """
@@ -33,6 +35,7 @@ from literate_server.accounts.models import LoginFailure
 from literate_server.accounts.names import refused
 from literate_server.activity.models import Activity
 from literate_server.activity.record import known_username, record
+from literate_server.feedback.models import Feedback
 from literate_server.store.models import ROLES, Membership
 
 LOGIN_ROUTE = "/admin/login/"
@@ -258,3 +261,31 @@ class LoginFailures(Recorded, ReadOnly):
     def get_queryset(self, request: HttpRequest) -> QuerySet[LoginFailure]:
         """Newest first."""
         return super().get_queryset(request).order_by("-at")
+
+
+PREVIEW = 80
+"""How much of a comment's text the feedback list shows."""
+
+
+@admin.register(Feedback, site=site)
+class FeedbackAdmin(Recorded):
+    """Comments from the Feedback button: read them, mark them read or done."""
+
+    list_display = ("created", "user", "kind", "status", "project", "page", "start")
+    list_filter = ("status", "kind", "project")
+    search_fields = ("text", "user__username")
+    fields = ("created", "user", "kind", "project", "page", "text", "status")
+    readonly_fields = ("created", "user", "kind", "project", "page", "text")
+
+    @admin.display(description="text")
+    def start(self, obj: Feedback) -> str:
+        """The start of the text."""
+        return obj.text if len(obj.text) <= PREVIEW else obj.text[:PREVIEW].rstrip() + "…"
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Feedback]:
+        """Newest first, with the sender."""
+        return super().get_queryset(request).select_related("user").order_by("-created", "-id")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        """Feedback comes from the web UI only."""
+        return False

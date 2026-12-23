@@ -192,6 +192,7 @@ def test_no_route_lets_an_agent_advance() -> None:
     assert writes == {
         ("POST", "/auth/login"),  # a session; no project is touched (H12-1)
         ("POST", "/auth/logout"),
+        ("POST", "/feedback"),  # a comment for the admins; no project is touched (H12-5b)
         ("PUT", "/projects/{slug}/members/{username}"),  # who is on it; no stage moves (H12-2b)
         ("DELETE", "/projects/{slug}/members/{username}"),
         ("POST", "/projects"),

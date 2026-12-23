@@ -159,6 +159,7 @@ function Facts({ facts }: { facts: DataUse }) {
               "No S3 backup bucket is named in this server's settings."
             )}
           </li>
+          <li>{facts.feedback}</li>
         </ul>
       </section>
     </>
