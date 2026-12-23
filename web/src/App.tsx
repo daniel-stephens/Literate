@@ -6,6 +6,7 @@ import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
 import { DataUseLink } from "./DataUse";
+import FeedbackButton from "./Feedback";
 import type { Session } from "./SignIn";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
@@ -109,6 +110,7 @@ export default function App({ session }: { session?: Session }) {
             <span>
               Logged in as <strong>{session.account.username}</strong>
             </span>
+            <FeedbackButton project={slug} />
             {session.account.admin && <a href="/admin/">Admin</a>}
             <button type="button" onClick={session.logOut}>
               Log out

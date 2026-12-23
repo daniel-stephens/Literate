@@ -4,6 +4,7 @@
 // content needs a login, and without one it says so and links back to the log-in page.
 import { useEffect, useState } from "react";
 import { api, ApiError, NOT_LOGGED_IN, type DataUse } from "./api";
+import FeedbackButton from "./Feedback";
 
 /** The page's own address; the server answers it with the web UI (literate_server.web). */
 export const DATA_USE_PATH = "/data-use";
@@ -45,7 +46,7 @@ export default function DataUsePage() {
   return (
     <main className="data-use" aria-labelledby="data-use-title">
       <p>
-        <a href="/">Back to Literate</a>
+        <a href="/">Back to Literate</a> {state.kind === "ready" && <FeedbackButton project="" />}
       </p>
       <h1 id="data-use-title">Where your papers go</h1>
       {state.kind === "loading" && <p role="status">Reading this server's settings…</p>}
