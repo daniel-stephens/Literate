@@ -3,6 +3,7 @@ limited, read in the admin page, and in the activity record without its text."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from datetime import timedelta
 
@@ -62,10 +63,17 @@ def test_feedback_is_saved_with_the_sessions_user_not_the_bodys(
         {"text": "x" * 5001},
         {"kind": "complaint"},
         {"page": "/" + "p" * 500},
+        {"text": "a\x00b"},
+        {"text": "a\ud800b"},
+        {"page": "/\x00"},
+        {"project": "de\x00mo"},
     ],
 )
 def test_bad_feedback_gets_422(backend: ApiBackend, people: None, change: dict[str, str]) -> None:
-    answer = backend.client().post("feedback", json={**SENT, **change})
+    body = json.dumps({**SENT, **change})  # ASCII, so a lone surrogate travels as \\ud800
+    answer = backend.client().post(
+        "feedback", content=body, headers={"Content-Type": "application/json"}
+    )
     assert answer.status_code == 422, answer.text
     assert not Feedback.objects.exists()
 
@@ -73,6 +81,8 @@ def test_bad_feedback_gets_422(backend: ApiBackend, people: None, change: dict[s
 def test_the_longest_text_and_page_are_taken(backend: ApiBackend, people: None) -> None:
     long = {**SENT, "text": "x" * 5000, "page": "/" + "p" * 499}
     assert backend.client().post("feedback", json=long).status_code == 201
+    query = {**SENT, "page": "/" + "p" * 499 + "?" + "q" * 600}  # the query string is dropped first
+    assert backend.client().post("feedback", json=query).status_code == 201
 
 
 def test_a_project_the_user_cannot_see_gets_404_and_a_superuser_sees_all(
@@ -82,6 +92,9 @@ def test_a_project_the_user_cannot_see_gets_404_and_a_superuser_sees_all(
         answer = backend.client(user="ben").post("feedback", json={**SENT, "project": project})
         assert answer.status_code == 404
         assert answer.json() == {"detail": f"no project {project!r}"}
+    for project in ("ghost", "x" * 300):  # a superuser cannot name a project that does not exist
+        answer = backend.client(user="root").post("feedback", json={**SENT, "project": project})
+        assert answer.status_code == 404
     assert backend.client(user="root").post("feedback", json=SENT).status_code == 201
     assert list(Feedback.objects.values_list("user__username", flat=True)) == ["root"]
 
@@ -182,3 +195,4 @@ def test_data_use_says_feedback_stays_on_the_server(backend: ApiBackend) -> None
 
     facts = backend.client().get("data-use").json()
     assert facts["feedback"] == FEEDBACK and "not sent to a model provider" in FEEDBACK
+    assert "backups" in FEEDBACK  # pg_dump of the whole database goes to S3 (scripts/backup.sh)

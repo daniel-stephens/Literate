@@ -743,7 +743,7 @@ write (route `/feedback`) and, reading no body, never the text. The admin lists 
 (`admin.FeedbackAdmin`): newest first, filters by status, kind and project, search on text and
 username, every field but `status` read-only, no add; its `str()` (in the `admin` activity rows)
 names kind, sender and time, never the text. The web UI's button and dialog are #584. `GET /api/data-use` says, in
-`feedback`, that the text stays on the server.
+`feedback`, that the text is kept in the server's database and its nightly backups and is never sent to a model provider.
 
 ### Members and roles (`literate_server.members`, H12-2a)
 
