@@ -62,6 +62,10 @@ NO_PROJECT = "no project {slug!r}"
 """The 404 of a non-member: the Postgres store's own words for a missing project."""
 READ_ONLY_REFUSED = "You can read this project but not change it (your role is read-only)"
 OWNER_REFUSED = "Only the project's owner can do this"
+LAST_OWNER = (
+    "A project needs at least one owner: make someone else an owner before removing or"
+    " changing this one"
+)
 
 RECHECK_SECONDS = 15.0
 """How often an open event stream re-checks the session and the membership (at most 30 s)."""
@@ -108,6 +112,21 @@ def add_member(slug: str, user: Any, role: str) -> Membership:
         project=project, user=user, defaults={"role": role}
     )
     return member
+
+
+def leaves_no_owner(slug: str, username: str) -> bool:
+    """Whether ``username`` is an owner of ``slug`` and no other owner has an active account (an
+    owner who cannot log in does not count): removing or demoting them would leave none. Locks the
+    owners' rows (call it in a transaction), so two owners stepping down at once cannot both pass.
+    Used by the members routes (409) and the admin (a form error)."""
+    owners = list(
+        Membership.objects.select_for_update(of=("self",))
+        .filter(project__slug=slug, role=OWNER)
+        .values_list("user__username", "user__is_active")
+    )
+    return username in {name for name, _ in owners} and not any(
+        active for name, active in owners if name != username
+    )
 
 
 def route_of(request: HttpRequest) -> str:

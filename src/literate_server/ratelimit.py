@@ -42,10 +42,10 @@ def client_address(request: HttpRequest) -> str:
 
 
 def _keys(username: str, address: str) -> list[tuple[str, int]]:
-    return [
-        (f"user:{username.casefold()[:KEY_CHARS]}", settings.LOGIN_MAX_FAILURES),
-        (f"addr:{address[:KEY_CHARS]}", settings.LOGIN_MAX_FAILURES_PER_ADDRESS),
-    ]
+    keys = [(f"addr:{address[:KEY_CHARS]}", settings.LOGIN_MAX_FAILURES_PER_ADDRESS)]
+    if username:  # a blank username counts against the address only (no empty `user:` row)
+        keys.insert(0, (f"user:{username.casefold()[:KEY_CHARS]}", settings.LOGIN_MAX_FAILURES))
+    return keys
 
 
 def _window() -> timedelta:
@@ -80,8 +80,10 @@ def record_failure(username: str, address: str) -> None:
 
 
 def clear(username: str) -> None:
-    """Forget the username's failures (it logged in)."""
-    key, _ = _keys(username, "")[0]
+    """Forget the username's failures (it logged in); a blank username has none to forget."""
+    if not username:
+        return
+    key, _ = _keys(username, "")[0]  # with a username, its key comes first
     LoginFailure.objects.filter(key=key).delete()
 
 

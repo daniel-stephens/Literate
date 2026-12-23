@@ -704,9 +704,29 @@ under the app, the form covers it and the app stays mounted, hidden and inert, s
 logging back in finds its unsaved text; another account gets a new app. A log-out that fails
 (other than with a 401) is announced and the app stays: the person is still logged in.
 
-Accounts are made by an admin (`adduser`, `createsuperuser`); the Django admin site is not
-installed. The API tests' client (`tests/api/backends.py`) is logged in with `force_login` as
+Accounts are made by an admin (`adduser`, `createsuperuser`, or the admin page below); `adduser`
+refuses a name kept for the agents (`literate_server.accounts.names`, `is_person`). The API tests' client (`tests/api/backends.py`) is logged in with `force_login` as
 `tester` at its first request and sends a CSRF token; `backend.client(login=False)` has no session.
+
+### The admin page (`literate_server.admin`, H12-5a)
+
+Django's admin site at `/admin/`, one `LiterateAdminSite` registered in `urls.py` (the admin app is
+installed as `SimpleAdminConfig`, so nothing is auto-discovered). `has_permission` admits an active
+superuser only. Its log-in form, `LimitedLoginForm`, runs `ratelimit.retry_after`, `record_failure`
+and `clear` as `POST /api/auth/login` does (a right password for a non-admin is refused but not
+counted); the site's `login` turns a refusal into 429 with `Retry-After` and records `login`,
+`login-failed` or `login-refused` with route `/admin/login/` (`RecordWrites` covers `/api` only).
+Registered: users (Django's `UserAdmin` with forms that refuse reserved names), `Membership` (a form
+and `delete_view` that call `members.leaves_no_owner`, the check behind the API's 409; no bulk
+delete), `Activity` (no add, change or delete permission) and `LoginFailure` (list and delete).
+Every `ModelAdmin` but the activity's logs its adds, changes and deletes through `Recorded`, which
+appends an `admin` row with the route `<verb> <app.model> <pk>: <str(obj)>`, never field values.
+
+The admin's static files are served by WhiteNoise (right after `SecurityMiddleware`) under
+`/static/`, found in the installed apps at start (`WHITENOISE_USE_FINDERS`), so there is no
+`collectstatic` step and the image is unchanged. The web UI's catch-all excludes `admin/` and
+`static/`; Vite's dev server proxies both. The header shows an "Admin" link when `/auth/me` says
+`admin`.
 
 ### Members and roles (`literate_server.members`, H12-2a)
 

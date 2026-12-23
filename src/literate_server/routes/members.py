@@ -18,15 +18,11 @@ from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
 
 from literate.api.context import ApiContext
-from literate_server.members import OWNER, add_member
+from literate_server.members import LAST_OWNER, OWNER, add_member, leaves_no_owner
 from literate_server.store.models import Membership
 
 NO_ACCOUNT = "There is no active account named {username!r}"
 NOT_A_MEMBER = "{username!r} is not a member of this project"
-LAST_OWNER = (
-    "A project needs at least one owner: make someone else an owner before removing or"
-    " changing this one"
-)
 
 
 class RoleIn(Schema):
@@ -40,17 +36,9 @@ def _row(member: Membership) -> dict[str, str]:
 
 
 def _keeps_an_owner(slug: str, username: str) -> None:
-    """409 when ``username`` is an owner and no other owner has an active account (an owner who
-    cannot log in does not count). Locks the owners' rows, so two owners stepping down at once
-    cannot both pass."""
-    owners = list(
-        Membership.objects.select_for_update(of=("self",))
-        .filter(project__slug=slug, role=OWNER)
-        .values_list("user__username", "user__is_active")
-    )
-    if username in {name for name, _ in owners} and not any(
-        active for name, active in owners if name != username
-    ):
+    """409 when taking ``username``'s owner role would leave the project without one
+    (:func:`~literate_server.members.leaves_no_owner`)."""
+    if leaves_no_owner(slug, username):
         raise HttpError(409, LAST_OWNER)
 
 

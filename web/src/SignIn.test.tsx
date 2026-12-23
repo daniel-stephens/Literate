@@ -22,8 +22,14 @@ afterEach(() => {
 
 /** A server with one account (dana / the right password), a session flag and the CSRF check. */
 function server(
-  options: { logout?: [number, unknown]; hold?: Map<string, Promise<void>>; limited?: string } = {},
+  options: {
+    logout?: [number, unknown];
+    hold?: Map<string, Promise<void>>;
+    limited?: string;
+    account?: { username: string; admin: boolean };
+  } = {},
 ) {
+  const account = options.account ?? DANA;
   let loggedIn = false;
   const calls: { method: string; path: string; csrf: string | null }[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -36,7 +42,7 @@ function server(
     if (held) await held;
     const answer = (code: number, data: unknown) => new Response(JSON.stringify(data), { status: code });
     if (method !== "GET" && csrf !== "token-1") return answer(403, { detail: "CSRF" });
-    if (path === "/auth/me") return (held ? wasLoggedIn : loggedIn) ? answer(200, DANA) : answer(401, { detail: "Not logged in" });
+    if (path === "/auth/me") return (held ? wasLoggedIn : loggedIn) ? answer(200, account) : answer(401, { detail: "Not logged in" });
     if (path === "/auth/login" && options.limited) return answer(429, { detail: options.limited });
     if (path === "/auth/login") {
       const body = JSON.parse(String(init?.body)) as { username: string; password: string };
@@ -44,7 +50,7 @@ function server(
         return answer(401, { detail: "Wrong username or password" });
       }
       loggedIn = true;
-      return answer(200, DANA);
+      return answer(200, account);
     }
     if (!(held ? wasLoggedIn : loggedIn)) return answer(401, { detail: "Not logged in" });
     if (path === "/auth/logout" && options.logout) return answer(...options.logout);
@@ -130,6 +136,18 @@ describe("SignIn", () => {
     await userEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/auth/logout")?.csrf).toBe("token-1");
+  });
+
+  it("links to the admin page in the header for an admin only", async () => {
+    server();
+    renderApp();
+    await logIn();
+    expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+
+    server({ account: { username: "dana", admin: true } });
+    await logIn();
+    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin/");
   });
 
   it("goes back to the log-in page when the session ends (a 401 from any route)", async () => {

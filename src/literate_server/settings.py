@@ -28,9 +28,12 @@ LITERATE_FILES_DIR = CONFIG.files_dir
 LITERATE_WEB_DIR = CONFIG.web_dir  # the built web UI, served beside /api (literate_server.web)
 
 INSTALLED_APPS = [
+    "django.contrib.admin.apps.SimpleAdminConfig",  # /admin (H12-5a, literate_server.admin)
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
     "literate_server.store",
     "literate_server.accounts",  # `adduser` (H12-1), log-in failures (H12-4a)
     "literate_server.activity",  # who did what (H12-4b)
@@ -38,14 +41,36 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # the admin's CSS and scripts under /static
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
     "literate_server.activity.record.RecordWrites",  # every write under /api (H12-4b)
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "literate_server.middleware.JsonErrors",  # 404 and 405 under /api as {"detail"}
 ]
+
+# The admin page (H12-5a): Django's templates, and its static files served by WhiteNoise straight
+# from the installed apps (no collectstatic step, DEBUG on or off). The web UI's own files are
+# served by literate_server.web; /static is kept out of its catch-all (urls.py).
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ]
+        },
+    }
+]
+STATIC_URL = "/static/"
+WHITENOISE_USE_FINDERS = True
+WHITENOISE_AUTOREFRESH = False
 
 # The largest JSON body a route takes is an import: its export as base64 (MAX_EXPORT_BASE64, about
 # 27 MB for a 20 MB file) plus 1 MiB for the other fields. Django's default (2.5 MB) would refuse an

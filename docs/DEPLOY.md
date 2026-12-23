@@ -174,8 +174,11 @@ the `login_failures` table, so both web processes share the count). Over either 
 minutes", even for the right password, until the oldest counted failure is out of the window. A
 refused attempt is not counted, and a successful log-in clears its username's failures, so no
 account stays locked once the guessing stops. Someone who keeps guessing one username keeps it
-refused; to let the person in sooner, an admin deletes that username's rows:
+refused; to let the person in sooner, an admin deletes that username's rows in the admin page
+(see "The admin page" below): **Login failures**, search `user:<name in lower case>`, tick the rows,
+action "Delete selected". Without a browser, the same from the shell:
 `docker compose -f compose.prod.yaml --env-file .env.prod exec db psql -U literate -c "DELETE FROM login_failures WHERE key = 'user:<name in lower case>'"`.
+The admin page's own log-in form is under the same limits and counts in the same rows.
 Everyone behind one network address (an office NAT) shares the per-address count: if that refuses
 people too often, raise `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`. Set these in the `.env` file only to change the defaults:
 
@@ -282,12 +285,33 @@ A project's owner can do the same in the web UI: the Members button above a revi
 people, adds anyone with an account, changes roles and removes people.
 Copying production into staging (section 6) replaces staging's accounts with production's.
 
+### The admin page
+
+`https://<your host>/admin/` (H12-5a) is Django's admin site, for admins only: an active account
+made with `createsuperuser` or `adduser --admin` (any other account is sent back to its log-in
+form). It lists and manages:
+
+- **Users**: add an account (names kept for the agents, such as `agent`, `system` or `…-agent`, are
+  refused), set a password ("Reset password" on the user's page), deactivate one (untick
+  "Active"; prefer this to deleting, which also deletes the person's memberships).
+- **Members**: who is on which project in which role; filter by project and role, add, change a
+  role, remove. A project's last active owner can be neither demoted nor removed.
+- **Activity**: the who-did-what record below, searchable by username and filterable by kind and
+  date; read-only, even for admins.
+- **Login failures**: the counted wrong passwords; delete a `user:<name>` row to unlock that account.
+
+Every add, change and delete made there is itself recorded in the activity record (kind `admin`,
+the model and object, never the values or a password). The page's styles are served by the server
+itself (`/static/`); nothing needs collecting or configuring. In development (`make web`) the Vite
+server passes `/admin` and `/static` on to Django, as it does `/api`.
+
 ### Who did what
 
 The server records who did what in its `activity` table (H12-4b): every write under `/api`, each
-log-in (success, failure, refusal) and log-out, and each `adduser` and `addmember`, with the time,
+log-in (success, failure, refusal; the admin page's too) and log-out, each `adduser` and
+`addmember`, and each change made in the admin page, with the time,
 the username, the client address, the project, the method and route and the status. Never a
-request body, a password, an API key or a paper's text. There is no admin site; read it with
+request body, a password, an API key or a paper's text. Read it in the admin page (above), or with
 ```bash
 docker compose -f compose.prod.yaml --env-file .env.prod exec web \
   python -m literate_server activity --user dana --since 2026-12-01 --limit 50
