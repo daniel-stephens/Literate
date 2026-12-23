@@ -80,8 +80,10 @@ def record_failure(username: str, address: str) -> None:
 
 
 def clear(username: str) -> None:
-    """Forget the username's failures (it logged in)."""
-    key, _ = _keys(username, "")[0]
+    """Forget the username's failures (it logged in); a blank username has none to forget."""
+    if not username:
+        return
+    key, _ = _keys(username, "")[0]  # with a username, its key comes first
     LoginFailure.objects.filter(key=key).delete()
 
 
