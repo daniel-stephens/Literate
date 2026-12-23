@@ -216,7 +216,7 @@ database.
 `make image-e2e` walks the same journeys against the Docker image: it starts a stack made only of
 the image built by `make image` (`compose.ci.yaml`) and sets `LITERATE_UI` to its address, so the
 pages come from the web UI built into the image and nothing is started from the checkout. The stack
-is removed afterwards; `LITERATE_CI_KEEP=1` keeps it after a failed run, for its logs. `CI_PORT`
+is removed afterwards; `LITERATE_CI_KEEP=1` keeps it after a failed journey, for its logs. `CI_PORT`
 (default 18766) is the local port it listens on.
 
 `LITERATE_API` says where the API is when `LITERATE_UI` is not set. Unset, the run starts the API itself;

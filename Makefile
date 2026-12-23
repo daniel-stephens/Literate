@@ -104,7 +104,7 @@ e2e:
 ## ruff and mypy on the checkout's source with the image's Python (scripts/image-check.sh).
 ## `image-e2e` starts a stack made only of the image (Postgres, Redis, the web server and the worker,
 ## on the fake runtime) and walks the browser journeys against the web UI it serves; the stack is
-## removed afterwards, or kept with LITERATE_CI_KEEP=1 after a failure (the next run removes it first).
+## removed afterwards, or kept with LITERATE_CI_KEEP=1 after a failed journey (the next run removes it first).
 ## The image tag and the two compose projects are named after the checkout's folder, so worktrees do
 ## not replace each other's image or stop each other's stack; two `image-e2e` at once need two
 ## CI_PORTs. CI runs them in two jobs, `image-check` and `image-e2e`. Not part of `check`.

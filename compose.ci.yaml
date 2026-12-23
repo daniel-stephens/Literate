@@ -4,8 +4,9 @@
 #   make image          builds literate:ci
 #   make image-check    pytest in the image, after ruff and mypy (the `tests` service)
 #   make image-e2e      db, redis, migrate, e2e-user, web and worker, then Playwright against web
-# No .env is read and no key reaches a container: the stack runs on the fake runtime playing
-# web/e2e/script.json, and searching is off, as in `make e2e`.
+# The stack's containers (all but `tests`) are given no .env and no key: it runs on the fake runtime
+# playing web/e2e/script.json, and searching is off, as in `make e2e`. The `tests` service sees the
+# checkout, read-only, as `make check` does.
 # The make targets name the image (LITERATE_IMAGE) and the compose project (-p) after the checkout.
 name: literate-ci
 
