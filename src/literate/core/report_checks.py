@@ -202,12 +202,16 @@ def check_report(
 
 
 def checks_section(
-    checks: ReportChecks, keys: Mapping[str, str], prose: Callable[[str], str]
+    checks: ReportChecks,
+    keys: Mapping[str, str],
+    prose: Callable[[str], str],
+    plain: Callable[[str], str],
 ) -> list[str]:
     """The report's "Quote and claim checks" section as Markdown lines: what was checked, the
     counts, then every failure, or a sentence saying there is none. ``keys`` are the papers'
-    citation keys; ``prose`` makes agent text safe for the report as the findings' text is made
-    (plain, one line, paper ids as ``[key]``)."""
+    citation keys. Agent text is made safe as the findings make it: a contradiction's text with
+    ``prose`` (plain, one line, paper ids as ``[key]``), a theme's name with ``plain`` (the same
+    without the keys), so a claim reads here as it does above."""
     quotes, citations = checks.quotes, checks.citations
     exact = sum(1 for q in quotes if q.status == "exact")
     fuzzy = sum(1 for q in quotes if q.status == "fuzzy")
@@ -237,7 +241,8 @@ def checks_section(
     if untraced:
         lines += ["", "### Citations without a quote that was found", ""]
         lines += [
-            f"- {_where(c, prose)}: [{keys[c.paper_id]}] {_citation_reason(c)}" for c in untraced
+            f"- {_where(c, prose, plain)}: [{keys[c.paper_id]}] {_citation_reason(c)}"
+            for c in untraced
         ]
     return lines
 
@@ -250,10 +255,13 @@ def _quote_reason(quote: CheckedQuote) -> str:
     return "the quote is not in the paper's text."
 
 
-def _where(citation: CheckedCitation, prose: Callable[[str], str]) -> str:
+def _where(
+    citation: CheckedCitation, prose: Callable[[str], str], plain: Callable[[str], str]
+) -> str:
     if citation.kind == "prose":
         return "Named in the text"
-    return f'{citation.question_id}, {citation.kind} "{prose(citation.label)}"'
+    label = plain(citation.label) if citation.kind == "theme" else prose(citation.label)
+    return f'{citation.question_id}, {citation.kind} "{label}"'
 
 
 def _citation_reason(citation: CheckedCitation) -> str:

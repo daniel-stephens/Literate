@@ -1426,7 +1426,8 @@ looked for again in the stored page text with `check_quote` (`exact`, `fuzzy`, `
 one recorded with the answer. Every paper cited by a theme or contradiction, or named in the
 prose, is then checked for a found answer whose quote passed: the answer to the claim's own
 question when it is asked of each paper, any answer for an across-the-papers question and for the
-prose (`supported`, `quote_failed`, `not_reported`). The section gives both counts and lists each
+prose (`CheckedCitation.scope` is `question` or `any`; its status is `supported`,
+`quote_failed`, `not_reported`, or `not_answered` when the question has no answer for the paper). The section gives both counts and lists each
 failure with its key, question and reason, and says so when there is none. The synthesis run puts
 the two failure counts in its outcome (`quotes_failed`, `citations_untraced`) and in the submit
 summary. Nothing is refused and no model is called. `synthesis_plan.refresh_report` keeps the

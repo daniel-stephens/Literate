@@ -415,7 +415,7 @@ def report_with_checks(
     from literate.core.report_checks import check_report, checks_section
 
     checks = check_report(synthesis, store, protocol, answers, cited, included_ids)
-    lines += [*summary, *checks_section(checks, keys, prose), "", "## Evidence", ""]
+    lines += [*summary, *checks_section(checks, keys, prose, _plain), "", "## Evidence", ""]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
         for question in protocol.extract_questions:

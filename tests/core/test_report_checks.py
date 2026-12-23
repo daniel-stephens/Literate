@@ -136,9 +136,9 @@ def test_a_citation_of_a_paper_that_does_not_report_on_the_question(flow: Projec
         "p-two",
         "not_reported",
     )
-    # the theme's name is agent text: one line, no raw HTML, a paper id shown as its key
+    # the theme's name is agent text: one line and no raw HTML, as the findings print it
     assert (
-        f"- Q2, theme \"Open 'code' for &lt;b&gt;all&lt;/b&gt; &amp; [{_keys(flow)['p-long']}]\": "
+        "- Q2, theme \"Open 'code' for &lt;b&gt;all&lt;/b&gt; &amp; p-long\": "
         f"[{two}] answers Q2 as not reported, so no quote backs the citation.\n" in report
     )
     assert "<b>" not in report
