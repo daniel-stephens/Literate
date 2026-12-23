@@ -688,6 +688,23 @@ Accounts are made by an admin (`adduser`, `createsuperuser`); the Django admin s
 installed. The API tests' client (`tests/api/backends.py`) is logged in with `force_login` as
 `tester` at its first request and sends a CSRF token; `backend.client(login=False)` has no session.
 
+### Members and roles (`literate_server.members`, H12-2a)
+
+A project has members (`store.Membership`, table `members`: project, user, role `owner`,
+`reviewer` or `read-only`), on the server only: the CLI and the folder store have none. The API's
+default auth is `members.Member`, which runs `LoggedIn`'s checks and then, on every route under
+`/projects/{slug}`, reads the caller's role into `request.role`: a non-member (or a missing project)
+gets the store's own 404 `no project '<slug>'`, so a project's existence is not revealed; a
+`read-only` member may only GET (the event stream included); a `reviewer` may also write, except
+the owner-only routes (`members.OWNER_ONLY`: deleting the project, managing members); an owner may
+do everything. A superuser counts as an owner of every project. `POST /projects` makes the caller
+the owner, and `GET /projects` lists only the caller's projects. An open event stream re-checks the
+session (Django's `get_user` on the session row) and the membership every 15 s
+(`members.StreamGuard`) and ends when either is gone. A project made before H12-2 has no members:
+only superusers see it until an admin runs `python -m literate_server addmember <slug> <user>
+<role>`. In the API tests, a project built through `ProjectFlow.create` or `backend.create` is owned
+by `tester`; `backend.own(slug, user, role)` gives others a role.
+
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
 The routes' logic is in `literate.api` (no web framework); the Django server declares them under
