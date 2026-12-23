@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "literate_server.store",
     "literate_server.accounts",  # `adduser` (H12-1), log-in failures (H12-4a)
     "literate_server.activity",  # who did what (H12-4b)
+    "literate_server.feedback",  # the Feedback button (H12-5b)
 ]
 
 MIDDLEWARE = [

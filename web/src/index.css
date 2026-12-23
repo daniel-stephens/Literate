@@ -1399,3 +1399,7 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .members h2 { font-size: 1.05rem; margin: 0; }
 .add-member { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; }
 .add-member label { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; }
+.feedback-kinds { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0; padding: 0; border: 0; }
+.feedback-kinds legend { padding: 0; margin-bottom: 0.35rem; font-weight: 600; }
+.feedback-text { display: flex; flex-direction: column; gap: 0.35rem; }
+.feedback-text textarea { width: 100%; resize: vertical; }

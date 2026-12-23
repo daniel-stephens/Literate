@@ -763,6 +763,16 @@ export interface DataUse {
   search: { enabled: boolean; databases: { name: string; host: string }[] };
   storage: { files_dir: string; database_host: string | null; backup_bucket: string | null };
   policy: { written: boolean; text: string; problem: string | null };
+  /** Where the Feedback button's comments go (H12-5b): they stay on the server. */
+  feedback: string;
+}
+
+/** What the Feedback button sends (POST /feedback, H12-5b); the server adds who sent it. */
+export interface FeedbackIn {
+  kind: "problem" | "idea" | "other";
+  text: string;
+  page: string;
+  project: string;
 }
 
 /** Every route but health and log-in answers 401 without a session (H12-1). */
@@ -841,6 +851,8 @@ export const api = {
   login: (username: string, password: string) => call<Account>("POST", "/auth/login", { username, password }),
   logout: () => call<Record<string, never>>("POST", "/auth/logout"),
   dataUse: () => call<DataUse>("GET", "/data-use"),
+  /** Send a comment from the Feedback button; the server saves it with the logged-in user. */
+  sendFeedback: (feedback: FeedbackIn) => call<{ id: number }>("POST", "/feedback", feedback),
   listProjects: () => call<{ projects: string[] }>("GET", "/projects"),
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),

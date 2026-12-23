@@ -18,6 +18,7 @@ const FACTS: DataUse = {
   search: { enabled: true, databases: [{ name: "openalex", host: "api.openalex.org" }] },
   storage: { files_dir: "/var/lib/literate/files", database_host: "db", backup_bucket: "org-backups" },
   policy: { written: true, text: "Unpublished drafts may go to OpenAI.", problem: null },
+  feedback: "What you send with the Feedback button stays on this server.",
 };
 
 /** A server answering ``/data-use`` with ``status`` and ``data``, and 401 for ``/auth/me``. */

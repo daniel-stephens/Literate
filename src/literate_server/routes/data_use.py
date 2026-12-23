@@ -110,6 +110,13 @@ CONNECTOR_URLS: dict[str, str] = {
 }
 """Each database's address, from its connector's module."""
 
+FEEDBACK = (
+    "What you send with the Feedback button (its text, the page and the project you were on) is"
+    " kept in this server's database for its admins to read; it is not sent to a model provider"
+    " or anywhere else."
+)
+"""Where feedback goes (H12-5b): it stays on the server."""
+
 POLICY_UNREADABLE = "The policy file set on the server cannot be read: ask the server's admin."
 """What the page says when the policy file cannot be read (the details go to the server's log)."""
 
@@ -198,6 +205,7 @@ def data_use() -> dict[str, Any]:
             "backup_bucket": bucket,
         },
         "policy": _policy(),
+        "feedback": FEEDBACK,
     }
 
 

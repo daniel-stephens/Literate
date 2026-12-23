@@ -299,6 +299,12 @@ form). It lists and manages:
 - **Activity**: the who-did-what record below, searchable by username and filterable by kind and
   date; read-only, even for admins.
 - **Login failures**: the counted wrong passwords; delete a `user:<name>` row to unlock that account.
+- **Feedback**: the comments people send with the Feedback button in the web UI's header (H12-5b),
+  newest first, with who sent it, its kind (problem, idea, other), the project and page they were
+  on, and the start of the text; filter by status, kind and project, search the text and username.
+  Open one to read it all and set its status (`new`, `read`, `done`); nothing else can be changed,
+  and feedback cannot be added here. A person may send 20 an hour. An account that has sent
+  feedback cannot be deleted (deactivate it instead, or delete its feedback first).
 
 Every add, change and delete made there is itself recorded in the activity record (kind `admin`,
 the model and object, never the values or a password). The page's styles are served by the server
