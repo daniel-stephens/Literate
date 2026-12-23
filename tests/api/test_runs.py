@@ -82,10 +82,12 @@ def test_gather_search_plan_then_the_approved_queries(
     flow = ProjectFlow.create(tmp_path, "search", "Search", "scoping")
     _to_gather_search(flow, SEEDS)
     monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
-    runtimes.script = _always(FakeTurn.final(_output()))
+    view = {"kind": "synonyms", "name": "Context window", "why": "Not in the queries."}
+    runtimes.script = _always(FakeTurn.final(_output(perspectives=[view])))
     job = _run(client, "search", "gather.search")
     assert job["state"] == "done" and job["result"]["ok"] and job["result"]["plan_version"] == 1
     plan = client.get("/projects/search/checkpoints/gather.search").json()["plan"]
+    assert plan["perspectives"] == [{**view, "terms": []}]  # H13-1a: sent with the plan
     assert [q["database"] for q in plan["queries"]] == ["openalex", "arxiv"]
     assert plan["concepts"] and plan["queries"][0]["query"]
     approved = client.post(

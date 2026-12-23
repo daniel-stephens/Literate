@@ -561,9 +561,32 @@ function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; sa
         </p>
       )}
       {plan.notes && <p className="doc-note">{plan.notes}</p>}
+      {(plan.perspectives ?? []).length > 0 && (
+        <section className="perspectives" aria-label="Perspectives the queries may miss">
+          <h3>Perspectives these queries may miss</h3>
+          <p className="hint">The agent's own reading of what its queries leave out. You decide whether the search should cover them.</p>
+          <ul className="concepts">
+            {(plan.perspectives ?? []).map((view, i) => (
+              <li key={i}>
+                <span className="perspective-kind">{PERSPECTIVE_KINDS[view.kind] ?? PERSPECTIVE_KINDS.other}</span> <strong>{view.name}</strong>
+                <p>{view.why}</p>
+                {view.terms.length > 0 && <p className="hint">Terms: {view.terms.join(" · ")}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
+
+/** As ``PERSPECTIVE_KINDS`` of ``literate.core.queryplan``. */
+const PERSPECTIVE_KINDS: Record<string, string> = {
+  field: "Another field's terms",
+  synonyms: "Other words for the same thing",
+  opposing: "An opposing view",
+  other: "Something else",
+};
 
 function PilotLine({ check }: { check: NonNullable<QueryPlan["queries"][number]["check"]> }) {
   if (check.status !== "ok") return <span className="rt-status off">{`Pilot ${check.status}: ${check.reason ?? ""}`}</span>;

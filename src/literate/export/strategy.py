@@ -43,7 +43,7 @@ from literate.core.flow import (
 )
 from literate.core.models import Event, SearchRun
 from literate.core.prisma import IMPORT_RUN, Identification, reported_identification
-from literate.core.queryplan import plan_from_yaml
+from literate.core.queryplan import PERSPECTIVE_KINDS, Perspective, plan_from_yaml
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import CorruptProjectError, UnknownRecordError
 from literate.core.store_api import Store
@@ -115,6 +115,8 @@ class PlanSearch(_Frozen):
     queries_approved_by: str | None
     results_approved_by: str | None
     concepts: tuple[tuple[str, tuple[str, ...]], ...]
+    perspectives: tuple[Perspective, ...] = ()
+    """What the plan's queries left out, as the query agent named it (H13-1)."""
     seeds: int
     recall: float | None
     missed_seeds: tuple[str, ...]
@@ -337,6 +339,7 @@ def _plan(store: Store, events: list[Event], merge: Event) -> PlanSearch:
         queries_approved_by=queries_by,
         results_approved_by=results_by,
         concepts=tuple((c.name, tuple(c.terms)) for c in plan.concepts),
+        perspectives=plan.perspectives,
         seeds=len(plan.seeds),
         recall=plan.recall,
         missed_seeds=tuple(plan.missed_seeds),
@@ -519,6 +522,13 @@ def _plan_md(plan: PlanSearch) -> list[str]:
     if plan.concepts:
         out.append("Concepts:")
         out += [f"- {name}: {'; '.join(_code(t) for t in terms)}" for name, terms in plan.concepts]
+        out.append("")
+    if plan.perspectives:
+        out.append("Perspectives the query agent named as not covered by these queries:")
+        for view in plan.perspectives:
+            terms = f" Terms: {'; '.join(_code(t) for t in view.terms)}." if view.terms else ""
+            why = " ".join(view.why.split())
+            out.append(f"- {PERSPECTIVE_KINDS[view.kind]}: {view.name}. {why}{terms}")
         out.append("")
     if plan.seeds:
         found = f"recall {round(plan.recall * 100)}%" if plan.recall is not None else "not checked"

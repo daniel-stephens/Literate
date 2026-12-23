@@ -9,6 +9,7 @@ import pytest
 from literate.core.models import PaperRecord
 from literate.core.queryplan import (
     MAX_CONCEPTS,
+    MAX_PERSPECTIVES,
     MAX_TERMS,
     QUERY_AGENT_OUTPUT_SCHEMA,
     PilotCheck,
@@ -30,6 +31,52 @@ def _output(**changes: Any) -> dict[str, Any]:
     }
     output.update(changes)
     return output
+
+
+VIEWS: list[dict[str, Any]] = [
+    {
+        "kind": "field",
+        "name": "Cognitive science",
+        "why": "Studies the same limits as working memory in people.",
+        "terms": ["working memory", "discourse comprehension"],
+    },
+    {"kind": "opposing", "name": "Critiques of benchmarks", "why": "May not say 'reasoning'."},
+]
+
+
+def test_a_plan_names_the_perspectives_its_queries_miss() -> None:
+    # H13-1a: kept in the plan, through the file form
+    plan = plan_from_output(_output(perspectives=VIEWS), protocol_version=1)
+    first, second = plan.perspectives
+    assert (first.kind, first.name) == ("field", "Cognitive science")
+    assert first.terms == ("working memory", "discourse comprehension")
+    assert (second.kind, second.terms) == ("opposing", ())  # terms are optional
+    assert plan_from_yaml(plan_to_yaml(plan)) == plan
+    assert plan_from_output(_output(perspectives=[]), protocol_version=1).perspectives == ()
+
+
+def test_a_plan_file_from_before_perspectives_still_loads() -> None:
+    old = plan_to_yaml(plan_from_output(_output(), protocol_version=1))
+    lines = [line for line in old.splitlines() if not line.startswith("perspectives")]
+    assert len(lines) == len(old.splitlines()) - 1  # the field's line is gone
+    assert plan_from_yaml("\n".join(lines)).perspectives == ()
+
+
+@pytest.mark.parametrize(
+    "views",
+    [
+        [{**VIEWS[0], "kind": "rival"}],
+        [{**VIEWS[0], "name": "  "}],
+        [{**VIEWS[0], "why": ""}],
+        [{"kind": "field", "name": "x"}],  # no reason
+        [{**VIEWS[0], "terms": [" "]}],
+        [{**VIEWS[0], "extra": 1}],
+        [VIEWS[0]] * (MAX_PERSPECTIVES + 1),
+    ],
+)
+def test_bad_perspectives_are_refused(views: Any) -> None:
+    with pytest.raises(QueryPlanError, match="invalid query agent output"):
+        plan_from_output(_output(perspectives=views), protocol_version=1)
 
 
 def test_output_becomes_an_unchecked_plan() -> None:
