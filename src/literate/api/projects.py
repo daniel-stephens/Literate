@@ -330,7 +330,11 @@ Django server runs it on the request's own thread, whose connection is closed af
 
 
 async def event_stream(
-    store: Store, after: int, follow: bool, read: ReadEvents = asyncio.to_thread
+    store: Store,
+    after: int,
+    follow: bool,
+    read: ReadEvents = asyncio.to_thread,
+    still_allowed: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[str]:
     """The project's events after event ``after`` (ids are the store's event numbers), then new
     ones.
@@ -339,7 +343,8 @@ async def event_stream(
     poll that lands in the middle of a write just waits for the rest; numbers it skips (a blank
     line, a record that does not validate) are not sent. With ``follow`` false the stream ends
     after the events already there; with it, a ``ping`` goes out after ``HEARTBEAT_SECONDS``
-    without an event.
+    without an event. ``still_allowed``, asked between polls of a followed stream, ends it when it
+    answers false (the Django server's re-check of the session and membership, H12-2).
     """
     cursor = after
     quiet = 0.0
@@ -349,7 +354,7 @@ async def event_stream(
             cursor = number
             quiet = 0.0
             yield sse(number, event)
-        if not follow:
+        if not follow or (still_allowed is not None and not await still_allowed()):
             return
         if quiet >= HEARTBEAT_SECONDS:
             quiet = 0.0

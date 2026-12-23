@@ -9,6 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower, Now
 
@@ -285,3 +286,24 @@ class JobRow(models.Model):
             ),
         ]
         indexes = [models.Index(fields=["project", "state"], name="jobs_project_state")]
+
+
+ROLES = ("owner", "reviewer", "read-only")
+"""A member's roles (SPEC §3.10, H12-2): ``read-only`` reads, ``reviewer`` also writes, ``owner``
+also deletes the project and manages its members."""
+
+
+class Membership(models.Model):
+    """A person's role in a project (H12-2). Not a record of the review: it changes and is
+    deleted with its user or project. A project with no members is seen only by superusers."""
+
+    project: Any = models.ForeignKey("store.Project", on_delete=models.CASCADE)
+    user: Any = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    role: models.TextField[str, str] = models.TextField()
+
+    class Meta:
+        db_table = "members"
+        constraints = [
+            models.UniqueConstraint(fields=["project", "user"], name="members_key"),
+            models.CheckConstraint(condition=models.Q(role__in=ROLES), name="members_role"),
+        ]

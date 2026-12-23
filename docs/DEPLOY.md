@@ -253,6 +253,15 @@ docker compose -f compose.staging.yaml --env-file .env.staging exec web \
 The command asks for the name and password; nothing is written to a file or the shell history.
 Add the other people with `python -m literate_server adduser <name>` in the same way (it asks for
 the password; `--admin` makes an admin).
+A person sees only the projects they are a member of (H12-2); whoever creates a project owns it,
+and admins see every project. To give someone a role in a project, or give an owner to a project
+made before members existed (only admins see those), run in the same way:
+```bash
+docker compose -f compose.prod.yaml --env-file .env.prod exec web \
+  python -m literate_server addmember <project-slug> <username> owner
+```
+The role is `owner`, `reviewer` (may change the project but not delete it or manage its members) or
+`read-only`; running it again with another role changes the role.
 Copying production into staging (section 6) replaces staging's accounts with production's.
 
 ## 5. Backups to S3

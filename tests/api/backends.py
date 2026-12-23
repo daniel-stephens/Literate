@@ -10,8 +10,9 @@ ASGI handler, over :class:`~literate_server.store.postgres.PostgresStore` with i
         store = backend.open("demo")                      # read what the routes wrote
 
 ``ProjectFlow.create`` and ``ProjectFlow.open`` (and so the test helpers that build a project with
-them) use the Postgres store; a test that opens ``ProjectStore`` itself uses ``backend.open``
-instead. The tests ran on the FastAPI app too until H10-6b removed it.
+them) use the Postgres store, and a project made so is owned by :data:`TEST_USER` (H12-2); a test
+that opens ``ProjectStore`` itself uses ``backend.open`` instead. The tests ran on the FastAPI app
+too until H10-6b removed it.
 
 **Jobs run in Celery.** The first Django client starts one Celery worker for the session,
 in this process, on the in-memory broker (no Redis): its threads run the jobs the routes send, as
@@ -155,8 +156,24 @@ class ApiBackend:
     def create(
         self, slug: str = "demo", name: str = "Demo", review_type: str = "scoping"
     ) -> ProjectFlow:
-        """Create a project as ``POST /projects`` would, without the API."""
-        return ProjectFlow.create(self.root, slug, name, review_type, store_type=self.store_type)
+        """Create a project as ``POST /projects`` would, without the API, owned by
+        :data:`TEST_USER`."""
+        flow = ProjectFlow.create(self.root, slug, name, review_type, store_type=self.store_type)
+        self.own(slug)
+        return flow
+
+    def own(self, slug: str, username: str = TEST_USER, role: str = "owner") -> None:
+        """Give ``username`` (made if missing) ``role`` in project ``slug`` (H12-2)."""
+        from django.contrib.auth import get_user_model
+
+        from literate_server.members import add_member
+
+        self.database()
+        user, created = get_user_model().objects.get_or_create(username=username)
+        if created:
+            user.set_unusable_password()
+            user.save()
+        add_member(slug, user, role)
 
     def client(
         self,
@@ -263,7 +280,9 @@ class _PostgresOnDemand:
         self._backend = backend
 
     def create(self, *args: Any, **kwargs: Any) -> Store:
-        return self._backend.store_type.create(*args, **kwargs)
+        store = self._backend.store_type.create(*args, **kwargs)
+        self._backend.own(store.slug)
+        return store
 
     def open(self, *args: Any, **kwargs: Any) -> Store:
         return self._backend.store_type.open(*args, **kwargs)
