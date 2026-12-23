@@ -6,6 +6,7 @@ import { api, type Amendment } from "./api";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft } from "./protocolEdits";
 import { stageLabel } from "./stages";
+import { useCanAct } from "./access";
 
 interface Props {
   slug: string;
@@ -46,7 +47,7 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<Amendment[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   useEffect(() => {
     let current = true;

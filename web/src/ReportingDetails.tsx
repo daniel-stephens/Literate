@@ -3,6 +3,7 @@
 // review's Synthesis page, next to the exports that report them.
 import { useEffect, useState } from "react";
 import { api, type ReportingDetails as Details } from "./api";
+import { useCanAct } from "./access";
 
 interface Props {
   slug: string;
@@ -32,7 +33,7 @@ export default function ReportingDetails({ slug, person }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   useEffect(() => {
     let live = true;

@@ -123,6 +123,7 @@ make test     # unit tests only (never call a real LLM or the network); the serv
 make web      # the Django server, its worker and the web UI's dev server together (Vite proxies /api)
 make server   # the Django server and its Celery worker on 127.0.0.1:8001, which also serves web/dist
 make eval     # the live, budget-capped evaluation (SPEC §6); never part of `make check`
+make eval-parity  # the eval on the folder store and on Postgres, compared (two live runs); never part of `make check`
 make e2e      # browser tests of a whole review on the fake runtime; never part of `make check`
 make load     # load and failure tests on a 2,000-paper review (a few minutes); `make check` runs them on 100
 make image && make image-check && make image-e2e   # build the Docker image, then run the Python checks inside it and the browser tests against it

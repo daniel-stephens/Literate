@@ -3,6 +3,7 @@
 // a search or a citation lookup are records only: the database gave no PDF, so the viewer links to
 // the source and to an open-access copy when the database named one.
 import { useEffect, useRef, useState } from "react";
+import { useCanAct } from "./access";
 import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
 
@@ -268,7 +269,7 @@ function AbstractSection({
   const [error, setError] = useState<string | null>(null);
   const abstract = paper.abstract?.trim() ?? "";
   const canEdit = person !== undefined;
-  const named = (person ?? "").trim() !== "";
+  const named = useCanAct(person ?? ""); // a name, and a role that may write (H12-2b)
   // a library row says only that there is an abstract; its text comes with the whole record
   const unloaded = !abstract && paper.has_abstract === true;
 

@@ -7,6 +7,7 @@ import { api, type Directions, type Paper } from "./api";
 import PaperViewer from "./PaperViewer";
 import { useJob } from "./useJob";
 import { connectorLabel } from "./reviewConfig";
+import { useCanAct } from "./access";
 
 interface Props {
   slug: string;
@@ -28,7 +29,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<Paper | null>(null);
   const [job, setJob] = useState<{ id: string; what: string } | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   // a failed explore leaves the stage as it was, so only the job says why: report it
   useJob(slug, job?.id ?? null, (message) => {

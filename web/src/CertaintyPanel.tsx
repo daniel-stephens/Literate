@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, type CertaintyDomain, type CertaintyLevel, type CertaintyRow, type SynthesisPlanView } from "./api";
 import { outcomesOf } from "./SynthesisPlanPanel";
 import { useJob } from "./useJob";
+import { useCanAct } from "./access";
 
 export const LEVELS: Record<CertaintyLevel, string> = { high: "High", moderate: "Moderate", low: "Low", very_low: "Very low" };
 /** The domains as the API's ``core/certainty.py`` names them (Dybå & Dingsøyr 2008). */
@@ -27,7 +28,7 @@ interface Props {
 export default function CertaintyPanel({ slug, person, view, closed, onChanged }: Props) {
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
   const certainty = view.certainty;
   const outcomes = outcomesOf(view, view.approved?.plan);
   const name = (id: string) => outcomes.find((o) => o.id === id)?.name ?? id;
@@ -103,7 +104,7 @@ function CertaintyOutcome({ slug, person, row, name, closed, onChanged }: RowPro
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = person.trim() !== "" && reason.trim() !== "" && !busy;
+  const ready = useCanAct(person) && reason.trim() !== "" && !busy;
 
   async function override(to: CertaintyLevel | null) {
     setError(null);

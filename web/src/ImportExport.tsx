@@ -5,6 +5,7 @@
 // on the server and counted from the log. Past imports are listed with their counts.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type ImportReport, type ImportRun, type ImportSourceType } from "./api";
+import { useCanAct } from "./access";
 
 const SOURCE_TYPES: { id: ImportSourceType; label: string }[] = [
   { id: "database", label: "Bibliographic database" },
@@ -70,7 +71,7 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const fileField = useRef<HTMLInputElement>(null);
-  const named = person.trim() !== "";
+  const named = useCanAct(person);
 
   useEffect(() => {
     let live = true;

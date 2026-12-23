@@ -522,3 +522,60 @@ def test_the_shipped_eval_protocol_fits_the_labels() -> None:
     assert "does not evaluate LLMs" in excluded[0]["reason"]
     (e1,) = [c for c in protocol.exclusion if c.id == "E1"]
     assert "does not evaluate language models" in e1.text
+
+
+def test_parity_differences_between_two_runs(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    from literate.evaluation import RATE_NOISE, parity_differences
+
+    run = run_eval(tmp_path / "projects", pdfs, labels, _runtime())
+    assert parity_differences(run, run) == []
+    assert parity_differences(run, run, noise={}) == []
+    # within noise: a rate may move by as much as its noise
+    near = run.model_copy(update={"quote_check_rate": 1.0 - RATE_NOISE["quote_check_rate"]})
+    assert parity_differences(run, near) == []
+    assert parity_differences(run, near, noise={}) == [
+        "quote_check_rate: 1.0 and 0.8 (more than 0.0 apart)"
+    ]
+    far = run.model_copy(update={"quote_check_rate": 0.5, "answers_filled": 0.2})
+    assert parity_differences(run, far) == [
+        "quote_check_rate: 1.0 and 0.5 (more than 0.2 apart)",
+        f"answers_filled: {run.answers_filled!r} and 0.2 (more than 0.1 apart)",
+    ]
+    # a count never has noise, and a rate only one run has is a difference
+    other = run.model_copy(
+        update={"papers": 2, "reached": "review", "stopped": "review: x", "filter_agreement": None}
+    )
+    assert parity_differences(run, other) == [
+        "papers: 3 and 2",
+        "reached: 'done' and 'review'",
+        f"filter_agreement: {run.filter_agreement!r} and None (more than 0.23 apart)",
+    ]
+    # the words of a stop name the papers a model got wrong: only where the run got to counts
+    stopped = run.model_copy(update={"stopped": "review: quotes not found (p-1)"})
+    assert (
+        parity_differences(stopped, stopped.model_copy(update={"stopped": "review: (p-2)"})) == []
+    )
+    # two runs that measured nothing show no parity
+    empty = run.model_copy(
+        update={"quote_check_rate": None, "filter_agreement": None, "answers_filled": None}
+    )
+    assert parity_differences(empty, empty) == [
+        "quote_check_rate: neither run measured it",
+        "filter_agreement: neither run measured it",
+        "answers_filled: neither run measured it",
+    ]
+    # costs and wall times are not compared: they differ between any two runs
+    assert parity_differences(run, run.model_copy(update={"total_cost_usd": 9.0})) == []
+
+
+def test_another_store_is_asked_whether_the_slug_is_taken(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    from literate.core.store import ProjectStore
+
+    root = tmp_path / "projects"
+    run_eval(root, pdfs, labels, _runtime(), store_type=ProjectStore, slug="one")
+    with pytest.raises(EvalError, match="'one' exists"):
+        run_eval(root, pdfs, labels, _runtime(), store_type=ProjectStore, slug="one")

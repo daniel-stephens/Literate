@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CanWrite } from "./access";
 import ChatPanel from "./ChatPanel";
 import type { ChatMessage } from "./api";
 import { FakeEventSource } from "./setupTests";
@@ -80,6 +81,21 @@ describe("ChatPanel", () => {
     expect(await screen.findByText("Scoping is next.")).toBeInTheDocument();
     expect(posted).toEqual([{ text: "where are we?" }]);
     expect(screen.getByLabelText("Message")).toHaveValue("");
+  });
+
+  it("shows a read-only member the chat but no message box (H12-2b)", async () => {
+    history = [message("agent", "Hi.")];
+    stub(() => [500, { detail: "not sent" }]);
+    render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" />
+      </CanWrite.Provider>,
+    );
+    await openChat();
+    expect(await screen.findByText("Hi.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    expect(screen.getByText(/read-only: you can read the chat/)).toBeInTheDocument();
   });
 
   it("shows a proposed command without running it", async () => {
@@ -273,7 +289,7 @@ describe("ChatPanel", () => {
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" />);
     expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
     history = [...history, message("agent", "A new reply.")];
     act(() => FakeEventSource.emit("agent.run"));
     expect(await screen.findByRole("button", { name: "Open chat, 1 new" })).toBeInTheDocument();
