@@ -311,9 +311,18 @@ class ProjectFlow:
         review goes on to ``filter`` with the uploaded library.
 
         Raises:
-            TransitionError: the machine refused, or ``scoping`` has no readable protocol to adopt;
-                nothing is written.
+            TransitionError: the machine refused, ``scoping`` has no readable protocol to adopt, or
+                ``gather.upload`` is empty while searching is switched off; nothing is written.
         """
+        if (
+            checkpoint == UPLOAD_CHECKPOINT
+            and not searching_enabled()
+            and not self.store.list_papers()
+        ):  # submitted empty while searching was on (H13-1d), and the switch was turned off since
+            raise TransitionError(
+                "the library is empty and searching is switched off: upload papers before "
+                "approving it, or switch searching on"
+            )
         version = self._approve_checkpoint(checkpoint, by, summary)
         if checkpoint == UPLOAD_CHECKPOINT and not searching_enabled():
             self._skip_searching(by)

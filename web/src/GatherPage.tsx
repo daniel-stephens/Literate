@@ -379,7 +379,7 @@ function NextStep({ slug, person, status, start, onChanged, setError, search }: 
   return (
     <div className="gather-next">
       <span className="quiet">
-        {papers === 0 ? (
+        {search && papers === 0 ? (
           <>
             Goes on without uploaded papers, with your name: the agent drafts and tests a query for each database.
             With no papers you already know, it cannot check that the queries find them, so upload a few first if you can.
