@@ -209,9 +209,9 @@ class ApiBackend:
         from django.db import connection, connections
 
         connections.close_all()
-        tables = [  # the store's, the log-in failures (H12-4a) and who did what (H12-4b)
+        tables = [  # the store's, log-in failures (H12-4a), who did what (H12-4b), admin history
             model._meta.db_table
-            for app in ("store", "accounts", "activity")
+            for app in ("store", "accounts", "activity", "admin")
             for model in apps.get_app_config(app).get_models()
         ]
         with connection.cursor() as cursor:

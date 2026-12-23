@@ -124,6 +124,7 @@ export default function App({ session }: { session?: Session }) {
             <span>
               Logged in as <strong>{session.account.username}</strong>
             </span>
+            {session.account.admin && <a href="/admin/">Admin</a>}
             <button type="button" onClick={session.logOut}>
               Log out
             </button>
