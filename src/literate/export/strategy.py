@@ -41,6 +41,14 @@ from literate.core.flow import (
     full_runs,
     plan_runs,
 )
+from literate.core.gaps import (
+    GAP_KINDS,
+    DecidedGap,
+    Gap,
+    GapError,
+    gap_decisions,
+    latest_analysis,
+)
 from literate.core.models import Event, SearchRun
 from literate.core.prisma import IMPORT_RUN, Identification, reported_identification
 from literate.core.queryplan import (
@@ -191,6 +199,18 @@ class ImportSearch(_Frozen):
     """Why the import run could not be read; the counts then come from its merge event."""
 
 
+class GapReport(_Frozen):
+    """The latest gap analysis as the appendix reports it."""
+
+    version: int
+    library_size: int
+    gaps: tuple[Gap, ...]
+    decisions: dict[str, DecidedGap]
+    notes: str | None = None
+    unreadable: str | None = None
+    """Why the analysis file could not be read; the gaps are then empty."""
+
+
 class SearchStrategy(_Frozen):
     """Everything the appendix reports."""
 
@@ -200,6 +220,63 @@ class SearchStrategy(_Frozen):
     imports: tuple[ImportSearch, ...] = ()
     uploads_attached: int = 0
     """Uploaded PDFs that became the full text of an imported record (``ingest.attached``)."""
+    gaps: GapReport | None = None
+    """The latest gap analysis of the library and what the person decided (H13-2)."""
+
+
+def _gap_report(store: Store) -> GapReport | None:
+    try:
+        latest = latest_analysis(store)
+    except GapError as exc:
+        version = store.list_versions("gap_analysis")[-1]
+        return GapReport(
+            version=version, library_size=0, gaps=(), decisions={}, unreadable=str(exc)
+        )
+    if latest is None:
+        return None
+    version, analysis = latest
+    return GapReport(
+        version=version,
+        library_size=analysis.library_size,
+        gaps=analysis.gaps,
+        decisions=gap_decisions(store, version),
+        notes=analysis.notes,
+    )
+
+
+def _gaps_md(report: GapReport) -> list[str]:
+    out = ["## Gap analysis", ""]
+    if report.unreadable:
+        return [
+            *out,
+            f"Gap analysis v{report.version} could not be read ({report.unreadable}).",
+            "",
+        ]
+    out += [
+        f"Gap analysis v{report.version}: the gap agent read the protocol and the "
+        f"{report.library_size} papers then in the library, without the reviewers' view of it, "
+        "and named what the library lacks. Each gap is listed with the reviewer's decision on it "
+        "(accepted, dismissed, or not decided).",
+        "",
+    ]
+    if not report.gaps:
+        out += ["The agent named no gap.", ""]
+    for gap in report.gaps:
+        decided = report.decisions.get(gap.id)
+        verdict = (
+            "not decided"
+            if decided is None
+            else f"{decided.decision} by {decided.by}"
+            + (f": {' '.join(decided.note.split())}" if decided.note else "")
+        )
+        terms = f" Terms: {'; '.join(_code(t) for t in gap.terms)}." if gap.terms else ""
+        missing, why = " ".join(gap.missing.split()), " ".join(gap.why.split())
+        out.append(
+            f"- {gap.id} ({GAP_KINDS[gap.kind].lower()}): {missing} {why}{terms} [{verdict}]"
+        )
+    if report.notes:
+        out += ["", " ".join(report.notes.split())]
+    return [*out, ""]
 
 
 def search_strategy(store: Store) -> SearchStrategy:
@@ -218,6 +295,7 @@ def search_strategy(store: Store) -> SearchStrategy:
         identification=reported_identification(store),
         imports=_imports(store, events),
         uploads_attached=sum(1 for e in events if e.kind == INGEST_ATTACHED),
+        gaps=_gap_report(store),
     )
 
 
@@ -474,6 +552,8 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         out += ["No citation searching (snowballing) was added to the library.", ""]
     for found in strategy.citation_searches:
         out += _round_md(found)
+    if strategy.gaps is not None:
+        out += _gaps_md(strategy.gaps)
     ident = strategy.identification
     out += [
         "## Other sources",

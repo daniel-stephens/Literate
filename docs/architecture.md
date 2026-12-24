@@ -1120,7 +1120,16 @@ A person accepts or dismisses each gap of the latest analysis (`decide_gap`,
 events `gap.accepted` / `gap.dismissed` with an optional note; the newest per gap counts; refused
 for an agent, an unknown gap or an older version). Accepting records that the person agrees the
 library lacks it; it searches for nothing. The "Where your papers go" page says what the agent
-is sent. The routes and the search-strategy appendix's section follow in #607.
+is sent.
+
+The server exposes it (H13-2a2): `POST /projects/{slug}/gaps/run` starts the job
+`gather.gap_analysis` (202; 409 where `check_gap_analysis` refuses, 422 for a request text, since
+the analysis takes none), `GET /projects/{slug}/gaps` returns the latest analysis with each gap's
+decision and the library's size now (`analysis: null` for none, with `error` when the latest
+file cannot be read), and `POST
+/projects/{slug}/gaps/decide` records a decision (`{by, version, gap, decision, note?}`). The
+search-strategy appendix has a "Gap analysis" section: each gap, its terms and what was decided,
+or that the file could not be read.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 
