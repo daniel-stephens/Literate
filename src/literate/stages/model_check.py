@@ -146,9 +146,11 @@ def check_ready(flow: ProjectFlow, size: int = DEFAULT_SIZE, seed: int = 0) -> l
 
 def _model_used(flow: ProjectFlow, before: int) -> str | None:
     """The model this check's runs reported (the events after the first ``before``): the
-    runtime's own default, when none was named."""
+    runtime's own default, when none was named. ``None`` when no run reported one (a runtime
+    that raised records ``unknown``)."""
     for event in reversed(flow.store.read("events")[before:]):
         if event.kind == AGENT_RUN and event.by == MODEL_CHECK_AGENT:
             model = event.data.get("model")
-            return str(model) if model else None
+            if model and model != "unknown":
+                return str(model)
     return None

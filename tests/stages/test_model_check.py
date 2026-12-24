@@ -9,10 +9,13 @@ import pytest
 
 from literate.core.cost_estimate import RUNS, estimate_run, tokens_per_item
 from literate.core.flow import ProjectFlow
+from literate.core.guide import write_guide
 from literate.core.model_check import (
     MODEL_CHECK_AGENT,
     MODEL_CHECKED,
     ModelCheckError,
+    check_size,
+    checked_papers,
     model_checks,
     model_sample,
 )
@@ -111,8 +114,60 @@ def test_too_few_decided_papers_or_a_bad_size_is_refused(tmp_path: Path) -> None
     with pytest.raises(ModelCheckError, match="at least 10"):
         check_model(flow, runtime, tracker, by=HUMAN)
     assert runtime.tasks == [] and model_checks(flow.store) == []
+    assert check_size(flow.store) == 0  # refused, so the estimate counts nothing
     with pytest.raises(ModelCheckError, match="1 to 50"):
         model_sample(flow.store, 51)
+
+
+def test_check_size_is_the_requested_size_up_to_the_decided_papers(flow: ProjectFlow) -> None:
+    assert check_size(flow.store) == 12  # 20 asked, 12 decided
+    assert check_size(flow.store, 5) == 5
+
+
+def test_papers_the_model_cannot_judge_are_listed_and_left_out_of_the_measures(
+    flow: ProjectFlow,
+) -> None:
+    """p-00 gets invalid output twice and p-06 a runtime that raises twice: both are paid for,
+    so they are in ``papers`` and the estimate's count, but not in n, agreement or kappa."""
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+
+    def script(messages: list[Any]) -> FakeTurn:
+        paper = messages[0].content.split("Paper id: ", 1)[1].split("\n", 1)[0]
+        if paper == "p-00":
+            return FakeTurn.final({"checks": [], "reason": "x"})
+        if paper == "p-06":
+            raise RuntimeError("the model server went away")
+        include = paper in INCLUDED or paper in WRONG
+        return FakeTurn.final(_output() if include else _output(e1="met"))
+
+    runtime = FakeRuntime(script, tracker, model="fake-2")
+    check = check_model(flow, runtime, tracker, by=HUMAN, model="fake-2", size=12)
+    assert set(check.not_judged) == {"p-00", "p-06"}
+    assert len(check.papers) == 12 and checked_papers(flow.store) == 12
+    # 10 pairs, 9 agree (p-07 wrong); model 6 include / 4 exclude, person 5 / 5:
+    # pe = (6*5 + 4*5) / 100 = 0.5, kappa = (0.9 - 0.5) / 0.5 = 0.8
+    assert check.n == 10 and check.agreement == pytest.approx(0.9)
+    assert check.kappa == pytest.approx(0.8)
+    assert [d.paper_id for d in check.disagreements] == ["p-07"]
+
+
+def test_a_runtime_that_always_raises_records_no_model_name(flow: ProjectFlow) -> None:
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+
+    def script(messages: list[Any]) -> FakeTurn:
+        raise RuntimeError("down")
+
+    check = check_model(flow, FakeRuntime(script, tracker), tracker, by=HUMAN, size=10)
+    assert check.model is None and check.n == 0 and len(check.not_judged) == 10
+    assert check.agreement is None and check.kappa is None
+
+
+def test_the_adopted_guide_is_in_the_candidates_prompt_and_recorded(flow: ProjectFlow) -> None:
+    write_guide(flow.store, [{"criterion": "general", "text": "Surveys are out."}], by=HUMAN)
+    runtime, tracker = _model(flow)
+    check = check_model(flow, runtime, tracker, by=HUMAN, size=10)
+    assert "Surveys are out." in runtime.tasks[0].messages[0].content
+    assert check.guide_version == 1 and model_checks(flow.store)[0].guide_version == 1
 
 
 def test_the_budget_stops_a_check_and_the_estimate_prices_it(flow: ProjectFlow) -> None:

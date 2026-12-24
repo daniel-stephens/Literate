@@ -69,7 +69,8 @@ class ModelCheck(BaseModel):
     seed: int
     size: int
     papers: tuple[str, ...]
-    """The sample, in the order screened."""
+    """The papers screened, in order: the sample, less any a budget stop left out. A paper the
+    model could not judge is here (its runs were paid for) and in ``not_judged``."""
     n: int
     """Papers the model judged (the pairs agreement and kappa are over)."""
     agreement: float | None
@@ -97,9 +98,11 @@ def decided_papers(store: Store) -> dict[str, DecisionValue]:
     }
 
 
-def check_size(store: Store) -> int:
-    """Papers a check of the default size would screen now (the cost estimate's count)."""
-    return min(DEFAULT_SIZE, len(decided_papers(store)))
+def check_size(store: Store, size: int = DEFAULT_SIZE) -> int:
+    """Papers a check of ``size`` would screen now (the cost estimate's count): ``0`` when the
+    person has decided fewer than :data:`MIN_DECIDED` papers, since the check is refused."""
+    decided = len(decided_papers(store))
+    return 0 if decided < MIN_DECIDED else min(size, decided)
 
 
 def model_sample(store: Store, size: int = DEFAULT_SIZE, seed: int = 0) -> list[str]:
@@ -140,6 +143,7 @@ def model_checks(store: Store, limit: int = SHOWN) -> list[ModelCheck]:
 
 
 def checked_papers(store: Store) -> int:
-    """Papers screened by checks so far (the estimate's history: one run per paper)."""
+    """Papers screened by checks so far, judged or not (the estimate's history: every paper's
+    runs were paid for, so tokens are divided by all of them)."""
     events = store.read("events")
     return sum(len(e.data.get("papers") or []) for e in events if e.kind == MODEL_CHECKED)
