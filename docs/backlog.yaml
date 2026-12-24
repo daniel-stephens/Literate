@@ -236,8 +236,8 @@ items:
     milestone: H12
     depends_on: [H12-1]
     status: done
-    issue: 580
-    note: "H12-5a, the admin page, merged (#573, #574); H12-5b, the feedback button, is #580"
+    issue: 584
+    note: "Three parts: H12-5a, the admin page (#573, PR #574); H12-5b, the feedback route and admin (#580, PR #583); H12-5c, the button and dialog (#584, PR #590)"
     pr: 590
   - id: H13-1
     title: "Searching returns, with query and keyword help and missing perspectives"
