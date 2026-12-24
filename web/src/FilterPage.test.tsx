@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
@@ -409,6 +409,35 @@ describe("Filter page", () => {
     await userEvent.click(within(panel).getByRole("checkbox", { name: /I1/ }));
     await userEvent.type(within(panel).getByLabelText("Reason"), "Fits.");
     expect(within(panel).getByRole("button", { name: "Save decision" })).toBeEnabled();
+  });
+
+  it("offers the miss-rate check once the agent has excluded papers on its own (H13-9b)", async () => {
+    // nothing excluded by the agent alone: no panel
+    server("awaiting_review", SCREENED);
+    await open();
+    expect(screen.queryByRole("region", { name: "Miss-rate check" })).not.toBeInTheDocument();
+    cleanup();
+    // p-due is excluded by the agent and no person has decided it
+    const excluded = { ...SCREENED, decisions: [agent("p-cal", "include"), agent("p-due", "exclude"), agent("p-done", "include")], checks_due: [] };
+    server("awaiting_review", excluded);
+    await open();
+    expect(await screen.findByRole("region", { name: "Miss-rate check" })).toHaveTextContent("The agent excluded 1 paper that no person has looked at.");
+    cleanup();
+    // while the agent is still screening, a sample would not count: no draw
+    server("drafting", excluded);
+    await open();
+    const waiting = await screen.findByRole("region", { name: "Miss-rate check" });
+    expect(within(waiting).getByRole("button", { name: "Draw a sample" })).toBeDisabled();
+    expect(waiting).toHaveTextContent("Wait until the agent has finished screening");
+    cleanup();
+    // a sample was drawn: its paper opens in the queue from the panel
+    const check = { by: "dana", draws: 1, sample: ["p-due"], population: 1, checked: [], misses: [], checkers: [], unchecked_excludes: 1, included: 2, found_unsure: 0, rate: null, rate_low: null, rate_high: null, recall: null, recall_low: null, recall_high: null, complete: false, remaining: ["p-due"] };
+    server("awaiting_review", { ...excluded, miss_rate: check });
+    await open();
+    const panel = await screen.findByRole("region", { name: "Miss-rate check" });
+    expect(panel).toHaveTextContent("0 of 1 sampled papers checked");
+    await userEvent.click(within(panel).getByRole("button", { name: "Unsure paper" }));
+    expect(await screen.findByRole("region", { name: "Screening Unsure paper" })).toBeInTheDocument();
   });
 
   it("records nothing without the person's name", async () => {

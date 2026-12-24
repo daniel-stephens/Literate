@@ -51,9 +51,11 @@ from literate.core.decisions import (
     is_person,
     latest_agent_decisions,
 )
+from literate.core.dual import hidden_verdicts, is_dual
 from literate.core.guide import GUIDE_ADOPTED, adopted_guide
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
+from literate.core.miss_rate import agent_alone_excludes, miss_rate, superseded_checks
 from literate.core.model_changes import model_changes
 from literate.core.model_check import MODEL_CHECK_AGENT
 from literate.core.models import CostRecord, Decision
@@ -372,6 +374,8 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
         f"{num(len(adjudications), 'adjudications')}" + (f", by {', '.join(by)}." if by else "."),
         "",
     )
+    if stage == FILTER:
+        _miss_rate(doc, store)
     if stage == FULLTEXT:
         reasons = Counter(
             f.decision.criterion for f in final.values() if f.decision.decision == "exclude"
@@ -388,6 +392,79 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
     if stage == FILTER:
         _calibration(doc, store)
     return {"agent": len(agent), "unchecked": unchecked, "overturns": overturned}
+
+
+def _miss_rate(doc: _Doc, store: Store) -> None:
+    """The measured miss rate of title-and-abstract screening (H13-9): the checked sample of the
+    agent's excludes and what it says about recall, or that no check was made."""
+    if is_dual(store):
+        # no check can be started there (start_check refuses), and none is needed
+        doc.add(
+            "Miss-rate check: not applicable. In a two-reviewer review a person screens every "
+            "record blind to the agent's verdict, so the agent excludes no record on its own "
+            "and there is no unchecked exclusion to sample.",
+            "",
+        )
+        return
+    check = miss_rate(store)
+    excluded = [
+        d for d in latest_agent_decisions(store, FILTER).values() if d.decision == "exclude"
+    ]
+    unchecked = agent_alone_excludes(store) or hidden_verdicts(store, FILTER)
+    if check is None and excluded and not unchecked:
+        doc.add(
+            "Miss-rate check: no sample of the current screening was needed: a person has "
+            "decided every record the agent excluded in the current screening.",
+            "",
+        )
+        return
+    if check is None or not check.checked:
+        started = "" if check is None else " A check was started but none of its sample is decided."
+        earlier = superseded_checks(store)
+        before = (
+            ""
+            if not earlier
+            else f" ({earlier} earlier sample{'' if earlier == 1 else 's'} checked a screening "
+            "the agent has since redone, and no longer applies.)"
+        )
+        doc.add(
+            "Miss-rate check: no sample of the records the agent excluded in the current "
+            "screening was checked by a person, so the share of relevant records it excluded "
+            f"is not measured.{started}{before}",
+            "",
+        )
+        return
+
+    def num(value: object, key: str) -> str:
+        return doc.n(value, "../events.jsonl", f"miss_rate.{key}")
+
+    def pct(value: float | None, key: str) -> str:
+        return num(None if value is None else f"{value * 100:.1f}%", key)
+
+    left = len(check.remaining)
+    draws = "" if check.draws == 1 else f", in {check.draws} draws that are pooled here"
+    unsure = (
+        ""
+        if not check.found_unsure
+        else f" ({check.found_unsure} of them marked unsure, counted as found)"
+    )
+    doc.add(
+        f"Miss-rate check: {num(len(check.sample), 'sample')} of the "
+        f"{num(check.population, 'population')} records the agent had excluded without a "
+        f"person's decision were drawn at random (seeded{draws}) and screened by "
+        f"{', '.join(check.checkers)}, who saw the agent's verdict. Of the "
+        f"{num(len(check.checked), 'checked')} checked, {num(len(check.misses), 'misses')} "
+        f"should not have been excluded{unsure}"
+        + (f" ({left} of the sample not yet checked)." if left else "."),
+        f"Estimated share of the agent's excludes that are relevant: {pct(check.rate, 'rate')} "
+        f"(95% Wilson interval {pct(check.rate_low, 'rate_low')} to "
+        f"{pct(check.rate_high, 'rate_high')}). Estimated recall of this screening, with "
+        f"{num(check.included, 'included')} records included and "
+        f"{num(check.unchecked_excludes, 'unchecked')} agent excludes left unchecked: "
+        f"{pct(check.recall, 'recall')} ({pct(check.recall_low, 'recall_low')} to "
+        f"{pct(check.recall_high, 'recall_high')}).",
+        "",
+    )
 
 
 def _calibration(doc: _Doc, store: Store) -> None:

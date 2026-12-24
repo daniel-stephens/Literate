@@ -1415,6 +1415,11 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .gaps li p { margin: 0.15rem 0; }
 .gap-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
 .gap-actions input { flex: 1 1 14rem; }
+.miss-rate-draw input { width: 5rem; }
+.miss-rate-result { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0.5rem 0; }
+.miss-rate-result dt { color: var(--ink-soft); }
+.miss-rate-result dd { margin: 0; font-weight: 600; }
+.miss-rate-result dd .hint { font-weight: 400; }
 
 /* Model connections (H13-6c): the dialog's list and form. */
 .connection-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }

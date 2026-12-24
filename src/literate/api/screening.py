@@ -30,6 +30,7 @@ from literate.core.guide import (
 )
 from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
 from literate.core.holdout import accept_check
+from literate.core.miss_rate import DEFAULT_SAMPLE, MAX_SAMPLE, start_check
 from literate.core.model_check import (
     DEFAULT_SIZE,
     MAX_SIZE,
@@ -55,6 +56,12 @@ class CheckAcceptance(HumanAction):
     """Body of going ahead after a failed blind check: the person's reason (H3-6)."""
 
     reason: str = Field(max_length=MAX_CHECK_REASON)
+
+
+class MissRateStart(HumanAction):
+    """Body of starting a miss-rate check: how many of the agent's excludes to sample (H13-9)."""
+
+    size: int = Field(default=DEFAULT_SAMPLE, ge=1, le=MAX_SAMPLE)
 
 
 class ModelCheckIn(HumanAction):
@@ -208,6 +215,20 @@ def accept_blind_check(ctx: ApiContext, slug: str, body: CheckAcceptance) -> dic
         except ValueError as exc:
             raise InputError(str(exc)) from exc
     return check.model_dump(mode="json")
+
+
+def start_miss_rate(ctx: ApiContext, slug: str, body: MissRateStart) -> dict[str, Any]:
+    """``POST /screening/miss-rate``: a person starts a miss-rate check: a seeded random sample
+    of the papers the agent excluded and no person decided, to screen with ordinary decisions
+    (H13-9). 409 when there is nothing to sample or a check is still open; 422 when ``by`` is
+    not a person."""
+    with ctx.writing(slug):
+        store = ctx.store(slug)
+        try:
+            check = start_check(store, body.by, body.size)
+        except ValueError as exc:  # not a person's id, or a size out of range
+            raise InputError(str(exc)) from exc
+    return check.view()
 
 
 def screening_overturns(ctx: ApiContext, slug: str) -> dict[str, Any]:
