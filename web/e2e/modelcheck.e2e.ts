@@ -21,7 +21,7 @@ const EXCLUDED = [
 ];
 
 test("a model check from the Filter page, on papers the person decided", async ({ page }) => {
-  await startReview(page, "Scoping");
+  await startReview(page, "Scoping", "Model check");
   await approveProtocol(page);
 
   const form = page.getByRole("form", { name: "Import a database export" });
