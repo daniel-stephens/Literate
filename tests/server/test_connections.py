@@ -25,6 +25,8 @@ ADDRESSES = {
     "gpu.internal": ["10.1.2.3"],
     "sneaky.example.org": ["169.254.169.254"],
     "mapped.example.org": ["::ffff:169.254.169.254"],
+    "nat64.example.org": ["64:ff9b::a9fe:a9fe"],  # 169.254.169.254 through NAT64
+    "sixtofour.example.org": ["2002:a9fe:a9fe::1"],  # 169.254.169.254 through 6to4
 }
 OPENAI = {"name": "Lab OpenAI", "kind": "openai", "model": "gpt-4.1", "api_key": KEY}
 OLLAMA = {
@@ -138,11 +140,14 @@ def test_the_data_use_page_names_a_connections_host(client: ApiClient) -> None:
     [
         ("http://sneaky.example.org/v1", "link-local"),
         ("http://mapped.example.org/v1", "link-local"),
+        ("http://nat64.example.org/v1", "link-local"),
+        ("http://sixtofour.example.org/v1", "link-local"),
         ("http://169.254.169.254/latest", "link-local"),
         ("http://metadata.google.internal/v1", "metadata"),
         ("http://gpu.internal:8000/v1", address.HOSTS_ENV),
         ("http://nowhere.example.org/v1", "cannot be found"),
         ("file:///etc/passwd", "not an http(s) URL"),
+        ("ftp://user:token@host/v1", "not an http(s) URL"),
     ],
 )
 def test_a_connection_may_not_point_inside_the_servers_network(
@@ -150,6 +155,26 @@ def test_a_connection_may_not_point_inside_the_servers_network(
 ) -> None:
     refused = client.post("connections", json={**OLLAMA, "base_url": url})
     assert refused.status_code == 422 and words in refused.json()["detail"]
+    assert "token" not in refused.text  # an address is never echoed back
+
+
+def test_a_key_is_replaced_only_when_sent_and_never_removed_from_an_openai_one(
+    client: ApiClient,
+) -> None:
+    made = _create(client, OPENAI)
+    assert made["key_last4"] == KEY[-4:]
+    kept = client.put(
+        f"connections/{made['id']}", json={k: v for k, v in OPENAI.items() if k != "api_key"}
+    )
+    assert kept.status_code == 200 and kept.json()["key_last4"] == KEY[-4:]
+    new = "sk-another-key-not-real-0000aa11"
+    replaced = client.put(f"connections/{made['id']}", json={**OPENAI, "api_key": new})
+    assert replaced.json()["key_last4"] == new[-4:]
+    removed = client.put(f"connections/{made['id']}", json={**OPENAI, "api_key": ""})
+    assert removed.status_code == 422 and "needs an API key" in removed.json()["detail"]
+    assert client.get("connections").json()[0]["key_last4"] == new[-4:]  # left untouched
+    short = _create(client, {**OLLAMA, "name": "Gateway", "api_key": "abcd"})
+    assert short["has_key"] and short["key_last4"] is None  # a short token is never shown
 
 
 def test_the_secret_rotates_and_a_lost_one_asks_for_the_key_again(

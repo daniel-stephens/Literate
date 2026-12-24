@@ -193,6 +193,10 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/auth/login"),  # a session; no project is touched (H12-1)
         ("POST", "/auth/logout"),
         ("POST", "/feedback"),  # a comment for the admins; no project is touched (H12-5b)
+        # a person's own model connections; no project is touched (H13-6a)
+        ("POST", "/connections"),
+        ("PUT", "/connections/{connection_id}"),
+        ("DELETE", "/connections/{connection_id}"),
         ("PUT", "/projects/{slug}/members/{username}"),  # who is on it; no stage moves (H12-2b)
         ("DELETE", "/projects/{slug}/members/{username}"),
         ("POST", "/projects"),

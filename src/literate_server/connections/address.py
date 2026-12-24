@@ -48,6 +48,10 @@ def host_of(url: str) -> str:
     return (urlsplit(url).hostname or "").lower().rstrip(".")
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+"""The well-known NAT64 prefix (RFC 6052): its last 32 bits are an IPv4 address."""
+
+
 def check_address(url: str) -> None:
     """Refuse ``url`` unless the rule of this module allows it.
 
@@ -57,7 +61,9 @@ def check_address(url: str) -> None:
     parts = urlsplit(url)
     host = host_of(url)
     if parts.scheme not in ("http", "https") or not host:
-        raise AddressError(f"the address {url!r} is not an http(s) URL")
+        raise AddressError(
+            "the address is not an http(s) URL"
+        )  # never echo it: it may hold a token
     if host in METADATA_HOSTS:
         raise AddressError(f"{host} is a cloud metadata service, never a model server")
     try:
@@ -73,8 +79,13 @@ def check_address(url: str) -> None:
     if not found:
         raise AddressError(f"the host {host} cannot be found")
     for ip in found:
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-            ip = ip.ipv4_mapped
+        if isinstance(ip, ipaddress.IPv6Address):  # an IPv4 address carried inside IPv6
+            if ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            elif ip.sixtofour is not None:  # 6to4, 2002::/16
+                ip = ip.sixtofour
+            elif ip in NAT64:  # 64:ff9b::/96 carries the IPv4 address in its last 32 bits
+                ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         if (
             ip in METADATA_IPS
             or ip.is_link_local

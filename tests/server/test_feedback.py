@@ -29,6 +29,7 @@ def people(backend: ApiBackend) -> Iterator[None]:
     feedback and the accounts are deleted after (a user with feedback cannot be deleted)."""
     backend.create("demo")
     model = get_user_model()
+    model.objects.filter(username__in=["root", "ben"]).delete()  # users outlive other tests
     model.objects.create_superuser("root", password=None)
     model.objects.create_user("ben", password=None)
     yield

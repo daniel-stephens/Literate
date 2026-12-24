@@ -101,7 +101,8 @@ def _apply(row: ModelConnection, body: ConnectionIn) -> None:
             row.key_token = secret.encrypt(body.api_key)
         except secret.KeySecretError as exc:
             raise HttpError(422, str(exc)) from None
-        row.key_last4 = body.api_key[-4:]
+        # a short token (a local gateway's) would be shown whole: show the end only of a long key
+        row.key_last4 = body.api_key[-4:] if len(body.api_key) >= 12 else ""
     elif body.api_key == "":
         row.key_token, row.key_last4 = "", ""
     if body.kind != "openai-compatible" and not row.key_token:
