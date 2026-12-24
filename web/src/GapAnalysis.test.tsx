@@ -63,8 +63,9 @@ describe("GapAnalysis (H13-2b)", () => {
     const region = await panel();
     expect(region).toHaveTextContent("It is not shown your brief, your chat, your notes or your decisions");
     expect(region).toHaveTextContent("This is optional.");
-    await userEvent.click(within(region).getByRole("button", { name: "Run the gap analysis" }));
-    expect(calls.find((c) => c.method === "POST")).toEqual({ method: "POST", path: "/projects/demo/gaps/run", body: {} });
+    await userEvent.dblClick(within(region).getByRole("button", { name: "Run the gap analysis" }));
+    // a double click starts one run, not two
+    expect(calls.filter((c) => c.method === "POST")).toEqual([{ method: "POST", path: "/projects/demo/gaps/run", body: {} }]);
     expect(await within(region).findByText("Work after 2024.", undefined, { timeout: 3000 })).toBeInTheDocument();
   });
 

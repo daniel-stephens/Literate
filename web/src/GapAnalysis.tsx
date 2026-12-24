@@ -25,15 +25,14 @@ interface Props {
   person: string;
   /** Papers in the library now. */
   papers: number;
-  /** Changes when the project changed elsewhere on the page: read the analysis again. */
-  revision?: number;
 }
 
-export default function GapAnalysis({ slug, person, papers, revision = 0 }: Props) {
+export default function GapAnalysis({ slug, person, papers }: Props) {
   const [view, setView] = useState<GapsView | null>(null);
   const [reload, setReload] = useState(0);
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const named = useCanAct(person);
@@ -52,7 +51,7 @@ export default function GapAnalysis({ slug, person, papers, revision = 0 }: Prop
     return () => {
       live = false;
     };
-  }, [slug, papers, revision, reload]);
+  }, [slug, papers, reload]);
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
@@ -64,10 +63,12 @@ export default function GapAnalysis({ slug, person, papers, revision = 0 }: Prop
 
   function run() {
     setError(null);
+    setStarting(true); // one click, one run: each run spends budget and writes a version
     api
       .runGaps(slug)
       .then((job) => setJobId(job.job_id))
-      .catch((err: Error) => setError(err.message));
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setStarting(false));
   }
 
   async function decide(version: number, gap: string, decision: "accepted" | "dismissed") {
@@ -100,7 +101,7 @@ export default function GapAnalysis({ slug, person, papers, revision = 0 }: Prop
         </p>
       )}
       {jobId !== null ? (
-        <Working text="The gap agent is reading the protocol and the library…" />
+        <Working text="The gap agent is reading the protocol and the library… The run goes on if you leave this page; its result is here when you come back." />
       ) : analysis === null ? (
         <>
           <p className="quiet">
@@ -108,7 +109,7 @@ export default function GapAnalysis({ slug, person, papers, revision = 0 }: Prop
             title, year, venue and abstract. It is not shown your brief, your chat, your notes or your decisions, so its
             reading does not lean on yours. It suggests; you accept or dismiss each gap. This is optional.
           </p>
-          <button type="button" disabled={!named} onClick={run}>
+          <button type="button" disabled={!named || starting} onClick={run}>
             Run the gap analysis
           </button>
         </>
@@ -178,7 +179,7 @@ export default function GapAnalysis({ slug, person, papers, revision = 0 }: Prop
             </ul>
           )}
           {analysis.notes && <p className="doc-note">{analysis.notes}</p>}
-          <button type="button" className="secondary" disabled={!named} onClick={run}>
+          <button type="button" className="secondary" disabled={!named || starting} onClick={run}>
             Run again
           </button>
         </>
