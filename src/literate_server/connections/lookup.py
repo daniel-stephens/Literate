@@ -11,8 +11,8 @@ from literate_server.connections.models import ModelConnection as Row
 from literate_server.members import OWNER, role_of
 
 GONE = (
-    "The model connection this review names no longer exists, or its owner no longer owns the"
-    " project: choose another in the review's settings."
+    "This model connection no longer exists, or its owner no longer owns the project: choose"
+    " another connection."
 )
 
 

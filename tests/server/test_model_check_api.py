@@ -15,6 +15,7 @@ from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate_server import members
 from literate_server.connections import secret
 from literate_server.routes.config import NOT_YOURS
+from literate_server.routes.data_use import CHECKED_NOTE
 from tests.api.backends import TEST_USER, ApiBackend, ApiClient
 from tests.stages.test_filter import _output, _to_filter
 from tests.stages.test_model_check import EXCLUDED, INCLUDED, PAPERS, WRONG
@@ -119,6 +120,34 @@ def test_a_connection_is_checked_only_by_its_owner_as_an_owner(
         made["id"],
         "Lab OpenAI",
     )
+    assert check["connection_host"] == "api.openai.com"
+
+
+def test_data_use_lists_the_host_of_a_connection_a_check_used(client: ApiClient) -> None:
+    """A member sees where a check sent the papers (#621 R1-2): an owner's other connection,
+    with a note, and still once it is deleted (the event recorded its host)."""
+    made = client.post("connections", json=OPENAI).json()
+    ben = client.as_user("ben", "demo")  # a reviewer
+
+    def checked(who: ApiClient) -> list[dict[str, Any]]:
+        found = who.get("data-use", params={"project": "demo"}).json()["providers"]
+        return [p for p in found if p["connection"]]
+
+    assert checked(ben) == []
+    _done(client, client.post(CHECK, json={"by": TEST_USER, "connection": made["id"]}))
+    entry = {
+        "runtime": "openai",
+        "host": "api.openai.com",
+        "on_this_server": False,
+        "default": False,
+        "models": ["gpt-4.1"],
+        "note": CHECKED_NOTE,
+        "connection": "Lab OpenAI",
+    }
+    assert checked(ben) == [entry]
+    assert client.delete(f"connections/{made['id']}").status_code == 204
+    assert checked(ben) == [{**entry, "runtime": "fake"}]  # the runtime the check ran on
+    assert checked(client.as_user("lee")) == []  # not a member of demo
 
 
 def test_a_reviewer_checks_the_connection_the_review_names(

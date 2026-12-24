@@ -206,8 +206,8 @@ def learning_round(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
 @job_kind(MODEL_CHECK)
 def model_check(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
     """Check a model against the person's screening decisions (H13-6b). Args: ``by``,
-    ``size``, ``seed``, ``runtime``, ``model``, ``connection`` and ``connection_name`` (a model
-    connection, which then wins over ``runtime`` and ``model``)."""
+    ``size``, ``seed``, ``runtime``, ``model``, ``connection``, ``connection_name`` and
+    ``connection_host`` (a model connection, which then wins over ``runtime`` and ``model``)."""
     tracker, runtime, model = env.runtime(args)
     return check_model(
         ProjectFlow(env.store),
@@ -219,6 +219,7 @@ def model_check(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
         seed=args["seed"],
         connection=args.get("connection"),
         connection_name=args.get("connection_name"),
+        connection_host=args.get("connection_host"),
     ).model_dump(mode="json")
 
 

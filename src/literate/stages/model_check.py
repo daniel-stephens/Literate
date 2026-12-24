@@ -44,6 +44,7 @@ def check_model(
     seed: int = 0,
     connection: int | None = None,
     connection_name: str | None = None,
+    connection_host: str | None = None,
 ) -> ModelCheck:
     """Screen the check's sample with ``runtime`` and ``model`` and compare with the person.
 
@@ -107,6 +108,7 @@ def check_model(
         runtime=getattr(runtime, "name", "unknown"),
         connection=connection,
         connection_name=connection_name,
+        connection_host=connection_host,
         by=by,
         seed=seed,
         size=size,

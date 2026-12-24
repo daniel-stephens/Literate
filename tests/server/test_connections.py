@@ -211,6 +211,25 @@ def test_the_data_use_page_names_a_connections_host(client: ApiClient) -> None:
     assert [p["host"] for p in seen if p["connection"]] == ["api.lab.example.org"]
 
 
+def test_data_use_drops_a_named_connection_whose_owner_left(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    """Runs on it are refused once its owner is no longer an owner, so it is not listed (#615
+    R1-3); the owner still sees it among their own."""
+    _name_in_config(client, _create(client, OPENAI)["id"])
+    ben = client.as_user("ben", "demo")
+
+    def hosts(who: ApiClient) -> list[str]:
+        found = who.get("data-use", params={"project": "demo"}).json()["providers"]
+        return [p["host"] for p in found if p["connection"]]
+
+    assert hosts(ben) == ["api.openai.com"]
+    backend.own("demo", "lee")
+    backend.own("demo", TEST_USER, "reviewer")
+    assert hosts(ben) == []
+    assert hosts(client) == ["api.openai.com"]
+
+
 @pytest.mark.parametrize(
     ("url", "words"),
     [

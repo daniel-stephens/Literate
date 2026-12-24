@@ -134,9 +134,7 @@ def runtime_chooser(
             raise InputError(str(exc)) from exc
         if connection is not None:
             if connection_for is None:
-                raise InputError(
-                    "this review runs on a model connection, which only the server has"
-                )
+                raise InputError("a model connection can be used only on the server")
             try:
                 found = connection_for(store, connection, True)
                 budget = review_budget(config)
