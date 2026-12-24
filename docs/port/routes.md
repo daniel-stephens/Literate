@@ -110,3 +110,5 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/certainty/override` | `reports.override` | H10-4g | write | no |
 | GET | `/projects/{slug}/reporting` | `reports.get_reporting` | H10-4g | read | no |
 | PUT | `/projects/{slug}/reporting` | `reports.put_reporting` | H10-4g | write | no |
+
+Routes added after the port are filed under the group of the routes they sit beside: `GET /projects/{slug}/cost-estimate` (under H10-4h) is new in H13-5 (#599).

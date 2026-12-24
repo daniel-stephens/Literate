@@ -201,8 +201,9 @@ does not repeat it); a raised budget may warn again at its own thresholds. The r
 budget is unchanged.
 
 `literate.core.cost_estimate.estimate_run` is the "cost agent": deterministic arithmetic, not an
-LLM. For a run it counts the items still to do, takes the mean tokens of the `agent.run` events
-already at the run's checkpoint (`source: "history"`), else the defaults below (`source:
+LLM. For a run it counts the items still to do, takes the tokens of its own past runs (the
+`agent.run` events of its agent at its checkpoint) divided by the items those runs did, so a retry
+or a repair run counts toward its paper (`source: "history"`), else the defaults below (`source:
 "defaults"`), and prices them for the review's model and every other model in the price table:
 `low` is 0.75 times, `high` 1.5 times the per-item tokens times the items. `fits` is `yes` when the
 review's model's high end fits in what is left of the budget, `maybe` when only the low end does,
@@ -227,8 +228,14 @@ it (any member may read it). The runs and their defaults (tokens per item, in / 
 | `certainty` | synthesis | 1 | 15,000 | 3,000 |
 | `synthesis` | synthesis | 1 | 30,000 | 6,000 |
 
-History is per checkpoint, so runs that share one (the scoping draft, its exploration and the
-criteria trial) share their mean.
+`agent.run` records the checkpoint and the agent (`by`), not the kind of job, so history is read
+per agent: the guide agent's runs at `filter` never price screening, nor the criteria trial's
+(`filter-agent` at `scoping`) the scoping draft. The scoping draft, its interview turns and the
+exploration are all `scoping-agent` at `scoping` and cannot be told apart, so `scoping` and
+`scoping.explore` always use their defaults. Items done are the agent's decisions (plus learning
+round pools) for screening, criteria-trial rows, full-text decisions, papers with the review
+agent's answers, studies with the appraisal agent's judgements, and one per run otherwise. With the
+`local` runtime the configured row is zero (named `local` when no model is set) and `fits` is `yes`.
 
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
 tool calls (executed through the executor, results fed back as `tool` messages; an executor exception

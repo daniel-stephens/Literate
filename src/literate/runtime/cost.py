@@ -245,6 +245,8 @@ class CostTracker:
         due = [t for t in WARN_AT if t not in self._warned and self._spent >= t * self._budget]
         if not due:
             return
+        # Reading and appending are not one step: two processes crossing the same threshold at the
+        # same moment could both warn. Rare (one job runs on a project at a time) and harmless.
         recorded = {  # another tracker on the project (a worker, an earlier run) may have warned
             float(event.data.get("threshold", -1))
             for event in self._store.read("events")
