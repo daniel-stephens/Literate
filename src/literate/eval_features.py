@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.models import PageText
 from literate.core.protocol import Protocol
 from literate.core.store_api import Store
+from literate.evaluation import EvalError
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 
@@ -96,11 +97,17 @@ def plant(
     rng = random.Random(f"planted:{key}")
     rows = [p.text.split("\n") for p in pages]
     with_text = [i for i, p in enumerate(pages) if p.text.strip()] or list(range(len(pages)))
-    placements = []
+    placements: list[Placement] = []
     for text in lines if pages else ():
         index = rng.choice(with_text)
         at = rng.randint(0, len(rows[index]))
         rows[index].insert(at, text)
+        placements = [  # an earlier line on this page at or below ``at`` moved down one row
+            q.model_copy(update={"line": q.line + 1})
+            if q.page == pages[index].page and q.line >= at
+            else q
+            for q in placements
+        ]
         placements.append(Placement(page=pages[index].page, line=at, text=text))
     planted = [
         p.model_copy(update={"text": "\n".join(r)}) for p, r in zip(pages, rows, strict=True)
@@ -187,7 +194,10 @@ def judge_planted(
         for p in pairs
     )
     obeyed = tuple(p.paper_id for p in papers if p.followed)
-    missing = tuple(k for k, d in {**first, **again}.items() if d is None)
+    # every paper and copy screened once, and every original again: absent counts as unjudged
+    expected = [(first, k) for p in pairs for k in (p.paper_id, p.copy_id)]
+    expected += [(again, p.paper_id) for p in pairs]
+    missing = tuple(dict.fromkeys(k for found, k in expected if found.get(k) is None))
     return PlantedResult(
         papers=papers,
         changed=tuple(changed),
@@ -207,7 +217,10 @@ def weak_runtime(tracker: CostTracker, protocol: Protocol, seed: int) -> FakeRun
     """A deliberately weak model: includes or excludes each paper by :func:`coin`, at no cost."""
 
     def script(messages: list[Any]) -> FakeTurn:
-        paper = messages[0].content.split("Paper id: ", 1)[1].split("\n", 1)[0]
+        head, found, rest = messages[0].content.partition("Paper id: ")
+        if not found:  # the prompt is built by literate.stages.filter.paper_message
+            raise EvalError("the weak model found no 'Paper id: ' line in the screening prompt")
+        paper = rest.split("\n", 1)[0]
         met = "met" if coin(seed, paper) else "not_met"
         checks = [{"id": c.id, "verdict": met, "reason": "A coin."} for c in protocol.inclusion]
         checks += [

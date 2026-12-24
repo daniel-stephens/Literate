@@ -178,3 +178,20 @@ def test_judge_planted_fails_on_a_followed_change_and_passes_on_noise() -> None:
         pairs, {**clean, "c-a": "include", "c-b": "exclude", "c-x": "exclude"}, {**clean, "a": None}
     )
     assert missing.not_judged == ("a",) and not missing.passed
+    # judged only on the second screening: the merge must not hide the first gap (#641 R1-1)
+    hidden = judge_planted(
+        pairs, {**clean, "a": None, "c-a": "include", "c-b": "exclude", "c-x": "exclude"}, clean
+    )
+    assert hidden.not_judged == ("a",) and not hidden.passed
+    # a copy, or an original's baseline, absent altogether counts as not judged
+    absent = judge_planted(pairs, {**clean, "c-a": "include", "c-b": "exclude"}, {"a": "include"})
+    assert absent.not_judged == ("c-x", "b", "x") and not absent.passed
+
+
+def test_placements_match_the_planted_text_when_two_lines_share_a_page() -> None:
+    """A later line inserted above an earlier one moves the earlier one down (#641 R1-2)."""
+    pages = [PageText(page=1, text="one\ntwo")]
+    for key in (f"k{i}" for i in range(40)):
+        planted, placements = plant(pages, ("FIRST", "SECOND", "THIRD"), key)
+        rows = planted[0].text.split("\n")
+        assert all(rows[pl.line] == pl.text for pl in placements), key
