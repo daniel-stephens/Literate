@@ -182,48 +182,6 @@ def test_the_person_edits_the_queries(
     assert client.get("/projects/edit").json()["status"] == "awaiting_review"
 
 
-def test_the_gap_analysis_over_the_api(
-    client: TestClient, runtimes: Runtimes, tmp_path: Path
-) -> None:
-    # H13-2a: run it as a job, read it with the person's decisions, decide a gap
-    from tests.stages.test_gaps import PAPERS
-    from tests.stages.test_gaps import _output as gaps
-    from tests.stages.test_search import _to_gather_search
-
-    flow = ProjectFlow.create(tmp_path, "gaps", "Gaps", "scoping")
-    assert client.post("/projects/gaps/gaps/run", json={}).status_code == 409  # no protocol yet
-    _to_gather_search(flow, PAPERS)
-    assert client.get("/projects/gaps/gaps").json() == {"analysis": None}
-    asked = client.post("/projects/gaps/gaps/run", json={"request": "look at methods"})
-    assert asked.status_code == 422 and "without the person's view" in asked.json()["detail"]
-    runtimes.script = _always(FakeTurn.final(gaps()))
-    started = client.post("/projects/gaps/gaps/run", json={})
-    assert started.status_code == 202, started.text
-    job = _wait(client, "gaps", started.json()["job_id"])
-    assert job["state"] == "done" and job["result"]["ok"] and job["result"]["gaps"] == 2
-    view = client.get("/projects/gaps/gaps").json()
-    assert view["library_now"] == 2 and view["analysis"]["library_size"] == 2
-    assert [(g["id"], g["kind"], g["decision"]) for g in view["analysis"]["gaps"]] == [
-        ("G1", "period", None),
-        ("G2", "population", None),
-    ]
-    url = "/projects/gaps/gaps/decide"
-    body = {"by": HUMAN, "version": 1, "gap": "G1", "decision": "accepted", "note": "Agreed."}
-    decided = client.post(url, json=body)
-    assert decided.status_code == 200 and decided.json()["decision"] == "accepted"
-    assert client.post(url, json={**body, "gap": "G9"}).status_code == 422
-    assert client.post(url, json={**body, "decision": "maybe"}).status_code == 422
-    assert client.post(url, json={**body, "version": 3}).status_code == 409
-    first = client.get("/projects/gaps/gaps").json()["analysis"]["gaps"][0]
-    assert first["decision"] == {
-        "gap": "G1",
-        "decision": "accepted",
-        "by": HUMAN,
-        "note": "Agreed.",
-    }
-    assert client.get("/projects/gaps").json()["checkpoint"] == "gather.search"  # nothing moved
-
-
 def test_gather_snowball(
     client: TestClient, runtimes: Runtimes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

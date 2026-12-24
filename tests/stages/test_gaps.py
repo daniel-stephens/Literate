@@ -24,7 +24,6 @@ from literate.core.gaps import (
 )
 from literate.core.machine import TransitionError
 from literate.core.models import ChatMessage, Event, PaperRecord
-from literate.export.strategy import search_strategy, search_strategy_md
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.base import AGENT_RUN, BRIEF_HEADING, NOTES_HEADING
@@ -205,21 +204,3 @@ def test_a_person_accepts_or_dismisses_each_gap(flow: ProjectFlow) -> None:
     assert gap_decisions(flow.store, 2) == {}
     refusals = [e for e in flow.store.read("events")[before:] if e.kind.startswith("gap.")]
     assert refusals == []
-
-
-def test_the_search_strategy_appendix_reports_the_gaps_and_decisions(flow: ProjectFlow) -> None:
-    assert search_strategy(flow.store).gaps is None
-    assert "## Gap analysis" not in search_strategy_md(search_strategy(flow.store))
-    _run(flow, FakeTurn.final(_output()))
-    decide_gap(flow.store, 1, "G1", "accepted", HUMAN, "Search 2025.")
-    text = search_strategy_md(search_strategy(flow.store))
-    assert "## Gap analysis" in text and "without the reviewers' view of it" in text
-    assert (
-        "- G1 (a period): Work after 2024. The question asks about current models. Terms: "
-        f"`2025`; `frontier models`. [accepted by {HUMAN}: Search 2025.]" in text
-    )
-    assert (
-        "- G2 (a population or setting): Languages other than English. The protocol does not "
-        "restrict language. [not decided]" in text
-    )
-    assert "A small library." in text

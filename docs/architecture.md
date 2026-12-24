@@ -1059,13 +1059,12 @@ the agent run and its cost are recorded.
 ## The gap analysis (`literate.core.gaps`, `literate.stages.gaps`, H13-2a)
 
 Once papers are gathered, a person can ask for an independent reading of what the library lacks.
-`run_gap_analysis(flow, runtime, tracker)` (the job `gather.gap_analysis`, `POST
-/projects/{slug}/gaps/run`) is allowed from `gather.upload` on, with an adopted protocol and a
+`run_gap_analysis(flow, runtime, tracker)` is allowed from `gather.upload` on, with an adopted protocol and a
 non-empty library. The gap agent is given the adopted protocol and each paper's title, year, venue
 and abstract (cut at 500 characters; at most 120,000 characters of records, the rest counted) and
 nothing of the person's view: its task is built without `build_task`, so the system prompt has no
 brief and no reviewer notes, and the message has no chat, decisions or query plan; it has no
-tools, and the route refuses a request text. It submits `GAP_AGENT_OUTPUT_SCHEMA`: up to 12 gaps,
+tools and takes no request. It submits `GAP_AGENT_OUTPUT_SCHEMA`: up to 12 gaps,
 each with a kind (`topic`, `method`, `population`, `period`, `source`, `perspective`, `other`),
 what is missing, why it matters, the evidence in the library and optional search terms; an empty
 list is a valid answer. Code gives the ids (`G1`…) and stores the analysis as the next
@@ -1073,13 +1072,11 @@ list is a valid answer. Code gives the ids (`G1`…) and stores the analysis as 
 run or an invalid output stores nothing and leaves `gap_analysis.failed` with the reason. No stage
 moves.
 
-A person accepts or dismisses each gap of the latest analysis (`decide_gap`, `POST …/gaps/decide`,
+A person accepts or dismisses each gap of the latest analysis (`decide_gap`,
 events `gap.accepted` / `gap.dismissed` with an optional note; the newest per gap counts; refused
 for an agent, an unknown gap or an older version). Accepting records that the person agrees the
-library lacks it; it searches for nothing. `GET …/gaps` returns the analysis with each gap's
-decision and the library's size now, and the search-strategy appendix has a "Gap analysis"
-section listing each gap and what was decided. The "Where your papers go" page says what the
-agent is sent.
+library lacks it; it searches for nothing. The "Where your papers go" page says what the agent
+is sent. The routes and the search-strategy appendix's section follow in #607.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 

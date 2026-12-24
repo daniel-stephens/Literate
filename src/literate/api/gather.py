@@ -19,16 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from literate.api import jobs
 from literate.api.context import ApiContext, InputError, RecordNotFoundError
-from literate.api.projects import HumanAction, RunAgent, start_job
+from literate.api.projects import HumanAction, start_job
 from literate.core.flow import ProjectFlow
-from literate.core.gaps import MAX_NOTE as MAX_GAP_NOTE
-from literate.core.gaps import (
-    GapDecision,
-    GapError,
-    decide_gap,
-    gap_decisions,
-    latest_analysis,
-)
 from literate.core.machine import ApprovalError
 from literate.core.models import PaperRecord
 from literate.core.paths import validate_id
@@ -44,7 +36,6 @@ from literate.ingest.imports import (
     imported_runs,
 )
 from literate.ingest.upload import UploadError, upload_data
-from literate.stages.gaps import check_gap_analysis
 from literate.stages.search import PlanChanges, QueryChange, QueryRef, prepare_plan_edit
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -95,15 +86,6 @@ class PlanEdit(HumanAction):
     queries: list[QueryEdit] = Field(default_factory=list)
     remove: list[QueryRemoval] = Field(default_factory=list)
     concepts: list[ConceptEdit] | None = None
-
-
-class GapDecisionIn(HumanAction):
-    """Body of a person's decision on one gap of the latest gap analysis (H13-2)."""
-
-    version: int = Field(ge=1)
-    gap: str
-    decision: GapDecision
-    note: str | None = Field(default=None, max_length=MAX_GAP_NOTE)
 
 
 class ImportIn(BaseModel):
@@ -203,68 +185,6 @@ def plan_changes(project: ProjectFlow, body: PlanEdit) -> PlanChanges:
         remove=tuple(QueryRef(database=r.database, query=r.query) for r in body.remove),
         concepts=concepts,
     )
-
-
-def run_gaps(ctx: ApiContext, slug: str, body: RunAgent) -> dict[str, Any]:
-    """``POST /gaps/run`` (202): the gap agent reads the protocol and the gathered library and
-    says what the library lacks, as a job (H13-2). Refused (409) without an adopted protocol,
-    before Gather, or with an empty library; nothing is written then."""
-    with ctx.writing(slug):
-        project = ctx.flow(slug)
-        if body.max_papers is not None or body.request.strip():
-            raise InputError(
-                "the gap analysis takes no request: it is made without the person's view"
-            )
-        check_gap_analysis(project)
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
-        args = jobs.choice(body.runtime, body.model)
-        stage = project.machine.current_checkpoint
-        return start_job(ctx, project.store, "gap analysis", jobs.GAPS_RUN, args, stage=stage)
-
-
-def gaps_view(ctx: ApiContext, slug: str) -> dict[str, Any]:
-    """``GET /gaps``: the latest gap analysis, each gap with the person's decision on it, and
-    whether the library has changed size since; ``analysis: null`` when none was made."""
-    store = ctx.store(slug)
-    try:
-        latest = latest_analysis(store)
-    except GapError as exc:
-        return {"analysis": None, "error": str(exc)}
-    if latest is None:
-        return {"analysis": None}
-    version, analysis = latest
-    decided = gap_decisions(store, version)
-    return {
-        "analysis": {
-            "version": version,
-            "protocol_version": analysis.protocol_version,
-            "library_size": analysis.library_size,
-            "notes": analysis.notes,
-            "gaps": [
-                {
-                    **gap.model_dump(mode="json"),
-                    "decision": decided[gap.id].model_dump(mode="json")
-                    if gap.id in decided
-                    else None,
-                }
-                for gap in analysis.gaps
-            ],
-        },
-        "library_now": len(store.list_papers()),
-    }
-
-
-def decide_gap_route(ctx: ApiContext, slug: str, body: GapDecisionIn) -> dict[str, Any]:
-    """``POST /gaps/decide``: a person accepts or dismisses one gap of the latest analysis, with
-    an optional note. 409 for an older version or no analysis; 422 for no such gap or a
-    non-person."""
-    with ctx.writing(slug):
-        store = ctx.store(slug)
-        try:
-            decided = decide_gap(store, body.version, body.gap, body.decision, body.by, body.note)
-        except ValueError as exc:  # no such gap, a note too long, not a person's id
-            raise InputError(str(exc)) from exc
-    return decided.model_dump(mode="json")
 
 
 def upload_too_big() -> InputError:
