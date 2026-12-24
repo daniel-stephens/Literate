@@ -10,6 +10,7 @@ import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import BlindCheck from "./BlindCheck";
 import MissRate from "./MissRate";
+import ModelCheck from "./ModelCheck";
 import { Disagreements, HiddenVerdict, dualPhase, useDual } from "./DualScreening";
 import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
@@ -227,6 +228,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
           }}
         />
       )}
+      {current && !blindAll && <ModelCheck slug={slug} person={person} owner={status.role === "owner"} />}
       {dualError && (
         <p className="error" role="alert">
           {dualError}

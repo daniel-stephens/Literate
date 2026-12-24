@@ -1430,3 +1430,14 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .connection-form label.inline { flex-direction: row; align-items: center; gap: 0.4rem; }
 .connection-prices { display: flex; gap: 0.75rem; border: 0; padding: 0; margin: 0; }
 .connection-prices legend { padding: 0; margin-bottom: 0.3rem; }
+
+/* Check a model on the Filter page (H13-6c). */
+.model-check-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+.model-check-form input { width: 5rem; }
+.model-check-result { border-top: 1px solid var(--line); padding-top: 0.5rem; margin-top: 0.5rem; }
+.model-check-terms { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0.5rem 0; }
+.model-check-terms dt { color: var(--ink-soft); }
+.model-check-terms dd { margin: 0; font-weight: 600; }
+.model-check-disagreements { width: 100%; border-collapse: collapse; }
+.model-check-disagreements caption { text-align: left; font-weight: 600; margin-bottom: 0.25rem; }
+.model-check-disagreements th, .model-check-disagreements td { text-align: left; padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }

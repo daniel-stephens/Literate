@@ -1485,6 +1485,13 @@ newest first. Any member who may write (owner or reviewer) may check the server'
 model connection the review already names; naming a connection needs an owner of the project and
 the connection to be theirs (403, else 422), as naming it in the config does (H13-6a2).
 
+The Filter page's "Check a model" panel (`web/src/ModelCheck.tsx`, H13-6c) offers the review's own
+model (no runtime, model or connection in the body), each ready runtime of the server with its
+default model, and, for an owner, their own connections; a size of 10 to 50 with the estimate for it
+(`GET …/cost-estimate?run=screening.model_check&size=N`, on the review's model) before it starts.
+It follows the job and lists the latest checks. It is not shown in a two-reviewer review, whose
+papers are decided blind: a check's disagreements show a person's decisions.
+
 ## The decision record, bulk confirm and the manual path (H3-3)
 
 `final_decisions(store)` gives each decided library paper its decision as it stands: the person's
