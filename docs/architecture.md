@@ -879,6 +879,30 @@ and `LITERATE_DATA_POLICY` (text, or the path of a file) as is, or a "not writte
 a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `/data-use` outside
 `SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
 to log in.
+The page also names the host of each of the person's own model connections; such a provider
+carries the connection's name in `connection` (`null` for the server's own runtimes).
+
+### A person's own model connections (`literate_server.connections`, H13-6a)
+
+A `ModelConnection` row belongs to one user: a name (unique per user), a kind (`openai`,
+`openai-compatible`, `anthropic`), a base URL (`openai-compatible` only), a model, the API key as a
+Fernet token (`key_token`, encrypted with `LITERATE_KEY_SECRET`, `connections.secret`; a
+comma-separated list rotates it) and its last four characters, and optional prices per million
+input and output tokens. `GET`/`POST /api/connections` and `PUT`/`DELETE /api/connections/{id}`
+work on the logged-in user's own rows only (another's is 404). They parse the body themselves so a
+refusal names fields, never values; no answer, log line or activity row holds the key. An
+`openai` or `anthropic` connection needs a key (so the server's own is never used for it); a key
+without the secret is refused with 422. On update the key changes only when one is sent (`""`
+removes it).
+
+A connection is free when its prices are zero, or when it is an unpriced OpenAI-compatible server
+listed in `LITERATE_MODEL_HOSTS`; `connections.secret.decrypt` is for the run that uses it (H13-6a2,
+#609), the only place a key is to be decrypted.
+
+The base URL is user-supplied, so `connections.address.check_address` guards the server's network
+(`decisions/608.md`): link-local, multicast, reserved and unspecified addresses and the cloud
+metadata names are always refused; loopback and private addresses only for hosts the admin lists
+in `LITERATE_MODEL_HOSTS`; every address the name resolves to must pass when the connection is saved.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 

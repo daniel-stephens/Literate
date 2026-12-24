@@ -56,6 +56,7 @@ ROUTE_MODULES: tuple[str, ...] = (
     "literate_server.routes.config",  # H10-4h
     "literate_server.routes.members",  # H12-2b: the server's own, not a port group
     "literate_server.routes.feedback",  # H12-5b: the Feedback button
+    "literate_server.routes.connections",  # H13-6a: a person's own model connections
 )
 """Modules of :mod:`literate_server.routes` with a ``register(api, ctx)`` function, one per port
 group of ``docs/port/routes.md``; each group's PR adds its line (and removes the group from

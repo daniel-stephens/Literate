@@ -801,7 +801,7 @@ export interface Account {
 
 /** Where this server sends papers and questions (GET /data-use, H12-4b), from its own config. */
 export interface DataUse {
-  providers: { runtime: string; host: string; on_this_server: boolean; default: boolean; models: string[]; note: string | null }[];
+  providers: { runtime: string; host: string; on_this_server: boolean; default: boolean; models: string[]; note: string | null; connection?: string | null }[];
   stages: { stage: string; sends: string }[];
   search: { enabled: boolean; databases: { name: string; host: string }[] };
   storage: { files_dir: string; database_host: string | null; backup_bucket: string | null };

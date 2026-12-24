@@ -129,6 +129,10 @@ POSTGRES_PASSWORD=<prod-db-password>
 DJANGO_SECRET_KEY=<prod-secret-key>
 DJANGO_ALLOWED_HOSTS=app.<domain>
 
+# Encrypts the API keys people save with their own model connections (see "Model connections")
+LITERATE_KEY_SECRET=<prod-key-secret>
+# LITERATE_MODEL_HOSTS=<optional: your own model servers inside the network, e.g. gpu.lab.internal>
+
 # API keys passed into both web and worker via env_file
 OPENAI_API_KEY=<key>
 # ANTHROPIC_API_KEY=<optional>
@@ -226,6 +230,26 @@ Scanned papers are read by text recognition (OCR) with Tesseract, which is in th
 English data; it runs in the worker, and no page leaves the server for it. For papers in other
 languages, build an image that adds the `tesseract-ocr-<lang>` packages and set
 `LITERATE_OCR_LANGS` in the `.env` file (for example `eng+deu`; default `eng`).
+
+### Model connections
+
+People can save their own model connections (H13-6a): an OpenAI or Anthropic account with their
+own API key, or an OpenAI-compatible server (Ollama, vLLM, a gateway) at an address they give (a
+project running on one follows in H13-6a2). The keys are encrypted in the database with Fernet,
+using a secret that only the environment holds:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LITERATE_KEY_SECRET` | unset | a Fernet key, made with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; a different one for staging and production. Unset, saving a key is refused (a keyless local server can still be saved). The web and the worker both need it |
+| `LITERATE_MODEL_HOSTS` | unset | host names of the organisation's own model servers inside the server's network (comma-separated, e.g. `gpu.lab.internal,host.docker.internal`). A connection's address that resolves to a loopback or private address is refused unless its host is listed; link-local addresses (the cloud metadata service, 169.254.169.254) are always refused. A listed server with no prices counts as free |
+
+Keep the secret with the other secrets of `.env.prod`, and in your password manager: it is not in
+the backups. **If it is lost or changed, every saved key becomes unreadable**: a run on such a
+connection is refused with a message asking for the key again, and each person enters their key
+again (their connections, models and prices are kept). To rotate it, put the new key first and the
+old one after it, separated by a comma (`LITERATE_KEY_SECRET=<new>,<old>`), restart the web and the
+worker: keys saved from then on use the new one, and old keys still read. Remove the old one only
+once everyone has entered their keys again.
 
 ### Upload limits
 

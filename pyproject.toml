@@ -26,6 +26,7 @@ dependencies = [
     "celery[redis]==5.7.0",  # the redis extra brings kombu's Redis transport (and its packaging pin)
     "redis==8.2.1",
     "whitenoise==6.12.0",  # the admin's static files without collectstatic (H12-5a)
+    "cryptography==51.0.1",  # Fernet: a person's model-connection keys, encrypted at rest (H13-6a)
 ]
 
 [project.optional-dependencies]
