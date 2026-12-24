@@ -126,6 +126,20 @@ class Store(Protocol):
         to another process that reopens it (the folder store: the absolute folder path)."""
         ...
 
+    def branch(self, name: str, by: str, note: str = "") -> Store:
+        """Make an attempt of this project (H13-4) and return its store: a new project named
+        ``name`` holding a copy of every record of this one as it stands (logs, document versions,
+        papers, page text, search runs, notes, uploads, attachments, report artefacts, config),
+        then one ``attempt.started`` event by ``by`` whose data names the project it came from
+        (``from``), the last event number copied (``point``) and ``note``. This project is never
+        changed; the two share no record from then on (uploaded bytes may be shared by content
+        hash, as they never change). The attempt's slug is made from its family's first project.
+
+        Raises:
+            AttemptsNotSupportedError: The store cannot make attempts (the folder store).
+        """
+        ...
+
     # ---- meta and config ---------------------------------------------------------------------
 
     @property

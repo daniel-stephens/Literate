@@ -24,6 +24,7 @@ import json
 import re
 from collections.abc import Callable, Iterable
 from functools import partial
+from itertools import count
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, TypeVar, overload
 
@@ -52,6 +53,7 @@ from literate.core.nul import contains_nul
 from literate.core.paths import validate_filename, validate_id, validate_slug
 from literate.core.review_types import REVIEW_TYPES, ReviewSettings, get_bundle, validate_bundle
 from literate.core.store import (
+    ATTEMPT_STARTED,
     CONFIG_FILE,
     LOGS,
     META_FILE,
@@ -138,6 +140,44 @@ def _load_meta(project: m.Project) -> ProjectMeta:
     return meta
 
 
+COPIED: tuple[type[Model], ...] = (
+    *m.LOG_TABLES.values(),
+    m.DocumentVersion,
+    m.PaperRow,
+    m.SearchRunRow,
+    m.NoteRow,
+    m.PageTextRow,
+    m.ReportArtifactRow,
+    m.FileRow,
+    m.AttachmentRow,
+)
+"""The tables of a project's records, which an attempt copies (H13-4); not ``jobs`` (the server's
+runs, not records of the review) nor ``members`` (copied by the attempts route)."""
+
+
+def family_root(project: m.Project) -> m.Project:
+    """The first project of ``project``'s family: itself, or the project its attempts came from."""
+    while project.attempt_of_id is not None:
+        project = m.Project.objects.get(pk=project.attempt_of_id)
+    return project
+
+
+def _attempt_slug(root: str, n: int) -> str:
+    """``<root>-attempt-<n>``, the root cut so the slug stays within 64 characters."""
+    suffix = f"-attempt-{n}"
+    return root[: 64 - len(suffix)] + suffix
+
+
+def _copy_rows(table: type[Model], source: int, target: int, **where: object) -> None:
+    """Insert into ``table`` a copy of each of ``source``'s rows (``where`` narrows them) as rows
+    of ``target``, every column kept but the id and the project."""
+    columns = [
+        f.attname for f in table._meta.concrete_fields if f.attname not in ("id", "project_id")
+    ]
+    rows = table.objects.filter(project_id=source, **where).order_by("pk").values(*columns)
+    table.objects.bulk_create([table(project_id=target, **row) for row in rows], batch_size=500)
+
+
 def _sha256_of(path: Path) -> str:
     """The SHA-256 of a file's bytes, read in chunks."""
     with path.open("rb") as handle:
@@ -204,6 +244,58 @@ class PostgresStore:
         except m.Project.DoesNotExist as exc:
             raise ProjectNotFoundError(f"no project {slug!r}") from exc
         return cls(root, project)
+
+    def branch(self, name: str, by: str, note: str = "") -> PostgresStore:
+        """Make an attempt (``Store.branch``) in one transaction: the attempt's slug is
+        ``<root>-attempt-<n>`` (the family's first project, the lowest free ``n``). The log and
+        version tables are held under their per-project locks while they are copied, so no append
+        lands between the branch point and the copy; the replaceable records are copied as they
+        stand (the API holds the project's write lock, which their writers also take). Uploaded
+        bytes are shared: the copied rows point at the same content-named files on the volume,
+        which no store changes or deletes."""
+        with transaction.atomic():
+            source = m.Project.objects.select_for_update().get(pk=self._id)
+            for table in m.LOG_TABLES.values():
+                advisory_xact_lock(table._meta.db_table, self._id)
+            for kind in sorted(VERSIONED):
+                advisory_xact_lock("document_versions", self._id, kind)
+            point = self.last_event_number()
+            root = family_root(source).slug
+            now = timezone.now()
+            for n in count(1):
+                slug = _attempt_slug(root, n)
+                if m.Project.objects.filter(slug=slug).exists():
+                    continue
+                meta = _load_meta(source).model_copy(
+                    update={"slug": slug, "name": name, "created": now}
+                )
+                data = meta.model_dump(mode="json")
+                _storable(data, f"project {slug!r}")
+                try:
+                    with transaction.atomic():
+                        project = m.Project.objects.create(
+                            slug=slug,
+                            meta=data,
+                            config_text=source.config_text,
+                            created=now,
+                            attempt_of=source,
+                            branch_point=point,
+                        )
+                except IntegrityError as exc:  # another attempt took the slug meanwhile
+                    if not _is_unique_violation(exc):
+                        raise
+                    continue
+                break
+            for copied in COPIED:
+                where = {"seq__lte": point} if copied is m.EventLog else {}
+                _copy_rows(copied, self._id, project.pk, **where)
+            attempt = PostgresStore(self._root, project)
+            started = {"from": self.slug, "point": point, "note": note}
+            attempt.append(
+                "events",
+                Event(kind=ATTEMPT_STARTED, stage=meta.current_stage, by=by, data=started),
+            )
+        return attempt
 
     @staticmethod
     def list_projects(root: Path) -> list[str]:
