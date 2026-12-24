@@ -1,5 +1,5 @@
 """Route group H10-4h of ``docs/port/routes.md``: what the server can run with, the database and
-LLM connection checks, and a review's own configuration.
+LLM connection checks, a review's own configuration, and a run's cost estimate (H13-5).
 
 Each handler wraps the function of :mod:`literate.api.config`;
 only the declaration (path, status, how the body is read) is Django's. The checks call the
@@ -43,6 +43,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def review_config(request: HttpRequest, slug: str) -> dict[str, Any]:
         """The review's runtime, model, databases and budget (``null`` is the server's default)."""
         return routes.review_config(ctx, slug)
+
+    @api.get("/projects/{slug}/cost-estimate")
+    def cost_estimate(request: HttpRequest, slug: str, run: str) -> dict[str, Any]:
+        """What the agent run ``run`` would cost, the budget, spent, left and whether it fits."""
+        return routes.cost_estimate(ctx, slug, run)
 
     @api.put("/projects/{slug}/config")
     def set_review_config(request: HttpRequest, slug: str, body: ConfigIn) -> dict[str, Any]:

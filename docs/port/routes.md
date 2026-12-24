@@ -25,6 +25,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/config/llm/check` | `config.check_llm_route` | H10-4h | no | no |
 | GET | `/projects/{slug}/config` | `config.review_config` | H10-4h | no | no |
 | PUT | `/projects/{slug}/config` | `config.set_review_config` | H10-4h | write | no |
+| GET | `/projects/{slug}/cost-estimate` | `config.cost_estimate` | H10-4h | no | no |
 | GET | `/projects` | `projects.list_projects` | H10-4a | no | no |
 | GET | `/projects/{slug}` | `projects.status` | H10-4a | read | no |
 | GET | `/projects/{slug}/checkpoints/{checkpoint}` | `projects.show` | H10-4a | no | no |
@@ -109,3 +110,5 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/certainty/override` | `reports.override` | H10-4g | write | no |
 | GET | `/projects/{slug}/reporting` | `reports.get_reporting` | H10-4g | read | no |
 | PUT | `/projects/{slug}/reporting` | `reports.put_reporting` | H10-4g | write | no |
+
+Routes added after the port are filed under the group of the routes they sit beside: `GET /projects/{slug}/cost-estimate` (under H10-4h) is new in H13-5 (#599).

@@ -4,7 +4,8 @@ Read-only and secret-free: it says whether a key is set and which variable to se
 Settings that come from the environment are changed on the server, not through the API.
 
 Route group H10-4h of ``docs/port/routes.md``: :func:`server_config`, :func:`connectors_check`,
-:func:`llm_check`, :func:`review_config` and :func:`set_review_config` hold the routes' logic;
+:func:`llm_check`, :func:`review_config`, :func:`set_review_config` and :func:`cost_estimate`
+(H13-5) hold the routes' logic;
 ``literate_server.routes.config`` declares them. Nothing here imports a web framework; a refusal
 is an :class:`~literate.api.context.InputError` (422). Only ``PUT /projects/{slug}/config``
 writes, under the project's write lock; the checks call the databases and the LLM provider,
@@ -36,9 +37,17 @@ from literate.connectors.base import (
     available_connectors,
     searching_enabled,
 )
+from literate.core.cost_estimate import RUNS, estimate_run
 from literate.core.machine import auto_approve_enabled
 from literate.core.nul import contains_nul
-from literate.core.review_config import ReviewConfigError, http_url, load_config, save_config
+from literate.core.review_config import (
+    ReviewConfigError,
+    http_url,
+    load_config,
+    resolve_agent,
+    review_budget,
+    save_config,
+)
 from literate.runtime import (
     anthropic_adapter,
     claude_agent_sdk_adapter,
@@ -46,7 +55,13 @@ from literate.runtime import (
     local_adapter,
     openai_adapter,
 )
-from literate.runtime.cost import BUDGET_ENV, DEFAULT_PRICES, FALLBACK_PRICE, budget_from_env
+from literate.runtime.cost import (
+    BUDGET_ENV,
+    DEFAULT_PRICES,
+    FALLBACK_PRICE,
+    CostTracker,
+    budget_from_env,
+)
 from literate.runtime.scripted import script_reason
 from literate.runtime.select import RUNTIME_ENV, RUNTIME_NAMES, runtime_name_from_env
 
@@ -449,6 +464,31 @@ def set_review_config(ctx: ApiContext, slug: str, body: ConfigIn) -> dict[str, A
         except ReviewConfigError as exc:
             raise InputError(str(exc)) from exc
     return saved.model_dump(mode="json")
+
+
+def cost_estimate(ctx: ApiContext, slug: str, run: str) -> dict[str, Any]:
+    """``GET /projects/{slug}/cost-estimate?run=…``: what the agent run ``run`` would cost on the
+    review's model and on every other priced model, the budget, what is spent and left, and
+    whether the high end fits (:func:`literate.core.cost_estimate.estimate_run`). Reads only.
+
+    Raises:
+        InputError: ``run`` is not one of :data:`~literate.core.cost_estimate.RUNS`, or the
+            review's config or the server's budget cannot be read (422).
+    """
+    if run not in RUNS:
+        raise InputError(f"no agent run {run!r}; expected one of {', '.join(RUNS)}")
+    store = ctx.store(slug)
+    try:
+        config = load_config(store)
+        name, model = resolve_agent(config, None, None)
+        name = name or runtime_name_from_env()
+        tracker = CostTracker(store, budget_usd=review_budget(config))
+    except ValueError as exc:  # ReviewConfigError, a bad LITERATE_RUNTIME or budget
+        raise InputError(str(exc)) from exc
+    if model is None:
+        model = _runtime(name, shutil.which, _has_module)["default_model"]
+    estimate = estimate_run(store, run, tracker, runtime=name, model=model, free=name == "local")
+    return estimate.model_dump(mode="json")
 
 
 def _refuse_nul(body: BaseModel) -> None:
