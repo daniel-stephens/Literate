@@ -13,6 +13,9 @@ dependencies = [
     "pydantic==2.11.7",
     "pyyaml==6.0.2",
     "jsonschema==4.26.0",
+    # jsonschema's rpds-py, pinned: 2026.12.2 ships stubs with Python 3.12 syntax, which mypy
+    # (python_version 3.11) cannot read; lift with #639
+    "rpds-py==2026.9.1",
     "openai==3.35.1",
     "anthropic==1.15.0",
     "pdfplumber==0.11.10",
