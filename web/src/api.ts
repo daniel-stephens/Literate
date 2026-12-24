@@ -1067,6 +1067,9 @@ export const api = {
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/screening/model-check`, { by, ...body }),
   /** The latest model checks, newest first (H13-6b). */
   modelChecks: (slug: string) => call<{ checks: ModelCheck[] }>("GET", `/projects/${enc(slug)}/screening/model-check`),
+  /** Draw a random sample of the agent's excludes for the miss-rate check (H13-9). */
+  startMissRate: (slug: string, by: string, size: number) =>
+    call<{ sample: string[] }>("POST", `/projects/${enc(slug)}/screening/miss-rate`, { by, size }),
   /** Where the learning rounds stand; never a pool verdict on an unlabelled paper (H3-5). */
   rounds: (slug: string) => call<RoundsView>("GET", `/projects/${enc(slug)}/screening/rounds`),
   /** Start the next learning round as a job: the agent tries a pool, the least sure are chosen. */
