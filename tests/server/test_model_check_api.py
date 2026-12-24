@@ -121,6 +121,36 @@ def test_a_connection_is_checked_only_by_its_owner_as_an_owner(
     )
 
 
+def test_a_reviewer_checks_the_connection_the_review_names(
+    client: ApiClient, factory: _Factory
+) -> None:
+    """With no model named, a reviewer's check runs on the review's own connection (its owner's
+    key), and records that connection."""
+    made = client.post("connections", json=OPENAI).json()
+    named = client.put("projects/demo/config", json={"by": TEST_USER, "connection": made["id"]})
+    assert named.status_code == 200, named.text
+    ben = client.as_user("ben", "demo")  # a reviewer
+    _done(ben, ben.post(CHECK, json={"by": "ben"}))
+    name, options = factory.asked[-1]
+    assert name == "openai" and options["api_key"] == OPENAI["api_key"]
+    (check,) = client.get(CHECK).json()["checks"]
+    assert (check["by"], check["model"], check["connection"], check["connection_name"]) == (
+        "ben",
+        "gpt-4.1",
+        made["id"],
+        "Lab OpenAI",
+    )
+
+
+def test_a_nul_in_the_model_is_refused_before_anything_is_written(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    events = len(backend.open("demo").read("events"))
+    refused = client.post(CHECK, json={"by": TEST_USER, "model": "gpt\u0000"})
+    assert refused.status_code == 422 and "NUL" in refused.json()["detail"]
+    assert len(backend.open("demo").read("events")) == events
+
+
 def test_too_few_decisions_is_a_422_and_the_estimate_prices_the_check(
     backend: ApiBackend, factory: _Factory
 ) -> None:

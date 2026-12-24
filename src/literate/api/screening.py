@@ -37,6 +37,7 @@ from literate.core.model_check import (
     ModelCheckError,
     model_checks,
 )
+from literate.core.nul import contains_nul
 from literate.core.overturns import (
     OVERTURN_BATCH,
     overturns,
@@ -266,6 +267,8 @@ def model_check_job(ctx: ApiContext, slug: str, body: ModelCheckIn) -> dict[str,
     connection is the caller's own is the server's check (``literate_server.routes``)."""
     if body.connection is not None and (body.runtime or body.model):
         raise InputError("name a model connection, or a runtime and model, not both")
+    if contains_nul(body.model_dump()):
+        raise InputError("the request contains a NUL character, which cannot be stored")
     with ctx.writing(slug):
         project = ctx.flow(slug)
         try:
