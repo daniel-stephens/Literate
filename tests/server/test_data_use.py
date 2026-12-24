@@ -87,6 +87,7 @@ def test_every_agent_that_can_read_full_text_says_so() -> None:
     assert "full text" in covered["appraisal"]  # its first message carries the reports' pages
     assert "gather.snowball" in covered and "DOIs" in covered["gather.search"]
     assert "attach" in covered["chat"]
+    assert "abstract of every paper" in covered["gather.gaps"]  # the gap agent's message (H13-2)
 
 
 def test_it_says_what_each_stage_sends(backend: ApiBackend) -> None:

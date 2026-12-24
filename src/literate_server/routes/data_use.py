@@ -65,6 +65,12 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         " citations (titles, abstracts and other details)",
     ),
     (
+        "Gap analysis",
+        ("gather.gaps",),
+        "the questions and criteria, and the title, year, venue and abstract of every paper in"
+        " the library (as many as fit in one message); not your brief, chat, notes or decisions",
+    ),
+    (
         "Screening",
         ("filter",),
         "each paper's title and abstract with the criteria, or the start of its text when it has"

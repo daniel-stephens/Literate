@@ -1100,6 +1100,28 @@ with a summary such as `query plan v1: 2 queries (openalex 287135 hits, arxiv 98
 failure while checking, writing or submitting the plan also fails it (`stop_reason: error`), after
 the agent run and its cost are recorded.
 
+## The gap analysis (`literate.core.gaps`, `literate.stages.gaps`, H13-2a)
+
+Once papers are gathered, a person can ask for an independent reading of what the library lacks.
+`run_gap_analysis(flow, runtime, tracker)` is allowed from `gather.upload` on, with an adopted protocol and a
+non-empty library. The gap agent is given the adopted protocol and each paper's title, year, venue
+and abstract (cut at 500 characters; at most 120,000 characters of records, the rest counted) and
+nothing of the person's view: its task is built without `build_task`, so the system prompt has no
+brief and no reviewer notes, and the message has no chat, decisions or query plan; it has no
+tools and takes no request. It submits `GAP_AGENT_OUTPUT_SCHEMA`: up to 12 gaps,
+each with a kind (`topic`, `method`, `population`, `period`, `source`, `perspective`, `other`),
+what is missing, why it matters, the evidence in the library and optional search terms; an empty
+list is a valid answer. Code gives the ids (`G1`…) and stores the analysis as the next
+`gap_analysis` version (`searches/gaps.vNNN.yaml`) with a `gap_analysis.drafted` event; a failed
+run or an invalid output stores nothing and leaves `gap_analysis.failed` with the reason. No stage
+moves.
+
+A person accepts or dismisses each gap of the latest analysis (`decide_gap`,
+events `gap.accepted` / `gap.dismissed` with an optional note; the newest per gap counts; refused
+for an agent, an unknown gap or an older version). Accepting records that the person agrees the
+library lacks it; it searches for nothing. The "Where your papers go" page says what the agent
+is sent. The routes and the search-strategy appendix's section follow in #607.
+
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 
 `papers_to_bibtex(papers)` and `papers_to_csv(papers)` turn paper records into text, in the order
