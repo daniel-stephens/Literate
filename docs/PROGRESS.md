@@ -9,7 +9,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 **Learned.** A copied project must not carry another person's model connection: each copy would spend the review's budget again on their key. When a branch grows past ~600 lines, splitting it at the core/routes/screens boundaries gives PRs that review in one or two rounds.
 
-**Open.** H14-1a, routes (#589), in the UI session. Tech debt #615, #621, #631, #634 and earlier ones.
+**Open.** H14-1a, routes (#589), in the UI session. Tech debt #615, #621, #631, #634, #638, #639 and earlier ones.
 
 **Next.** H13-13 (the replication and planted-instructions evals), H13-3 and H13-7/8 (with the UI session), the tech debt. **needs-human:** the owner's call on two-person blind screening (#562); the AWS region, domain and SSH address for the Terraform branch.
 
