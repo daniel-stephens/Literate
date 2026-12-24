@@ -1893,29 +1893,36 @@ the eval; it is live, capped by `LITERATE_BUDGET_USD`, and never part of `make c
 ## The search evals (`literate.eval_search`, `literate eval-search`, `make eval-search`, H13-13b)
 
 `run_search_evals(root, pdfs, labels, protocol, topic_file, runtime_for, slug=, model=, seed=)`
-evaluates the query agent (H13-1) by leaving one topic out on purpose. The topic is a small YAML
-file (`eval/search.yaml`, a `Topic`): its name, the PDFs that cover it (`files`), the word starts
-that say a perspective is about it (`match`, `about`), the protocol categories that name it
-(`drop_categories`) and a seed query without it. For the benchmark papers it is "emails and
-organisational records" (EnronQA, OrgForge). It refuses as `run_features` does, and also unless
-`LITERATE_SEARCH=on` (the query agent runs at `gather.search`). It sets up two projects as
-`run_features` does (protocol adopted as written, PDFs uploaded), sharing one budget:
-`<slug>-full` with every PDF, the texts recall is measured on, and `<slug>-query` without the
-topic's PDFs (so no seed paper shows it) and with the protocol less the topic's categories.
+evaluates the query agent (H13-1) and the gap analysis (H13-2) by leaving one topic out on
+purpose. The topic is a small YAML file (`eval/search.yaml`, a `Topic`): its name, the PDFs that
+cover it (`files`), the word starts that say a perspective or gap is about it (`match`, `about`),
+the protocol categories that name it (`drop_categories`) and a seed query without it. For the
+benchmark papers it is "emails and organisational records" (EnronQA, OrgForge). It refuses as
+`run_features` does, and also unless `LITERATE_SEARCH=on` (the query agent runs at
+`gather.search`). Each run is its own project, set up as `run_features` does (protocol adopted as
+written, PDFs uploaded) and sharing one budget:
 
-`run_query_agent` runs there with the seed query as the person's request. Its connectors are all
-unavailable (`_offline`), so no database is searched (`LIVE_SEARCH`). `QueryResult` has the plan's
-concepts, queries and perspectives, the perspectives about the topic (`named`,
-`perspective_named`) and the offline recall (`offline_recall`): the share of the include-labelled
-papers whose title and abstract (the first page when there is none) have a term of every concept
-block (`concepts_match`, `term_in`: whole words or their plural, `*` a prefix), over all of them
-(`recall`, `missed`) and over the topic's (`left_out_recall`). The H13-5 estimate for
-`gather.search` and the real spend are in `cost_estimate`.
+- *gap analysis:* `run_gap_analysis` on `<slug>-full` (every PDF) and on `<slug>-gap` (without the
+  topic's PDFs, the planted gap), both on the full protocol. `GapResult` lists both analyses,
+  `found` (the planted library's gaps about the topic), `in_full` (whether the full library's
+  analysis raised it too, when finding it says less) and `false_gaps`: gaps of the planted library
+  neither about the topic nor like a gap of the full library (`same_gap`: two content words in
+  common in what is missing and the terms, compared on their first five letters).
+- *query agent:* `run_query_agent` on `<slug>-query` (without the topic's PDFs, so no seed paper
+  shows it), with the protocol less the topic's categories (`drop_categories`) and the seed query
+  as the person's request. Its connectors are all unavailable (`_offline`), so no database is
+  searched (`LIVE_SEARCH`). `QueryResult` has the plan's concepts, queries and perspectives, the
+  perspectives about the topic (`named`, `perspective_named`) and the offline recall
+  (`offline_recall`): the share of the include-labelled papers whose title and abstract (the
+  first page when there is none) have a term of every concept block (`concepts_match`, `term_in`:
+  whole words or their plural, `*` a prefix), over all of them (`recall`, `missed`) and over the
+  topic's (`left_out_recall`). The H13-5 estimate for `gather.search` and the real spend are in
+  `cost_estimate`; the gap analysis has no estimate of its own.
 
 `literate eval-search --papers DIR --labels FILE --protocol FILE [--topic FILE]` writes
-`SearchEvalResult` to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped or
-the perspective was not named. `make eval-search` runs it with `LITERATE_SEARCH=on`; it is live,
-capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
+`SearchEvalResult` to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped,
+the perspective was not named or the gap not found. `make eval-search` runs it with
+`LITERATE_SEARCH=on`; it is live, capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 

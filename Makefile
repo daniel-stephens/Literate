@@ -83,7 +83,7 @@ eval-features:
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-features --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_FEATURES_SLUG)"
 
-## eval-search: the query-agent eval (SPEC §6, H13-13b) on the same papers and
+## eval-search: the query-agent and gap-analysis evals (SPEC §6, H13-13b) on the same papers and
 ## protocol, leaving out the topic of eval/search.yaml. Live and budget-capped; not part of `check`.
 ## LITERATE_SEARCH=on lets the project reach gather.search; the eval still searches no database.
 EVAL_SEARCH_SLUG ?= eval-search-$(shell date -u +%Y%m%d-%H%M)
