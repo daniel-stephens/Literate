@@ -33,6 +33,7 @@ from literate.core.decisions import (
     latest_agent_decisions,
 )
 from literate.core.fulltext import review_papers
+from literate.core.model_check import MODEL_CHECK_AGENT, check_size, checked_papers
 from literate.core.overturns import GUIDE_AGENT, stale_decisions
 from literate.core.protocol import protocol_from_yaml
 from literate.core.stages import FULLTEXT
@@ -143,6 +144,10 @@ RUNS: dict[str, RunKind] = {
     ),
     "screening.round": RunKind(
         FILTER, "paper", _papers(LEARNING_POOL), 3_000, 500, FILTER_AGENT, _screened
+    ),
+    # a model check's runs are model-check-agent's, so the filter agent's history stays its own
+    "screening.model_check": RunKind(
+        FILTER, "paper", check_size, 3_000, 500, MODEL_CHECK_AGENT, checked_papers
     ),
     "filter.fulltext": RunKind(
         FULLTEXT, "report", _fulltext_left, 15_000, 800, FULLTEXT_AGENT, _fulltext_done
