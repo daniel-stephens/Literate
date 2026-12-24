@@ -262,7 +262,10 @@ items:
     title: "Attempts: save, branch and return"
     milestone: H13
     depends_on: [H10-6]
-    status: todo
+    status: done
+    note: "Server #629/#630; web #632/#633"
+    issue: 632
+    pr: 633
   - id: H13-5
     title: "A budget per project and a cost agent"
     milestone: H13
@@ -274,9 +277,10 @@ items:
     title: "A user's own models, priced, with an agreement check"
     milestone: H13
     depends_on: [H12-4, H13-5]
-    status: open
-    note: "Includes H12-4c: users' own API keys, stored encrypted at rest (#540)"
-    issue: 616
+    status: done
+    note: "Includes H12-4c (#540). Parts: connections #608/#610, runs on one #609/#614, model check #616/#619 and #618/#620, screens #622/#623, #628/#626, #624/#627"
+    issue: 624
+    pr: 627
   - id: H13-7
     title: "A protocol page across every stage"
     milestone: H13
@@ -291,9 +295,10 @@ items:
     title: "A measured miss rate in the methods section"
     milestone: H13
     depends_on: [H10-6]
-    status: open
-    issue: 594
-    pr: 596
+    status: done
+    note: "Core #594/#596; page #601/#625"
+    issue: 601
+    pr: 625
   - id: H13-10
     title: "Quote and claim checking in the report"
     milestone: H13

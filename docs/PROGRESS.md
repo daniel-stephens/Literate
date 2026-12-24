@@ -3,6 +3,18 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 13b (2026-12-24 evening)
+
+**Merged (9 PRs).** H13-6 is done: a person's own model connections are chosen for a review and a new model is checked against the person's decisions before switching, on the server and in the web UI (#619, #620, #623, #626, #627). H13-4 is done: attempts branch a project, keep their own records and leave the original unchanged (#630, #633). From the second session: the measured miss rate (#596, #625).
+
+**Learned.** A copied project must not carry another person's model connection: each copy would spend the review's budget again on their key. When a branch grows past ~600 lines, splitting it at the core/routes/screens boundaries gives PRs that review in one or two rounds.
+
+**Open.** H14-1a, routes (#589), in the UI session. Tech debt #615, #621, #631, #634, #638, #639 and earlier ones.
+
+**Next.** H13-13 (the replication and planted-instructions evals), H13-3 and H13-7/8 (with the UI session), the tech debt. **needs-human:** the owner's call on two-person blind screening (#562); the AWS region, domain and SSH address for the Terraform branch.
+
+**Cost.** No live LLM calls; **$8.94** of the $25 cap.
+
 ## Run summary, session 13 (2026-12-24, with the owner and two other sessions)
 
 **Merged (14 PRs).** The feedback button and its admin page (#583, #590). Cost estimates before each run, with budget warnings during it (#602, #603). A person's own model connections, keys encrypted at rest, and projects that run on them, with the server refusing addresses inside its network (#610, #614). From the second session: searching with query and keyword help (#585, #591, #597, #600), quote and claim checks in the report (#587), and an independent gap analysis (#606, #611, #613).
@@ -425,21 +437,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-23 16:31Z | #578 H13-11c | #579 | 1 | Second session. Scanned papers read by OCR. | 8.94 |
-| 2026-12-23 17:43Z | #582 H13-1a | #585 | 2 | Second session. The query agent drafts queries from the questions and names missed perspectives. | 8.94 |
-| 2026-12-23 17:46Z | #580 H12-5b | #583 | 2 | Feedback route and admin; split from the UI half. | 8.94 |
-| 2026-12-23 18:11Z | #586 H13-10 | #587 | 2 | Second session. Quote and claim checks in the report. | 8.94 |
-| 2026-12-23 18:31Z | #588 H13-1b | #591 | 2 | Second session. The person edits keywords and queries. | 8.94 |
-| 2026-12-23 18:35Z | #584 H12-5c | #590 | 2 | Feedback button and dialog; screening shortcuts paused behind it. | 8.94 |
-| 2026-12-23 19:45Z | #592 H13-1c | #597 | 1 | Second session. Keywords and queries on the Gather page. | 8.94 |
-| 2026-12-24 13:08Z | #598 H13-1d | #600 | 1 | Second session. Search on for the server, beside upload. | 8.94 |
-| 2026-12-24 13:41Z | #599 H13-5a | #602 | 2 | Cost estimate and budget warnings; history per agent and per item. | 8.94 |
 | 2026-12-24 13:41Z | #604 H13-5b | #603 | 1 | The estimate beside the run buttons. | 8.94 |
 | 2026-12-24 13:56Z | #605 H13-2a | #606 | 1 | Second session. An independent gap analysis. | 8.94 |
 | 2026-12-24 14:35Z | #607 H13-2a2 | #611 | 1 | Second session. Gap analysis routes and appendix. | 8.94 |
 | 2026-12-24 14:49Z | #608 H13-6a1 | #610 | 2 | Own model connections, keys encrypted (Fernet). CI caught a test leaving accounts behind. | 8.94 |
 | 2026-12-24 15:03Z | #612 H13-2b | #613 | 1 | Second session. Gap analysis on the Gather page. | 8.94 |
 | 2026-12-24 15:22Z | #609 H13-6a2 | #614 | 2 | A project runs on its owner's connection; local base URL address-checked. | 8.94 |
+| 2026-12-24 16:07Z | #616 H13-6b1 | #619 | 2 | Model check core; split from the routes. Unjudged papers left out of kappa. | 8.94 |
+| 2026-12-24 16:51Z | #618 H13-6b2 | #620 | 1 | Model check job and routes; NUL refused before writing. | 8.94 |
+| 2026-12-24 17:13Z | #594 H13-9a | #596 | 6 | Second session. A measured miss rate. | 8.94 |
+| 2026-12-24 17:41Z | #601 H13-9b | #625 | 2 | Second session. Miss-rate check on the Filter page. | 8.94 |
+| 2026-12-24 18:09Z | #622 H13-6c1 | #623 | 3 | Connections dialog; data-use keeps every host a check sent papers to. | 8.94 |
+| 2026-12-24 19:00Z | #628 H13-6c2a | #626 | 2 | Name or clear a connection for the review. | 8.94 |
+| 2026-12-24 19:00Z | #624 H13-6c2b | #627 | 1 | Check a model from the Filter page. | 8.94 |
+| 2026-12-24 19:52Z | #629 H13-4a | #630 | 1 | Attempts on the server; a reviewer's attempt drops the owner's connection. | 8.94 |
+| 2026-12-24 20:40Z | #632 H13-4b | #633 | 1 | Attempts in the web UI. | 8.94 |
 
 ## Lead notes
 
