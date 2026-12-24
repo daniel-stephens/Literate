@@ -221,6 +221,7 @@ it (any member may read it). The runs and their defaults (tokens per item, in / 
 | `filter` | filter | papers without the agent's decision | 3,000 | 500 |
 | `screening.rescreen` | filter | decisions under an older guide | 3,000 | 500 |
 | `screening.round` | filter | papers, at most 40 (the pool) | 3,000 | 500 |
+| `screening.model_check` | filter | the person's decided papers, at most the size asked (`&size=`, 20 by default); 0 below 10 | 3,000 | 500 |
 | `filter.fulltext` | filter.fulltext | candidates without a final decision | 15,000 | 800 |
 | `review` | review | papers to review without answers | 15,000 | 1,500 |
 | `appraisal` | appraisal | included studies | 15,000 | 2,000 |
@@ -230,11 +231,15 @@ it (any member may read it). The runs and their defaults (tokens per item, in / 
 
 `agent.run` records the checkpoint and the agent (`by`), not the kind of job, so history is read
 per agent: the guide agent's runs at `filter` never price screening, nor the criteria trial's
-(`filter-agent` at `scoping`) the scoping draft. The scoping draft, its interview turns and the
+(`filter-agent` at `scoping`) the scoping draft, nor a model check's (`model-check-agent` at
+`filter`, H13-6b) the screening. The scoping draft, its interview turns and the
 exploration are all `scoping-agent` at `scoping` and cannot be told apart, so `scoping` and
 `scoping.explore` always use their defaults. Items done are the agent's decisions (plus learning
 round pools) for screening, criteria-trial rows, full-text decisions, papers with the review
-agent's answers, studies with the appraisal agent's judgements, and one per run otherwise. With the
+agent's answers, studies with the appraisal agent's judgements, the papers the checks screened for a model check
+(its history is `model-check-agent`'s, read from its `model.checked` events), and one per run
+otherwise. A run that takes a size (`screening.model_check`) is priced for the size given as
+`&size=` (10 to 50; 422 for any other run). With the
 `local` runtime the configured row is zero (named `local` when no model is set) and `fits` is `yes`.
 
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
@@ -670,6 +675,7 @@ A job the API starts is a *kind*: a function registered by name with `@job_kind(
 `run_job(kind, env, args)`. `literate.api.jobs` holds the kinds the routes start (`scoping.run`,
 `scoping.explore`, `scoping.criteria_trial`, `checkpoint.run`, `gather.searches`,
 `gather.edit_queries`, `screening.guide_draft`, `screening.rescreen`, `screening.round`,
+`screening.model_check`,
 `fulltext.run`, `appraisal.run`, `synthesis_plan.run`, `certainty.run`); the upload's `ingest` is in
 `literate.ingest.upload`. A route checks everything under the write lock, calls `ctx.runtime_for`
 so that a bad runtime or a missing key is a 422 before anything is written, then calls
@@ -1415,6 +1421,29 @@ nothing written, while a library paper has no decision at all (for example one u
 screening), while the agent screened and the calibration is incomplete (the message names the
 sample papers still open), or while `checks_due` is not empty. An empty
 library approves. `show <slug> filter` prints `checks due: N (ids)`.
+
+## Checking a new model against the person's decisions (`literate.core.model_check`, `literate.stages.model_check`, H13-6b)
+
+Before a review switches model, `POST /projects/{slug}/screening/model-check` (202, job
+`screening.model_check`) has a candidate model screen papers the person already decided, and
+compares: agreement, Cohen's kappa (the blind check's `cohen_kappa`, over `(model, person)` pairs of
+the papers it judged) and the papers they disagree on. The body is `by`, and either `runtime` and
+`model` or `connection` (one of the caller's own model connections), `size` (default 20, 10 to 50)
+and `seed` (default 0). The sample is papers the person decided `include` or `exclude` at `filter`
+(their latest decision; `unsure` is left out), half of each where there are enough and the rest
+from the other side, each side ordered by `sha256(<slug>:model-check-<seed>:<side>:<paper id>)`: the
+same seed and decisions give the same papers, so models checked with one seed are compared on the
+same papers. Fewer than 10 decided papers is a 422. The agent is the filter's (prompt, schema,
+read-only tools, a retry on a failed output) with the adopted guide, through `trial_screen`. Its runs
+and costs are recorded under `filter` by `model-check-agent`, so the filter agent's estimate history
+is its own; the tracker caps it like any run (a budget stop records the papers done, `stopped:
+budget`). Like the criteria trial, it records one `model.checked` event (model, runtime, connection
+and its name, by, seed, size, papers, `n`, agreement, kappa, disagreements with titles and both
+decisions, papers not judged, cost, protocol and guide versions) and nothing else: no decision, no
+transition. `GET /projects/{slug}/screening/model-check` answers `{"checks": [...]}`, the latest 10,
+newest first. Any member who may write (owner or reviewer) may check the server's runtimes, or the
+model connection the review already names; naming a connection needs an owner of the project and
+the connection to be theirs (403, else 422), as naming it in the config does (H13-6a2).
 
 ## The decision record, bulk confirm and the manual path (H3-3)
 

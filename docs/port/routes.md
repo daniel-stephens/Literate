@@ -60,6 +60,8 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/screening/overturns` | `screening.screening_overturns` | H10-4d | no | no |
 | POST | `/projects/{slug}/screening/rescreen` | `screening.rescreen_job` | H10-4d | write | no |
 | GET | `/projects/{slug}/screening/rounds` | `screening.screening_rounds` | H10-4d | no | no |
+| POST | `/projects/{slug}/screening/model-check` | `screening.model_check_job` | H10-4d | write | no |
+| GET | `/projects/{slug}/screening/model-check` | `screening.model_check_results` | H10-4d | no | no |
 | POST | `/projects/{slug}/screening/rounds` | `screening.start_screening_round` | H10-4d | write | no |
 | PUT | `/projects/{slug}/screening/guide` | `screening.put_screening_guide` | H10-4d | write | no |
 | POST | `/projects/{slug}/screening/guide/adopt` | `screening.adopt_screening_guide` | H10-4d | write | no |

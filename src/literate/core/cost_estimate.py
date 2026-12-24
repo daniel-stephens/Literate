@@ -126,6 +126,9 @@ class RunKind:
     agent at the same checkpoint, so its history cannot be told apart: the defaults are used."""
     done: Callable[[Store], int] | None = None
     """Items its past runs did; ``None`` for a one-document run (one item per run)."""
+    sized: Callable[[Store, int], int] | None = None
+    """Items a run of a requested size would do, for a run that takes one (the model check);
+    ``None`` when the run's size is not the caller's to choose."""
 
 
 RUNS: dict[str, RunKind] = {
@@ -147,7 +150,7 @@ RUNS: dict[str, RunKind] = {
     ),
     # a model check's runs are model-check-agent's, so the filter agent's history stays its own
     "screening.model_check": RunKind(
-        FILTER, "paper", check_size, 3_000, 500, MODEL_CHECK_AGENT, checked_papers
+        FILTER, "paper", check_size, 3_000, 500, MODEL_CHECK_AGENT, checked_papers, check_size
     ),
     "filter.fulltext": RunKind(
         FULLTEXT, "report", _fulltext_left, 15_000, 800, FULLTEXT_AGENT, _fulltext_done
@@ -242,6 +245,7 @@ def estimate_run(
     model: str | None,
     free: bool = False,
     connection: Literal["connection", "unpriced"] | None = None,
+    size: int | None = None,
 ) -> CostEstimate:
     """The cost estimate of ``run`` on ``store``, priced with ``tracker``'s prices and budget.
 
@@ -251,12 +255,17 @@ def estimate_run(
     ``connection`` when the review runs on a model connection that is not free (H13-6a): the
     configured row's price source is ``connection`` (its prices are in ``tracker``) or
     ``unpriced``, and an unpriced run only ``maybe`` fits.
+    ``size`` is the size asked for, for a run that takes one (``screening.model_check``): its
+    items are then what a run of that size would do, not its default's.
 
     Raises:
         KeyError: ``run`` is not one of :data:`RUNS`.
+        ValueError: ``size`` is given for a run that does not take one.
     """
     kind = RUNS[run]
-    items = kind.count(store)
+    if size is not None and kind.sized is None:
+        raise ValueError(f"the agent run {run!r} does not take a size")
+    items = kind.count(store) if size is None or kind.sized is None else kind.sized(store, size)
     history = tokens_per_item(store, kind)
     t_in, t_out, n = history if history is not None else (kind.tokens_in, kind.tokens_out, 0)
 
