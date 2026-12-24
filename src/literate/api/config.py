@@ -22,7 +22,7 @@ import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 from pydantic import BaseModel, Field, field_validator
@@ -48,6 +48,7 @@ from literate.core.review_config import (
     review_budget,
     save_config,
 )
+from literate.core.store_api import Store
 from literate.runtime import (
     anthropic_adapter,
     claude_agent_sdk_adapter,
@@ -402,6 +403,7 @@ class ConfigIn(HumanAction):
     model: str | None = Field(default=None, max_length=100)
     base_url: str | None = Field(default=None, max_length=300)
     databases: list[str] | None = Field(default=None, max_length=20)
+    connection: int | None = None
     budget_usd: float | None = None
 
 
@@ -480,6 +482,8 @@ def cost_estimate(ctx: ApiContext, slug: str, run: str) -> dict[str, Any]:
     store = ctx.store(slug)
     try:
         config = load_config(store)
+        if config.connection is not None and ctx.connection_for is not None:
+            return _connection_estimate(ctx, store, run, config.connection, review_budget(config))
         name, model = resolve_agent(config, None, None)
         name = name or runtime_name_from_env()
         tracker = CostTracker(store, budget_usd=review_budget(config))
@@ -488,6 +492,26 @@ def cost_estimate(ctx: ApiContext, slug: str, run: str) -> dict[str, Any]:
     if model is None:
         model = _runtime(name, shutil.which, _has_module)["default_model"]
     estimate = estimate_run(store, run, tracker, runtime=name, model=model, free=name == "local")
+    return estimate.model_dump(mode="json")
+
+
+def _connection_estimate(
+    ctx: ApiContext, store: Store, run: str, connection: int, budget: float
+) -> dict[str, Any]:
+    """The estimate on the review's model connection, with its prices; its key is not read."""
+    assert ctx.connection_for is not None
+    found = ctx.connection_for(store, connection, False)
+    tracker = CostTracker(store, budget_usd=budget, prices=found.prices())
+    source: Literal["connection", "unpriced"] = "connection" if found.priced else "unpriced"
+    estimate = estimate_run(
+        store,
+        run,
+        tracker,
+        runtime=found.runtime,
+        model=found.model,
+        free=found.free,
+        connection=None if found.free else source,
+    )
     return estimate.model_dump(mode="json")
 
 

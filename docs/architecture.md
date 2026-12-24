@@ -879,8 +879,9 @@ and `LITERATE_DATA_POLICY` (text, or the path of a file) as is, or a "not writte
 a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `/data-use` outside
 `SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
 to log in.
-The page also names the host of each of the person's own model connections; such a provider
-carries the connection's name in `connection` (`null` for the server's own runtimes).
+The page also names the host of each of the person's own model connections, and with `?project=<slug>`
+(a project they can see) the connection that project runs on; such a provider carries the
+connection's name in `connection` (`null` for the server's own runtimes).
 
 ### A person's own model connections (`literate_server.connections`, H13-6a)
 
@@ -895,14 +896,25 @@ refusal names fields, never values; no answer, log line or activity row holds th
 without the secret is refused with 422. On update the key changes only when one is sent (`""`
 removes it).
 
-A connection is free when its prices are zero, or when it is an unpriced OpenAI-compatible server
-listed in `LITERATE_MODEL_HOSTS`; `connections.secret.decrypt` is for the run that uses it (H13-6a2,
-#609), the only place a key is to be decrypted.
+A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
+connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
+config may keep it. When a run names no runtime or model, `runtime_chooser` asks the server's
+`connections.lookup.connection_for` for it: the row must still belong to an owner of the project,
+its address is checked again and its key decrypted (the only place a key is decrypted). It is built
+with the existing adapters (`literate.runtime.connection.ModelConnection.options`): `openai` and
+`anthropic` with the key and model, `openai-compatible` on `local` with its address. The tracker
+gets the connection's prices for its model. The cost estimate reads the row without its key:
+priced rows say `price_source: "connection"`, a row without prices `"unpriced"` (priced from the
+table or the fallback as a guess, `fits` only `maybe`), and a free one (zero prices, or an unpriced
+OpenAI-compatible server listed in `LITERATE_MODEL_HOSTS`) `"free"`.
 
 The base URL is user-supplied, so `connections.address.check_address` guards the server's network
 (`decisions/608.md`): link-local, multicast, reserved and unspecified addresses and the cloud
 metadata names are always refused; loopback and private addresses only for hosts the admin lists
-in `LITERATE_MODEL_HOSTS`; every address the name resolves to must pass when the connection is saved.
+in `LITERATE_MODEL_HOSTS`; every address the name resolves to must pass, at save and again at run. The same check guards the
+server's other user-supplied addresses (H13-6a2): a review's `local` `base_url` (`PUT
+…/config`, when it changes, and again when a run builds the runtime, through `runtime_chooser`'s
+`check_address`) and `POST /config/llm/check`'s `base_url`; both answer 422.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 

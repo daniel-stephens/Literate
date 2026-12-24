@@ -13,10 +13,55 @@ from typing import Any
 
 from django.http import HttpRequest
 from ninja import NinjaAPI
+from ninja.errors import HttpError
 
 from literate.api import config as routes
 from literate.api.config import ConfigIn, ConnectorCheckIn, LlmCheckIn
 from literate.api.context import ApiContext
+from literate.core.review_config import ReviewConfigError, load_config
+from literate_server.connections.address import AddressError, check_address
+from literate_server.connections.models import ModelConnection
+from literate_server.members import OWNER, OWNER_REFUSED
+
+NOT_YOURS = "You can choose only one of your own model connections: no connection {id} of yours"
+
+
+def may_name(request: HttpRequest, ctx: ApiContext, slug: str, connection: int | None) -> None:
+    """Refuse a config that newly names a model connection unless the caller is an owner of the
+    project and the connection is theirs (``decisions/608.md``); keeping the one already named is
+    open to anyone who may change the config."""
+    if connection is None:
+        return
+    try:
+        if load_config(ctx.store(slug)).connection == connection:
+            return
+    except ReviewConfigError:
+        pass  # an unreadable config.yaml is being replaced: check the connection as new
+    if getattr(request, "role", None) != OWNER:
+        raise HttpError(403, OWNER_REFUSED)
+    if not ModelConnection.objects.filter(pk=connection, owner=request.user).exists():
+        raise HttpError(422, NOT_YOURS.format(id=connection))
+
+
+def may_call(url: str | None) -> None:
+    """Refuse (422) an address the server may not call (``connections.address``): a review's
+    ``local`` address or one an LLM check is aimed at (H13-6a2)."""
+    if not url:
+        return
+    try:
+        check_address(url.strip())
+    except AddressError as exc:
+        raise HttpError(422, str(exc)) from None
+
+
+def _new_base_url(ctx: ApiContext, slug: str, base_url: str | None) -> str | None:
+    """``base_url`` when it differs from the saved one (a saved one is checked when a run starts,
+    so an old address does not block saving the budget)."""
+    try:
+        saved = load_config(ctx.store(slug)).base_url
+    except ReviewConfigError:
+        return base_url
+    return None if base_url and saved == base_url.strip().rstrip("/") else base_url
 
 
 def register(api: NinjaAPI, ctx: ApiContext) -> None:
@@ -36,7 +81,9 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.post("/config/llm/check")
     def check_llm_route(request: HttpRequest, body: LlmCheckIn) -> dict[str, Any]:
-        """Ask an LLM provider for its models: is the connection active, is the model there."""
+        """Ask an LLM provider for its models: is the connection active, is the model there.
+        An address the server may not call is refused (422) before any call."""
+        may_call(body.base_url)
         return routes.llm_check(body)
 
     @api.get("/projects/{slug}/config")
@@ -51,5 +98,8 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.put("/projects/{slug}/config")
     def set_review_config(request: HttpRequest, slug: str, body: ConfigIn) -> dict[str, Any]:
-        """Replace the review's runtime, model, databases and budget; recorded as an event."""
+        """Replace the review's runtime, model, databases, model connection and budget; recorded
+        as an event. Only an owner may name a connection, and only their own."""
+        may_name(request, ctx, slug, body.connection)
+        may_call(_new_base_url(ctx, slug, body.base_url))
         return routes.set_review_config(ctx, slug, body)
