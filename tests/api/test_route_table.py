@@ -30,8 +30,10 @@ OWN = {
     ("POST", "/connections"),
     ("PUT", "/connections/{connection_id}"),
     ("DELETE", "/connections/{connection_id}"),
+    ("GET", "/projects/{slug}/attempts"),  # attempts (H13-4a, literate_server.routes.attempts)
+    ("POST", "/projects/{slug}/attempts"),
 }
-"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1 to H13-6a)."""
+"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1 to H13-6a, H13-4a)."""
 
 
 def _server_routes() -> dict[tuple[str, str], Callable[..., Any]]:

@@ -171,6 +171,14 @@ class CorruptProjectError(StoreError):
     """A project file exists but cannot be parsed or validated."""
 
 
+class AttemptsNotSupportedError(StoreError):
+    """The store cannot make an attempt of a project (H13-4): the folder store of the CLI."""
+
+
+ATTEMPT_STARTED = "attempt.started"
+"""The kind of the event that opens an attempt's own records (H13-4, :meth:`Store.branch`)."""
+
+
 def _fsync_dir(folder: Path) -> None:
     """Flush a directory entry change (a rename or a new file) to disk.
 
@@ -411,6 +419,19 @@ class ProjectStore:
         store._path = path
         _fsync_dir(root)  # after the rename: the project exists even if this raises
         return store
+
+    def branch(self, name: str, by: str, note: str = "") -> ProjectStore:
+        """Attempts (H13-4) are kept by the server only: a project folder has no record of the
+        project it came from, so the folder store refuses, before anything is written.
+
+        Raises:
+            AttemptsNotSupportedError: Always.
+        """
+        raise AttemptsNotSupportedError(
+            f"project {self.slug!r} is a folder of the command line, which cannot make attempts:"
+            " make an attempt on the server (Postgres store), where the attempt and the project it"
+            " came from are kept side by side"
+        )
 
     @classmethod
     def open(cls, root: Path, slug: str) -> ProjectStore:

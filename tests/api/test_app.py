@@ -64,6 +64,7 @@ def test_create_list_status_show_match_the_cli(
     assert client.get("/projects").json() == {"projects": ["demo"]}
     status = client.get("/projects/demo").json()
     assert status.pop("role") == "owner"  # the caller's role, which the CLI has not (H12-2b)
+    assert status.pop("attempt_of") is None  # the server's attempts (H13-4a); the CLI has none
     assert status == _cli_json(backend, capsys, "status", "demo")
     for checkpoint in ("project", "scoping"):
         api = client.get(f"/projects/demo/checkpoints/{checkpoint}").json()
@@ -200,6 +201,8 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("PUT", "/projects/{slug}/members/{username}"),  # who is on it; no stage moves (H12-2b)
         ("DELETE", "/projects/{slug}/members/{username}"),
         ("POST", "/projects"),
+        # a new project copied from this one; this one and its stage are not changed (H13-4a)
+        ("POST", "/projects/{slug}/attempts"),
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/approve"),
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/send-back"),
         ("PUT", "/projects/{slug}/checkpoints/scoping/protocol"),

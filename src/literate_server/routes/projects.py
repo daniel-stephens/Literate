@@ -21,6 +21,8 @@ from literate.api.context import ApiContext
 from literate.api.projects import GoBack, HumanAction, NewProject, RunAgent, SendBack
 from literate.core.models import Event
 from literate_server import members
+from literate_server.routes import attempts
+from literate_server.store.models import Project
 
 log = logging.getLogger(__name__)
 
@@ -64,8 +66,12 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     @api.get("/projects/{slug}")
     def status(request: HttpRequest, slug: str) -> dict[str, Any]:
         """Where the project is and what it has done and spent (like ``status --json``), and the
-        caller's ``role`` in it (H12-2b), so the web UI can hide what that role may not do."""
-        return {**routes.status(ctx, slug), "role": request.role}  # type: ignore[attr-defined]
+        caller's ``role`` in it (H12-2b), so the web UI can hide what that role may not do, and
+        the project it is an attempt of (``attempt_of``: ``{"slug", "point"}`` or ``None``,
+        H13-4a)."""
+        found = routes.status(ctx, slug)
+        came_from = attempts.attempt_of(Project.objects.get(slug=slug))
+        return {**found, "role": request.role, "attempt_of": came_from}  # type: ignore[attr-defined]
 
     @api.get("/projects/{slug}/checkpoints/{checkpoint}")
     def show(request: HttpRequest, slug: str, checkpoint: str) -> dict[str, Any]:

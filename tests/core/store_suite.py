@@ -38,6 +38,8 @@ from literate.core.models import (
 from literate.core.paths import InvalidNameError
 from literate.core.review_types import BUNDLES, UnknownBundleError
 from literate.core.store import (
+    ATTEMPT_STARTED,
+    AttemptsNotSupportedError,
     ProjectExistsError,
     ProjectNotFoundError,
     RecordExistsError,
@@ -424,3 +426,23 @@ class StoreSuite:
         assert dict(files)["reports/prisma.md"] == "# PRISMA é\n".encode()
         assert dict(files)["protocol/questions.v001.yaml"] == b"questions: []\n"
         assert dict(files)["decisions.jsonl"].count(b"\n") == 1
+
+    # ---- attempts (H13-4a) -----------------------------------------------------------------------
+
+    def test_branch_copies_the_records_or_refuses(
+        self, store_type: type[Store], root: Path, store: Store
+    ) -> None:
+        store.append("decisions", decision())
+        store.append("events", Event(kind="note"))
+        before = store.layout_files(("decisions.jsonl", "events.jsonl"))
+        try:
+            attempt = store.branch("Attempt", "dana", "why")
+        except AttemptsNotSupportedError:  # the folder store: nothing is written
+            assert store_type.list_projects(root) == ["demo"]
+            return
+        assert store.layout_files(("decisions.jsonl", "events.jsonl")) == before
+        assert attempt.slug != store.slug and attempt.meta.name == "Attempt"
+        assert attempt.read("decisions") == store.read("decisions")
+        assert attempt.read("events")[:-1] == store.read("events")
+        started = attempt.read("events")[-1]
+        assert started.kind == ATTEMPT_STARTED and started.data["from"] == "demo"

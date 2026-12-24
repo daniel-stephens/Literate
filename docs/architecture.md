@@ -841,6 +841,36 @@ them. For a read-only member, `CanWrite` (`web/src/access.ts`) is false and ever
 `useCanAct(person)` with it: approve, run, upload and the other writes are disabled and the chat has
 no message box.
 
+### Attempts (`literate_server.routes.attempts`, `Store.branch`, H13-4a)
+
+An attempt is a separate project branched from another, so a person can try other queries,
+criteria or questions and return to the earlier project unchanged (SPEC §7 H13-4).
+`POST /api/projects/{slug}/attempts` (body `by`, `name`, optional `note`; an owner or reviewer of
+`slug`: read-only 403, non-member 404, by `members.Member`) holds the project's write lock (refused
+while a job runs) and, in one transaction, calls `PostgresStore.branch`: a new `projects` row
+`<root>-attempt-<n>` (`root` the family's first project, `n` the lowest free number) with
+`attempt_of` and `branch_point` (the original's last event number), a copy of every row of the
+original's record tables (`postgres.COPIED`: the eight logs, events up to the branch point,
+document versions, papers, page text, search runs, notes, uploads, attachments, report artefacts;
+not jobs) and of its config and meta (new slug, name and `created`), then one `attempt.started`
+event (`data`: `from`, `point`, `note`). The log and version tables are held under their
+per-project locks while they are copied. Uploaded bytes are shared, not copied: the copied rows
+point at the original's content-named files on the volume, which no store changes or deletes.
+The original's rows are only read (rule 3), and nothing written to either reaches the other. The
+original's members are copied with their roles, and the caller becomes an owner. Making an
+attempt calls no model and moves no stage; the attempt starts at the original's checkpoint.
+It answers 201 with the attempt's family entry.
+
+`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the
+first project, then every attempt made from it or from one of its attempts, breadth first, each
+`{"slug", "name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`,
+`parent` and `point` are `null` for the first project; `checkpoint` and `status` are the stored
+meta's). Projects of the family the caller is not a member of are left out (`root` is `null` when
+that is the first one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or
+`null`. The folder store of the CLI cannot branch: `ProjectStore.branch` raises
+`AttemptsNotSupportedError` before writing anything. Migration `store/0006_attempts` adds the two
+nullable columns to `projects` and changes no row.
+
 ### `by` is the logged-in user (`literate_server.actor`, H12-3)
 
 The `literate.api` functions and the CLI take `by` as before (the CLI's `--by`). On the server,

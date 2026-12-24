@@ -22,12 +22,20 @@ def _project() -> Any:
 
 
 class Project(models.Model):
-    """One project: its slug, its whole ``ProjectMeta`` and the review config's text."""
+    """One project: its slug, its whole ``ProjectMeta``, the review config's text and, for an
+    attempt (H13-4), the project it branched from and where."""
 
     slug: models.TextField[str, str] = models.TextField(unique=True, db_collation=C)
     meta: models.JSONField[Any, Any] = models.JSONField()
     config_text: models.TextField[str | None, str | None] = models.TextField(null=True)
     created: models.DateTimeField[datetime, datetime] = models.DateTimeField()
+    attempt_of: Any = models.ForeignKey(
+        "self", null=True, on_delete=models.RESTRICT, related_name="attempts"
+    )
+    """The project this one is an attempt of (H13-4), ``None`` for a project made anew."""
+    attempt_of_id: int | None
+    branch_point: models.IntegerField[int | None, int | None] = models.IntegerField(null=True)
+    """The last event number of ``attempt_of`` copied into this attempt (its branch point)."""
 
     class Meta:
         db_table = "projects"
