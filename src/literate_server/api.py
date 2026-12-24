@@ -36,7 +36,6 @@ from literate.api.context import (
 )
 from literate.runtime.select import make_runtime
 from literate_server import actor, auth, members
-from literate_server.connections.lookup import connection_for
 from literate_server.jobs import CeleryJobs
 from literate_server.locks import advisory_locks
 from literate_server.store.postgres import PostgresStore
@@ -162,10 +161,9 @@ def create_api(
         root=root,
         locked=locked,
         writing=writing,
-        runtime_for=runtime_chooser(runtime_factory or make_runtime, connection_for),
+        runtime_for=runtime_chooser(runtime_factory or make_runtime),
         projects=projects,
         store_type=PostgresStore,
-        connection_for=connection_for,
     )
     api = LiterateApi(
         title="Literate",

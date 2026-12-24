@@ -62,7 +62,6 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
         "model": None,
         "base_url": None,
         "databases": None,
-        "connection": None,
         "budget_usd": None,
     }
     body = {"by": HUMAN, "runtime": "openai", "model": "gpt-4.1", "databases": ["pubmed"]}
@@ -73,7 +72,6 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
         "model": "gpt-4.1",
         "base_url": None,
         "databases": ["pubmed"],
-        "connection": None,
         "budget_usd": None,
     }
     assert client.get("/projects/demo/config").json() == saved.json()

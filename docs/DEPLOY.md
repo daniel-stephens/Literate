@@ -234,9 +234,9 @@ languages, build an image that adds the `tesseract-ocr-<lang>` packages and set
 ### Model connections
 
 People can save their own model connections (H13-6a): an OpenAI or Anthropic account with their
-own API key, or an OpenAI-compatible server (Ollama, vLLM, a gateway) at an address they give. A
-project's owner can make the project run on one of theirs. The keys are encrypted in the database
-with Fernet, using a secret that only the environment holds:
+own API key, or an OpenAI-compatible server (Ollama, vLLM, a gateway) at an address they give (a
+project running on one follows in H13-6a2). The keys are encrypted in the database with Fernet,
+using a secret that only the environment holds:
 
 | Variable | Default | Meaning |
 |---|---|---|

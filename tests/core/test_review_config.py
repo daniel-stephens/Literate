@@ -49,7 +49,6 @@ def test_save_writes_the_file_and_an_event(store: ProjectStore) -> None:
         "model": "gpt-4.1",
         "base_url": None,
         "databases": ["arxiv", "openalex"],
-        "connection": None,
         "budget_usd": None,
     }
 

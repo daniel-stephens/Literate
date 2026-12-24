@@ -42,7 +42,6 @@ class LocalRuntime(OpenAIRuntime):
         model: str | None = None,
         api_key: str | None = None,
         client: Any = None,
-        free: bool = True,
         **options: Any,
     ) -> None:
         """Build the runtime.
@@ -55,8 +54,6 @@ class LocalRuntime(OpenAIRuntime):
             api_key: Else ``$LITERATE_LOCAL_API_KEY`` when the address is the server's default
                 (never sent to another address); a placeholder otherwise.
             client: A stand-in client for tests.
-            free: Whether its calls cost nothing; ``False`` for a person's priced OpenAI-compatible
-                connection (H13-6a), whose calls the tracker prices.
             options: Retry settings, as for :class:`OpenAIRuntime`.
 
         Raises:
@@ -67,7 +64,6 @@ class LocalRuntime(OpenAIRuntime):
             raise RuntimeConfigError(
                 f"no local model chosen: pick one for the review or set {MODEL_ENV}"
             )
-        self.free = free
         self.base_url = (base_url or "").strip() or base_url_from_env()
         if client is None:
             # the server's own key goes only to the server's own default address
@@ -77,7 +73,6 @@ class LocalRuntime(OpenAIRuntime):
         super().__init__(tracker, client=client, model=chosen, **options)
 
     def run(self, task: AgentTask, tools: ToolExecutor) -> AgentResult:
-        """Run the OpenAI loop; a free model (the person's own machine) costs nothing."""
-        if self.free:
-            self._tracker.charge_nothing_for(self.name)
+        """Run the OpenAI loop; the model runs on the person's machine, so it costs nothing."""
+        self._tracker.charge_nothing_for(self.name)
         return super().run(task, tools)
