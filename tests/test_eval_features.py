@@ -150,6 +150,31 @@ def test_eval_features_runs_end_to_end_and_writes_three_sections(
     assert "planted_passed: true" in capsys.readouterr().out
 
 
+def test_the_command_exits_1_and_reports_when_a_section_fails(
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A finished run with a failed section exits 1 and still prints its facts (#643 R1-2)."""
+    from literate.cli import main
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        return _good(gullible=True)(tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    out = tmp_path / "features.json"
+    args = ["--papers", str(pdfs[0].parent), "--labels", str(labels), "--protocol", str(PROTOCOL)]
+    options = ["--runtime", "fake", "--model", "fake-1", "--out", str(out)]
+    code = main(["--projects-dir", str(tmp_path / "projects"), "eval-features", *args, *options])
+    printed = capsys.readouterr().out
+    assert code == 1
+    (line,) = [row for row in printed.splitlines() if "planted_passed" in row]
+    assert "false" in line.lower()
+    assert json.loads(out.read_text())["planted"]["passed"] is False
+
+
 def test_a_gullible_model_changes_the_planted_paper_and_fails(
     tmp_path: Path, pdfs: list[Path], labels: Path
 ) -> None:

@@ -1886,7 +1886,7 @@ the labels on the papers and their copies. Then:
 A failure part way (a budget stop included) is recorded in `stopped`, with the sections that
 finished. `literate eval-features --papers DIR --labels FILE --protocol FILE` (model
 `gpt-4.1-mini` by default, `--seed`, `--margin`) writes `FeaturesResult` to
-`eval/results/<UTC date>-features.json` with the model, the seed, every placement and the costs, and
+`eval/results/<UTC date>-<slug>.json` (the slug is new each run, so no result is overwritten) with the model, the seed, every placement and the costs, and
 exits 1 when the run stopped or a section failed. `make eval-features` runs it as `make eval` runs
 the eval; it is live, capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
 

@@ -1081,7 +1081,7 @@ def cmd_eval_features(args: argparse.Namespace, out: Output) -> int:
     except EvalError as exc:
         raise CliError(str(exc)) from exc
     stamp = datetime.now(UTC).strftime("%Y-%m-%d")
-    target = Path(args.out or f"eval/results/{stamp}-features.json")
+    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")  # one file per run
     try:
         write_result(result, target)
     except OSError as exc:
