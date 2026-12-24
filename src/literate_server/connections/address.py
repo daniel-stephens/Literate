@@ -61,9 +61,8 @@ def check_address(url: str) -> None:
     parts = urlsplit(url)
     host = host_of(url)
     if parts.scheme not in ("http", "https") or not host:
-        raise AddressError(
-            "the address is not an http(s) URL"
-        )  # never echo it: it may hold a token
+        # never echo the address: it may hold a token
+        raise AddressError("the address is not an http(s) URL")
     if host in METADATA_HOSTS:
         raise AddressError(f"{host} is a cloud metadata service, never a model server")
     try:
