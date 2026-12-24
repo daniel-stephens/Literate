@@ -299,20 +299,6 @@ def run_eval(
         upload_data(flow, read_uploads(flow, list(pdfs)), STAND_IN, after_job=after_job)
         return None
 
-    def skip(checkpoint: str) -> str | None:
-        machine = flow.machine
-        # searching is off (H2-16a): approving gather.upload already skipped this step
-        if machine.current_checkpoint != checkpoint:
-            return None
-        machine.start_drafting(checkpoint, by=STAND_IN)
-        machine.submit(checkpoint, summary="skipped in the eval: upload is the source", by=STAND_IN)
-        machine.approve(checkpoint, by=AUTO)  # the machine alone: no plan or draft to merge
-        store.append(
-            "events",
-            Event(kind=EVAL_SKIPPED, stage=checkpoint, by=STAND_IN, data={"reason": "SPEC §6"}),
-        )
-        return None
-
     def filtering() -> str | None:
         flow.decide(rows, by=STAND_IN)
         outcome = run_filter(flow, runtime, tracker, model=model)
@@ -345,8 +331,8 @@ def run_eval(
         ("scoping", lambda: approve("scoping")),
         ("gather.upload", upload),
         ("gather.upload", lambda: approve("gather.upload")),
-        ("gather.search", lambda: skip("gather.search")),
-        ("gather.snowball", lambda: skip("gather.snowball")),
+        ("gather.search", lambda: skip_step(flow, "gather.search")),
+        ("gather.snowball", lambda: skip_step(flow, "gather.snowball")),
         ("filter", filtering),
         ("filter", lambda: approve("filter")),
         ("review", reviewing),
@@ -371,6 +357,22 @@ def run_eval(
         walls=walls,
         total=round(time.perf_counter() - started, 3),
     ).model_copy(update={"protocol": adopted, "drafted_criteria": drafted})
+
+
+def skip_step(flow: ProjectFlow, checkpoint: str) -> None:
+    """Skip ``checkpoint`` (a search step) through the machine, as ``auto``, with an
+    ``eval.skipped`` event: upload is the eval's source. Nothing when searching is off and
+    approving ``gather.upload`` already skipped it (H2-16a)."""
+    machine = flow.machine
+    if machine.current_checkpoint != checkpoint:
+        return
+    machine.start_drafting(checkpoint, by=STAND_IN)
+    machine.submit(checkpoint, summary="skipped in the eval: upload is the source", by=STAND_IN)
+    machine.approve(checkpoint, by=AUTO)  # the machine alone: no plan or draft to merge
+    flow.store.append(
+        "events",
+        Event(kind=EVAL_SKIPPED, stage=checkpoint, by=STAND_IN, data={"reason": "SPEC §6"}),
+    )
 
 
 def _agent_only(flow: ProjectFlow) -> list[str]:
@@ -464,8 +466,9 @@ def parity_differences(
     return lines
 
 
-def write_result(result: EvalResult, target: Path) -> None:
-    """Write ``result`` as JSON to ``target`` (``eval/results/<date>.json``), outside any project.
+def write_result(result: BaseModel, target: Path) -> None:
+    """Write ``result`` (an :class:`EvalResult`, or another eval's result) as JSON to ``target``
+    (``eval/results/<date>.json``), outside any project.
 
     The one file the harness writes itself: it belongs to the repository, not to a project folder,
     so it does not go through :class:`~literate.core.store.ProjectStore`.
