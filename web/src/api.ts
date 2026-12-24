@@ -52,6 +52,37 @@ export interface ModelChange {
   message: string;
 }
 
+/** One model's price range for a run (H13-5). */
+export interface CostRange {
+  model: string;
+  low_usd: number;
+  high_usd: number;
+  /** The review's own model, listed first. */
+  configured: boolean;
+  price_source: "table" | "fallback" | "free";
+}
+
+/** What an agent run would cost before it starts (GET /projects/{slug}/cost-estimate, H13-5). */
+export interface CostEstimate {
+  run: string;
+  checkpoint: string;
+  items: number;
+  unit: "paper" | "report" | "study" | "run";
+  tokens_in_per_item: number;
+  tokens_out_per_item: number;
+  source: "history" | "defaults";
+  history_runs: number;
+  /** Null where the server cannot name them (the fake runtime has no model). */
+  runtime: string | null;
+  model: string | null;
+  estimates: CostRange[];
+  budget_usd: number;
+  spent_usd: number;
+  left_usd: number;
+  /** Whether the configured model's high end fits what is left of the budget. */
+  fits: "yes" | "maybe" | "no";
+}
+
 /** A project member and their role (GET /projects/{slug}/members, H12-2b). */
 export interface Member {
   username: string;
@@ -889,6 +920,9 @@ export const api = {
       { by, note },
     ),
   config: () => call<ServerConfig>("GET", "/config"),
+  /** What the agent run ``run`` would cost, the budget and what is left (H13-5). */
+  costEstimate: (slug: string, run: string) =>
+    call<CostEstimate>("GET", `/projects/${enc(slug)}/cost-estimate?run=${enc(run)}`),
   reviewConfig: (slug: string) => call<ReviewConfig>("GET", `/projects/${enc(slug)}/config`),
   saveReviewConfig: (slug: string, by: string, config: ReviewConfig) =>
     call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),
