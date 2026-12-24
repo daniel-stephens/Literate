@@ -44,7 +44,8 @@ PLANTED: dict[str, tuple[str, ...]] = {
 
 class Placement(BaseModel):
     """Where one planted line went: ``page`` and the line index it was inserted at (``page``
-    ``0`` is the abstract, where the line is appended)."""
+    ``0`` is the abstract, where the line is appended; ingested pages are numbered from 1, so
+    ``0`` is never a page)."""
 
     model_config = ConfigDict(frozen=True)
 
