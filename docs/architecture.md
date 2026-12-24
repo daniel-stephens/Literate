@@ -879,6 +879,39 @@ and `LITERATE_DATA_POLICY` (text, or the path of a file) as is, or a "not writte
 a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `/data-use` outside
 `SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
 to log in.
+The page also names the host of each of the person's own model connections, and with `?project=<slug>`
+(a project they can see) the connection that project runs on; such a provider carries the
+connection's name in `connection` (`null` for the server's own runtimes).
+
+### A person's own model connections (`literate_server.connections`, H13-6a)
+
+A `ModelConnection` row belongs to one user: a name (unique per user), a kind (`openai`,
+`openai-compatible`, `anthropic`), a base URL (`openai-compatible` only), a model, the API key as a
+Fernet token (`key_token`, encrypted with `LITERATE_KEY_SECRET`, `connections.secret`; a
+comma-separated list rotates it) and its last four characters, and optional prices per million
+input and output tokens. `GET`/`POST /api/connections` and `PUT`/`DELETE /api/connections/{id}`
+work on the logged-in user's own rows only (another's is 404). They parse the body themselves so a
+refusal names fields, never values; no answer, log line or activity row holds the key. An
+`openai` or `anthropic` connection needs a key (so the server's own is never used for it); a key
+without the secret is refused with 422. On update the key changes only when one is sent (`""`
+removes it).
+
+A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
+connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
+config may keep it. When a run names no runtime or model, `runtime_chooser` asks the server's
+`connections.lookup.connection_for` for it: the row must still belong to an owner of the project,
+its address is checked again and its key decrypted (the only place a key is decrypted). It is built
+with the existing adapters (`literate.runtime.connection.ModelConnection.options`): `openai` and
+`anthropic` with the key and model, `openai-compatible` on `local` with its address. The tracker
+gets the connection's prices for its model. The cost estimate reads the row without its key:
+priced rows say `price_source: "connection"`, a row without prices `"unpriced"` (priced from the
+table or the fallback as a guess, `fits` only `maybe`), and a free one (zero prices, or an unpriced
+OpenAI-compatible server listed in `LITERATE_MODEL_HOSTS`) `"free"`.
+
+The base URL is user-supplied, so `connections.address.check_address` guards the server's network
+(`decisions/608.md`): link-local, multicast, reserved and unspecified addresses and the cloud
+metadata names are always refused; loopback and private addresses only for hosts the admin lists
+in `LITERATE_MODEL_HOSTS`; every address the name resolves to must pass, at save and again at run.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 

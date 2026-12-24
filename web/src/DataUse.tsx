@@ -86,7 +86,7 @@ function Facts({ facts }: { facts: DataUse }) {
         ) : (
           <ul>
             {providers.map((p) => (
-              <li key={p.runtime}>
+              <li key={p.connection ? `connection:${p.connection}` : p.runtime}>
                 <strong>{RUNTIME_NAMES[p.runtime] ?? p.runtime}</strong> at <code>{p.host}</code>
                 {p.on_this_server && " (on this server: nothing leaves it)"}
                 {p.default && " (used unless a project picks another)"}
