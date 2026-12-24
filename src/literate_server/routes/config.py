@@ -37,6 +37,14 @@ def may_name(request: HttpRequest, ctx: ApiContext, slug: str, connection: int |
             return
     except ReviewConfigError:
         pass  # an unreadable config.yaml is being replaced: check the connection as new
+    may_use(request, connection)
+
+
+def may_use(request: HttpRequest, connection: int | None) -> None:
+    """Refuse a model connection unless the caller is an owner of the project (403) and it is
+    theirs (422): naming it in the config, or checking it against the screening (H13-6b)."""
+    if connection is None:
+        return
     if getattr(request, "role", None) != OWNER:
         raise HttpError(403, OWNER_REFUSED)
     if not ModelConnection.objects.filter(pk=connection, owner=request.user).exists():

@@ -175,6 +175,43 @@ export interface TrialView {
   current: boolean;
 }
 
+/** One check of a model against the person's title/abstract decisions (H13-6b). */
+export interface ModelCheck {
+  model: string | null;
+  runtime: string;
+  connection: number | null;
+  connection_name: string | null;
+  by: string;
+  seed: number;
+  size: number;
+  papers: string[];
+  n: number;
+  agreement: number | null;
+  kappa: number | null;
+  disagreements: {
+    paper_id: string;
+    title: string;
+    person: "include" | "exclude" | "unsure";
+    model: "include" | "exclude" | "unsure";
+    reason: string;
+  }[];
+  not_judged: string[];
+  stopped: string | null;
+  cost_usd: number;
+  protocol_version: number;
+  guide_version: number | null;
+  time: string | null;
+}
+
+/** What to check: a runtime and model, or one of the person's own model connections. */
+export interface ModelCheckRequest {
+  runtime?: string;
+  model?: string;
+  connection?: number;
+  size?: number;
+  seed?: number;
+}
+
 export interface Draft {
   slug: string;
   checkpoint: string;
@@ -1021,6 +1058,11 @@ export const api = {
   /** Go ahead after a failed blind check, with a reason the checklist reports (H3-6). */
   acceptCheck: (slug: string, by: string, reason: string) =>
     call<{ accepted: string | null }>("POST", `/projects/${enc(slug)}/screening/check/accept`, { by, reason }),
+  /** Check a model against the person's decided papers, as a job (H13-6b). */
+  checkModel: (slug: string, by: string, body: ModelCheckRequest) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/screening/model-check`, { by, ...body }),
+  /** The latest model checks, newest first (H13-6b). */
+  modelChecks: (slug: string) => call<{ checks: ModelCheck[] }>("GET", `/projects/${enc(slug)}/screening/model-check`),
   /** Where the learning rounds stand; never a pool verdict on an unlabelled paper (H3-5). */
   rounds: (slug: string) => call<RoundsView>("GET", `/projects/${enc(slug)}/screening/rounds`),
   /** Start the next learning round as a job: the agent tries a pool, the least sure are chosen. */

@@ -30,21 +30,41 @@ from literate.core.guide import (
 )
 from literate.core.holdout import MAX_REASON as MAX_CHECK_REASON
 from literate.core.holdout import accept_check
+from literate.core.model_check import (
+    DEFAULT_SIZE,
+    MAX_SIZE,
+    MIN_DECIDED,
+    ModelCheckError,
+    model_checks,
+)
 from literate.core.overturns import (
     OVERTURN_BATCH,
     overturns,
     overturns_since_guide,
     stale_decisions,
 )
+from literate.core.review_config import load_config
 from literate.stages.filter import check_rescreen
 from literate.stages.guide_agent import check_draft
 from literate.stages.learning import check_round, rounds_view
+from literate.stages.model_check import check_ready
 
 
 class CheckAcceptance(HumanAction):
     """Body of going ahead after a failed blind check: the person's reason (H3-6)."""
 
     reason: str = Field(max_length=MAX_CHECK_REASON)
+
+
+class ModelCheckIn(HumanAction):
+    """Body of a model check (H13-6b): the model to check, as a runtime and model or one of the
+    caller's own model connections, and the sample's size and seed."""
+
+    runtime: str | None = None
+    model: str | None = Field(default=None, max_length=100)
+    connection: int | None = Field(default=None, ge=1)
+    size: int = Field(default=DEFAULT_SIZE, ge=MIN_DECIDED, le=MAX_SIZE)
+    seed: int = Field(default=0, ge=0)
 
 
 class DecisionRow(BaseModel):
@@ -237,6 +257,49 @@ def start_screening_round(ctx: ApiContext, slug: str, body: RunAgent) -> dict[st
         args = jobs.choice(body.runtime, body.model)
         name = "start a learning round"
         return start_job(ctx, project.store, name, jobs.LEARNING_ROUND, args, stage="filter")
+
+
+def model_check_job(ctx: ApiContext, slug: str, body: ModelCheckIn) -> dict[str, Any]:
+    """``POST /screening/model-check`` (202): check a model against the person's title/abstract
+    decisions, as a job (H13-6b). Refused (422) before anything is written: too few decided
+    papers, a connection named with a runtime or model, or a model that cannot start. That a
+    connection is the caller's own is the server's check (``literate_server.routes``)."""
+    if body.connection is not None and (body.runtime or body.model):
+        raise InputError("name a model connection, or a runtime and model, not both")
+    with ctx.writing(slug):
+        project = ctx.flow(slug)
+        try:
+            check_ready(project, body.size, body.seed)
+        except ModelCheckError as exc:
+            raise InputError(str(exc)) from exc
+        ctx.runtime_for(project.store, body.runtime, body.model, body.connection)  # 422 first
+        used = body.connection
+        if used is None and not (body.runtime or body.model):
+            used = load_config(project.store).connection  # the review's own, if it names one
+        name: str | None = None
+        if used is not None and ctx.connection_for is not None:
+            try:
+                name = ctx.connection_for(project.store, used, False).name
+            except ValueError as exc:
+                raise InputError(str(exc)) from exc
+        args = jobs.choice(
+            body.runtime,
+            body.model,
+            by=body.by,
+            size=body.size,
+            seed=body.seed,
+            connection=used,
+            connection_name=name,
+        )
+        return start_job(
+            ctx, project.store, "check a model", jobs.MODEL_CHECK, args, stage="filter"
+        )
+
+
+def model_check_results(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /screening/model-check``: the latest model checks, newest first (H13-6b)."""
+    checks = model_checks(ctx.store(slug))
+    return {"checks": [c.model_dump(mode="json") for c in checks]}
 
 
 def get_screening_notes(ctx: ApiContext, slug: str) -> dict[str, Any]:

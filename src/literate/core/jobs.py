@@ -46,8 +46,9 @@ _SUBMIT_LOCKS: dict[str, threading.Lock] = {}
 _SUBMIT_LOCKS_GUARD = threading.Lock()
 
 
-RuntimeChooser = Callable[[Store, str | None, str | None], tuple[Any, Any, str | None]]
-"""``(store, runtime name, model) -> (tracker, runtime, model)``: the API's ``runtime_for``."""
+RuntimeChooser = Callable[..., tuple[Any, Any, str | None]]
+"""``(store, runtime name, model[, connection]) -> (tracker, runtime, model)``: the API's
+``runtime_for``; ``connection`` (a model connection's id, H13-6b) is passed only when named."""
 
 
 @dataclass(frozen=True)
@@ -61,9 +62,14 @@ class JobEnv:
     that starts no agent jobs)."""
 
     def runtime(self, args: dict[str, Any]) -> tuple[Any, Any, str | None]:
-        """``(tracker, runtime, model)`` for the ``runtime`` and ``model`` named in ``args``."""
+        """``(tracker, runtime, model)`` for the ``runtime`` and ``model`` named in ``args``, or
+        the model ``connection`` it names (H13-6b)."""
         if self.runtime_for is None:
             raise RuntimeError("this job needs a runtime and none can be built here")
+        if args.get("connection") is not None:
+            return self.runtime_for(
+                self.store, args.get("runtime"), args.get("model"), args["connection"]
+            )
         return self.runtime_for(self.store, args.get("runtime"), args.get("model"))
 
 
