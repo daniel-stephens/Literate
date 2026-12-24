@@ -198,7 +198,8 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
               );
             })}
           </ol>
-          {current === "gather.upload" && status.papers > 0 && <NextStep {...props} search={search} />}
+          {/* with searching on, an empty library goes on too: the searches can fill it (H13-1d) */}
+          {current === "gather.upload" && <NextStep {...props} search={search} />}
           <ImportExport
             slug={slug}
             person={person}
@@ -379,8 +380,17 @@ function NextStep({ slug, person, status, start, onChanged, setError, search }: 
   return (
     <div className="gather-next">
       <span className="quiet">
-        Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name
-        {search ? ", and the agent drafts and tests a query for each database." : ", and moves on to screening."}
+        {search && papers === 0 ? (
+          <>
+            Goes on without uploaded papers, with your name: the agent drafts and tests a query for each database.
+            With no papers you already know, it cannot check that the queries find them, so upload a few first if you can.
+          </>
+        ) : (
+          <>
+            Approves the library of {papers === 1 ? "1 paper" : `${papers} papers`} with your name
+            {search ? ", and the agent drafts and tests a query for each database." : ", and moves on to screening."}
+          </>
+        )}
       </span>
       <button type="button" disabled={!named || advancing} onClick={() => void next()}>
         {search ? "Next: search the databases" : "Next: screen the papers"} <span aria-hidden="true">→</span>

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.connectors.base import searching_enabled
 from literate.core.flow import ProjectFlow
 from literate.core.jobs import JobEnv, JobRunner, job_args, job_kind, run_job
 from literate.core.machine import TransitionError, require_human
@@ -212,7 +213,9 @@ def submit_library(flow: ProjectFlow, by: str) -> UploadReport:
     Raises:
         ApprovalError: ``by`` is not a person's id.
         TransitionError: the project is not at ``gather.upload``, or it already awaits review.
-        UploadError: the library is empty. Nothing is written in any of these cases.
+        UploadError: the library is empty and searching is switched off (with searching on,
+            H13-1d, the searches can fill an empty library). Nothing is written in any of these
+            cases.
     """
     require_human(by, "submit the library")
     machine = flow.machine
@@ -224,7 +227,7 @@ def submit_library(flow: ProjectFlow, by: str) -> UploadReport:
     if machine.status == "awaiting_review":
         raise TransitionError(f"{CHECKPOINT} already awaits review")
     library = len(flow.store.list_papers())
-    if library == 0:
+    if library == 0 and not searching_enabled():
         raise UploadError("the library is empty; upload PDFs first")
     if machine.status != "drafting":
         flow.start_drafting(CHECKPOINT, by=by)

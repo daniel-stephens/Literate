@@ -120,6 +120,7 @@ def test_submit_the_library_uploaded_early(client: TestClient, tmp_path: Path) -
     assert response.json() == {"summary": "1 paper in the library", "status": "awaiting_review"}
 
 
+@pytest.mark.search_off
 def test_submit_an_empty_library_is_refused(client: TestClient, tmp_path: Path) -> None:
     flow = _at_upload(tmp_path)
     response = client.post("/projects/up/checkpoints/gather.upload/submit", json={"by": HUMAN})

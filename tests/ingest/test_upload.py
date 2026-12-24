@@ -113,6 +113,34 @@ def test_papers_uploaded_early_submit_the_library(flow: ProjectFlow, tmp_path: P
         submit_library(flow, by=HUMAN)
 
 
+def test_with_searching_on_an_empty_library_goes_on_to_the_searches(flow: ProjectFlow) -> None:
+    # H13-1d: search beside upload, not behind it (searching is on in tests unless marked off)
+    _to_upload(flow)
+    report = submit_library(flow, by=HUMAN)
+    assert report.submitted and report.library_size == 0
+    assert flow.machine.status == "awaiting_review"
+    flow.approve("gather.upload", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.search"
+    assert not [e for e in flow.store.read("events") if e.kind == "gather.skipped"]
+
+
+def test_an_empty_library_is_not_approved_once_searching_is_switched_off(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # submitted empty with searching on; the server came back with it off before the approval
+    _to_upload(flow)
+    submit_library(flow, by=HUMAN)
+    monkeypatch.setenv("LITERATE_SEARCH", "off")
+    with pytest.raises(TransitionError, match="library is empty and searching is switched off"):
+        flow.approve("gather.upload", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.upload"
+    assert flow.machine.status == "awaiting_review"
+    monkeypatch.setenv("LITERATE_SEARCH", "on")
+    flow.approve("gather.upload", by=HUMAN)
+    assert flow.machine.current_checkpoint == "gather.search"
+
+
+@pytest.mark.search_off
 def test_an_empty_library_is_not_submitted(flow: ProjectFlow) -> None:
     _to_upload(flow)
     before = flow.store.read("events")
