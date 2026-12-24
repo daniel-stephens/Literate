@@ -12,6 +12,7 @@ import pytest
 from literate.api.config import check_llm, server_config
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate_server.connections import address
 from tests.api.backends import ApiBackend
 
 HUMAN = "dana"
@@ -29,6 +30,10 @@ KEYS = (
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in KEYS:
         monkeypatch.delenv(key, raising=False)
+    # the server checks a local address before it calls it (H13-6a2): "box" is the
+    # organisation's own model server, inside the network, and no DNS is asked
+    monkeypatch.setenv(address.HOSTS_ENV, "box")
+    monkeypatch.setattr(address, "resolve", lambda host, port: ["10.0.0.9"])
 
 
 def _transport(
@@ -209,6 +214,41 @@ def test_check_route_refuses_a_non_http_address(backend: ApiBackend, tmp_path: P
     client = backend.client()
     bad = client.post("/config/llm/check", json={"runtime": "local", "base_url": "file:///etc"})
     assert bad.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("url", "words"),
+    [
+        ("http://169.254.169.254/latest", "link-local"),
+        ("http://[fe80::1]/v1", "link-local"),
+        ("http://10.0.0.5:6379/", address.HOSTS_ENV),  # a private address not on the list
+    ],
+)
+def test_the_server_never_calls_inside_its_network(
+    backend: ApiBackend, url: str, words: str
+) -> None:
+    client = backend.client()
+    client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
+    check = client.post("/config/llm/check", json={"runtime": "local", "base_url": url})
+    assert check.status_code == 422 and words in check.json()["detail"]
+    body = {"by": HUMAN, "runtime": "local", "model": "m", "base_url": url}
+    saved = client.put("/projects/demo/config", json=body)
+    assert saved.status_code == 422 and words in saved.json()["detail"]
+    assert backend.open("demo").read_config_text() is None
+
+
+def test_a_saved_local_address_is_checked_again_when_a_run_starts(
+    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = backend.client(Factory())
+    client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})
+    body = {"by": HUMAN, "runtime": "local", "model": "m", "base_url": "http://box/v1"}
+    assert client.put("/projects/demo/config", json=body).status_code == 200
+    monkeypatch.setattr(address, "resolve", lambda host, port: ["169.254.169.254"])
+    refused = client.post("/projects/demo/chat", json={"text": "hi"})
+    assert refused.status_code == 422 and "link-local" in refused.json()["detail"]
+    budget = client.put("/projects/demo/config", json={**body, "budget_usd": 1})
+    assert budget.status_code == 200  # the saved address does not block another change
 
 
 def test_check_route(backend: ApiBackend, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

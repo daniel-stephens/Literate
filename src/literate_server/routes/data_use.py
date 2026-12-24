@@ -2,8 +2,8 @@
 
 Built from the running server's own config at each request, never from a list of hosts written
 here: the model providers a project may run with (:func:`literate.api.config.server_config`'s
-ready runtimes) and each one's host, the hosts of the person's own model connections (H13-6a),
-the databases searches go to
+ready runtimes) and each one's host, the hosts of the person's own model connections and of the
+connection the project named by ``?project=`` runs on (H13-6a), the databases searches go to
 (the connectors that can run), where the files are kept (``LITERATE_FILES_DIR``, the database's
 host and the S3 bucket of the backups, ``BACKUP_BUCKET``), and the organisation's own policy,
 ``LITERATE_DATA_POLICY`` (a file's path or the text itself), shown as is. Nothing here is a
@@ -33,10 +33,13 @@ from literate.connectors import (
     scopus,
     semantic_scholar,
 )
+from literate.core.review_config import ReviewConfigError, load_config
+from literate.core.store import StoreError
 from literate.runtime import local_adapter
 from literate.runtime.connection import ModelConnection
 from literate_server.connections.lookup import as_connection
 from literate_server.connections.models import ModelConnection as ConnectionRow
+from literate_server.members import role_of
 
 log = logging.getLogger(__name__)
 
@@ -177,10 +180,19 @@ def _providers(facts: dict[str, Any]) -> list[dict[str, Any]]:
     return providers
 
 
-def _connection_providers(user: Any) -> list[dict[str, Any]]:
-    """The hosts of ``user``'s own model connections, by name."""
-    rows = ConnectionRow.objects.filter(owner=user)
-    found: list[ModelConnection] = [as_connection(row) for row in rows]
+def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> list[dict[str, Any]]:
+    """The hosts of ``user``'s own model connections and of the one ``project`` (when ``user``
+    may see it) runs on, once each."""
+    rows = {row.pk: row for row in ConnectionRow.objects.filter(owner=user)}
+    if project and role_of(user, project) is not None:
+        try:
+            named = load_config(ctx.store(project)).connection
+        except (ReviewConfigError, StoreError, ValueError):  # no such project, unreadable config
+            named = None
+        row = ConnectionRow.objects.filter(pk=named).first() if named is not None else None
+        if row is not None:
+            rows[row.pk] = row
+    found: list[ModelConnection] = [as_connection(row) for row in rows.values()]
     return [
         {
             "runtime": c.runtime,
@@ -237,6 +249,6 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     """Add ``GET /data-use`` (any logged-in person)."""
 
     @api.get("/data-use", response={200: dict[str, Any]})
-    def data_use_route(request: HttpRequest) -> dict[str, Any]:
+    def data_use_route(request: HttpRequest, project: str | None = None) -> dict[str, Any]:
         """Where this server sends a project's papers and questions."""
-        return data_use(_connection_providers(request.user))
+        return data_use(_connection_providers(ctx, request.user, project))

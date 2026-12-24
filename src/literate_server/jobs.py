@@ -57,6 +57,8 @@ from literate.core.models import Event
 from literate.core.store_api import Store
 from literate.runtime.select import make_runtime
 from literate_server.celery import app
+from literate_server.connections.address import check_address
+from literate_server.connections.lookup import connection_for
 from literate_server.store import models as m
 from literate_server.store.postgres import PostgresStore
 
@@ -296,7 +298,7 @@ def execute(pk: int, worker: str = "") -> None:
     try:
         store = _open(row)
         store.append("events", job_event(JOB_STARTED, row.job_id, row.name, row.stage))
-        env = JobEnv(store, runtime_chooser(_factory))
+        env = JobEnv(store, runtime_chooser(_factory, connection_for, check_address))
         result = to_jsonable_python(run_job(row.kind, env, row.args))
     except Exception as exc:  # the job failed: recorded, and the project accepts writes again
         log.info("job %s of %s failed: %s", row.job_id, row.project.slug, exc)

@@ -59,7 +59,8 @@ export interface CostRange {
   high_usd: number;
   /** The review's own model, listed first. */
   configured: boolean;
-  price_source: "table" | "fallback" | "free";
+  /** "connection": the review's model connection's own prices; "unpriced": a connection without prices (H13-6a). */
+  price_source: "table" | "fallback" | "free" | "connection" | "unpriced";
 }
 
 /** What an agent run would cost before it starts (GET /projects/{slug}/cost-estimate, H13-5). */
@@ -473,6 +474,8 @@ export interface ReviewConfig {
   databases: string[] | null;
   /** The review's budget in USD; null is the server's (LITERATE_BUDGET_USD, also the most allowed). */
   budget_usd?: number | null;
+  /** The id of the owner's model connection the review runs on (H13-6a); null: none. */
+  connection?: number | null;
 }
 
 /** Whether an LLM provider answered, and which models it listed. */

@@ -3,7 +3,8 @@
 Kept in ``config.yaml`` in the project folder, apart from ``project.yaml`` (the stage position),
 so a change of model never shares a write with an approval. Each change is an event, so the audit
 trail says who switched the model or turned a database off, and when. API keys never live here:
-they stay in the server's environment.
+they stay in the server's environment, or encrypted in a person's model connection on the server
+(H13-6a), which the config names by id.
 """
 
 from __future__ import annotations
@@ -49,6 +50,9 @@ class ReviewConfig(BaseModel):
     """The ``local`` runtime's OpenAI-compatible address (else ``$LITERATE_LOCAL_BASE_URL``)."""
     databases: tuple[str, ...] | None = None
     """Databases searches and lookups may use; ``None`` is every one that can run here."""
+    connection: int | None = Field(default=None, ge=1)
+    """The id of the owner's model connection on the server (H13-6a); when set, a run that names
+    no runtime or model runs on it, and ``runtime``, ``model`` and ``base_url`` are not used."""
     budget_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     """The review's spending cap in USD; ``None`` is ``$LITERATE_BUDGET_USD``, which is also the
     most any review may have (:func:`review_budget`)."""

@@ -1,6 +1,6 @@
 """A person's own model connections (H13-6a): keys encrypted at rest and never answered, logged or
-recorded; each person's own; the "Where your papers go" page names its host; and the addresses it
-may send to."""
+recorded; each person's own; a review that names one runs on it and is estimated with its prices;
+the "Where your papers go" page names its host; and the addresses it may send to."""
 
 from __future__ import annotations
 
@@ -11,10 +11,12 @@ import pytest
 from cryptography.fernet import Fernet
 from django.db import connection
 
+from literate.api.context import InputError
 from literate_server.activity.models import Activity
 from literate_server.connections import address, secret
 from literate_server.connections.models import ModelConnection
-from tests.api.backends import ApiBackend, ApiClient
+from literate_server.routes.config import NOT_YOURS
+from tests.api.backends import TEST_USER, ApiBackend, ApiClient
 
 pytestmark = pytest.mark.postgres
 
@@ -61,6 +63,10 @@ def _create(client: ApiClient, body: dict[str, Any]) -> dict[str, Any]:
     answer = client.post("connections", json=body)
     assert answer.status_code == 201, answer.text
     return dict(answer.json())
+
+
+def _name_in_config(client: ApiClient, connection_id: int | None) -> Any:
+    return client.put("projects/demo/config", json={"by": TEST_USER, "connection": connection_id})
 
 
 def test_the_key_is_encrypted_at_rest_and_never_answered_logged_or_recorded(
@@ -114,6 +120,58 @@ def test_a_persons_connections_are_their_own(backend: ApiBackend, client: ApiCli
     assert not ModelConnection.objects.exists()
 
 
+def test_only_an_owner_names_a_connection_and_only_their_own(client: ApiClient) -> None:
+    mine = _create(client, OPENAI)
+    ben = client.as_user("ben", "demo")  # a reviewer of demo
+    bens = _create(ben, {**OPENAI, "name": "Ben's"})
+    assert _name_in_config(ben, bens["id"]).status_code == 403
+    taken = _name_in_config(client, bens["id"])
+    assert taken.status_code == 422 and taken.json()["detail"] == NOT_YOURS.format(id=bens["id"])
+    assert _name_in_config(client, mine["id"]).json()["connection"] == mine["id"]
+    assert _name_in_config(ben, mine["id"]).status_code == 200  # keeping it is a reviewer's right
+
+
+def test_a_review_runs_on_its_connection_with_its_key_and_prices(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    priced = _create(client, {**OPENAI, "price_in": 7.0, "price_out": 21.0})
+    assert _name_in_config(client, priced["id"]).status_code == 200
+    store = backend.open("demo")
+    tracker, runtime, model = client.context.runtime_for(store, None, None)
+    assert runtime.name == "openai" and model == "gpt-4.1"
+    assert runtime._client.api_key == KEY  # type: ignore[attr-defined]
+    assert tracker.price_of("gpt-4.1") == (7.0, 21.0)
+    estimate = client.get("projects/demo/cost-estimate", params={"run": "scoping"}).json()
+    mine = estimate["estimates"][0]
+    assert (mine["model"], mine["price_source"], mine["configured"]) == (
+        "gpt-4.1",
+        "connection",
+        True,
+    )
+    assert mine["high_usd"] == pytest.approx((12_000 * 7 + 3_000 * 21) / 1e6 * 1.5)
+
+    local = _create(client, {**OLLAMA, "api_key": "ollama-key"})
+    _name_in_config(client, local["id"])
+    _, runtime, model = client.context.runtime_for(store, None, None)
+    assert runtime.name == "local" and model == "llama3.1"
+    assert runtime.base_url == "http://localhost:11434/v1"  # type: ignore[attr-defined]
+    assert runtime._client.api_key == "ollama-key" and runtime.free  # type: ignore[attr-defined]
+    free = client.get("projects/demo/cost-estimate", params={"run": "scoping"}).json()
+    assert free["estimates"][0]["price_source"] == "free" and free["fits"] == "yes"
+
+
+def test_an_unpriced_connection_only_maybe_fits_and_a_gone_one_is_refused(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    unpriced = _create(client, {**OPENAI, "model": "house-model"})
+    _name_in_config(client, unpriced["id"])
+    estimate = client.get("projects/demo/cost-estimate", params={"run": "scoping"}).json()
+    assert estimate["estimates"][0]["price_source"] == "unpriced" and estimate["fits"] == "maybe"
+    client.delete(f"connections/{unpriced['id']}")
+    with pytest.raises(InputError, match="no longer exists"):
+        client.context.runtime_for(backend.open("demo"), None, None)
+
+
 def test_the_data_use_page_names_a_connections_host(client: ApiClient) -> None:
     _create(client, {**OLLAMA, "name": "GPU", "base_url": "https://api.lab.example.org/v1"})
     providers = client.get("data-use").json()["providers"]
@@ -131,6 +189,9 @@ def test_the_data_use_page_names_a_connections_host(client: ApiClient) -> None:
     ]
     ben = client.as_user("ben", "demo")
     assert not [p for p in ben.get("data-use").json()["providers"] if p["connection"]]
+    _name_in_config(client, client.get("connections").json()[0]["id"])
+    seen = ben.get("data-use", params={"project": "demo"}).json()["providers"]
+    assert [p["host"] for p in seen if p["connection"]] == ["api.lab.example.org"]
 
 
 @pytest.mark.parametrize(
@@ -150,6 +211,16 @@ def test_a_connection_may_not_point_inside_the_servers_network(
 ) -> None:
     refused = client.post("connections", json={**OLLAMA, "base_url": url})
     assert refused.status_code == 422 and words in refused.json()["detail"]
+
+
+def test_an_allowed_address_that_moves_is_refused_when_the_run_starts(
+    backend: ApiBackend, client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = _create(client, {**OLLAMA, "base_url": "https://api.lab.example.org/v1"})
+    _name_in_config(client, made["id"])
+    monkeypatch.setitem(ADDRESSES, "api.lab.example.org", ["169.254.169.254"])
+    with pytest.raises(InputError, match="link-local"):
+        client.context.runtime_for(backend.open("demo"), None, None)
 
 
 def test_the_secret_rotates_and_a_lost_one_asks_for_the_key_again(

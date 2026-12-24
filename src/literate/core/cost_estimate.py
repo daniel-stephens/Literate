@@ -174,7 +174,9 @@ class ModelEstimate(BaseModel):
     high_usd: float
     configured: bool
     """The model the review would run with."""
-    price_source: Literal["table", "fallback", "free"]
+    price_source: Literal["table", "fallback", "free", "connection", "unpriced"]
+    """``connection``: the model connection's own prices; ``unpriced``: a connection without
+    prices, priced from the table (or the fallback) as a guess (H13-6a)."""
 
 
 class CostEstimate(BaseModel):
@@ -234,12 +236,16 @@ def estimate_run(
     runtime: str | None,
     model: str | None,
     free: bool = False,
+    connection: Literal["connection", "unpriced"] | None = None,
 ) -> CostEstimate:
     """The cost estimate of ``run`` on ``store``, priced with ``tracker``'s prices and budget.
 
     ``model`` is the model the review would run with (``None`` when the runtime names none);
     ``free`` when its runtime costs nothing (the ``local`` runtime on the person's machine): the
     configured row is then zero, named ``model`` or ``"local"``, and the run fits.
+    ``connection`` when the review runs on a model connection that is not free (H13-6a): the
+    configured row's price source is ``connection`` (its prices are in ``tracker``) or
+    ``unpriced``, and an unpriced run only ``maybe`` fits.
 
     Raises:
         KeyError: ``run`` is not one of :data:`RUNS`.
@@ -251,9 +257,11 @@ def estimate_run(
 
     def priced(name: str, configured: bool) -> ModelEstimate:
         cost = 0.0 if configured and free else items * tracker.cost_of(name, t_in, t_out)
-        source: Literal["table", "fallback", "free"] = "table"
+        source: Literal["table", "fallback", "free", "connection", "unpriced"] = "table"
         if configured and free:
             source = "free"
+        elif configured and connection is not None:
+            source = connection
         elif not tracker.is_known_model(name):
             source = "fallback"
         return ModelEstimate(
@@ -287,5 +295,9 @@ def estimate_run(
         budget_usd=tracker.budget_usd,
         spent_usd=round(tracker.spent_usd, 6),
         left_usd=round(left, 6),
-        fits=fits(mine.low_usd, mine.high_usd, left) if mine is not None else "maybe",
+        fits=(
+            fits(mine.low_usd, mine.high_usd, left)
+            if mine is not None and mine.price_source != "unpriced"
+            else "maybe"
+        ),
     )
