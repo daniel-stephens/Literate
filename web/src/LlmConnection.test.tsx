@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LlmConnection, { LlmPill } from "./LlmConnection";
-import type { LlmCheck, ReviewConfig, ServerConfig } from "./api";
+import type { LlmCheck, ModelConnection, ReviewConfig, ServerConfig } from "./api";
 import { clearLlmChecks } from "./llmStatus";
 
 const SERVER: ServerConfig = {
@@ -20,6 +20,10 @@ const SERVER: ServerConfig = {
   connectors: [],
   problems: [],
 };
+
+const MINE: ModelConnection[] = [
+  { id: 7, name: "Lab server", kind: "openai-compatible", model: "llama3.1", base_url: "https://models.example.org/v1", host: "models.example.org", has_key: false, key_last4: null, price_in: null, price_out: null, free: true },
+];
 
 function answer(overrides: Partial<LlmCheck> = {}): LlmCheck {
   return { runtime: "openai", active: true, reason: null, model: null, model_listed: null, models: ["gpt-4o-mini"], base_url: null, ms: 120, ...overrides };
@@ -48,6 +52,7 @@ function stub(review: ReviewConfig, check: (body: { runtime: string | null; mode
         return json(saved);
       }
       if (url === "/api/projects/demo/config") return json(saved);
+      if (url === "/api/connections") return json(MINE);
       return new Response(JSON.stringify({ detail: "no" }), { status: 404 });
     }),
   );
@@ -111,7 +116,7 @@ describe("LlmConnection", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(puts).toEqual([
-        { by: "dana", runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1", databases: ["arxiv"], budget_usd: null },
+        { by: "dana", runtime: "local", model: "qwen2.5:7b", base_url: "http://localhost:1234/v1", databases: ["arxiv"], budget_usd: null, connection: null },
       ]),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -287,6 +292,72 @@ describe("LlmConnection", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("LlmConnection: a named model connection (H13-6c)", () => {
+  it("lets an owner name one of their connections for the review, and clear it", async () => {
+    const { puts } = stub(DEFAULT_CONFIG, () => answer());
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    const choice = within(dialog).getByRole("combobox", { name: "Model connection" });
+    await within(dialog).findByRole("option", { name: "Lab server · llama3.1 (yours)" });
+    await userEvent.selectOptions(choice, "7");
+    expect(within(dialog).getByText(/Runs use the model connection Lab server \(llama3.1\), not the provider and model below/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: "Provider" })).toBeDisabled(); // not silently ignored
+    expect(within(dialog).getByRole("combobox", { name: "Model" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts.at(-1)).toMatchObject({ by: "dana", connection: 7 }));
+    expect(await screen.findByText("LLM connection: runs on model connection Lab server (llama3.1)")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
+    const again = screen.getByRole("dialog");
+    expect(within(again).getByRole("combobox", { name: "Model connection" })).toHaveValue("7");
+    await userEvent.selectOptions(within(again).getByRole("combobox", { name: "Model connection" }), "");
+    expect(within(again).getByRole("combobox", { name: "Provider" })).toBeEnabled();
+    await userEvent.click(within(again).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts.at(-1)).toMatchObject({ by: "dana", connection: null }));
+  });
+
+  it("shows a reviewer the named connection, and does not let them change it", async () => {
+    const { puts } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer());
+    render(<LlmConnection slug="demo" person="lee" role="reviewer" />);
+    expect(await screen.findByText("LLM connection: runs on model connection connection 7, an owner's")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("combobox", { name: "Model connection" })).not.toBeInTheDocument();
+    expect(within(dialog).getByText("This review runs on connection 7, an owner's. Only an owner can change or clear it.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: "Provider" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(puts).toEqual([]);
+  });
+});
+
+describe("LlmConnection: the status bar while a connection is named (H13-6c)", () => {
+  it("names the connection with no verdict on the review's runtime and no Test button", async () => {
+    const { checks } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer({ active: false, reason: "no key" }));
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    const bar = await screen.findByRole("region", { name: "LLM connection" });
+    expect(await within(bar).findByText("LLM connection: runs on model connection Lab server (llama3.1)")).toBeInTheDocument();
+    expect(bar).toHaveTextContent("Not tested here: this page tests a provider and model, not a model connection.");
+    expect(bar).not.toHaveTextContent(/Active|Not connected|Checking|no key/);
+    expect(within(bar).queryByRole("button", { name: "Test" })).not.toBeInTheDocument();
+    expect(checks).toEqual([]); // the review's runtime and model are not tested
+  });
+
+  it("keeps a connection another owner named when an owner saves the dialog", async () => {
+    const { puts } = stub({ ...DEFAULT_CONFIG, connection: 8 }, () => answer());
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByRole("option", { name: "Lab server · llama3.1 (yours)" });
+    expect(within(dialog).getByRole("combobox", { name: "Model connection" })).toHaveValue("8");
+    expect(within(dialog).getByRole("option", { name: "connection 8, an owner's" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts.at(-1)).toMatchObject({ by: "dana", connection: 8 }));
   });
 });
 

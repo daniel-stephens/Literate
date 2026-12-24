@@ -3,14 +3,38 @@
 // local server, a model dropdown filled from what the provider lists, and Test connection.
 // LlmPill is the same status, small, for the stage header.
 import { useEffect, useRef, useState } from "react";
-import { api, type ApiError, type LlmCheck, type ReviewConfig, type ServerConfig } from "./api";
+import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "./api";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
-import { useCanAct } from "./access";
+import { useCanAct, type Role } from "./access";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
   "this model cannot call tools, which every Literate agent needs; choose one that can (for example llama3.1, qwen2.5 or mistral-nemo)";
+
+/** A named connection in words: by its name where the caller can see it, else by its number. */
+function connectionLabel(id: number, mine: ModelConnection[]): string {
+  const found = mine.find((c) => c.id === id);
+  return found ? `${found.name} (${found.model})` : `connection ${id}, an owner's`;
+}
+
+/** The caller's own model connections, for an owner (empty for anyone else, or before they load). */
+function useMyConnections(owner: boolean): { mine: ModelConnection[]; error: string | null } {
+  const [mine, setMine] = useState<ModelConnection[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!owner) return;
+    let current = true;
+    api.connections().then(
+      (found) => current && setMine(Array.isArray(found) ? found : []),
+      (err: Error) => current && setError(err.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [owner]);
+  return { mine, error };
+}
 
 function describe(config: ReviewConfig, server: ServerConfig | null): string {
   const runtime = config.runtime ?? server?.default_runtime ?? null;
@@ -74,10 +98,14 @@ export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void })
 }
 
 /** The status bar for the Project page, with the modal that changes the connection. */
-export default function LlmConnection({ slug, person }: { slug: string; person: string }) {
+export default function LlmConnection({ slug, person, role }: { slug: string; person: string; role?: Role }) {
   const { config, error: configError } = useReviewConfig(slug);
   const server = useServerConfig();
-  const { result, checking, error, recheck } = useLlmStatus(config);
+  const owner = role === "owner";
+  const { mine, error: mineError } = useMyConnections(owner);
+  const named = config?.connection ?? null;
+  // the status check tests the review's runtime and model, which runs do not use while a connection is named
+  const { result, checking, error, recheck } = useLlmStatus(named === null ? config : null);
   const [open, setOpen] = useState(false);
   if (configError) {
     return (
@@ -86,28 +114,46 @@ export default function LlmConnection({ slug, person }: { slug: string; person: 
       </p>
     );
   }
-  const { tone, word } = stateOf(result, checking, error);
+  const { tone, word } = named === null ? stateOf(result, checking, error) : { tone: "", word: "" };
   return (
     <section className={`llm-bar ${tone}`} aria-label="LLM connection">
       <span className="dot" aria-hidden="true" />
-      <div className="llm-bar-text">
-        <strong>LLM connection: {word}</strong>
-        <span className="hint">
-          {config ? describe(config, server) : "Loading…"}
-          {result && !result.active && result.reason ? ` — ${result.reason}` : ""}
-          {result?.active && result.model_listed === false ? ` — the provider does not list ${result.model}` : ""}
-          {result?.active && result.tools === false ? ` — ${NO_TOOLS}` : ""}
-          {error ? ` — ${error}` : ""}
-        </span>
-      </div>
-      <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
-        {checking ? "Testing…" : "Test"}
-      </button>
+      {named !== null ? (
+        <div className="llm-bar-text">
+          <strong>LLM connection: runs on model connection {connectionLabel(named, mine)}</strong>
+          <span className="hint">Not tested here: this page tests a provider and model, not a model connection.</span>
+        </div>
+      ) : (
+        <div className="llm-bar-text">
+          <strong>LLM connection: {word}</strong>
+          <span className="hint">
+            {config ? describe(config, server) : "Loading…"}
+            {result && !result.active && result.reason ? ` — ${result.reason}` : ""}
+            {result?.active && result.model_listed === false ? ` — the provider does not list ${result.model}` : ""}
+            {result?.active && result.tools === false ? ` — ${NO_TOOLS}` : ""}
+            {error ? ` — ${error}` : ""}
+          </span>
+        </div>
+      )}
+      {named === null && (
+        <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
+          {checking ? "Testing…" : "Test"}
+        </button>
+      )}
       <button type="button" className="small" disabled={config === null} onClick={() => setOpen(true)}>
         Change…
       </button>
       {open && config && (
-        <LlmModal slug={slug} person={person} config={config} server={server} onClose={() => setOpen(false)} />
+        <LlmModal
+          slug={slug}
+          person={person}
+          config={config}
+          server={server}
+          owner={owner}
+          mine={mine}
+          mineError={mineError}
+          onClose={() => setOpen(false)}
+        />
       )}
     </section>
   );
@@ -118,14 +164,22 @@ function LlmModal({
   person,
   config,
   server,
+  owner,
+  mine,
+  mineError,
   onClose,
 }: {
   slug: string;
   person: string;
   config: ReviewConfig;
   server: ServerConfig | null;
+  /** Whether the caller owns the review: only an owner names or clears a connection. */
+  owner: boolean;
+  mine: ModelConnection[];
+  mineError: string | null;
   onClose: () => void;
 }) {
+  const [connection, setConnection] = useState<number | null>(config.connection ?? null);
   const [runtime, setRuntime] = useState(config.runtime ?? "");
   const [baseUrl, setBaseUrl] = useState(config.base_url ?? "");
   const [model, setModel] = useState(config.model ?? "");
@@ -195,6 +249,7 @@ function LlmModal({
       runtime: runtime || null,
       model: model.trim() || null,
       base_url: local && runtime ? baseUrl.trim() || null : null,
+      connection, // only an owner can change it; the server keeps one already named
     };
     try {
       const stored = await api.saveReviewConfig(slug, person.trim(), next);
@@ -221,11 +276,49 @@ function LlmModal({
         <p className="hint">
           Every agent in this review uses it. API keys stay in the server's <code>.env</code>.
         </p>
+        {owner ? (
+          <label className="field">
+            Model connection
+            <select
+              ref={first}
+              aria-label="Model connection"
+              value={connection === null ? "" : String(connection)}
+              onChange={(e) => setConnection(e.target.value === "" ? null : Number(e.target.value))}
+            >
+              <option value="">None: the provider and model below</option>
+              {mine.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} · {c.model} (yours)
+                </option>
+              ))}
+              {config.connection != null && !mine.some((c) => c.id === config.connection) && (
+                <option value={config.connection}>{connectionLabel(config.connection, mine)}</option>
+              )}
+            </select>
+            <span className="hint">
+              One of your own model connections, with your key; set them up under Model connections.
+              {mineError ? ` Your connections cannot be read: ${mineError}` : ""}
+            </span>
+          </label>
+        ) : (
+          config.connection != null && (
+            <p className="notice" role="status">
+              This review runs on {connectionLabel(config.connection, mine)}. Only an owner can change or clear it.
+            </p>
+          )
+        )}
+        {connection !== null && (
+          <p className="notice" role="status">
+            Runs use the model connection {connectionLabel(connection, mine)}, not the provider and model below.
+            {owner ? " Choose None above to use them." : ""}
+          </p>
+        )}
         <label className="field">
           Provider
           <select
-            ref={first}
+            ref={owner ? undefined : first}
             value={runtime}
+            disabled={connection !== null}
             onChange={(e) => {
               setRuntime(e.target.value);
               setModel("");
@@ -250,6 +343,7 @@ function LlmModal({
             Server address
             <input
               value={baseUrl}
+              disabled={connection !== null}
               placeholder={info?.base_url ?? "http://localhost:11434/v1"}
               onChange={(e) => {
                 setBaseUrl(e.target.value);
@@ -265,6 +359,7 @@ function LlmModal({
             aria-label="Model"
             list="llm-model-options"
             value={model}
+            disabled={connection !== null}
             placeholder={info?.default_model ?? (local ? "Type a model name, or test to list the server's models" : "the provider's default")}
             onChange={(e) => {
               const next = e.target.value;
@@ -319,14 +414,18 @@ function LlmModal({
         )}
         {!named && <p className="error">Enter your name above to change the connection.</p>}
         <div className="modal-actions">
-          <button type="button" className="secondary" disabled={testing} onClick={() => void test()}>
+          <button type="button" className="secondary" disabled={testing || connection !== null} onClick={() => void test()}>
             {testing ? "Testing…" : "Test connection"}
           </button>
           <span className="spacer" />
           <button type="button" className="secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" disabled={!named || saving || (local && !!runtime && !model.trim())} onClick={() => void save()}>
+          <button
+            type="button"
+            disabled={!named || saving || (!owner && connection !== null) || (connection === null && local && !!runtime && !model.trim())}
+            onClick={() => void save()}
+          >
             Save
           </button>
         </div>

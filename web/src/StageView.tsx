@@ -291,7 +291,7 @@ export default function StageView({ slug, person, view: shownView, onView, onRol
 
           {viewing === "project" && (
             <div className="connections">
-              <LlmConnection slug={slug} person={person} />
+              <LlmConnection slug={slug} person={person} role={status.role} />
               {searchOn(status) && <DatabaseConnection slug={slug} person={person} />}
             </div>
           )}
