@@ -174,6 +174,21 @@ def test_an_unpriced_connection_only_maybe_fits_and_a_gone_one_is_refused(
         client.context.runtime_for(backend.open("demo"), None, None)
 
 
+def test_a_connection_whose_owner_no_longer_owns_the_project_is_refused(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    """Made a reviewer (another person owns it now), the connection's owner no longer pays."""
+    made = _create(client, OPENAI)
+    _name_in_config(client, made["id"])
+    client.context.runtime_for(backend.open("demo"), None, None)  # runs while dana owns it
+    backend.own("demo", "lee")  # a second owner, so dana is not the last one
+    backend.own("demo", TEST_USER, "reviewer")
+    with pytest.raises(InputError, match="no longer owns the project"):
+        client.context.runtime_for(backend.open("demo"), None, None)
+    estimate = client.get("projects/demo/cost-estimate", params={"run": "scoping"})
+    assert estimate.status_code == 422 and "no longer owns" in estimate.json()["detail"]
+
+
 def test_the_data_use_page_names_a_connections_host(client: ApiClient) -> None:
     _create(client, {**OLLAMA, "name": "GPU", "base_url": "https://api.lab.example.org/v1"})
     providers = client.get("data-use").json()["providers"]
