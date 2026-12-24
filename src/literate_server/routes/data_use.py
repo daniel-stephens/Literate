@@ -68,7 +68,7 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         "Gap analysis",
         ("gather.gaps",),
         "the questions and criteria, and the title, year, venue and abstract of every paper in"
-        " the library; not your brief, chat, notes or decisions",
+        " the library (as many as fit in one message); not your brief, chat, notes or decisions",
     ),
     (
         "Screening",

@@ -135,9 +135,10 @@ def gap_request(store: Store, protocol_version: int, papers: list[str]) -> str:
         [
             "Say what this library lacks for this protocol.",
             f"The adopted protocol (v{protocol_version}):\n{data_text(protocol.rstrip())}",
-            f"The library ({len(papers)} papers):\n<library>\n"
+            # <papers>: a tag data_text neutralises, so a title cannot close the block early
+            f"The library ({len(papers)} papers):\n<papers>\n"
             + data_text("\n".join(blocks))
-            + f"{more}\n</library>",
+            + f"{more}\n</papers>",
         ]
     )
 

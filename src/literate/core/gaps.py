@@ -19,8 +19,8 @@ import jsonschema
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from literate.core.decisions import require_person
-from literate.core.machine import TransitionError
+from literate.core.decisions import DecisionError, is_person
+from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Event
 from literate.core.store_api import Store
 
@@ -29,8 +29,6 @@ MAX_TERMS = 10
 MAX_TERM = 200
 MAX_TEXT = 1000
 MAX_NOTE = 1000
-STAGE = "gather"
-"""The stage the analysis and its decisions are recorded under."""
 GAP_ACCEPTED = "gap.accepted"
 GAP_DISMISSED = "gap.dismissed"
 _NOT_BLANK = r"\S"
@@ -205,16 +203,25 @@ def decide_gap(
 
     Raises:
         DecisionError: ``by`` is not a person's id.
-        TransitionError: there is no analysis, or ``version`` is not the latest.
+        TransitionError: there is no analysis, ``version`` is not the latest, or the protocol
+            was amended since the analysis was made (its gaps were measured against another
+            scope: run it again).
         GapError: the analysis has no such gap, or the note is too long.
     """
-    require_person(by)
+    if not is_person(by):
+        raise DecisionError(f"accepting or dismissing a gap needs a person's id, got {by!r}")
     latest = latest_analysis(store)
     if latest is None:
         raise TransitionError("there is no gap analysis to decide on; run it first")
     if version != latest[0]:
         raise TransitionError(
             f"gap analysis v{version} is not the latest (v{latest[0]}); decide on the latest"
+        )
+    adopted = store.meta.protocol_version
+    if latest[1].protocol_version != adopted:
+        raise TransitionError(
+            f"gap analysis v{version} was made for protocol v{latest[1].protocol_version}; the "
+            f"protocol is now v{adopted}: run the gap analysis again"
         )
     if gap not in {g.id for g in latest[1].gaps}:
         raise GapError(f"gap analysis v{version} has no gap {gap!r}")
@@ -225,7 +232,7 @@ def decide_gap(
         "events",
         Event(
             kind=GAP_ACCEPTED if decision == "accepted" else GAP_DISMISSED,
-            stage=STAGE,
+            stage=StageMachine(store).current_checkpoint,  # as the analysis's own events
             by=by,
             data={"version": version, "gap": gap, "note": text or None},
         ),
