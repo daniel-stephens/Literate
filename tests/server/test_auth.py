@@ -133,7 +133,10 @@ def test_a_write_with_a_session_but_without_the_csrf_token_is_refused(
     assert refused.json() == {"detail": CSRF_FAILED}
     wrong = client.post("projects", json=body, headers={"X-CSRFToken": "x" * 32})
     assert wrong.status_code == 403
-    assert client.get("projects").json() == {"projects": []}  # nothing was written
+    assert client.get("projects").json() == {
+        "projects": [],
+        "attempt_of": {},
+    }  # nothing was written
     assert client.post("projects", json=body).status_code == 201  # with the token
 
 

@@ -48,6 +48,16 @@ def attempt_of(project: Project) -> dict[str, Any] | None:
     return {"slug": parent, "point": project.branch_point}
 
 
+def parents(slugs: list[str]) -> dict[str, str]:
+    """The slug each attempt among ``slugs`` was branched from (projects that are not attempts are
+    left out), for the project list to show attempts under their original (H13-4b)."""
+    return dict(
+        Project.objects.filter(slug__in=slugs, attempt_of__isnull=False).values_list(
+            "slug", "attempt_of__slug"
+        )
+    )
+
+
 def entry(project: Project, parent: str | None) -> dict[str, Any]:
     """One project of a family: its slug and name, who made it and when, its ``parent`` and
     branch point (``None`` for the first project), and where it stands (the stored meta's

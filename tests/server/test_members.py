@@ -45,13 +45,13 @@ def test_creating_a_project_makes_the_caller_its_owner(backend: ApiBackend) -> N
     assert client.post("projects", json=NEW).status_code == 201
     assert _role("demo", "ana") == "owner"
     assert list(Membership.objects.values_list("user__username", "role")) == [("ana", "owner")]
-    assert client.get("projects").json() == {"projects": ["demo"]}
+    assert client.get("projects").json() == {"projects": ["demo"], "attempt_of": {}}
 
 
 def test_another_person_does_not_see_the_project_and_gets_404(backend: ApiBackend) -> None:
     ana, ben = _client(backend, "ana"), _client(backend, "ben")
     assert ana.post("projects", json=NEW).status_code == 201
-    assert ben.get("projects").json() == {"projects": []}
+    assert ben.get("projects").json() == {"projects": [], "attempt_of": {}}
     missing = ben.get("projects/ghost")
     for answer in (ben.get("projects/demo"), ben.get("projects/demo/events?follow=false")):
         assert answer.status_code == 404
@@ -66,7 +66,7 @@ def test_a_read_only_member_reads_but_cannot_write(backend: ApiBackend) -> None:
     backend.create("demo")
     backend.own("demo", "rita", members.READ_ONLY)
     rita = _client(backend, "rita")
-    assert rita.get("projects").json() == {"projects": ["demo"]}
+    assert rita.get("projects").json() == {"projects": ["demo"], "attempt_of": {}}
     assert rita.get("projects/demo").status_code == 200
     assert rita.get("projects/demo/events?follow=false").status_code == 200
     refused = rita.post("projects/demo/checkpoints/project/approve", json={"by": "rita"})
@@ -107,10 +107,10 @@ def test_a_superuser_sees_every_project(backend: ApiBackend) -> None:
     backend.create("orphan")
     Membership.objects.filter(project__slug="orphan").delete()  # made before H12-2: no members
     admin = _client(backend, "root", admin=True)
-    assert admin.get("projects").json() == {"projects": ["mine", "orphan"]}
+    assert admin.get("projects").json() == {"projects": ["mine", "orphan"], "attempt_of": {}}
     assert admin.get("projects/orphan").status_code == 200
     tester = backend.client()
-    assert tester.get("projects").json() == {"projects": ["mine"]}
+    assert tester.get("projects").json() == {"projects": ["mine"], "attempt_of": {}}
     assert tester.get("projects/orphan").status_code == 404
 
 
