@@ -30,9 +30,27 @@ export function warningText(data: string | undefined): string | null {
 /**
  * The cost of the agent run ``run`` beside its button before it starts (range on the review's
  * model, budget, what is left, whether it fits, other models in a disclosure), and the budget
- * warnings while ``running``. Renders nothing when the estimate cannot be had.
+ * warnings while ``running``; ``size`` for a run that takes one. Renders nothing when the
+ * estimate cannot be had.
  */
-export function CostEstimate({ slug, run, running = false }: { slug: string; run: string; running?: boolean }) {
+export function CostEstimate({
+  slug,
+  run,
+  running = false,
+  size,
+  label = "Cost estimate",
+  warnings: showWarnings = true,
+}: {
+  slug: string;
+  run: string;
+  running?: boolean;
+  /** The size asked for, for a run that takes one (a model check). */
+  size?: number;
+  /** The estimate's name for a screen reader, where a page shows more than one. */
+  label?: string;
+  /** False where another estimate on the page already shows the run's budget warnings. */
+  warnings?: boolean;
+}) {
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [wasRunning, setWasRunning] = useState(running);
@@ -45,7 +63,7 @@ export function CostEstimate({ slug, run, running = false }: { slug: string; run
     if (running) return;
     let live = true;
     api
-      .costEstimate(slug, run)
+      .costEstimate(slug, run, size)
       .then((answer) => {
         if (live) setEstimate(answer && Array.isArray(answer.estimates) ? answer : null);
       })
@@ -55,7 +73,7 @@ export function CostEstimate({ slug, run, running = false }: { slug: string; run
     return () => {
       live = false;
     };
-  }, [slug, run, running]);
+  }, [slug, run, running, size]);
 
   useProjectEvents(slug, (kind, data) => {
     if (kind !== "budget.warning") return;
@@ -69,15 +87,17 @@ export function CostEstimate({ slug, run, running = false }: { slug: string; run
 
   return (
     <div className="cost-estimate">
-      <div role="status" aria-label="Budget warnings during the run">
-        {warnings.map((text) => (
-          <p key={text} className="warning">
-            <strong>Budget warning:</strong> {text}
-          </p>
-        ))}
-      </div>
+      {showWarnings && (
+        <div role="status" aria-label="Budget warnings during the run">
+          {warnings.map((text) => (
+            <p key={text} className="warning">
+              <strong>Budget warning:</strong> {text}
+            </p>
+          ))}
+        </div>
+      )}
       {!running && estimate && (
-        <section aria-label="Cost estimate">
+        <section aria-label={label}>
           <p>
             {mine
               ? `Estimated cost on ${mine.model}: ${range(mine.low_usd, mine.high_usd)} for ${items}.`

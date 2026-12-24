@@ -25,9 +25,10 @@ export async function logIn(page: Page, user = process.env.LITERATE_E2E_USER ?? 
   await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
 }
 
-/** Create a review of ``type`` from the home page and approve its settings. */
-export async function startReview(page: Page, type: "Scoping" | "Systematic"): Promise<string> {
-  const title = `${type} journey ${Date.now()}`; // a new project id on every run
+/** Create a review of ``type`` from the home page and approve its settings; ``journey`` names it
+ * apart from another journey of the same type started in the same millisecond. */
+export async function startReview(page: Page, type: "Scoping" | "Systematic", journey: string = type): Promise<string> {
+  const title = `${journey} journey ${Date.now()}`; // a new project id on every run
   // the page may talk to the UI's own server only: no other host is ever reached
   await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
   await page.goto("/");
