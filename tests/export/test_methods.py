@@ -20,6 +20,7 @@ from literate.core.calibration import calibration_report
 from literate.core.decisions import FILTER_AGENT, FULLTEXT_AGENT
 from literate.core.flow import ProjectFlow
 from literate.core.guide import Guide, GuideRule, guide_to_yaml
+from literate.core.model_check import MODEL_CHECK_AGENT
 from literate.core.models import (
     Answer,
     Appraisal,
@@ -556,7 +557,7 @@ def test_the_role_table_uses_the_agents_own_ids() -> None:
     ids = {
         scoping.AGENT_ID, search.AGENT_ID, snowball.AGENT_ID, FILTER_AGENT, guide_agent.AGENT_ID,
         FULLTEXT_AGENT, review.AGENT_ID, appraisal.AGENT_ID, synthesis_plan.PLAN_AGENT,
-        synthesis_plan.CERTAINTY_AGENT, synthesis.AGENT_ID, chat.AGENT_ID,
+        synthesis_plan.CERTAINTY_AGENT, synthesis.AGENT_ID, chat.AGENT_ID, MODEL_CHECK_AGENT,
     }  # fmt: skip
     assert {role for role, _ in AGENT_ROLES} == ids | {"criteria-trial"}
 

@@ -149,12 +149,14 @@ def trial_screen(
     model: str | None = None,
     seed: int | None = None,
     send_back_notes: bool = True,
+    agent_id: str = AGENT_ID,
 ) -> tuple[TrialRow | None, float]:
     """What the filter agent would decide on one paper, recording no decision.
 
     The filter's prompt, schema and read-only tools, with ``guide`` after the criteria; a failed
     output is tried once more, as screening does (H7-1). Each call is recorded (``agent.run``,
-    costs) under ``checkpoint``.
+    costs) under ``checkpoint``, by ``agent_id`` (another id keeps a model check's runs out of the
+    filter agent's history, H13-6b).
 
     Returns:
         The row (``None`` when the budget stopped it before a verdict) and what it cost.
@@ -179,11 +181,11 @@ def trial_screen(
             model=model,
             max_turns=8,
             seed=seed,
-            by=AGENT_ID,
+            by=agent_id,
             send_back_notes=send_back_notes,
         )
         result, usage_known = run_agent(runtime, task, tools, tracker)
-        record_agent_run(store, checkpoint, AGENT_ID, result, usage_known=usage_known)
+        record_agent_run(store, checkpoint, agent_id, result, usage_known=usage_known)
         cost += result.cost_usd
         if result.stop_reason == "budget":
             return None, cost
