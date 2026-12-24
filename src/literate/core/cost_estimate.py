@@ -212,6 +212,8 @@ def tokens_per_item(store: Store, kind: RunKind) -> tuple[int, int, int] | None:
         for e in store.read("events")
         if e.kind == AGENT_RUN and e.stage == kind.checkpoint and e.by == kind.agent
     ]
+    # a run with no recorded usage is dropped, but its item (if it decided one) still counts in
+    # `done` below, pulling the mean down a little; rare, since a run that raised decides nothing
     runs = [r for r in runs if r[0] + r[1] > 0]
     if not runs:
         return None
