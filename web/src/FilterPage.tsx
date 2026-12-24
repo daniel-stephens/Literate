@@ -183,7 +183,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
         />
       )}
       {current && status.status !== "approved" && status.status !== "awaiting_review" && (
-        <CostEstimate slug={slug} run="filter" running={jobId !== null} />
+        <CostEstimate slug={slug} run="filter" running={jobId !== null || status.status === "drafting"} />
       )}
       {current && facts.check && (
         <BlindCheck

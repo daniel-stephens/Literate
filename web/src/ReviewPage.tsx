@@ -259,7 +259,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
         />
       )}
       {current && status.status !== "approved" && status.status !== "awaiting_review" && (
-        <CostEstimate slug={slug} run="review" running={jobId !== null} />
+        <CostEstimate slug={slug} run="review" running={jobId !== null || status.status === "drafting"} />
       )}
       {rows.length === 0 ? (
         <p className="quiet">No paper is included, so there is nothing to review.</p>

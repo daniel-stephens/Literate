@@ -217,7 +217,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
           </section>
         ) : null)}
       {current && status.status !== "approved" && status.status !== "awaiting_review" && (
-        <CostEstimate slug={slug} run="filter.fulltext" running={jobId !== null} />
+        <CostEstimate slug={slug} run="filter.fulltext" running={jobId !== null || status.status === "drafting"} />
       )}
       {dualError && (
         <p className="error" role="alert">

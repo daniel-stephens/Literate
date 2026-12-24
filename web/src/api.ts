@@ -72,8 +72,9 @@ export interface CostEstimate {
   tokens_out_per_item: number;
   source: "history" | "defaults";
   history_runs: number;
-  runtime: string;
-  model: string;
+  /** Null where the server cannot name them (the fake runtime has no model). */
+  runtime: string | null;
+  model: string | null;
   estimates: CostRange[];
   budget_usd: number;
   spent_usd: number;

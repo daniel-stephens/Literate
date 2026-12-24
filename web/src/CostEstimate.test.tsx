@@ -41,7 +41,7 @@ describe("CostEstimate", () => {
     const panel = await screen.findByRole("region", { name: "Cost estimate" });
     expect((fetch.mock.calls as unknown[][])[0][0]).toBe("/api/projects/demo/cost-estimate?run=review");
     expect(panel).toHaveTextContent("Estimated cost on gpt-4o-mini: under $0.01 to $0.50 for 1 paper. Budget $5.00, $0.40 left.");
-    expect(panel).toHaveTextContent("It may not fit: the high estimate is more than what is left");
+    expect(panel).toHaveTextContent("It may not fit the budget: the high estimate is more than the $0.40 left");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("On other models").closest("details")).not.toHaveAttribute("open");
     expect(panel).toHaveTextContent("gpt-4o: $1.00 to $2.00");
@@ -68,7 +68,9 @@ describe("CostEstimate", () => {
 
   it("hides the estimate during a run and shows each budget warning once", async () => {
     answer(ESTIMATE);
-    render(<CostEstimate slug="demo" run="review" running />);
+    const { rerender } = render(<CostEstimate slug="demo" run="review" />);
+    expect(await screen.findByRole("region", { name: "Cost estimate" })).toBeInTheDocument();
+    rerender(<CostEstimate slug="demo" run="review" running />);
     const record = (threshold: number, message: string) =>
       JSON.stringify({ kind: "budget.warning", data: { threshold, budget_usd: 5, spent_usd: 4, message } });
     act(() => {

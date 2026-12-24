@@ -27,6 +27,11 @@ export function warningText(data: string | undefined): string | null {
   }
 }
 
+/**
+ * The cost of the agent run ``run`` beside its button before it starts (range on the review's
+ * model, budget, what is left, whether it fits, other models in a disclosure), and the budget
+ * warnings while ``running``. Renders nothing when the estimate cannot be had.
+ */
 export function CostEstimate({ slug, run, running = false }: { slug: string; run: string; running?: boolean }) {
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -76,7 +81,7 @@ export function CostEstimate({ slug, run, running = false }: { slug: string; run
           <p>
             {mine
               ? `Estimated cost on ${mine.model}: ${range(mine.low_usd, mine.high_usd)} for ${items}.`
-              : `No price for the ${estimate.runtime} runtime, so no estimate for ${items}.`}{" "}
+              : `No price for the ${estimate.runtime ?? "current"} runtime, so no estimate for ${items}.`}{" "}
             Budget {usd(estimate.budget_usd)}, {usd(estimate.left_usd)} left.
           </p>
           {estimate.fits === "no" && (
@@ -86,8 +91,9 @@ export function CostEstimate({ slug, run, running = false }: { slug: string; run
             </p>
           )}
           {estimate.fits === "maybe" && mine && (
-            <p className="hint">
-              It may not fit: the high estimate is more than what is left, so it could stop before it ends.
+            <p className="warning">
+              <strong>It may not fit the budget:</strong> the high estimate is more than the {usd(estimate.left_usd)} left, so
+              the run could stop before it ends.
             </p>
           )}
           {others.length > 0 && (

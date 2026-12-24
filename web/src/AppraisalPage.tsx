@@ -320,7 +320,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
           </section>
         ) : null)}
       {current && status.status !== "approved" && status.status !== "awaiting_review" && (
-        <CostEstimate slug={slug} run="appraisal" running={jobId !== null} />
+        <CostEstimate slug={slug} run="appraisal" running={jobId !== null || status.status === "drafting"} />
       )}
       {rows.length === 0 ? (
         <p className="quiet">No study is included, so there is nothing to appraise.</p>
