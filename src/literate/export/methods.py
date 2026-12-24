@@ -51,10 +51,11 @@ from literate.core.decisions import (
     is_person,
     latest_agent_decisions,
 )
+from literate.core.dual import hidden_verdicts, is_dual
 from literate.core.guide import GUIDE_ADOPTED, adopted_guide
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
-from literate.core.miss_rate import miss_rate, superseded_checks
+from literate.core.miss_rate import agent_alone_excludes, miss_rate, superseded_checks
 from literate.core.model_changes import model_changes
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
@@ -395,7 +396,27 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
 def _miss_rate(doc: _Doc, store: Store) -> None:
     """The measured miss rate of title-and-abstract screening (H13-9): the checked sample of the
     agent's excludes and what it says about recall, or that no check was made."""
+    if is_dual(store):
+        # no check can be started there (start_check refuses), and none is needed
+        doc.add(
+            "Miss-rate check: not applicable. In a two-reviewer review a person screens every "
+            "record blind to the agent's verdict, so the agent excludes no record on its own "
+            "and there is no unchecked exclusion to sample.",
+            "",
+        )
+        return
     check = miss_rate(store)
+    excluded = [
+        d for d in latest_agent_decisions(store, FILTER).values() if d.decision == "exclude"
+    ]
+    unchecked = agent_alone_excludes(store) or hidden_verdicts(store, FILTER)
+    if check is None and excluded and not unchecked:
+        doc.add(
+            "Miss-rate check: no sample was drawn, because none was needed: a person has "
+            "decided every record the agent excluded in the current screening.",
+            "",
+        )
+        return
     if check is None or not check.checked:
         started = "" if check is None else " A check was started but none of its sample is decided."
         earlier = superseded_checks(store)

@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from literate.core.decisions import DecisionError
+from literate.core.calibration import calibration_sample
+from literate.core.decisions import FILTER, DecisionError, latest_agent_decisions
 from literate.core.flow import ProjectFlow
+from literate.core.holdout import pending_check
 from literate.core.machine import TransitionError
 from literate.core.miss_rate import (
     MISS_RATE_STARTED,
@@ -19,6 +21,7 @@ from literate.core.miss_rate import (
 )
 from literate.export.methods import methods
 from tests.core.test_calibration import _agent, _flow
+from tests.core.test_dual import FIXTURE, agent_screens, project
 from tests.stages.test_filter import HUMAN
 
 
@@ -192,6 +195,7 @@ def test_refusals(tmp_path: Path) -> None:
     assert miss_rate(flow.store) is None  # refusals wrote nothing
 
 
+@pytest.mark.blind_check
 def test_hidden_verdicts_are_never_sampled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # H8-4: in a two-reviewer review every undecided paper's verdict is hidden; no check there
     from literate.core import miss_rate as module
@@ -202,17 +206,37 @@ def test_hidden_verdicts_are_never_sampled(tmp_path: Path, monkeypatch: pytest.M
         start_check(dual.store, HUMAN)
     # H3-6: while a blind check is pending, its papers' verdicts are hidden and no sample is drawn
     flow = _screened(tmp_path / "single")
-    monkeypatch.setattr(module, "pending_check", lambda store: ("p-20", "p-21"))
-    with pytest.raises(TransitionError, match="label the blind check's papers first"):
+    agent = latest_agent_decisions(flow.store, FILTER)
+    sample = calibration_sample(flow.store)
+    flow.decide([(p, agent[p].decision, "I1", "as the agent") for p in sample], by=HUMAN)
+    pending = pending_check(flow.store)  # the real state: labelled sample, no holdout.done yet
+    held = [p for p in pending if agent[p].decision == "exclude"]
+    assert held
+    with pytest.raises(TransitionError, match="finish the blind check first"):
         start_check(flow.store, HUMAN)
+    assert not set(pending) & set(agent_alone_excludes(flow.store))
     # and a hidden verdict is in no population or count, whatever hides it
     monkeypatch.setattr(module, "pending_check", lambda store: ())
-    monkeypatch.setattr(module, "hidden_verdicts", lambda store, stage: {"p-20", "p-21", "p-00"})
     population = agent_alone_excludes(flow.store)
-    assert len(population) == 48 and not {"p-20", "p-21"} & set(population)
-    check = start_check(flow.store, HUMAN, size=48)
-    assert not {"p-20", "p-21"} & set(check.sample)
+    check = start_check(flow.store, HUMAN, size=len(population))
+    assert not set(pending) & set(check.sample)
     assert miss_rate(flow.store) is not None
+
+
+def test_methods_where_no_check_applies(tmp_path: Path) -> None:
+    # a two-reviewer review: a person screens every record blind, so no check and no false gap
+    dual = project(tmp_path / "dual")
+    agent_screens(dual, {p: "exclude" for p in FIXTURE})
+    dual.decide([(p, "exclude", "I1", "out") for p in FIXTURE], by=HUMAN)
+    text = methods(dual.store)[0]
+    assert "Miss-rate check: not applicable. In a two-reviewer review" in text
+    assert "is not measured" not in text
+    # one reviewer who decided every agent exclude without drawing a sample
+    flow = _screened(tmp_path / "single", papers=12, includes=4)
+    flow.decide([(f"p-{n:02d}", "exclude", "I1", "out") for n in range(4, 12)], by=HUMAN)
+    text = methods(flow.store)[0]
+    assert "no sample was drawn, because none was needed" in text
+    assert "is not measured" not in text
 
 
 def test_methods_reports_the_check_or_its_absence(tmp_path: Path) -> None:

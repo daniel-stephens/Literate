@@ -195,7 +195,8 @@ def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
         )
     if pending_check(store):
         raise TransitionError(
-            "label the blind check's papers first: a miss-rate sample shows the agent's verdicts"
+            "finish the blind check first (label its papers, then run the filter so it is "
+            "recorded): a miss-rate sample shows the agent's verdicts"
         )
     if not 1 <= size <= MAX_SAMPLE:
         raise MissRateError(f"the sample size is between 1 and {MAX_SAMPLE}, not {size}")
