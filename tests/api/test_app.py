@@ -61,7 +61,7 @@ def test_create_list_status_show_match_the_cli(
 ) -> None:
     created = _new(client)
     assert created["checkpoint"] == "project" and created["status"] == "awaiting_review"
-    assert client.get("/projects").json() == {"projects": ["demo"]}
+    assert client.get("/projects").json() == {"projects": ["demo"], "attempt_of": {}}
     status = client.get("/projects/demo").json()
     assert status.pop("role") == "owner"  # the caller's role, which the CLI has not (H12-2b)
     assert status.pop("attempt_of") is None  # the server's attempts (H13-4a); the CLI has none
@@ -91,7 +91,10 @@ def test_errors(client: TestClient, tmp_path: Path) -> None:
     assert unknown.status_code == 422
     blank = client.post("/projects", json={"slug": "y", "name": " ", "review_type": "scoping"})
     assert blank.status_code == 422
-    assert client.get("/projects").json() == {"projects": ["demo"]}  # nothing made for x or y
+    assert client.get("/projects").json() == {
+        "projects": ["demo"],
+        "attempt_of": {},
+    }  # nothing made for x or y
     assert client.get("/projects/demo/checkpoints/nope").status_code == 422
     assert client.get("/projects/demo/checkpoints/done").status_code == 422
 

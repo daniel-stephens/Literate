@@ -59,9 +59,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.get("/projects")
     def list_projects(request: HttpRequest) -> dict[str, Any]:
-        """The slugs of the projects the caller is a member of (every project for a superuser)."""
+        """The slugs of the projects the caller is a member of (every project for a superuser),
+        and ``attempt_of``: for each listed attempt, the slug of the project it came from."""
         listed = routes.list_projects(ctx)
-        return {**listed, "projects": members.visible(request.user, listed["projects"])}
+        shown = members.visible(request.user, listed["projects"])
+        return {**listed, "projects": shown, "attempt_of": attempts.parents(shown)}
 
     @api.get("/projects/{slug}")
     def status(request: HttpRequest, slug: str) -> dict[str, Any]:

@@ -225,3 +225,18 @@ def test_a_superuser_asking_of_no_project_gets_404(backend: ApiBackend) -> None:
     get_user_model().objects.filter(username="root").update(is_superuser=True)
     root = _client(backend, "root")
     assert root.get("projects/nothing/attempts").status_code == 404
+
+
+def test_the_project_list_names_each_attempts_original(backend: ApiBackend) -> None:
+    backend.create("demo")
+    owner = backend.client()
+    _branch(owner, "demo", "Wider queries")
+    _branch(owner, "demo-attempt-1", "Narrower criteria")
+    listed = owner.get("projects").json()
+    assert sorted(listed["projects"]) == ["demo", "demo-attempt-1", "demo-attempt-2"]
+    assert listed["attempt_of"] == {"demo-attempt-1": "demo", "demo-attempt-2": "demo-attempt-1"}
+    backend.own("demo-attempt-2", "ana", members.READ_ONLY)  # only what ana may see is listed
+    assert _client(backend, "ana").get("projects").json() == {
+        "projects": ["demo-attempt-2"],
+        "attempt_of": {"demo-attempt-2": "demo-attempt-1"},
+    }
