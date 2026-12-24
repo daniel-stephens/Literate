@@ -208,6 +208,13 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
           slug={slug}
           person={person}
           check={facts.miss_rate}
+          blocked={
+            jobId !== null || status.status === "drafting"
+              ? "Wait until the agent has finished screening: a sample drawn before then would not count."
+              : facts.check?.status === "pending"
+                ? "Finish the blind check first."
+                : null
+          }
           unchecked={rows.filter((r) => r.agent?.decision === "exclude" && r.person === null).length}
           titles={new Map(papers.map((p) => [p.id, p.title]))}
           onOpen={(id) => {

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import MissRate, { withInterval } from "./MissRate";
@@ -64,10 +64,10 @@ function server(routes: Record<string, unknown>) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function show(check: MissRateFact | null, unchecked: number, person = "dana") {
+function show(check: MissRateFact | null, unchecked: number, person = "dana", blocked: string | null = null) {
   const onOpen = vi.fn();
   const onChanged = vi.fn();
-  render(<MissRate slug="demo" person={person} check={check} unchecked={unchecked} titles={TITLES} onOpen={onOpen} onChanged={onChanged} />);
+  render(<MissRate slug="demo" person={person} check={check} unchecked={unchecked} titles={TITLES} onOpen={onOpen} onChanged={onChanged} blocked={blocked} />);
   return { panel: screen.queryByRole("region", { name: "Miss-rate check" }), onOpen, onChanged };
 }
 
@@ -100,11 +100,18 @@ describe("MissRate (H13-9b)", () => {
     server({});
     const unnamed = show(null, 5, "");
     expect(within(unnamed.panel!).getByRole("button", { name: "Draw a sample" })).toBeDisabled();
-    document.body.innerHTML = "";
+    cleanup();
     const { panel, onChanged } = show(null, 5);
     await userEvent.click(within(panel!).getByRole("button", { name: "Draw a sample" }));
     expect(await within(panel!).findByRole("alert")).toHaveTextContent("refused: POST /projects/demo/screening/miss-rate");
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("does not draw while something blocks it, and says why", () => {
+    server({});
+    const { panel } = show(null, 5, "dana", "Finish the blind check first.");
+    expect(within(panel!).getByRole("button", { name: "Draw a sample" })).toBeDisabled();
+    expect(panel).toHaveTextContent("Finish the blind check first.");
   });
 
   it("lists the sampled papers still to decide and opens one", async () => {

@@ -20,6 +20,8 @@ interface Props {
   onOpen: (paperId: string) => void;
   /** Something changed on the server: reload the screening. */
   onChanged: () => void;
+  /** Why no sample can be drawn now (the agent is still screening, a blind check is open), if so. */
+  blocked?: string | null;
 }
 
 const pct = (value: number | null) => (value === null ? "not known" : `${(value * 100).toFixed(1)}%`);
@@ -29,7 +31,7 @@ export function withInterval(value: number | null, low: number | null, high: num
   return `${pct(value)} (95% interval ${pct(low)} to ${pct(high)})`;
 }
 
-export default function MissRate({ slug, person, check, unchecked, titles, onOpen, onChanged }: Props) {
+export default function MissRate({ slug, person, check, unchecked, titles, onOpen, onChanged, blocked = null }: Props) {
   const [size, setSize] = useState(String(DEFAULT_SAMPLE));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,9 +60,10 @@ export default function MissRate({ slug, person, check, unchecked, titles, onOpe
         Papers to sample{" "}
         <input type="number" min={1} max={MAX_SAMPLE} value={size} onChange={(e) => setSize(e.target.value)} />
       </label>{" "}
-      <button type="button" disabled={!named || busy || !valid} onClick={() => void draw()}>
+      <button type="button" disabled={!named || busy || !valid || blocked !== null} onClick={() => void draw()}>
         {label}
       </button>{" "}
+      {blocked !== null && <span className="hint">{blocked} </span>}
       <span className="hint">
         Drawn at random from the {unchecked === 1 ? "1 paper" : `${unchecked} papers`} the agent excluded that no
         person has decided{wanted > unchecked && valid ? " (all of them)" : ""}.

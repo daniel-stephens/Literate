@@ -423,6 +423,13 @@ describe("Filter page", () => {
     await open();
     expect(await screen.findByRole("region", { name: "Miss-rate check" })).toHaveTextContent("The agent excluded 1 paper that no person has looked at.");
     cleanup();
+    // while the agent is still screening, a sample would not count: no draw
+    server("drafting", excluded);
+    await open();
+    const waiting = await screen.findByRole("region", { name: "Miss-rate check" });
+    expect(within(waiting).getByRole("button", { name: "Draw a sample" })).toBeDisabled();
+    expect(waiting).toHaveTextContent("Wait until the agent has finished screening");
+    cleanup();
     // a sample was drawn: its paper opens in the queue from the panel
     const check = { by: "dana", draws: 1, sample: ["p-due"], population: 1, checked: [], misses: [], checkers: [], unchecked_excludes: 1, included: 2, found_unsure: 0, rate: null, rate_low: null, rate_high: null, recall: null, recall_low: null, recall_high: null, complete: false, remaining: ["p-due"] };
     server("awaiting_review", { ...excluded, miss_rate: check });
