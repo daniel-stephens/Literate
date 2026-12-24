@@ -255,7 +255,8 @@ def _gaps_md(report: GapReport) -> list[str]:
     out += [
         f"Gap analysis v{report.version}: the gap agent read the protocol and the "
         f"{report.library_size} papers then in the library, without the reviewers' view of it, "
-        "and named what the library lacks. A reviewer accepted or dismissed each gap.",
+        "and named what the library lacks. Each gap is listed with the reviewer's decision on it "
+        "(accepted, dismissed, or not decided).",
         "",
     ]
     if not report.gaps:

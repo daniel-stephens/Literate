@@ -222,6 +222,10 @@ def test_the_gap_analysis_over_the_api(
         "note": "Agreed.",
     }
     assert client.get("/projects/gaps").json()["checkpoint"] == "gather.search"  # nothing moved
+    # a damaged analysis file is told apart from "never run"
+    flow.store.write_version("gap_analysis", "gaps: [")
+    damaged = client.get("/projects/gaps/gaps").json()
+    assert damaged["analysis"] is None and "invalid gap analysis" in damaged["error"]
 
 
 def test_gather_snowball(
