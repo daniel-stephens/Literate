@@ -15,8 +15,8 @@ from ninja import NinjaAPI, Status
 
 from literate.api import gather
 from literate.api.context import ApiContext
-from literate.api.gather import AbstractIn, ImportIn, PlanEdit
-from literate.api.projects import HumanAction
+from literate.api.gather import AbstractIn, GapDecisionIn, ImportIn, PlanEdit
+from literate.api.projects import HumanAction, RunAgent
 
 UPLOAD_READ_BYTES = 64 * 1024
 """How much of an upload's body one read takes."""
@@ -118,6 +118,21 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def get_search_run(request: HttpRequest, slug: str, run_id: str) -> dict[str, Any]:
         """One search or citation lookup with the records the database returned."""
         return gather.get_search_run(ctx, slug, run_id)
+
+    @api.post("/projects/{slug}/gaps/run", response={202: dict[str, Any]})
+    def run_gaps(request: HttpRequest, slug: str, body: RunAgent) -> Status[dict[str, Any]]:
+        """The gap agent says what the gathered library lacks, as a background job (H13-2)."""
+        return Status(202, gather.run_gaps(ctx, slug, body))
+
+    @api.get("/projects/{slug}/gaps")
+    def get_gaps(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """The latest gap analysis with the person's decision on each gap."""
+        return gather.gaps_view(ctx, slug)
+
+    @api.post("/projects/{slug}/gaps/decide")
+    def decide_gap(request: HttpRequest, slug: str, body: GapDecisionIn) -> dict[str, Any]:
+        """A person accepts or dismisses one gap of the latest analysis."""
+        return gather.decide_gap_route(ctx, slug, body)
 
     @api.get("/projects/{slug}/imports")
     def list_imports(request: HttpRequest, slug: str) -> dict[str, Any]:

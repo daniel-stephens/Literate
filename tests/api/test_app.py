@@ -210,6 +210,10 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/screening/check/accept"),
         # re-screens the agent's own stale decisions and submits; never approves (H3-7)
         ("POST", "/projects/{slug}/screening/rescreen"),
+        # the gap agent's reading of the library, and a person's accept or dismiss of a gap:
+        # a document and events, no stage moves (H13-2)
+        ("POST", "/projects/{slug}/gaps/run"),
+        ("POST", "/projects/{slug}/gaps/decide"),
         ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/run"),  # drafts, submits (H5-1b)
         # a person's reopen: back to drafting, never forward (H2-4c, H5-1b)

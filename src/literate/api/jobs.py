@@ -25,6 +25,7 @@ from literate.stages.criteria_trial import try_criteria
 from literate.stages.explore import explore_scoping
 from literate.stages.filter import rescreen_with_guide, run_filter
 from literate.stages.fulltext import run_fulltext
+from literate.stages.gaps import run_gap_analysis
 from literate.stages.guide_agent import draft_guide
 from literate.stages.learning import start_next_round
 from literate.stages.review import run_review
@@ -41,6 +42,7 @@ CHECKPOINT_RUN = "checkpoint.run"
 SEARCHES_RUN = "gather.searches"
 QUERIES_EDIT = "gather.edit_queries"
 GUIDE_DRAFT = "screening.guide_draft"
+GAPS_RUN = "gather.gap_analysis"
 RESCREEN = "screening.rescreen"
 LEARNING_ROUND = "screening.round"
 FULLTEXT_RUN = "fulltext.run"
@@ -164,6 +166,13 @@ def queries_edit(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
     queued before H13-1b has ``queries`` (database to query) instead."""
     changes = PlanChanges.model_validate(args["edit"]) if "edit" in args else args["queries"]
     return {"plan_version": edit_query_plan(ProjectFlow(env.store), changes, args["by"])}
+
+
+@job_kind(GAPS_RUN)
+def gaps_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Run the gap agent on the gathered library (H13-2). Args: ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return run_gap_analysis(ProjectFlow(env.store), runtime, tracker, model=model).model_dump()
 
 
 @job_kind(GUIDE_DRAFT)
