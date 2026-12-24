@@ -412,7 +412,7 @@ def _miss_rate(doc: _Doc, store: Store) -> None:
     unchecked = agent_alone_excludes(store) or hidden_verdicts(store, FILTER)
     if check is None and excluded and not unchecked:
         doc.add(
-            "Miss-rate check: no sample was drawn, because none was needed: a person has "
+            "Miss-rate check: no sample of the current screening was needed: a person has "
             "decided every record the agent excluded in the current screening.",
             "",
         )

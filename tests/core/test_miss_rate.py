@@ -235,7 +235,7 @@ def test_methods_where_no_check_applies(tmp_path: Path) -> None:
     flow = _screened(tmp_path / "single", papers=12, includes=4)
     flow.decide([(f"p-{n:02d}", "exclude", "I1", "out") for n in range(4, 12)], by=HUMAN)
     text = methods(flow.store)[0]
-    assert "no sample was drawn, because none was needed" in text
+    assert "no sample of the current screening was needed" in text
     assert "is not measured" not in text
 
 
