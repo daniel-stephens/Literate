@@ -28,35 +28,6 @@
     "seed_query": "(\"large language model\" OR LLM) AND (\"multi-step reasoning\" OR \"long document\" OR narrative OR story) AND (benchmark OR evaluation)"
   },
   "stand_in": "eval-provisional",
-  "gaps": {
-    "full": [
-      "G1 (population): Evaluation of large language models on multi-step reasoning over email or message inputs.",
-      "G2 (period): Recent studies from 2024 to 2026 that cover long document multi-step reasoning beyond narrative fiction.",
-      "G3 (topic): Evaluation metrics for multi-step reasoning and investigation tasks for large language models.",
-      "G4 (topic): Evaluation of abductive reasoning capabilities in large language models over long documents or narratives.",
-      "G5 (topic): Evaluation involving combining information from multiple documents or passages to conduct reasoning or investigation.",
-      "G6 (topic): Evaluation with non-fiction or technical/scientific documents as inputs for multi-step reasoning.",
-      "G7 (method): Use of multimodal or interaction-based evaluation methods for large language models involving reasoning over long documents.",
-      "G8 (perspective): Critical or real-world deployment perspectives focusing on challenges of large language model evaluation in real settings, e.g., enterprise, privacy, or low-resource contexts."
-    ],
-    "planted": [
-      "G1 (population): Evaluations focusing on non-English language models or narratives from non-English cultural contexts",
-      "G2 (topic): In-depth evaluation of abductive reasoning capabilities in multi-step reasoning over long documents",
-      "G3 (source): Evaluations from peer-reviewed venues and established major conferences or journals",
-      "G4 (method): Empirical studies comparing human and LLM multi-step reasoning performance on long narratives",
-      "G5 (topic): Evaluations involving emails or messages as narrative inputs",
-      "G6 (topic): Evaluation metrics focused on interpretable or explainable reasoning steps within multi-step evaluations",
-      "G7 (topic): Evaluation of inductive reasoning in the context of long and multi-document inputs",
-      "G8 (topic): Coverage of scientific or technical documents as input narratives for evaluation"
-    ],
-    "found": [
-      "G5"
-    ],
-    "gap_found": true,
-    "in_full": true,
-    "false_gaps": [],
-    "cost_usd": 0.01016
-  },
   "query": {
     "concepts": [
       {
@@ -140,7 +111,8 @@
       "inside": false
     }
   ],
-  "total_cost_usd": 0.014244,
+  "total_cost_usd": 0.004084,
   "wall_seconds": 87.471,
-  "stopped": null
+  "stopped": null,
+  "note": "Rescored offline on 2026-12-24, with no model call: recall, left_out_recall and missed were recomputed from the stored plan after plural matching was added to term_in (recall first read 0.375). The live run also ran the gap analysis (H13-13b, #645) for $0.01016; that section and its cost are in the gap branch's own result, so total_cost_usd here is the query project's and wall_seconds covers both halves."
 }

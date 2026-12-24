@@ -1,4 +1,4 @@
-"""The query-agent eval on the fake runtime (issue H13-13b, #645). No network,
+"""The query-agent eval on the fake runtime (issue H13-13b1, #647). No network,
 no LLM."""
 
 from __future__ import annotations
@@ -201,6 +201,7 @@ def test_term_matching_is_by_whole_words_or_plurals_with_a_trailing_wildcard() -
     assert term_in("Large Language Models (LLMs) reason", "language model*")
     assert term_in("Large Language Models (LLMs)", "LLM") and term_in("boxes", "box")
     assert not term_in("Language modelling", "language model")
+    assert term_in("Two novellas", '"novel*"') and term_in("LLMs", '"LLM"')
     assert term_in("multi-step reasoning", "multi-step reasoning")
     assert not term_in("emailing", "mail") and about("E-mail threads", ["e-mail"])
 
@@ -219,6 +220,12 @@ def test_drop_categories_removes_only_the_named_ones() -> None:
     assert "emails or messages" not in q2["categories"] and len(q2["categories"]) == 4
     with pytest.raises(EvalError, match="Q9"):
         drop_categories(text, {"Q9": ["x"]})
+    with pytest.raises(EvalError, match="no question Q2 with categories"):
+        drop_categories(text, {"Q2": ["poems"]})
+    keep_one = ["emails or messages", "encyclopedic or web text"]
+    keep_one += ["scientific or technical documents", "Other"]
+    with pytest.raises(EvalError, match="breaks the protocol"):
+        drop_categories(text, {"Q2": keep_one})
 
 
 @pytest.mark.search_off

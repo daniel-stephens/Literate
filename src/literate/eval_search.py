@@ -50,7 +50,7 @@ from literate.runtime.cost import CostTracker, budget_from_env
 from literate.stages.search import run_query_agent
 
 LIVE_SEARCH = "skipped: the eval matches the drafted queries offline and runs no database search"
-"""Why recall over real search results is not measured (see ``decisions/645.md``)."""
+"""Why recall over real search results is not measured (see ``decisions/647.md``)."""
 
 
 class Topic(BaseModel):
@@ -102,7 +102,8 @@ def drop_categories(protocol: str, drop: Mapping[str, Sequence[str]]) -> str:
 def term_in(text: str, term: str) -> bool:
     """Whether ``term`` is in ``text`` as whole words (both normalised as titles are), its last
     word also in the plural (``-s``, ``-es``), as the databases stem; a term ending in ``*``
-    matches any word it starts."""
+    matches any word it starts. Quotes around a term (``"novel*"``) are dropped first."""
+    term = term.strip().strip("\"'")
     stem = normalise_title(term.rstrip("*"))
     if not stem:
         return False
@@ -166,6 +167,8 @@ class SearchEvalResult(BaseModel):
     total_cost_usd: float = 0.0
     wall_seconds: float = 0.0
     stopped: str | None = None
+    note: str | None = None
+    """Anything a person must know about how the file was made (for example a rescoring)."""
 
 
 def _offline(name: str) -> Connector:
@@ -240,7 +243,9 @@ def run_search_evals(
         "topic": topic,
     }
 
-    def tracker_for(flow: ProjectFlow) -> CostTracker:  # one budget across the projects
+    def tracker_for(flow: ProjectFlow) -> CostTracker:
+        """A tracker for ``flow`` with what is left of the one budget. Only the query project
+        runs an agent here; the gap-analysis half (H13-13b, #645) adds two projects that do."""
         spent = sum(t.spent_usd for t in trackers)
         trackers.append(CostTracker(flow.store, budget_usd=max(0.0, budget - spent)))
         return trackers[-1]
