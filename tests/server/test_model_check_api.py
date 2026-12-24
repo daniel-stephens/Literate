@@ -13,7 +13,7 @@ from literate.core.model_check import MODEL_CHECKED
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate_server import members
-from literate_server.connections import secret
+from literate_server.connections import address, secret
 from literate_server.routes.config import NOT_YOURS
 from literate_server.routes.data_use import CHECKED_NOTE
 from tests.api.backends import TEST_USER, ApiBackend, ApiClient
@@ -148,6 +148,29 @@ def test_data_use_lists_the_host_of_a_connection_a_check_used(client: ApiClient)
     assert client.delete(f"connections/{made['id']}").status_code == 204
     assert checked(ben) == [{**entry, "runtime": "fake"}]  # the runtime the check ran on
     assert checked(client.as_user("lee")) == []  # not a member of demo
+
+
+def test_data_use_keeps_a_checked_host_after_the_connection_is_pointed_elsewhere(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The papers went to the host the check recorded: editing the connection's address after
+    the check adds the new host and keeps the old one (#623 R1-1)."""
+    hosts = {"old.example.org": ["93.184.216.34"], "new.example.org": ["93.184.216.35"]}
+    monkeypatch.setattr(address, "resolve", lambda host, port: hosts[host])
+    gateway = {
+        "name": "Gateway",
+        "kind": "openai-compatible",
+        "model": "llama3.1",
+        "base_url": "https://old.example.org/v1",
+    }
+    made = client.post("connections", json=gateway).json()
+    _done(client, client.post(CHECK, json={"by": TEST_USER, "connection": made["id"]}))
+    moved = {**gateway, "base_url": "https://new.example.org/v1"}
+    assert client.put(f"connections/{made['id']}", json=moved).status_code == 200
+    ben = client.as_user("ben", "demo")
+    found = ben.get("data-use", params={"project": "demo"}).json()["providers"]
+    listed = sorted((p["host"], p["note"]) for p in found if p["connection"] == "Gateway")
+    assert listed == [("new.example.org", CHECKED_NOTE), ("old.example.org", CHECKED_NOTE)]
 
 
 def test_a_reviewer_checks_the_connection_the_review_names(

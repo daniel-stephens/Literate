@@ -133,6 +133,20 @@ describe("Model connections", () => {
     expect(writes[0].body).toMatchObject({ model: "gpt-4.1-mini", price_in: 2, price_out: 8 });
   });
 
+  it("removes the saved key of an openai-compatible connection when the box is ticked", async () => {
+    const gateway: ModelConnection = { ...LAB, id: 2, name: "Gateway", kind: "openai-compatible", base_url: "https://gw.example.org/v1" };
+    const writes = serve([gateway]);
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Edit Gateway" }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Remove the saved key/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].method).toBe("PUT");
+    expect(writes[0].url).toBe("/api/connections/2");
+    expect(writes[0].body).toMatchObject({ api_key: "" });
+  });
+
   it("shows a refusal in words and clears the key typed", async () => {
     serve();
     render(<ModelConnectionsButton />);

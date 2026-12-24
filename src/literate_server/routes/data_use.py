@@ -205,14 +205,37 @@ def _entry(runtime: str, host: str, model: str, name: str, note: str | None) -> 
     }
 
 
-def _checked(store: Store) -> dict[int, dict[str, Any]]:
-    """The connections the project's ``model.checked`` events used, by id: the last event's
-    name, model and host for each."""
-    found: dict[int, dict[str, Any]] = {}
+def _checked(store: Store) -> dict[int, list[dict[str, Any]]]:
+    """The connections the project's ``model.checked`` events used, by id: every such event's
+    data, oldest first (a connection's address may have changed between checks)."""
+    found: dict[int, list[dict[str, Any]]] = {}
     for event in store.read("events"):
         if event.kind == MODEL_CHECKED and event.data.get("connection") is not None:
-            found[int(event.data["connection"])] = event.data
+            found.setdefault(int(event.data["connection"]), []).append(event.data)
     return found
+
+
+def _recorded(pk: int, events: list[dict[str, Any]], current: str | None) -> list[dict[str, Any]]:
+    """An entry for each distinct host the checks recorded for connection ``pk`` other than its
+    ``current`` one (``None``: deleted): the papers went there, wherever it points now."""
+    entries: list[dict[str, Any]] = []
+    seen = {current}
+    for data in events:
+        host = data.get("connection_host")
+        if not host or host in seen:
+            continue
+        seen.add(host)
+        name = data.get("connection_name") or f"connection {pk}"
+        entries.append(
+            _entry(
+                str(data.get("runtime") or ""),
+                str(host),
+                str(data.get("model") or ""),
+                str(name),
+                CHECKED_NOTE,
+            )
+        )
+    return entries
 
 
 def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> list[dict[str, Any]]:
@@ -234,23 +257,15 @@ def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> li
             row = ConnectionRow.objects.select_related("owner").filter(pk=named).first()
             if row is not None and role_of(row.owner, project) == OWNER:
                 rows[row.pk] = row
-        saved = ConnectionRow.objects.in_bulk(list(checked))
-        for pk, data in checked.items():
+        saved = ConnectionRow.objects.select_related("owner").in_bulk(list(checked))
+        for pk, events in checked.items():
             if pk in saved:
                 rows.setdefault(pk, saved[pk])
                 if pk != named or role_of(saved[pk].owner, project) != OWNER:
                     notes[pk] = CHECKED_NOTE
-            elif data.get("connection_host"):  # deleted since: as the event recorded it
-                name = data.get("connection_name") or f"connection {pk}"
-                gone.append(
-                    _entry(
-                        str(data.get("runtime") or ""),
-                        str(data["connection_host"]),
-                        str(data.get("model") or ""),
-                        str(name),
-                        CHECKED_NOTE,
-                    )
-                )
+                gone += _recorded(pk, events, as_connection(saved[pk]).host)
+            else:  # deleted since: as the events recorded it
+                gone += _recorded(pk, events, None)
     found: list[ModelConnection] = [as_connection(row) for row in rows.values()]
     listed = [
         _entry(c.runtime, c.host, c.model, c.name, notes.get(pk))

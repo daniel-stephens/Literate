@@ -88,8 +88,8 @@ function Facts({ facts }: { facts: DataUse }) {
           <p>No model provider is set up on this server: nothing is sent to one.</p>
         ) : (
           <ul>
-            {providers.map((p) => (
-              <li key={p.connection ? `connection:${p.connection}` : p.runtime}>
+            {providers.map((p, i) => (
+              <li key={p.connection ? `connection:${p.connection}:${p.host}:${i}` : p.runtime}>
                 <strong>{RUNTIME_NAMES[p.runtime] ?? p.runtime}</strong> at <code>{p.host}</code>
                 {p.connection && <>, through the model connection “{p.connection}”</>}
                 {p.on_this_server && " (on this server: nothing leaves it)"}
