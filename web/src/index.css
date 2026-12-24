@@ -1415,3 +1415,13 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .gaps li p { margin: 0.15rem 0; }
 .gap-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
 .gap-actions input { flex: 1 1 14rem; }
+
+/* Model connections (H13-6c): the dialog's list and form. */
+.connection-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.connection-list li { display: flex; flex-direction: column; gap: 0.35rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
+.connection-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.connection-form { display: flex; flex-direction: column; gap: 0.6rem; }
+.connection-form label { display: flex; flex-direction: column; gap: 0.2rem; }
+.connection-form label.inline { flex-direction: row; align-items: center; gap: 0.4rem; }
+.connection-prices { display: flex; gap: 0.75rem; border: 0; padding: 0; margin: 0; }
+.connection-prices legend { padding: 0; margin-bottom: 0.3rem; }

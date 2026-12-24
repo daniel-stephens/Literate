@@ -7,6 +7,7 @@ import { api, type ProjectStatus } from "./api";
 import ChatPanel from "./ChatPanel";
 import { DataUseLink } from "./DataUse";
 import FeedbackButton from "./Feedback";
+import ModelConnectionsButton from "./ModelConnections";
 import type { Session } from "./SignIn";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
@@ -101,7 +102,7 @@ export default function App({ session }: { session?: Session }) {
             </>
           )}
         </nav>
-        <DataUseLink />
+        <DataUseLink project={slug} />
         {session && (
           <div className="account">
             <span className="avatar" aria-hidden="true">
@@ -111,6 +112,7 @@ export default function App({ session }: { session?: Session }) {
               Logged in as <strong>{session.account.username}</strong>
             </span>
             <FeedbackButton project={slug} />
+            <ModelConnectionsButton />
             {session.account.admin && <a href="/admin/">Admin</a>}
             <button type="button" onClick={session.logOut}>
               Log out

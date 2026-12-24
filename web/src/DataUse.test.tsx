@@ -21,18 +21,24 @@ const FACTS: DataUse = {
   feedback: "Feedback is kept in this server's database and its backups; it is not sent to a model provider.",
 };
 
-/** A server answering ``/data-use`` with ``status`` and ``data``, and 401 for ``/auth/me``. */
+/** A server answering ``/data-use`` (with or without ``?project=``) with ``status`` and ``data``, and
+ * 401 for ``/auth/me``; returns the data-use addresses asked for. */
 function serve(status: number, data: unknown, me: [number, unknown] = [401, { detail: "Not logged in" }]) {
+  const asked: string[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       const answer = (code: number, body: unknown) => new Response(JSON.stringify(body), { status: code });
-      if (url === "/api/data-use") return answer(status, data);
+      if (url.startsWith("/api/data-use")) {
+        asked.push(url);
+        return answer(status, data);
+      }
       if (url === "/api/auth/me") return answer(...me);
       if (url === "/api/projects") return answer(200, { projects: [] });
       return answer(404, { detail: "not in this test" });
     }),
   );
+  return asked;
 }
 
 beforeEach(() => {
@@ -41,6 +47,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("Where your papers go", () => {
@@ -119,5 +126,31 @@ describe("Where your papers go", () => {
     await screen.findByRole("heading", { level: 2, name: "Model providers" });
     await userEvent.setup().tab();
     expect(screen.getByRole("link", { name: "Back to Literate" })).toHaveFocus();
+  });
+
+  it("asks for the open project's connections, and names a connection a check used", async () => {
+    window.history.replaceState(null, "", `${DATA_USE_PATH}?project=demo`);
+    const checked = {
+      runtime: "openai",
+      host: "api.openai.com",
+      on_this_server: false,
+      default: false,
+      models: ["gpt-4.1"],
+      note: "a model check on this project sent titles and abstracts here",
+      connection: "Lab OpenAI",
+    };
+    const asked = serve(200, { ...FACTS, providers: [...FACTS.providers, checked] });
+    render(<DataUsePage />);
+    const providers = await screen.findByRole("region", { name: "Model providers" });
+    expect(asked).toEqual(["/api/data-use?project=demo"]);
+    expect(providers).toHaveTextContent("through the model connection “Lab OpenAI”; models: gpt-4.1. Note: a model check on this project sent");
+  });
+
+  it("links from the header with the open project", async () => {
+    window.location.hash = "demo";
+    serve(200, FACTS, [200, { username: "dana", admin: false }]);
+    render(<SignIn>{(session) => <App session={session} />}</SignIn>);
+    const link = await screen.findByRole("link", { name: "Where your papers go" });
+    expect(link).toHaveAttribute("href", `${DATA_USE_PATH}?project=demo`);
   });
 });
