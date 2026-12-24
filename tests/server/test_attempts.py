@@ -3,6 +3,7 @@ changes the original; the family list, the roles that may branch, and the folder
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -179,3 +180,48 @@ def test_the_family_leaves_out_projects_the_caller_is_not_on(backend: ApiBackend
     family = ana.get("projects/demo-attempt-1/attempts").json()
     assert family["root"] is None
     assert [p["slug"] for p in family["projects"]] == ["demo-attempt-1"]
+
+
+def test_an_attempt_keeps_a_connection_only_for_its_owner(backend: ApiBackend) -> None:
+    """A reviewer's attempt does not run on the owner's connection (and key, and budget); the
+    owner's own attempt does (#630 R1-1)."""
+    from cryptography.fernet import Fernet
+
+    from literate.core.review_config import load_config
+    from literate_server.connections import secret
+
+    backend.create("demo")
+    os.environ[secret.SECRET_ENV] = Fernet.generate_key().decode()
+    try:
+        owner = backend.client()
+        made = owner.post(
+            "connections",
+            json={
+                "name": "Lab",
+                "kind": "openai",
+                "model": "gpt-4.1",
+                "api_key": "sk-not-real-12345",
+            },
+        ).json()
+        named = owner.put("projects/demo/config", json={"by": TEST_USER, "connection": made["id"]})
+        assert named.status_code == 200, named.text
+        backend.own("demo", "ben", members.REVIEWER)
+        ben = _client(backend, "ben")
+        theirs = ben.post("projects/demo/attempts", json={"by": "ben", "name": "  Ben's  "}).json()
+        assert theirs["name"] == "Ben's"
+        assert load_config(backend.open(theirs["slug"])).connection is None
+        mine = owner.post("projects/demo/attempts", json={"by": TEST_USER, "name": "Mine"}).json()
+        assert load_config(backend.open(mine["slug"])).connection == made["id"]
+        assert load_config(backend.open("demo")).connection == made["id"]  # the original keeps it
+    finally:
+        del os.environ[secret.SECRET_ENV]
+
+
+def test_a_superuser_asking_of_no_project_gets_404(backend: ApiBackend) -> None:
+    from django.contrib.auth import get_user_model
+
+    backend.create("demo")
+    _client(backend, "root")
+    get_user_model().objects.filter(username="root").update(is_superuser=True)
+    root = _client(backend, "root")
+    assert root.get("projects/nothing/attempts").status_code == 404

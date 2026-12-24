@@ -15,11 +15,13 @@ from typing import Any
 from django.db import transaction
 from django.http import HttpRequest
 from ninja import NinjaAPI, Status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from literate.api.context import ApiContext
-from literate.core.store import ATTEMPT_STARTED
+from literate.core.review_config import load_config, save_config
+from literate.core.store import ATTEMPT_STARTED, ProjectNotFoundError
 from literate_server import members
+from literate_server.connections.models import ModelConnection as ConnectionRow
 from literate_server.store.models import EventLog, Membership, Project
 from literate_server.store.postgres import family_root
 
@@ -29,6 +31,12 @@ class NewAttempt(BaseModel):
 
     by: str
     name: str = Field(min_length=1, max_length=200, pattern=r"\S")
+
+    @field_validator("name")
+    @classmethod
+    def _stripped(cls, value: str) -> str:
+        return value.strip()
+
     note: str = Field(default="", max_length=4000)
 
 
@@ -70,7 +78,10 @@ def entry(project: Project, parent: str | None) -> dict[str, Any]:
 def family(slug: str) -> list[Project]:
     """The family of project ``slug``: its first project, then every attempt made from it or from
     one of its attempts, each after its parent (breadth first, oldest first)."""
-    found = [family_root(Project.objects.get(slug=slug))]
+    project = Project.objects.filter(slug=slug).first()
+    if project is None:  # a superuser may ask of any slug
+        raise ProjectNotFoundError(f"no project {slug!r}")
+    found = [family_root(project)]
     queue = deque(found)
     while queue:
         children = list(
@@ -98,6 +109,16 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
                 )
             )
             members.add_member(attempt.slug, request.user, members.OWNER)
+            # An attempt runs on a model connection only if its maker owns it: otherwise each
+            # attempt would spend the review's remaining budget again on someone else's key.
+            config = load_config(attempt)
+            if (
+                config.connection is not None
+                and not ConnectionRow.objects.filter(
+                    pk=config.connection, owner=request.user
+                ).exists()
+            ):
+                save_config(attempt, {**config.model_dump(), "connection": None}, body.by)
         return Status(201, entry(project, slug))
 
     @api.get("/projects/{slug}/attempts")
