@@ -296,6 +296,7 @@ items:
     milestone: H13
     depends_on: [H10-6]
     status: done
+    note: "Core #594/#596; page #601/#625"
     issue: 601
     pr: 625
   - id: H13-10
