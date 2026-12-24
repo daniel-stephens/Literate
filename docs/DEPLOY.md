@@ -234,14 +234,14 @@ languages, build an image that adds the `tesseract-ocr-<lang>` packages and set
 ### Model connections
 
 People can save their own model connections (H13-6a): an OpenAI or Anthropic account with their
-own API key, or an OpenAI-compatible server (Ollama, vLLM, a gateway) at an address they give (a
-project running on one follows in H13-6a2). The keys are encrypted in the database with Fernet,
-using a secret that only the environment holds:
+own API key, or an OpenAI-compatible server (Ollama, vLLM, a gateway) at an address they give. A
+project's owner can make the project run on one of theirs. The keys are encrypted in the database
+with Fernet, using a secret that only the environment holds:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `LITERATE_KEY_SECRET` | unset | a Fernet key, made with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; a different one for staging and production. Unset, saving a key is refused (a keyless local server can still be saved). The web and the worker both need it |
-| `LITERATE_MODEL_HOSTS` | unset | host names of the organisation's own model servers inside the server's network (comma-separated, e.g. `gpu.lab.internal,host.docker.internal`). A connection's address that resolves to a loopback or private address is refused unless its host is listed; link-local addresses (the cloud metadata service, 169.254.169.254) are always refused. A listed server with no prices counts as free |
+| `LITERATE_MODEL_HOSTS` | unset | host names of the organisation's own model servers inside the server's network (comma-separated, e.g. `gpu.lab.internal,host.docker.internal`). A connection's address that resolves to a loopback or private address is refused unless its host is listed; link-local addresses (the cloud metadata service, 169.254.169.254) are always refused. A listed server with no prices counts as free. The same rule applies to a project's own `local` model address and to the model-connection check on the settings page |
 
 Keep the secret with the other secrets of `.env.prod`, and in your password manager: it is not in
 the backups. **If it is lost or changed, every saved key becomes unreadable**: a run on such a
