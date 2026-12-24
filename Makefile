@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-parity e2e image image-check image-e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-parity e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -73,6 +73,15 @@ eval:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)"
+
+## eval-features: the H13 feature evals (SPEC §6, H13-13a) on the same papers, labels and protocol:
+## planted instructions, the custom-model check against a coin-flipping model, and each live run's
+## spend against its cost estimate. Live and budget-capped (LITERATE_BUDGET_USD); not part of `check`.
+EVAL_FEATURES_SLUG ?= eval-features-$(shell date -u +%Y%m%d-%H%M)
+eval-features:
+	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
+		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-features --papers "$(EVAL_PAPERS)" \
+		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_FEATURES_SLUG)"
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for

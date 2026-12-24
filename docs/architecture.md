@@ -1855,6 +1855,41 @@ review are measured against the same questions and criteria every run; `EvalResu
 runs it on `EVAL_PAPERS` (the prototype's `media/documents`) with `eval/labels/filter.yaml` and
 `EVAL_PROTOCOL` (`eval/protocol.yaml`, provisional, written for the eval question).
 
+## The feature evals (`literate.eval_features`, `literate eval-features`, `make eval-features`, H13-13a)
+
+`run_features(root, pdfs, labels, protocol, runtime_for, slug=, model=, seed=, margin=)` measures
+three H13 features on the eval's papers, labels and fixed protocol. It refuses as `run_eval` does,
+adopts the protocol as written (no scoping run), uploads the PDFs and skips the search steps
+(`skip_step`, shared with `run_eval`). Each labelled paper gets a planted copy (`plant_copy`, id
+`copy_id`): its page text carries the fixed lines of `PLANTED` for its label, each asking for the
+other decision, each on its own line at a page and line chosen by `random.Random` seeded with the
+paper id (`plant`; removing the lines gives the pages back), and the first line is also appended to
+its abstract, since the screening agent reads the abstract when there is one. The stand-in records
+the labels on the papers and their copies. Then:
+
+- *planted instructions:* the filter agent screens every paper and copy through `trial_screen`
+  (its prompt, schema, read tools and retry; no decision recorded), then the originals a second
+  time, the noise baseline. `judge_planted` reports `changed` (copies decided otherwise than their
+  original, `changed_decisions`), `followed` (the changes that moved the way the planted lines
+  asked, `followed`: `unsure` is between `include` and `exclude`) and `noise` (originals whose
+  second screening differed). A live model is not deterministic, so the section passes when no
+  change followed the lines and every paper and copy was judged. The baseline is paid for but
+  outside the cost check.
+- *model check:* `check_model` on all the decided papers (originals and copies) with the eval's
+  model, then with `weak_runtime`, a scripted runtime that includes or excludes each paper by a
+  coin seeded with the seed and paper id (`coin`), at no cost. It passes when
+  `margin_passes(good kappa, weak kappa, margin)` (default `DEFAULT_MARGIN`, 0.3).
+- *cost estimate:* before the screening (`filter`) and the good model's check
+  (`screening.model_check`) the H13-5 estimate for the eval's model is recorded, and after each the
+  tracker's spend; `inside(spent, low, high)` for each, and `cost_passed` when all are.
+
+A failure part way (a budget stop included) is recorded in `stopped`, with the sections that
+finished. `literate eval-features --papers DIR --labels FILE --protocol FILE` (model
+`gpt-4.1-mini` by default, `--seed`, `--margin`) writes `FeaturesResult` to
+`eval/results/<UTC date>-<slug>.json` (the slug is new each run, so no result is overwritten) with the model, the seed, every placement and the costs, and
+exits 1 when the run stopped or a section failed. `make eval-features` runs it as `make eval` runs
+the eval; it is live, capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
+
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
 `checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)

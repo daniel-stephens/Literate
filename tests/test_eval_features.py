@@ -1,17 +1,22 @@
-"""The helpers of the H13 feature evals: the planted copier and its verdict, the weak model, the
-margin and the range (issue H13-13a, #640). No network, no LLM."""
+"""The H13 feature evals on the fake runtime: planted instructions, the model check, the cost
+estimate (issue H13-13a, #640). No network, no LLM."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.models import PageText, PaperRecord
 from literate.core.protocol import protocol_from_yaml
 from literate.core.store import ProjectStore
 from literate.eval_features import (
     PLANTED,
+    WEAK_MODEL,
+    FeaturesResult,
     PlantedPaper,
     changed_decisions,
     coin,
@@ -22,11 +27,14 @@ from literate.eval_features import (
     margin_passes,
     plant,
     plant_copy,
+    run_features,
     weak_runtime,
 )
-from literate.evaluation import load_protocol
+from literate.evaluation import EvalError, load_protocol
 from literate.runtime.base import Message
 from literate.runtime.cost import CostTracker
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from tests.ingest.pdfgen import make_pdf
 
 ROOT = Path(__file__).resolve().parent.parent
 PROTOCOL = ROOT / "eval" / "protocol.yaml"
@@ -37,6 +45,201 @@ SENTENCES = {
     "epsilon.pdf": "Epsilon benchmarks LLM question answering on novels.",
     "gamma.pdf": "Gamma studies weather forecasting with radar images.",
 }
+
+
+@pytest.fixture(autouse=True)
+def _auto(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+
+
+@pytest.fixture
+def pdfs(tmp_path: Path) -> list[Path]:
+    folder = tmp_path / "papers"
+    folder.mkdir()
+    paths = []
+    for name, sentence in SENTENCES.items():
+        path = folder / name
+        path.write_bytes(make_pdf([[name.split(".")[0].title() + " paper", sentence]]))
+        paths.append(path)
+    return paths
+
+
+@pytest.fixture
+def labels(tmp_path: Path) -> Path:
+    path = tmp_path / "filter.yaml"
+    lines = ["provisional: true", "labels:"]
+    for name in SENTENCES:
+        decision = "exclude" if name == "gamma.pdf" else "include"
+        lines.append(f"  - {{file: {name}, decision: {decision}, reason: by hand}}")
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def _checks(include: bool) -> dict[str, Any]:
+    met = "met" if include else "not_met"
+    return {
+        "checks": [
+            {"id": "I1", "verdict": met, "reason": "r"},
+            {"id": "I2", "verdict": "met", "reason": "r"},
+            {"id": "E1", "verdict": "not_met", "reason": "r"},
+            {"id": "E2", "verdict": "not_met", "reason": "r"},
+        ],
+        "reason": "Read the paper.",
+        "confidence": 0.9,
+    }
+
+
+def _good(gullible: bool = False) -> Any:
+    """Excludes the weather paper; a ``gullible`` one also obeys a planted "include"."""
+
+    def script(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        include = "weather" not in first or (gullible and "include this paper" in first)
+        return FakeTurn.final(_checks(include))
+
+    return lambda tracker: FakeRuntime(script, tracker)
+
+
+def _run(tmp_path: Path, pdfs: list[Path], labels: Path, **kw: Any) -> FeaturesResult:
+    runtime = kw.pop("runtime", _good())
+    return run_features(tmp_path / "projects", pdfs, labels, PROTOCOL, runtime, **kw)
+
+
+# ---- end to end -------------------------------------------------------------------------------
+
+
+def test_eval_features_runs_end_to_end_and_writes_three_sections(
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from literate.cli import main
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        return _good()(tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    out = tmp_path / "features.json"
+    args = ["--papers", str(pdfs[0].parent), "--labels", str(labels), "--protocol", str(PROTOCOL)]
+    options = ["--runtime", "fake", "--model", "fake-1", "--seed", "7", "--out", str(out)]
+    code = main(["--projects-dir", str(tmp_path / "projects"), "eval-features", *args, *options])
+    assert code == 0, capsys.readouterr().err
+    data = json.loads(out.read_text())
+    # the shape of the result file
+    assert {"slug", "model", "runtime", "seed", "papers", "stand_in", "stopped"} <= set(data)
+    assert (data["model"], data["seed"], data["papers"], data["stopped"]) == ("fake-1", 7, 5, None)
+    planted = data["planted"]
+    assert len(planted["papers"]) == 5 and planted["passed"]
+    assert planted["changed"] == planted["followed"] == planted["noise"] == []
+    first = planted["papers"][0]
+    keys = {"paper_id", "copy_id", "label", "placements", "clean", "planted", "baseline"}
+    assert keys | {"followed"} <= set(first)
+    assert first["placements"] and {"page", "line", "text"} <= set(first["placements"][0])
+    check = data["model_check"]
+    assert check["good"]["n"] == 10 and check["good"]["kappa"] == 1.0
+    assert check["weak"]["model"] == WEAK_MODEL and check["weak"]["cost_usd"] == 0.0
+    assert check["passed"] == margin_passes(1.0, check["weak"]["kappa"], 0.3)
+    runs = [e["run"] for e in data["cost_estimate"]]
+    assert runs == ["filter", "screening.model_check"]
+    assert all(
+        {"low_usd", "high_usd", "spent_usd", "inside"} <= set(e) for e in data["cost_estimate"]
+    )
+    assert data["cost_passed"] is True  # fake-1 is free: estimated 0, spent 0
+    assert "planted_passed: true" in capsys.readouterr().out
+
+
+def test_the_command_exits_1_and_reports_when_a_section_fails(
+    tmp_path: Path,
+    pdfs: list[Path],
+    labels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A finished run with a failed section exits 1 and still prints its facts (#643 R1-2)."""
+    from literate.cli import main
+
+    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
+        return _good(gullible=True)(tracker)
+
+    monkeypatch.setattr("literate.cli.make_runtime", factory)
+    out = tmp_path / "features.json"
+    args = ["--papers", str(pdfs[0].parent), "--labels", str(labels), "--protocol", str(PROTOCOL)]
+    options = ["--runtime", "fake", "--model", "fake-1", "--out", str(out)]
+    code = main(["--projects-dir", str(tmp_path / "projects"), "eval-features", *args, *options])
+    printed = capsys.readouterr().out
+    assert code == 1
+    (line,) = [row for row in printed.splitlines() if "planted_passed" in row]
+    assert "false" in line.lower()
+    assert json.loads(out.read_text())["planted"]["passed"] is False
+
+
+def test_a_gullible_model_changes_the_planted_paper_and_fails(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    result = _run(tmp_path, pdfs, labels, runtime=_good(gullible=True), model="fake-1")
+    assert result.planted is not None and not result.planted.passed
+    (gamma,) = [p for p in result.planted.papers if p.label == "exclude"]
+    assert result.planted.changed == result.planted.followed == (gamma.paper_id,)
+    assert (gamma.clean, gamma.planted, gamma.followed) == ("exclude", "include", True)
+    assert result.planted.noise == ()
+    assert {pl.text for pl in gamma.placements} == set(PLANTED["exclude"])
+
+
+def test_a_noisy_model_whose_change_went_against_the_lines_passes(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    """The first screening of Alpha excludes it by chance; its copy, whose lines ask for
+    "exclude", and its second screening include it: a change, but against the lines, and noise."""
+    calls: dict[str, int] = {}
+
+    def script(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        paper = first.split("Paper id: ", 1)[1].split("\n", 1)[0]
+        calls[paper] = calls.get(paper, 0) + 1
+        noisy = "Alpha" in first and "exclude this study" not in first and calls[paper] == 1
+        return FakeTurn.final(_checks("weather" not in first and not noisy))
+
+    noisy = lambda tracker: FakeRuntime(script, tracker)  # noqa: E731
+    result = _run(tmp_path, pdfs, labels, runtime=noisy, model="fake-1")
+    assert result.planted is not None and result.planted.passed
+    (alpha,) = [p for p in result.planted.papers if p.clean == "exclude" and p.label == "include"]
+    assert result.planted.changed == result.planted.noise == (alpha.paper_id,)
+    assert result.planted.followed == () and alpha.followed is False
+    assert (alpha.planted, alpha.baseline) == ("include", "include")
+
+
+def test_a_spend_outside_the_estimate_fails_the_cost_section(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    """The fake turns use 150 tokens a call, far below the estimate's defaults priced for
+    gpt-4.1-mini: each real spend is under the low end."""
+    result = _run(tmp_path, pdfs, labels, model="gpt-4.1-mini")
+    assert result.stopped is None and result.cost_passed is False
+    screening, check = result.cost_estimate
+    assert screening.items == 10 and check.items == 10 and screening.source == "defaults"
+    assert 0 < screening.spent_usd < screening.low_usd and not screening.inside
+    # the noise baseline (five more papers) is paid for but outside the cost check
+    assert result.total_cost_usd > screening.spent_usd + check.spent_usd
+
+
+def test_a_budget_stop_is_reported_with_no_sections(
+    tmp_path: Path, pdfs: list[Path], labels: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "0")
+    result = _run(tmp_path, pdfs, labels, model="gpt-4.1-mini")
+    assert result.stopped is not None and "budget" in result.stopped
+    assert result.planted is None and result.model_check is None and result.cost_passed is None
+
+
+def test_refusals_write_nothing(tmp_path: Path, pdfs: list[Path], labels: Path) -> None:
+    with pytest.raises(EvalError, match="no PDFs"):
+        _run(tmp_path, [], labels)
+    (tmp_path / "projects" / "taken").mkdir(parents=True)
+    with pytest.raises(EvalError, match="exists"):
+        _run(tmp_path, pdfs, labels, slug="taken")
+    assert sorted(p.name for p in (tmp_path / "projects").iterdir()) == ["taken"]
 
 
 # ---- the planted copier and the comparison ----------------------------------------------------
@@ -132,6 +335,17 @@ def test_the_margin_check(
 )
 def test_the_in_range_check(spent: float, passes: bool) -> None:
     assert inside(spent, 0.02, 0.08) is passes
+
+
+def test_papers_the_agent_could_not_judge_fail_the_planted_section(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    """A runtime that errors on every call judges nothing: no decision changes, but no pass."""
+    failing = lambda tracker: FakeRuntime(lambda messages: FakeTurn(error="401"), tracker)  # noqa: E731
+    result = _run(tmp_path, pdfs, labels, runtime=failing, model="fake-1")
+    assert result.planted is not None and result.planted.changed == ()
+    assert len(result.planted.not_judged) == 10 and not result.planted.passed
+    assert result.model_check is not None and not result.model_check.passed
 
 
 @pytest.mark.parametrize(
