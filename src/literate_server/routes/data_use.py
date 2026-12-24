@@ -261,9 +261,12 @@ def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> li
         for pk, events in checked.items():
             if pk in saved:
                 rows.setdefault(pk, saved[pk])
-                if pk != named or role_of(saved[pk].owner, project) != OWNER:
+                current = as_connection(saved[pk]).host
+                # only a host a check sent papers to (older events recorded none) gets the note
+                sent = any(d.get("connection_host") in (None, current) for d in events)
+                if sent and (pk != named or role_of(saved[pk].owner, project) != OWNER):
                     notes[pk] = CHECKED_NOTE
-                gone += _recorded(pk, events, as_connection(saved[pk]).host)
+                gone += _recorded(pk, events, current)
             else:  # deleted since: as the events recorded it
                 gone += _recorded(pk, events, None)
     found: list[ModelConnection] = [as_connection(row) for row in rows.values()]

@@ -170,7 +170,7 @@ def test_data_use_keeps_a_checked_host_after_the_connection_is_pointed_elsewhere
     ben = client.as_user("ben", "demo")
     found = ben.get("data-use", params={"project": "demo"}).json()["providers"]
     listed = sorted((p["host"], p["note"]) for p in found if p["connection"] == "Gateway")
-    assert listed == [("new.example.org", CHECKED_NOTE), ("old.example.org", CHECKED_NOTE)]
+    assert listed == [("new.example.org", None), ("old.example.org", CHECKED_NOTE)]
 
 
 def test_a_reviewer_checks_the_connection_the_review_names(
