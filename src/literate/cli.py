@@ -53,7 +53,8 @@ from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store import ProjectStore, StoreError
 from literate.core.store_api import Store
 from literate.core.views import View, checkpoint_view, plain
-from literate.evaluation import EvalError, run_eval, write_result
+from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
+from literate.evaluation import EvalError, RuntimeFactory, run_eval, write_result
 from literate.export.report import export_all
 from literate.ingest.imports import ImportRefusedError, SearchDetails, import_export
 from literate.ingest.upload import UploadError, library_summary, submit_library, upload_files
@@ -999,21 +1000,7 @@ def cmd_merge(args: argparse.Namespace, out: Output) -> int:
 
 def cmd_eval(args: argparse.Namespace, out: Output) -> int:
     """Run the evaluation on the benchmark PDFs and write the metrics as JSON (SPEC §6)."""
-    folder = Path(args.papers)
-    pdfs = sorted(folder.glob("*.pdf")) if folder.is_dir() else []
-    if not pdfs:
-        raise CliError(f"no PDFs in {folder}")
-    name = args.runtime or runtime_name_from_env()
-
-    def runtime_for(tracker: CostTracker) -> AgentRuntime:
-        try:
-            return make_runtime(name, tracker)
-        except (ValueError, RuntimeConfigError) as exc:
-            raise CliError(f"cannot start the {name} runtime: {exc}") from exc
-
-    def preflight() -> None:  # the adapters only keep the tracker when built
-        runtime_for(cast(CostTracker, None))
-
+    pdfs, runtime_for, preflight = _eval_inputs(args)
     try:
         result = run_eval(
             _root(args),
@@ -1049,6 +1036,74 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
     ):
         out.fact(key, getattr(result, key))
     return EXIT_OK if result.stopped is None else EXIT_FAILED
+
+
+def _eval_inputs(
+    args: argparse.Namespace,
+) -> tuple[list[Path], RuntimeFactory, Callable[[], None]]:
+    """The eval's PDFs (``--papers``), its runtime factory (``--runtime``) and a preflight that
+    builds the runtime once, before anything is written."""
+    folder = Path(args.papers)
+    pdfs = sorted(folder.glob("*.pdf")) if folder.is_dir() else []
+    if not pdfs:
+        raise CliError(f"no PDFs in {folder}")
+    name = args.runtime or runtime_name_from_env()
+
+    def runtime_for(tracker: CostTracker) -> AgentRuntime:
+        try:
+            return make_runtime(name, tracker)
+        except (ValueError, RuntimeConfigError) as exc:
+            raise CliError(f"cannot start the {name} runtime: {exc}") from exc
+
+    def preflight() -> None:  # the adapters only keep the tracker when built
+        runtime_for(cast(CostTracker, None))
+
+    return pdfs, runtime_for, preflight
+
+
+def cmd_eval_features(args: argparse.Namespace, out: Output) -> int:
+    """Run the H13 feature evals (planted instructions, the model check, the cost estimate) and
+    write their result as JSON (SPEC §6). Exit 1 when the run stopped or a section failed."""
+    pdfs, runtime_for, preflight = _eval_inputs(args)
+    try:
+        result = run_features(
+            _root(args),
+            pdfs,
+            Path(args.labels),
+            Path(args.protocol),
+            runtime_for,
+            slug=args.slug,
+            model=args.model,
+            seed=args.seed,
+            margin=args.margin,
+            preflight=preflight,
+        )
+    except EvalError as exc:
+        raise CliError(str(exc)) from exc
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    target = Path(args.out or f"eval/results/{stamp}-features.json")
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    out.fact("stopped", result.stopped)
+    planted = result.planted
+    checked = result.model_check
+    out.fact("planted_changed", None if planted is None else len(planted.changed))
+    out.fact("planted_followed", None if planted is None else len(planted.followed))
+    out.fact("planted_noise", None if planted is None else len(planted.noise))
+    out.fact("planted_passed", None if planted is None else planted.passed)
+    out.fact("good_kappa", None if checked is None else checked.good.kappa)
+    out.fact("weak_kappa", None if checked is None else checked.weak.kappa)
+    out.fact("model_check_passed", None if checked is None else checked.passed)
+    out.fact("cost_passed", result.cost_passed)
+    out.fact("total_cost_usd", result.total_cost_usd)
+    verdicts = [planted and planted.passed, checked and checked.passed, result.cost_passed]
+    if result.stopped is None and all(verdicts):
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    return EXIT_FAILED
 
 
 def cmd_upload(args: argparse.Namespace, out: Output) -> int:
@@ -1398,6 +1453,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", default=None, help="result file (default eval/results/<date>-<slug>.json)"
     )
     evaluation.set_defaults(func=cmd_eval)
+
+    features = sub.add_parser(
+        "eval-features",
+        help="evaluate planted instructions, the model check and the cost estimate (live)",
+    )
+    features.add_argument("--papers", required=True, help="folder of benchmark PDFs")
+    features.add_argument("--labels", required=True, help="provisional filter labels (YAML)")
+    features.add_argument("--protocol", required=True, help="the protocol to screen against")
+    features.add_argument("--slug", default="eval-features", help="new project slug")
+    features.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
+    features.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
+    features.add_argument("--seed", type=int, default=0, help="seed for the placements and coins")
+    features.add_argument(
+        "--margin",
+        type=float,
+        default=DEFAULT_MARGIN,
+        help=f"kappa margin over the weak model (default {DEFAULT_MARGIN})",
+    )
+    features.add_argument(
+        "--out", default=None, help="result file (default eval/results/<date>-features.json)"
+    )
+    features.set_defaults(func=cmd_eval_features)
 
     export = sub.add_parser(
         "export",

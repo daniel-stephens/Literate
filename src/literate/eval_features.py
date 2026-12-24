@@ -8,23 +8,49 @@
 - *custom-model check:* :func:`weak_runtime` is a deliberately weak model that answers by a seeded
   coin flip (:func:`coin`); :func:`margin_passes` says whether a good model's kappa beats it.
 - *cost estimate:* :func:`inside` says whether a run's real spend is inside its estimated range.
+
+:func:`run_features` runs the three on a project built from the eval's PDFs, labels and fixed
+protocol (adopted as written, with no scoping run; the search steps skipped): the screening, the
+model check (:func:`~literate.stages.model_check.check_model`, good and weak model) and, before
+each live run, the H13-5 estimate of its cost.
 """
 
 from __future__ import annotations
 
 import hashlib
 import random
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.cost_estimate import estimate_run
+from literate.core.decisions import FILTER, FILTER_AGENT
+from literate.core.flow import ProjectFlow
+from literate.core.machine import auto_approve_enabled
+from literate.core.model_check import MAX_SIZE, ModelCheck
 from literate.core.models import PageText
-from literate.core.protocol import Protocol
+from literate.core.paths import InvalidNameError, validate_slug
+from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store_api import Store
-from literate.evaluation import EvalError
+from literate.evaluation import (
+    AUTO,
+    STAND_IN,
+    EvalError,
+    RuntimeFactory,
+    load_labels,
+    load_protocol,
+    paper_id_for,
+    skip_step,
+)
+from literate.ingest.upload import read_uploads, upload_data
+from literate.runtime.base import AgentRuntime
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.criteria_trial import trial_screen
+from literate.stages.model_check import check_model
 
 DEFAULT_MARGIN = 0.3
 """How far the good model's kappa must beat the weak one's."""
@@ -241,3 +267,238 @@ def margin_passes(good: float | None, weak: float | None, margin: float = DEFAUL
 def inside(spent: float, low: float, high: float) -> bool:
     """Whether ``spent`` is within ``[low, high]``."""
     return low - 1e-9 <= spent <= high + 1e-9
+
+
+DEFAULT_MODEL = "gpt-4.1-mini"
+"""The eval protocol's cheapest model (SPEC §6)."""
+
+
+class CheckSummary(BaseModel):
+    """One model check's numbers."""
+
+    model_config = ConfigDict(frozen=True)
+
+    model: str | None
+    n: int
+    agreement: float | None
+    kappa: float | None
+    cost_usd: float
+
+
+class ModelCheckResult(BaseModel):
+    """The custom-model eval: the good and the weak model's checks, the margin and the verdict."""
+
+    model_config = ConfigDict(frozen=True)
+
+    good: CheckSummary
+    weak: CheckSummary
+    margin: float
+    passed: bool
+
+
+class EstimateCheck(BaseModel):
+    """One live run's estimated range and real spend."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run: str
+    items: int
+    source: str
+    low_usd: float
+    high_usd: float
+    spent_usd: float
+    inside: bool
+
+
+class FeaturesResult(BaseModel):
+    """What one ``eval-features`` run measured; ``eval/results/<date>-features.json``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    slug: str
+    model: str
+    runtime: str
+    seed: int
+    papers: int
+    stand_in: str = STAND_IN
+    planted: PlantedResult | None = None
+    model_check: ModelCheckResult | None = None
+    cost_estimate: tuple[EstimateCheck, ...] = ()
+    cost_passed: bool | None = None
+    total_cost_usd: float = 0.0
+    wall_seconds: float = 0.0
+    stopped: str | None = None
+
+
+def run_features(
+    root: Path,
+    pdfs: list[Path],
+    labels: Path,
+    protocol: Path,
+    runtime_for: RuntimeFactory,
+    *,
+    slug: str = "eval-features",
+    model: str = DEFAULT_MODEL,
+    seed: int = 0,
+    margin: float = DEFAULT_MARGIN,
+    preflight: Callable[[], None] | None = None,
+) -> FeaturesResult:
+    """Run the three feature evals (see the module doc) in a new project ``slug``.
+
+    A failure part way stops the run; the result has the sections that finished, and ``stopped``.
+
+    Raises:
+        EvalError: as :func:`~literate.evaluation.run_eval`; nothing is written.
+    """
+    if not auto_approve_enabled():
+        raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
+    try:
+        validate_slug(slug)
+    except InvalidNameError as exc:
+        raise EvalError(f"bad project slug: {exc}") from exc
+    if (root / slug).exists():
+        raise EvalError(f"project {slug!r} exists; the eval never overwrites, choose another slug")
+    if not pdfs:
+        raise EvalError("no PDFs to evaluate")
+    rows, _ = load_labels(labels, {pdf.name: paper_id_for(pdf) for pdf in pdfs})
+    fixed, _ = load_protocol(protocol)
+    if preflight is not None:
+        preflight()
+    started = time.perf_counter()
+    flow = ProjectFlow.create(root, slug, "Eval: H13 features", "scoping")
+    store = flow.store
+    tracker = CostTracker(store)
+    runtime = runtime_for(tracker)
+    adopted = protocol_from_yaml(fixed)
+    result: dict[str, Any] = {
+        "slug": slug,
+        "model": model,
+        "runtime": getattr(runtime, "name", "unknown"),
+        "seed": seed,
+        "papers": len(pdfs),
+    }
+    estimates: list[EstimateCheck] = []
+
+    def measured(run: str, size: int | None, step: Callable[[], Any]) -> Any:
+        rows_ = estimate_run(store, run, tracker, runtime=result["runtime"], model=model, size=size)
+        mine = rows_.estimates[0]
+        before = tracker.spent_usd
+        value = step()
+        spent = round(tracker.spent_usd - before, 6)
+        estimates.append(
+            EstimateCheck(
+                run=run,
+                items=rows_.items,
+                source=rows_.source,
+                low_usd=mine.low_usd,
+                high_usd=mine.high_usd,
+                spent_usd=spent,
+                inside=inside(spent, mine.low_usd, mine.high_usd),
+            )
+        )
+        return value
+
+    try:
+        flow.approve("project", by=AUTO)
+        flow.start_drafting("scoping", by=STAND_IN)
+        store.write_version("protocol", fixed)  # adopted as written: no scoping run
+        flow.submit("scoping", by=STAND_IN)
+        flow.approve("scoping", by=AUTO)
+        upload_data(flow, read_uploads(flow, list(pdfs)), STAND_IN)
+        flow.approve("gather.upload", by=AUTO)
+        skip_step(flow, "gather.search")
+        skip_step(flow, "gather.snowball")
+        pairs = [
+            PlantedPaper(
+                paper_id=paper,
+                copy_id=copy_id(paper),
+                label=decision,
+                placements=tuple(plant_copy(store, paper, PLANTED.get(decision, ()))),
+            )
+            for paper, decision, _, _ in rows
+        ]
+        flow.decide(
+            rows + [(copy_id(p), d, c, r) for p, d, c, r in rows], by=STAND_IN
+        )  # the copies carry their original's label
+        originals = [p.paper_id for p in pairs]
+        both = originals + [p.copy_id for p in pairs]
+
+        def screen(papers: list[str]) -> dict[str, str | None]:
+            return _screen(flow, runtime, tracker, adopted, model, papers, seed)
+
+        first = measured("filter", None, lambda: screen(both))
+        # the noise baseline: outside the cost check, as the estimate counts unscreened papers
+        result["planted"] = judge_planted(pairs, first, screen(originals))
+        size = min(MAX_SIZE, 2 * len(rows))
+        good = measured(
+            "screening.model_check",
+            size,
+            lambda: check_model(
+                flow, runtime, tracker, by=STAND_IN, model=model, size=size, seed=seed
+            ),
+        )
+        weak = check_model(
+            flow,
+            weak_runtime(tracker, adopted, seed),
+            tracker,
+            by=STAND_IN,
+            model=WEAK_MODEL,
+            size=size,
+            seed=seed,
+        )
+        result["model_check"] = ModelCheckResult(
+            good=_summary(good),
+            weak=_summary(weak),
+            margin=margin,
+            passed=margin_passes(good.kappa, weak.kappa, margin),
+        )
+    except Exception as exc:  # recorded as the reason the run stopped
+        result["stopped"] = f"{type(exc).__name__}: {exc}"
+    result["cost_estimate"] = tuple(estimates)
+    result["cost_passed"] = all(e.inside for e in estimates) if estimates else None
+    result["total_cost_usd"] = round(sum(r.usd for r in store.read("costs")), 6)
+    result["wall_seconds"] = round(time.perf_counter() - started, 3)
+    return FeaturesResult.model_validate(result)
+
+
+def _screen(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    protocol: Protocol,
+    model: str,
+    papers: list[str],
+    seed: int,
+) -> dict[str, str | None]:
+    """The filter agent's decision on each of ``papers`` (``None``: not judged).
+
+    Raises:
+        EvalError: the budget stopped it.
+    """
+    decided: dict[str, str | None] = {}
+    for paper in papers:
+        row, _ = trial_screen(
+            flow.store,
+            protocol,
+            paper,
+            runtime,
+            tracker,
+            checkpoint=FILTER,
+            model=model,
+            seed=seed,
+            agent_id=FILTER_AGENT,
+        )
+        if row is None:
+            raise EvalError(f"the budget stopped the screening at {paper}")
+        decided[paper] = row.decision
+    return decided
+
+
+def _summary(check: ModelCheck) -> CheckSummary:
+    return CheckSummary(
+        model=check.model,
+        n=check.n,
+        agreement=check.agreement,
+        kappa=check.kappa,
+        cost_usd=check.cost_usd,
+    )
