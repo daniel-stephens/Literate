@@ -1441,3 +1441,18 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .model-check-disagreements { width: 100%; border-collapse: collapse; }
 .model-check-disagreements caption { text-align: left; font-weight: 600; margin-bottom: 0.25rem; }
 .model-check-disagreements th, .model-check-disagreements td { text-align: left; padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+
+/* Attempts (H13-4b): "attempt of …" beside a name, the family list in its dialog, and attempts
+   indented under their original in the project list. */
+.attempt-of { color: var(--ink-faint); font-size: 0.8125rem; font-weight: 400; white-space: nowrap; }
+.crumbs .attempts-button { flex-shrink: 0; padding: 0.2rem 0.6rem; border: 1px solid var(--line); font-size: 0.8125rem; }
+.crumbs .attempt-of { min-width: 0; flex-shrink: 4; overflow: hidden; text-overflow: ellipsis; }
+.crumbs .crumb.here { min-width: 5rem; }
+.attempt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.attempt-list .attempt-list { margin: 0.4rem 0 0 1.25rem; }
+.attempt { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; text-align: left; background: none; color: inherit; border: 1px solid var(--line); }
+.attempt.here { border-color: var(--ink); }
+.attempt-name { display: flex; gap: 0.5rem; align-items: center; font-weight: 600; }
+.attempt-form { display: flex; flex-direction: column; gap: 0.6rem; }
+.attempt-form label { display: flex; flex-direction: column; gap: 0.25rem; }
+.attempt-card .project-card { border-left: 3px solid var(--line); }

@@ -36,6 +36,23 @@ export interface ProjectStatus {
   /** Each time the provider moved a model name to another model during the review (H13-12);
    * absent from older servers. */
   model_changes?: ModelChange[];
+  /** The project this one is an attempt of, and its last event copied (H13-4a); null for a first
+   * project, absent from older servers. */
+  attempt_of?: { slug: string; point: number } | null;
+}
+
+/** One project of a family of attempts (GET /projects/{slug}/attempts, H13-4a). */
+export interface AttemptEntry {
+  slug: string;
+  name: string | null;
+  /** Who made the attempt; null for the family's first project. */
+  made_by: string | null;
+  made_at: string;
+  /** The project it was branched from, and that project's last event copied; null for the first. */
+  parent: string | null;
+  point: number | null;
+  checkpoint: string | null;
+  status: Status | null;
 }
 
 /** A model name that the provider moved to another model between two calls (H13-12). */
@@ -996,7 +1013,14 @@ export const api = {
   deleteConnection: (id: number) => call<null>("DELETE", `/connections/${id}`),
   /** Send a comment from the Feedback button; the server saves it with the logged-in user. */
   sendFeedback: (feedback: FeedbackIn) => call<{ id: number }>("POST", "/feedback", feedback),
-  listProjects: () => call<{ projects: string[] }>("GET", "/projects"),
+  /** ``attempt_of``: for each listed attempt, the project it came from (absent from older servers). */
+  listProjects: () => call<{ projects: string[]; attempt_of?: Record<string, string> }>("GET", "/projects"),
+  /** The family of attempts ``slug`` belongs to; any member may read it (H13-4a). */
+  attempts: (slug: string) =>
+    call<{ root: string | null; projects: AttemptEntry[] }>("GET", `/projects/${enc(slug)}/attempts`),
+  /** Branch ``slug`` into a new attempt; an owner or reviewer only. The original is not changed. */
+  startAttempt: (slug: string, by: string, name: string, note: string) =>
+    call<AttemptEntry>("POST", `/projects/${enc(slug)}/attempts`, { by, name, note }),
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),
   status: (slug: string) => call<ProjectStatus>("GET", `/projects/${enc(slug)}`),

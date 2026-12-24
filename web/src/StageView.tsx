@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { CanWrite, type Role } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import AppraisalPage from "./AppraisalPage";
+import { AttemptOf } from "./Attempts";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
@@ -245,7 +246,7 @@ export default function StageView({ slug, person, view: shownView, onView, onRol
       <div className="stage-column">
         <header className="stage-head">
           <div>
-            <p className="eyebrow">{status.name}</p>
+            <p className="eyebrow">{status.name}{status.attempt_of && <> · <AttemptOf of={status.attempt_of} /></>}</p>
             <h1>{stageTitle(viewing)}</h1>
           </div>
           <p className="meta">

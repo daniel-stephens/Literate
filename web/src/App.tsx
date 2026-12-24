@@ -4,6 +4,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
+import Attempts, { AttemptOf, familyOrder } from "./Attempts";
 import ChatPanel from "./ChatPanel";
 import { DataUseLink } from "./DataUse";
 import FeedbackButton from "./Feedback";
@@ -28,6 +29,7 @@ export default function App({ session }: { session?: Session }) {
   const person = session?.account.username ?? "";
   const [slug, setSlug] = useState(currentSlug);
   const [projects, setProjects] = useState<string[] | null>(null);
+  const [attemptOf, setAttemptOf] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<Record<string, ProjectStatus | null>>({});
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<{ slug: string; stage: string } | null>(null);
@@ -47,6 +49,7 @@ export default function App({ session }: { session?: Session }) {
       .then(async (data) => {
         if (!current) return;
         setProjects(data.projects);
+        setAttemptOf(data.attempt_of ?? {});
         setError(null);
         const loaded = await Promise.all(
           data.projects.map(async (project) => {
@@ -99,6 +102,7 @@ export default function App({ session }: { session?: Session }) {
               <span className="crumb here" aria-current="page">
                 {title}
               </span>
+              <Attempts slug={slug} person={person} statuses={statuses} onOpen={open} />
             </>
           )}
         </nav>
@@ -140,7 +144,7 @@ export default function App({ session }: { session?: Session }) {
           </CanWrite.Provider>
         </div>
       ) : (
-        <Home projects={projects} statuses={statuses} person={person} onOpen={open} onCreated={open} />
+        <Home projects={projects} attemptOf={attemptOf} statuses={statuses} person={person} onOpen={open} onCreated={open} />
       )}
     </div>
   );
@@ -158,12 +162,14 @@ function projectIdFromTitle(title: string): string {
 
 function Home({
   projects,
+  attemptOf,
   statuses,
   person,
   onOpen,
   onCreated,
 }: {
   projects: string[] | null;
+  attemptOf: Record<string, string>;
   statuses: Record<string, ProjectStatus | null>;
   person: string;
   onOpen: (slug: string) => void;
@@ -205,8 +211,8 @@ function Home({
           </div>
         ) : (
           <ul className="project-list">
-            {(projects ?? []).map((project) => (
-              <ProjectCard key={project} slug={project} status={statuses[project] ?? null} onOpen={onOpen} />
+            {familyOrder(projects ?? [], attemptOf).map(({ slug: project, depth }) => (
+              <ProjectCard key={project} slug={project} depth={depth} statuses={statuses} onOpen={onOpen} />
             ))}
           </ul>
         )}
@@ -218,19 +224,23 @@ function Home({
 
 function ProjectCard({
   slug,
-  status,
+  depth,
+  statuses,
   onOpen,
 }: {
   slug: string;
-  status: ProjectStatus | null;
+  depth: number;
+  statuses: Record<string, ProjectStatus | null>;
   onOpen: (slug: string) => void;
 }) {
+  const status = statuses[slug] ?? null;
+  const of = status?.attempt_of ?? null;
   const title = status?.name && status.name !== slug ? status.name : slug;
   const rail = stagesFor(status?.checkpoints);
   const here = status ? positionIn(rail, status.checkpoint) : -1;
   const waiting = status?.status === "awaiting_review";
   return (
-    <li>
+    <li className={depth > 0 ? "attempt-card" : undefined} style={depth > 0 ? { marginLeft: `${Math.min(depth, 3) * 1.5}rem` } : undefined}>
       <button
         type="button"
         className={`project-card${waiting ? " waiting" : ""}`}
@@ -243,6 +253,7 @@ function ProjectCard({
           {waiting && <span className="pill you">Waiting for you</span>}
         </span>
         {title !== slug && <span className="project-id">{slug}</span>}
+        {of && <AttemptOf of={of} name={statuses[of.slug]?.name} />}
         <span id={`about-${slug}`} className="card-about">
           {status ? summary(status) : "Open to see where it is"}
         </span>
