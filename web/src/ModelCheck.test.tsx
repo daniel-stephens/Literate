@@ -128,15 +128,29 @@ describe("ModelCheck", () => {
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ by: "dana", connection: 7, size: 20 });
   });
 
-  it("takes 10 to 50 papers only", async () => {
-    server({ "GET /projects/demo/screening/model-check": { checks: [] } });
+  it("takes 10 to 50 papers only, and shows the estimate only for a size it takes", async () => {
+    server({ "GET /projects/demo/screening/model-check": { checks: [] }, "GET /projects/demo/cost-estimate": ESTIMATE });
     render(<ModelCheck slug="demo" person="dana" owner={false} />);
+    expect(await screen.findByRole("region", { name: "Cost estimate of the model check" })).toBeInTheDocument(); // 20
     const size = screen.getByRole("spinbutton", { name: "Papers" });
     await userEvent.clear(size);
     await userEvent.type(size, "9");
     expect(screen.getByRole("button", { name: "Check the model" })).toBeDisabled();
     expect(screen.getByText(/A check takes 10 to 50 papers/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Cost estimate of the model check" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("region", { name: "Cost estimate of the model check" })).not.toBeInTheDocument();
+  });
+
+  it("keeps saying an owner's connections cannot be read after a check is started", async () => {
+    server({
+      "GET /projects/demo/screening/model-check": { checks: [] },
+      "GET /connections": [500, { detail: "the key store is down" }],
+      "POST /projects/demo/screening/model-check": [422, { detail: "a model check needs an adopted protocol and your screening" }],
+    });
+    render(<ModelCheck slug="demo" person="dana" owner />);
+    expect(await screen.findByText("Your model connections cannot be read: the key store is down")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check the model" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("a model check needs an adopted protocol");
+    expect(screen.getByText("Your model connections cannot be read: the key store is down")).toBeInTheDocument();
   });
 
   it("names a connection's check by the connection", () => {

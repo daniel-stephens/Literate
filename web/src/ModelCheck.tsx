@@ -48,6 +48,7 @@ export default function ModelCheck({ slug, person, owner }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [server, setServer] = useState<ServerConfig | null>(null);
   const [connections, setConnections] = useState<ModelConnection[]>([]);
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const [choice, setChoice] = useState("");
   const [size, setSize] = useState(String(DEFAULT_SIZE));
   const [jobId, setJobId] = useState<string | null>(null);
@@ -75,7 +76,7 @@ export default function ModelCheck({ slug, person, owner }: Props) {
     if (!owner) return;
     api.connections().then(
       (found) => setConnections(Array.isArray(found) ? found : []),
-      (err: Error) => setError(`Your model connections cannot be read: ${err.message}`),
+      (err: Error) => setConnectionsError(err.message), // kept apart: starting a check does not clear it
     );
   }, [owner]);
 
@@ -161,6 +162,7 @@ export default function ModelCheck({ slug, person, owner }: Props) {
           {error}
         </p>
       )}
+      {connectionsError && <p className="error">Your model connections cannot be read: {connectionsError}</p>}
       {loadError && <p className="error">The earlier checks cannot be read: {loadError}</p>}
       {checks !== null && checks.length > 0 && (
         <div className="model-check-results">

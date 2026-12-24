@@ -30,7 +30,8 @@ export function warningText(data: string | undefined): string | null {
 /**
  * The cost of the agent run ``run`` beside its button before it starts (range on the review's
  * model, budget, what is left, whether it fits, other models in a disclosure), and the budget
- * warnings while ``running``; ``size`` for a run that takes one. Renders nothing when the estimate cannot be had.
+ * warnings while ``running``; ``size`` for a run that takes one. Renders nothing when the
+ * estimate cannot be had.
  */
 export function CostEstimate({
   slug,
