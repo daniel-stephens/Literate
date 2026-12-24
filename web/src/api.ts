@@ -354,6 +354,28 @@ export interface QueryPlan {
   missed_seeds: string[];
 }
 
+/** The latest gap analysis with the person's decision on each gap (``GET /gaps``, H13-2). */
+export interface GapsView {
+  analysis: {
+    version: number;
+    protocol_version: number;
+    library_size: number;
+    notes: string | null;
+    gaps: {
+      id: string;
+      kind: string;
+      missing: string;
+      why: string;
+      evidence: string;
+      terms: string[];
+      decision: { gap: string; decision: "accepted" | "dismissed"; by: string; note: string | null } | null;
+    }[];
+  } | null;
+  library_now?: number;
+  /** Why the latest analysis file could not be read. */
+  error?: string;
+}
+
 /** A person's edit of the query plan (H13-1b): a query replaces ``was`` or, with ``add``, is new. */
 export interface PlanEdit {
   queries: { database: string; query: string; was?: string; add?: boolean }[];
@@ -946,6 +968,12 @@ export const api = {
   /** Save the person's changed queries: a job that checks them and writes a new plan version. */
   editPlan: (slug: string, by: string, edit: PlanEdit) =>
     call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, ...edit }),
+  /** The latest gap analysis of the library, with decisions (H13-2). */
+  gaps: (slug: string) => call<GapsView>("GET", `/projects/${enc(slug)}/gaps`),
+  /** Run the gap agent as a job; it takes no request (it works without the person's view). */
+  runGaps: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/gaps/run`, {}),
+  decideGap: (slug: string, by: string, version: number, gap: string, decision: "accepted" | "dismissed", note: string | null) =>
+    call<{ decision: string }>("POST", `/projects/${enc(slug)}/gaps/decide`, { by, version, gap, decision, note }),
   approveQueries: (slug: string, by: string) =>
     call<{ approved_plan: number; checkpoint: string; status: Status }>(
       "POST",
