@@ -36,8 +36,7 @@ function useMyConnections(owner: boolean): { mine: ModelConnection[]; error: str
   return { mine, error };
 }
 
-function describe(config: ReviewConfig, server: ServerConfig | null, mine: ModelConnection[] = []): string {
-  if (config.connection != null) return `Model connection ${connectionLabel(config.connection, mine)}`;
+function describe(config: ReviewConfig, server: ServerConfig | null): string {
   const runtime = config.runtime ?? server?.default_runtime ?? null;
   const info = server?.runtimes.find((r) => r.name === runtime);
   const label = runtime ? (RUNTIME_LABEL[runtime] ?? runtime) : "Server default";
@@ -104,7 +103,9 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
   const server = useServerConfig();
   const owner = role === "owner";
   const { mine, error: mineError } = useMyConnections(owner);
-  const { result, checking, error, recheck } = useLlmStatus(config);
+  const named = config?.connection ?? null;
+  // the status check tests the review's runtime and model, which runs do not use while a connection is named
+  const { result, checking, error, recheck } = useLlmStatus(named === null ? config : null);
   const [open, setOpen] = useState(false);
   if (configError) {
     return (
@@ -113,23 +114,32 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
       </p>
     );
   }
-  const { tone, word } = stateOf(result, checking, error);
+  const { tone, word } = named === null ? stateOf(result, checking, error) : { tone: "", word: "" };
   return (
     <section className={`llm-bar ${tone}`} aria-label="LLM connection">
       <span className="dot" aria-hidden="true" />
-      <div className="llm-bar-text">
-        <strong>LLM connection: {word}</strong>
-        <span className="hint">
-          {config ? describe(config, server, mine) : "Loading…"}
-          {result && !result.active && result.reason ? ` — ${result.reason}` : ""}
-          {result?.active && result.model_listed === false ? ` — the provider does not list ${result.model}` : ""}
-          {result?.active && result.tools === false ? ` — ${NO_TOOLS}` : ""}
-          {error ? ` — ${error}` : ""}
-        </span>
-      </div>
-      <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
-        {checking ? "Testing…" : "Test"}
-      </button>
+      {named !== null ? (
+        <div className="llm-bar-text">
+          <strong>LLM connection: runs on model connection {connectionLabel(named, mine)}</strong>
+          <span className="hint">Not tested here: this page tests a provider and model, not a model connection.</span>
+        </div>
+      ) : (
+        <div className="llm-bar-text">
+          <strong>LLM connection: {word}</strong>
+          <span className="hint">
+            {config ? describe(config, server) : "Loading…"}
+            {result && !result.active && result.reason ? ` — ${result.reason}` : ""}
+            {result?.active && result.model_listed === false ? ` — the provider does not list ${result.model}` : ""}
+            {result?.active && result.tools === false ? ` — ${NO_TOOLS}` : ""}
+            {error ? ` — ${error}` : ""}
+          </span>
+        </div>
+      )}
+      {named === null && (
+        <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
+          {checking ? "Testing…" : "Test"}
+        </button>
+      )}
       <button type="button" className="small" disabled={config === null} onClick={() => setOpen(true)}>
         Change…
       </button>

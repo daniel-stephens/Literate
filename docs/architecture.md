@@ -910,7 +910,8 @@ A review's `config.yaml` names one by id (`connection`). Only an owner of the pr
 connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
 config may keep it. The review's LLM dialog (`web/src/LlmConnection.tsx`, H13-6c) lets an owner
 name one of their connections or clear it; while one is named it says runs use it and disables the
-provider and model fields, and a reviewer sees it and cannot save. When a run names no runtime or model, `runtime_chooser` asks the server's
+provider and model fields, and a reviewer sees it and cannot save. When a run names no runtime or
+model, `runtime_chooser` asks the server's
 `connections.lookup.connection_for` for it: the row must still belong to an owner of the project,
 its address is checked again and its key decrypted (the only place a key is decrypted). It is built
 with the existing adapters (`literate.runtime.connection.ModelConnection.options`): `openai` and

@@ -307,9 +307,10 @@ describe("LlmConnection: a named model connection (H13-6c)", () => {
     expect(within(dialog).getByText(/Runs use the model connection Lab server \(llama3.1\), not the provider and model below/)).toBeInTheDocument();
     expect(within(dialog).getByRole("combobox", { name: "Provider" })).toBeDisabled(); // not silently ignored
     expect(within(dialog).getByRole("combobox", { name: "Model" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeDisabled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts.at(-1)).toMatchObject({ by: "dana", connection: 7 }));
-    expect(await screen.findByText(/Model connection Lab server \(llama3.1\)/)).toBeInTheDocument(); // the bar says so
+    expect(await screen.findByText("LLM connection: runs on model connection Lab server (llama3.1)")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Change…" }));
     const again = screen.getByRole("dialog");
@@ -323,7 +324,7 @@ describe("LlmConnection: a named model connection (H13-6c)", () => {
   it("shows a reviewer the named connection, and does not let them change it", async () => {
     const { puts } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer());
     render(<LlmConnection slug="demo" person="lee" role="reviewer" />);
-    expect(await screen.findByText(/Model connection connection 7, an owner's/)).toBeInTheDocument();
+    expect(await screen.findByText("LLM connection: runs on model connection connection 7, an owner's")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Change…" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByRole("combobox", { name: "Model connection" })).not.toBeInTheDocument();
@@ -331,6 +332,32 @@ describe("LlmConnection: a named model connection (H13-6c)", () => {
     expect(within(dialog).getByRole("combobox", { name: "Provider" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
     expect(puts).toEqual([]);
+  });
+});
+
+describe("LlmConnection: the status bar while a connection is named (H13-6c)", () => {
+  it("names the connection with no verdict on the review's runtime and no Test button", async () => {
+    const { checks } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer({ active: false, reason: "no key" }));
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    const bar = await screen.findByRole("region", { name: "LLM connection" });
+    expect(await within(bar).findByText("LLM connection: runs on model connection Lab server (llama3.1)")).toBeInTheDocument();
+    expect(bar).toHaveTextContent("Not tested here: this page tests a provider and model, not a model connection.");
+    expect(bar).not.toHaveTextContent(/Active|Not connected|Checking|no key/);
+    expect(within(bar).queryByRole("button", { name: "Test" })).not.toBeInTheDocument();
+    expect(checks).toEqual([]); // the review's runtime and model are not tested
+  });
+
+  it("keeps a connection another owner named when an owner saves the dialog", async () => {
+    const { puts } = stub({ ...DEFAULT_CONFIG, connection: 8 }, () => answer());
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByRole("option", { name: "Lab server · llama3.1 (yours)" });
+    expect(within(dialog).getByRole("combobox", { name: "Model connection" })).toHaveValue("8");
+    expect(within(dialog).getByRole("option", { name: "connection 8, an owner's" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts.at(-1)).toMatchObject({ by: "dana", connection: 8 }));
   });
 });
 
