@@ -10,6 +10,7 @@ import CertaintyPanel from "./CertaintyPanel";
 import ReportDocument from "./ReportDocument";
 import ReportingDetails from "./ReportingDetails";
 import SynthesisPlanPanel from "./SynthesisPlanPanel";
+import { CostEstimate } from "./CostEstimate";
 import { useJob } from "./useJob";
 import { useCanAct } from "./access";
 
@@ -129,6 +130,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
           )}
         </section>
       )}
+      {showRun && <CostEstimate slug={slug} run="synthesis" running={running} />}
 
       {running && (
         <div className="skeleton tall" aria-label="The agent is writing the report">

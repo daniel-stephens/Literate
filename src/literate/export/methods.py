@@ -57,6 +57,7 @@ from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
 from literate.core.miss_rate import agent_alone_excludes, miss_rate, superseded_checks
 from literate.core.model_changes import model_changes
+from literate.core.model_check import MODEL_CHECK_AGENT
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
 from literate.core.prisma import prisma_2020, uses_prisma_2020
@@ -709,6 +710,7 @@ AGENT_ROLES: tuple[tuple[str, str], ...] = (
     ("snowball-agent", "choosing papers from references and citations"),
     (FILTER_AGENT, "screening titles and abstracts"),
     (GUIDE_AGENT, "drafting the screening guide"),
+    (MODEL_CHECK_AGENT, "checking another model against the person's screening decisions"),
     (FULLTEXT_AGENT, "screening full texts"),
     (REVIEW_AGENT, "drafting extraction answers"),
     (APPRAISAL_AGENT, "drafting appraisal judgements"),

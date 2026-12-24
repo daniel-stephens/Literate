@@ -57,7 +57,7 @@ from literate.core.machine import (
 )
 from literate.core.models import Answer, Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
-from literate.core.queryplan import QueryPlanError, plan_from_yaml
+from literate.core.queryplan import QueryPlanError, plan_from_yaml, query_key
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.stages import CHECKPOINTS
 from literate.core.store import ProjectStore
@@ -157,12 +157,14 @@ def full_runs(store: Store, plan_version: int) -> list[SearchRun]:
 def plan_runs(store: Store, plan_version: int) -> list[SearchRun]:
     """The newest full run of each query of ``plan_version``, in the plan's order.
 
-    A query whose run failed and was retried counts once, by its last run. Keyed by database
-    because a plan has one query per database (:class:`~literate.core.queryplan.QueryPlan`).
+    A query whose run failed and was retried counts once, by its last run. A run belongs to the
+    query with its database and text (:func:`~literate.core.queryplan.query_key`): a plan may hold
+    several queries on one database (H13-1b).
     """
-    newest = {run.database: run for run in full_runs(store, plan_version)}  # later ids win
-    plan = plan_from_yaml(store.read_version("query_plan", plan_version))
-    return [newest[q.database] for q in plan.queries if q.database in newest]
+    newest = {query_key(r.database, r.query): r for r in full_runs(store, plan_version)}
+    plan = plan_from_yaml(store.read_version("query_plan", plan_version))  # later ids win above
+    keys = [query_key(q.database, q.query) for q in plan.queries]
+    return [newest[key] for key in keys if key in newest]
 
 
 def snowball_selection(store: Store, version: int) -> list[PaperRecord]:
@@ -309,9 +311,18 @@ class ProjectFlow:
         review goes on to ``filter`` with the uploaded library.
 
         Raises:
-            TransitionError: the machine refused, or ``scoping`` has no readable protocol to adopt;
-                nothing is written.
+            TransitionError: the machine refused, ``scoping`` has no readable protocol to adopt, or
+                ``gather.upload`` is empty while searching is switched off; nothing is written.
         """
+        if (
+            checkpoint == UPLOAD_CHECKPOINT
+            and not searching_enabled()
+            and not self.store.list_papers()
+        ):  # submitted empty while searching was on (H13-1d), and the switch was turned off since
+            raise TransitionError(
+                "the library is empty and searching is switched off: upload papers before "
+                "approving it, or switch searching on"
+            )
         version = self._approve_checkpoint(checkpoint, by, summary)
         if checkpoint == UPLOAD_CHECKPOINT and not searching_enabled():
             self._skip_searching(by)

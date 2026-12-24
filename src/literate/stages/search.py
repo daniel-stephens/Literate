@@ -13,7 +13,7 @@ nothing is submitted in its place. Approving the queries and running them is H2-
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -22,6 +22,7 @@ from literate.connectors.base import FACTORIES, ConnectorUnavailableError
 from literate.core.flow import (
     ProjectFlow,
     full_runs,
+    plan_runs,
     preview_merge,
     queries_approval,
     require_searching,
@@ -30,6 +31,7 @@ from literate.core.machine import TransitionError, require_human
 from literate.core.models import Event, PaperRecord, SearchRun
 from literate.core.queryplan import (
     QUERY_AGENT_OUTPUT_SCHEMA,
+    Concept,
     PilotCheck,
     PlannedQuery,
     QueryPlan,
@@ -38,6 +40,7 @@ from literate.core.queryplan import (
     plan_from_output,
     plan_from_yaml,
     plan_to_yaml,
+    query_key,
 )
 from literate.core.review_config import review_connectors
 from literate.core.store_api import Store
@@ -273,11 +276,71 @@ PLAN_EDITED = "query_plan.edited"
 """The event of a person's edit of the query plan: the new version and the databases changed."""
 
 
-def prepare_plan_edit(flow: ProjectFlow, queries: Mapping[str, str], by: str) -> QueryPlan:
-    """The latest plan with ``queries`` (database -> query text) put in, not yet checked.
+class QueryChange(BaseModel):
+    """One query a person puts into the plan: in place of the query ``was`` on that database, or
+    as a new one (``was`` is ``None``)."""
 
-    A query for a database the plan has replaces its text (its rationale becomes "Edited by
-    ``by``."); one for a database it lacks is added. Other queries stay as they are. Writes
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    database: str
+    query: str
+    was: str | None = None
+
+
+class QueryRef(BaseModel):
+    """A query of the plan, named by its database and text."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    database: str
+    query: str
+
+
+class PlanChanges(BaseModel):
+    """A person's edit of the query plan (H13-1b): queries replaced or added, queries removed,
+    and, when given, the whole list of concepts with their keywords."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    queries: tuple[QueryChange, ...] = ()
+    remove: tuple[QueryRef, ...] = ()
+    concepts: tuple[Concept, ...] | None = None
+
+    @property
+    def touches_queries(self) -> bool:
+        """Whether a query is replaced, added or removed (then the plan is checked again)."""
+        return bool(self.queries or self.remove)
+
+
+def changes_from_mapping(plan: QueryPlan, queries: Mapping[str, str]) -> PlanChanges:
+    """The edit a ``database -> query`` mapping stands for (the form from before H13-1b): the
+    database's one query is replaced, or the query is added when the database has none.
+
+    Raises:
+        QueryPlanError: the database has several queries, so the mapping does not say which.
+    """
+    changes = []
+    for name, query in queries.items():
+        existing = [q.query for q in plan.queries if q.database == name]
+        if len(existing) > 1:
+            raise QueryPlanError(
+                f"{name} has {len(existing)} queries; say which one to replace (was), or add one"
+            )
+        changes.append(
+            QueryChange(database=name, query=query, was=existing[0] if existing else None)
+        )
+    return PlanChanges(queries=tuple(changes))
+
+
+def prepare_plan_edit(
+    flow: ProjectFlow, edit: PlanChanges | Mapping[str, str], by: str
+) -> QueryPlan:
+    """The latest plan with the person's ``edit`` put in, not yet checked.
+
+    A replaced query takes the place of the one it names (its rationale becomes "Edited by
+    ``by``."); an added one goes after its database's last query ("Added by ``by``."); removed
+    ones go. Other queries stay as they are, with their checks. ``concepts``, when given, replace
+    the plan's. A ``database -> query`` mapping is read by :func:`changes_from_mapping`. Writes
     nothing, so a refusal leaves the project untouched.
 
     Raises:
@@ -285,7 +348,9 @@ def prepare_plan_edit(flow: ProjectFlow, queries: Mapping[str, str], by: str) ->
         TransitionError: searching is switched off, ``gather.search`` is not awaiting review, it
             has no readable plan, or the latest plan's queries are already approved (their results
             await review).
-        QueryPlanError: no queries, an unknown database, or an empty or overlong query.
+        QueryPlanError: nothing to change, an unknown database, an empty or overlong query, a
+            query to replace or remove that the plan does not have, the same query twice on a
+            database, too many on one, or no query left.
     """
     require_human(by, "edit the queries")
     require_searching(CHECKPOINT)
@@ -305,48 +370,109 @@ def prepare_plan_edit(flow: ProjectFlow, queries: Mapping[str, str], by: str) ->
             f"the queries of plan v{version} are approved and have run; send the results back "
             "to change them"
         )
-    if not queries:
+    plan = plan_from_yaml(text)
+    if not isinstance(edit, PlanChanges):
+        if not edit:
+            raise QueryPlanError("no queries to change")
+        _known(edit.items())
+        edit = changes_from_mapping(plan, edit)
+    if not edit.touches_queries and edit.concepts is None:
         raise QueryPlanError("no queries to change")
-    for name, query in queries.items():
+    _known((c.database, c.query) for c in edit.queries)  # every change, not one per database
+    queries = list(plan.queries)
+
+    def position(database: str, query: str, verb: str) -> int:
+        key = query_key(database, query)
+        for index, planned in enumerate(queries):
+            if query_key(planned.database, planned.query) == key:
+                return index
+        raise QueryPlanError(f"the plan has no such query on {database} to {verb}")
+
+    for gone in edit.remove:
+        del queries[position(gone.database, gone.query, "remove")]
+    for change in edit.queries:
+        if change.was is None:
+            added = _planned(change.database, change.query, f"Added by {by}.")
+            last = max(
+                (i for i, q in enumerate(queries) if q.database == change.database), default=None
+            )
+            queries.insert(len(queries) if last is None else last + 1, added)
+            continue
+        index = position(change.database, change.was, "replace")
+        if query_key(change.database, change.query) != query_key(change.database, change.was):
+            queries[index] = _planned(change.database, change.query, f"Edited by {by}.")
+    if not queries:
+        raise QueryPlanError("a plan needs at least one query; add one before removing the last")
+    update: dict[str, Any] = {"queries": queries}
+    if edit.concepts is not None:
+        update["concepts"] = edit.concepts
+    try:
+        return QueryPlan(**{**plan.model_dump(), **update})
+    except ValidationError as exc:
+        raise _plan_error(exc) from exc
+
+
+def _plan_error(exc: ValidationError, about: str = "") -> QueryPlanError:
+    problem = exc.errors()[0]
+    where = ".".join(str(p) for p in problem["loc"])
+    message = str(problem["msg"]).removeprefix("Value error, ")
+    return QueryPlanError(f"{about}{where}: {message}" if where else f"{about}{message}")
+
+
+def _planned(database: str, query: str, rationale: str) -> PlannedQuery:
+    """A person's query for the plan; an overlong one is a :class:`QueryPlanError`."""
+    try:
+        return PlannedQuery(database=database, query=query, rationale=rationale)
+    except ValidationError as exc:
+        raise _plan_error(exc, f"the query for {database}: ") from exc
+
+
+def edit_counts(before: QueryPlan, edit: PlanChanges) -> dict[str, Any]:
+    """What a person's ``edit`` of the plan ``before`` did, for the ``query_plan.edited`` event,
+    counted from the edit itself: a query replacing another with a different text is ``edited``,
+    one without ``was`` is ``added``, one in ``remove`` is ``removed``; ``databases`` are those
+    of these queries. (Counting from the plans before and after would call an unrelated removal
+    and addition one edit.)"""
+    edited = [
+        c
+        for c in edit.queries
+        if c.was is not None and query_key(c.database, c.query) != query_key(c.database, c.was)
+    ]
+    added = [c for c in edit.queries if c.was is None]
+    touched = [c.database for c in (*edited, *added)] + [r.database for r in edit.remove]
+    return {
+        "databases": sorted(set(touched)),
+        "edited": len(edited),
+        "added": len(added),
+        "removed": len(edit.remove),
+        "concepts": edit.concepts is not None and edit.concepts != before.concepts,
+        "checked": bool(touched),
+    }
+
+
+def _known(queries: Iterable[tuple[str, str]]) -> None:
+    for name, query in queries:
         if name not in FACTORIES:
             raise QueryPlanError(
                 f"unknown database {name!r}; expected one of {', '.join(FACTORIES)}"
             )
         if not query.strip():
             raise QueryPlanError(f"the query for {name} is empty")
-    plan = plan_from_yaml(text)
-    note = f"Edited by {by}."
-    try:
-        changed = [
-            PlannedQuery(database=q.database, query=queries[q.database], rationale=note)
-            if q.database in queries and queries[q.database] != q.query
-            else q
-            for q in plan.queries
-        ]
-        have = {q.database for q in plan.queries}
-        added = [
-            PlannedQuery(database=name, query=query, rationale=f"Added by {by}.")
-            for name, query in queries.items()
-            if name not in have
-        ]
-        return QueryPlan(**{**plan.model_dump(), "queries": [*changed, *added]})
-    except ValidationError as exc:
-        problem = exc.errors()[0]
-        where = ".".join(str(p) for p in problem["loc"])
-        raise QueryPlanError(f"{where}: {problem['msg']}" if where else problem["msg"]) from exc
 
 
 def edit_query_plan(
     flow: ProjectFlow,
-    queries: Mapping[str, str],
+    edit: PlanChanges | Mapping[str, str],
     by: str,
     *,
     provider: ConnectorProvider | None = None,
 ) -> int:
-    """Put the person's ``queries`` into the plan, check them again and store the new version.
+    """Put the person's ``edit`` into the plan, check it again and store the new version.
 
-    The checkpoint stays awaiting review: the person approves the queries afterwards, as with
-    the agent's plan. The pilot runs are recorded as ``by``; no LLM is called.
+    When a query was replaced, added or removed, every query is run once again (the pilot runs
+    are recorded as ``by``); an edit of the concepts alone runs nothing and the checks stand. No
+    LLM is called. The checkpoint stays awaiting review: the person approves the queries
+    afterwards, as with the agent's plan.
 
     Returns:
         The new plan version.
@@ -354,19 +480,24 @@ def edit_query_plan(
     Raises:
         As :func:`prepare_plan_edit`; nothing is written then.
     """
-    plan = prepare_plan_edit(flow, queries, by)
     store = flow.store
+    plan = prepare_plan_edit(flow, edit, by)  # refuses when there is no plan
     previous = store.list_versions("query_plan")[-1]
-    seeds = [store.read_paper(paper_id) for paper_id in store.list_papers()]
-    checked = check_plan(store, plan, seeds, provider or review_connectors(store), by=by)
-    version = store.write_version("query_plan", plan_to_yaml(checked))
+    before = plan_from_yaml(store.read_version("query_plan", previous))
+    if not isinstance(edit, PlanChanges):
+        edit = changes_from_mapping(before, edit)
+    counts = edit_counts(before, edit)
+    if counts["checked"]:
+        seeds = [store.read_paper(paper_id) for paper_id in store.list_papers()]
+        plan = check_plan(store, plan, seeds, provider or review_connectors(store), by=by)
+    version = store.write_version("query_plan", plan_to_yaml(plan))
     store.append(
         "events",
         Event(
             kind=PLAN_EDITED,
             stage=CHECKPOINT,
             by=by,
-            data={"version": version, "from": previous, "databases": sorted(queries)},
+            data={"version": version, "from": previous, **counts},
         ),
     )
     return version
@@ -411,7 +542,29 @@ def _first_message(
             f"found and missed. If notes from the reviewer are present, revise it as they ask:\n"
             f"{previous.rstrip()}{cut}"
         )
+        own = _own_queries(text)
+        if own:
+            parts.append(
+                "The person added or edited these queries themselves (their rationale says so):\n"
+                + "\n".join(f"- {database}: {query}" for database, query in own)
+                + "\nSubmit one query per database, as always: where the person has a query on "
+                "a database, build on theirs rather than dropping what it searches for."
+            )
     return "\n\n".join(parts)
+
+
+def _own_queries(text: str) -> list[tuple[str, str]]:
+    """The queries of a stored plan that a person added or edited (by their rationale), for the
+    agent's message; none when the plan cannot be read."""
+    try:
+        plan = plan_from_yaml(text)
+    except QueryPlanError:
+        return []
+    return [
+        (q.database, q.query)
+        for q in plan.queries
+        if q.rationale and q.rationale.startswith(("Added by ", "Edited by "))
+    ]
 
 
 def _summary(plan: QueryPlan, version: int) -> str:
@@ -485,10 +638,14 @@ def run_searches(
     try:
         plan = plan_from_yaml(latest[1])
         connectors = provider or review_connectors(store)
-        # keyed by database: a plan has at most one query per database (QueryPlan enforces it)
-        done = {run.database for run in full_runs(store, version) if run.status != "failed"}
+        # a run belongs to the query with its database and text (several per database, H13-1b)
+        done = {
+            query_key(run.database, run.query)
+            for run in full_runs(store, version)
+            if run.status != "failed"
+        }
         for planned in plan.queries:
-            if planned.database in done:
+            if query_key(planned.database, planned.query) in done:
                 continue
             run_search(
                 store,
@@ -501,9 +658,7 @@ def run_searches(
                 kind="full",
                 plan_version=version,
             )
-        # later ids win; one query per database, as above
-        newest = {run.database: run for run in full_runs(store, version)}
-        runs = tuple(newest[q.database] for q in plan.queries if q.database in newest)
+        runs = tuple(plan_runs(store, version))  # the newest run of each query, in plan order
         preview = preview_merge(store, version)
         summary = _results_summary(
             version, runs, new=len(preview.added), duplicates=preview.duplicates

@@ -1,5 +1,6 @@
-"""The query plan: concept blocks and one query per database, with pilot checks (SPEC §3.8), and
-the perspectives the queries leave out (H13-1).
+"""The query plan: concept blocks and the queries of each database, with pilot checks (SPEC §3.8),
+and the perspectives the queries leave out (H13-1). The agent drafts one query per database; a
+person may add more (H13-1b), up to :data:`MAX_QUERIES_PER_DATABASE` on one database.
 
 The query agent drafts it at ``gather.search`` and the store keeps every version as
 ``searches/plan.vNNN.yaml``. The agent submits concepts and queries only
@@ -33,6 +34,8 @@ MAX_CONCEPTS = 8
 MAX_TERMS = 30
 MAX_TERM = 200
 MAX_PERSPECTIVES = 8
+MAX_QUERIES_PER_DATABASE = 5
+"""Most queries a plan holds on one database: the agent's and the person's own."""
 MAX_QUERY = 1000
 MAX_TEXT = 1000
 _NOT_BLANK = r"\S"
@@ -118,7 +121,9 @@ class QueryPlan(_Frozen):
 
     protocol_version: int = Field(ge=1)
     concepts: tuple[Concept, ...] = Field(min_length=1, max_length=MAX_CONCEPTS)
-    queries: tuple[PlannedQuery, ...] = Field(min_length=1, max_length=len(FACTORIES))
+    queries: tuple[PlannedQuery, ...] = Field(
+        min_length=1, max_length=len(FACTORIES) * MAX_QUERIES_PER_DATABASE
+    )
     notes: Text | None = None
     perspectives: tuple[Perspective, ...] = Field(default=(), max_length=MAX_PERSPECTIVES)
     """What the queries leave out, as the agent sees it; empty in plans from before H13-1."""
@@ -130,12 +135,27 @@ class QueryPlan(_Frozen):
     """Seeds no query found."""
 
     @model_validator(mode="after")
-    def _one_query_per_database(self) -> QueryPlan:
-        databases = [q.database for q in self.queries]
-        repeated = sorted({d for d in databases if databases.count(d) > 1})
+    def _distinct_queries(self) -> QueryPlan:
+        """Two queries on a database differ (a run is matched to its query by database and
+        text), and no database has more than :data:`MAX_QUERIES_PER_DATABASE`."""
+        keys = [query_key(q.database, q.query) for q in self.queries]
+        repeated = sorted({k[0] for k in keys if keys.count(k) > 1})
         if repeated:
-            raise ValueError(f"one query per database; repeated: {', '.join(repeated)}")
+            raise ValueError(f"the same query twice on {', '.join(repeated)}")
+        databases = [q.database for q in self.queries]
+        crowded = sorted({d for d in databases if databases.count(d) > MAX_QUERIES_PER_DATABASE})
+        if crowded:
+            raise ValueError(
+                f"at most {MAX_QUERIES_PER_DATABASE} queries on a database; more on "
+                f"{', '.join(crowded)}"
+            )
         return self
+
+
+def query_key(database: str, query: str) -> tuple[str, str]:
+    """What identifies a query within a plan, and the run of it: its database and its text with
+    whitespace collapsed (so re-typing a query with another line break is the same query)."""
+    return database, " ".join(query.split())
 
 
 # ---- file form -----------------------------------------------------------------------------------
@@ -233,8 +253,9 @@ QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
     "required": ["concepts", "queries"],
     "additionalProperties": False,
 }
-"""What the query agent submits. One query per database is checked by :class:`QueryPlan` (JSON
-schema cannot say "unique by key"), so a repeated database fails the run as invalid output."""
+"""What the query agent submits. One query per database is checked by :func:`plan_from_output`
+(JSON schema cannot say "unique by key"), so a repeated database fails the run as invalid output.
+Only a person adds a second query on a database."""
 
 
 def plan_from_output(output: Any, protocol_version: int) -> QueryPlan:
@@ -247,6 +268,12 @@ def plan_from_output(output: Any, protocol_version: int) -> QueryPlan:
         jsonschema.validate(output, QUERY_AGENT_OUTPUT_SCHEMA)
     except jsonschema.ValidationError as exc:
         raise QueryPlanError(f"invalid query agent output: {_short(exc)}") from exc
+    databases = [q["database"] for q in output["queries"]]
+    repeated = sorted({d for d in databases if databases.count(d) > 1})
+    if repeated:
+        raise QueryPlanError(
+            f"invalid query agent output: one query per database; repeated: {', '.join(repeated)}"
+        )
     try:
         return QueryPlan.model_validate({**output, "protocol_version": protocol_version})
     except ValidationError as exc:

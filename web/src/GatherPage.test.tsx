@@ -244,11 +244,30 @@ describe("Gather page", () => {
     expect(await screen.findByRole("button", { name: /Next: search the databases/ })).toBeDisabled();
   });
 
-  it("offers no Next while the library is empty", async () => {
-    server({ status: { ...status("gather.upload", "not_started"), papers: 0 }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+  it("goes on to the searches from an empty library, saying what is lost without known papers (H13-1d)", async () => {
+    const project = { status: { ...status("gather.upload", "not_started"), papers: 0 }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } };
+    const calls = server(project, {
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "0 papers in the library", status: "awaiting_review" },
+      "POST /projects/demo/checkpoints/gather.upload/approve": { checkpoint: "gather.search", status: "not_started" },
+      "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-1" },
+      "GET /projects/demo/jobs/job-1": { job_id: "job-1", state: "running" },
+    });
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Goes on without uploaded papers, with your name/)).toHaveTextContent("it cannot check that the queries find them");
+    await userEvent.click(screen.getByRole("button", { name: /Next: search the databases/ }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/gather.search/run"))).toBe(true));
+    expect(calls.filter((c) => c.method === "POST" && c.path.includes("/checkpoints/")).map((c) => c.path.split("/checkpoints/")[1])).toEqual(["gather.upload/submit", "gather.upload/approve", "gather.search/run"]);
+  });
+
+  it("offers the gap analysis once the library has papers (H13-2b)", async () => {
+    server(
+      { status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } },
+      { "GET /projects/demo/gaps": { analysis: null } },
+    );
+    await openGather();
+    const panel = await screen.findByRole("region", { name: "Gap analysis" });
+    expect(await within(panel).findByRole("button", { name: "Run the gap analysis" })).toBeEnabled();
   });
 
   it("uploads papers from the Project page before Gather", async () => {
@@ -383,9 +402,96 @@ describe("Gather page", () => {
     expect(put).toEqual({
       method: "PUT",
       path: "/projects/demo/checkpoints/gather.search/plan",
-      body: { by: "dana", queries: [{ database: "arxiv", query: "ti:benchmark" }] },
+      // the query it replaces is named, so the right one changes when a database has several
+      body: { by: "dana", queries: [{ database: "arxiv", query: "ti:benchmark", was: 'all:"large language model"' }], remove: [] },
     });
     expect(await screen.findByText("Checking your queries on each database…")).toBeInTheDocument();
+  });
+
+  const reviewing = (plan: QueryPlan) => ({
+    status: status("gather.search", "awaiting_review"),
+    draft: { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan } as Record<string, unknown>,
+  });
+  const PUT_PLAN = { "PUT /projects/demo/checkpoints/gather.search/plan": { job_id: "job-e" }, "GET /projects/demo/jobs/job-e": { job_id: "job-e", state: "running" } };
+
+  it("adds a query of the person's own, removes one and edits the right one of two (H13-1c)", async () => {
+    const second = { database: "arxiv", query: "ti:benchmark", rationale: "Added by dana.", check: null };
+    const calls = server(reviewing({ ...PLAN, queries: [...PLAN.queries, second] }), PUT_PLAN);
+    await openGather();
+    // the second arXiv query is told apart from the first
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the arXiv query 2" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "arXiv query 2" }), " AND abs:context");
+    await userEvent.click(screen.getByRole("button", { name: "Remove the OpenAlex query" }));
+    expect(screen.getByRole("button", { name: "Keep the OpenAlex query" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add a query of your own" }));
+    const save = screen.getByRole("button", { name: "Save and check the queries" });
+    expect(save).toBeDisabled(); // the new query is still empty
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Database of your query 1" }), "pubmed");
+    await userEvent.type(screen.getByRole("textbox", { name: "Your query 1" }), "benchmark[[tiab]"); // "[[" types one bracket
+    expect(screen.getByText("Every query runs once on its database when you save. Save before you approve.")).toBeInTheDocument();
+    await userEvent.click(save);
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      by: "dana",
+      queries: [
+        { database: "arxiv", query: "ti:benchmark AND abs:context", was: "ti:benchmark" },
+        { database: "pubmed", query: "benchmark[tiab]", add: true },
+      ],
+      remove: [{ database: "openalex", query: '"large language model" AND evaluation' }],
+    });
+  });
+
+  it("does not let the last query be removed, and Cancel drops every pending change", async () => {
+    server(reviewing({ ...PLAN, queries: [PLAN.queries[0]] }), PUT_PLAN);
+    await openGather();
+    expect(await screen.findByRole("button", { name: "Remove the OpenAlex query" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Add a query of your own" }));
+    // with a second query pending, the first may go
+    await userEvent.click(screen.getByRole("button", { name: "Remove the OpenAlex query" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit the keywords" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "Your query 1" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Concept 1" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Keep the OpenAlex query" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Save/ })).not.toBeInTheDocument();
+  });
+
+  it("edits the keywords and saves them without a search (H13-1c)", async () => {
+    const calls = server(reviewing(PLAN), PUT_PLAN);
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the keywords" }));
+    const save = screen.getByRole("button", { name: "Save the keywords" });
+    expect(save).toBeDisabled(); // nothing changed yet
+    const terms = screen.getByRole("textbox", { name: "Keywords of concept 1" });
+    expect(terms).toHaveValue("large language model\nLLM");
+    await userEvent.type(terms, "\nfoundation model; FM\nLLM"); // a semicolon is part of a keyword
+    await userEvent.click(screen.getByRole("button", { name: "Add a concept" }));
+    expect(save).toBeDisabled(); // the new concept has no name or keywords yet
+    await userEvent.type(screen.getByRole("textbox", { name: "Concept 2" }), "evaluation");
+    await userEvent.type(screen.getByRole("textbox", { name: "Keywords of concept 2" }), "benchmark");
+    expect(screen.getByText("Saving keywords runs no search.")).toBeInTheDocument();
+    // a query opened and left as it was does not make this a save that runs searches
+    await userEvent.click(screen.getByRole("button", { name: "Edit the arXiv query" }));
+    expect(screen.getByRole("button", { name: "Save the keywords" })).toBeEnabled();
+    expect(screen.getByText("Saving keywords runs no search.")).toBeInTheDocument();
+    await userEvent.click(save);
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      by: "dana",
+      queries: [],
+      remove: [],
+      concepts: [
+        { name: "LLM", terms: ["large language model", "LLM", "foundation model; FM"] }, // the repeat is dropped
+        { name: "evaluation", terms: ["benchmark"] },
+      ],
+    });
+    expect(await screen.findByText("Saving your keywords…")).toBeInTheDocument();
+  });
+
+  it("offers no plan controls on a plan that is only shown", async () => {
+    const draft = { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: "dana", plan: PLAN, runs: [] };
+    server({ status: status("gather.search", "drafting"), draft });
+    await openGather();
+    expect(await screen.findByText('"large language model" AND evaluation')).toBeInTheDocument();
+    for (const name of [/^Edit/, /^Remove/, "Add a query of your own"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   });
 
   it("cancels an edit and needs a name to edit", async () => {
@@ -722,6 +828,13 @@ describe("Gather page", () => {
 
 describe("Gather page with searching switched off (H2-16b)", () => {
   const off = (checkpoint: string, state: ProjectStatus["status"]): ProjectStatus => ({ ...status(checkpoint, state), search: false });
+
+  it("offers no Next on an empty library: with searching off there would be nothing to screen", async () => {
+    server({ status: { ...off("gather.upload", "not_started"), papers: 0 }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    await openGather();
+    expect(await screen.findByRole("heading", { name: "Upload" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Next/ })).not.toBeInTheDocument();
+  });
 
   it("shows the Upload step alone and no databases line", async () => {
     server({ status: off("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });

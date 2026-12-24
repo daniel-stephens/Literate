@@ -2,11 +2,12 @@
 
 Built from the running server's own config at each request, never from a list of hosts written
 here: the model providers a project may run with (:func:`literate.api.config.server_config`'s
-ready runtimes) and each one's host, the databases searches go to (the connectors that can run),
-where the files are kept (``LITERATE_FILES_DIR``, the database's host and the S3 bucket of the
-backups, ``BACKUP_BUCKET``), and the organisation's own policy, ``LITERATE_DATA_POLICY`` (a file's
-path or the text itself), shown as is. Nothing here is a secret: no key, no password, no URL with
-credentials.
+ready runtimes) and each one's host, the hosts of the person's own model connections and of the
+connection the project named by ``?project=`` runs on (H13-6a), the databases searches go to
+(the connectors that can run), where the files are kept (``LITERATE_FILES_DIR``, the database's
+host and the S3 bucket of the backups, ``BACKUP_BUCKET``), and the organisation's own policy,
+``LITERATE_DATA_POLICY`` (a file's path or the text itself), shown as is. Nothing here is a
+secret: no key, no password, no URL with credentials.
 """
 
 from __future__ import annotations
@@ -32,7 +33,13 @@ from literate.connectors import (
     scopus,
     semantic_scholar,
 )
+from literate.core.review_config import ReviewConfigError, load_config
+from literate.core.store import StoreError
 from literate.runtime import local_adapter
+from literate.runtime.connection import ModelConnection
+from literate_server.connections.lookup import as_connection
+from literate_server.connections.models import ModelConnection as ConnectionRow
+from literate_server.members import role_of
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +70,12 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         ("gather.snowball",),
         "the protocol and the records of the candidate papers found through references and"
         " citations (titles, abstracts and other details)",
+    ),
+    (
+        "Gap analysis",
+        ("gather.gaps",),
+        "the questions and criteria, and the title, year, venue and abstract of every paper in"
+        " the library (as many as fit in one message); not your brief, chat, notes or decisions",
     ),
     (
         "Screening",
@@ -167,9 +180,37 @@ def _providers(facts: dict[str, Any]) -> list[dict[str, Any]]:
                 "default": runtime["name"] == facts["default_runtime"],
                 "models": models,
                 "note": {"local": LOCAL_NOTE, "codex": CODEX_NOTE}.get(runtime["name"]),
+                "connection": None,
             }
         )
     return providers
+
+
+def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> list[dict[str, Any]]:
+    """The hosts of ``user``'s own model connections and of the one ``project`` (when ``user``
+    may see it) runs on, once each."""
+    rows = {row.pk: row for row in ConnectionRow.objects.filter(owner=user)}
+    if project and role_of(user, project) is not None:
+        try:
+            named = load_config(ctx.store(project)).connection
+        except (ReviewConfigError, StoreError, ValueError):  # no such project, unreadable config
+            named = None
+        row = ConnectionRow.objects.filter(pk=named).first() if named is not None else None
+        if row is not None:
+            rows[row.pk] = row
+    found: list[ModelConnection] = [as_connection(row) for row in rows.values()]
+    return [
+        {
+            "runtime": c.runtime,
+            "host": c.host,
+            "on_this_server": c.host in LOCAL_HOSTS,
+            "default": False,
+            "models": [c.model],
+            "note": None,
+            "connection": c.name,
+        }
+        for c in sorted(found, key=lambda c: c.name)
+    ]
 
 
 def _policy() -> dict[str, Any]:
@@ -186,8 +227,9 @@ def _policy() -> dict[str, Any]:
     return {"written": True, "text": value, "problem": None}
 
 
-def data_use() -> dict[str, Any]:
-    """The facts behind ``GET /data-use``."""
+def data_use(connections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The facts behind ``GET /data-use``; ``connections`` are the person's model connections'
+    providers (:func:`_connection_providers`)."""
     facts = api_config.server_config()
     databases = [
         {"name": c["name"], "host": _host(CONNECTOR_URLS[c["name"]])}
@@ -196,7 +238,7 @@ def data_use() -> dict[str, Any]:
     ]
     bucket = os.environ.get(BUCKET_ENV, "").strip() or None
     return {
-        "providers": _providers(facts),
+        "providers": _providers(facts) + (connections or []),
         "stages": [{"stage": stage, "sends": sends} for stage, _, sends in STAGES],
         "search": {"enabled": facts["search"], "databases": databases},
         "storage": {
@@ -213,6 +255,6 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     """Add ``GET /data-use`` (any logged-in person)."""
 
     @api.get("/data-use", response={200: dict[str, Any]})
-    def data_use_route(request: HttpRequest) -> dict[str, Any]:
+    def data_use_route(request: HttpRequest, project: str | None = None) -> dict[str, Any]:
         """Where this server sends a project's papers and questions."""
-        return data_use()
+        return data_use(_connection_providers(ctx, request.user, project))

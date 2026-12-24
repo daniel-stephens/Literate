@@ -23,8 +23,10 @@ from literate.api.screening import (
     GuideAdoption,
     GuideIn,
     MissRateStart,
+    ModelCheckIn,
     ScreeningNoteIn,
 )
+from literate_server.routes.config import may_use
 
 
 def register(api: NinjaAPI, ctx: ApiContext) -> None:
@@ -104,6 +106,20 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     ) -> Status[dict[str, Any]]:
         """Start the next learning round as a job."""
         return Status(202, routes.start_screening_round(ctx, slug, body))
+
+    @api.post("/projects/{slug}/screening/model-check", response={202: dict[str, Any]})
+    def model_check_job(
+        request: HttpRequest, slug: str, body: ModelCheckIn
+    ) -> Status[dict[str, Any]]:
+        """Check a model against the person's screening decisions, as a job (H13-6b); a model
+        connection only by its owner, as an owner of the project."""
+        may_use(request, body.connection)
+        return Status(202, routes.model_check_job(ctx, slug, body))
+
+    @api.get("/projects/{slug}/screening/model-check")
+    def model_check_results(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """The latest model checks, newest first (H13-6b)."""
+        return routes.model_check_results(ctx, slug)
 
     @api.get("/projects/{slug}/screening/notes")
     def get_screening_notes(request: HttpRequest, slug: str) -> dict[str, Any]:

@@ -193,6 +193,55 @@ estimate and the post-call record use the same rate. Nothing else is inferred: `
 are listed at their own (much higher) rates, and any other unlisted variant or unknown model is charged
 at a conservative fallback rate and its record carries `price_source: "fallback"`.
 
+**Budget warnings and the cost estimate (H13-5).** When a recorded call takes spending to 80% and
+then 95% of the budget, the tracker appends a `budget.warning` event (`threshold`, `budget_usd`,
+`spent_usd`, `message`) to the project's events, so the run's live event stream carries it. Each
+threshold warns once per budget value (read back from the events, so another process or a later run
+does not repeat it); a raised budget may warn again at its own thresholds. The refusal past the
+budget is unchanged.
+
+`literate.core.cost_estimate.estimate_run` is the "cost agent": deterministic arithmetic, not an
+LLM. For a run it counts the items still to do, takes the tokens of its own past runs (the
+`agent.run` events of its agent at its checkpoint) divided by the items those runs did, so a retry
+or a repair run counts toward its paper (`source: "history"`), else the defaults below (`source:
+"defaults"`), and prices them for the review's model and every other model in the price table:
+`low` is 0.75 times, `high` 1.5 times the per-item tokens times the items. `fits` is `yes` when the
+review's model's high end fits in what is left of the budget, `maybe` when only the low end does,
+`no` otherwise; the `local` runtime is free. `GET /projects/{slug}/cost-estimate?run=<run>` answers
+it (any member may read it). The runs and their defaults (tokens per item, in / out):
+
+| run | checkpoint | items | in | out |
+|---|---|---|---|---|
+| `scoping` | scoping | 1 | 12,000 | 3,000 |
+| `scoping.explore` | scoping | 1 | 20,000 | 4,000 |
+| `scoping.criteria_trial` | scoping | papers, at most 10 | 3,000 | 500 |
+| `gather.search` | gather.search | 1 | 15,000 | 3,000 |
+| `gather.snowball` | gather.snowball | 1 | 20,000 | 3,000 |
+| `screening.guide_draft` | filter | 1 | 10,000 | 3,000 |
+| `filter` | filter | papers without the agent's decision | 3,000 | 500 |
+| `screening.rescreen` | filter | decisions under an older guide | 3,000 | 500 |
+| `screening.round` | filter | papers, at most 40 (the pool) | 3,000 | 500 |
+| `screening.model_check` | filter | the person's decided papers, at most the size asked (`&size=`, 20 by default); 0 below 10 | 3,000 | 500 |
+| `filter.fulltext` | filter.fulltext | candidates without a final decision | 15,000 | 800 |
+| `review` | review | papers to review without answers | 15,000 | 1,500 |
+| `appraisal` | appraisal | included studies | 15,000 | 2,000 |
+| `synthesis_plan` | synthesis | 1 | 15,000 | 3,000 |
+| `certainty` | synthesis | 1 | 15,000 | 3,000 |
+| `synthesis` | synthesis | 1 | 30,000 | 6,000 |
+
+`agent.run` records the checkpoint and the agent (`by`), not the kind of job, so history is read
+per agent: the guide agent's runs at `filter` never price screening, nor the criteria trial's
+(`filter-agent` at `scoping`) the scoping draft, nor a model check's (`model-check-agent` at
+`filter`, H13-6b) the screening. The scoping draft, its interview turns and the
+exploration are all `scoping-agent` at `scoping` and cannot be told apart, so `scoping` and
+`scoping.explore` always use their defaults. Items done are the agent's decisions (plus learning
+round pools) for screening, criteria-trial rows, full-text decisions, papers with the review
+agent's answers, studies with the appraisal agent's judgements, the papers the checks screened for a model check
+(its history is `model-check-agent`'s, read from its `model.checked` events), and one per run
+otherwise. A run that takes a size (`screening.model_check`) is priced for the size given as
+`&size=` (10 to 50; 422 for any other run). With the
+`local` runtime the configured row is zero (named `local` when no model is set) and `fits` is `yes`.
+
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
 tool calls (executed through the executor, results fed back as `tool` messages; an executor exception
 becomes an error result), a final output (schema-checked), or an error. Every turn is charged through
@@ -626,6 +675,7 @@ A job the API starts is a *kind*: a function registered by name with `@job_kind(
 `run_job(kind, env, args)`. `literate.api.jobs` holds the kinds the routes start (`scoping.run`,
 `scoping.explore`, `scoping.criteria_trial`, `checkpoint.run`, `gather.searches`,
 `gather.edit_queries`, `screening.guide_draft`, `screening.rescreen`, `screening.round`,
+`screening.model_check`,
 `fulltext.run`, `appraisal.run`, `synthesis_plan.run`, `certainty.run`); the upload's `ingest` is in
 `literate.ingest.upload`. A route checks everything under the write lock, calls `ctx.runtime_for`
 so that a bad runtime or a missing key is a 422 before anything is written, then calls
@@ -755,7 +805,10 @@ their own rows (no table of its own): over it, 429 with `Retry-After`. `RecordWr
 write (route `/feedback`) and, reading no body, never the text. The admin lists it
 (`admin.FeedbackAdmin`): newest first, filters by status, kind and project, search on text and
 username, every field but `status` read-only, no add; its `str()` (in the `admin` activity rows)
-names kind, sender and time, never the text. The web UI's button and dialog are #584. `GET /api/data-use` says, in
+names kind, sender and time, never the text. The web UI's `Feedback.tsx` is a header button (and
+one on `/data-use` when logged in) opening a dialog (kind, text with a character count, Send,
+Cancel) that sends `window.location.pathname` and the open project; focus goes into the dialog,
+Escape or Cancel closes it and focus returns to the button. `GET /api/data-use` says, in
 `feedback`, that the text is kept in the server's database and its nightly backups and is never sent to a model provider.
 
 ### Members and roles (`literate_server.members`, H12-2a)
@@ -832,6 +885,42 @@ and `LITERATE_DATA_POLICY` (text, or the path of a file) as is, or a "not writte
 a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `/data-use` outside
 `SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
 to log in.
+The page also names the host of each of the person's own model connections, and with `?project=<slug>`
+(a project they can see) the connection that project runs on; such a provider carries the
+connection's name in `connection` (`null` for the server's own runtimes).
+
+### A person's own model connections (`literate_server.connections`, H13-6a)
+
+A `ModelConnection` row belongs to one user: a name (unique per user), a kind (`openai`,
+`openai-compatible`, `anthropic`), a base URL (`openai-compatible` only), a model, the API key as a
+Fernet token (`key_token`, encrypted with `LITERATE_KEY_SECRET`, `connections.secret`; a
+comma-separated list rotates it) and its last four characters, and optional prices per million
+input and output tokens. `GET`/`POST /api/connections` and `PUT`/`DELETE /api/connections/{id}`
+work on the logged-in user's own rows only (another's is 404). They parse the body themselves so a
+refusal names fields, never values; no answer, log line or activity row holds the key. An
+`openai` or `anthropic` connection needs a key (so the server's own is never used for it); a key
+without the secret is refused with 422. On update the key changes only when one is sent (`""`
+removes it).
+
+A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
+connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
+config may keep it. When a run names no runtime or model, `runtime_chooser` asks the server's
+`connections.lookup.connection_for` for it: the row must still belong to an owner of the project,
+its address is checked again and its key decrypted (the only place a key is decrypted). It is built
+with the existing adapters (`literate.runtime.connection.ModelConnection.options`): `openai` and
+`anthropic` with the key and model, `openai-compatible` on `local` with its address. The tracker
+gets the connection's prices for its model. The cost estimate reads the row without its key:
+priced rows say `price_source: "connection"`, a row without prices `"unpriced"` (priced from the
+table or the fallback as a guess, `fits` only `maybe`), and a free one (zero prices, or an unpriced
+OpenAI-compatible server listed in `LITERATE_MODEL_HOSTS`) `"free"`.
+
+The base URL is user-supplied, so `connections.address.check_address` guards the server's network
+(`decisions/608.md`): link-local, multicast, reserved and unspecified addresses and the cloud
+metadata names are always refused; loopback and private addresses only for hosts the admin lists
+in `LITERATE_MODEL_HOSTS`; every address the name resolves to must pass, at save and again at run. The same check guards the
+server's other user-supplied addresses (H13-6a2): a review's `local` `base_url` (`PUT
+…/config`, when it changes, and again when a run builds the runtime, through `runtime_chooser`'s
+`check_address`) and `POST /config/llm/check`'s `base_url`; both answer 422.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
@@ -1021,8 +1110,25 @@ find them. The prompt has it draw concepts and keywords from the research questi
 questions asked of each paper as well as the review question and criteria, and name those
 perspectives. They are kept in the plan (a person's query edit keeps them; older plan files load
 without any), shown under the queries on the Gather page and listed in the search-strategy
-appendix as missing from the queries the agent drafted. `QueryPlan` refuses a repeated database, which
+appendix as missing from the queries the agent drafted. `plan_from_output` refuses a repeated database, which
 JSON schema cannot express, so that fails the run as `invalid_output`.
+
+A person edits the plan while it awaits review (H2-14, H13-1b; `edit_query_plan(flow, edit, by)`,
+`PlanChanges`): replace a query (naming the one it replaces, `was`), add one, remove one (one must
+remain), and replace the concepts with their keywords. So a plan may hold several queries on a
+database (`QueryPlan`: two on one database must differ, compared by `query_key`, the database and
+the text with whitespace collapsed; at most 5 on one). A replaced query's rationale becomes
+"Edited by <person>." and an added one's "Added by <person>."; an added query goes after its
+database's last. When a query changed, every query is checked again (pilot runs by that person);
+an edit of the concepts alone runs nothing and the checks stand. The `query_plan.edited` event
+records the versions, the databases touched, how many queries were edited, added and removed
+(counted from the edit itself, `edit_counts`), whether the concepts changed and whether the plan
+was checked. After a send-back the agent's first message lists the queries a person added or
+edited and asks it to build on them; it still submits one query per database (#595). A `database -> query` mapping (the
+form from before H13-1b) still replaces a database's one query or adds a first one, and is refused
+when the database has several. Full runs are matched to a plan's queries by `query_key`, not by
+database: `plan_runs`, resuming in `run_searches` (only the query whose run failed is run again)
+and the search-strategy appendix.
 
 Code then checks the plan (`check_plan`): each query is run once with `CHECK_LIMIT` = 100 through
 `run_search` (`by: query-agent`), and its `PilotCheck` records the run id, status, reason, the
@@ -1035,6 +1141,37 @@ with a summary such as `query plan v1: 2 queries (openalex 287135 hits, arxiv 98
 2/3`. An agent failure fails the checkpoint with the reason and writes no plan and no check runs; a
 failure while checking, writing or submitting the plan also fails it (`stop_reason: error`), after
 the agent run and its cost are recorded.
+
+## The gap analysis (`literate.core.gaps`, `literate.stages.gaps`, H13-2a)
+
+Once papers are gathered, a person can ask for an independent reading of what the library lacks.
+`run_gap_analysis(flow, runtime, tracker)` is allowed from `gather.upload` on, with an adopted protocol and a
+non-empty library. The gap agent is given the adopted protocol and each paper's title, year, venue
+and abstract (cut at 500 characters; at most 120,000 characters of records, the rest counted) and
+nothing of the person's view: its task is built without `build_task`, so the system prompt has no
+brief and no reviewer notes, and the message has no chat, decisions or query plan; it has no
+tools and takes no request. It submits `GAP_AGENT_OUTPUT_SCHEMA`: up to 12 gaps,
+each with a kind (`topic`, `method`, `population`, `period`, `source`, `perspective`, `other`),
+what is missing, why it matters, the evidence in the library and optional search terms; an empty
+list is a valid answer. Code gives the ids (`G1`…) and stores the analysis as the next
+`gap_analysis` version (`searches/gaps.vNNN.yaml`) with a `gap_analysis.drafted` event; a failed
+run or an invalid output stores nothing and leaves `gap_analysis.failed` with the reason. No stage
+moves.
+
+A person accepts or dismisses each gap of the latest analysis (`decide_gap`,
+events `gap.accepted` / `gap.dismissed` with an optional note; the newest per gap counts; refused
+for an agent, an unknown gap or an older version). Accepting records that the person agrees the
+library lacks it; it searches for nothing. The "Where your papers go" page says what the agent
+is sent.
+
+The server exposes it (H13-2a2): `POST /projects/{slug}/gaps/run` starts the job
+`gather.gap_analysis` (202; 409 where `check_gap_analysis` refuses, 422 for a request text, since
+the analysis takes none), `GET /projects/{slug}/gaps` returns the latest analysis with each gap's
+decision and the library's size now (`analysis: null` for none, with `error` when the latest
+file cannot be read), and `POST
+/projects/{slug}/gaps/decide` records a decision (`{by, version, gap, decision, note?}`). The
+search-strategy appendix has a "Gap analysis" section: each gap, its terms and what was decided,
+or that the file could not be read.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 
@@ -1313,6 +1450,29 @@ nothing written, while a library paper has no decision at all (for example one u
 screening), while the agent screened and the calibration is incomplete (the message names the
 sample papers still open), or while `checks_due` is not empty. An empty
 library approves. `show <slug> filter` prints `checks due: N (ids)`.
+
+## Checking a new model against the person's decisions (`literate.core.model_check`, `literate.stages.model_check`, H13-6b)
+
+Before a review switches model, `POST /projects/{slug}/screening/model-check` (202, job
+`screening.model_check`) has a candidate model screen papers the person already decided, and
+compares: agreement, Cohen's kappa (the blind check's `cohen_kappa`, over `(model, person)` pairs of
+the papers it judged) and the papers they disagree on. The body is `by`, and either `runtime` and
+`model` or `connection` (one of the caller's own model connections), `size` (default 20, 10 to 50)
+and `seed` (default 0). The sample is papers the person decided `include` or `exclude` at `filter`
+(their latest decision; `unsure` is left out), half of each where there are enough and the rest
+from the other side, each side ordered by `sha256(<slug>:model-check-<seed>:<side>:<paper id>)`: the
+same seed and decisions give the same papers, so models checked with one seed are compared on the
+same papers. Fewer than 10 decided papers is a 422. The agent is the filter's (prompt, schema,
+read-only tools, a retry on a failed output) with the adopted guide, through `trial_screen`. Its runs
+and costs are recorded under `filter` by `model-check-agent`, so the filter agent's estimate history
+is its own; the tracker caps it like any run (a budget stop records the papers done, `stopped:
+budget`). Like the criteria trial, it records one `model.checked` event (model, runtime, connection
+and its name, by, seed, size, papers, `n`, agreement, kappa, disagreements with titles and both
+decisions, papers not judged, cost, protocol and guide versions) and nothing else: no decision, no
+transition. `GET /projects/{slug}/screening/model-check` answers `{"checks": [...]}`, the latest 10,
+newest first. Any member who may write (owner or reviewer) may check the server's runtimes, or the
+model connection the review already names; naming a connection needs an owner of the project and
+the connection to be theirs (403, else 422), as naming it in the config does (H13-6a2).
 
 ## The decision record, bulk confirm and the manual path (H3-3)
 
@@ -1673,7 +1833,7 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves), `GET …/scoping/understanding` (the summary, `ready`, `questions_asked`, `question_limit`), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
 | `POST /projects/{slug}/go-back` `{by, to, note}` (a person returns the review to an earlier checkpoint, at awaiting review) | `go-back` |
 | `POST /projects/{slug}/protocol/amendments` `{by, text, reason}` (after scoping is approved: the edited protocol becomes the adopted next version; a change to an approved stage's criteria or questions returns the review there), `GET /projects/{slug}/protocol/amendments` | `amend` |
-| `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query}]}` (a job: re-checks the queries, writes a new plan version; the plan stays awaiting review) | (web only) |
+| `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query, was?, add?}], remove: [{database, query}], concepts?: [{name, terms}]}` (a job: puts the edit in, re-checks the queries when one changed, writes a new plan version; the plan stays awaiting review. `was` names the query replaced, `add` adds one beside the database's others; with neither, the database's one query is replaced) | (web only) |
 | `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |
 | `POST /projects/{slug}/confirmations` `{by, papers?, only?}` | `confirm` |
 | `POST /projects/{slug}/checkpoints/{filter or review}/submit` `{by}` | `submit` |

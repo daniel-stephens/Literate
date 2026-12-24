@@ -36,6 +36,8 @@ from literate.api.context import (
 )
 from literate.runtime.select import make_runtime
 from literate_server import actor, auth, members
+from literate_server.connections.address import check_address
+from literate_server.connections.lookup import connection_for
 from literate_server.jobs import CeleryJobs
 from literate_server.locks import advisory_locks
 from literate_server.store.postgres import PostgresStore
@@ -56,6 +58,7 @@ ROUTE_MODULES: tuple[str, ...] = (
     "literate_server.routes.config",  # H10-4h
     "literate_server.routes.members",  # H12-2b: the server's own, not a port group
     "literate_server.routes.feedback",  # H12-5b: the Feedback button
+    "literate_server.routes.connections",  # H13-6a: a person's own model connections
 )
 """Modules of :mod:`literate_server.routes` with a ``register(api, ctx)`` function, one per port
 group of ``docs/port/routes.md``; each group's PR adds its line (and removes the group from
@@ -160,9 +163,10 @@ def create_api(
         root=root,
         locked=locked,
         writing=writing,
-        runtime_for=runtime_chooser(runtime_factory or make_runtime),
+        runtime_for=runtime_chooser(runtime_factory or make_runtime, connection_for, check_address),
         projects=projects,
         store_type=PostgresStore,
+        connection_for=connection_for,
     )
     api = LiterateApi(
         title="Literate",

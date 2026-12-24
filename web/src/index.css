@@ -779,6 +779,9 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 .run-row input { flex: 1; min-width: 0; }
 .concepts, .queries, .candidates, .problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .concepts li { color: var(--ink); }
+.concept-edit li { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-start; }
+.concept-edit textarea { flex: 1 1 16rem; }
+.query-removed code { text-decoration: line-through; color: var(--ink-soft); }
 .perspectives { margin-top: 1rem; }
 .perspectives li p { margin: 0.15rem 0 0; }
 .perspective-kind { color: var(--ink-soft); font-size: 0.85em; border: 1px solid var(--line, currentColor); border-radius: 3px; padding: 0 0.3rem; }
@@ -1402,3 +1405,13 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .members h2 { font-size: 1.05rem; margin: 0; }
 .add-member { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; }
 .add-member label { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; }
+.feedback-kinds { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0; padding: 0; border: 0; }
+.feedback-kinds legend { padding: 0; margin-bottom: 0.35rem; font-weight: 600; }
+.feedback-text { display: flex; flex-direction: column; gap: 0.35rem; }
+.feedback-text textarea { width: 100%; resize: vertical; }
+.data-use .back-row { margin: 1em 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.gaps { list-style: none; margin: 0.5rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.9rem; }
+.gaps li { border-top: 1px solid var(--line); padding-top: 0.7rem; }
+.gaps li p { margin: 0.15rem 0; }
+.gap-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.gap-actions input { flex: 1 1 14rem; }

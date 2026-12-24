@@ -144,6 +144,89 @@ def test_the_person_edits_the_queries(
     assert arxiv["query"] == "ti:benchmark" and arxiv["check"]["status"] == "ok"
     assert client.get("/projects/edit").json()["status"] == "awaiting_review"
 
+    # H13-1b: add a query beside a database's own, replace a named one, remove one, edit keywords
+    def edit(body: dict[str, Any]) -> Any:
+        sent = client.put(url, json={"by": HUMAN, **body})
+        assert sent.status_code == 202, sent.text
+        assert _wait(client, "edit", sent.json()["job_id"])["state"] == "done"
+        return client.get("/projects/edit/checkpoints/gather.search").json()["plan"]
+
+    plan = edit({"queries": [{"database": "arxiv", "query": "abs:context", "add": True}]})
+    assert [q["query"] for q in plan["queries"] if q["database"] == "arxiv"] == [
+        "ti:benchmark",
+        "abs:context",
+    ]
+    for body, message in (
+        ({"queries": [{"database": "arxiv", "query": "x"}]}, "arxiv has 2 queries"),
+        (
+            {"queries": [{"database": "arxiv", "query": "x", "was": "abs:context", "add": True}]},
+            "either added or replaces",
+        ),
+        ({"remove": [{"database": "arxiv", "query": "never there"}]}, "no such query"),
+        ({"concepts": [{"name": "LLM", "terms": []}]}, "concepts:"),
+        ({}, "no queries to change"),
+        # an overlong query is a refusal (422), not a server error
+        ({"queries": [{"database": "arxiv", "query": "x" * 1001, "add": True}]}, "at most 1000"),
+    ):
+        refused = client.put(url, json={"by": HUMAN, **body})
+        assert refused.status_code == 422 and message in refused.json()["detail"], body
+    plan = edit(
+        {
+            "queries": [{"database": "arxiv", "query": "abs:window", "was": "abs:context"}],
+            "remove": [{"database": "arxiv", "query": "ti:benchmark"}],
+            "concepts": [{"name": "LLM", "terms": ["LLM", "foundation model"]}],
+        }
+    )
+    assert [q["query"] for q in plan["queries"] if q["database"] == "arxiv"] == ["abs:window"]
+    assert plan["concepts"] == [{"name": "LLM", "terms": ["LLM", "foundation model"]}]
+    assert client.get("/projects/edit").json()["status"] == "awaiting_review"
+
+
+def test_the_gap_analysis_over_the_api(
+    client: TestClient, runtimes: Runtimes, tmp_path: Path
+) -> None:
+    # H13-2a: run it as a job, read it with the person's decisions, decide a gap
+    from tests.stages.test_gaps import PAPERS
+    from tests.stages.test_gaps import _output as gaps
+    from tests.stages.test_search import _to_gather_search
+
+    flow = ProjectFlow.create(tmp_path, "gaps", "Gaps", "scoping")
+    assert client.post("/projects/gaps/gaps/run", json={}).status_code == 409  # no protocol yet
+    _to_gather_search(flow, PAPERS)
+    assert client.get("/projects/gaps/gaps").json() == {"analysis": None}
+    asked = client.post("/projects/gaps/gaps/run", json={"request": "look at methods"})
+    assert asked.status_code == 422 and "without the person's view" in asked.json()["detail"]
+    runtimes.script = _always(FakeTurn.final(gaps()))
+    started = client.post("/projects/gaps/gaps/run", json={})
+    assert started.status_code == 202, started.text
+    job = _wait(client, "gaps", started.json()["job_id"])
+    assert job["state"] == "done" and job["result"]["ok"] and job["result"]["gaps"] == 2
+    view = client.get("/projects/gaps/gaps").json()
+    assert view["library_now"] == 2 and view["analysis"]["library_size"] == 2
+    assert [(g["id"], g["kind"], g["decision"]) for g in view["analysis"]["gaps"]] == [
+        ("G1", "period", None),
+        ("G2", "population", None),
+    ]
+    url = "/projects/gaps/gaps/decide"
+    body = {"by": HUMAN, "version": 1, "gap": "G1", "decision": "accepted", "note": "Agreed."}
+    decided = client.post(url, json=body)
+    assert decided.status_code == 200 and decided.json()["decision"] == "accepted"
+    assert client.post(url, json={**body, "gap": "G9"}).status_code == 422
+    assert client.post(url, json={**body, "decision": "maybe"}).status_code == 422
+    assert client.post(url, json={**body, "version": 3}).status_code == 409
+    first = client.get("/projects/gaps/gaps").json()["analysis"]["gaps"][0]
+    assert first["decision"] == {
+        "gap": "G1",
+        "decision": "accepted",
+        "by": HUMAN,
+        "note": "Agreed.",
+    }
+    assert client.get("/projects/gaps").json()["checkpoint"] == "gather.search"  # nothing moved
+    # a damaged analysis file is told apart from "never run"
+    flow.store.write_version("gap_analysis", "gaps: [")
+    damaged = client.get("/projects/gaps/gaps").json()
+    assert damaged["analysis"] is None and "invalid gap analysis" in damaged["error"]
+
 
 def test_gather_snowball(
     client: TestClient, runtimes: Runtimes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

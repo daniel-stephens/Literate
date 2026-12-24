@@ -18,9 +18,12 @@ step; the agents draft, and nothing moves on until you approve it.
    you approve, **Try the criteria on your papers**: the filter agent screens the papers you
    uploaded against the draft criteria (nothing is recorded), so a criterion that would exclude
    your own papers shows up now, not after screening.
-3. **Gather: your papers.** Upload the PDFs (or add them on the Project or Scoping page). In this
-   version papers come in by upload only: database search is switched off. **Next: screen the
-   papers** approves the library.
+3. **Gather: your papers.** Upload the PDFs (or add them on the Project or Scoping page). On a
+   server set up with database search (`LITERATE_SEARCH=on`, as `docs/DEPLOY.md` sets it), **Next:
+   search the databases** goes on, with or without uploaded papers: the agent drafts the queries
+   and keywords from your questions and names the perspectives they miss; you edit them, add your
+   own, approve them, and approve the results. Where search is off (the default when you run it
+   yourself), papers come in by upload only and **Next: screen the papers** approves the library.
 4. **Filter: screening, and earning trust.**
    - Label the calibration papers yourself: Include, Exclude or Unsure, the criteria it rests on
      and a reason, and optionally **Your note** on what tipped it. You never see the agent's
@@ -56,8 +59,9 @@ to $2.24 with gpt-4.1; not every run reached the report, and they predate guide 
 rounds and the blind check, which add calls. Cost grows with the number of papers; a local LLM costs
 nothing.
 
-**Not in this version.** Database search and snowballing are switched off: papers come in by
-upload, or from the export of a search you ran yourself. Rapid reviews exist as settings only.
+**Not in this version.** Database search and snowballing are switched off unless the server sets
+`LITERATE_SEARCH=on`: otherwise papers come in by upload, or from the export of a search you ran
+yourself. Rapid reviews exist as settings only.
 
 ### A systematic review
 
@@ -246,8 +250,11 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
    by default**: papers come in by upload only, approving the library also closes `gather.search`
    and `gather.snowball` as skipped (a `gather.skipped` event each), and the review goes on to
    `filter`. No database is called anywhere, including Explore's pilot searches. Set
-   `LITERATE_SEARCH=on` in the server's environment to turn steps 4 and 5 back on.
-4. **gather.search** (`LITERATE_SEARCH=on` only): `run` drafts a query plan with pilot counts;
+   `LITERATE_SEARCH=on` in the server's environment to turn steps 4 and 5 back on (the deployment
+   kit does, `docs/DEPLOY.md`); the library may then be approved empty, and the searches fill it.
+4. **gather.search** (`LITERATE_SEARCH=on` only): `run` drafts a query plan with pilot counts and
+   the perspectives its queries miss; in the web UI a person edits the keywords and queries and
+   adds their own;
    `approve-queries`; `run` again runs the queries in full; `approve` merges the results into the
    library.
 5. **gather.snowball** (`LITERATE_SEARCH=on` only): `run` looks up references and citations and the

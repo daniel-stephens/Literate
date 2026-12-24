@@ -25,6 +25,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/config/llm/check` | `config.check_llm_route` | H10-4h | no | no |
 | GET | `/projects/{slug}/config` | `config.review_config` | H10-4h | no | no |
 | PUT | `/projects/{slug}/config` | `config.set_review_config` | H10-4h | write | no |
+| GET | `/projects/{slug}/cost-estimate` | `config.cost_estimate` | H10-4h | no | no |
 | GET | `/projects` | `projects.list_projects` | H10-4a | no | no |
 | GET | `/projects/{slug}` | `projects.status` | H10-4a | read | no |
 | GET | `/projects/{slug}/checkpoints/{checkpoint}` | `projects.show` | H10-4a | no | no |
@@ -60,6 +61,8 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/screening/overturns` | `screening.screening_overturns` | H10-4d | no | no |
 | POST | `/projects/{slug}/screening/rescreen` | `screening.rescreen_job` | H10-4d | write | no |
 | GET | `/projects/{slug}/screening/rounds` | `screening.screening_rounds` | H10-4d | no | no |
+| POST | `/projects/{slug}/screening/model-check` | `screening.model_check_job` | H10-4d | write | no |
+| GET | `/projects/{slug}/screening/model-check` | `screening.model_check_results` | H10-4d | no | no |
 | POST | `/projects/{slug}/screening/rounds` | `screening.start_screening_round` | H10-4d | write | no |
 | PUT | `/projects/{slug}/screening/guide` | `screening.put_screening_guide` | H10-4d | write | no |
 | POST | `/projects/{slug}/screening/guide/adopt` | `screening.adopt_screening_guide` | H10-4d | write | no |
@@ -98,6 +101,9 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/fulltext/confirmations` | `fulltext.confirm` | H10-4d | write | no |
 | POST | `/projects/{slug}/fulltext/retrievals` | `fulltext.retrieval` | H10-4d | write | no |
 | POST | `/projects/{slug}/fulltext/studies` | `fulltext.link` | H10-4d | write | no |
+| GET | `/projects/{slug}/gaps` | `gather.get_gaps` | H10-4c | no | no |
+| POST | `/projects/{slug}/gaps/decide` | `gather.decide_gap` | H10-4c | write | no |
+| POST | `/projects/{slug}/gaps/run` | `gather.run_gaps` | H10-4c | write | no |
 | GET | `/projects/{slug}/imports` | `gather.list_imports` | H10-4c | read | no |
 | POST | `/projects/{slug}/imports` | `gather.create_import` | H10-4c | write | no |
 | GET | `/projects/{slug}/dual` | `dual.dual_state` | H10-4d | read | no |
@@ -110,3 +116,5 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/certainty/override` | `reports.override` | H10-4g | write | no |
 | GET | `/projects/{slug}/reporting` | `reports.get_reporting` | H10-4g | read | no |
 | PUT | `/projects/{slug}/reporting` | `reports.put_reporting` | H10-4g | write | no |
+
+Routes added after the port are filed under the group of the routes they sit beside: `GET /projects/{slug}/cost-estimate` (under H10-4h) is new in H13-5 (#599).

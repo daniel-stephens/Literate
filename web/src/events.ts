@@ -16,7 +16,8 @@ export const STALE_MS = 45_000;
 export const RETRY_MS = 2_000;
 export const RETRY_MAX_MS = 30_000;
 
-type Listener = (kind: string) => void;
+/** Told each event's kind and, for a named event, its record as the stream sent it (JSON). */
+type Listener = (kind: string, data?: string) => void;
 
 interface Hub {
   listeners: Set<Listener>;
@@ -28,14 +29,14 @@ interface Hub {
 
 const hubs = new Map<string, Hub>();
 
-export function useProjectEvents(slug: string, onEvent: (kind: string) => void): void {
+export function useProjectEvents(slug: string, onEvent: Listener): void {
   const handler = useRef(onEvent);
   useEffect(() => {
     handler.current = onEvent;
   });
 
   useEffect(() => {
-    const listener: Listener = (kind) => handler.current(kind);
+    const listener: Listener = (...args) => handler.current(...args);
     return subscribe(slug, listener);
   }, [slug]);
 }
@@ -74,8 +75,11 @@ function open(slug: string, hub: Hub) {
   // Only events recorded from now on: the components load the current state themselves.
   const source = new EventSource(`${api.eventsUrl(slug)}?new_only=true`);
   hub.source = source;
-  const tell = (kind: string) => {
-    for (const listener of [...hub.listeners]) listener(kind);
+  const tell = (kind: string, data?: string) => {
+    for (const listener of [...hub.listeners]) {
+      if (data === undefined) listener(kind);
+      else listener(kind, data);
+    }
   };
   // Something may have been recorded while the stream was closed (a hidden tab, a reconnect):
   // re-read once it is open, then on every watched event.
@@ -99,7 +103,7 @@ function open(slug: string, hub: Hub) {
   };
   const named = (event: Event) => {
     alive(slug, hub);
-    tell(event.type);
+    tell(event.type, (event as MessageEvent).data as string | undefined);
   };
   for (const kind of WATCHED) source.addEventListener(kind, named);
   source.addEventListener("ping", () => alive(slug, hub));
@@ -149,4 +153,5 @@ export const WATCHED = [
   "job.done",
   "job.failed",
   "agent.run",
+  "budget.warning",
 ];

@@ -10,6 +10,7 @@ import { api, type Paper, type ProjectStatus } from "./api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
 import { Working } from "./PaperUpload";
 import PaperReview from "./PaperReview";
+import { CostEstimate } from "./CostEstimate";
 import { useJob } from "./useJob";
 import { Blockers, Chips, Steps, count, typing } from "./Workbench";
 import {
@@ -256,6 +257,9 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
               .finally(() => setBusy(false));
           }}
         />
+      )}
+      {current && status.status !== "approved" && status.status !== "awaiting_review" && (
+        <CostEstimate slug={slug} run="review" running={jobId !== null || status.status === "drafting"} />
       )}
       {rows.length === 0 ? (
         <p className="quiet">No paper is included, so there is nothing to review.</p>

@@ -25,11 +25,13 @@ from literate.stages.criteria_trial import try_criteria
 from literate.stages.explore import explore_scoping
 from literate.stages.filter import rescreen_with_guide, run_filter
 from literate.stages.fulltext import run_fulltext
+from literate.stages.gaps import run_gap_analysis
 from literate.stages.guide_agent import draft_guide
 from literate.stages.learning import start_next_round
+from literate.stages.model_check import check_model
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
-from literate.stages.search import edit_query_plan, run_query_agent, run_searches
+from literate.stages.search import PlanChanges, edit_query_plan, run_query_agent, run_searches
 from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 from literate.stages.synthesis_plan import run_certainty, run_plan
@@ -41,8 +43,10 @@ CHECKPOINT_RUN = "checkpoint.run"
 SEARCHES_RUN = "gather.searches"
 QUERIES_EDIT = "gather.edit_queries"
 GUIDE_DRAFT = "screening.guide_draft"
+GAPS_RUN = "gather.gap_analysis"
 RESCREEN = "screening.rescreen"
 LEARNING_ROUND = "screening.round"
+MODEL_CHECK = "screening.model_check"
 FULLTEXT_RUN = "fulltext.run"
 APPRAISAL_RUN = "appraisal.run"
 PLAN_RUN = "synthesis_plan.run"
@@ -160,8 +164,17 @@ def searches_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
 @job_kind(QUERIES_EDIT)
 def queries_edit(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
     """Check the person's queries on their databases and store them as the next plan version.
-    Args: ``queries`` (database to query), ``by``."""
-    return {"plan_version": edit_query_plan(ProjectFlow(env.store), args["queries"], args["by"])}
+    Args: ``edit`` (a :class:`~literate.stages.search.PlanChanges` as JSON), ``by``; a job
+    queued before H13-1b has ``queries`` (database to query) instead."""
+    changes = PlanChanges.model_validate(args["edit"]) if "edit" in args else args["queries"]
+    return {"plan_version": edit_query_plan(ProjectFlow(env.store), changes, args["by"])}
+
+
+@job_kind(GAPS_RUN)
+def gaps_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Run the gap agent on the gathered library (H13-2). Args: ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return run_gap_analysis(ProjectFlow(env.store), runtime, tracker, model=model).model_dump()
 
 
 @job_kind(GUIDE_DRAFT)
@@ -188,6 +201,25 @@ def learning_round(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
     """Start the next learning round. Args: ``runtime``, ``model``."""
     tracker, runtime, model = env.runtime(args)
     return start_next_round(ProjectFlow(env.store), runtime, tracker, model=model).model_dump()
+
+
+@job_kind(MODEL_CHECK)
+def model_check(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Check a model against the person's screening decisions (H13-6b). Args: ``by``,
+    ``size``, ``seed``, ``runtime``, ``model``, ``connection`` and ``connection_name`` (a model
+    connection, which then wins over ``runtime`` and ``model``)."""
+    tracker, runtime, model = env.runtime(args)
+    return check_model(
+        ProjectFlow(env.store),
+        runtime,
+        tracker,
+        by=args["by"],
+        model=model,
+        size=args["size"],
+        seed=args["seed"],
+        connection=args.get("connection"),
+        connection_name=args.get("connection_name"),
+    ).model_dump(mode="json")
 
 
 @job_kind(FULLTEXT_RUN)

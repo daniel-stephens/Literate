@@ -26,8 +26,12 @@ OWN = {
     ("POST", "/auth/logout"),
     ("GET", "/auth/me"),
     ("POST", "/feedback"),  # the Feedback button (H12-5b, literate_server.routes.feedback)
+    ("GET", "/connections"),  # model connections (H13-6a, literate_server.routes.connections)
+    ("POST", "/connections"),
+    ("PUT", "/connections/{connection_id}"),
+    ("DELETE", "/connections/{connection_id}"),
 }
-"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1 to H12-5b)."""
+"""Routes of the server itself, not ported from the FastAPI app (H10-1, H12-1 to H13-6a)."""
 
 
 def _server_routes() -> dict[tuple[str, str], Callable[..., Any]]:

@@ -193,6 +193,10 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/auth/login"),  # a session; no project is touched (H12-1)
         ("POST", "/auth/logout"),
         ("POST", "/feedback"),  # a comment for the admins; no project is touched (H12-5b)
+        # a person's own model connections; no project is touched (H13-6a)
+        ("POST", "/connections"),
+        ("PUT", "/connections/{connection_id}"),
+        ("DELETE", "/connections/{connection_id}"),
         ("PUT", "/projects/{slug}/members/{username}"),  # who is on it; no stage moves (H12-2b)
         ("DELETE", "/projects/{slug}/members/{username}"),
         ("POST", "/projects"),
@@ -212,6 +216,12 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/screening/miss-rate"),
         # re-screens the agent's own stale decisions and submits; never approves (H3-7)
         ("POST", "/projects/{slug}/screening/rescreen"),
+        # a model check: an event, no decision, no transition (H13-6b)
+        ("POST", "/projects/{slug}/screening/model-check"),
+        # the gap agent's reading of the library, and a person's accept or dismiss of a gap:
+        # a document and events, no stage moves (H13-2)
+        ("POST", "/projects/{slug}/gaps/run"),
+        ("POST", "/projects/{slug}/gaps/decide"),
         ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/run"),  # drafts, submits (H5-1b)
         # a person's reopen: back to drafting, never forward (H2-4c, H5-1b)

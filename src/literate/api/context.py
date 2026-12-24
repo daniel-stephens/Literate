@@ -43,6 +43,7 @@ from literate.core.store import (
 from literate.core.store_api import Store
 from literate.ingest.upload import UploadError
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
+from literate.runtime.connection import ConnectionFor
 from literate.runtime.cost import CostTracker
 from literate.runtime.select import runtime_name_from_env
 
@@ -94,23 +95,59 @@ class RuntimeFactory(Protocol):
         ...
 
 
-RuntimeFor = Callable[[Store, str | None, str | None], tuple[CostTracker, AgentRuntime, str | None]]
-"""``(store, runtime name, model) -> (tracker, runtime, model)``: see :func:`runtime_chooser`."""
+class RuntimeFor(Protocol):
+    """``(store, runtime name, model[, connection]) -> (tracker, runtime, model)``: see
+    :func:`runtime_chooser`."""
+
+    def __call__(
+        self, store: Store, name: str | None, model: str | None, connection: int | None = None
+    ) -> tuple[CostTracker, AgentRuntime, str | None]: ...
 
 
-def runtime_chooser(build_runtime: RuntimeFactory) -> RuntimeFor:
+def runtime_chooser(
+    build_runtime: RuntimeFactory,
+    connection_for: ConnectionFor | None = None,
+    check_address: Callable[[str], None] | None = None,
+) -> RuntimeFor:
     """The ``runtime_for`` of an :class:`ApiContext`: the request's runtime and model, else the
     review's config, built with ``build_runtime``; a bad choice or a missing key is an
-    :class:`InputError` (422)."""
+    :class:`InputError` (422).
+
+    A config naming a model connection (H13-6a) runs on it when the request names no runtime or
+    model: ``connection_for`` (the server's) looks it up with its key, and the tracker prices its
+    model with the connection's prices. Without ``connection_for`` (the CLI) such a config is
+    refused. A ``connection`` named in the call (a model check, H13-6b) is used the same way,
+    whatever the config names; the route has checked that it is the caller's own.
+
+    ``check_address`` (the server's) refuses a ``local`` address in the config that may not be
+    called from the server (H13-6a2, ``decisions/608.md``); it raises ``ValueError``."""
 
     def runtime_for(
-        store: Store, name: str | None, model: str | None
+        store: Store, name: str | None, model: str | None, connection: int | None = None
     ) -> tuple[CostTracker, AgentRuntime, str | None]:
         try:
             config = load_config(store)
+            if connection is None and not (name or model):
+                connection = config.connection
             name, model = resolve_agent(config, name, model)
         except ReviewConfigError as exc:
             raise InputError(str(exc)) from exc
+        if connection is not None:
+            if connection_for is None:
+                raise InputError(
+                    "this review runs on a model connection, which only the server has"
+                )
+            try:
+                found = connection_for(store, connection, True)
+                budget = review_budget(config)
+            except ValueError as exc:  # the connection is gone or cannot be used
+                raise InputError(str(exc)) from exc
+            tracker = CostTracker(store, budget_usd=budget, prices=found.prices())
+            try:
+                runtime = build_runtime(found.runtime, tracker, **found.options())
+            except (ValueError, RuntimeConfigError) as exc:
+                raise InputError(f"cannot start the connection {found.name!r}: {exc}") from exc
+            return tracker, runtime, found.model
         try:
             chosen = name or runtime_name_from_env()
             tracker = CostTracker(store, budget_usd=review_budget(config))
@@ -118,6 +155,8 @@ def runtime_chooser(build_runtime: RuntimeFactory) -> RuntimeFor:
             raise InputError(str(exc)) from exc
         try:
             options = runtime_options(config, chosen, model)
+            if check_address is not None and options.get("base_url"):
+                check_address(options["base_url"])
             return tracker, build_runtime(chosen, tracker, **options), model
         except (ValueError, RuntimeConfigError) as exc:  # no API key; bugs propagate as 500
             raise InputError(f"cannot start the {chosen} runtime: {exc}") from exc
@@ -184,6 +223,8 @@ class ApiContext:
     """The server's job manager, for agent runs in the background."""
     store_type: type[Store] = field(default=ProjectStore)
     """The store the server keeps projects in."""
+    connection_for: ConnectionFor | None = None
+    """The server's lookup of a person's model connection (H13-6a); ``None`` outside the server."""
 
     def store(self, slug: str) -> Store:
         """Open the project ``slug`` (404 through the server's handler when it does not exist)."""

@@ -3,6 +3,18 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 13 (2026-12-24, with the owner and two other sessions)
+
+**Merged (14 PRs).** The feedback button and its admin page (#583, #590). Cost estimates before each run, with budget warnings during it (#602, #603). A person's own model connections, keys encrypted at rest, and projects that run on them, with the server refusing addresses inside its network (#610, #614). From the second session: searching with query and keyword help (#585, #591, #597, #600), quote and claim checks in the report (#587), and an independent gap analysis (#606, #611, #613).
+
+**Learned.** Server tests share one database, and accounts outlive a test: a fixture that creates an account must delete it first. CI caught this when the local runs of single files did not.
+
+**Open.** H13-6b, checking a new model against the person's decisions (#616), in build. H13-9a, the miss rate (#596), and H14-1a, routes (#589), in other sessions. Tech debt #615 and earlier.
+
+**Next.** H13-6b, then H13-6c (the connection screens), H13-4 (attempts), H13-3 (progress). **needs-human:** the owner's call on two-person blind screening (#562); the AWS region, domain and SSH address for the Terraform branch.
+
+**Cost.** No live LLM calls; **$8.94** of the $25 cap.
+
 ## Run summary, session 12 (2026-12-23, with the owner and a second session)
 
 **Merged (18 PRs).** Accounts and security for the pilot (H12): login limits and upload limits (#544); project members and roles with a members panel (#545, #555, #556); a who-did-what record and a page saying where papers are sent (#553, #557); the logged-in account is who did it, with no name box (#566); an admin page at `/admin` for users, members, the activity record and lock-outs (#574). The second session finished H9-1b (#543, #547), H10-7 (#552), H10-8 (#560), H11-4 (#563), H13-11 (#568, #570, #579) and H13-12 (#565). Review tooling: concurrent reviews no longer share a test database (#576). H12-4's encrypted API keys moved to H13-6, since no per-user key is stored until users bring their own models (#540).
@@ -413,21 +425,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-23 08:53Z | #542 H9-1b2 | #547 | 1 | Second session. The viewer draws the PRISMA flow. | 8.94 |
-| 2026-12-23 09:40Z | #551 H10-7 | #552 | 2 | Second session. Load and failure tests. | 8.94 |
-| 2026-12-23 09:52Z | #549 H12-2b | #555 | 2 | Members routes and GET /users; the last active owner cannot be removed (409). Deferred: #558. | 8.94 |
-| 2026-12-23 10:10Z | #550 H12-4b | #553 | 2 | The append-only who-did-what record; never bodies or passwords. | 8.94 |
-| 2026-12-23 10:27Z | #549 H12-2b | #556 | 2 | The members panel; read-only members are offered no writes. Stacked on #555: conflicts resolved by taking main. | 8.94 |
-| 2026-12-23 10:51Z | #554 H10-8 | #560 | 2 | Second session. The port-parity eval. | 8.94 |
-| 2026-12-23 11:26Z | #550 H12-4b | #557 | 4 | The "where your papers go" page. Round 3 (after merging main) found it understated what is sent; a test now ties it to the tool allowlists. | 8.94 |
-| 2026-12-23 11:54Z | #561 H11-4 | #563 | 2 | Second session. CI builds the image and runs the checks and browser tests in it. | 8.94 |
-| 2026-12-23 12:07Z | #564 H13-12 | #565 | 2 | Second session. A warning when the model behind a name changes. | 8.94 |
-| 2026-12-23 13:07Z | #567 H13-11a | #568 | 2 | Second session. A could-not-read flag; two-column papers, tables, long papers. | 8.94 |
-| 2026-12-23 13:26Z | #569 H13-11b | #570 | 3 | Second session. Titles from the first page's layout; closes #431. | 8.94 |
-| 2026-12-23 15:49Z | #571 H12-3a | #566 | 3 | `by` is the logged-in user on every route (one wrapper, route-table test); no name box; e2e adjudicates as a second account. Split from #562 (two-person blind screening waits for the owner). Deferred: #572. | 8.94 |
-| 2026-12-23 16:00Z | #575 chore | #576 | 1 | Concurrent reviews shared one test database; each review's checkout is now named after its PR, and its containers are removed on exit. | 8.94 |
-| 2026-12-23 16:31Z | #573 H12-5a | #574 | 3 | The admin page at /admin (superusers): users, members, read-only activity, unlock by deleting failure rows; the same login limits. Round 1 found a blank password reset the count. Deferred: #577. | 8.94 |
 | 2026-12-23 16:31Z | #578 H13-11c | #579 | 1 | Second session. Scanned papers read by OCR. | 8.94 |
+| 2026-12-23 17:43Z | #582 H13-1a | #585 | 2 | Second session. The query agent drafts queries from the questions and names missed perspectives. | 8.94 |
+| 2026-12-23 17:46Z | #580 H12-5b | #583 | 2 | Feedback route and admin; split from the UI half. | 8.94 |
+| 2026-12-23 18:11Z | #586 H13-10 | #587 | 2 | Second session. Quote and claim checks in the report. | 8.94 |
+| 2026-12-23 18:31Z | #588 H13-1b | #591 | 2 | Second session. The person edits keywords and queries. | 8.94 |
+| 2026-12-23 18:35Z | #584 H12-5c | #590 | 2 | Feedback button and dialog; screening shortcuts paused behind it. | 8.94 |
+| 2026-12-23 19:45Z | #592 H13-1c | #597 | 1 | Second session. Keywords and queries on the Gather page. | 8.94 |
+| 2026-12-24 13:08Z | #598 H13-1d | #600 | 1 | Second session. Search on for the server, beside upload. | 8.94 |
+| 2026-12-24 13:41Z | #599 H13-5a | #602 | 2 | Cost estimate and budget warnings; history per agent and per item. | 8.94 |
+| 2026-12-24 13:41Z | #604 H13-5b | #603 | 1 | The estimate beside the run buttons. | 8.94 |
+| 2026-12-24 13:56Z | #605 H13-2a | #606 | 1 | Second session. An independent gap analysis. | 8.94 |
+| 2026-12-24 14:35Z | #607 H13-2a2 | #611 | 1 | Second session. Gap analysis routes and appendix. | 8.94 |
+| 2026-12-24 14:49Z | #608 H13-6a1 | #610 | 2 | Own model connections, keys encrypted (Fernet). CI caught a test leaving accounts behind. | 8.94 |
+| 2026-12-24 15:03Z | #612 H13-2b | #613 | 1 | Second session. Gap analysis on the Gather page. | 8.94 |
+| 2026-12-24 15:22Z | #609 H13-6a2 | #614 | 2 | A project runs on its owner's connection; local base URL address-checked. | 8.94 |
 
 ## Lead notes
 

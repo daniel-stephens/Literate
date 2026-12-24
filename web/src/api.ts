@@ -52,6 +52,38 @@ export interface ModelChange {
   message: string;
 }
 
+/** One model's price range for a run (H13-5). */
+export interface CostRange {
+  model: string;
+  low_usd: number;
+  high_usd: number;
+  /** The review's own model, listed first. */
+  configured: boolean;
+  /** "connection": the review's model connection's own prices; "unpriced": a connection without prices (H13-6a). */
+  price_source: "table" | "fallback" | "free" | "connection" | "unpriced";
+}
+
+/** What an agent run would cost before it starts (GET /projects/{slug}/cost-estimate, H13-5). */
+export interface CostEstimate {
+  run: string;
+  checkpoint: string;
+  items: number;
+  unit: "paper" | "report" | "study" | "run";
+  tokens_in_per_item: number;
+  tokens_out_per_item: number;
+  source: "history" | "defaults";
+  history_runs: number;
+  /** Null where the server cannot name them (the fake runtime has no model). */
+  runtime: string | null;
+  model: string | null;
+  estimates: CostRange[];
+  budget_usd: number;
+  spent_usd: number;
+  left_usd: number;
+  /** Whether the configured model's high end fits what is left of the budget. */
+  fits: "yes" | "maybe" | "no";
+}
+
 /** A project member and their role (GET /projects/{slug}/members, H12-2b). */
 export interface Member {
   username: string;
@@ -141,6 +173,43 @@ export interface TrialRow {
 export interface TrialView {
   trial: { protocol_version: number; rows: TrialRow[]; stopped: string | null; cost_usd: number };
   current: boolean;
+}
+
+/** One check of a model against the person's title/abstract decisions (H13-6b). */
+export interface ModelCheck {
+  model: string | null;
+  runtime: string;
+  connection: number | null;
+  connection_name: string | null;
+  by: string;
+  seed: number;
+  size: number;
+  papers: string[];
+  n: number;
+  agreement: number | null;
+  kappa: number | null;
+  disagreements: {
+    paper_id: string;
+    title: string;
+    person: "include" | "exclude" | "unsure";
+    model: "include" | "exclude" | "unsure";
+    reason: string;
+  }[];
+  not_judged: string[];
+  stopped: string | null;
+  cost_usd: number;
+  protocol_version: number;
+  guide_version: number | null;
+  time: string | null;
+}
+
+/** What to check: a runtime and model, or one of the person's own model connections. */
+export interface ModelCheckRequest {
+  runtime?: string;
+  model?: string;
+  connection?: number;
+  size?: number;
+  seed?: number;
 }
 
 export interface Draft {
@@ -310,7 +379,7 @@ export interface PilotCheck {
   missed_seeds: string[];
 }
 
-/** A query plan (``query_plan.vNNN.yaml``): concept blocks and one query per database. */
+/** A query plan (``query_plan.vNNN.yaml``): concept blocks and one or more queries per database. */
 export interface QueryPlan {
   protocol_version: number;
   concepts: { name: string; terms: string[] }[];
@@ -321,6 +390,36 @@ export interface QueryPlan {
   seeds: string[];
   recall: number | null;
   missed_seeds: string[];
+}
+
+/** The latest gap analysis with the person's decision on each gap (``GET /gaps``, H13-2). */
+export interface GapsView {
+  analysis: {
+    version: number;
+    protocol_version: number;
+    library_size: number;
+    notes: string | null;
+    gaps: {
+      id: string;
+      kind: string;
+      missing: string;
+      why: string;
+      evidence: string;
+      terms: string[];
+      decision: { gap: string; decision: "accepted" | "dismissed"; by: string; note: string | null } | null;
+    }[];
+  } | null;
+  library_now?: number;
+  /** Why the latest analysis file could not be read. */
+  error?: string;
+}
+
+/** A person's edit of the query plan (H13-1b): a query replaces ``was`` or, with ``add``, is new. */
+export interface PlanEdit {
+  queries: { database: string; query: string; was?: string; add?: boolean }[];
+  remove: { database: string; query: string }[];
+  /** The whole list of concepts with their keywords, when they changed. */
+  concepts?: { name: string; terms: string[] }[];
 }
 
 export interface SearchRunRow {
@@ -434,6 +533,8 @@ export interface ReviewConfig {
   databases: string[] | null;
   /** The review's budget in USD; null is the server's (LITERATE_BUDGET_USD, also the most allowed). */
   budget_usd?: number | null;
+  /** The id of the owner's model connection the review runs on (H13-6a); null: none. */
+  connection?: number | null;
 }
 
 /** Whether an LLM provider answered, and which models it listed. */
@@ -762,13 +863,21 @@ export interface Account {
 
 /** Where this server sends papers and questions (GET /data-use, H12-4b), from its own config. */
 export interface DataUse {
-  providers: { runtime: string; host: string; on_this_server: boolean; default: boolean; models: string[]; note: string | null }[];
+  providers: { runtime: string; host: string; on_this_server: boolean; default: boolean; models: string[]; note: string | null; connection?: string | null }[];
   stages: { stage: string; sends: string }[];
   search: { enabled: boolean; databases: { name: string; host: string }[] };
   storage: { files_dir: string; database_host: string | null; backup_bucket: string | null };
   policy: { written: boolean; text: string; problem: string | null };
   /** Where the Feedback button's comments go (H12-5b): the server's database and its backups. */
   feedback: string;
+}
+
+/** What the Feedback button sends (POST /feedback, H12-5b); the server adds who sent it. */
+export interface FeedbackIn {
+  kind: "problem" | "idea" | "other";
+  text: string;
+  page: string;
+  project: string;
 }
 
 /** Every route but health and log-in answers 401 without a session (H12-1). */
@@ -847,6 +956,8 @@ export const api = {
   login: (username: string, password: string) => call<Account>("POST", "/auth/login", { username, password }),
   logout: () => call<Record<string, never>>("POST", "/auth/logout"),
   dataUse: () => call<DataUse>("GET", "/data-use"),
+  /** Send a comment from the Feedback button; the server saves it with the logged-in user. */
+  sendFeedback: (feedback: FeedbackIn) => call<{ id: number }>("POST", "/feedback", feedback),
   listProjects: () => call<{ projects: string[] }>("GET", "/projects"),
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),
@@ -871,6 +982,13 @@ export const api = {
       { by, note },
     ),
   config: () => call<ServerConfig>("GET", "/config"),
+  /** What the agent run ``run`` would cost, the budget and what is left (H13-5); ``size`` for
+   * a run that takes one (a model check, H13-6b). */
+  costEstimate: (slug: string, run: string, size?: number) =>
+    call<CostEstimate>(
+      "GET",
+      `/projects/${enc(slug)}/cost-estimate?run=${enc(run)}${size === undefined ? "" : `&size=${size}`}`,
+    ),
   reviewConfig: (slug: string) => call<ReviewConfig>("GET", `/projects/${enc(slug)}/config`),
   saveReviewConfig: (slug: string, by: string, config: ReviewConfig) =>
     call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),
@@ -892,8 +1010,14 @@ export const api = {
   goBack: (slug: string, by: string, to: string, note = "") =>
     call<{ checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/go-back`, { by, to, note }),
   /** Save the person's changed queries: a job that checks them and writes a new plan version. */
-  editPlan: (slug: string, by: string, queries: { database: string; query: string }[]) =>
-    call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, queries }),
+  editPlan: (slug: string, by: string, edit: PlanEdit) =>
+    call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, ...edit }),
+  /** The latest gap analysis of the library, with decisions (H13-2). */
+  gaps: (slug: string) => call<GapsView>("GET", `/projects/${enc(slug)}/gaps`),
+  /** Run the gap agent as a job; it takes no request (it works without the person's view). */
+  runGaps: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/gaps/run`, {}),
+  decideGap: (slug: string, by: string, version: number, gap: string, decision: "accepted" | "dismissed", note: string | null) =>
+    call<{ decision: string }>("POST", `/projects/${enc(slug)}/gaps/decide`, { by, version, gap, decision, note }),
   approveQueries: (slug: string, by: string) =>
     call<{ approved_plan: number; checkpoint: string; status: Status }>(
       "POST",
@@ -938,6 +1062,11 @@ export const api = {
   /** Go ahead after a failed blind check, with a reason the checklist reports (H3-6). */
   acceptCheck: (slug: string, by: string, reason: string) =>
     call<{ accepted: string | null }>("POST", `/projects/${enc(slug)}/screening/check/accept`, { by, reason }),
+  /** Check a model against the person's decided papers, as a job (H13-6b). */
+  checkModel: (slug: string, by: string, body: ModelCheckRequest) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/screening/model-check`, { by, ...body }),
+  /** The latest model checks, newest first (H13-6b). */
+  modelChecks: (slug: string) => call<{ checks: ModelCheck[] }>("GET", `/projects/${enc(slug)}/screening/model-check`),
   /** Where the learning rounds stand; never a pool verdict on an unlabelled paper (H3-5). */
   rounds: (slug: string) => call<RoundsView>("GET", `/projects/${enc(slug)}/screening/rounds`),
   /** Start the next learning round as a job: the agent tries a pool, the least sure are chosen. */

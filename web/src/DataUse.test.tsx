@@ -49,6 +49,7 @@ describe("Where your papers go", () => {
     render(<DataUsePage />);
     expect(await screen.findByRole("heading", { level: 2, name: "Model providers" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Where your papers go" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Feedback" })).toBeInTheDocument(); // logged in
     for (const name of ["Your organisation's rules", "What each stage sends to the model provider", "Searches", "Where files are kept"]) {
       expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
     }
@@ -89,6 +90,7 @@ describe("Where your papers go", () => {
     expect(await screen.findByText(/Log in to read this page/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Feedback" })).not.toBeInTheDocument();
   });
 
   it("is reached by keyboard from the log-in page", async () => {
