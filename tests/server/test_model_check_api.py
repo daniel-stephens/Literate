@@ -137,3 +137,21 @@ def test_too_few_decisions_is_a_422_and_the_estimate_prices_the_check(
         0,
         "filter",
     )  # refused below 10
+
+
+def test_the_estimate_prices_the_size_asked_and_no_protocol_is_a_422(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    url = "projects/demo/cost-estimate"
+    run = "screening.model_check"
+    assert client.get(url, params={"run": run}).json()["items"] == 12  # 20 asked, 12 decided
+    assert client.get(url, params={"run": run, "size": 10}).json()["items"] == 10
+    assert client.get(url, params={"run": run, "size": 50}).json()["items"] == 12
+    assert client.get(url, params={"run": run, "size": 51}).status_code == 422
+    assert client.get(url, params={"run": run, "size": 9}).status_code == 422
+    other = client.get(url, params={"run": "filter", "size": 10})
+    assert other.status_code == 422 and "does not take a size" in other.json()["detail"]
+    backend.open("demo").update_meta(protocol_version=0)
+    refused = client.post(CHECK, json={"by": TEST_USER})
+    assert refused.status_code == 422 and "adopted protocol" in refused.json()["detail"]
+    assert client.get(CHECK).json() == {"checks": []}

@@ -119,6 +119,49 @@ def test_too_few_decided_papers_or_a_bad_size_is_refused(tmp_path: Path) -> None
         model_sample(flow.store, 51)
 
 
+def test_a_project_with_no_adopted_protocol_is_refused(flow: ProjectFlow) -> None:
+    flow.store.update_meta(protocol_version=0)
+    runtime, tracker = _model(flow)
+    with pytest.raises(ModelCheckError, match="adopted protocol"):
+        check_model(flow, runtime, tracker, by=HUMAN, size=12)
+    assert runtime.tasks == [] and model_checks(flow.store) == []
+
+
+def test_a_budget_stop_after_a_few_papers_keeps_only_those_done(flow: ProjectFlow) -> None:
+    """The fourth paper's call finds the spending past the budget: the check ends there, with
+    the three papers done in ``papers`` and n and agreement over them alone."""
+    tracker = CostTracker(flow.store, budget_usd=1.0)
+    calls: list[str] = []
+
+    def script(messages: list[Any]) -> FakeTurn:
+        paper = messages[0].content.split("Paper id: ", 1)[1].split("\n", 1)[0]
+        calls.append(paper)
+        if len(calls) == 4:  # before the 4th call is made, something spends the budget
+            tracker.record(
+                runtime="fake",
+                model="fake-2",
+                tokens_in=0,
+                tokens_out=0,
+                stage="filter",
+                prompt_hash="x",
+                reported_usd=2.0,
+            )
+        include = paper in INCLUDED or paper in WRONG
+        return FakeTurn.final(_output() if include else _output(e1="met"))
+
+    runtime = FakeRuntime(script, tracker, model="fake-2")
+    check = check_model(flow, runtime, tracker, by=HUMAN, model="fake-2", size=12)
+    assert check.stopped == "budget" and len(calls) == 4 and check.papers == tuple(calls[:3])
+    assert check.papers == tuple(model_sample(flow.store, 12)[:3])
+    assert check.n == 3 and check.not_judged == ()
+    wrong = sum(1 for p in check.papers if p in WRONG)
+    assert check.agreement == pytest.approx((3 - wrong) / 3)
+    assert len(check.disagreements) == wrong
+    (event,) = [e for e in flow.store.read("events") if e.kind == MODEL_CHECKED]
+    assert event.data["stopped"] == "budget" and event.data["papers"] == calls[:3]
+    assert event.data["n"] == 3 and checked_papers(flow.store) == 3
+
+
 def test_check_size_is_the_requested_size_up_to_the_decided_papers(flow: ProjectFlow) -> None:
     assert check_size(flow.store) == 12  # 20 asked, 12 decided
     assert check_size(flow.store, 5) == 5
@@ -179,6 +222,12 @@ def test_the_budget_stops_a_check_and_the_estimate_prices_it(flow: ProjectFlow) 
     )
     assert (estimate.items, estimate.unit, estimate.checkpoint) == (12, "paper", "filter")
     assert estimate.source == "defaults" and estimate.fits == "no"  # no budget left
+    sized = estimate_run(
+        flow.store, "screening.model_check", tracker, runtime="openai", model="gpt-4o", size=10
+    )
+    assert sized.items == 10  # the size asked, not the default's
+    with pytest.raises(ValueError, match="does not take a size"):
+        estimate_run(flow.store, "filter", tracker, runtime="openai", model="gpt-4o", size=10)
     runtime, tracker = _model(flow)
     check_model(flow, runtime, tracker, by=HUMAN, size=12)
     later = estimate_run(

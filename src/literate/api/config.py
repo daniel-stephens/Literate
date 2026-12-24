@@ -39,6 +39,7 @@ from literate.connectors.base import (
 )
 from literate.core.cost_estimate import RUNS, estimate_run
 from literate.core.machine import auto_approve_enabled
+from literate.core.model_check import MAX_SIZE, MIN_DECIDED
 from literate.core.nul import contains_nul
 from literate.core.review_config import (
     ReviewConfigError,
@@ -468,22 +469,31 @@ def set_review_config(ctx: ApiContext, slug: str, body: ConfigIn) -> dict[str, A
     return saved.model_dump(mode="json")
 
 
-def cost_estimate(ctx: ApiContext, slug: str, run: str) -> dict[str, Any]:
+def cost_estimate(ctx: ApiContext, slug: str, run: str, size: int | None = None) -> dict[str, Any]:
     """``GET /projects/{slug}/cost-estimate?run=…``: what the agent run ``run`` would cost on the
     review's model and on every other priced model, the budget, what is spent and left, and
     whether the high end fits (:func:`literate.core.cost_estimate.estimate_run`). Reads only.
+    ``&size=…`` prices a run of that size, for a run that takes one (a model check, H13-6b).
 
     Raises:
-        InputError: ``run`` is not one of :data:`~literate.core.cost_estimate.RUNS`, or the
-            review's config or the server's budget cannot be read (422).
+        InputError: ``run`` is not one of :data:`~literate.core.cost_estimate.RUNS`, ``size``
+            is given for a run that takes none or is out of range, or the review's config or
+            the server's budget cannot be read (422).
     """
     if run not in RUNS:
         raise InputError(f"no agent run {run!r}; expected one of {', '.join(RUNS)}")
+    if size is not None:
+        if RUNS[run].sized is None:
+            raise InputError(f"the agent run {run!r} does not take a size")
+        if not MIN_DECIDED <= size <= MAX_SIZE:
+            raise InputError(f"a model check takes {MIN_DECIDED} to {MAX_SIZE} papers, not {size}")
     store = ctx.store(slug)
     try:
         config = load_config(store)
         if config.connection is not None and ctx.connection_for is not None:
-            return _connection_estimate(ctx, store, run, config.connection, review_budget(config))
+            return _connection_estimate(
+                ctx, store, run, config.connection, review_budget(config), size
+            )
         name, model = resolve_agent(config, None, None)
         name = name or runtime_name_from_env()
         tracker = CostTracker(store, budget_usd=review_budget(config))
@@ -491,12 +501,14 @@ def cost_estimate(ctx: ApiContext, slug: str, run: str) -> dict[str, Any]:
         raise InputError(str(exc)) from exc
     if model is None:
         model = _runtime(name, shutil.which, _has_module)["default_model"]
-    estimate = estimate_run(store, run, tracker, runtime=name, model=model, free=name == "local")
+    estimate = estimate_run(
+        store, run, tracker, runtime=name, model=model, free=name == "local", size=size
+    )
     return estimate.model_dump(mode="json")
 
 
 def _connection_estimate(
-    ctx: ApiContext, store: Store, run: str, connection: int, budget: float
+    ctx: ApiContext, store: Store, run: str, connection: int, budget: float, size: int | None
 ) -> dict[str, Any]:
     """The estimate on the review's model connection, with its prices; its key is not read."""
     assert ctx.connection_for is not None
@@ -511,6 +523,7 @@ def _connection_estimate(
         model=found.model,
         free=found.free,
         connection=None if found.free else source,
+        size=size,
     )
     return estimate.model_dump(mode="json")
 

@@ -982,9 +982,13 @@ export const api = {
       { by, note },
     ),
   config: () => call<ServerConfig>("GET", "/config"),
-  /** What the agent run ``run`` would cost, the budget and what is left (H13-5). */
-  costEstimate: (slug: string, run: string) =>
-    call<CostEstimate>("GET", `/projects/${enc(slug)}/cost-estimate?run=${enc(run)}`),
+  /** What the agent run ``run`` would cost, the budget and what is left (H13-5); ``size`` for
+   * a run that takes one (a model check, H13-6b). */
+  costEstimate: (slug: string, run: string, size?: number) =>
+    call<CostEstimate>(
+      "GET",
+      `/projects/${enc(slug)}/cost-estimate?run=${enc(run)}${size === undefined ? "" : `&size=${size}`}`,
+    ),
   reviewConfig: (slug: string) => call<ReviewConfig>("GET", `/projects/${enc(slug)}/config`),
   saveReviewConfig: (slug: string, by: string, config: ReviewConfig) =>
     call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),

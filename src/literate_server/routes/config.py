@@ -100,9 +100,12 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         return routes.review_config(ctx, slug)
 
     @api.get("/projects/{slug}/cost-estimate")
-    def cost_estimate(request: HttpRequest, slug: str, run: str) -> dict[str, Any]:
-        """What the agent run ``run`` would cost, the budget, spent, left and whether it fits."""
-        return routes.cost_estimate(ctx, slug, run)
+    def cost_estimate(
+        request: HttpRequest, slug: str, run: str, size: int | None = None
+    ) -> dict[str, Any]:
+        """What the agent run ``run`` (of ``size``, for one that takes it) would cost, the
+        budget, spent, left and whether it fits."""
+        return routes.cost_estimate(ctx, slug, run, size)
 
     @api.put("/projects/{slug}/config")
     def set_review_config(request: HttpRequest, slug: str, body: ConfigIn) -> dict[str, Any]:

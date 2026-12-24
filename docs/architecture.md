@@ -221,7 +221,7 @@ it (any member may read it). The runs and their defaults (tokens per item, in / 
 | `filter` | filter | papers without the agent's decision | 3,000 | 500 |
 | `screening.rescreen` | filter | decisions under an older guide | 3,000 | 500 |
 | `screening.round` | filter | papers, at most 40 (the pool) | 3,000 | 500 |
-| `screening.model_check` | filter | the person's decided papers, at most 20 (the default sample); 0 below 10 | 3,000 | 500 |
+| `screening.model_check` | filter | the person's decided papers, at most the size asked (`&size=`, 20 by default); 0 below 10 | 3,000 | 500 |
 | `filter.fulltext` | filter.fulltext | candidates without a final decision | 15,000 | 800 |
 | `review` | review | papers to review without answers | 15,000 | 1,500 |
 | `appraisal` | appraisal | included studies | 15,000 | 2,000 |
@@ -236,7 +236,10 @@ per agent: the guide agent's runs at `filter` never price screening, nor the cri
 exploration are all `scoping-agent` at `scoping` and cannot be told apart, so `scoping` and
 `scoping.explore` always use their defaults. Items done are the agent's decisions (plus learning
 round pools) for screening, criteria-trial rows, full-text decisions, papers with the review
-agent's answers, studies with the appraisal agent's judgements, and one per run otherwise. With the
+agent's answers, studies with the appraisal agent's judgements, the papers the checks screened for a model check
+(its history is `model-check-agent`'s, read from its `model.checked` events), and one per run
+otherwise. A run that takes a size (`screening.model_check`) is priced for the size given as
+`&size=` (10 to 50; 422 for any other run). With the
 `local` runtime the configured row is zero (named `local` when no model is set) and `fits` is `yes`.
 
 `literate.runtime.fake.FakeRuntime(script, tracker)` plays `FakeTurn`s through the same loop: a turn is
