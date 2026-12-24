@@ -6,11 +6,12 @@ do (papers, studies, or one call for a run that drafts a single document), takes
 agent run used at that checkpoint, and prices them for each model in the price table
 (:data:`~literate.runtime.cost.DEFAULT_PRICES`).
 
-Tokens per item are the mean of the ``agent.run`` events already at the run's checkpoint
-(``source: history``), else the run's default in :data:`RUNS` (``source: defaults``); the range is
-:data:`LOW_FACTOR` to :data:`HIGH_FACTOR` times that. The defaults, the range and ``fits`` are
-documented in ``docs/architecture.md`` ("Budget warnings and the cost estimate"). The estimate
-never stops a run; the tracker still refuses a call past the budget (SPEC §3.4).
+Tokens per item are the tokens of the run's past ``agent.run`` events (its own agent at its
+checkpoint) divided by the items they did (``source: history``), else the run's default in
+:data:`RUNS` (``source: defaults``); the range is :data:`LOW_FACTOR` to :data:`HIGH_FACTOR` times
+that. The defaults, the range and ``fits`` are documented in ``docs/architecture.md`` ("Budget
+warnings and the cost estimate"). The estimate never stops a run; the tracker still refuses a
+call past the budget (SPEC §3.4).
 """
 
 from __future__ import annotations
@@ -21,16 +22,18 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.answers import answered_papers
-from literate.core.appraisal import included_studies
+from literate.core.answers import REVIEW_AGENT, answered_papers
+from literate.core.appraisal import APPRAISAL_AGENT, included_studies
 from literate.core.decisions import (
     FILTER,
+    FILTER_AGENT,
+    FULLTEXT_AGENT,
     final_decisions,
     fulltext_candidates,
     latest_agent_decisions,
 )
 from literate.core.fulltext import review_papers
-from literate.core.overturns import stale_decisions
+from literate.core.overturns import GUIDE_AGENT, stale_decisions
 from literate.core.protocol import protocol_from_yaml
 from literate.core.stages import FULLTEXT
 from literate.core.store_api import Store
@@ -43,6 +46,8 @@ HIGH_FACTOR = 1.5
 """The high end of a range: one and a half times the tokens per item (a retry, a long paper)."""
 CRITERIA_TRIAL_PAPERS = 10  # literate.stages.criteria_trial.MAX_PAPERS
 LEARNING_POOL = 40  # literate.core.learning.POOL_SIZE
+CRITERIA_TRIED = "criteria.tried"  # literate.stages.criteria_trial.CRITERIA_TRIED
+LEARNING_ROUND = "learning.round"  # literate.core.learning.LEARNING_ROUND
 
 Fits = Literal["yes", "maybe", "no"]
 
@@ -73,35 +78,88 @@ def _unanswered(store: Store) -> int:
     return sum(1 for p in review_papers(store) if p not in answered)
 
 
+def _screened(store: Store) -> int:
+    """Papers the filter agent has screened so far: its decisions, and the papers it tried for
+    learning rounds (a pool records no decision)."""
+    decisions = sum(
+        1 for d in store.read("decisions") if d.stage == FILTER and d.by == FILTER_AGENT
+    )
+    pools = sum(
+        len(e.data.get("pool") or [])
+        for e in store.read("events")
+        if e.kind == LEARNING_ROUND and e.by == FILTER_AGENT
+    )
+    return decisions + pools
+
+
+def _tried(store: Store) -> int:
+    """Papers tried by criteria trials so far (a row each)."""
+    events = store.read("events")
+    return sum(len(e.data.get("rows") or []) for e in events if e.kind == CRITERIA_TRIED)
+
+
+def _fulltext_done(store: Store) -> int:
+    return sum(1 for d in store.read("decisions") if d.stage == FULLTEXT and d.by == FULLTEXT_AGENT)
+
+
+def _answered(store: Store) -> int:
+    return len({a.paper_id for a in store.read("answers") if a.by == REVIEW_AGENT})
+
+
+def _appraised(store: Store) -> int:
+    return len({a.study_id for a in store.read("appraisals") if a.by == APPRAISAL_AGENT})
+
+
 @dataclass(frozen=True)
 class RunKind:
-    """How one agent run is estimated: its checkpoint, what it counts and its default tokens."""
+    """How one agent run is estimated: its checkpoint, what it counts, its default tokens, the
+    agent whose past runs are its history and how many items those runs did."""
 
     checkpoint: str
     unit: str
     count: Callable[[Store], int]
     tokens_in: int
     tokens_out: int
+    agent: str | None = None
+    """The ``by`` of its ``agent.run`` events; ``None`` when another kind of run records the same
+    agent at the same checkpoint, so its history cannot be told apart: the defaults are used."""
+    done: Callable[[Store], int] | None = None
+    """Items its past runs did; ``None`` for a one-document run (one item per run)."""
 
 
 RUNS: dict[str, RunKind] = {
+    # the scoping draft, its interview turns and the exploration are all scoping-agent at scoping
     "scoping": RunKind("scoping", "run", _one, 12_000, 3_000),
     "scoping.explore": RunKind("scoping", "run", _one, 20_000, 4_000),
     "scoping.criteria_trial": RunKind(
-        "scoping", "paper", _papers(CRITERIA_TRIAL_PAPERS), 3_000, 500
+        "scoping", "paper", _papers(CRITERIA_TRIAL_PAPERS), 3_000, 500, FILTER_AGENT, _tried
     ),
-    "gather.search": RunKind("gather.search", "run", _one, 15_000, 3_000),
-    "gather.snowball": RunKind("gather.snowball", "run", _one, 20_000, 3_000),
-    "screening.guide_draft": RunKind(FILTER, "run", _one, 10_000, 3_000),
-    "filter": RunKind(FILTER, "paper", _unscreened, 3_000, 500),
-    "screening.rescreen": RunKind(FILTER, "paper", lambda s: len(stale_decisions(s)), 3_000, 500),
-    "screening.round": RunKind(FILTER, "paper", _papers(LEARNING_POOL), 3_000, 500),
-    "filter.fulltext": RunKind(FULLTEXT, "report", _fulltext_left, 15_000, 800),
-    "review": RunKind("review", "paper", _unanswered, 15_000, 1_500),
-    "appraisal": RunKind("appraisal", "study", lambda s: len(included_studies(s)), 15_000, 2_000),
-    "synthesis_plan": RunKind("synthesis", "run", _one, 15_000, 3_000),
-    "certainty": RunKind("synthesis", "run", _one, 15_000, 3_000),
-    "synthesis": RunKind("synthesis", "run", _one, 30_000, 6_000),
+    "gather.search": RunKind("gather.search", "run", _one, 15_000, 3_000, "query-agent"),
+    "gather.snowball": RunKind("gather.snowball", "run", _one, 20_000, 3_000, "snowball-agent"),
+    "screening.guide_draft": RunKind(FILTER, "run", _one, 10_000, 3_000, GUIDE_AGENT),
+    "filter": RunKind(FILTER, "paper", _unscreened, 3_000, 500, FILTER_AGENT, _screened),
+    "screening.rescreen": RunKind(
+        FILTER, "paper", lambda s: len(stale_decisions(s)), 3_000, 500, FILTER_AGENT, _screened
+    ),
+    "screening.round": RunKind(
+        FILTER, "paper", _papers(LEARNING_POOL), 3_000, 500, FILTER_AGENT, _screened
+    ),
+    "filter.fulltext": RunKind(
+        FULLTEXT, "report", _fulltext_left, 15_000, 800, FULLTEXT_AGENT, _fulltext_done
+    ),
+    "review": RunKind("review", "paper", _unanswered, 15_000, 1_500, REVIEW_AGENT, _answered),
+    "appraisal": RunKind(
+        "appraisal",
+        "study",
+        lambda s: len(included_studies(s)),
+        15_000,
+        2_000,
+        APPRAISAL_AGENT,
+        _appraised,
+    ),
+    "synthesis_plan": RunKind("synthesis", "run", _one, 15_000, 3_000, "synthesis-plan-agent"),
+    "certainty": RunKind("synthesis", "run", _one, 15_000, 3_000, "certainty-agent"),
+    "synthesis": RunKind("synthesis", "run", _one, 30_000, 6_000, "synthesis-agent"),
 }
 """Every agent run the job registry can start, by the name the estimate route takes."""
 
@@ -142,19 +200,23 @@ class CostEstimate(BaseModel):
     fits: Fits
 
 
-def tokens_per_item(store: Store, checkpoint: str) -> tuple[int, int, int] | None:
-    """``(input, output, runs)``: the mean tokens of the ``agent.run`` events at ``checkpoint``
-    whose usage is known, and how many there were; ``None`` when there are none."""
+def tokens_per_item(store: Store, kind: RunKind) -> tuple[int, int, int] | None:
+    """``(input, output, runs)``: the tokens of ``kind``'s past runs (its agent's ``agent.run``
+    events at its checkpoint with tokens recorded) divided by the items they did, so a retry or
+    a repair run counts toward its item; and how many runs there were. ``None`` when there are
+    none, or when ``kind`` has no agent of its own."""
+    if kind.agent is None:
+        return None
     runs = [
         (int(e.data.get("tokens_in") or 0), int(e.data.get("tokens_out") or 0))
         for e in store.read("events")
-        if e.kind == AGENT_RUN and e.stage == checkpoint and e.data.get("usage_known", True)
+        if e.kind == AGENT_RUN and e.stage == kind.checkpoint and e.by == kind.agent
     ]
     runs = [r for r in runs if r[0] + r[1] > 0]
     if not runs:
         return None
-    n = len(runs)
-    return round(sum(r[0] for r in runs) / n), round(sum(r[1] for r in runs) / n), n
+    items = (kind.done(store) if kind.done is not None else 0) or len(runs)
+    return round(sum(r[0] for r in runs) / items), round(sum(r[1] for r in runs) / items), len(runs)
 
 
 def fits(low: float, high: float, left: float) -> Fits:
@@ -174,14 +236,15 @@ def estimate_run(
     """The cost estimate of ``run`` on ``store``, priced with ``tracker``'s prices and budget.
 
     ``model`` is the model the review would run with (``None`` when the runtime names none);
-    ``free`` when its runtime costs nothing (the ``local`` runtime on the person's machine).
+    ``free`` when its runtime costs nothing (the ``local`` runtime on the person's machine): the
+    configured row is then zero, named ``model`` or ``"local"``, and the run fits.
 
     Raises:
         KeyError: ``run`` is not one of :data:`RUNS`.
     """
     kind = RUNS[run]
     items = kind.count(store)
-    history = tokens_per_item(store, kind.checkpoint)
+    history = tokens_per_item(store, kind)
     t_in, t_out, n = history if history is not None else (kind.tokens_in, kind.tokens_out, 0)
 
     def priced(name: str, configured: bool) -> ModelEstimate:
@@ -203,9 +266,10 @@ def estimate_run(
         (priced(m, False) for m in DEFAULT_PRICES if m != model and not m.startswith("fake-")),
         key=lambda e: (e.high_usd, e.model),
     )
-    rows = ([priced(model, True)] if model is not None else []) + others
+    named = model if model is not None else "local" if free else None
+    rows = ([priced(named, True)] if named is not None else []) + others
     left = tracker.remaining()
-    mine = rows[0] if model is not None else None
+    mine = rows[0] if named is not None else None
     return CostEstimate(
         run=run,
         checkpoint=kind.checkpoint,

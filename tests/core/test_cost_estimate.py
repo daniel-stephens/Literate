@@ -151,3 +151,74 @@ def test_the_copied_constants_match_the_stages() -> None:
         POOL_SIZE,
         STAGES_AGENT_RUN,
     )
+
+
+def _run_event(store: Store, stage: str, by: str, tokens_in: int, tokens_out: int) -> None:
+    data = {"tokens_in": tokens_in, "tokens_out": tokens_out, "usage_known": True}
+    store.append("events", Event(kind=AGENT_RUN, stage=stage, by=by, data=data))
+
+
+def _run(store: Store, run: str) -> CostEstimate:
+    tracker = CostTracker(store, budget_usd=25.0)
+    return estimate_run(store, run, tracker, runtime="openai", model="gpt-4o-mini")
+
+
+def test_a_guide_draft_never_prices_screening_nor_screening_the_guide(tmp_path: Path) -> None:
+    store = _store(tmp_path, 10)
+    _run_event(store, "filter", "guide-agent", 10_000, 3_000)  # the guide is drafted first
+    screening = _run(store, "filter")
+    assert screening.source == "defaults" and screening.tokens_in_per_item == 3_000
+    guide = _run(store, "screening.guide_draft")
+    assert guide.source == "history" and (guide.tokens_in_per_item, guide.history_runs) == (
+        10_000,
+        1,
+    )
+    for _ in range(5):
+        _run_event(store, "filter", "filter-agent", 2_000, 400)
+    assert _run(store, "filter").tokens_in_per_item == 2_000  # screening's own runs only
+    assert _run(store, "screening.guide_draft").tokens_in_per_item == 10_000
+
+
+def test_runs_sharing_an_agent_at_scoping_use_their_defaults(tmp_path: Path) -> None:
+    store = _store(tmp_path, 10)
+    _run_event(store, "scoping", "scoping-agent", 2_000, 100)  # an interview turn
+    _run_event(store, "scoping", "filter-agent", 1_000, 200)  # a criteria trial paper
+    scoping, explore = _run(store, "scoping"), _run(store, "scoping.explore")
+    assert (scoping.source, scoping.tokens_in_per_item) == ("defaults", 12_000)
+    assert (explore.source, explore.tokens_in_per_item) == ("defaults", 20_000)
+    trial = _run(store, "scoping.criteria_trial")
+    assert (trial.source, trial.tokens_in_per_item) == ("history", 1_000)
+
+
+def test_a_retry_counts_toward_its_paper(tmp_path: Path) -> None:
+    from literate.core.models import Decision
+
+    store = _store(tmp_path, 10)
+    _run_event(store, "filter", "filter-agent", 3_000, 0)  # failed: retried
+    _run_event(store, "filter", "filter-agent", 3_000, 600)
+    _run_event(store, "filter", "filter-agent", 2_000, 400)
+    for paper in ("p-000", "p-001"):
+        decision = Decision(
+            paper_id=paper,
+            stage="filter",
+            decision="include",
+            criterion="I1",
+            reason="r",
+            by="filter-agent",
+            confidence=0.9,
+            protocol_version=store.meta.protocol_version,
+        )
+        store.append("decisions", decision)
+    estimate = _run(store, "filter")  # 3 runs for 2 papers: 8,000 in and 1,000 out
+    assert (estimate.tokens_in_per_item, estimate.tokens_out_per_item) == (4_000, 500)
+    assert estimate.history_runs == 3 and estimate.items == 8
+
+
+def test_the_local_runtime_fits_with_no_model_named(tmp_path: Path) -> None:
+    store = _store(tmp_path, 1_000)
+    tracker = CostTracker(store, budget_usd=0.01)
+    estimate = estimate_run(store, "filter", tracker, runtime="local", model=None, free=True)
+    mine = estimate.estimates[0]
+    assert (mine.model, mine.configured, mine.price_source) == ("local", True, "free")
+    assert mine.low_usd == mine.high_usd == 0 and estimate.fits == "yes"
+    assert estimate.model is None
