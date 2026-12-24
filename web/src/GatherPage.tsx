@@ -21,6 +21,7 @@ import GoBack from "./GoBack";
 import ImportExport from "./ImportExport";
 import PaperViewer from "./PaperViewer";
 import { LibraryPanel, LibraryWorkspace, PaperLink, Working, type OpenPaper } from "./PaperUpload";
+import GapAnalysis from "./GapAnalysis";
 import { CONNECTOR_LABEL, connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useJob } from "./useJob";
 import { searchOn, stageIndex } from "./stages";
@@ -144,6 +145,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           reopens={current === "gather.upload" && status.status === "awaiting_review"}
           onChanged={onChanged}
         />
+        <GapAnalysis slug={slug} person={person} papers={status.papers} />
         <LibraryWorkspace
           slug={slug}
           person={person}
@@ -207,6 +209,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
             reopens={current === "gather.upload" && status.status === "awaiting_review"}
             onChanged={onChanged}
           />
+          <GapAnalysis slug={slug} person={person} papers={status.papers} />
         </div>
         <LibraryPanel
           title="Library"

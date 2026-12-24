@@ -260,6 +260,16 @@ describe("Gather page", () => {
     expect(calls.filter((c) => c.method === "POST" && c.path.includes("/checkpoints/")).map((c) => c.path.split("/checkpoints/")[1])).toEqual(["gather.upload/submit", "gather.upload/approve", "gather.search/run"]);
   });
 
+  it("offers the gap analysis once the library has papers (H13-2b)", async () => {
+    server(
+      { status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } },
+      { "GET /projects/demo/gaps": { analysis: null } },
+    );
+    await openGather();
+    const panel = await screen.findByRole("region", { name: "Gap analysis" });
+    expect(await within(panel).findByRole("button", { name: "Run the gap analysis" })).toBeEnabled();
+  });
+
   it("uploads papers from the Project page before Gather", async () => {
     const project = { status: { ...status("project", "not_started"), papers: 0 }, draft: null, library: [] as unknown[] };
     const calls = server(project, {
