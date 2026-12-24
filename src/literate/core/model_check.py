@@ -64,6 +64,9 @@ class ModelCheck(BaseModel):
     connection: int | None = None
     """The model connection checked (H13-6a), ``None`` for the server's runtimes."""
     connection_name: str | None = None
+    connection_host: str | None = None
+    """The host the connection sent the papers to, kept so the data-use page can name it after the
+    connection is deleted (H13-6c)."""
     by: str
     """Who started it."""
     seed: int

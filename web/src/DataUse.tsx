@@ -9,10 +9,12 @@ import FeedbackButton from "./Feedback";
 /** The page's own address; the server answers it with the web UI (literate_server.web). */
 export const DATA_USE_PATH = "/data-use";
 
-/** The link to this page, in the app's header and on the log-in page. */
-export function DataUseLink() {
+/** The link to this page, in the app's header and on the log-in page; with the open ``project``,
+ * the page also names the hosts of the model connections that project uses (H13-6c). */
+export function DataUseLink({ project }: { project?: string }) {
+  const href = project ? `${DATA_USE_PATH}?project=${encodeURIComponent(project)}` : DATA_USE_PATH;
   return (
-    <a className="data-use-link" href={DATA_USE_PATH}>
+    <a className="data-use-link" href={href}>
       Where your papers go
     </a>
   );
@@ -32,7 +34,8 @@ export default function DataUsePage() {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
-    api.dataUse().then(
+    const project = new URLSearchParams(window.location.search).get("project") ?? undefined;
+    api.dataUse(project).then(
       (facts) => setState({ kind: "ready", facts }),
       (e: unknown) =>
         setState(
@@ -85,9 +88,10 @@ function Facts({ facts }: { facts: DataUse }) {
           <p>No model provider is set up on this server: nothing is sent to one.</p>
         ) : (
           <ul>
-            {providers.map((p) => (
-              <li key={p.connection ? `connection:${p.connection}` : p.runtime}>
+            {providers.map((p, i) => (
+              <li key={p.connection ? `connection:${p.connection}:${p.host}:${i}` : p.runtime}>
                 <strong>{RUNTIME_NAMES[p.runtime] ?? p.runtime}</strong> at <code>{p.host}</code>
+                {p.connection && <>, through the model connection “{p.connection}”</>}
                 {p.on_this_server && " (on this server: nothing leaves it)"}
                 {p.default && " (used unless a project picks another)"}
                 {p.models.length > 0 && <>; models: {p.models.join(", ")}</>}

@@ -1420,3 +1420,13 @@ button.cell:hover:not(:disabled) { background: var(--sheet); }
 .miss-rate-result dt { color: var(--ink-soft); }
 .miss-rate-result dd { margin: 0; font-weight: 600; }
 .miss-rate-result dd .hint { font-weight: 400; }
+
+/* Model connections (H13-6c): the dialog's list and form. */
+.connection-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.connection-list li { display: flex; flex-direction: column; gap: 0.35rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
+.connection-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.connection-form { display: flex; flex-direction: column; gap: 0.6rem; }
+.connection-form label { display: flex; flex-direction: column; gap: 0.2rem; }
+.connection-form label.inline { flex-direction: row; align-items: center; gap: 0.4rem; }
+.connection-prices { display: flex; gap: 0.75rem; border: 0; padding: 0; margin: 0; }
+.connection-prices legend { padding: 0; margin-bottom: 0.3rem; }

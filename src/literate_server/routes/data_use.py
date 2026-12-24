@@ -3,7 +3,8 @@
 Built from the running server's own config at each request, never from a list of hosts written
 here: the model providers a project may run with (:func:`literate.api.config.server_config`'s
 ready runtimes) and each one's host, the hosts of the person's own model connections and of the
-connection the project named by ``?project=`` runs on (H13-6a), the databases searches go to
+connections the project named by ``?project=`` runs on or was checked against (H13-6a, H13-6c),
+the databases searches go to
 (the connectors that can run), where the files are kept (``LITERATE_FILES_DIR``, the database's
 host and the S3 bucket of the backups, ``BACKUP_BUCKET``), and the organisation's own policy,
 ``LITERATE_DATA_POLICY`` (a file's path or the text itself), shown as is. Nothing here is a
@@ -33,13 +34,15 @@ from literate.connectors import (
     scopus,
     semantic_scholar,
 )
+from literate.core.model_check import MODEL_CHECKED
 from literate.core.review_config import ReviewConfigError, load_config
 from literate.core.store import StoreError
+from literate.core.store_api import Store
 from literate.runtime import local_adapter
 from literate.runtime.connection import ModelConnection
 from literate_server.connections.lookup import as_connection
 from literate_server.connections.models import ModelConnection as ConnectionRow
-from literate_server.members import role_of
+from literate_server.members import OWNER, role_of
 
 log = logging.getLogger(__name__)
 
@@ -186,31 +189,92 @@ def _providers(facts: dict[str, Any]) -> list[dict[str, Any]]:
     return providers
 
 
+CHECKED_NOTE = "a model check on this project sent titles and abstracts here"
+"""Said of a connection the project's papers went to only through a model check (H13-6c)."""
+
+
+def _entry(runtime: str, host: str, model: str, name: str, note: str | None) -> dict[str, Any]:
+    return {
+        "runtime": runtime,
+        "host": host,
+        "on_this_server": host in LOCAL_HOSTS,
+        "default": False,
+        "models": [model] if model else [],
+        "note": note,
+        "connection": name,
+    }
+
+
+def _checked(store: Store) -> dict[int, list[dict[str, Any]]]:
+    """The connections the project's ``model.checked`` events used, by id: every such event's
+    data, oldest first (a connection's address may have changed between checks)."""
+    found: dict[int, list[dict[str, Any]]] = {}
+    for event in store.read("events"):
+        if event.kind == MODEL_CHECKED and event.data.get("connection") is not None:
+            found.setdefault(int(event.data["connection"]), []).append(event.data)
+    return found
+
+
+def _recorded(pk: int, events: list[dict[str, Any]], current: str | None) -> list[dict[str, Any]]:
+    """An entry for each distinct host the checks recorded for connection ``pk`` other than its
+    ``current`` one (``None``: deleted): the papers went there, wherever it points now."""
+    entries: list[dict[str, Any]] = []
+    seen = {current}
+    for data in events:
+        host = data.get("connection_host")
+        if not host or host in seen:
+            continue
+        seen.add(host)
+        name = data.get("connection_name") or f"connection {pk}"
+        entries.append(
+            _entry(
+                str(data.get("runtime") or ""),
+                str(host),
+                str(data.get("model") or ""),
+                str(name),
+                CHECKED_NOTE,
+            )
+        )
+    return entries
+
+
 def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> list[dict[str, Any]]:
-    """The hosts of ``user``'s own model connections and of the one ``project`` (when ``user``
-    may see it) runs on, once each."""
+    """The hosts of ``user``'s own model connections and, for a ``project`` ``user`` is a member
+    of, of the one it runs on (only while that connection's owner owns the project: otherwise
+    runs are refused) and of every connection a model check of it used (whoever owns it now, and
+    after it is deleted: the papers went there). Once each, by name."""
     rows = {row.pk: row for row in ConnectionRow.objects.filter(owner=user)}
+    notes: dict[int, str] = {}
+    gone: list[dict[str, Any]] = []
     if project and role_of(user, project) is not None:
         try:
-            named = load_config(ctx.store(project)).connection
+            store = ctx.store(project)
+            named = load_config(store).connection
+            checked = _checked(store)
         except (ReviewConfigError, StoreError, ValueError):  # no such project, unreadable config
-            named = None
-        row = ConnectionRow.objects.filter(pk=named).first() if named is not None else None
-        if row is not None:
-            rows[row.pk] = row
+            named, checked = None, {}
+        if named is not None:
+            row = ConnectionRow.objects.select_related("owner").filter(pk=named).first()
+            if row is not None and role_of(row.owner, project) == OWNER:
+                rows[row.pk] = row
+        saved = ConnectionRow.objects.select_related("owner").in_bulk(list(checked))
+        for pk, events in checked.items():
+            if pk in saved:
+                rows.setdefault(pk, saved[pk])
+                current = as_connection(saved[pk]).host
+                # only a host a check sent papers to (older events recorded none) gets the note
+                sent = any(d.get("connection_host") in (None, current) for d in events)
+                if sent and (pk != named or role_of(saved[pk].owner, project) != OWNER):
+                    notes[pk] = CHECKED_NOTE
+                gone += _recorded(pk, events, current)
+            else:  # deleted since: as the events recorded it
+                gone += _recorded(pk, events, None)
     found: list[ModelConnection] = [as_connection(row) for row in rows.values()]
-    return [
-        {
-            "runtime": c.runtime,
-            "host": c.host,
-            "on_this_server": c.host in LOCAL_HOSTS,
-            "default": False,
-            "models": [c.model],
-            "note": None,
-            "connection": c.name,
-        }
-        for c in sorted(found, key=lambda c: c.name)
+    listed = [
+        _entry(c.runtime, c.host, c.model, c.name, notes.get(pk))
+        for pk, c in zip(rows, found, strict=True)
     ]
+    return sorted(listed + gone, key=lambda e: (e["connection"], e["host"]))
 
 
 def _policy() -> dict[str, Any]:

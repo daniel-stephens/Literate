@@ -181,6 +181,8 @@ export interface ModelCheck {
   runtime: string;
   connection: number | null;
   connection_name: string | null;
+  /** The host the connection sent the papers to (H13-6c). */
+  connection_host?: string | null;
   by: string;
   seed: number;
   size: number;
@@ -201,6 +203,34 @@ export interface ModelCheck {
   protocol_version: number;
   guide_version: number | null;
   time: string | null;
+}
+
+/** A person's own model connection (GET /connections, H13-6a); the key itself is never answered. */
+export interface ModelConnection {
+  id: number;
+  name: string;
+  kind: "openai" | "anthropic" | "openai-compatible";
+  model: string;
+  base_url: string | null;
+  host: string;
+  has_key: boolean;
+  /** The key's last four characters, for a long key; null for a short one or none. */
+  key_last4: string | null;
+  /** USD per million tokens; both null: unpriced. */
+  price_in: number | null;
+  price_out: number | null;
+  free: boolean;
+}
+
+/** What a person sends for a connection. ``api_key``: omitted keeps the saved key, "" removes it. */
+export interface ModelConnectionIn {
+  name: string;
+  kind: ModelConnection["kind"];
+  model: string;
+  base_url?: string | null;
+  api_key?: string | null;
+  price_in?: number | null;
+  price_out?: number | null;
 }
 
 /** What to check: a runtime and model, or one of the person's own model connections. */
@@ -955,7 +985,15 @@ export const api = {
   me: () => call<Account>("GET", "/auth/me"),
   login: (username: string, password: string) => call<Account>("POST", "/auth/login", { username, password }),
   logout: () => call<Record<string, never>>("POST", "/auth/logout"),
-  dataUse: () => call<DataUse>("GET", "/data-use"),
+  /** ``project``: also the hosts of the connections that project runs on or was checked against. */
+  dataUse: (project?: string) =>
+    call<DataUse>("GET", project ? `/data-use?project=${enc(project)}` : "/data-use"),
+  /** The logged-in person's own model connections (H13-6a). */
+  connections: () => call<ModelConnection[]>("GET", "/connections"),
+  addConnection: (body: ModelConnectionIn) => call<ModelConnection>("POST", "/connections", body),
+  updateConnection: (id: number, body: ModelConnectionIn) =>
+    call<ModelConnection>("PUT", `/connections/${id}`, body),
+  deleteConnection: (id: number) => call<null>("DELETE", `/connections/${id}`),
   /** Send a comment from the Feedback button; the server saves it with the logged-in user. */
   sendFeedback: (feedback: FeedbackIn) => call<{ id: number }>("POST", "/feedback", feedback),
   listProjects: () => call<{ projects: string[] }>("GET", "/projects"),

@@ -301,11 +301,13 @@ def model_check_job(ctx: ApiContext, slug: str, body: ModelCheckIn) -> dict[str,
         if used is None and not (body.runtime or body.model):
             used = load_config(project.store).connection  # the review's own, if it names one
         name: str | None = None
+        host: str | None = None
         if used is not None and ctx.connection_for is not None:
             try:
-                name = ctx.connection_for(project.store, used, False).name
+                found = ctx.connection_for(project.store, used, False)
             except ValueError as exc:
                 raise InputError(str(exc)) from exc
+            name, host = found.name, found.host
         args = jobs.choice(
             body.runtime,
             body.model,
@@ -314,6 +316,7 @@ def model_check_job(ctx: ApiContext, slug: str, body: ModelCheckIn) -> dict[str,
             seed=body.seed,
             connection=used,
             connection_name=name,
+            connection_host=host,
         )
         return start_job(
             ctx, project.store, "check a model", jobs.MODEL_CHECK, args, stage="filter"

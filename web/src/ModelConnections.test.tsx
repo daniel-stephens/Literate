@@ -1,0 +1,179 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "./App";
+import type { ModelConnection } from "./api";
+import ModelConnectionsButton from "./ModelConnections";
+import type { Session } from "./SignIn";
+
+const KEY = "sk-own-key-not-real-7f3a9c2e1b";
+
+const LAB: ModelConnection = {
+  id: 1,
+  name: "Lab OpenAI",
+  kind: "openai",
+  model: "gpt-4.1",
+  base_url: null,
+  host: "api.openai.com",
+  has_key: true,
+  key_last4: "2e1b",
+  price_in: 2,
+  price_out: 8,
+  free: false,
+};
+
+/** A server keeping a person's connections; it refuses an openai-compatible one without an
+ * address, as the real one does. Returns the bodies written and the methods used. */
+function serve(start: ModelConnection[] = []) {
+  let rows = [...start];
+  const writes: { method: string; url: string; body: Record<string, unknown> | null }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const reply = (code: number, body: unknown) => new Response(code === 204 ? null : JSON.stringify(body), { status: code });
+      const method = init?.method ?? "GET";
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+      if (url === "/api/projects") return reply(200, { projects: [] });
+      if (!url.startsWith("/api/connections")) return reply(404, { detail: "not in this test" });
+      if (method === "GET") return reply(200, rows);
+      writes.push({ method, url, body });
+      const id = Number(url.split("/").pop());
+      if (method === "DELETE") {
+        rows = rows.filter((r) => r.id !== id);
+        return reply(204, null);
+      }
+      if (body?.kind === "openai-compatible" && !body.base_url) {
+        return reply(422, { detail: "An OpenAI-compatible connection needs its server's address" });
+      }
+      const key = typeof body?.api_key === "string" ? body.api_key : undefined;
+      const old = rows.find((r) => r.id === id);
+      const row: ModelConnection = {
+        ...LAB,
+        id: old?.id ?? rows.length + 10,
+        name: String(body?.name),
+        kind: body?.kind as ModelConnection["kind"],
+        model: String(body?.model),
+        has_key: key === undefined ? (old?.has_key ?? false) : key !== "",
+        key_last4: key === undefined ? (old?.key_last4 ?? null) : key ? key.slice(-4) : null,
+        price_in: (body?.price_in as number | null) ?? null,
+        price_out: (body?.price_out as number | null) ?? null,
+      };
+      rows = [...rows.filter((r) => r.id !== row.id), row];
+      return reply(method === "POST" ? 201 : 200, row);
+    }),
+  );
+  return writes;
+}
+
+async function openDialog() {
+  await userEvent.click(screen.getByRole("button", { name: "Model connections" }));
+  return screen.findByRole("dialog", { name: "Model connections" });
+}
+
+beforeEach(() => {
+  window.location.hash = "";
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Model connections", () => {
+  it("is a button in the header for a logged-in person", () => {
+    serve();
+    const session: Session = { account: { username: "dana", admin: false }, logOut: () => {} };
+    render(<App session={session} />);
+    expect(within(screen.getAllByRole("banner")[0]).getByRole("button", { name: "Model connections" })).toBeInTheDocument();
+  });
+
+  it("adds a connection; the key is sent once and never shown back", async () => {
+    const writes = serve();
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    expect(dialog).toHaveAttribute("data-keys", "own");
+    expect(await within(dialog).findByText("You have no model connections yet.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection" }));
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Lab OpenAI");
+    await userEvent.type(within(dialog).getByLabelText("Model"), "gpt-4.1");
+    const key = within(dialog).getByLabelText("API key");
+    expect(key).toHaveAttribute("type", "password");
+    await userEvent.type(key, KEY);
+    await userEvent.type(within(dialog).getByLabelText("Input"), "2");
+    await userEvent.type(within(dialog).getByLabelText("Output"), "8");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(await within(dialog).findByText("Lab OpenAI")).toBeInTheDocument();
+    expect(writes).toEqual([
+      {
+        method: "POST",
+        url: "/api/connections",
+        body: { name: "Lab OpenAI", kind: "openai", model: "gpt-4.1", base_url: null, api_key: KEY, price_in: 2, price_out: 8 },
+      },
+    ]);
+    expect(dialog).toHaveTextContent("key ending 2e1b");
+    expect(dialog).toHaveTextContent("$2 in, $8 out per million tokens");
+    expect(dialog.textContent).not.toContain(KEY);
+  });
+
+  it("edits a connection and keeps the saved key unless a new one is typed", async () => {
+    const writes = serve([LAB]);
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Edit Lab OpenAI" }));
+    const key = within(dialog).getByLabelText("API key");
+    expect(key).toHaveValue("");
+    expect(key).toHaveAttribute("placeholder", "Saved (key ending 2e1b): leave empty to keep it");
+    const model = within(dialog).getByLabelText("Model");
+    await userEvent.clear(model);
+    await userEvent.type(model, "gpt-4.1-mini");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByText(/gpt-4.1-mini/);
+    expect(writes[0].method).toBe("PUT");
+    expect(writes[0].url).toBe("/api/connections/1");
+    expect(writes[0].body).not.toHaveProperty("api_key");
+    expect(writes[0].body).toMatchObject({ model: "gpt-4.1-mini", price_in: 2, price_out: 8 });
+  });
+
+  it("removes the saved key of an openai-compatible connection when the box is ticked", async () => {
+    const gateway: ModelConnection = { ...LAB, id: 2, name: "Gateway", kind: "openai-compatible", base_url: "https://gw.example.org/v1" };
+    const writes = serve([gateway]);
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Edit Gateway" }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Remove the saved key/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].method).toBe("PUT");
+    expect(writes[0].url).toBe("/api/connections/2");
+    expect(writes[0].body).toMatchObject({ api_key: "" });
+  });
+
+  it("shows a refusal in words and clears the key typed", async () => {
+    serve();
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Add a connection" }));
+    await userEvent.type(within(dialog).getByLabelText("Name"), "GPU");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Provider"), "openai-compatible");
+    await userEvent.type(within(dialog).getByLabelText("Model"), "llama3.1");
+    await userEvent.type(within(dialog).getByLabelText("API key (if the server needs one)"), "local-token");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("An OpenAI-compatible connection needs its server's address");
+    expect(within(dialog).getByLabelText("API key (if the server needs one)")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Server address")).toBeInTheDocument();
+  });
+
+  it("deletes a connection after asking, and closes on Escape with focus back on the button", async () => {
+    const writes = serve([LAB]);
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Delete Lab OpenAI" }));
+    expect(within(dialog).getByRole("group", { name: "Delete Lab OpenAI?" })).toHaveTextContent("A review that runs on it stops");
+    expect(writes).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete Lab OpenAI" }));
+    expect(await within(dialog).findByText("You have no model connections yet.")).toBeInTheDocument();
+    expect(writes).toEqual([{ method: "DELETE", url: "/api/connections/1", body: null }]);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Model connections" })).toHaveFocus();
+  });
+});

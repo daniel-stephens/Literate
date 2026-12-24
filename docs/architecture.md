@@ -886,8 +886,12 @@ a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `
 `SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
 to log in.
 The page also names the host of each of the person's own model connections, and with `?project=<slug>`
-(a project they can see) the connection that project runs on; such a provider carries the
-connection's name in `connection` (`null` for the server's own runtimes).
+(a project they can see; the header's link adds the open project) the connection that project runs
+on, only while its owner owns the project (runs are refused otherwise, #615), and every connection a
+model check of the project used, with the note that a check sent titles and abstracts there (H13-6c,
+#621): whoever owns it now, and after it is deleted, from the host the `model.checked` event
+recorded (`connection_host`). Such a provider carries the connection's name in `connection` (`null`
+for the server's own runtimes).
 
 ### A person's own model connections (`literate_server.connections`, H13-6a)
 
@@ -921,6 +925,13 @@ in `LITERATE_MODEL_HOSTS`; every address the name resolves to must pass, at save
 server's other user-supplied addresses (H13-6a2): a review's `local` `base_url` (`PUT
 …/config`, when it changes, and again when a run builds the runtime, through `runtime_chooser`'s
 `check_address`) and `POST /config/llm/check`'s `base_url`; both answer 422.
+
+The web's "Model connections" button (`web/src/ModelConnections.tsx`, H13-6c), in the header of
+every page for a logged-in person, opens a dialog over these routes: the list (provider, host,
+model, "key ending abcd" or "key saved", prices), add, edit and delete (after a second click). The
+key field is a password field, empty on edit (empty keeps the saved key; a checkbox removes the
+key of an OpenAI-compatible one) and cleared after each try; a refusal is shown in the server's
+words.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
@@ -1466,8 +1477,8 @@ same papers. Fewer than 10 decided papers is a 422. The agent is the filter's (p
 read-only tools, a retry on a failed output) with the adopted guide, through `trial_screen`. Its runs
 and costs are recorded under `filter` by `model-check-agent`, so the filter agent's estimate history
 is its own; the tracker caps it like any run (a budget stop records the papers done, `stopped:
-budget`). Like the criteria trial, it records one `model.checked` event (model, runtime, connection
-and its name, by, seed, size, papers, `n`, agreement, kappa, disagreements with titles and both
+budget`). Like the criteria trial, it records one `model.checked` event (model, runtime, connection,
+its name and host, by, seed, size, papers, `n`, agreement, kappa, disagreements with titles and both
 decisions, papers not judged, cost, protocol and guide versions) and nothing else: no decision, no
 transition. `GET /projects/{slug}/screening/model-check` answers `{"checks": [...]}`, the latest 10,
 newest first. Any member who may write (owner or reviewer) may check the server's runtimes, or the

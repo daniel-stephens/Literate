@@ -34,5 +34,5 @@ def test_each_kind_maps_onto_an_existing_adapter_and_never_prints_its_key() -> N
 def test_a_config_naming_a_connection_is_refused_without_the_server(tmp_path: Path) -> None:
     store = ProjectStore.create(tmp_path, "demo", name="Demo", review_type="scoping")
     save_config(store, {"connection": 3}, by="dana")
-    with pytest.raises(InputError, match="only the server"):
+    with pytest.raises(InputError, match="only on the server"):
         runtime_chooser(make_runtime)(store, None, None)
