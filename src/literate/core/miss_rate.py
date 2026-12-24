@@ -29,11 +29,12 @@ from literate.core.calibration import seeded_order, since_send_back
 from literate.core.decisions import (
     FILTER,
     FILTER_AGENT,
-    final_decisions,
     latest_agent_decisions,
     latest_human_decisions,
     require_person,
 )
+from literate.core.dual import hidden_verdicts, is_dual, shown_final_decisions
+from literate.core.holdout import pending_check
 from literate.core.machine import TransitionError
 from literate.core.models import Event
 from literate.core.store_api import Store
@@ -127,13 +128,17 @@ def wilson(successes: int, n: int, z: float = Z_95) -> tuple[float, float]:
 
 def agent_alone_excludes(store: Store) -> list[str]:
     """The papers the agent excluded at title-and-abstract screening that no person has decided,
-    in library order: the papers a miss could hide among."""
+    in library order: the papers a miss could hide among. A paper whose agent verdict the person
+    may not see yet (:func:`~literate.core.dual.hidden_verdicts`: a pending blind check's, or any
+    undecided paper of a two-reviewer review) is left out: naming it in a sample would tell the
+    person that the agent excluded it."""
     agent = latest_agent_decisions(store, FILTER)
     human = latest_human_decisions(store, FILTER)
+    hidden = hidden_verdicts(store, FILTER)
     return [
         p
         for p in store.list_papers()
-        if p in agent and agent[p].decision == "exclude" and p not in human
+        if p in agent and agent[p].decision == "exclude" and p not in human and p not in hidden
     ]
 
 
@@ -177,10 +182,21 @@ def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
     Raises:
         DecisionError: ``by`` is not a person's id.
         MissRateError: ``size`` is not between 1 and :data:`MAX_SAMPLE`.
-        TransitionError: the agent has excluded no paper on its own, or an earlier sample still
-            has papers to decide.
+        TransitionError: the agent has excluded no paper on its own, an earlier sample still
+            has papers to decide, the review screens with two reviewers (every record is decided
+            by a person, blind, so there is nothing the agent excluded alone), or a blind check is
+            pending (its papers must be labelled before any agent verdict is shown).
     """
     require_person(by)
+    if is_dual(store):
+        raise TransitionError(
+            "a two-reviewer review has no miss-rate check: a person screens every record blind, "
+            "so the agent excludes none on its own"
+        )
+    if pending_check(store):
+        raise TransitionError(
+            "label the blind check's papers first: a miss-rate sample shows the agent's verdicts"
+        )
     if not 1 <= size <= MAX_SAMPLE:
         raise MissRateError(f"the sample size is between 1 and {MAX_SAMPLE}, not {size}")
     latest = miss_rate(store)
@@ -217,6 +233,12 @@ def start_check(store: Store, by: str, size: int = DEFAULT_SAMPLE) -> MissRate:
     return found
 
 
+def superseded_checks(store: Store) -> int:
+    """How many samples were drawn for an earlier screening and no longer count (see
+    :func:`_starts`); the methods section says so instead of saying none was ever checked."""
+    return len(_all_starts(store)) - len(_starts(store))
+
+
 def miss_rate(store: Store) -> MissRate | None:
     """The miss-rate check of the current screening and what it shows so far; ``None`` when no
     sample was drawn for it (none at all, or only before a send-back or under other criteria).
@@ -238,7 +260,9 @@ def miss_rate(store: Store) -> MissRate | None:
                 checked.append(paper)
     misses = tuple(p for p in checked if human[p].decision != "exclude")
     found_unsure = sum(1 for p in misses if human[p].decision == "unsure")
-    included = sum(1 for f in final_decisions(store, FILTER).values() if _included(f.decision))
+    # less the hidden verdicts: what the person may not see is not counted for them either
+    shown = shown_final_decisions(store, FILTER)
+    included = sum(1 for f in shown.values() if _included(f.decision))
     unchecked = len(agent_alone_excludes(store))
     rate = low = high = recall = recall_low = recall_high = None
     if checked:

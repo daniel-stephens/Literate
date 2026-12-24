@@ -1273,7 +1273,10 @@ check (`start_check(store, by, size=30)`, `POST /projects/{slug}/screening/miss-
 the first `size` of `agent_alone_excludes` (papers the agent excluded at title-and-abstract
 screening that no person has decided) in a seeded order (`<slug>:miss-rate-v<protocol>:<nth
 check>`), recorded with the population's size in a `miss_rate.started` event. It is refused for a
-non-person, when there is no such paper, and while an earlier check has papers left. The person
+non-person, when there is no such paper, and while an earlier check has papers left. It never
+shows a hidden verdict (`core.dual.hidden_verdicts`): it is refused in a two-reviewer review
+(every record is screened blind by a person) and while a blind check is pending, and hidden
+papers are in no population or count. The person
 screens the sampled papers with ordinary decisions; `miss_rate(store)` reads the check of the
 current screening from the log. Samples drawn before the last send-back of `filter`, under
 other criteria (`screening_versions`; the event records its `protocol_version`), or before the

@@ -119,7 +119,10 @@ def test_a_send_back_or_new_criteria_starts_the_check_afresh(tmp_path: Path) -> 
     # the agent's screening is sent back: what was measured on it says nothing about the next
     flow.store.append("events", Event(kind="stage.send_back", stage="filter", by=HUMAN, data={}))
     assert miss_rate(flow.store) is None
-    assert "no sample of the records the agent excluded was checked" in methods(flow.store)[0]
+    assert (
+        "no sample of the records the agent excluded in the current screening was checked"
+        in methods(flow.store)[0]
+    )
     with pytest.raises(TransitionError, match="nothing to check"):
         start_check(flow.store, HUMAN)  # the agent has not screened again yet
     for n in range(60):  # it screens again, as before
@@ -129,7 +132,6 @@ def test_a_send_back_or_new_criteria_starts_the_check_afresh(tmp_path: Path) -> 
     assert again.draws == 1 and again.checked == () and again.population == 45
     assert not set(again.sample) & set(check.sample)  # those have a person's decision now
 
-    assert again.sample != check.sample and '"demo:miss-rate-v1:2"' not in repr(check)
     seeds = [e.data["seed"] for e in flow.store.read("events") if e.kind == MISS_RATE_STARTED]
     assert seeds == ["demo:miss-rate-v1:1", "demo:miss-rate-v1:2"]  # never the same order twice
 
@@ -142,7 +144,9 @@ def test_a_send_back_or_new_criteria_starts_the_check_afresh(tmp_path: Path) -> 
         if f"p-{n:02d}" not in drawn.sample[:4]:  # papers a person decided are not re-screened
             _agent(rescreened, f"p-{n:02d}", "exclude")
     assert miss_rate(rescreened.store) is None  # measured on the earlier guide's excludes
-    assert "no sample of the records the agent excluded" in methods(rescreened.store)[0]
+    text = methods(rescreened.store)[0]
+    assert "no sample of the records the agent excluded in the current screening" in text
+    assert "(1 earlier sample checked a screening the agent has since redone" in text
     fresh = start_check(rescreened.store, HUMAN, size=5)  # not blocked by the undecided paper
     assert fresh.draws == 1 and fresh.population == 46 and fresh.checked == ()
 
@@ -188,10 +192,36 @@ def test_refusals(tmp_path: Path) -> None:
     assert miss_rate(flow.store) is None  # refusals wrote nothing
 
 
+def test_hidden_verdicts_are_never_sampled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # H8-4: in a two-reviewer review every undecided paper's verdict is hidden; no check there
+    from literate.core import miss_rate as module
+
+    dual = ProjectFlow.create(tmp_path / "dual", "dual", "Dual", "systematic")
+    assert dual.store.settings.reviewers == 2
+    with pytest.raises(TransitionError, match="two-reviewer review has no miss-rate check"):
+        start_check(dual.store, HUMAN)
+    # H3-6: while a blind check is pending, its papers' verdicts are hidden and no sample is drawn
+    flow = _screened(tmp_path / "single")
+    monkeypatch.setattr(module, "pending_check", lambda store: ("p-20", "p-21"))
+    with pytest.raises(TransitionError, match="label the blind check's papers first"):
+        start_check(flow.store, HUMAN)
+    # and a hidden verdict is in no population or count, whatever hides it
+    monkeypatch.setattr(module, "pending_check", lambda store: ())
+    monkeypatch.setattr(module, "hidden_verdicts", lambda store, stage: {"p-20", "p-21", "p-00"})
+    population = agent_alone_excludes(flow.store)
+    assert len(population) == 48 and not {"p-20", "p-21"} & set(population)
+    check = start_check(flow.store, HUMAN, size=48)
+    assert not {"p-20", "p-21"} & set(check.sample)
+    assert miss_rate(flow.store) is not None
+
+
 def test_methods_reports_the_check_or_its_absence(tmp_path: Path) -> None:
     flow = _screened(tmp_path)
     text, numbers = methods(flow.store)
-    assert "Miss-rate check: no sample of the records the agent excluded was checked" in text
+    assert (
+        "Miss-rate check: no sample of the records the agent excluded in the current screening "
+        "was checked" in text
+    )
     assert not any(key.startswith("miss_rate.") for key in numbers)
     check = start_check(flow.store, HUMAN, size=30)
     assert "A check was started but none of its sample is decided." in methods(flow.store)[0]

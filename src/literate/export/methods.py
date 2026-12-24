@@ -54,7 +54,7 @@ from literate.core.decisions import (
 from literate.core.guide import GUIDE_ADOPTED, adopted_guide
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
-from literate.core.miss_rate import miss_rate
+from literate.core.miss_rate import miss_rate, superseded_checks
 from literate.core.model_changes import model_changes
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
@@ -398,9 +398,17 @@ def _miss_rate(doc: _Doc, store: Store) -> None:
     check = miss_rate(store)
     if check is None or not check.checked:
         started = "" if check is None else " A check was started but none of its sample is decided."
+        earlier = superseded_checks(store)
+        before = (
+            ""
+            if not earlier
+            else f" ({earlier} earlier sample{'' if earlier == 1 else 's'} checked a screening "
+            "the agent has since redone, and no longer applies.)"
+        )
         doc.add(
-            "Miss-rate check: no sample of the records the agent excluded was checked by a "
-            f"person, so the share of relevant records it excluded is not measured.{started}",
+            "Miss-rate check: no sample of the records the agent excluded in the current "
+            "screening was checked by a person, so the share of relevant records it excluded "
+            f"is not measured.{started}{before}",
             "",
         )
         return
