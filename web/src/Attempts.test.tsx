@@ -32,7 +32,7 @@ const FAMILY: AttemptEntry[] = [
 ];
 
 /** A server with the demo family; ``role`` is the caller's role in every project. */
-function serve(role: "owner" | "reviewer" | "read-only") {
+function serve(role: "owner" | "reviewer" | "read-only", fail?: number) {
   const posts: unknown[] = [];
   const statusOf = (slug: string): ProjectStatus => {
     const entry = FAMILY.find((p) => p.slug === slug)!;
@@ -51,6 +51,7 @@ function serve(role: "owner" | "reviewer" | "read-only") {
       if (method === "POST" && path === "/projects/demo/attempts") {
         posts.push(JSON.parse(String(init?.body)));
         if (role === "read-only") return reply(403, { detail: "read-only" });
+        if (fail) return reply(fail, { detail: "The attempt could not be made: the server said no" });
         FAMILY.push({ ...ENTRY, slug: "demo-attempt-3", name: "Other questions", made_by: "ana", parent: "demo", point: 12 });
         return reply(201, FAMILY[FAMILY.length - 1]);
       }
@@ -98,6 +99,21 @@ describe("Attempts", () => {
     await waitFor(() => expect(window.location.hash).toBe("#demo-attempt-3"));
     expect(posts).toEqual([{ by: "ana", name: "Other questions", note: "Ask about costs" }]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows a refused start in words and lets the person try again", async () => {
+    window.location.hash = "#demo";
+    serve("owner", 500);
+    render(<App session={SESSION} />);
+    const dialog = await openFamily();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start an attempt" }));
+    const form = within(dialog).getByRole("form", { name: "Start an attempt" });
+    await userEvent.type(within(form).getByRole("textbox", { name: "Attempt name" }), "Other questions");
+    await userEvent.click(within(form).getByRole("button", { name: "Start" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("the server said no");
+    expect(within(form).getByRole("button", { name: "Start" })).toBeEnabled();
+    expect(screen.getByRole("dialog", { name: "Attempts" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#demo");
   });
 
   it("shows a read-only member the family but no Start button", async () => {

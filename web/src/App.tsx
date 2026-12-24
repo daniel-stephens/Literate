@@ -102,7 +102,7 @@ export default function App({ session }: { session?: Session }) {
               <span className="crumb here" aria-current="page">
                 {title}
               </span>
-              <Attempts slug={slug} person={person} statuses={statuses} onOpen={open} />
+              <Attempts slug={slug} person={person} statuses={statuses} role={role?.slug === slug ? role.role : undefined} onOpen={open} />
             </>
           )}
         </nav>

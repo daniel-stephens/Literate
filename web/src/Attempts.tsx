@@ -47,12 +47,14 @@ interface Props {
   person: string;
   /** The statuses the project list loaded: the open one's role and origin, and its original's name. */
   statuses: Record<string, ProjectStatus | null>;
+  /** The open project's role as its page reported it, used until or unless its status loads. */
+  role?: string;
   onOpen: (slug: string) => void;
 }
 
 /** The header's attempts control for the open project: "attempt of …" when it is one, and the
  * button that opens the family. */
-export default function Attempts({ slug, person, statuses, onOpen }: Props) {
+export default function Attempts({ slug, person, statuses, role, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => {
@@ -72,7 +74,7 @@ export default function Attempts({ slug, person, statuses, onOpen }: Props) {
           <FamilyDialog
             slug={slug}
             person={person}
-            canStart={status !== null && status.role !== "read-only"}
+            canStart={(status?.role ?? role) !== "read-only" /* unknown yet: the server refuses */}
             onClose={close}
             onOpen={(next) => {
               setOpen(false);
