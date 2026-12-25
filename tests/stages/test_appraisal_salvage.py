@@ -233,3 +233,30 @@ def test_a_person_corrects_a_studys_design(flow: ProjectFlow) -> None:
 )
 def test_item_ids_with_a_prefix_are_read(given: str, expected: str | None) -> None:
     assert item_id_of(given, {"1", "3", "11", "1.1"}) == expected
+
+
+def test_a_study_with_no_page_text_is_named_with_what_to_do(flow: ProjectFlow) -> None:
+    """#395 R1-3: such a study cannot be appraised by any run, so the run and the approval
+    refusal both name it and say how a person gets past it."""
+    from literate.core.appraisal import NO_TEXT_REMEDY
+    from literate.core.models import PageText
+
+    assert "Upload the full text" in NO_TEXT_REMEDY and "exclude the study" in NO_TEXT_REMEDY
+    # nothing run yet: the plain refusal, with no remedy that does not apply
+    waiting = appraisal_gate(flow.store, HUMAN) or ""
+    assert waiting == "2 included studies are not appraised (s1, c)"
+    flow.store.write_pages("c", [PageText(page=1, text="   ")])  # only white space: no text
+    outcome, _ = _run(flow)
+    assert not outcome.ok and outcome.reason is not None
+    assert f"c: no report of it has page text. {NO_TEXT_REMEDY}" in outcome.reason
+    refusal = appraisal_gate(flow.store, HUMAN) or ""
+    assert refusal == (
+        "1 included studies cannot be appraised: no report of theirs has page text (c). "
+        + NO_TEXT_REMEDY
+    )
+    # the first remedy: the text arrives, the run appraises it, and the gate moves on to the
+    # judgements a person has yet to confirm
+    flow.store.write_pages("c", [PageText(page=1, text="We ran a controlled experiment.")])
+    flow.machine.start_drafting("appraisal", by=HUMAN)
+    assert _run(flow)[0].ok
+    assert "not confirmed or overridden" in (appraisal_gate(flow.store, HUMAN) or "")

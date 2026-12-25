@@ -2388,6 +2388,9 @@ marks the run's start; `runs` finds each study's newest run from both logs) and
 `appraisal_gate` counts it. An output that keeps no item fails and is retried with the error; the
 retry keeps whatever it can, and a study whose output stays unreadable is left whole to a person
 when the tool has no categories. The checkpoint's failure names each missing study's real reason.
+An included study none of whose reports has page text cannot be appraised by any run (#395): the
+run's failure and `appraisal_gate`'s refusal name it and say what to do (`NO_TEXT_REMEDY`: upload
+the full text of one of its reports, or exclude the study at full text).
 `POST …/appraisal/design` (`correct_design`) lets a person correct a study's design with a reason:
 a newer `studies.jsonl` record, which the appraisal and methods exports read.
 

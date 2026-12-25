@@ -30,11 +30,13 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.appraisal import (
     APPRAISAL_AGENT,
+    NO_TEXT_REMEDY,
     AppraisalError,
     Draft,
     all_gaps,
     check,
     draft,
+    has_page_text,
     included_studies,
     new_run,
     output_rules,
@@ -490,8 +492,8 @@ def run_appraisal(
     for study in targets:
         if study.study_id in done:
             continue
-        if not any(any(p.text.strip() for p in pages(store, r)) for r in study.report_ids):
-            reasons[study.study_id] = "no report of it has page text"
+        if not has_page_text(store, study):
+            reasons[study.study_id] = f"no report of it has page text. {NO_TEXT_REMEDY}"
             continue
         if max_studies is not None and attempted >= max_studies:
             break

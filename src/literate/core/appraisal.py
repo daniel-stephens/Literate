@@ -432,6 +432,18 @@ def pages(store: Store, paper_id: str) -> list[PageText]:
         return []
 
 
+NO_TEXT_REMEDY = (
+    "Upload the full text of one of its reports, or exclude the study at full text; then run "
+    "the appraisal again."
+)
+"""What a person does about an included study with no page text; the gate and the run say it."""
+
+
+def has_page_text(store: Store, study: Study) -> bool:
+    """Whether any report of ``study`` has page text for the appraisal agent to read."""
+    return any(any(p.text.strip() for p in pages(store, r)) for r in study.report_ids)
+
+
 def new_run() -> str:
     """A fresh run id for one agent appraisal of a study."""
     return uuid.uuid4().hex[:12]
@@ -757,10 +769,20 @@ def appraisal_gate(store: Store, by: str) -> str | None:
         return None
     tool = project_tool(store)
     latest, now = _state(store, tool)
-    included = [s.study_id for s in included_studies(store)]
-    unappraised = [s for s in included if s not in latest]
+    studies = included_studies(store)
+    included = [s.study_id for s in studies]
+    unappraised = [s for s in studies if s.study_id not in latest]
+    # a study the agent has nothing to read cannot be appraised by another run: say so, and how
+    # a person gets past it (#395)
+    textless = [s.study_id for s in unappraised if not has_page_text(store, s)]
+    if textless:
+        return (
+            f"{len(textless)} included studies cannot be appraised: no report of theirs has "
+            f"page text ({_first(textless)}). {NO_TEXT_REMEDY}"
+        )
     if unappraised:
-        return f"{len(unappraised)} included studies are not appraised ({_first(unappraised)})"
+        waiting = [s.study_id for s in unappraised]
+        return f"{len(waiting)} included studies are not appraised ({_first(waiting)})"
     stuck = [f"{study}: {latest[study].stuck}" for study in included if latest[study].stuck]
     if stuck:
         return f"{len(stuck)} studies cannot be finished ({_first(stuck, 2)})"
