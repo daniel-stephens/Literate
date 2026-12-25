@@ -95,7 +95,7 @@ def test_failures_from_one_address_across_many_usernames_are_limited(
 ) -> None:
     _user(backend)
     client = backend.client(login=False)
-    with override_settings(LOGIN_MAX_FAILURES_PER_ADDRESS=4):
+    with override_settings(LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS=4):
         for name in ("ana", "ben", "cai", "dev"):
             assert _try(client, WRONG, username=name).status_code == 401
         refused = _try(client, PASSWORD)  # dana has no failure of her own
@@ -162,7 +162,7 @@ def test_without_a_trusted_proxy_a_forged_header_does_not_dodge_the_address_limi
 ) -> None:
     _user(backend)
     client = backend.client(login=False)
-    with override_settings(LOGIN_MAX_FAILURES_PER_ADDRESS=2):
+    with override_settings(LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS=2):
         for hop in ("203.0.113.1", "203.0.113.2"):
             client.headers["X-Forwarded-For"] = hop
             assert _try(client, WRONG, username=hop).status_code == 401

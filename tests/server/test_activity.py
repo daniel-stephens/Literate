@@ -66,7 +66,7 @@ def test_log_in_failure_refusal_success_and_log_out_are_recorded_without_the_pas
 ) -> None:
     _user(backend)
     client = backend.client(login=False)
-    with override_settings(LOGIN_MAX_FAILURES=1):
+    with override_settings(LITERATE_LOGIN_MAX_FAILURES=1):
         assert _log_in(client, password="wrong " + PASSWORD).status_code == 401
         assert _log_in(client).status_code == 429
     assert _log_in(client).status_code == 200
