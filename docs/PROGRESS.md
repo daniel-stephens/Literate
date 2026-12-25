@@ -7,7 +7,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 **Merged (25 PRs since the last table row, #748).**
 - **H14-1 is done:** the Scoping page's parts are tabs (#777).
-- **H14-2:** the last dialogs use Dialog (#757), and every stage page loads with useLoad (#765, #783, #786, #788, #794). The folder moves remain.
+- **H14-2:** the last dialogs use Dialog (#757), and the Filter, Full text, Appraisal, Review and Gather pages load with useLoad (#765, #783, #786, #788, #794). `StageView`'s own load of the stage and its draft does not use it yet. The folder moves remain.
 - **Log-in limits** are counted per username and address, with a total per username (#709, on the owner's yes). It supersedes the 2026-12-23 decision on a single limit per username. A new setting: `LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME` (default 20).
 - **Demo walk-through fixes:** #771, #774, #778, #779, and #792, which fixed `main` after #769.
 - **Tech debt:** #754, #752, #759, #764, #767, #769, #782, #785, #789, #797, #798.
@@ -619,7 +619,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-25 18:21Z | #397 tech debt | #767 | 3 | Quality session. One index of the library per batch of uploads. | 21.50 |
 | 2026-12-25 18:26Z | #395 tech debt | #785 | 1 | Quality session. A missing criterion of the chosen categories gets a correction turn. | 21.50 |
 | 2026-12-25 18:40Z | #763 H14-1d | #777 | 2 | UI session. The Scoping page's parts as tabs: Protocol, Directions, Sources. H14-1 is done. | 21.50 |
-| 2026-12-25 18:41Z | #773 demo walk | #774 | 4 | Pages session. Approval readiness counts open blind-screening work; studies by title; the protocol page's back link. | 21.50 |
+| 2026-12-25 18:41Z | #773 demo walk | #774 | 4 | Pages session. Approval readiness counts open blind-screening work; studies by title; the protocol page's back link. Approved in round 3; round 4 was a second review of the approved PR, before the merge. | 21.50 |
 | 2026-12-25 18:49Z | #197 tech debt | #789 | 1 | UI session. One request for the server's config per page. | 21.50 |
 | 2026-12-25 18:51Z | #546 log-in limits | #709 | 2 | Quality session. Log-in limits per username and address, with a bounded total per username. Merged on the owner's yes. | 21.50 |
 | 2026-12-25 18:54Z | #790 H14-2 | #794 | 1 | UI session. The Gather page loads with useLoad. | 21.50 |
