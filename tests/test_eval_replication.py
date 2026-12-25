@@ -18,6 +18,7 @@ from literate.eval_replication import (
     Record,
     ReplicationResult,
     fetch_review,
+    load_review,
     parse_synergy,
     read_records,
     run_replication,
@@ -166,6 +167,34 @@ def test_the_fetch_downloads_once_then_works_offline_from_the_cached_file(tmp_pa
     assert fetch_review("Tiny_2020", tmp_path, offline) == path
     with pytest.raises(EvalError, match="no dataset"):
         fetch_review("Other_2020", tmp_path, opener)
+
+
+def test_a_fetch_refuses_a_dataset_with_no_included_work_and_leaves_no_file(
+    tmp_path: Path,
+) -> None:
+    """#671 R1-1/R1-2: no partial or empty cache, and an included study is never dropped."""
+    listing = {"data": {"files": [
+        {"directoryLabel": "synergy-dataset-v1.0/Tiny_2020",
+         "dataFile": {"filename": "labels.csv", "id": 1}}
+    ]}}  # fmt: skip
+    served = {SYNERGY_FILES: json.dumps(listing).encode()}
+    served["https://dataverse.nl/api/access/datafile/1"] = LABELS.encode()
+    with pytest.raises(EvalError, match="has no work or title"):
+        fetch_review("Tiny_2020", tmp_path, served.__getitem__)
+    served["https://dataverse.nl/api/access/datafile/1"] = LABELS.replace(",1\n", ",0\n").encode()
+    with pytest.raises(EvalError, match="no included study"):
+        fetch_review("Tiny_2020", tmp_path, served.__getitem__)
+    assert not list(tmp_path.iterdir())
+
+
+def test_the_run_refuses_a_repeated_review_and_a_file_naming_another(
+    tmp_path: Path, folder: Path
+) -> None:
+    with pytest.raises(EvalError, match="named twice"):
+        run_replication(tmp_path / "p", folder, ["Tiny_2020", "Tiny_2020"], _runtime)
+    (folder / "Copy_2020.yaml").write_text((folder / "Tiny_2020.yaml").read_text())
+    with pytest.raises(EvalError, match="not 'Copy_2020'"):
+        load_review(folder, "Copy_2020")
 
 
 def test_the_command_writes_the_result(

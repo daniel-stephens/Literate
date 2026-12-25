@@ -24,6 +24,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
@@ -50,7 +51,7 @@ SYNERGY_FILES = (
 SYNERGY_FILE = "https://dataverse.nl/api/access/datafile/{id}"
 DEFAULT_MAX_USD = 1.00
 REVIEWS = ("Radjenovic_2013", "Hall_2012")
-"""The reviews the eval runs on by default (``decisions/657.md``)."""
+"""The reviews the eval runs on by default (``decisions/663.md``)."""
 Opener = Callable[[str], bytes]
 
 
@@ -88,8 +89,10 @@ def load_review(folder: Path, key: str) -> tuple[Review, str]:
     try:
         review = Review.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
         protocol = protocol_from_yaml(yaml.safe_dump(review.protocol, sort_keys=False))
-    except (OSError, yaml.YAMLError, ValidationError, ProtocolError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError, ProtocolError) as exc:
         raise EvalError(f"cannot read the review {path}: {exc}") from exc
+    if review.key != key:
+        raise EvalError(f"the review {path} is {review.key!r}, not {key!r}")
     return review, protocol_to_yaml(protocol)
 
 
@@ -101,7 +104,11 @@ def abstract_text(inverted: Mapping[str, Sequence[int]] | None) -> str:
 
 def parse_synergy(labels_csv: str, works: Iterable[Mapping[str, Any]]) -> list[Record]:
     """The records of one SYNERGY dataset from its ``labels.csv`` and its OpenAlex works, in
-    the labels' order; a labelled id with no work (or no title) is left out."""
+    the labels' order; an excluded id with no work (or no title) is left out.
+
+    Raises:
+        EvalError: an included study has no work or no title (it would shrink the denominator).
+    """
     labels = {
         r["openalex_id"]: r["label_included"] == "1"
         for r in csv.DictReader(io.StringIO(labels_csv))
@@ -111,6 +118,8 @@ def parse_synergy(labels_csv: str, works: Iterable[Mapping[str, Any]]) -> list[R
     for wid, included in labels.items():
         work = by_id.get(wid)
         if work is None or not (work.get("title") or "").strip():
+            if included:
+                raise EvalError(f"the included study {wid} has no work or title")
             continue
         records.append(
             Record(
@@ -134,7 +143,7 @@ def read_records(path: Path) -> list[Record]:
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
         return [Record.model_validate_json(line) for line in lines if line.strip()]
-    except (OSError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, ValidationError) as exc:
         raise EvalError(f"cannot read the records {path}: {exc}") from exc
 
 
@@ -168,11 +177,18 @@ def fetch_review(key: str, folder: Path, opener: Opener = _get) -> Path:
             with zipfile.ZipFile(io.BytesIO(opener(SYNERGY_FILE.format(id=mine[name])))) as z:
                 for member in z.namelist():
                     works.extend(json.loads(z.read(member)))
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+        records = parse_synergy(labels, works)
+    except (OSError, HTTPException, ValueError, KeyError, zipfile.BadZipFile) as exc:
         raise EvalError(f"cannot fetch {key} from SYNERGY: {exc}") from exc
-    records = parse_synergy(labels, works)
+    if not any(r.included for r in records):
+        raise EvalError(f"SYNERGY's {key} has no included study with a work")
     folder.mkdir(parents=True, exist_ok=True)
-    target.write_text("".join(r.model_dump_json() + "\n" for r in records), encoding="utf-8")
+    # written whole, then moved into place: a cut-off download never looks complete
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=folder, suffix=".part", delete=False
+    ) as part:
+        part.write("".join(r.model_dump_json() + "\n" for r in records))
+    Path(part.name).replace(target)
     return target
 
 
@@ -268,6 +284,8 @@ def run_replication(
         raise EvalError(f"the query agent runs at gather.search: set {SEARCH_ENV}=on")
     if not keys:
         raise EvalError("no reviews to evaluate")
+    if len(set(keys)) != len(keys):
+        raise EvalError(f"a review is named twice: {', '.join(keys)}")
     plans = []
     for key in keys:
         name = f"{slug}-{key.lower().replace('_', '-')}"
