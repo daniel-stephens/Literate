@@ -266,7 +266,8 @@ def scoping_interview(
     turns = _turns_asked(events)
     check_in = _must_check_in(turns)
     system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
-    held = _held_question(recorded, history)
+    # whatever the person has written since: a turn that failed leaves the question held
+    held = _held_question(recorded, None)
     if held is not None and not check_in:
         # the person wrote instead of pressing yes: the agent has not shown this question yet
         system += _HELD_NOTE.format(question=held)
@@ -394,20 +395,25 @@ def _normal(text: str) -> str:
 
 def pending_question(store: Store) -> str | None:
     """The question the agent holds until the person confirms its restatement; ``None`` when there
-    is none: it was confirmed, the person has written since, or the turn asked at once."""
+    is none: it was confirmed, the person has written since, the turn asked at once, or the
+    interview is over (the project is not at scoping, or a draft awaits review or is approved)."""
+    meta = store.meta
+    if meta.current_stage != CHECKPOINT or meta.stage_status in ("awaiting_review", "approved"):
+        return None
     return _held_question(store.read("events"), _scoping_chat(store))
 
 
-def _held_question(events: list[Event], chat: list[ChatMessage]) -> str | None:
+def _held_question(events: list[Event], chat: list[ChatMessage] | None) -> str | None:
     """The question the last interview turn of ``events`` holds, unless a later event confirmed
-    it or the person has written in ``chat`` (the scoping conversation) since."""
+    it or the person has written in ``chat`` (the scoping conversation) since. With no ``chat``,
+    what the person wrote is not looked at: the question the agent has yet to show."""
     at = next((n for n in range(len(events) - 1, -1, -1) if events[n].kind == UNDERSTOOD), None)
     if at is None or not isinstance(events[at].data.get("pending"), str):
         return None
     held = events[at]
     if any(e.kind == CONFIRMED for e in events[at + 1 :]):
         return None
-    if any(m.role == "user" and m.time > held.time for m in chat):
+    if any(m.role == "user" and m.time > held.time for m in chat or ()):
         return None
     return str(held.data["pending"])
 

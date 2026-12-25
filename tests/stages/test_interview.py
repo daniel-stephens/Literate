@@ -592,6 +592,7 @@ def test_nothing_is_confirmed_outside_the_interview(
     _talk(flow, tracker, "A NIST report.", _said("Main question?"))
     run_scoping(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker)
     chat_before = len(flow.store.read("chat"))
+    assert pending_question(flow.store) is None  # review of #673, R2-2: not reported as held
     assert confirm_answer(flow, by=HUMAN) is None  # a draft awaits review
     assert len(flow.store.read("chat")) == chat_before
 
@@ -753,3 +754,16 @@ def test_a_full_width_question_mark_does_not_make_a_question_new(
     _talk(flow, tracker, "A report.", _said("Main question?"))
     _talk(flow, tracker, "No, a paper.", _said("Main question\uff1f"))
     assert questions_asked(flow.store) == 1
+
+
+def test_a_failed_turn_leaves_the_question_held_for_the_next(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #673, R2-1: hold, a turn that fails, a retry: the agent is still told the question
+    _talk(flow, tracker, "A NIST report.", _said("Who will read the report?"))
+    failed, _ = _talk(flow, tracker, "yes", FakeTurn.final({"reply": ""}))
+    assert not failed.ok
+    assert pending_question(flow.store) is None  # the person wrote: there is no yes to press
+    reply, runtime = _talk(flow, tracker, "yes", _turn("", "Who will read the report?"))
+    assert "They have not\nseen it yet:\nWho will read the report?\n" in runtime.tasks[0].system
+    assert reply.reply == "Who will read the report?" and reply.questions_asked == 1
