@@ -115,8 +115,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [ownView, setOwnView] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [scopingTab, setScopingTab] = useState("protocol"); // Protocol, Directions or Sources
-  /** Open the protocol form, and show the tab it is under: opened from the decision bar on
-   * another tab it would otherwise open out of sight. */
+  /** Open the protocol form, and show the tab it is under, so it never opens out of sight. */
   const openEditing = (form: Editing) => {
     setEditing(form);
     setScopingTab("protocol");
@@ -385,7 +384,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           )}
 
           {checking ? (
-            <CheckTheDraft />
+            <CheckTheDraft what={step.body} />
           ) : showingCurrent ? (
             <NextStepNote step={step} />
           ) : (
@@ -747,17 +746,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                       {checkpoint === "project" ? "Start scoping" : approveLabel(checkpoint)}
                     </button>
                   )}
-                  {/* with a draft to check, Edit protocol is in the protocol's own head */}
-                  {checkpoint === "scoping" && editing === null && !checking && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!canDecide}
-                      onClick={() => openEditing(openForm(draft, false))}
-                    >
-                      Edit protocol
-                    </button>
-                  )}
                 </div>
                 <p className="hint dock-note">
                   {checkpoint === "project"
@@ -823,10 +811,10 @@ const PAST_DOCS = new Set(["project", "scoping"]);
 
 /** Scoping with a draft to check: one line on what to do and where this is in scoping's three
  * steps, in place of the next-step box (the Ink mock-up's "Draft to check"). */
-function CheckTheDraft() {
+function CheckTheDraft({ what }: { what: string }) {
   return (
     <section className="check-draft" aria-label="Next step">
-      <p className="lede">Read the draft, try its criteria on your papers, then approve it or send it back.</p>
+      <p className="lede">{what}</p>
       <ol className="trail" aria-label="Scoping, step by step">
         <li className="done">
           <span className="trail-n" aria-hidden="true">

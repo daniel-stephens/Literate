@@ -1191,7 +1191,7 @@ append to `index.css`: every PR editing the end of that file is what made parall
 stylesheet the page-wide rules come first and a component's rule wins over a page-wide one of the
 same weight. Class names are global, so a component's classes carry its own name
 (`.protocol-page` in `ProtocolPage.css`; the dialog's `.modal` names are kept from before the
-component). `ProtocolPage.css` (H13-7b) and `components/Dialog.css` are the two so far; the
+component). `ProtocolPage.css` (H13-7b), `components/Dialog.css` and `StageView.css` are the ones so far; the
 existing rules leave `index.css` feature by feature with the folder moves.
 
 ### Scoping with a draft to check (H14-1e, #834)

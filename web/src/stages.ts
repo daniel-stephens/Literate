@@ -124,8 +124,9 @@ export function nextStep(status: ProjectStatus): NextStep {
     switch (status.status) {
       case "awaiting_review":
         return {
-          title: "Read the protocol, then decide",
-          body: "Approve it to move on to gathering papers. Not right yet? Answer the agent's questions or say what should change in the chat, and it drafts the next version. You can also edit it yourself.",
+          // drawn as one line over scoping's three steps (StageView's CheckTheDraft), not as a box
+          title: "Check the draft",
+          body: "Read the draft, try its criteria on your papers, then approve it or send it back.",
           tone: "you",
         };
       case "drafting":
