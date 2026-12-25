@@ -1154,8 +1154,12 @@ focus back to what had it when the dialog opened (the button that opened it); if
 field cannot take the cursor (it is disabled), the heading takes it. A caller renders the dialog
 through a portal when it is opened from inside the header. Every centred dialog uses it (Attempts,
 model connections, Feedback, LLM connection, databases, budget: H14-2c1, H14-2c2); a new dialog
-should too. The side panels (the paper viewer, the evidence panel, the appraisal judgement panel)
-are dialogs to a screen reader as well and do not yet keep Tab inside (#762).
+should too. The focus rules are in `components/focus.ts`, for a panel with markup of its own:
+`useTabInside(box, fallback)` keeps Tab inside the box while it is mounted (when a panel is opened
+from a dialog, only the innermost keeps it, and hands it back on closing), and `useFocusBack()`
+gives focus back, on closing, to what had it when the component was first drawn. The paper viewer
+uses both (#762); the evidence panel and the appraisal judgement panel are dialogs to a screen
+reader as well and do not yet keep Tab inside.
 
 **Styles (H14-2d0).** A component's styles go in a stylesheet next to it, imported at the top of
 the component: `Thing.css` beside `Thing.tsx`, with `import "./Thing.css";`. A new page should not
