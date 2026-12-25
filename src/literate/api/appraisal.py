@@ -29,7 +29,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from literate.api import jobs
-from literate.api.context import ApiContext, InputError
+from literate.api.context import ApiContext, InputError, refuse_nul
 from literate.api.projects import start_job
 from literate.core.appraisal import (
     AppraisalError,
@@ -47,7 +47,6 @@ from literate.core.appraisal_tools import AppraisalToolError
 from literate.core.decisions import DecisionError
 from literate.core.machine import TransitionError
 from literate.core.models import Appraisal
-from literate.core.nul import contains_nul
 from literate.stages.appraisal import CHECKPOINT
 
 
@@ -103,12 +102,6 @@ def refused() -> Iterator[None]:
         raise InputError(str(exc)) from exc
 
 
-def _refuse_nul(body: BaseModel) -> None:
-    """422 for a NUL anywhere in ``body``, before the lock is taken or anything is written."""
-    if contains_nul(body.model_dump()):
-        raise InputError("the request contains a NUL character, which cannot be stored")
-
-
 def _order(record: Appraisal, place: dict[str, int]) -> tuple[int, int]:
     """Failed quotes first, then answers without a quote, then the rest, each in tool order."""
     if record.quote_check in ("not_found", "wrong_page"):
@@ -147,7 +140,7 @@ def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
 def start_run(ctx: ApiContext, slug: str, body: RunAppraisal) -> dict[str, Any]:
     """``POST …/appraisal/run`` (202): start the appraisal agent as a background job, checked
     under the write lock."""
-    _refuse_nul(body)
+    refuse_nul(body)
     with ctx.writing(slug):
         project = ctx.flow(slug)
         machine = project.machine
@@ -173,7 +166,7 @@ def start_run(ctx: ApiContext, slug: str, body: RunAppraisal) -> dict[str, Any]:
 def confirm_judgement(ctx: ApiContext, slug: str, body: ConfirmItem) -> dict[str, Any]:
     """``POST …/appraisal/confirm``: a person confirms the agent's current judgement of one
     item."""
-    _refuse_nul(body)
+    refuse_nul(body)
     with ctx.writing(slug), refused():
         record = confirm(ctx.store(slug), body.study, body.item, by=body.by)
     return {"recorded": record.model_dump(mode="json")}
@@ -182,7 +175,7 @@ def confirm_judgement(ctx: ApiContext, slug: str, body: ConfirmItem) -> dict[str
 def confirm_whole_study(ctx: ApiContext, slug: str, body: ConfirmStudy) -> dict[str, Any]:
     """``POST …/appraisal/confirm-study``: a person confirms every judgement of a study;
     not-found quotes are left for them."""
-    _refuse_nul(body)
+    refuse_nul(body)
     with ctx.writing(slug), refused():
         records, skipped = confirm_study(ctx.store(slug), body.study, by=body.by)
     return {"recorded": [r.model_dump(mode="json") for r in records], "skipped": skipped}
@@ -191,7 +184,7 @@ def confirm_whole_study(ctx: ApiContext, slug: str, body: ConfirmStudy) -> dict[
 def override_judgement(ctx: ApiContext, slug: str, body: OverrideItem) -> dict[str, Any]:
     """``POST …/appraisal/override``: a person's own judgement of one item, with a reason (and
     its quote, checked)."""
-    _refuse_nul(body)
+    refuse_nul(body)
     with ctx.writing(slug), refused():
         record = override(
             ctx.store(slug),
@@ -210,7 +203,7 @@ def override_judgement(ctx: ApiContext, slug: str, body: OverrideItem) -> dict[s
 def correct_study_design(ctx: ApiContext, slug: str, body: CorrectDesign) -> dict[str, Any]:
     """``POST …/appraisal/design``: a person corrects an included study's design, with a
     reason."""
-    _refuse_nul(body)
+    refuse_nul(body)
     with ctx.writing(slug), refused():
         study = correct_design(
             ctx.store(slug), body.study, design=body.design, reason=body.reason, by=body.by
