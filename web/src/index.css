@@ -1318,8 +1318,10 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
      view wherever in the report its citation is */
   .report-layout.with-panel { display: flex; flex-direction: column; align-items: stretch; }
   .report-layout.with-panel > .evidence-aside { order: -1; z-index: 2; max-height: 45vh; }
-  /* a citation scrolled into view stops below the panel, not under it (#726) */
-  .report-layout.with-panel .cite { scroll-margin-top: calc(45vh + 1rem); }
+  /* a citation scrolled into view stops below the panel, not under it, and above the decision
+     bar that sticks to the bottom while the report awaits approval (#726) */
+  /* 3rem: the panel sticks below the scroll area's top padding, and a little air */
+  .report-layout.with-panel .cite { scroll-margin-top: calc(45vh + 3rem); scroll-margin-bottom: 9rem; }
 }
 .evidence-aside header { position: relative; padding-right: 4rem; }
 .evidence-aside h2 { font-size: 1rem; margin: 0; line-height: 1.35; }

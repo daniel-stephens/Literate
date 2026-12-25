@@ -173,11 +173,14 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(last).toBeInViewport();
   await evidence.getByRole("button", { name: /close/i }).click();
   // a citation at the very top of the view is brought clear of the panel, not left under it (#726)
-  await last.evaluate((el) => el.scrollIntoView({ block: "start" }));
-  await last.click();
+  const early = report.locator("details[open] button.cite").first(); // enough report below it to reach the top
+  await early.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  const [scroller, start] = [(await page.locator(".stage-scroll").boundingBox())!, (await early.boundingBox())!];
+  expect(start.y - scroller.y).toBeLessThan(0.45 * 560); // it starts where the panel will be
+  await early.click();
   await expect(evidence).toBeInViewport({ ratio: 0.9 });
-  await expect(last).toBeInViewport({ ratio: 1 });
-  const [over, pressed] = [(await evidence.boundingBox())!, (await last.boundingBox())!];
+  await expect(early).toBeInViewport({ ratio: 1 });
+  const [over, pressed] = [(await evidence.boundingBox())!, (await early.boundingBox())!];
   expect(pressed.y).toBeGreaterThanOrEqual(over.y + over.height - 1);
   await evidence.getByRole("button", { name: /close/i }).click();
   await page.setViewportSize(size);

@@ -30,7 +30,8 @@ export default function ReportDocument({ slug, version, text, citations }: Props
   };
   // Stacked, the evidence sticks to the top of the view and can sit over the citation it was
   // opened from (#726): once it is drawn, bring the citation clear of it. `.cite` has a scroll
-  // margin as tall as the panel in that layout only (index.css), so beside the report nothing moves.
+  // margin as tall as the panel in that layout only (index.css); beside the report the page moves
+  // only if the narrower text has carried the citation out of view.
   const openKey = open?.key ?? null;
   useEffect(() => {
     if (openKey !== null) from.current?.scrollIntoView?.({ block: "nearest" });
