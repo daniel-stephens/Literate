@@ -298,8 +298,10 @@ def _repair(
         "required": ["judgements"],
     }
     rules = output_rules(tool, reports)
+    # a repair gives only the items asked for again: no rule on which items must be there
     rules["properties"]["judgements"].pop("allOf", None)
     rules["properties"].pop("categories", None)
+    rules.pop("allOf", None)
     lines, shown = [], set()
     for item, quote_check in failing:
         where = "not found on any page" if quote_check == "not_found" else "found on another page"

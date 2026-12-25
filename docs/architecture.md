@@ -2341,7 +2341,9 @@ ship; each file's header cites the source sections its items are paraphrased fro
 `run_appraisal` runs `appraise_study` once per included study (`literate.core.studies`; linked
 reports together, any of them quotable). The agent submits a design with its reason, the study's
 categories and one judgement per item; `output_rules` require a quote, report and page for an
-answer that needs one, so a breach gets a correction turn. Every quote is checked
+answer that needs one, and every criterion of the chosen categories (every criterion of a tool
+without categories) unless the screening answers stop the appraisal (#395), so a breach gets a
+correction turn. Every quote is checked
 (`check_quote`) and a `not_found` or `wrong_page` one gets one repair run, as at review. The design
 goes to `studies.jsonl`, the judgements to `appraisals.jsonl` as the agent's drafts (ids
 `<run>:<item>`; a study's current items are its newest agent run's, the newest record per item
