@@ -358,6 +358,7 @@ def test_a_screening_that_judges_nothing_stops_the_run(tmp_path: Path, folder: P
     assert review.shares.keeps is None and review.shares.combined is None
     why = "EvalError: the filter agent judged none of the 10 papers"
     assert review.screening_stopped == why and result.stopped == f"Tiny_2020: {why}"
+    assert review.unjudged is not None and len(review.unjudged) == 10  # every screened paper
 
 
 def test_a_budget_that_runs_out_part_way_through_screening_keeps_the_finds_and_the_spend(
@@ -390,8 +391,8 @@ def test_a_budget_that_runs_out_part_way_through_screening_keeps_the_finds_and_t
         budget = (low + high) / 2
         monkeypatch.setenv("LITERATE_BUDGET_USD", repr(budget))
         result = run(f"try-{attempt}")
-        if not result.reviews:
-            low = budget
+        if not result.reviews or result.reviews[0].cost_estimate[1].spent_usd == 0:
+            low = budget  # the query agent could not run, or no paper was screened: too little
         elif result.stopped is None:
             high = budget
         else:
@@ -399,6 +400,7 @@ def test_a_budget_that_runs_out_part_way_through_screening_keeps_the_finds_and_t
     (review,) = result.reviews
     assert review.shares.finds == 0.75 and review.concepts  # the paid finds stand
     assert review.shares.keeps is None and review.shares.combined is None
+    assert review.unjudged is None  # how many were left unscreened is not known
     assert review.screening_stopped is not None and "budget" in review.screening_stopped
     assert result.stopped == f"Tiny_2020: {review.screening_stopped}"
     spent_query, spent_screen = (e.spent_usd for e in review.cost_estimate)
@@ -406,3 +408,27 @@ def test_a_budget_that_runs_out_part_way_through_screening_keeps_the_finds_and_t
     assert review.cost_usd == pytest.approx(spent_query + spent_screen)
     assert result.total_cost_usd == pytest.approx(review.cost_usd)
     assert review.cost_usd <= budget  # the budget was never passed
+
+
+@pytest.mark.parametrize(
+    ("failing", "printed", "code"),
+    [({"WB", "WX2"}, "Tiny_2020_unjudged: 2", 0), (None, "Tiny_2020_unjudged: 10", 1)],
+)
+def test_the_command_prints_how_many_papers_were_not_judged(
+    tmp_path: Path,
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failing: set[str] | None,
+    printed: str,
+    code: int,
+) -> None:
+    """#695: two papers the agent failed on; and every screened paper when it judged none."""
+    from literate.cli import main
+
+    runtime = _failing_on(failing)
+    monkeypatch.setattr("literate.cli.make_runtime", lambda name, tracker, **kw: runtime(tracker))
+    args = ["--reviews", "Tiny_2020", "--folder", str(folder), "--runtime", "fake"]
+    args += ["--model", "fake-1", "--sample", "10", "--out", str(tmp_path / "result.json")]
+    assert main(["--projects-dir", str(tmp_path / "p"), "eval-replication", *args]) == code
+    assert printed in capsys.readouterr().out

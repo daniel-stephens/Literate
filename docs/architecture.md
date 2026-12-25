@@ -2111,8 +2111,10 @@ per review:
   `found_and_kept` (the exact share both matched and kept); `None` when there is nothing to divide.
 
 A paper the filter agent fails to judge is listed in `unjudged` and left out of the keeps
-denominators; a review where no paper is judged stops the run, and a budget stop during the
-screening keeps the review's finds with keeps `None` (`screening_stopped`). Each `ReviewResult`
+denominators. A review where no paper is judged, and a budget stop during the screening, both
+stop the run and keep the review's finds, with keeps `None` and the reason in
+`screening_stopped`; `unjudged` then lists every screened paper, or is `None` at a budget stop,
+where the number left is not known. The command prints each review's unjudged count. Each `ReviewResult`
 also lists `missed` and `dropped` (judged and not kept) titles and both estimates beside what was
 spent. The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the
 reviews that finished. The keeps share is approximate: the criteria in the YAML are paraphrased
