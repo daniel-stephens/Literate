@@ -3,11 +3,14 @@
 // review's Synthesis page, next to the exports that report them.
 import { useEffect, useState } from "react";
 import { api, type ReportingDetails as Details } from "./api";
+import "./ReportingDetails.css";
 import { useCanAct } from "./access";
 
 interface Props {
   slug: string;
   person: string;
+  /** After sign-off: while nothing is on record, show one line that opens the form. */
+  folded?: boolean;
 }
 
 interface Form {
@@ -16,6 +19,11 @@ interface Form {
   date: string;
   funding: string;
   interests: string;
+}
+
+/** Whether anything is filled in: a registration, funding or competing interests. */
+function recorded(form: Form): boolean {
+  return Object.values(form).some((value) => value.trim() !== "");
 }
 
 function toForm(d: Details): Form {
@@ -28,8 +36,9 @@ function toForm(d: Details): Form {
   };
 }
 
-export default function ReportingDetails({ slug, person }: Props) {
+export default function ReportingDetails({ slug, person, folded = false }: Props) {
   const [form, setForm] = useState<Form | null>(null);
+  const [onRecord, setOnRecord] = useState(false); // something is recorded on the server
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,7 +48,11 @@ export default function ReportingDetails({ slug, person }: Props) {
     let live = true;
     api
       .reporting(slug)
-      .then((loaded) => live && setForm(toForm(loaded)))
+      .then((loaded) => {
+        if (!live) return;
+        setForm(toForm(loaded));
+        setOnRecord(recorded(toForm(loaded)));
+      })
       .catch((err: Error) => live && setError(err.message));
     return () => {
       live = false;
@@ -73,6 +86,7 @@ export default function ReportingDetails({ slug, person }: Props) {
         competing_interests: current.interests,
       });
       setForm(toForm(stored));
+      setOnRecord(recorded(toForm(stored)));
       setSaved(true);
     } catch (err) {
       setError((err as Error).message);
@@ -81,7 +95,7 @@ export default function ReportingDetails({ slug, person }: Props) {
     }
   }
 
-  return (
+  const details = (
     <section className="config-group" aria-labelledby="reporting-title">
       <h2 id="reporting-title">Registration, funding and competing interests</h2>
       <p className="hint">PRISMA 2020 items 24a, 25 and 26. Leave a field empty if there is none.</p>
@@ -129,4 +143,15 @@ export default function ReportingDetails({ slug, person }: Props) {
       </form>
     </section>
   );
+  // After sign-off an empty form is five blank fields above the report: one line that opens them.
+  // Once something is on record the form shows as it is.
+  if (folded && !onRecord) {
+    return (
+      <details className="reporting-fold">
+        <summary>Add registration and funding</summary>
+        {details}
+      </details>
+    );
+  }
+  return details;
 }
