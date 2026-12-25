@@ -364,7 +364,13 @@ describe("StageView", () => {
     unmount();
     current.status = status();
     render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByText("Read the protocol, then decide")).toBeInTheDocument();
+    // a draft to check: one line on what to do and where this is in scoping, not the next-step box
+    const next = await screen.findByRole("region", { name: "Next step" });
+    expect(next).toHaveTextContent("Read the draft, try its criteria on your papers, then approve it or send it back.");
+    const trail = within(next).getByRole("list", { name: "Scoping, step by step" });
+    expect(within(trail).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["✓Talk it through (done)", "2Check the draft", "3Approve"]);
+    expect(within(trail).getByText("Check the draft").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(screen.queryByText("Read the protocol, then decide")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Approve scoping" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Approved. Gather is next.");
     expect(screen.getByRole("heading", { level: 1, name: "Gather papers" })).toBeInTheDocument();
@@ -581,7 +587,7 @@ describe("StageView", () => {
     expect(screen.getByLabelText("Review question")).toHaveValue("Why so?");
   });
 
-  it("has the decision bar under every tab, and Edit protocol there opens the form under Protocol (H14-1d)", async () => {
+  it("has the decision bar under every tab, and Edit protocol in the protocol's own head (H14-1d)", async () => {
     const current = { status: status({ status: "awaiting_review", protocol_version: 0 }) };
     const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
     mockApi(writing(current, shown, () => [500, {}]));
@@ -591,11 +597,19 @@ describe("StageView", () => {
       const bar = screen.getByRole("group", { name: "Your decision" });
       expect(within(bar).getByRole("button", { name: "Approve scoping" })).toBeVisible();
     }
-    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Edit protocol" }));
-    // the form is under Protocol: that tab is shown, so the form is in sight
-    expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
+    // with a draft to check the bar is one line: Approve, the note, Send back, and what approving
+    // records; Edit protocol is in the head of the protocol it edits
+    const bar = screen.getByRole("group", { name: "Your decision" });
+    expect(bar).toHaveClass("slim");
+    expect(within(bar).queryByRole("button", { name: "Edit protocol" })).not.toBeInTheDocument();
+    expect(within(bar).getByText("Your approval is recorded with your name.")).toBeInTheDocument();
+    expect(within(bar).getByLabelText("Note for the agent")).toHaveAttribute("placeholder", "Not right yet? Write a note for the agent");
+    const doc = screen.getByRole("article");
+    expect(within(doc).getByRole("heading", { name: "Protocol v1" })).toBeInTheDocument();
+    await userEvent.click(within(doc).getByRole("button", { name: "Edit protocol" }));
     expect(screen.getByRole("button", { name: "Save as new version" })).toBeVisible();
+    // while the form is open there is no second way in
+    expect(screen.queryByRole("button", { name: "Edit protocol" })).not.toBeInTheDocument();
   });
 
   it("shows the Protocol tab when a draft is started from a direction, where the draft will arrive (H14-1d)", async () => {
