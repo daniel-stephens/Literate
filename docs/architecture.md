@@ -1127,11 +1127,11 @@ field (`ownFocus`). Tab stays inside: from the last control to the first, and Sh
 first control or the heading to the last, so the page behind is never reached (#593). It listens on
 the window, so Tab is also caught when focus has fallen out of the dialog (the button just pressed
 was disabled or removed, or plain text was clicked); a radio group counts as one stop, as in a
-browser. Escape or a
-click on the backdrop closes it; a selection that starts inside and ends on the backdrop does not,
-and nothing closes it while `busy`. With `onSubmit` it is a form. The caller returns focus to the
-button that opened it, and renders it through a portal when it is opened from inside the header.
-The Attempts, model connections and Feedback dialogs use it; a new dialog should too.
+browser. Escape or a click on the backdrop closes it; a selection that starts inside and ends on the
+backdrop does not, and nothing closes it while `busy`. With `onSubmit` it is a form. The caller
+returns focus to the button that opened it, and renders it through a portal when it is opened from
+inside the header. The Attempts, model connections and Feedback dialogs use it; a new dialog should
+too.
 
 ### Chat panel, run button and live updates (H1-5b)
 
