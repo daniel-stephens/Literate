@@ -155,7 +155,9 @@ def test_the_family_lists_the_root_and_nested_attempts(backend: ApiBackend) -> N
     assert {r["username"]: r["role"] for r in roles} == {TEST_USER: "owner", "ana": "reviewer"}
 
 
-def test_the_family_finds_every_maker_in_one_query(backend: ApiBackend) -> None:
+def test_the_family_finds_every_maker_in_one_query(
+    backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # #631: one query over the event log for the whole family, not one per project
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
@@ -178,8 +180,19 @@ def test_the_family_finds_every_maker_in_one_query(backend: ApiBackend) -> None:
         "demo-attempt-2": "ana",  # not the maker of the attempt it was branched from
         "demo-attempt-3": TEST_USER,
     }
+    # the route too: one lookup for the whole family, not one per project (its queries run on
+    # the server's own connection, so the calls are counted instead)
+    calls: list[list[str]] = []
+    real = attempts.makers
+
+    def counted(listed: list[Any]) -> dict[int, str | None]:
+        calls.append([p.slug for p in listed])
+        return real(listed)
+
+    monkeypatch.setattr(attempts, "makers", counted)
     listed = backend.client().get("projects/demo/attempts").json()["projects"]
     assert {p["slug"]: p["made_by"] for p in listed} == by_slug
+    assert calls == [list(by_slug)]
 
 
 def test_read_only_gets_403_and_a_non_member_404(backend: ApiBackend) -> None:
