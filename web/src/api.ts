@@ -344,6 +344,13 @@ export interface ChatMessage {
   text: string;
   stage: string | null;
   time: string;
+  /** On the scoping agent's restatement of an answer: the person's own words it restates. */
+  quote?: string | null;
+  /** On the scoping agent's question: why the answer matters, and a sample answer. */
+  why?: string | null;
+  example?: string | null;
+  /** The first wording of an answer the person changed later; `text` is then the new one. */
+  edited_from?: string | null;
 }
 
 export interface ProposedAction {
@@ -595,6 +602,10 @@ export interface ServerConfig {
 export interface Understood {
   label: string;
   value: string;
+  /** The person's own words the line rests on; empty when there are none. */
+  quote?: string;
+  /** The person wrote this line themselves. */
+  edited?: boolean;
 }
 
 /** One interview turn before the draft (H1-8). */
@@ -603,6 +614,9 @@ export interface TalkReply {
   reply: string | null;
   understanding: Understood[];
   ready: boolean;
+  /** The question the agent holds until the person agrees with its restatement; null when it
+   * asked at once (H9-1d). */
+  pending?: string | null;
   /** Questions asked so far; a check-in is not counted (H1-9a). */
   questions_asked: number;
   /** The most it may ask now: 10, or 15 after the check-in at 10. */
@@ -1245,11 +1259,19 @@ export const api = {
   /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */
   talk: (slug: string, text: string) =>
     call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, { text }),
+  /** Post the interview's opening messages if the scoping chat has not started (no model call). */
+  openScoping: (slug: string) =>
+    call<{ opened: boolean; messages: string[] }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/open`),
+  /** The person agrees with the agent's restatement: their yes and the held question are posted. */
+  confirmScoping: (slug: string, by: string) =>
+    call<{ question: string | null }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/confirm`, { by }),
   /** What the scoping agent understood in the interview, and whether it can draft. */
   understanding: (slug: string) =>
     call<{
       understanding: Understood[];
       ready: boolean;
+      /** The agent restated the last answer and holds its next question for the person's yes. */
+      pending?: boolean;
       questions_asked: number;
       question_limit: number;
     }>(

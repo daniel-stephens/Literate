@@ -4,6 +4,7 @@
 // run: the agent drafts the protocol, which the stage view then shows for approval. Elsewhere it
 // answers and may propose a command; it never runs it.
 import { useContext, useEffect, useRef, useState } from "react";
+import "./ChatInterview.css";
 import { CanWrite } from "./access";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { stageOf } from "./stages";
@@ -63,6 +64,12 @@ export default function ChatPanel({
   const [hidden, setHidden] = useState(startsHidden);
   const [opened, setOpened] = useState(false); // brought back with the Chat button: the cursor goes to the box
   const [seen, setSeen] = useState(0); // messages already read while the panel was shown
+  // the agent restated the last answer and holds its next question for the person's yes (H9-1d)
+  const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [loaded, setLoaded] = useState(false); // the chat's history has been read once
+  const askedToOpen = useRef(false); // the interview's opening was asked for
+  const box = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [attached, setAttached] = useState<Attachment[]>([]);
@@ -102,6 +109,7 @@ export default function ChatPanel({
         // history from before the page opened, or read while showing, is not new
         if (!loadedOnce.current || showingNow.current) setSeen(data.messages.length);
         loadedOnce.current = true;
+        setLoaded(true);
       })
       .catch((err: Error) => {
         if (current) setError(err.message);
@@ -161,12 +169,18 @@ export default function ChatPanel({
     };
   }, [slug, jobId, exploring]);
 
+  // the agent's restatement waits for a yes or a correction: only while it is the last word, and
+  // not while a reply or a job is under way
+  const askToConfirm =
+    scoping && pending && canWrite && !sending && jobId === null && messages[messages.length - 1]?.role === "agent";
+
   const showing = !hidden;
   useEffect(() => {
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
+    // the yes / not quite buttons come from another read than the messages: scroll for them too
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
-  }, [showing, messages.length, jobId]);
+  }, [showing, messages.length, jobId, askToConfirm]);
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
@@ -193,15 +207,51 @@ export default function ChatPanel({
     api
       .understanding(slug)
       .then((data) => {
-        if (current) setReady(data?.ready === true);
+        if (!current) return;
+        setReady(data?.ready === true);
+        setPending(data?.pending === true);
       })
       .catch(() => {
-        if (current) setReady(false); // an older server without the interview: no hint
+        if (!current) return;
+        setReady(false); // an older server without the interview: no hint
+        setPending(false);
       });
     return () => {
       current = false;
     };
   }, [slug, scoping, revision]);
+
+  // a fresh scoping opens with the agent's first question instead of an empty box (H9-1d); the
+  // server posts it at most once, whoever asks
+  const fresh = scoping && place?.status === "not_started" && loaded && messages.length === 0;
+  useEffect(() => {
+    if (!fresh || !canWrite || askedToOpen.current) return;
+    askedToOpen.current = true;
+    api
+      .openScoping(slug)
+      // read again whatever it answers: another tab or member may have opened it just before
+      .then(() => setRevision((n) => n + 1))
+      .catch((err: ApiError) => {
+        // an older server has no such route: the chat stays as it was; anything else is said
+        if (err.status !== 404 && err.status !== 405) setError(err.message);
+      });
+  }, [fresh, canWrite, slug]);
+
+  /** The person agrees with the agent's restatement: the held question is posted, no model call. */
+  async function confirm() {
+    if (confirming || sending) return;
+    setConfirming(true);
+    setError(null);
+    try {
+      await api.confirmScoping(slug, person.trim());
+      setPending(false);
+      setRevision((n) => n + 1);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setConfirming(false);
+    }
+  }
 
   async function attach(files: File[]) {
     if (files.length === 0) return;
@@ -260,6 +310,7 @@ export default function ChatPanel({
         setText("");
         const reply = await api.talk(slug, message);
         setReady(reply.ok && reply.ready);
+        setPending(reply.ok && typeof reply.pending === "string");
         if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
         setRevision((n) => n + 1);
       } else if (revisable) {
@@ -393,8 +444,37 @@ export default function ChatPanel({
               {ROLE_LABEL[m.role]}
             </span>
             <p>{m.text}</p>
+            {m.quote && <p className="message-quote">You said: “{m.quote}”</p>}
+            {m.why && (
+              <p className="message-aside">
+                <strong>Why I ask:</strong> {m.why}
+              </p>
+            )}
+            {m.example && (
+              <p className="message-aside">
+                <strong>For example:</strong> {m.example}
+              </p>
+            )}
           </li>
         ))}
+        {askToConfirm && (
+          <li className="message confirm">
+            <span className="confirm-buttons">
+              <button
+                type="button"
+                disabled={!named || confirming}
+                title={named ? undefined : "Enter your name above to answer"}
+                onClick={() => void confirm()}
+              >
+                Yes, that&apos;s right
+              </button>
+              <button type="button" className="secondary" disabled={confirming} onClick={() => box.current?.focus()}>
+                Not quite
+              </button>
+            </span>
+            <span className="hint">Yes shows the agent&apos;s next question. Not quite: say what is wrong in the box below.</span>
+          </li>
+        )}
         {(jobId !== null || (sending && scoping)) && (
           <li className="message agent typing">
             <span className="who">Literate</span>
@@ -437,6 +517,7 @@ export default function ChatPanel({
       {!canWrite && <p className="hint chat-read-only">Your role in this review is read-only: you can read the chat but not write in it.</p>}
       <form hidden={!canWrite} onSubmit={(e) => void send(e)}>
         <textarea
+          ref={box}
           aria-label="Message"
           className="message-input"
           placeholder={
