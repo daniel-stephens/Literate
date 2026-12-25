@@ -66,6 +66,25 @@ class Message(RuntimeModel):
     tool_result: ToolResult | None = None
 
 
+AGENT_FIRST_CUE = "(The conversation starts with your own messages, which follow.)"
+"""The user turn put before a history that begins with the assistant, for a provider whose first
+turn must be the user's: the scoping interview opens with the agent's question (H9-1d, #668)."""
+
+
+def transcript(messages: list[Message]) -> str:
+    """``messages`` as one text, for a runtime that takes a single prompt.
+
+    A history with no assistant turn is its messages one after another, as written. Once the
+    assistant has spoken, every turn says who spoke ("Person:" or "You:"), or the agent's own
+    earlier words would read as the person's.
+    """
+    spoken = [m for m in messages if m.content]
+    if not any(m.role == "assistant" for m in spoken):
+        return "\n\n".join(m.content for m in spoken)
+    who = {"user": "Person", "assistant": "You", "tool": "Tool"}
+    return "\n\n".join(f"{who[m.role]}: {m.content}" for m in spoken)
+
+
 class Usage(RuntimeModel):
     """Token counts summed over every model call of one run."""
 

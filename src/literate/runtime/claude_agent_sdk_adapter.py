@@ -42,6 +42,7 @@ from literate.runtime.base import (
     redact_secrets,
     rejection,
     submission_problem,
+    transcript,
 )
 from literate.runtime.cost import CostTracker
 
@@ -100,7 +101,7 @@ class ClaudeAgentSdkRuntime:
             model=model,
             permission_mode="dontAsk",
         )
-        prompt = "\n\n".join(m.content for m in task.messages if m.content)
+        prompt = transcript(task.messages)
         try:
             final = anyio.run(self._drive, sdk, prompt, options)
         except Exception as exc:  # a CLI or connection failure is a recorded error
