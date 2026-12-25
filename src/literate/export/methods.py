@@ -179,7 +179,9 @@ def _protocol(doc: _Doc, store: Store) -> None:
         f"The protocol in force is version {doc.n(meta.protocol_version, src, 'protocol.version')}."
     )
     reg = meta.registration
-    if reg is None:
+    if reg is None and not meta.not_registered:
+        text += " No registration of the protocol is recorded."
+    elif reg is None:
         text += " The protocol was not registered."
     else:
         when = doc.n(reg.registered_on.isoformat(), "../project.yaml", "registration.date")

@@ -31,6 +31,7 @@ def test_reporting_details_round_trip_into_the_checklist(backend: ApiBackend) ->
     client = _client(backend)
     assert client.get("/projects/sr/reporting").json() == {
         "registration": None,
+        "not_registered": False,
         "funding": None,
         "competing_interests": None,
     }
@@ -56,7 +57,12 @@ def test_blank_text_clears_and_no_change_logs_nothing(backend: ApiBackend) -> No
         "/projects/sr/reporting",
         json={**BODY, "registration": None, "funding": "  ", "competing_interests": None},
     )
-    assert cleared.json() == {"registration": None, "funding": None, "competing_interests": None}
+    assert cleared.json() == {
+        "registration": None,
+        "not_registered": False,
+        "funding": None,
+        "competing_interests": None,
+    }
     assert client.put("/projects/sr/reporting", json={"by": "dana"}).is_success  # same: no event
     store = backend.open("sr")
     assert len([e for e in store.read("events") if e.kind == REPORTING_UPDATED]) == 2
@@ -73,3 +79,25 @@ def test_refusals(backend: ApiBackend) -> None:
     assert client.put("/projects/sr/reporting", json=bad_date).status_code == 422
     assert client.get("/projects/nope/reporting").status_code == 404
     assert backend.open("sr").meta.registration is None
+
+
+def test_a_person_records_that_the_review_is_not_registered(backend: ApiBackend) -> None:
+    """#747: item 24a asks the report to say so; "nothing recorded" is not the same statement."""
+    client = _client(backend)
+    store = backend.open("sr")
+    unsaid = {i.item: i for i in prisma_2020_checklist(store).items}["24a"]
+    assert unsaid.status == "not reported" and "whether the review is registered" in unsaid.recorded
+    saved = client.put("/projects/sr/reporting", json={"by": "dana", "not_registered": True})
+    assert saved.status_code == 200 and saved.json()["not_registered"] is True
+    item = {i.item: i for i in prisma_2020_checklist(backend.open("sr")).items}["24a"]
+    assert (item.status, item.recorded) == (
+        "reported",
+        "The review was not registered (recorded by dana).",
+    )
+    both = client.put("/projects/sr/reporting", json={**BODY, "not_registered": True})
+    assert both.status_code == 422 and "cannot be recorded as not registered" in both.text
+    # a registration recorded later takes the statement back
+    assert client.put("/projects/sr/reporting", json=BODY).json()["not_registered"] is False
+    events = [e for e in backend.open("sr").read("events") if e.kind == REPORTING_UPDATED]
+    assert events[0].data["changed"] == ["not_registered"]
+    assert events[-1].data["changed"][:2] == ["registration", "not_registered"]

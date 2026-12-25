@@ -17,7 +17,7 @@ from literate.core.store_api import Store
 REPORTING_UPDATED = "reporting.updated"
 """The event a change to the reporting details leaves (the changed field names, no values)."""
 
-FIELDS = ("registration", "funding", "competing_interests")
+FIELDS = ("registration", "not_registered", "funding", "competing_interests")
 
 
 class ReportingError(ValueError):
@@ -25,11 +25,12 @@ class ReportingError(ValueError):
 
 
 def reporting_details(meta: ProjectMeta) -> dict[str, Any]:
-    """The three details as JSON values (``None`` where not recorded)."""
+    """The details as JSON values (``None`` where not recorded)."""
     return {
         "registration": None
         if meta.registration is None
         else meta.registration.model_dump(mode="json"),
+        "not_registered": meta.not_registered,
         "funding": meta.funding,
         "competing_interests": meta.competing_interests,
     }
@@ -47,18 +48,25 @@ def record_reporting(
     funding: str | None,
     competing_interests: str | None,
     by: str,
+    not_registered: bool = False,
 ) -> ProjectMeta:
-    """Replace the three details with these values; ``None`` or blank text clears one.
+    """Replace the details with these values; ``None`` or blank text clears one.
+
+    ``not_registered`` records the person's statement that the review is not registered.
 
     Raises:
-        ReportingError: ``by`` is not a person's id.
+        ReportingError: ``by`` is not a person's id, or a registration is given for a review
+            stated as not registered.
     """
     try:
         require_human(by, "recording the reporting details")
     except ApprovalError as exc:
         raise ReportingError(str(exc)) from exc
-    new = {
+    if registration is not None and not_registered:
+        raise ReportingError("a review with a registration cannot be recorded as not registered")
+    new: dict[str, Any] = {
         "registration": registration,
+        "not_registered": not_registered,
         "funding": _text(funding),
         "competing_interests": _text(competing_interests),
     }

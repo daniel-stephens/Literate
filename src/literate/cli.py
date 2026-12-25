@@ -47,6 +47,7 @@ from literate.core.model_changes import model_change_facts, model_change_lines, 
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
 from literate.core.prisma import Prisma2020
 from literate.core.protocol import ProtocolError, parse_question_list
+from literate.core.reporting import ReportingError, record_reporting, reporting_details
 from literate.core.review_config import load_config, resolve_agent, review_budget, runtime_options
 from literate.core.review_types import REVIEW_TYPES, UnknownBundleError, bundle_names
 from literate.core.stages import CHECKPOINTS, is_checkpoint
@@ -1305,6 +1306,28 @@ def cmd_import(args: argparse.Namespace, out: Output) -> int:
     return EXIT_OK
 
 
+def cmd_reporting(args: argparse.Namespace, out: Output) -> int:
+    """Show the registration, funding and competing interests; with ``--not-registered`` record
+    that the review is not registered (PRISMA 2020 item 24a), keeping the other details."""
+    store = _open(args)
+    meta = store.meta
+    if args.not_registered:
+        try:
+            meta = record_reporting(
+                store,
+                registration=None,
+                not_registered=True,
+                funding=meta.funding,
+                competing_interests=meta.competing_interests,
+                by=_human(args),
+            )
+        except ReportingError as exc:
+            raise CliError(str(exc)) from exc
+    for key, value in reporting_details(meta).items():
+        out.fact(key, value)
+    return EXIT_OK
+
+
 def cmd_not_yet(args: argparse.Namespace, out: Output) -> int:
     """Placeholder for commands that later backlog items deliver."""
     sys.stderr.write(
@@ -1370,6 +1393,18 @@ def build_parser() -> argparse.ArgumentParser:
     go_back.add_argument("--note", default="", help="why (kept in the record)")
     go_back.add_argument("--by", default=None, help="your id (default: $USER)")
     go_back.set_defaults(func=cmd_go_back)
+
+    reporting = sub.add_parser(
+        "reporting", help="show the registration, funding and competing interests on record"
+    )
+    reporting.add_argument("slug")
+    reporting.add_argument(
+        "--not-registered",
+        action="store_true",
+        help="record that the review is not registered (replaces a recorded registration)",
+    )
+    reporting.add_argument("--by", default=None, help="your id (default: $USER)")
+    reporting.set_defaults(func=cmd_reporting)
 
     show = sub.add_parser("show", help="print the latest draft of a checkpoint")
     show.add_argument("slug")
