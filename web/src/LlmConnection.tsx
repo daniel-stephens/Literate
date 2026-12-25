@@ -204,12 +204,13 @@ function LlmModal({
   // image and audio models too)
   const listed = local ? (check?.active ? check.models : []) : (info?.models ?? []).map((m) => m.id);
 
-  /** Drop the shown result, and any test still running for the old provider or address. */
+  /** Drop the shown result or failure, and any test still running for the old provider or address. */
   function forget() {
     latest.current += 1;
     asked.current = "";
     setCheck(null);
     setTesting(false);
+    setError(null); // a failed test was of the old provider or address too
   }
 
   /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
