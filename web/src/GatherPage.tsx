@@ -22,6 +22,7 @@ import ImportExport from "./ImportExport";
 import PaperViewer from "./PaperViewer";
 import { LibraryPanel, LibraryWorkspace, PaperLink, Working, type OpenPaper } from "./PaperUpload";
 import GapAnalysis from "./GapAnalysis";
+import LibraryMetadata from "./LibraryMetadata";
 import { CONNECTOR_LABEL, connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useJob } from "./useJob";
 import { searchOn, stageIndex } from "./stages";
@@ -154,6 +155,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           onChanged={onChanged}
           onOpen={onOpen}
         />
+        <LibraryMetadata slug={slug} papers={status.papers} onOpen={onOpen} />
         {viewer}
       </div>
     );
@@ -221,6 +223,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           onOpen={onOpen}
         />
       </div>
+      <LibraryMetadata slug={slug} papers={status.papers} onOpen={onOpen} />
       {viewer}
     </div>
   );
