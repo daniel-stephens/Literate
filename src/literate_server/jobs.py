@@ -378,15 +378,23 @@ NOT_RUN = "not run: this job was queued on the stack this data was copied from"
 """The error of a queued job ended by :func:`fail_queued`."""
 
 
-def fail_queued(reason: str = NOT_RUN) -> list[str]:
-    """End every ``queued`` job without running it, as ``<slug>/<job id>`` (#532): for data
-    copied from another stack, before the worker starts. Each is ended as a cut-off job is
-    (:func:`~literate.api.jobs.record_cut_off`): ``job.failed`` with ``reason``, the checkpoint
-    it left ``drafting`` failed with it, and the row ``failed``, so no job is left queued with no
-    end and no checkpoint stays drafting with nothing at work. A row another process has taken
-    is left to it; one that cannot be recorded is logged and its row still ends."""
+def fail_queued(reason: str = NOT_RUN) -> tuple[list[str], list[str]]:
+    """End every ``queued`` job without running it (#532): for data copied from another stack,
+    before the worker starts. Returns the jobs ended, and those whose row ended but whose end
+    could not be recorded, each as ``<slug>/<job id>``.
+
+    A job is ended as a cut-off one is (:func:`~literate.api.jobs.record_cut_off`): ``job.failed``
+    with ``reason``, the checkpoint it left ``drafting`` failed with it, and the row ``failed``,
+    so no job is left queued with no end and no checkpoint stays drafting with nothing at work.
+    One whose end event is already written (the broker could not be reached when it was queued)
+    gets no second event; its checkpoint and row are still failed. When the end cannot be
+    recorded the row alone is failed, so the job cannot run here, and the job is in the second
+    list. A row another process holds, or one that cannot be changed at all, stays ``queued``:
+    the caller must look for those (``failqueuedjobs`` exits non-zero on any)."""
     ended: list[str] = []
+    unrecorded: list[str] = []
     for pk in m.JobRow.objects.filter(state=QUEUED).order_by("pk").values_list("pk", flat=True):
+        name = f"job row {pk}"
         try:
             with transaction.atomic():
                 row = (
@@ -397,20 +405,29 @@ def fail_queued(reason: str = NOT_RUN) -> list[str]:
                 )
                 if row is None:
                     continue
-                record_cut_off(_open(row), row.kind, row.job_id, row.name, row.stage, reason)
+                name = f"{row.project.slug}/{row.job_id}"
+                store = _open(row)
+                if _ending(store, row.job_id) is None:
+                    record_cut_off(store, row.kind, row.job_id, row.name, row.stage, reason)
+                else:  # its end is written: only the checkpoint and the row are left
+                    fail_drafting(store, row.kind, row.stage, reason)
                 row.state, row.error, row.ended = FAILED, reason, timezone.now()
                 row.save(update_fields=["state", "error", "ended"])
-                name = f"{row.project.slug}/{row.job_id}"
         except Exception:
-            log.exception("could not record queued job row %s as not run", pk)
+            log.exception("could not record %s as not run", name)
             connections.close_all()
-            with contextlib.suppress(Exception):  # it must not run on this stack even so
-                m.JobRow.objects.filter(pk=pk, state=QUEUED).update(
+            try:  # it must not run on this stack even so
+                changed = m.JobRow.objects.filter(pk=pk, state=QUEUED).update(
                     state=FAILED, error=reason, ended=timezone.now()
                 )
+            except Exception:
+                log.exception("could not end %s at all: it is still queued", name)
+                continue
+            if changed:
+                unrecorded.append(name)
             continue
         ended.append(name)
-    return ended
+    return ended, unrecorded
 
 
 def _alive(pid: int) -> bool:

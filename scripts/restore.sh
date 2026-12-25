@@ -11,10 +11,10 @@
 #                      [--compose FILE] [--env-file FILE] [--confirm-production]
 #                      [--fail-queued-jobs]
 #
-#   --fail-queued-jobs   Mark the backup's queued jobs as failed instead of letting the worker run
-#                        them (used when production is copied into staging). Only the jobs row
-#                        changes: no job.failed event is written, and a checkpoint the job left
-#                        drafting stays drafting until a person runs it again (#532)
+#   --fail-queued-jobs   End the backup's queued jobs as failed instead of letting the worker run
+#                        them (used when production is copied into staging), through the server's
+#                        own `failqueuedjobs`: each gets its job.failed event and the checkpoint it
+#                        left drafting is failed. The restore stops if a job is still queued (#532)
 #
 # Environment variables:
 #   S3_ENDPOINT_URL   Another S3 service's address (a local MinIO in a rehearsal)

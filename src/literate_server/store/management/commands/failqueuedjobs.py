@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from literate_server.jobs import NOT_RUN, fail_queued
+from literate_server.jobs import NOT_RUN, QUEUED, fail_queued
+from literate_server.store.models import JobRow
 
 
 class Command(BaseCommand):
@@ -22,8 +23,17 @@ class Command(BaseCommand):
     help = "End every queued job without running it, as a cut-off job is ended (#532)."
 
     def handle(self, *args: Any, **options: Any) -> None:
-        """Fail the queued jobs and say which."""
-        ended = fail_queued(NOT_RUN)
+        """Fail the queued jobs and say which; exit non-zero when any is still queued, so the
+        restore stops before the worker starts."""
+        ended, unrecorded = fail_queued(NOT_RUN)
         for job in ended:
             self.stdout.write(f"not run: {job}")
-        self.stdout.write(f"{len(ended)} queued job(s) ended as failed.")
+        for job in unrecorded:
+            self.stdout.write(f"row ended, its end not recorded (check this project): {job}")
+        self.stdout.write(f"{len(ended) + len(unrecorded)} queued job(s) ended as failed.")
+        left = JobRow.objects.filter(state=QUEUED).count()
+        if left:
+            raise CommandError(
+                f"{left} job(s) are still queued and would run when the worker starts: "
+                "see the log above, then run this command again before starting the worker"
+            )

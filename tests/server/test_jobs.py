@@ -498,9 +498,70 @@ def test_queued_jobs_of_copied_data_are_ended_as_cut_off_jobs_are(
     assert backend.open("demo").meta.stage_status == "failed"  # not left drafting
     jobs.execute(sent[0])  # a message for it that still arrives runs nothing
     assert [kind for kind, _ in _job_events(backend)] == ["job.queued", "job.failed"]
-    assert jobs.fail_queued() == []  # nothing left queued
+    assert jobs.fail_queued() == ([], [])  # nothing left queued
     again = client.post("/projects/demo/checkpoints/scoping/run", json={})
     assert again.status_code == 202  # the project accepts a new run
+    assert len(jobs.fail_queued()[0]) == 1  # ended, so the test leaves no job behind
+
+
+def test_a_queued_job_whose_end_cannot_be_recorded_still_cannot_run(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+
+    from django.core.management import CommandError, call_command
+
+    from literate_server import jobs
+
+    _lose_messages(monkeypatch)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+
+    def broken(*args: Any, **kw: Any) -> None:
+        raise RuntimeError("the event log cannot be written")
+
+    monkeypatch.setattr(jobs, "record_cut_off", broken)
+    out = io.StringIO()
+    call_command("failqueuedjobs", stdout=out)  # the row ended, so the command still succeeds
+    assert out.getvalue().splitlines() == [
+        f"row ended, its end not recorded (check this project): demo/{job_id}",
+        "1 queued job(s) ended as failed.",
+    ]
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "failed"
+    assert [kind for kind, _ in _job_events(backend)] == ["job.queued"]
+
+    # a job that is still queued afterwards stops the restore: the command exits non-zero
+    monkeypatch.undo()
+    _lose_messages(monkeypatch)
+    client.post("/projects/demo/checkpoints/scoping/run", json={})
+    monkeypatch.setattr(jobs, "fail_queued", lambda reason: ([], []))  # nothing could be ended
+    monkeypatch.setattr(
+        "literate_server.store.management.commands.failqueuedjobs.fail_queued",
+        lambda reason: ([], []),
+    )
+    with pytest.raises(CommandError, match="1 job\\(s\\) are still queued and would run"):
+        call_command("failqueuedjobs", stdout=io.StringIO())
+    monkeypatch.undo()
+    assert len(jobs.fail_queued()[0]) == 1  # ended, so the test leaves no job behind
+
+
+def test_a_queued_job_whose_end_is_already_written_gets_no_second_event(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+
+    _lose_messages(monkeypatch)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    store = backend.open("demo")
+    store.append(
+        "events", core_jobs.job_event(JOB_FAILED, job_id, "scoping", "scoping", error="no broker")
+    )
+    assert jobs.fail_queued() == ([f"demo/{job_id}"], [])
+    assert [kind for kind, _ in _job_events(backend)] == ["job.queued", "job.failed"]
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "failed"
 
 
 def test_a_job_that_cannot_be_queued_is_failed_and_frees_the_project(
