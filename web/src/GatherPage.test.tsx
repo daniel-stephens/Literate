@@ -873,6 +873,25 @@ describe("Gather page", () => {
     expect(screen.getByText("Retrieved abstract.")).toBeInTheDocument();
   });
 
+  it("says why a search run's papers cannot be shown", async () => {
+    // the run's records load with useLoad; no route for them here, so the server refuses
+    server({
+      status: status("gather.search", "awaiting_review"),
+      draft: {
+        slug: "demo",
+        checkpoint: "gather.search",
+        version: 1,
+        queries_approved_by: "dana",
+        plan: PLAN,
+        runs: [{ run_id: "s-3", database: "openalex", status: "ok", hits: 1, total: 5321, reason: null }],
+      },
+    });
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Show papers" }));
+    expect(await screen.findByText(/unexpected GET \/projects\/demo\/searches\/s-3/)).toBeInTheDocument();
+    expect(screen.queryByText("Loading the papers…")).not.toBeInTheDocument();
+  });
+
   it("lists the whole library with where each paper came from", async () => {
     server(
       { status: { ...status("gather.snowball", "not_started"), papers: 3 }, draft: { slug: "demo", checkpoint: "gather.snowball", version: null } },

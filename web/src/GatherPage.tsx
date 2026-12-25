@@ -17,6 +17,7 @@ import {
   type ServerConfig,
   type SnowballDraft,
 } from "./api";
+import { useLoad } from "./data/useLoad";
 import GoBack from "./GoBack";
 import ImportExport from "./ImportExport";
 import PaperViewer from "./PaperViewer";
@@ -264,19 +265,9 @@ interface StepProps {
 
 function Databases({ slug, onConfigure }: { slug: string; onConfigure: () => void }) {
   const { config, error } = useReviewConfig(slug);
-  const [server, setServer] = useState<ServerConfig | null>(null);
-  useEffect(() => {
-    let current = true;
-    api
-      .config()
-      .then((loaded) => {
-        if (current && Array.isArray(loaded?.connectors)) setServer(loaded);
-      })
-      .catch(() => {}); // the line below just says less
-    return () => {
-      current = false;
-    };
-  }, []);
+  // the server's connectors, for their names; if they cannot be read the line below just says less
+  const connectors = useLoad("config", () => api.config());
+  const server: ServerConfig | null = Array.isArray(connectors.data?.connectors) ? connectors.data : null;
   if (error) {
     return (
       <p className="error" role="alert">
@@ -895,25 +886,10 @@ export function missingPlans(counts: { missing_plans?: unknown }): string {
 
 /** The records one search run returned, as the database gave them (before they are merged). */
 function RunRecords({ slug, runId, onOpen }: { slug: string; runId: string; onOpen: OpenPaper }) {
-  const [records, setRecords] = useState<Paper[] | null>(null);
-  const [database, setDatabase] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    api
-      .searchRun(slug, runId)
-      .then((run) => {
-        if (!current) return;
-        setRecords(run.records);
-        setDatabase(run.database);
-      })
-      .catch((err: Error) => {
-        if (current) setError(err.message);
-      });
-    return () => {
-      current = false;
-    };
-  }, [slug, runId]);
+  const run = useLoad(`search-run:${slug}:${runId}`, () => api.searchRun(slug, runId));
+  const records = run.data?.records ?? null;
+  const database = run.data?.database ?? "";
+  const error = run.error;
   if (error) return <p className="error">{error}</p>;
   if (records === null) return <p className="quiet">Loading the papers…</p>;
   return (
