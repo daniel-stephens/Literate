@@ -33,9 +33,11 @@ from literate.core.store import UnknownRecordError
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial
 from literate.stages.interview import (
+    confirm_answer,
     interview_ready,
     latest_understanding,
     open_interview,
+    pending_question,
     question_limit,
     questions_asked,
     scoping_interview,
@@ -211,13 +213,25 @@ def open_chat(ctx: ApiContext, slug: str) -> dict[str, Any]:
     return {"opened": posted is not None, "messages": list(posted or ())}
 
 
+def confirm(ctx: ApiContext, slug: str, body: HumanAction) -> dict[str, Any]:
+    """``POST …/scoping/confirm``: the person agrees with the agent's restatement of their answer,
+    so the held question is posted (no model call). ``question`` is ``None`` when none was held;
+    nothing changes then."""
+    with ctx.writing(slug):
+        question = confirm_answer(ctx.flow(slug), by=body.by)
+    return {"question": question}
+
+
 def understanding(ctx: ApiContext, slug: str) -> dict[str, Any]:
     """``GET …/scoping/understanding``: what the scoping agent has understood in the interview,
-    whether it can draft, and how many questions it has asked of how many it may ask now."""
+    whether it can draft, whether a question waits for the person's yes, and how many questions
+    it has asked of how many it may ask now."""
     store = ctx.store(slug)
     return {
         "understanding": [i.model_dump() for i in latest_understanding(store)],
         "ready": interview_ready(store),
+        # the agent restated the last answer and holds its next question for the person's yes
+        "pending": pending_question(store) is not None,
         "questions_asked": questions_asked(store),
         "question_limit": question_limit(store),
     }

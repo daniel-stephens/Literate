@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from literate.core.attachments import add_attachment
+from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
 from literate.core.models import ChatMessage, Event
@@ -16,15 +17,21 @@ from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.skills import method_for
 from literate.stages.interview import (
+    CHECK_IN_QUESTION,
+    CONFIRM_REPLY,
+    CONFIRMED,
+    OFFER_TO_DRAFT,
     OPENED,
     OPENING_MESSAGES,
     OPENING_QUESTION,
     UNDERSTOOD,
+    confirm_answer,
     conversation_text,
     interview_ready,
     latest_understanding,
     must_check_in,
     open_interview,
+    pending_question,
     question_limit,
     questions_asked,
     scoping_interview,
@@ -70,14 +77,16 @@ def test_an_interview_turn_asks_and_records_the_summary(
         "I want to position a benchmark against prior work.",
         _said("Which years should count?", purpose="Position a new benchmark"),
     )
-    assert reply.ok and reply.reply == "Noted.\n\nWhich years should count?" and not reply.ready
+    # the agent restates the answer and holds its next question until the person agrees
+    assert reply.ok and reply.reply == "Noted. Is that right?" and not reply.ready
+    assert reply.pending == "Which years should count?"
     assert [(i.label, i.value) for i in reply.understanding] == [
         ("Purpose", "Position a new benchmark")
     ]
     chat = flow.store.read("chat")
     assert [(m.role, m.text, m.stage) for m in chat] == [
         ("user", "I want to position a benchmark against prior work.", "scoping"),
-        ("agent", "Noted.\n\nWhich years should count?", "scoping"),
+        ("agent", "Noted. Is that right?", "scoping"),
     ]
     assert flow.store.list_versions("protocol") == []  # never drafts
     assert flow.machine.status == "not_started"  # no stage moved
@@ -99,7 +108,7 @@ def test_the_interview_sees_the_conversation_and_documents(
     task = runtime.tasks[0]
     assert [m.content for m in task.messages] == [
         "Benchmarks for multi-party QA.",
-        "Noted.\n\nYears?",
+        "Noted. Is that right?",
         "2020 to date.",
     ]
     assert "## plan.md\nWho Knew What" in task.system
@@ -114,7 +123,7 @@ def test_drafting_reads_the_conversation(flow: ProjectFlow, tracker: CostTracker
     outcome = run_scoping(flow, runtime, tracker, request="Draft it now.")
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
-    assert "Person: Benchmarks for multi-party QA.\nYou: Noted.\n\nYears?" in first
+    assert "Person: Benchmarks for multi-party QA.\nYou: Noted. Is that right?" in first
     assert first.count("Draft it now.") == 1  # the request, read once
     assert "What you understood in the interview:\n- Topic: Multi-party QA" in first
     assert conversation_text(flow.store) is not None
@@ -205,7 +214,7 @@ def test_the_agents_see_the_last_fifty_scoping_messages(
     assert contents[0] == "m10" and contents[-1] == "latest" and len(contents) == 51
     assert "elsewhere" not in contents
     text = conversation_text(flow.store)
-    # after the turn, the last 50 are m12..m59, the message and the reply
+    # after the turn, the last 50 are m12..m59, the message and the restatement
     assert text is not None and "Person: m11\n" not in text and "Person: m12\n" in text
 
 
@@ -360,7 +369,8 @@ def test_a_forced_check_in_asks_the_fixed_question(
     # ready, but worded as an 11th question: the person sees the check-in, not the question
     reply, _ = _talk(flow, tracker, "answer 9", _said("Which databases?", ready=True))
     assert reply.ok and reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
-    assert flow.store.read("chat")[-1].text == reply.reply
+    # two short messages: what it took from the answer, then the check-in
+    assert [m.text for m in flow.store.read("chat")[-2:]] == ["Noted.", CHECK_IN_QUESTION]
     # a check-in the agent chooses before the limit keeps its own words
     early_flow = ProjectFlow.create(tmp_path / "early", "early", "Early", "scoping")
     early_flow.approve("project", by=HUMAN)
@@ -392,7 +402,7 @@ def test_after_a_yes_the_interview_offers_the_draft_instead_of_asking_again(
     yes, _ = _check_in(flow, tracker, "Yes.")
     assert yes.reply == "Noted.\n\nPress Draft the protocol when you are ready."
     assert yes.ready and interview_ready(flow.store)
-    assert flow.store.read("chat")[-1].text == yes.reply
+    assert [m.text for m in flow.store.read("chat")[-2:]] == ["Noted.", OFFER_TO_DRAFT]
 
 
 def test_after_a_yes_to_an_early_check_in_the_interview_offers_the_draft(
@@ -422,14 +432,15 @@ def test_after_a_yes_confirm_may_not_ask(
     assert reply.ok and reply.reply == "Noted.\n\nPress Draft the protocol when you are ready."
     # after a no, the agent's confirm and question are its own
     no, _ = _talk(flow, tracker, "No, not yet.", _said("Which years?"))
-    assert no.ok and no.reply == "Noted.\n\nWhich years?"
+    assert no.ok and no.reply == "Noted. Is that right?" and no.pending == "Which years?"
 
 
 def test_a_no_to_a_check_in_lets_the_agent_ask(flow: ProjectFlow, tracker: CostTracker) -> None:
     _ask(flow, tracker, 10)
     _check_in(flow, tracker, "answer 10")
     reply, _ = _talk(flow, tracker, "No, years matter.", _said("Which years?"))
-    assert reply.reply == "Noted.\n\nWhich years?" and not reply.ready
+    assert reply.reply == "Noted. Is that right?" and not reply.ready
+    assert reply.pending == "Which years?"
 
 
 def test_a_forced_check_in_refuses_a_question_in_confirm(
@@ -521,3 +532,158 @@ def test_no_opening_question_outside_a_fresh_scoping(tmp_path: Path) -> None:
     flow.start_drafting("scoping", by="scoping-agent")
     assert open_interview(flow) is None  # a draft is under way
     assert flow.store.read("chat") == []
+
+
+# ---- H9-1d2: the agent restates, and holds its next question for the person's yes ----------------
+
+
+def _turn(confirm: str, question: str, ready: bool = False) -> FakeTurn:
+    return FakeTurn.final(
+        {"confirm": confirm, "question": question, "understanding": [], "ready": ready}
+    )
+
+
+def test_the_next_question_waits_for_the_persons_yes(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    reply, _ = _talk(flow, tracker, "A NIST report.", _said("Main question?", purpose="NIST"))
+    assert reply.pending == "Main question?"
+    assert pending_question(flow.store) == "Main question?"
+    assert flow.store.read("chat")[-1].text == "Noted. Is that right?"
+    assert reply.questions_asked == 2  # the opening and the held question
+    # yes: the held question is posted, with no model call, once
+    assert confirm_answer(flow, by=HUMAN) == "Main question?"
+    # the person's yes shows in the chat as theirs, then the question
+    assert [(m.role, m.text, m.stage) for m in flow.store.read("chat")[-2:]] == [
+        ("user", CONFIRM_REPLY, "scoping"),
+        ("agent", "Main question?", "scoping"),
+    ]
+    assert [e.by for e in flow.store.read("events") if e.kind == CONFIRMED] == [HUMAN]
+    before = (len(flow.store.read("chat")), len(flow.store.read("events")))
+    assert pending_question(flow.store) is None and confirm_answer(flow, by=HUMAN) is None
+    assert (len(flow.store.read("chat")), len(flow.store.read("events"))) == before
+    assert questions_asked(flow.store) == 2 and flow.machine.status == "not_started"
+
+
+def test_a_restatement_that_already_asks_is_left_as_it_is(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    reply, _ = _talk(flow, tracker, "A report.", _turn("A NIST report, yes?", "Main question?"))
+    assert reply.reply == "A NIST report, yes?" and reply.pending == "Main question?"
+
+
+def test_only_a_person_confirms(flow: ProjectFlow, tracker: CostTracker) -> None:
+    _talk(flow, tracker, "A NIST report.", _said("Main question?"))
+    before = (len(flow.store.read("chat")), len(flow.store.read("events")))
+    for by in ("scoping-agent", "agent", ""):
+        with pytest.raises((DecisionError, ApprovalError)):
+            confirm_answer(flow, by=by)
+    assert (len(flow.store.read("chat")), len(flow.store.read("events"))) == before
+    assert pending_question(flow.store) == "Main question?"
+
+
+def test_nothing_is_confirmed_outside_the_interview(
+    flow: ProjectFlow, tracker: CostTracker, tmp_path: Path
+) -> None:
+    assert confirm_answer(flow, by=HUMAN) is None  # nothing held yet
+    early = ProjectFlow.create(tmp_path / "early", "early", "Early", "scoping")
+    assert confirm_answer(early, by=HUMAN) is None  # still at the settings step
+    _talk(flow, tracker, "A NIST report.", _said("Main question?"))
+    run_scoping(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker)
+    chat_before = len(flow.store.read("chat"))
+    assert confirm_answer(flow, by=HUMAN) is None  # a draft awaits review
+    assert len(flow.store.read("chat")) == chat_before
+
+
+def test_a_correction_typed_instead_of_yes_is_a_new_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "A NIST report.", _said("Main question?"))
+    _, runtime = _talk(flow, tracker, "No, a journal paper.", _said("Who reads it?"))
+    # the agent sees its restatement and the correction, and is told how to handle one
+    assert [m.content for m in runtime.tasks[0].messages][-3:] == [
+        "A NIST report.",
+        "Noted. Is that right?",
+        "No, a journal paper.",
+    ]
+    assert "changes anything they said earlier" in runtime.tasks[0].system
+    # the earlier held question is dropped, never posted: the new turn's own is held
+    assert pending_question(flow.store) == "Who reads it?"
+    assert confirm_answer(flow, by=HUMAN) == "Who reads it?"
+    texts = [m.text for m in flow.store.read("chat")]
+    assert "Main question?" not in texts and texts.count("Who reads it?") == 1
+
+
+def test_a_held_question_is_dropped_once_the_person_writes(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _talk(flow, tracker, "A NIST report.", _said("Main question?"))
+    flow.store.append("chat", ChatMessage(role="user", text="Wait.", stage="scoping"))
+    assert pending_question(flow.store) is None and confirm_answer(flow, by=HUMAN) is None
+
+
+def test_a_check_in_and_an_offer_to_draft_ask_at_once(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    reply, _ = _talk(flow, tracker, "That is all.", _said("Shall I draft?", ready=True))
+    assert reply.pending is None and reply.reply == "Noted.\n\nShall I draft?"
+    assert pending_question(flow.store) is None
+    assert [m.text for m in flow.store.read("chat")[-2:]] == ["Noted.", "Shall I draft?"]
+    offer, _ = _talk(flow, tracker, "Yes.", _said("Enough?", ready=True))
+    assert offer.pending is None and offer.reply == "Noted.\n\n" + OFFER_TO_DRAFT
+    assert pending_question(flow.store) is None
+
+
+def test_a_reply_with_nothing_new_gets_the_question_at_once(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "Agents breaking rules.", _said("Main question?"))
+    confirm_answer(flow, by=HUMAN)
+    options = "Which is closest?\n1. Which methods detect it?\n2. When do agents switch?"
+    reply, runtime = _talk(flow, tracker, "not really", _turn("", options))
+    # no restatement of a no, nothing held: the question comes at once, as one message
+    assert reply.ok and reply.pending is None and reply.reply == options
+    assert pending_question(flow.store) is None
+    last = flow.store.read("chat")[-1]
+    assert (last.role, last.text) == ("agent", options)
+    assert "never restate a no" in " ".join(runtime.tasks[0].system.split())
+
+
+def test_a_check_in_may_have_nothing_to_restate(flow: ProjectFlow, tracker: CostTracker) -> None:
+    # the rule that a check-in's confirm may not ask (#421) allows an empty one
+    _ask(flow, tracker, 10)
+    reply, runtime = _talk(flow, tracker, "ok", _turn("", "Enough?", ready=True))
+    assert reply.ok and reply.reply == CHECK_IN_QUESTION and len(runtime.tasks) == 1
+
+
+def test_a_question_asked_again_after_a_correction_is_not_counted(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "A blog post.", _said("Main question?", purpose="Blog post"))
+    confirm_answer(flow, by=HUMAN)
+    _talk(flow, tracker, "How agents tip over.", _said("Which agents?"))
+    confirm_answer(flow, by=HUMAN)
+    assert questions_asked(flow.store) == 3
+    reply, _ = _talk(
+        flow,
+        tracker,
+        "Actually, my first answer: it is for a NIST report.",
+        _said("Which  agents", purpose="NIST report"),  # the same, spacing and "?" aside
+    )
+    # nothing is hidden or rewound: the chat runs on, and the summary takes the correction
+    assert [m.text for m in flow.store.read("chat")][-2:] == [
+        "Actually, my first answer: it is for a NIST report.",
+        "Noted. Is that right?",
+    ]
+    assert [(i.label, i.value) for i in latest_understanding(flow.store)] == [
+        ("Purpose", "NIST report")
+    ]
+    assert reply.questions_asked == 3 and questions_asked(flow.store) == 3
+    assert confirm_answer(flow, by=HUMAN) == "Which  agents"
+    # a different question is a new one
+    _talk(flow, tracker, "LLM agents.", _said("Which years?"))
+    assert questions_asked(flow.store) == 4

@@ -17,6 +17,14 @@ again (#260).
 How to ask, and the framework for the project's review type, come from :mod:`literate.skills`
 (H1-10).
 
+Before each next question the agent checks it understood (H9-1d): it restates the person's answer
+and asks whether that is right, and holds the question (``pending`` on the turn's ``UNDERSTOOD``
+event). :func:`confirm_answer` (the person says yes) posts the held question with no model call; a
+message typed instead is an ordinary turn. A correction never rewinds the conversation: the person
+says in the chat what to change, the agent restates the corrected point, updates its summary and
+asks its question again, and that repeat does not count as a new question. A turn that checks in,
+offers the draft, or has nothing to restate (an empty ``confirm``) asks at once.
+
 :func:`open_interview` starts the conversation for the person (H9-1d): before they have said
 anything, it posts a fixed first question (what the review is for), so the chat never opens empty.
 It costs no model call and counts as the interview's first question.
@@ -30,6 +38,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.attachments import attachments_text
+from literate.core.decisions import require_person
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import ChatMessage, Event
@@ -64,6 +73,12 @@ OPENING_QUESTION = OPENING_MESSAGES[1]
 """The opening's question itself."""
 OPENED = "scoping.opened"
 """The event that records the opening was posted."""
+CONFIRMED = "scoping.confirmed"
+"""The event recording that the person agreed with the agent's restatement of their answer."""
+CONFIRM_REPLY = "Yes, that's right."
+"""The person's yes, as it shows in the chat when they confirm the agent's restatement."""
+CONFIRM_CHECK = "Is that right?"
+"""Added to the agent's restatement when it does not already end with a question."""
 OFFER_TO_DRAFT = "Press Draft the protocol when you are ready."
 """How a ready turn ends once there is nothing left to ask: the extra questions are used up, or the
 person has answered a check-in and the agent is still ready. Asking again would repeat itself."""
@@ -79,7 +94,7 @@ MAX_REPLY = 4000
 INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "confirm": {"type": "string", "minLength": 1, "maxLength": MAX_REPLY, "pattern": r"\S"},
+        "confirm": {"type": "string", "maxLength": MAX_REPLY},
         "question": {"type": "string", "minLength": 1, "maxLength": 600, "pattern": r"\S"},
         "understanding": {
             "type": "array",
@@ -124,12 +139,20 @@ whether you have enough to draft the protocol. If the person says no, you may as
 {EXTRA_QUESTIONS} more, then you must stop asking and offer to draft. "# Questions so far" below
 says how many you have asked and what you may do now.
 
-"confirm" is one or two sentences, in your own words, saying what you took from the person's last
-message. "question" is your next question, a single short question; when "ready" is true, it is
-whether you have enough to draft the protocol now. Once the person has said yes to that, or you
-may not ask more, the person is shown an offer to draft instead of your question, so do not ask
-anything in "confirm" either. The person sees "confirm", then the question;
-do not paste the summary into either, as the person sees "understanding" beside the chat.
+"confirm" is one short sentence (at most about 20 words), in your own words, restating what you
+took from the person's last message so they can say whether you got it right: the person sees it
+first, is asked "Is that right?", and sees your question only after they agree. Restate only when
+their message says something new about the review. When it does not (a yes or no, "not really",
+"I'm not sure", a request to rewrite), set "confirm" to "" and your question is shown at once:
+never restate a no, and never ask them to confirm what they just confirmed. If their last message
+corrects your restatement, or changes anything they said earlier, do not start over: restate the
+corrected point in "confirm", update "understanding", and ask your last question again, word for
+word, unless the correction answers it. "question" is your next question, a single short question
+that moves the interview on; it never asks again whether a restatement is right. When "ready" is
+true, it is whether you have enough to draft the protocol now, and it is asked at once. Once the
+person has said yes to that, or you may not ask more, the person is shown an offer to draft
+instead of your question, so do not ask anything in "confirm" either. Do not paste the summary
+into either, as the person sees "understanding" beside the chat.
 
 Keep "understanding" as the full, current summary of what the person has told you so far, as short
 label/value pairs, using the summary labels "# Method" names; leave a label out until the person
@@ -140,8 +163,9 @@ check in; then your question is whether to draft now. If the person answers that
 starts the draft. Submit with submit_output."""
 
 _CLOSERS = "\\s)\\]\"'\u201d\u2019"  # space, bracket or closing quote
-_NO_QUESTION = {"pattern": f"[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$"}
-"""A ``confirm`` that does not end in a question mark, before any closing bracket or quote."""
+_NO_QUESTION = {"pattern": f"^[{_CLOSERS}]*$|[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$"}
+"""A ``confirm`` that is empty or does not end in a question mark, before any closing bracket or
+quote."""
 _CHECK_IN_RULES: dict[str, Any] = {
     "type": "object",
     "properties": {"ready": {"const": True}, "confirm": _NO_QUESTION},
@@ -175,6 +199,9 @@ class InterviewReply(BaseModel):
     reply: str | None = None
     understanding: tuple[UnderstoodItem, ...] = ()
     ready: bool = False
+    pending: str | None = None
+    """The next question, held until the person confirms the restatement (:func:`confirm_answer`);
+    ``None`` when it was asked at once."""
     questions_asked: int = 0
     """Questions the interview has asked so far, this turn's included."""
     question_limit: int = QUESTION_LIMIT
@@ -261,13 +288,22 @@ def scoping_interview(
             )
         ready = bool(result.output["ready"])
         question = _closing(turns, check_in, ready) or str(result.output["question"]).strip()
-        reply = "\n\n".join([str(result.output["confirm"]).strip(), question])
+        confirm = str(result.output["confirm"]).strip()
+        # the restatement first, on its own: the question waits for the person's yes. A check-in
+        # or an offer to draft asks at once, and so does a turn with nothing to restate.
+        pending = question if confirm and not ready else None
+        if pending and not confirm.endswith(("?", "\uff1f")):
+            confirm = f"{confirm} {CONFIRM_CHECK}"
+        posted = [confirm] if pending else [t for t in (confirm, question) if t]
+        # not counted: a check-in, and the last question asked again after a correction
+        asked = not ready and _is_new_question(question, _last_question(events))
         items = tuple(
             UnderstoodItem(**item)
             for item in result.output["understanding"]
             if not _UNSET.match(item["value"])  # a placeholder is not something understood
         )
-        store.append("chat", ChatMessage(role="agent", text=reply, stage=CHECKPOINT))
+        for said in posted:
+            store.append("chat", ChatMessage(role="agent", text=said, stage=CHECKPOINT))
         store.append(
             "events",
             Event(
@@ -277,18 +313,20 @@ def scoping_interview(
                 data={
                     "understanding": [i.model_dump() for i in items],
                     "ready": ready,
-                    "asked": not ready,  # a check-in is not one of the questions counted
+                    "asked": asked,
                     "question": question,
+                    **({"pending": pending} if pending else {}),
                 },
             ),
         )
         return InterviewReply(
             ok=True,
-            reply=reply,
+            reply="\n\n".join(posted),
             understanding=items,
             ready=ready,
-            questions_asked=sum(turns) + (not ready),
-            question_limit=_question_limit([*turns, not ready]),
+            pending=pending,
+            questions_asked=sum(turns) + asked,
+            question_limit=_question_limit([*turns, asked]),
             stop_reason="completed",
             cost_usd=result.cost_usd,
         )
@@ -316,6 +354,64 @@ def interview_ready(store: Store) -> bool:
     """Whether the latest interview turn said it has enough to draft."""
     events = _interview_events(store)
     return bool(events[-1].data.get("ready", False)) if events else False
+
+
+def _last_question(events: list[Event]) -> str | None:
+    """The question the interview asked (or holds) last; ``None`` before it has asked any, and
+    for a turn recorded before questions were (H9-1d1)."""
+    last = events[-1].data.get("question") if events else None
+    return last if isinstance(last, str) else None
+
+
+def _is_new_question(question: str, last: str | None) -> bool:
+    """Whether ``question`` counts as a new one: not the last question asked again (case, spacing
+    and final punctuation aside)."""
+    return last is None or _normal(question) != _normal(last)
+
+
+def _normal(text: str) -> str:
+    return " ".join(text.lower().split()).rstrip("?. ")
+
+
+def pending_question(store: Store) -> str | None:
+    """The question the agent holds until the person confirms its restatement; ``None`` when there
+    is none: it was confirmed, the person has written since, or the turn asked at once."""
+    events = store.read("events")
+    at = next((n for n in range(len(events) - 1, -1, -1) if events[n].kind == UNDERSTOOD), None)
+    if at is None or not isinstance(events[at].data.get("pending"), str):
+        return None
+    held = events[at]
+    if any(e.kind == CONFIRMED for e in events[at + 1 :]):
+        return None
+    if any(m.role == "user" and m.time > held.time for m in _scoping_chat(store)):
+        return None
+    return str(held.data["pending"])
+
+
+def confirm_answer(flow: ProjectFlow, by: str) -> str | None:
+    """The person agrees with the agent's restatement: post their yes (:data:`CONFIRM_REPLY`, as
+    their own chat message) and the held question, with no model call, and return the question.
+    Returns ``None``, changing nothing, when no question is held, the project is not at scoping,
+    or the draft awaits review or is approved.
+
+    Raises:
+        DecisionError: ``by`` is not a person's id. Nothing is written.
+    """
+    require_person(by)
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status in (
+        "awaiting_review",
+        "approved",
+    ):
+        return None
+    store = flow.store
+    question = pending_question(store)
+    if question is None:
+        return None
+    store.append("events", Event(kind=CONFIRMED, stage=CHECKPOINT, by=by))
+    store.append("chat", ChatMessage(role="user", text=CONFIRM_REPLY, stage=CHECKPOINT))
+    store.append("chat", ChatMessage(role="agent", text=question, stage=CHECKPOINT))
+    return question
 
 
 def open_interview(flow: ProjectFlow) -> tuple[str, ...] | None:
