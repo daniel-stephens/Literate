@@ -54,18 +54,22 @@ def test_no_transaction_is_held_under_the_lock(transactional_db: None) -> None:
 
 
 def _end_session(pid: int) -> None:
-    """End the Postgres session ``pid`` from another connection, as a lost connection would."""
+    """End the Postgres session ``pid`` from another connection, as a lost connection would;
+    returns once the session is gone (the timeout makes ``pg_terminate_backend`` wait)."""
+    ended: list[bool] = []
 
     def end() -> None:
         try:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT pg_terminate_backend(%s)", [pid])
+                cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [pid])
+                ended.append(bool(cursor.fetchone()[0]))
         finally:
             connections.close_all()
 
     thread = threading.Thread(target=end)
     thread.start()
     thread.join(timeout=10)
+    assert ended == [True]
 
 
 def test_a_release_that_fails_closes_the_session_which_frees_the_lock(
