@@ -7,7 +7,7 @@ file's SHA-256, so the same bytes uploaded twice are one paper. Every outcome is
 paper. Ported in part from the prototype's ``documents/services/ingestion_service.py``.
 
 A PDF of a paper imported from a database export (H8-2) attaches to that record instead of becoming
-a new paper (:func:`imported_match`): the record gains the file and its page text, and an
+a new paper (:func:`Library.match`): the record gains the file and its page text, and an
 ``ingest.attached`` event (not ``ingest.done``: PRISMA does not count it as a new record) names the
 ``import_run_id`` and the ``upload_id`` the bytes would have had.
 """
@@ -180,21 +180,21 @@ class Library:
     def _load(self) -> None:
         """Read the papers, at the first question asked: inside the first job of a batch, so a
         record that cannot be read fails that job and is recorded like any other failure."""
-        if not self._loaded:
-            self._loaded = True
-            for paper_id in self._store.list_papers():
-                self.wrote(self._store.read_paper(paper_id))
+        if self._loaded:
+            return
+        # into fresh tables, kept only when every paper was read: after a failure the index is
+        # still unloaded, so the next job reads again and fails with its own recorded error
+        # (a partial index would let it miss a match and report success)
+        waiting: dict[str, PaperRecord] = {}
+        holders: dict[str, str] = {}
+        for paper_id in self._store.list_papers():
+            _index(self._store.read_paper(paper_id), waiting, holders)
+        self._waiting, self._holders, self._loaded = waiting, holders, True
 
     def wrote(self, paper: PaperRecord) -> None:
         """Take in ``paper`` as it was just written (or read)."""
         self._load()
-        upload_id = paper.external_ids.get(UPLOAD_ID)
-        if upload_id:
-            self._holders[upload_id] = paper.id
-        if paper.found_via.startswith(IMPORTED) and paper.text_path is None:
-            self._waiting[paper.id] = paper
-        else:
-            self._waiting.pop(paper.id, None)
+        _index(paper, self._waiting, self._holders)
 
     def holder(self, upload_id: str) -> str | None:
         """The imported paper that already holds the PDF whose bytes have the id ``upload_id``."""
@@ -242,11 +242,15 @@ class Library:
         return by_title[0] if len(by_title) == 1 else None
 
 
-def imported_match(
-    store: Store, doi: str | None, title: str | None, year: int | None
-) -> PaperRecord | None:
-    """:meth:`Library.match` over the project's papers as they are now."""
-    return Library(store).match(doi, title, year)
+def _index(paper: PaperRecord, waiting: dict[str, PaperRecord], holders: dict[str, str]) -> None:
+    """Put ``paper`` into a :class:`Library`'s two tables."""
+    upload_id = paper.external_ids.get(UPLOAD_ID)
+    if upload_id:
+        holders[upload_id] = paper.id
+    if paper.found_via.startswith(IMPORTED) and paper.text_path is None:
+        waiting[paper.id] = paper
+    else:
+        waiting.pop(paper.id, None)
 
 
 def _event(store: Store, kind: str, by: str, data: dict[str, object]) -> None:

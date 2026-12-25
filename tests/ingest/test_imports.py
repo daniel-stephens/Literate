@@ -345,18 +345,48 @@ def test_a_match_is_written_on_the_record_as_it_is_now(flow: ProjectFlow, tmp_pa
     assert flow.store.read_paper(papers[doi]).text_path == "text/elsewhere.pages.json"
 
 
-def test_a_record_that_cannot_be_read_fails_the_ingest_job_not_the_upload(
+def test_a_record_that_cannot_be_read_fails_every_ingest_job_of_the_batch(
     flow: ProjectFlow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#397 R1-3: the index is read inside the first job, so the failure is recorded per file."""
+    """#397: the index is read inside the jobs, so the failure is recorded per file; and a failed
+    read leaves no partial index, so a later PDF of the batch fails too and does not become a
+    second paper for a record it would have matched."""
     _import(flow, "scopus.ris")
-    pdf = _pdf(tmp_path, "one.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
+    ids = sorted(flow.store.list_papers())
+    by_doi = {flow.store.read_paper(i).doi: i for i in ids}
+    target = by_doi["10.5555/eml.2022.0011"]
+    bad = (
+        next(i for i in ids if i != target and ids.index(i) < ids.index(target))
+        if (ids.index(target) > 0)
+        else None
+    )
+    if bad is None:  # the target sorts first: break the record after it and upload it second
+        bad = ids[1]
+    other = _pdf(tmp_path, "a-other.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
+    match = _pdf(
+        tmp_path,
+        "b-match.pdf",
+        [
+            "Reporting Search Strategies in Software Engineering Reviews",
+            "Imogen Tarrant, Example University",
+            "Abstract",
+            "Text.",
+        ],
+    )
+    store_type = type(flow.store)
+    real = store_type.read_paper
 
-    def broken(self: object, paper_id: str) -> None:
-        raise RuntimeError(f"{paper_id} cannot be read")
+    def broken(self: object, paper_id: str):  # type: ignore[no-untyped-def]
+        if paper_id == bad:
+            raise RuntimeError(f"{paper_id} cannot be read")
+        return real(self, paper_id)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(type(flow.store), "read_paper", broken)
-    upload = upload_files(flow, [pdf], by=HUMAN)
+    monkeypatch.setattr(store_type, "read_paper", broken)
+    upload = upload_files(flow, [other, match], by=HUMAN)
     monkeypatch.undo()
-    assert not upload.items[0].ok and "cannot be read" in (upload.items[0].error or "")
-    assert [e.data.get("error", "") for e in flow.store.read("events") if e.kind == "job.failed"]
+    assert [i.ok for i in upload.items] == [False, False]
+    assert all("cannot be read" in (i.error or "") for i in upload.items)
+    assert sorted(flow.store.list_papers()) == ids  # no paper added, none doubled
+    assert flow.store.read_paper(target).text_path is None
+    failed = [e for e in flow.store.read("events") if e.kind == "job.failed"]
+    assert len(failed) == 2
