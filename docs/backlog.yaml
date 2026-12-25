@@ -27,13 +27,16 @@ items:
     title: "Small page changes: Go to Filter, protocol panel, Review full screen, minimise the chat"
     milestone: H9
     depends_on: []
-    status: todo
+    status: done
+    issue: 721
+    pr: 723
   - id: H9-1d
     title: "The scoping interview rework, with Explore reading the chat"
     milestone: H9
     depends_on: []
-    status: open
+    status: done
     issue: 655
+    pr: 749
   - id: H9-2
     title: "Counts agree everywhere"
     milestone: H9
@@ -258,8 +261,9 @@ items:
     title: "A progress bar on every stage page"
     milestone: H13
     depends_on: [H14-1]
-    status: open
+    status: done
     issue: 677
+    pr: 706
   - id: H13-4
     title: "Attempts: save, branch and return"
     milestone: H13
@@ -287,13 +291,16 @@ items:
     title: "A protocol page across every stage"
     milestone: H13
     depends_on: [H14-1]
-    status: open
+    status: done
     issue: 689
+    pr: 731
   - id: H13-8
     title: "A metadata view of the gathered papers"
     milestone: H13
     depends_on: [H14-1]
-    status: todo
+    status: done
+    issue: 692
+    pr: 717
   - id: H13-9
     title: "A measured miss rate in the methods section"
     milestone: H13
@@ -341,7 +348,8 @@ items:
     title: "A folder per feature, a data-fetching layer, shared components"
     milestone: H14
     depends_on: [H14-1]
-    status: todo
+    status: open
+    issue: 694
   - id: H14-3
     title: "Speed: code on demand, visible rows only, quiet live updates"
     milestone: H14

@@ -247,3 +247,42 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-24 22:54Z | #642 H13-13a1 | #641 | 2 | Eval helpers: planted instructions, a coin-flip weak model, cost-in-range. | 8.94 |
 | 2026-12-24 23:25Z | #640 H13-13a | #643 | 1 | `make eval-features`. Live: planted instructions pass; model check and cost estimate fail narrowly. | 9.07 |
 | 2026-12-25 00:12Z | #647 H13-13b1 | #646 | 1 | `make eval-search`, query half. Live: the left-out perspective was not named. | 9.09 |
+| 2026-12-25 00:48Z | #645 H13-13b2 | #648 | 2 | Gap eval: planted gap found, 0 false gaps, but the full set raises it too. | 9.09 |
+| 2026-12-25 01:27Z | #589 H14-1a | #650 | 1 | UI session. The route table and the router, the H14-1 contract. | 9.09 |
+| 2026-12-25 02:05Z | #651 H13-13c | #652 | 1 | Claims and difficult-PDF evals. Live: 26% of quotes not found (fails 10%); PDFs all 1.0. Review estimate ~3× low. | 9.47 |
+| 2026-12-25 02:50Z | #655 H9-1d1 | #662 | 1 | Pages session. The scoping chat starts itself; Explore reads it. | 9.47 |
+| 2026-12-25 03:04Z | #654 H14-1b | #664 | 2 | UI session. An address per review and stage. Unblocks H13-3/7/8. | 9.47 |
+| 2026-12-25 03:13Z | #656 quotes | #665 | 3 | Quality session. Unfound quotes 26% → 6% (one-passage quotes, a repair run). | 9.96 |
+| 2026-12-25 03:13Z | #666 estimate | #670 | 1 | Quality session. The review estimate is sized from the papers' text; real runs now fall inside it. | 9.96 |
+| 2026-12-25 03:19Z | #663 H13-13d1 | #671 | 1 | Replication eval, finds: 17% and 9% of the reviews' studies on the old query prompt. | 9.97 |
+| 2026-12-25 03:26Z | #638 tech debt | #674 | 1 | Quality session. Decision notes collect oldest first; #649 too. | 9.97 |
+| 2026-12-25 03:48Z | #660 H9-1d2 | #673 | 2 | Pages session. The scoping agent checks it understood before asking on. | 9.97 |
+| 2026-12-25 03:53Z | #631 tech debt | #676 | 1 | Quality session. Attempts find every maker in one query. | 9.97 |
+| 2026-12-25 04:11Z | #685 bug | #686 | 1 | Quality session. The flaky scan fixture: fixed PDF dates. | 10.12 |
+| 2026-12-25 04:26Z | #577 tech debt | #684 | 1 | Quality session. Every project keeps an active owner; admin logouts recorded. | 10.12 |
+| 2026-12-25 04:40Z | #667 H14-1c1 | #680 | 2 | UI session. The layout frame: header, facts band, stages down the left. | 10.12 |
+| 2026-12-25 04:43Z | #657 H13-13d2 | #688 | 2 | Replication eval, keeps: 98% and 89% of included studies kept, 0 unjudged. H13-13 done. | 11.24 |
+| 2026-12-25 05:32Z | #678 query agent | #683 | 2 | Quality session. Core concepts and stems, so the search finds the included studies. | 21.30 |
+| 2026-12-25 07:12Z | #546 tech debt | #705 | 1 | Quality session. One prefix for the log-in settings; a lighter oversize-upload test (part of #546). | 21.30 |
+| 2026-12-25 07:12Z | #471 tech debt | #700 | 2 | Quality session. A generic health 503 outside dev; tests of dev-db.sh. | 21.30 |
+| 2026-12-25 07:13Z | #669 H9-1d3 | #687 | 4 | Pages session. The scoping interview quotes the person's words, explains its questions and gives a recommendation when asked. | 21.30 |
+| 2026-12-25 07:43Z | #679 H13-3b | #706 | 1 | Pages session. A progress bar at the top of each stage page that works through papers. | 21.30 |
+| 2026-12-25 07:44Z | #694 H14-2a | #701 | 1 | UI session. A data-fetching hook (useLoad), with two panels on it. | 21.30 |
+| 2026-12-25 08:14Z | #707 query agent | #708 | 2 | Quality session. Tell the agent the query length limit. | 21.30 |
+| 2026-12-25 08:26Z | #672 H9-1d4 | #710 | 2 | Pages session. The person edits a summary line or an earlier answer in the scoping interview. | 21.30 |
+| 2026-12-25 08:38Z | #532 tech debt | #711 | 2 | Quality session. End copied queued jobs through the server's own command. | 21.30 |
+| 2026-12-25 08:38Z | #692 H13-8 | #717 | 2 | Pages session. What the library holds: the gathered papers by year, venue, author, source and how found. | 21.30 |
+| 2026-12-25 08:39Z | #714 H14-2b | #718 | 1 | UI session. Five self-contained components load with useLoad. | 21.30 |
+| 2026-12-25 09:05Z | #489 tech debt | #720 | 1 | Quality session. Test the write lock's failed release. | 21.30 |
+| 2026-12-25 09:08Z | #689 H13-7a | #702 | 4 | Pages session. The protocol's versions and what each stage did under each (server). | 21.30 |
+| 2026-12-25 09:08Z | #712 synthesis | #713 | 2 | Head-to-head session. Findings with counts and detail; a call per question behind a switch. | 21.30 |
+| 2026-12-25 09:13Z | #482 tech debt | #719 | 2 | Quality session. Replace an attachment in one step in both stores. | 21.30 |
+| 2026-12-25 09:15Z | #668 tech debt | #727 | 2 | Pages session. A chat history that starts with the agent, in the non-OpenAI runtimes. | 21.30 |
+| 2026-12-25 09:32Z | #681 H14-1c2 | #693 | 4 | UI session. The agent panel on the right on every stage, with a way to hide it. | 21.30 |
+| 2026-12-25 09:36Z | #721 H9-1c | #723 | 2 | Pages session. Gather leads on to Filter; the Review table can fill the window. | 21.30 |
+| 2026-12-25 09:43Z | #424 tech debt | #733 | 1 | Quality session. A plain correction message for a pattern rule. | 21.30 |
+| 2026-12-25 09:49Z | #722 H14-2c1 | #730 | 2 | UI session. A shared Dialog component that keeps Tab inside, with three dialogs on it. | 21.30 |
+| 2026-12-25 09:56Z | #417 tech debt | #732 | 1 | Quality session. Test that availability.zip holds the PRISMA 2020 checklist. | 21.30 |
+| 2026-12-25 10:06Z | #513 tech debt | #729 | 2 | Quality session. Write a job's end late after a long outage; fail a half-recorded failure's checkpoint. | 21.30 |
+| 2026-12-25 12:12Z | #697 H9-1d3b | #734 | 2 | Pages session. Asked for its view, the scoping agent must give a recommendation. | 21.30 |
+| 2026-12-25 12:13Z | #448 tech debt | #739 | 1 | Quality session. One place for the schema-breach wording; test the correction sent. | 21.30 |
