@@ -331,6 +331,16 @@ def test_a_failed_plan_run_writes_only_its_reason(
         ({"a": "pseudo-randomized experiment"}, "low"),
         ({"a": "randomized experiment; randomization unclear"}, "low"),
         ({"a": "randomized"}, "low"),  # no design word: not counted
+        # #420: a negation about something else does not undo the randomization
+        ({"a": "RCT, no blinding"}, "high"),
+        ({"a": "randomized controlled trial without a placebo arm"}, "high"),
+        ({"a": "No blinding; randomised controlled trial"}, "high"),
+        ({"a": "Randomized experiment (not double-blind)"}, "high"),
+        # one just before the phrase, or about the randomization itself, still does
+        ({"a": "cohort study, not a truly randomized trial"}, "low"),
+        ({"a": "unclear whether randomised trial"}, "low"),
+        ({"a": "controlled trial with no randomization, called an RCT"}, "low"),
+        ({"a": "a trial without randomization (not an RCT)"}, "low"),
         ({"a": "case study"}, "low"),
         ({"a": None}, "low"),
     ],

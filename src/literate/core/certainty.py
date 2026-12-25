@@ -60,8 +60,35 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=2000, pattern=r
 _RANDOMIZED = re.compile(
     r"\brandomi[sz]ed\s+(controlled\s+)?(trial|experiment|study)\b|\brcts?\b", re.IGNORECASE
 )
-_NEGATED = re.compile(r"\b(non|not|no|quasi|pseudo|without|unclear)\b", re.IGNORECASE)
-"""A design counts as randomized only on a positive phrase with no negation anywhere in it."""
+_NEGATED = re.compile(
+    r"\b(non|not|no|quasi|pseudo|without|unclear)\b[\s-]*(?:\w+[\s-]+){0,2}$", re.IGNORECASE
+)
+"""A negation just before a randomization phrase: the word itself, then at most two more words
+("not a truly randomized trial"), up to the phrase."""
+_CLAUSE_END = re.compile(r"[,;:.()]")
+_DOUBTED = re.compile(
+    r"\brandomi[sz]ation\b[^,;:.()]*\b(unclear|not|no|absent|failed|inadequate)\b"
+    r"|\b(unclear|no|without|inadequate)\b[^,;:.()]*\brandomi[sz]ation\b",
+    re.IGNORECASE,
+)
+"""The randomization itself called into doubt anywhere in the design ("randomization unclear",
+"no randomization"): the design then does not count as randomized."""
+
+
+def is_randomized(design: str) -> bool:
+    """Whether ``design`` names a randomized experiment: a positive phrase (:data:`_RANDOMIZED`)
+    that is not negated in its own clause just before it. So "non-randomized trial", "quasi
+    randomised study" and "cohort study, not an RCT" are not randomized, while "RCT, no blinding"
+    and "randomized controlled trial without a placebo arm" are: there the negation is about
+    something else (#420). A design that doubts its own randomization ("randomization unclear")
+    is not randomized either."""
+    if _DOUBTED.search(design):
+        return False
+    for found in _RANDOMIZED.finditer(design):
+        clause = _CLAUSE_END.split(design[: found.start()])[-1]
+        if not _NEGATED.search(clause):
+            return True
+    return False
 
 
 class CertaintyError(ValueError):
@@ -133,11 +160,7 @@ def starting_level(designs: dict[str, str | None]) -> tuple[Level, str]:
     2008, section 5.2, p. 851); the body starts high only when every study is randomized. A study
     with no recorded design counts as not randomized, and the reason says so."""
     unknown = [s for s, d in designs.items() if d is None]
-    randomized = [
-        s
-        for s, d in designs.items()
-        if d is not None and _RANDOMIZED.search(d) and not _NEGATED.search(d)
-    ]
+    randomized = [s for s, d in designs.items() if d is not None and is_randomized(d)]
     if designs and len(randomized) == len(designs):
         return "high", "every study is a randomized experiment"
     reason = f"{len(designs) - len(randomized)} of {len(designs)} studies are not randomized"
@@ -276,6 +299,9 @@ def output_rules(
     names = names or {}
     back = {r: h for h, r in names.items()}
     rob: dict[str, Any]
+    # One rule for every row: rated whenever the project has any appraisal record. The final check
+    # (certainty_from_output) asks per row; the two agree because the appraisal gate requires
+    # every included study appraised before synthesis, so a row's studies all have records (#420).
     if not appraisals:
         rob = {"properties": {"rating": {"const": "not_assessed"}}}
     else:
