@@ -1194,6 +1194,17 @@ same weight. Class names are global, so a component's classes carry its own name
 component). `ProtocolPage.css` (H13-7b) and `components/Dialog.css` are the two so far; the
 existing rules leave `index.css` feature by feature with the folder moves.
 
+### Scoping with a draft to check (H14-1e, #834)
+
+While Scoping is the stage in hand and its drafted protocol awaits the person's check
+(`checking` in `StageView.tsx`), the page follows the Ink mock-up's "Draft to check": the
+next-step box gives way to one line on what to do and a trail of scoping's three steps (Talk it
+through, Check the draft, Approve); **Edit protocol** is in the head of the protocol it edits
+(`ProtocolDocument`'s `actions` slot); and the decision bar is one line, `.dock.slim`: Approve
+scoping, the note for the agent, Send back, with "Your approval is recorded with your name." under
+it. Every other state and stage keeps the next-step box and the two-row bar. The styles are in
+`StageView.css`.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
