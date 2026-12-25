@@ -263,7 +263,10 @@ def test_the_run_refuses_a_repeated_review_and_a_file_naming_another(
 
 
 def test_the_command_writes_the_result(
-    tmp_path: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     from literate.cli import main
 
@@ -274,6 +277,7 @@ def test_the_command_writes_the_result(
     assert main(["--projects-dir", str(tmp_path / "p"), "eval-replication", *args]) == 0
     result = ReplicationResult.model_validate_json(out.read_text())
     assert result.reviews[0].shares.finds == 0.75 and result.sample == 150
+    assert "Tiny_2020_unjudged: 0" in capsys.readouterr().out  # the count is printed (#695)
     assert (
         main(["eval-replication", "--fetch", "--reviews", "Tiny_2020", "--folder", str(folder)])
         == 0
@@ -348,22 +352,57 @@ def test_a_screening_that_judges_nothing_stops_the_run(tmp_path: Path, folder: P
     result = run_replication(
         tmp_path / "p", folder, ["Tiny_2020"], _failing_on(None), model="fake-1", sample=10
     )
-    assert result.reviews == ()
-    assert result.stopped == "Tiny_2020: EvalError: the filter agent judged none of the 10 papers"
-
-
-def test_a_budget_stop_in_the_screening_keeps_the_finds(
-    tmp_path: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """#688 R1-2: the paid finds stand, the keeps are None, and the stop is recorded."""
-
-    def stop(*args: Any) -> dict[str, str | None]:
-        raise EvalError("the budget stopped the screening at WA")
-
-    monkeypatch.setattr("literate.eval_replication._screen", stop)
-    result = _run(tmp_path, folder, sample=10)
+    # #695: the run stops, and the finds it paid for are kept, with the keeps unknown
     (review,) = result.reviews
     assert review.shares.finds == 0.75 and review.concepts and review.queries
     assert review.shares.keeps is None and review.shares.combined is None
-    assert review.screening_stopped == "EvalError: the budget stopped the screening at WA"
-    assert result.stopped == "Tiny_2020: EvalError: the budget stopped the screening at WA"
+    why = "EvalError: the filter agent judged none of the 10 papers"
+    assert review.screening_stopped == why and result.stopped == f"Tiny_2020: {why}"
+
+
+def test_a_budget_that_runs_out_part_way_through_screening_keeps_the_finds_and_the_spend(
+    tmp_path: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#695: a real budget stop, on a priced model with the fake runtime: the query agent's run
+    and the first screenings are paid, then the budget refuses the next call."""
+    priced = "gpt-4o-mini"
+
+    def runtime(tracker: Any) -> FakeRuntime:
+        return FakeRuntime(_script, tracker, model=priced)
+
+    def run(name: str) -> ReplicationResult:
+        return run_replication(
+            tmp_path / name, folder, ["Tiny_2020"], runtime, model=priced, sample=10, max_usd=5.0
+        )
+
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "5")
+    whole = run("whole")  # with room for everything: what each part costs
+    (full,) = whole.reviews
+    query_usd, screen_usd = (e.spent_usd for e in full.cost_estimate)
+    assert whole.stopped is None and query_usd > 0 and screen_usd > 0
+
+    # The tracker refuses a call whose estimate would pass the budget, and the estimate is larger
+    # than what a call then costs, so the budget that stops the screening part way is found by
+    # halving: too little and the query agent cannot run, too much and everything is screened.
+    low, high = 0.0, 5.0
+    result = whole
+    for attempt in range(40):
+        budget = (low + high) / 2
+        monkeypatch.setenv("LITERATE_BUDGET_USD", repr(budget))
+        result = run(f"try-{attempt}")
+        if not result.reviews:
+            low = budget
+        elif result.stopped is None:
+            high = budget
+        else:
+            break
+    (review,) = result.reviews
+    assert review.shares.finds == 0.75 and review.concepts  # the paid finds stand
+    assert review.shares.keeps is None and review.shares.combined is None
+    assert review.screening_stopped is not None and "budget" in review.screening_stopped
+    assert result.stopped == f"Tiny_2020: {review.screening_stopped}"
+    spent_query, spent_screen = (e.spent_usd for e in review.cost_estimate)
+    assert spent_query == query_usd and 0 < spent_screen < screen_usd  # stopped part way
+    assert review.cost_usd == pytest.approx(spent_query + spent_screen)
+    assert result.total_cost_usd == pytest.approx(review.cost_usd)
+    assert review.cost_usd <= budget  # the budget was never passed

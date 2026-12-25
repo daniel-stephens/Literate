@@ -1227,6 +1227,7 @@ def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
     for review in result.reviews:
         out.fact(review.key, review.shares.model_dump())
         out.fact(f"{review.key}_matched", review.matched)
+        out.fact(f"{review.key}_unjudged", len(review.unjudged))
     out.fact("estimate_high_usd", result.estimate_high_usd)
     out.fact("total_cost_usd", result.total_cost_usd)
     if result.stopped is None:

@@ -542,7 +542,8 @@ def _one(
     except EvalError as exc:  # the budget: the finds stand, the keeps are unknown
         decided, halted = None, f"EvalError: {exc}"
     if decided is not None and all(decided.get(p) is None for p in ids):
-        raise EvalError(f"the filter agent judged none of the {len(ids)} papers")
+        # nothing to divide by, but the finds are paid for: they stand, as at a budget stop (#695)
+        decided, halted = None, f"EvalError: the filter agent judged none of the {len(ids)} papers"
     spent = (round(tracker.spent_usd, 6), round(screening.spent_usd, 6))
     sampled = [r.id for r in plan.papers if not r.included]
     unjudged = (
