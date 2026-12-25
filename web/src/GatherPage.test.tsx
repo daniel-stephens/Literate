@@ -319,18 +319,18 @@ describe("Gather page", () => {
     expect(screen.queryByRole("heading", { name: /^Your papers/ })).not.toBeInTheDocument();
   });
 
-  it("asks for a name before uploading on the Project page", async () => {
+  it("says the role is read-only, not to upload, on the Project page", async () => {
     server({ status: status("project", "not_started"), draft: null });
     render(<StageView slug="demo" person=" " />);
     expect(await screen.findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
-    expect(screen.getByText("Add PDFs").closest("label")).toHaveAttribute("title", "Your role in this review is read-only.");
+    expect(screen.getByText("Add PDFs").closest("label")).toHaveAttribute("title", "Your role in this review is read-only, so you cannot upload.");
     expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
 
-  it("asks for a name before uploading", async () => {
+  it("says the role is read-only, not to upload", async () => {
     server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather(" ");
-    expect((await screen.findByText("Add PDFs")).closest("label")).toHaveAttribute("title", "Your role in this review is read-only.");
+    expect((await screen.findByText("Add PDFs")).closest("label")).toHaveAttribute("title", "Your role in this review is read-only, so you cannot upload.");
     expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
 

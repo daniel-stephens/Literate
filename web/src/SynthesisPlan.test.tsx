@@ -274,7 +274,7 @@ describe("Certainty (adapted from GRADE)", () => {
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     const override = within(defects).getByRole("button", { name: "Override" });
     expect(override).toBeDisabled();
-    expect(within(defects).getByText("An override needs your name and a reason.")).toBeInTheDocument();
+    expect(within(defects).getByText("An override needs a reason.")).toBeInTheDocument();
     await userEvent.selectOptions(within(defects).getByLabelText("Certainty for Defects"), "moderate");
     await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "large consistent effect");
     await userEvent.click(override);

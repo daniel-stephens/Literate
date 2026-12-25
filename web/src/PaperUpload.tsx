@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, PAPER_CHANGED, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
-import { useCanAct, cannot, READ_ONLY } from "./access";
+import { useCanAct, cannot } from "./access";
 
 type Item = UploadResult["items"][number];
 
@@ -54,7 +54,7 @@ function UploadButton({ person, progress, upload }: { person: string; progress: 
   const named = useCanAct(person);
   return (
     <>
-      <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`} title={named ? undefined : READ_ONLY}>
+      <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`} title={named ? undefined : cannot("upload")}>
         <input
           ref={input}
           type="file"

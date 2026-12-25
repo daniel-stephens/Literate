@@ -232,7 +232,7 @@ describe("PaperViewer: typing in a missing abstract", () => {
     expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
   });
 
-  it("asks for a name before saving, and offers nothing to edit outside the library", async () => {
+  it("says the role is read-only before saving, and offers nothing to edit outside the library", async () => {
     stub({ "/projects/demo/papers/p-2": BARE });
     const { unmount } = render(<PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="" />);
     await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
