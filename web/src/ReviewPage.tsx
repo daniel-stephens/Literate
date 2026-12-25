@@ -76,6 +76,8 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const [editOpen, setEditOpen] = useState(false); // an open edit in the workspace holds the view
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // a check the server refused, with the cell it was made on (#738)
+  const [refused, setRefused] = useState<{ cell: CellRef; message: string } | null>(null);
   const [reload, setReload] = useState(0);
 
   const current = status.checkpoint === "review";
@@ -128,7 +130,13 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
 
   function step(direction: 1 | -1) {
     const next = direction === 1 ? nextCell(rows, open) : previousCell(rows, open);
-    if (next) setOpen(next);
+    if (next) openCellAt(next);
+  }
+
+  /** Open a cell's evidence; a refusal shown for the cell before it is not this cell's. */
+  function openCellAt(cell: CellRef) {
+    setRefused(null);
+    setOpen(cell);
   }
 
   async function act(work: () => Promise<unknown>, message: string) {
@@ -136,6 +144,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
     const done = open;
     setBusy(true);
     setError(null);
+    setRefused(null);
     try {
       await work();
       setNotice(message);
@@ -143,7 +152,8 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
       setReload((n) => n + 1);
       onChanged();
     } catch (err) {
-      setError((err as Error).message);
+      // kept with its cell: the panel of another cell, opened meanwhile, does not show it
+      setRefused({ cell: done, message: (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -229,6 +239,11 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
 
   const ready = reviewReadiness(rows, facts);
   // what an action answered, or why it was refused
+  // the refusal of the cell whose panel is up (the same condition the panel renders on)
+  const panelRefusal =
+    refused !== null && open !== null && openRow !== null && openCell !== null && refused.cell.paper === open.paper && refused.cell.question === open.question
+      ? refused.message
+      : null;
   const messages = (
     <>
       {notice && (
@@ -239,6 +254,13 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
       {error && (
         <p className="error" role="alert">
           {error}
+        </p>
+      )}
+      {/* a refused check is said by the evidence panel while that cell's panel is up: the page is
+          behind it (#738). Otherwise it is said here. */}
+      {refused && panelRefusal === null && (
+        <p className="error" role="alert">
+          {refused.message}
         </p>
       )}
     </>
@@ -327,7 +349,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           ) : shown.length === 0 ? (
             <p className="quiet">{shownChip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
           ) : (
-            <Grid rows={shown} onOpen={setOpen} />
+            <Grid rows={shown} onOpen={openCellAt} />
           )}
           {layout === "papers" && editable && !named && <p className="hint">Enter your name at the top to check answers.</p>}
           {layout === "table" && (
@@ -353,6 +375,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           named={named}
           busy={busy}
           person={person}
+          error={panelRefusal}
           onClose={() => setOpen(null)}
           onVerify={verify}
           onAnswer={save}

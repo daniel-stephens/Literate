@@ -392,8 +392,8 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
     expect(card).not.toHaveClass("full");
   });
 
-  it("shows a refused check inside the full-screen table, where it can be seen", async () => {
-    // review of #723, R1-1: the page's own message is behind the table when it fills the window
+  it("shows a refused check in the evidence panel, then in the full-screen table, then on the page", async () => {
+    // #738 (review of #723): the panel covers the page, so it says the refusal itself
     server("awaiting_review", ANSWERED); // no route for the verify: the server refuses it
     const grid = await open();
     const card = screen.getByRole("region", { name: "Answers" });
@@ -403,11 +403,54 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
     await userEvent.click(within(panel).getByRole("button", { name: /^Verify/ }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/unexpected|not in this test|404/i);
-    expect(card).toContainElement(alert);
-    // out of full screen the message is on the page again, above the table
-    await userEvent.keyboard("{Escape}{Escape}");
+    expect(panel).toContainElement(alert); // in the panel, and only there
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    // the panel is closed: the message is in the table that fills the window
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(card).toContainElement(screen.getByRole("alert"));
+    // out of full screen it is on the page, above the table
+    await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(card).not.toHaveClass("full"));
     expect(card).not.toContainElement(screen.getByRole("alert"));
+  });
+
+  it("shows a refused correction beside its open form, and Next leaves it behind", async () => {
+    // review of #746, R1-3: no route for the save, so the server refuses it
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Correct" }));
+    const form = within(panel).getByRole("form", { name: "Your answer" });
+    await userEvent.selectOptions(within(form).getByLabelText("Answer"), "Other");
+    await userEvent.click(within(form).getByRole("button", { name: "Save my answer" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(/unexpected/);
+    expect(within(panel).getByRole("form", { name: "Your answer" })).toBeInTheDocument(); // the form is still open
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a refused Not reported in the panel", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q1 for Second paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Not reported" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(/unexpected/);
+  });
+
+  it("does not carry a refusal over to another answer's evidence", async () => {
+    server("awaiting_review", ANSWERED);
+    const grid = await open();
+    await userEvent.click(within(grid).getByRole("button", { name: "Q1 for Second paper, needs your check" }));
+    const panel = await screen.findByRole("dialog");
+    await userEvent.click(within(panel).getByRole("button", { name: /^Verify/ }));
+    expect(await within(panel).findByRole("alert")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(grid).getByRole("button", { name: "Q2 for Second paper" }));
+    const other = await screen.findByRole("dialog");
+    expect(within(other).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("leaves full screen when the person chooses Paper by paper, and does not come back to it", async () => {
