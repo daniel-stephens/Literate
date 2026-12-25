@@ -992,6 +992,22 @@ Tests (Vitest, jsdom, Testing Library) stub `fetch`; none needs the API or the n
 `make web-check` (part of `make check`) runs `npm run lint && npm run build && npm test`; `make setup`
 runs `npm ci`; CI installs Node 24.
 
+### Routes (`web/src/routes.ts`, H14-1a)
+
+The route table of SPEC §3.9 in code, and the contract the rest of H14-1 builds on. A `Route` is
+`home`, `review` (a `slug` and a `stage`, `null` for the stage the review is at), `data-use` or
+`not-found` (with the path that matched nothing). `parseRoute(pathname)` reads a path and
+`routePath(route)` writes one; each undoes the other, the slug is encoded as one part of the path, and
+a trailing slash makes no difference. A stage in a path is checked against the known stage ids only:
+whether the review's type uses it, or has reached it, is decided by the page, which has the status.
+`legacyHashRoute(hash)` reads the review an old link names (`/#demo`). `navigate(route, { replace })`
+changes the address with the History API (no page load) and `useRoute()` gives a component the
+current route, following `navigate`, Back and Forward. `linkProps(route)` gives an `<a>` its `href`
+and a click handler that leaves modified clicks to the browser, so a page opens in a new tab.
+There is no router library (`decisions/589.md`). The server needs no change: it already answers
+`index.html` for every path outside `/api`, `/admin` and `/static`. Until H14-1b wires `App.tsx` and
+`main.tsx` to this module, the app still keeps the chosen review in the URL hash.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
