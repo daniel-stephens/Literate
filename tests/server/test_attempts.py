@@ -155,6 +155,33 @@ def test_the_family_lists_the_root_and_nested_attempts(backend: ApiBackend) -> N
     assert {r["username"]: r["role"] for r in roles} == {TEST_USER: "owner", "ana": "reviewer"}
 
 
+def test_the_family_finds_every_maker_in_one_query(backend: ApiBackend) -> None:
+    # #631: one query over the event log for the whole family, not one per project
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from literate_server.routes import attempts
+
+    backend.create("demo")
+    backend.own("demo", "ana", members.REVIEWER)
+    _branch(backend.client(), "demo", "Wider queries")
+    _branch(_client(backend, "ana"), "demo-attempt-1", "Narrower criteria")  # holds a copied start
+    _branch(backend.client(), "demo", "A third way")
+    projects = attempts.family("demo")
+    with CaptureQueriesContext(connection) as queries:
+        made_by = attempts.makers(projects)
+    assert len(queries) == 1
+    by_slug = {p.slug: made_by.get(p.pk) for p in projects}
+    assert by_slug == {
+        "demo": None,
+        "demo-attempt-1": TEST_USER,
+        "demo-attempt-2": "ana",  # not the maker of the attempt it was branched from
+        "demo-attempt-3": TEST_USER,
+    }
+    listed = backend.client().get("projects/demo/attempts").json()["projects"]
+    assert {p["slug"]: p["made_by"] for p in listed} == by_slug
+
+
 def test_read_only_gets_403_and_a_non_member_404(backend: ApiBackend) -> None:
     backend.create("demo")
     backend.own("demo", "carl", members.READ_ONLY)
