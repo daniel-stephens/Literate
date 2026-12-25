@@ -257,6 +257,73 @@ def test_excluded_reports_are_exported_with_their_reason(flow: ProjectFlow) -> N
     assert rows[1]["reason"] == "A retracted paper."  # nopdf is not an exclusion
 
 
+def test_a_relink_does_not_replace_the_study_that_kept_the_id(tmp_path: Path) -> None:
+    """#758: "inc" leaves its study, which keeps the id "inc"; a later link with "inc" as
+    primary must not take that id from the two reports still linked under it."""
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)  # study "inc": pre, conf, inc
+    store = flow.store
+
+    def linked() -> dict[str, list[str]]:
+        return {
+            sid: sorted(s.report_ids) for sid, s in studies(store).items() if len(s.report_ids) > 1
+        }
+
+    link_reports(store, ["inc", "uns"], primary="uns", by=HUMAN)
+    assert linked() == {"inc": ["conf", "pre"], "uns": ["inc", "uns"]}
+    included = fulltext_counts(store).included_studies
+    link_reports(store, ["inc", "exc"], primary="inc", by=HUMAN)
+    after = studies(store)
+    assert linked() == {"pre": ["conf", "pre"], "inc": ["exc", "inc"]}  # "uns" is alone again
+    assert after["pre"].primary_report == "pre" and after["inc"].primary_report == "inc"
+    assert fulltext_counts(store).included_studies == included  # pre and conf still count once
+    assert len(store.read("studies")) == 4  # append-only: two links, the move, the new link
+
+
+def test_a_study_moves_first_when_its_own_new_id_is_held_by_another(tmp_path: Path) -> None:
+    """Review of #764, R1-1: the id a moving study would take is itself held by a study its
+    report left. That one moves first, or its reports would be unlinked in the same way."""
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)  # study "inc": pre, conf, inc
+    store = flow.store
+    link_reports(store, ["uns", "inc"], primary="uns", by=HUMAN)  # "inc" keeps pre and conf
+    link_reports(store, ["uns", "exc"], primary="exc", by=HUMAN)  # "uns" keeps only inc
+    included = fulltext_counts(store).included_studies
+    link_reports(store, ["uns", "exc"], primary="uns", by=HUMAN)  # "uns" must move to "inc"
+    after = {sid: sorted(s.report_ids) for sid, s in studies(store).items()}
+    assert after["pre"] == ["conf", "pre"]  # moved out of the way first, still one study
+    assert after["inc"] == ["inc"]  # the study that held "uns", under its own report's id
+    assert after["uns"] == ["exc", "uns"]
+    assert fulltext_counts(store).included_studies == included
+
+
+def test_a_moved_study_is_recorded_by_who_moved_it_and_when(tmp_path: Path) -> None:
+    flow = _three_reports(tmp_path)
+    store = flow.store
+    link_reports(store, ["inc", "uns"], primary="uns", by=HUMAN)
+    before = store.read("studies")
+    link_reports(store, ["inc", "exc"], primary="inc", by="lee")
+    moved = next(s for s in store.read("studies")[len(before) :] if s.study_id == "pre")
+    assert moved.by == "lee"
+    assert moved.time > before[0].time  # not the time of the link it copies
+
+
+def test_a_study_moved_to_a_new_id_keeps_its_design(tmp_path: Path) -> None:
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)
+    store = flow.store
+    first = studies(store)["inc"]
+    store.append("studies", first.model_copy(update={"design": "rct", "design_reason": "says so"}))
+    link_reports(store, ["inc", "uns"], primary="uns", by=HUMAN)
+    link_reports(store, ["inc", "exc"], primary="inc", by=HUMAN)
+    after = studies(store)
+    assert (after["pre"].design, after["pre"].design_reason) == ("rct", "says so")
+    assert after["inc"].design is None  # the new study does not take the other study's design
+
+
 def test_linking_is_checked(flow: ProjectFlow) -> None:
     with pytest.raises(DecisionError, match="at least two"):
         link_reports(flow.store, ["inc", "inc"], primary="inc", by=HUMAN)
