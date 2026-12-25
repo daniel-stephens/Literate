@@ -576,6 +576,7 @@ function JudgementPanel({
   const earlier = isOpen(record) ? (record.earlier ?? null) : null;
   const earlierLabel = earlier ? (tool.answers.find((a) => a.id === earlier.judgement)?.label ?? earlier.judgement) : "";
   const earlierReport = earlier?.paper_id ?? null;
+  const typed = editing !== null && (editing.judgement !== "" || editing.reason.trim() !== "");
   const sameAnswer = earlier !== null && !gap && earlier.judgement === record.judgement;
   const needsQuote = editing ? tool.answers.find((a) => a.id === editing.judgement)?.needs_quote ?? false : false;
   const ready =
@@ -703,7 +704,9 @@ function JudgementPanel({
                   <button
                     type="button"
                     className="secondary small"
-                    disabled={!named || busy}
+                    // it would replace what the person has typed in their own form
+                    disabled={!named || busy || typed}
+                    title={typed ? "Clear what you have typed in your judgement first." : undefined}
                     onClick={() => {
                       setRefused(null);
                       // the quote belongs to the report it was taken from, which the save cites

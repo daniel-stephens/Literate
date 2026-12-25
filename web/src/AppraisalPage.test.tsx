@@ -493,6 +493,12 @@ describe("Appraisal page", () => {
     panel = await openCell(/^4 for Long study/);
     was = within(panel).getByRole("region", { name: "The judgement before this draft" });
     expect(was).not.toHaveTextContent(/The new draft gives/); // there is no new answer to compare with
+    // the form is open already (the agent could not judge): once the person types, Start from it
+    // would replace their words, so it is off until they clear them
+    const own = within(panel).getByRole("form", { name: "Your judgement" });
+    await userEvent.type(within(own).getByLabelText("Reason (required)"), "My own words");
+    expect(within(was).getByRole("button", { name: "Start from it" })).toBeDisabled();
+    await userEvent.clear(within(own).getByLabelText("Reason (required)"));
     await userEvent.click(within(was).getByRole("button", { name: "Start from it" }));
     const form = within(panel).getByRole("form", { name: "Your judgement" });
     expect(within(form).getByLabelText("Judgement")).toHaveValue("yes");
