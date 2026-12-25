@@ -144,13 +144,15 @@ function server({
       }
       if (key === "GET /projects/demo/fulltext") return json({ reports: changed ? afterReports : reports, counts: COUNTS });
       if (key === "POST /projects/demo/checkpoints/filter/approve") return json({ detail: REFUSED }, 409);
+      // the status pill's own connection check is a POST too, and records nothing: only a decision
+      // or an adjudication, below, changes what the server then answers
+      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
       if (method === "POST") {
         changed = true;
         return json({ recorded: [], adjudication: {} });
       }
       if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
       if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
-      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
       if (key === "GET /projects/demo/screening/guide") return json({ adopted: null, versions: [] });
       if (key === "GET /projects/demo/screening/rounds") {
         return json({ rounds: [], sample: [], labelled: [], size: 20, can_start: false, classic: false, why_not: "label first", waiting: null, disagreements: [] });

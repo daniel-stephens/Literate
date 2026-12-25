@@ -12,9 +12,12 @@ import FeedbackButton from "./Feedback";
 import ModelConnectionsButton from "./ModelConnections";
 import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route } from "./routes";
 import type { Session } from "./SignIn";
-import ProtocolPage from "./ProtocolPage";
+import { onDemand } from "./components/onDemand";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
+
+// the protocol page is looked at now and then: its code loads when it is opened (H14-3a)
+const ProtocolPage = onDemand(() => import("./ProtocolPage"));
 
 /** The review an old link names (`/#demo`, from before the routes), when the address is one:
  * only the home page's hash is. A malformed hash (`/#%`) names none and shows the home page. */
