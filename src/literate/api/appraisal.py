@@ -122,7 +122,9 @@ def _earlier(record: Appraisal | None) -> dict[str, Any] | None:
         "judgement": record.judgement,
         "reason": record.reason,
         "quote": record.quote,
+        "paper_id": record.paper_id,  # the report the quote and page are of
         "page": record.page,
+        "quote_check": record.quote_check,
         "by": record.by,
         "at": record.time.isoformat(),
         "confirmed": record.confirms is not None,

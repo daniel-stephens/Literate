@@ -2378,8 +2378,8 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
 The view gives each judgement that is the agent's draft, and each item left for a person, an
 `earlier` fact (#395): the newest judgement a person made on that item before the study's newest
-agent run (`core.appraisal.earlier`; `judgement`, `reason`, `quote`, `page`, `by`, `at`,
-`confirmed`), or `null`. After a send-back the new run replaces every item, and this is how a page
+agent run (`core.appraisal.earlier`; `judgement`, `reason`, `quote` with its report `paper_id`, `page`
+and `quote_check`, `by`, `at`, `confirmed`), or `null`. After a send-back the new run replaces every item, and this is how a page
 shows what the person had decided.
 
 Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged

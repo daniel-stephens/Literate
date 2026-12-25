@@ -15,6 +15,8 @@ from tests.api.backends import ApiBackend
 from tests.stages import test_appraisal as stage
 
 HUMAN = stage.HUMAN
+LEAVE_OUT: set[str] = set()
+"""Item ids the fake agent leaves out of its output; a test fills it and empties it again."""
 
 
 @pytest.fixture
@@ -26,7 +28,11 @@ def client(backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     def factory(name: str, tracker: CostTracker) -> Any:
         def turn(messages: Any) -> FakeTurn:
             study = "s1" if "Report id: a" in (messages[0].content or "") else "c"
-            return FakeTurn.final(stage._output(study))
+            output = stage._output(study)
+            output["judgements"] = [
+                j for j in output["judgements"] if j["item_id"] not in LEAVE_OUT
+            ]
+            return FakeTurn.final(output)
 
         return FakeRuntime(turn, tracker)
 
@@ -250,13 +256,30 @@ def test_the_view_gives_a_persons_earlier_judgement_beside_a_new_draft(client: T
     assert post("/projects/sys/appraisal/confirm", json=confirmed).status_code == 200
     now = s1()
     assert now["4"]["by"] == HUMAN and now["4"]["earlier"] is None  # theirs is current: no loss
+    quoted = {
+        **override,
+        "item": "5",
+        "judgement": "yes",
+        "quote": "Our aim is to measure the effect",
+        "paper": "b",  # the study's second report, not the one the agent quotes
+        "page": 1,
+    }
+    assert post("/projects/sys/appraisal/override", json=quoted).status_code == 200
+    gone = {**override, "item": "6", "reason": "the agent will leave this one out"}
+    assert post("/projects/sys/appraisal/override", json=gone).status_code == 200
     for study in ("s1", "c"):
-        assert post("/projects/sys/appraisal/confirm-study", json={"by": HUMAN, "study": study})
+        done = post("/projects/sys/appraisal/confirm-study", json={"by": HUMAN, "study": study})
+        assert done.status_code == 200
     sent = post(
         "/projects/sys/checkpoints/appraisal/send-back", json={"by": HUMAN, "note": "look again"}
     )
     assert sent.is_success, sent.text
-    run()
+    LEAVE_OUT.add("6")
+    try:
+        started = post("/projects/sys/appraisal/run", json={})
+        _wait_sys(client, started.json()["job_id"])
+    finally:
+        LEAVE_OUT.clear()
     after = s1()
     assert after["4"]["by"] == "appraisal-agent"  # the new draft replaced the override
     earlier = after["4"]["earlier"]
@@ -264,10 +287,26 @@ def test_the_view_gives_a_persons_earlier_judgement_beside_a_new_draft(client: T
         "judgement": "no",
         "reason": "my own view",
         "quote": None,
+        "paper_id": "a",
         "page": None,
+        "quote_check": None,
         "by": HUMAN,
         "confirmed": False,
     }
+    # a quote keeps its report, page and check: report b here, while the new draft is on a
+    five = after["5"]["earlier"]
+    assert (five["quote"], five["paper_id"], five["page"], five["quote_check"]) == (
+        "Our aim is to measure the effect",
+        "b",
+        1,
+        "exact",
+    )
+    # an item the new run left for a person carries the earlier override too
+    view = client.get("/projects/sys/appraisal").json()
+    study = next(s for s in view["studies"] if s["study_id"] == "s1")
+    (gap,) = [g for g in study["needs_person"] if g["item_id"] == "6"]
+    assert "6" not in after and gap["earlier"]["reason"] == "the agent will leave this one out"
+    assert gap["earlier"]["by"] == HUMAN and gap["earlier"]["confirmed"] is False
     assert after["3"]["earlier"]["confirmed"] is True and after["3"]["earlier"]["by"] == HUMAN
     assert after["1"]["earlier"]["confirmed"] is True  # from confirm-study
     # the person judges item 4 again: theirs is current and the earlier one is not repeated
