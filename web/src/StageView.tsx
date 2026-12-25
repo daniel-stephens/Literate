@@ -449,7 +449,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {viewing === "scoping" &&
             currentStage === "scoping" &&
             draft?.version == null &&
-            status.status !== "drafting" && <Understanding slug={slug} revision={revision} />}
+            status.status !== "drafting" && <Understanding slug={slug} revision={revision} person={person} />}
 
           {viewing === "scoping" && currentStage === "scoping" && (
             <DirectionCards

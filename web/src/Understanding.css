@@ -1,0 +1,7 @@
+/* The summary of the scoping interview (H9-1d6): a line's quote, its buttons, and the form that
+   changes or adds a line. In its own file beside the component; the class names are its own. */
+.understanding-quote { display: block; margin-top: 0.15rem; padding-left: 0.6rem; border-left: 2px solid var(--line); color: var(--ink-soft); font-size: 0.875rem; }
+.understanding-yours { color: var(--ink-faint); font-size: 0.8125rem; }
+.understanding-actions { display: inline-flex; gap: 0.6rem; margin-left: 0.6rem; font-size: 0.8125rem; }
+.understanding-form { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin: 0.25rem 0; }
+.understanding-form input { flex: 1; min-width: 9rem; }

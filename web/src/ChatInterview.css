@@ -7,3 +7,9 @@
 .message.agent .message-quote { padding-left: 0.6rem; border-left: 2px solid var(--line); }
 .message.confirm { display: flex; flex-direction: column; gap: 0.35rem; background: none; border: 0; padding: 0; }
 .confirm-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+/* The edit of an earlier answer in the chat (H9-1d6). */
+.message .message-edited { color: var(--ink-faint); font-size: 0.75rem; }
+.message .message-edit { display: flex; flex-direction: column; gap: 0.35rem; }
+.message .message-edit-buttons { display: flex; gap: 0.4rem; }
+.message .message-tools { font-size: 0.8125rem; }

@@ -1257,8 +1257,21 @@ export const api = {
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
   /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */
-  talk: (slug: string, text: string) =>
-    call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, { text }),
+  /** One interview turn. With `edit`, the time of one of the person's earlier answers, `text` is
+   * that answer's new wording, changed in `by`'s name; the agent replies to the change. */
+  talk: (slug: string, text: string, edit?: { time: string; by: string }) =>
+    call<TalkReply>(
+      "POST",
+      `/projects/${enc(slug)}/checkpoints/scoping/talk`,
+      edit ? { text, edit: edit.time, by: edit.by } : { text },
+    ),
+  /** Change, add or (with an empty value) remove one line of the interview's summary. */
+  editUnderstanding: (slug: string, by: string, label: string, value: string) =>
+    call<{ understanding: Understood[] }>("PUT", `/projects/${enc(slug)}/checkpoints/scoping/understanding`, {
+      by,
+      label,
+      value,
+    }),
   /** Post the interview's opening messages if the scoping chat has not started (no model call). */
   openScoping: (slug: string) =>
     call<{ opened: boolean; messages: string[] }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/open`),
