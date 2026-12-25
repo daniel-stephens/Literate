@@ -1062,8 +1062,9 @@ runs `npm ci`; CI installs Node 24.
 ### Routes (`web/src/routes.ts`, H14-1a)
 
 The route table of SPEC §3.9 in code, and the contract the rest of H14-1 builds on. A `Route` is
-`home`, `review` (a `slug` and a `stage`, `null` for the stage the review is at), `data-use` or
-`not-found` (with the path that matched nothing). `parseRoute(pathname)` reads a path and
+`home`, `review` (a `slug` and a `stage`, `null` for the stage the review is at), `protocol` (a
+`slug`: the review's protocol page, `/reviews/<slug>/protocol`, read before the stage ids, H13-7b),
+`data-use` or `not-found` (with the path that matched nothing). `parseRoute(pathname)` reads a path and
 `routePath(route)` writes one; each undoes the other, the slug is encoded as one part of the path, and
 a trailing slash makes no difference. A stage in a path is checked against the known stage ids only:
 whether the review's type uses it, or has reached it, is decided by the page, which has the status.
@@ -1076,7 +1077,8 @@ There is no router library (`decisions/589.md`). The server needs no change: it 
 
 The app renders the page of the current route (H14-1b). `main.tsx` shows the data-use page outside the
 log-in and everything else inside it. `App.tsx` takes `useRoute()`: the home page, a review
-(`StageView` and the chat, with the route's stage as the stage shown), or "Page not found" with the
+(`StageView` and the chat, with the route's stage as the stage shown), a review's protocol page
+(`ProtocolPage`, under the review's header and with no chat beside it), or "Page not found" with the
 path. Opening a review, choosing a stage and going home all call `navigate`, so Back and Forward move
 between them without a page load. An old link (`/#demo`) is rendered as its review at once and its
 address is replaced with `/reviews/demo` in the same history entry, also when the hash is typed while

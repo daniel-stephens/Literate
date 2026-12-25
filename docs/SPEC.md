@@ -173,7 +173,8 @@ the human labels come from `eval/labels/*.yaml`.
   highlighted.
   Its pages have addresses (H14-1; the table is `web/src/routes.ts`): `/` is all reviews,
   `/reviews/<slug>` a review at the stage it is at, `/reviews/<slug>/<stage>` a review showing that
-  stage (a stage id such as `scoping`, or `done`), `/data-use` where the papers go. An old link
+  stage (a stage id such as `scoping`, or `done`), `/reviews/<slug>/protocol` the review's protocol
+  and its versions (H13-7), `/data-use` where the papers go. An old link
   (`/#<slug>`) opens its review. Any other path says the page was not found. `/api`, `/admin` and
   `/static` are the server's.
 
