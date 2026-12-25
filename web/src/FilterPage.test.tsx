@@ -234,6 +234,31 @@ describe("Filter page", () => {
     expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("shows Loading while the next paper's record loads, never the last paper's abstract", async () => {
+    server("awaiting_review", SCREENED);
+    const served = globalThis.fetch;
+    let hold = false;
+    let release: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const answer = await served(url, init);
+        if (hold && /\/papers\/[^/?]+$/.test(url)) await new Promise<void>((resolve) => (release = resolve));
+        return answer;
+      }),
+    );
+    await open();
+    const first = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    expect(await within(first).findByText(/^Abstract of /)).toBeInTheDocument();
+    hold = true;
+    await userEvent.keyboard("j");
+    const panel = await screen.findByRole("region", { name: "Screening Calibration paper" });
+    expect(within(panel).getByText("Loading…")).toBeInTheDocument();
+    expect(within(panel).queryByText(/^Abstract of /)).not.toBeInTheDocument();
+    release();
+    expect(await within(panel).findByText(/^Abstract of /)).toBeInTheDocument();
+  });
+
   it("moves with j and k, and chooses a decision with i", async () => {
     server("awaiting_review", SCREENED);
     await open();

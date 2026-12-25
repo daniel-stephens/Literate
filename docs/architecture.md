@@ -1132,8 +1132,9 @@ fails keeps the data and sets `error` (the API's own message). An answer that ar
 changed, or after the component is gone, is ignored. `useProjectLoad(slug, name, load, { on })`
 is the same for something of one review, loaded again when the review records an event `on` answers
 true for, on the review's one event stream. There is no cache and no library (`decisions/694.md`).
-`ReportsPanel`, `Members`, `LearningRounds`, `GapAnalysis`, `SynthesisPage` and the Attempts and
-model connections dialogs load this way (H14-2a, H14-2b); the large pages follow, and a new page
+`ReportsPanel`, `Members`, `LearningRounds`, `GapAnalysis`, `SynthesisPage`, the Attempts and
+model connections dialogs and the Filter page load this way (H14-2a, H14-2b, H14-2b2); the other
+large pages follow, and a new page
 should start with it rather than a hand-written effect. A component that also acts keeps an
 action's failure in its own state and shows `failed ?? loaded.error`, so a refused action is never
 hidden by a load that worked, and a load's error goes with the next load that works.
