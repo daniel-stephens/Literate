@@ -384,7 +384,6 @@ export default function ChatPanel({
 
   if (place === null && error === null) return null; // which stage is shown is not known yet
 
-
   const unread = showing ? 0 : messages.slice(seen).filter((m) => m.role !== "user").length;
   if (hidden) {
     return (

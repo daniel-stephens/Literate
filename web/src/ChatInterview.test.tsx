@@ -82,7 +82,10 @@ beforeEach(() => {
   server = { history: [], checkpoint: "scoping", status: "not_started", pending: false, confirm: "Main question?", calls: [] };
   stub();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks(); // the scrollHeight spy of one test, even when that test fails
+});
 
 const opens = () => server.calls.filter((c) => c.path === "/checkpoints/scoping/open");
 const chat = () => screen.findByRole("complementary", { name: "Project chat" });
@@ -202,17 +205,13 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     // review of #725, R1-4: the held question comes from another read than the history
     server.history = [message("user", "For NIST."), message("agent", "A NIST report. Is that right?")];
     server.pending = true;
-    const heights: number[] = [];
-    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
-      const size = this.querySelectorAll("li").length * 100; // each item 100px tall
-      heights.push(size);
-      return size;
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.querySelectorAll("li").length * 100; // each item 100px tall
     });
     render(<ChatPanel slug="demo" person="dana" />);
     await screen.findByRole("button", { name: "Yes, that's right" });
     const list = screen.getByRole("list");
     await waitFor(() => expect(list.scrollTop).toBe(300)); // two messages and the buttons
-    height.mockRestore();
   });
 
   it("shows the buttons after a turn that holds a question", async () => {
