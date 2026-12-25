@@ -1926,14 +1926,19 @@ the perspective was not named or the gap not found. `make eval-search` runs it w
 
 ## Unsupported claims and difficult PDFs (`literate eval`, `literate eval-pdfs`, H13-13c)
 
-*Unsupported claims* is a section of the eval (`EvalResult.claims`, a `ClaimRates`), read from the
-H13-10 checks made when the run's synthesis wrote its report (`SynthesisOutcome.quotes_checked`,
-`quotes_failed`, `citations_checked`, `citations_untraced`): `unfound_quote_rate`, the share of
-the cited papers' quotes not found where cited, and `unquoted_claim_rate`, the share of the
-synthesis and report claims (theme, contradiction and prose citations) with no found quote behind
-them. Both are checked against the pass marks of `eval/claims.yaml` (`load_claim_marks`,
-`--claims`; `CLAIM_MARKS`, 0.10 and 0.05, without it); `passed` says whether both are within
-them. `claims` is `None` when the run wrote no report. It adds no model call to the eval.
+*Unsupported claims* is a section of the eval (`EvalResult.claims`, a `ClaimRates` from
+`claim_rates`), each rate measured as far as the run got. `unfound_quote_rate` is the share of the
+extraction answers' quotes (found agent answers of included papers, as `quote_checks` counts them)
+whose check is `not_found`; a quote on another page is in its source and counts as found. It is
+measured once extraction ran, even when the run then stops at the review approval on those very
+quotes. `unquoted_claim_rate` is the share of the report's claims (theme, contradiction and prose
+citations) with no found quote, from the H13-10 checks the synthesis made when it wrote the report
+(`SynthesisOutcome.citations_checked`, `citations_untraced`); before that it is `null`, with
+`claims_reason` naming the checkpoint the run stopped at. Each rate is checked against its mark in
+`eval/claims.yaml` (`load_claim_marks`, `--claims`; `CLAIM_MARKS`, 0.10 and 0.05, without it):
+`unfound_quotes_passed`, `unquoted_claims_passed`, `null` for a rate not measured. It adds no
+model call; the exit code still says only whether the run stopped. `EvalResult.note` says how a
+result was made when it was rescored afterwards.
 
 *Difficult PDFs* (`literate.eval_pdfs`) is offline. `FIXTURES` are three one-page PDFs made in
 memory from known text, so no binary is committed: a scan (the text drawn by Pillow as a black

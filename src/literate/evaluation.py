@@ -89,40 +89,64 @@ class EvalError(ValueError):
 
 
 class ClaimRates(BaseModel):
-    """The unsupported-claims section (SPEC §6, H13-13c), from the H13-10 checks made when the
-    report was written: the share of the cited papers' quotes not found in their source, and of
-    the claims (theme, contradiction and prose citations) with no found quote behind them."""
+    """The unsupported-claims section (SPEC §6, H13-13c), with each rate measured as far as the
+    run got. ``unfound_quote_rate``: the share of the extraction answers' quotes (found agent
+    answers of included papers) whose quote check found them nowhere in the paper (``not_found``;
+    a quote on another page is in its source); measured once extraction ran, even if the run then
+    stopped at review. ``unquoted_claim_rate``: the share of the report's claims (theme,
+    contradiction and prose citations) with no found quote, from the H13-10 checks made when the
+    synthesis wrote its report; ``None`` until it did, with ``claims_reason`` saying why. Each rate
+    passes or fails on its own; a rate not measured has a pass of ``None``, never ``True``."""
 
     model_config = ConfigDict(frozen=True)
 
     quotes: int
     quotes_not_found: int
-    claims: int
-    claims_unquoted: int
     unfound_quote_rate: float | None
-    unquoted_claim_rate: float | None
     max_unfound_quote_rate: float
+    unfound_quotes_passed: bool | None
+    claims: int = 0
+    claims_unquoted: int = 0
+    unquoted_claim_rate: float | None = None
     max_unquoted_claim_rate: float
-    passed: bool
-    """Both rates within their marks (a rate with nothing to count passes)."""
+    unquoted_claims_passed: bool | None = None
+    claims_reason: str | None = None
+    """Why ``unquoted_claim_rate`` was not measured."""
 
 
-def claim_rates(outcome: SynthesisOutcome, marks: tuple[float, float] = CLAIM_MARKS) -> ClaimRates:
-    """The unsupported-claims section from a synthesis run's checks, against ``marks`` (the most
-    unfound quotes and the most unquoted claims, as shares)."""
-    quotes, claims = outcome.quotes_checked, outcome.citations_checked
-    unfound = outcome.quotes_failed / quotes if quotes else None
-    unquoted = outcome.citations_untraced / claims if claims else None
+def claim_rates(
+    quote_checks: dict[str, int],
+    synthesis: SynthesisOutcome | None,
+    marks: tuple[float, float] = CLAIM_MARKS,
+    *,
+    reached: str = "synthesis",
+) -> ClaimRates:
+    """The unsupported-claims section from the extraction answers' ``quote_checks`` (counts by
+    check, as :class:`EvalResult` has them) and, when it wrote a report, the ``synthesis`` run's
+    checks; against ``marks`` (the most unfound quotes and the most unquoted claims, as shares).
+    ``reached`` is the checkpoint the run stopped at, named when synthesis did not run."""
+    quotes, not_found = sum(quote_checks.values()), quote_checks.get("not_found", 0)
+    unfound = not_found / quotes if quotes else None
+    claims = synthesis.citations_checked if synthesis is not None else 0
+    untraced = synthesis.citations_untraced if synthesis is not None else 0
+    unquoted = untraced / claims if claims else None
+    reason = None
+    if synthesis is None:
+        reason = f"the run stopped at {reached}, before synthesis wrote a report"
+    elif not claims:
+        reason = "the report cites no paper"
     return ClaimRates(
         quotes=quotes,
-        quotes_not_found=outcome.quotes_failed,
-        claims=claims,
-        claims_unquoted=outcome.citations_untraced,
+        quotes_not_found=not_found,
         unfound_quote_rate=unfound,
-        unquoted_claim_rate=unquoted,
         max_unfound_quote_rate=marks[0],
+        unfound_quotes_passed=None if unfound is None else unfound <= marks[0],
+        claims=claims,
+        claims_unquoted=untraced,
+        unquoted_claim_rate=unquoted,
         max_unquoted_claim_rate=marks[1],
-        passed=(unfound or 0.0) <= marks[0] and (unquoted or 0.0) <= marks[1],
+        unquoted_claims_passed=None if unquoted is None else unquoted <= marks[1],
+        claims_reason=reason,
     )
 
 
@@ -177,7 +201,9 @@ class EvalResult(BaseModel):
     drafted_criteria: list[str] = []
     """The inclusion and exclusion criteria the run's scoping drafted, as ``I1: text`` lines."""
     claims: ClaimRates | None = None
-    """The unsupported-claims section; ``None`` when the run wrote no report."""
+    """The unsupported-claims section (:func:`claim_rates`)."""
+    note: str | None = None
+    """How the result was made, when not by one run as it went (a rescoring)."""
 
 
 def load_protocol(path: Path) -> tuple[str, bool]:
@@ -334,7 +360,7 @@ def run_eval(
     walls: dict[str, float] = {}
     started = time.perf_counter()
     stopped: str | None = None
-    claims: list[ClaimRates] = []
+    reported: list[SynthesisOutcome] = []
 
     def timed(stage: str, step: Callable[[], str | None]) -> str | None:
         begin = time.perf_counter()
@@ -393,7 +419,7 @@ def run_eval(
     def synthesising() -> str | None:
         outcome = run_synthesis(flow, runtime, tracker, model=model)
         if outcome.ok:
-            claims[:] = [claim_rates(outcome, claim_marks)]
+            reported[:] = [outcome]
         return None if outcome.ok else f"synthesis failed: {outcome.reason}"
 
     steps: list[tuple[str, Callable[[], str | None]]] = [
@@ -416,7 +442,7 @@ def run_eval(
             stopped = f"{stage}: {problem}"
             break
     machine = flow.machine
-    return _measure(
+    result = _measure(
         flow,
         rows,
         provisional,
@@ -426,12 +452,11 @@ def run_eval(
         stopped=stopped,
         walls=walls,
         total=round(time.perf_counter() - started, 3),
-    ).model_copy(
-        update={
-            "protocol": adopted,
-            "drafted_criteria": drafted,
-            "claims": claims[0] if claims else None,
-        }
+    )
+    synthesis = reported[0] if reported else None
+    claims = claim_rates(result.quote_checks, synthesis, claim_marks, reached=result.reached)
+    return result.model_copy(
+        update={"protocol": adopted, "drafted_criteria": drafted, "claims": claims}
     )
 
 

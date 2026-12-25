@@ -44,5 +44,18 @@
     "E2: Evaluations of tasks other than multi-step reasoning or long document/narrative investigation",
     "E3: Opinion pieces, editorials and narrative reviews"
   ],
-  "claims": null
+  "claims": {
+    "quotes": 46,
+    "quotes_not_found": 12,
+    "unfound_quote_rate": 0.2608695652173913,
+    "max_unfound_quote_rate": 0.1,
+    "unfound_quotes_passed": false,
+    "claims": 0,
+    "claims_unquoted": 0,
+    "unquoted_claim_rate": null,
+    "max_unquoted_claim_rate": 0.05,
+    "unquoted_claims_passed": null,
+    "claims_reason": "the run stopped at review, before synthesis wrote a report"
+  },
+  "note": "claims rescored offline on 2026-12-25 from the run's stored project data (its extraction answers' quote checks), with no model calls, after the claims section was changed to measure each rate as far as the run got (#651); every other field is the live run's"
 }

@@ -85,8 +85,6 @@ class SynthesisOutcome(BaseModel):
     gaps: int = 0
     contradictions: int = 0
     cited: int = 0
-    quotes_checked: int = 0
-    """Quotes of cited papers checked when the report was written (H13-10)."""
     quotes_failed: int = 0
     """Quotes of cited papers not found where cited when the report was written (H13-10)."""
     citations_checked: int = 0
@@ -313,7 +311,6 @@ def _write_and_submit(
         gaps=counts["gaps"],
         contradictions=counts["contradictions"],
         cited=counts["cited"],
-        quotes_checked=len(checks.quotes),
         quotes_failed=failed,
         citations_checked=len(checks.citations),
         citations_untraced=untraced,

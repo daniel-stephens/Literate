@@ -1048,8 +1048,14 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
     ):
         out.fact(key, getattr(result, key))
     claims = result.claims
-    for key in ("unfound_quote_rate", "unquoted_claim_rate", "passed"):
-        out.fact(f"claims_{key}", None if claims is None else getattr(claims, key))
+    for key in (
+        "unfound_quote_rate",
+        "unfound_quotes_passed",
+        "unquoted_claim_rate",
+        "unquoted_claims_passed",
+        "claims_reason",
+    ):
+        out.fact(key, None if claims is None else getattr(claims, key))
     return EXIT_OK if result.stopped is None else EXIT_FAILED
 
 
