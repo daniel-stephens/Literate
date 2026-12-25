@@ -37,7 +37,7 @@ from literate.connectors.base import (
 )
 from literate.core.cost_estimate import estimate_run
 from literate.core.flow import ProjectFlow
-from literate.core.gaps import Gap, latest_analysis
+from literate.core.gaps import Gap, analysis_from_yaml
 from literate.core.machine import auto_approve_enabled
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import ProtocolError, protocol_from_yaml
@@ -54,7 +54,7 @@ from literate.evaluation import (
 )
 from literate.ingest.upload import read_uploads, upload_data
 from literate.runtime.cost import CostTracker, budget_from_env
-from literate.stages.gaps import run_gap_analysis
+from literate.stages.gaps import GapOutcome, run_gap_analysis
 from literate.stages.search import run_query_agent
 
 LIVE_SEARCH = "skipped: the eval matches the drafted queries offline and runs no database search"
@@ -202,7 +202,10 @@ class GapResult(BaseModel):
     planted: tuple[str, ...]
     """Each gap as ``"<id> (<kind>): <missing>"``."""
     found: tuple[str, ...]
-    """Ids of the planted library's gaps about the left-out topic."""
+    """Ids of the planted library's gaps about the left-out topic. A gap is about the topic when
+    its ``missing`` text, its ``why`` or its search ``terms`` have one of the topic's ``match``
+    terms, so a gap that names the topic only in its rationale or its terms counts as found
+    (``decisions/645.md``)."""
     gap_found: bool
     in_full: bool
     """Whether the full library's analysis also raised the topic (then finding it says less)."""
@@ -248,16 +251,15 @@ def _project(root: Path, slug: str, protocol: str, pdfs: Sequence[Path]) -> Proj
     return flow
 
 
-def _gaps(flow: ProjectFlow, outcome: Any) -> tuple[Gap, ...]:
-    """The gaps of the analysis ``outcome`` just recorded in ``flow``.
+def _gaps(flow: ProjectFlow, outcome: GapOutcome) -> tuple[Gap, ...]:
+    """The gaps of the analysis ``outcome`` just recorded in ``flow`` (its own version).
 
     Raises:
         EvalError: the analysis failed (the run records it as the reason it stopped).
     """
-    latest = latest_analysis(flow.store) if outcome.ok else None
-    if latest is None:
+    if not outcome.ok or outcome.version is None:
         raise EvalError(f"the gap analysis failed: {outcome.reason}")
-    return latest[1].gaps
+    return analysis_from_yaml(flow.store.read_version("gap_analysis", outcome.version)).gaps
 
 
 def _line(gap: Gap) -> str:

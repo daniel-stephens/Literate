@@ -26,13 +26,18 @@ class NoteError(Exception):
     """A note file that cannot be collected."""
 
 
-def _notes(folder: Path) -> list[Path]:
-    """The note files of ``folder``, highest issue number first (newest first)."""
+def _notes(folder: Path, newest_first: bool = True) -> list[Path]:
+    """The note files of ``folder`` by issue number: highest first (as ``CHANGELOG.md`` reads,
+    newest first), or lowest first when ``newest_first`` is false (as ``docs/DECISIONS.md``
+    reads, oldest first). A file without a number sorts after the numbered ones."""
     files = [p for p in folder.glob("*.md") if p.name != KEEP] if folder.is_dir() else []
 
-    def key(path: Path) -> tuple[int, str]:
+    def key(path: Path) -> tuple[int, int, str]:
         digits = re.match(r"\d+", path.stem)
-        return (-int(digits.group()) if digits else 0, path.name)
+        if digits is None:
+            return (1, 0, path.name)
+        number = int(digits.group())
+        return (0, -number if newest_first else number, path.name)
 
     return sorted(files, key=key)
 
@@ -85,7 +90,8 @@ def collect(root: Path) -> int:
     """Move every note into ``CHANGELOG.md`` and ``docs/DECISIONS.md`` and delete the note files.
 
     Nothing is written unless every note is well formed. Returns how many notes were moved."""
-    changes, decisions = _notes(root / "changes"), _notes(root / "decisions")
+    changes = _notes(root / "changes")
+    decisions = _notes(root / "decisions", newest_first=False)  # the log reads oldest first (#638)
     entries = [read_change(p) for p in changes]
     rows = [row for p in decisions for row in read_decisions(p)]
     if entries:

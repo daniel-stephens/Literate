@@ -288,6 +288,24 @@ def test_offline_recall_needs_every_concept() -> None:
     assert offline_recall({}, concepts) == (None, ())
 
 
+def test_the_gap_section_reads_the_analysis_its_own_run_recorded(tmp_path: Path) -> None:
+    from literate.core.flow import ProjectFlow
+    from literate.core.gaps import GapAnalysis, analysis_to_yaml
+    from literate.eval_search import _gaps
+    from literate.stages.gaps import GapOutcome
+
+    flow = ProjectFlow.create(tmp_path, "gaps", "Gaps", "scoping")
+    for missing in ("emails", "court records"):
+        gap = Gap(id="G1", kind="topic", missing=missing, why="w", evidence="e")
+        analysis = GapAnalysis(protocol_version=1, library_size=3, gaps=(gap,))
+        flow.store.write_version("gap_analysis", analysis_to_yaml(analysis))
+    first = GapOutcome(ok=True, stop_reason="completed", version=1, gaps=1)
+    assert [g.missing for g in _gaps(flow, first)] == ["emails"]  # not the latest, version 2
+    failed = GapOutcome(ok=False, stop_reason="error", reason="the API is down")
+    with pytest.raises(EvalError, match="the gap analysis failed: the API is down"):
+        _gaps(flow, failed)
+
+
 def test_same_gap_and_false_gaps() -> None:
     def gap(i: int, missing: str, *terms: str) -> Gap:
         return Gap(id=f"G{i}", kind="topic", missing=missing, why="w", evidence="e", terms=terms)
