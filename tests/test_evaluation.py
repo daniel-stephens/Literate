@@ -12,15 +12,19 @@ import yaml
 
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.evaluation import (
+    CLAIM_MARKS,
     QUESTION,
     STAND_IN,
     EvalError,
+    claim_rates,
+    load_claim_marks,
     load_labels,
     paper_id_for,
     run_eval,
 )
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.synthesis import SynthesisOutcome
 from tests.ingest.pdfgen import make_pdf
 from tests.test_cli import SCOPING_OUTPUT
 
@@ -55,8 +59,9 @@ def labels(tmp_path: Path) -> Path:
     return path
 
 
-def _script(made_up: str | None = None) -> Any:
-    """Answer each agent by the shape of its first message."""
+def _script(made_up: str | None = None, q2_theme: bool = False) -> Any:
+    """Answer each agent by the shape of its first message; with ``q2_theme`` the synthesis cites
+    both papers for Q1 and the first for Q2, which every paper answers as not reported."""
 
     def script(messages: list[Any]) -> FakeTurn:
         first = messages[0].content
@@ -74,6 +79,12 @@ def _script(made_up: str | None = None) -> Any:
                     {"question_id": "Q2", "summary": "Unknown."},
                 ],
             }
+            if q2_theme:
+                questions = output["questions"]
+                questions[0]["themes"][0]["papers"] = list(dict.fromkeys(ids))
+                questions[1]["themes"] = [
+                    {"name": "Release", "description": "?", "papers": ids[:1]}
+                ]
             if rqs:  # only a protocol with research questions takes answers to them
                 output["research_questions"] = [
                     {"research_question_id": r, "answer": "Benchmarks with long inputs."}
@@ -115,8 +126,8 @@ def _script(made_up: str | None = None) -> Any:
     return script
 
 
-def _runtime(made_up: str | None = None) -> Any:
-    return lambda tracker: FakeRuntime(_script(made_up), tracker)
+def _runtime(made_up: str | None = None, q2_theme: bool = False) -> Any:
+    return lambda tracker: FakeRuntime(_script(made_up, q2_theme), tracker)
 
 
 @pytest.fixture(autouse=True)
@@ -161,6 +172,83 @@ def test_a_full_run_reaches_done_and_measures(
     ]
     assert {d["by"] for d in decisions} == {STAND_IN, "filter-agent"}
     assert (project / "reports" / "prisma.json").is_file()
+    claims = result.claims
+    assert claims is not None and claims.passed
+    assert (claims.quotes, claims.quotes_not_found, claims.claims, claims.claims_unquoted) == (
+        1,
+        0,
+        1,
+        0,
+    )
+
+
+def test_the_claim_rates_match_a_hand_computed_case(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    # Q1's theme cites alpha and beta, whose Q1 quotes are in their papers: 2 quotes checked, 0
+    # not found, 2 supported claims. Q2's theme cites alpha, which answers Q2 as not reported: a
+    # claim with no quote. So 0/2 quotes not found and 1/3 claims unquoted.
+    result = run_eval(tmp_path / "projects", pdfs, labels, _runtime(q2_theme=True))
+    claims = result.claims
+    assert result.reached == "done" and claims is not None
+    assert claims.unfound_quote_rate == 0.0 and claims.quotes == 2
+    assert claims.unquoted_claim_rate == pytest.approx(1 / 3) and claims.claims == 3
+    assert (claims.max_unfound_quote_rate, claims.max_unquoted_claim_rate) == CLAIM_MARKS
+    assert not claims.passed  # 1/3 is over the 0.05 mark
+    loose = run_eval(
+        tmp_path / "projects",
+        pdfs,
+        labels,
+        _runtime(q2_theme=True),
+        slug="loose",
+        claim_marks=(0.1, 0.5),
+    ).claims
+    assert loose is not None and loose.passed
+
+
+def test_claim_rates_count_the_report_checks() -> None:
+    outcome = SynthesisOutcome(
+        ok=True,
+        stop_reason="completed",
+        quotes_checked=8,
+        quotes_failed=1,
+        citations_checked=20,
+        citations_untraced=1,
+    )
+    rates = claim_rates(outcome)
+    assert rates.unfound_quote_rate == 0.125 and rates.unquoted_claim_rate == 0.05
+    assert not rates.passed  # 0.125 > 0.10; 0.05 is at its mark
+    assert claim_rates(outcome, (0.125, 0.05)).passed
+    empty = claim_rates(SynthesisOutcome(ok=True, stop_reason="completed"))
+    assert empty.unfound_quote_rate is None and empty.unquoted_claim_rate is None and empty.passed
+
+
+def test_a_run_without_a_report_has_no_claim_rates(
+    tmp_path: Path, pdfs: list[Path], labels: Path
+) -> None:
+    result = run_eval(tmp_path / "projects", pdfs, labels, _runtime(paper_id_for(pdfs[0])))
+    assert result.reached == "review" and result.claims is None
+
+
+def test_the_shipped_claim_marks_load() -> None:
+    assert load_claim_marks(Path("eval/claims.yaml")) == CLAIM_MARKS
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[1, 2]\n",
+        "max_unfound_quote_rate: 0.1\n",
+        "max_unfound_quote_rate: 0.1\nmax_unquoted_claim_rate: 2\n",
+        "max_unfound_quote_rate: true\nmax_unquoted_claim_rate: 0\n",
+        "a: [\n",
+    ],
+)
+def test_bad_claim_marks_are_refused(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "claims.yaml"
+    path.write_text(text)
+    with pytest.raises(EvalError, match="claim marks|must be a number"):
+        load_claim_marks(path)
 
 
 @pytest.mark.search_off
@@ -255,12 +343,16 @@ def test_literate_eval_writes_the_result(
             "fake",
             "--out",
             str(out),
+            "--claims",
+            "eval/claims.yaml",
         ]
     )
     assert code == 0, capsys.readouterr().err
     data = json.loads(out.read_text())
     assert data["reached"] == "done" and data["quote_check_rate"] == 1.0
-    assert "quote_check_rate: 1.0" in capsys.readouterr().out
+    assert data["claims"]["max_unquoted_claim_rate"] == 0.05
+    printed = capsys.readouterr().out
+    assert "quote_check_rate: 1.0" in printed and "claims_passed: true" in printed
 
 
 # ---- PR #104 round 1 -----------------------------------------------------------------------------

@@ -1924,6 +1924,30 @@ written, PDFs uploaded) and sharing one budget:
 the perspective was not named or the gap not found. `make eval-search` runs it with
 `LITERATE_SEARCH=on`; it is live, capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
 
+## Unsupported claims and difficult PDFs (`literate eval`, `literate eval-pdfs`, H13-13c)
+
+*Unsupported claims* is a section of the eval (`EvalResult.claims`, a `ClaimRates`), read from the
+H13-10 checks made when the run's synthesis wrote its report (`SynthesisOutcome.quotes_checked`,
+`quotes_failed`, `citations_checked`, `citations_untraced`): `unfound_quote_rate`, the share of
+the cited papers' quotes not found where cited, and `unquoted_claim_rate`, the share of the
+synthesis and report claims (theme, contradiction and prose citations) with no found quote behind
+them. Both are checked against the pass marks of `eval/claims.yaml` (`load_claim_marks`,
+`--claims`; `CLAIM_MARKS`, 0.10 and 0.05, without it); `passed` says whether both are within
+them. `claims` is `None` when the run wrote no report. It adds no model call to the eval.
+
+*Difficult PDFs* (`literate.eval_pdfs`) is offline. `FIXTURES` are three one-page PDFs made in
+memory from known text, so no binary is committed: a scan (the text drawn by Pillow as a black
+and white picture, turned 0.6 degrees, no text layer, about 4 KB), a two-column page and a page
+with a table (text layers, about 1 KB each). `run_pdf_eval(reader)` reads each with
+`extract_pages(data, reader)`, as an upload is read, and scores it against its truth: `similarity`
+(`difflib.SequenceMatcher` ratio over the characters, case and white space aside) and `in_order`
+(every truth line, or table cell, found as whole words after the one before it: columns read left
+then right, cells row by row). A file passes at `MIN_SIMILARITY` (0.9) with its order kept.
+Without `tesseract` (`ocr.reader()` is `None`) the scan is skipped with the reason and the others
+are still scored. `literate eval-pdfs [--out FILE]` (`make eval-pdfs`) writes `PdfEvalResult` to
+`eval/results/<UTC date>-pdfs.json` and exits 1 when a file that was read fails;
+`scripts/make_eval_pdfs.py [folder]` writes the fixtures and their truth to look at.
+
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
 `checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)

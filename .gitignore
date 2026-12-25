@@ -43,3 +43,4 @@ web/*.tsbuildinfo
 # browser tests
 web/test-results/
 web/playwright-report/
+eval/pdfs/

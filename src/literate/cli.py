@@ -54,9 +54,18 @@ from literate.core.store import ProjectStore, StoreError
 from literate.core.store_api import Store
 from literate.core.views import View, checkpoint_view, plain
 from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
+from literate.eval_pdfs import run_pdf_eval
 from literate.eval_search import run_search_evals
-from literate.evaluation import EvalError, RuntimeFactory, run_eval, write_result
+from literate.evaluation import (
+    CLAIM_MARKS,
+    EvalError,
+    RuntimeFactory,
+    load_claim_marks,
+    run_eval,
+    write_result,
+)
 from literate.export.report import export_all
+from literate.ingest import ocr
 from literate.ingest.imports import ImportRefusedError, SearchDetails, import_export
 from literate.ingest.upload import UploadError, library_summary, submit_library, upload_files
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
@@ -1003,6 +1012,7 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
     """Run the evaluation on the benchmark PDFs and write the metrics as JSON (SPEC §6)."""
     pdfs, runtime_for, preflight = _eval_inputs(args)
     try:
+        marks = load_claim_marks(Path(args.claims)) if args.claims else CLAIM_MARKS
         result = run_eval(
             _root(args),
             pdfs,
@@ -1012,6 +1022,7 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
             model=args.model,
             preflight=preflight,
             protocol=Path(args.protocol) if args.protocol else None,
+            claim_marks=marks,
         )
     except EvalError as exc:
         raise CliError(str(exc)) from exc
@@ -1036,7 +1047,31 @@ def cmd_eval(args: argparse.Namespace, out: Output) -> int:
         "total_wall_seconds",
     ):
         out.fact(key, getattr(result, key))
+    claims = result.claims
+    for key in ("unfound_quote_rate", "unquoted_claim_rate", "passed"):
+        out.fact(f"claims_{key}", None if claims is None else getattr(claims, key))
     return EXIT_OK if result.stopped is None else EXIT_FAILED
+
+
+def cmd_eval_pdfs(args: argparse.Namespace, out: Output) -> int:
+    """Run the difficult-PDF eval (offline) and write its result as JSON (SPEC §6, H13-13c).
+    Exit 1 when a file that was read fails its mark."""
+    result = run_pdf_eval(ocr.reader())
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    target = Path(args.out or f"eval/results/{stamp}-pdfs.json")
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    for score in result.files:
+        said = score.skipped or f"similarity {score.similarity}, order kept {score.order_kept}"
+        out.fact(score.name, score.model_dump(exclude={"text"}), f"{score.name}: {said}")
+    out.fact("passed", result.passed)
+    if result.passed:
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    return EXIT_FAILED
 
 
 def _eval_inputs(
@@ -1491,9 +1526,20 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
     evaluation.add_argument("--model", default=None, help="model name")
     evaluation.add_argument(
+        "--claims", default=None, help="unsupported-claims pass marks (YAML; eval/claims.yaml)"
+    )
+    evaluation.add_argument(
         "--out", default=None, help="result file (default eval/results/<date>-<slug>.json)"
     )
     evaluation.set_defaults(func=cmd_eval)
+
+    pdf_eval = sub.add_parser(
+        "eval-pdfs", help="evaluate extraction of a scan, two columns and a table (offline)"
+    )
+    pdf_eval.add_argument(
+        "--out", default=None, help="result file (default eval/results/<date>-pdfs.json)"
+    )
+    pdf_eval.set_defaults(func=cmd_eval_pdfs)
 
     features = sub.add_parser(
         "eval-features",
