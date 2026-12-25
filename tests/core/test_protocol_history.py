@@ -7,12 +7,13 @@ from typing import Any
 
 from literate.core.amend import amend_protocol
 from literate.core.flow import ProjectFlow
-from literate.core.models import SearchRun
+from literate.core.models import Answer, Appraisal, SearchRun
 from literate.core.protocol import Protocol, protocol_to_yaml
 from literate.core.protocol_history import VersionHistory, protocol_history
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.scoping import run_scoping
+from tests.core.test_h8_contract import _decision
 from tests.stages import test_review
 from tests.stages.test_review import PROTOCOL, _to_review
 from tests.stages.test_scoping import _output as scoping_output
@@ -76,15 +77,27 @@ def test_records_are_counted_under_the_version_they_were_made_under(tmp_path: Pa
     tracker = CostTracker(store, budget_usd=5.0)
     outcome, _ = test_review._answer(flow, tracker, FakeTurn.final(test_review._output()))
     assert outcome.ok
-    for run_id, kind in (("r-full", "full"), ("r-pilot", "pilot")):
+    for run_id, kind, status in (
+        ("r-full", "full", "ok"),
+        ("r-pilot", "pilot", "ok"),
+        ("r-skipped", "full", "skipped"),  # no API key: it did not run
+        ("r-failed", "full", "failed"),
+    ):
         store.write_search_run(
-            SearchRun(run_id=run_id, database="arxiv", query="q", protocol_version=1, kind=kind)  # type: ignore[arg-type]
+            SearchRun(
+                run_id=run_id,
+                database="arxiv",
+                query="q",
+                protocol_version=1,
+                kind=kind,  # type: ignore[arg-type]
+                status=status,  # type: ignore[arg-type]
+            )
         )
     decided = len(store.read("decisions"))
     (v1,) = protocol_history(store)
     assert (v1.records.screening.people, v1.records.screening.agent) == (decided, 0)
     assert (v1.records.answers.agent, v1.records.answers.people) == (3, 0)
-    assert v1.records.searches == 1  # the pilot count brought no records in
+    assert v1.records.searches == 1  # not the pilot count, nor a run skipped or failed
     assert v1.records.fulltext.people == 0 and v1.records.appraisals.agent == 0
 
     # an amendment of a question: v2 is in force; v1's screening stands, its answers do not
@@ -98,8 +111,11 @@ def test_records_are_counted_under_the_version_they_were_made_under(tmp_path: Pa
     assert (v2.amendment.from_version, v2.amendment.went_back_to) == (1, amendment.went_back_to)
     assert [c.id for c in v2.amendment.changes.questions] == ["Q2"]
     assert v2.amended is not None and v2.amended.by == HUMAN
-    assert v1.counts_now is not None and v1.counts_now.screening and not v1.counts_now.answers
-    assert v2.counts_now is not None and v2.counts_now.screening and v2.counts_now.answers
+    # answers carry over question by question: only Q2 changed, so Q1's and Q3's still count
+    assert v1.counts_now is not None and v1.counts_now.screening
+    assert (v1.counts_now.answers, v1.counts_now.questions) == ("some", ("Q1", "Q3"))
+    assert v2.counts_now is not None and v2.counts_now.screening
+    assert (v2.counts_now.answers, v2.counts_now.questions) == ("all", ("Q1", "Q2", "Q3"))
     # nothing was recorded under v2 yet, and v1's records did not move
     assert v2.records.screening.people == 0 and v2.records.answers.agent == 0
     assert v1.records.screening.people == decided and v1.records.answers.agent == 3
@@ -113,7 +129,8 @@ def test_records_are_counted_under_the_version_they_were_made_under(tmp_path: Pa
     assert history[3].in_force and not history[2].in_force
     for earlier in (history[1], history[2]):
         assert earlier.counts_now is not None and not earlier.counts_now.screening
-    assert history[2].counts_now is not None and history[2].counts_now.answers
+    assert history[2].counts_now is not None and history[2].counts_now.answers == "all"
+    assert history[1].counts_now is not None and history[1].counts_now.answers == "some"
     # a decision made now is v3's
     paper = store.list_papers()[0]
     flow.decide([(paper, "include", "manual", "fits the new criterion")], by=HUMAN)
@@ -130,3 +147,94 @@ def test_the_history_gives_counts_not_verdicts(tmp_path: Path) -> None:
     assert set(dumped["records"]) == {"searches", "screening", "fulltext", "answers", "appraisals"}
     assert set(dumped["records"]["screening"]) == {"agent", "people"}
     assert "include" not in str(dumped["records"]) and "exclude" not in str(dumped["records"])
+
+
+def test_answers_carry_over_question_by_question(tmp_path: Path) -> None:
+    # review of #702, R1-1: the rule is per question, not all or nothing
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_review(flow)
+    questions = [q.model_dump() for q in PROTOCOL.questions]
+    # a question is added: every answer under v1 still counts
+    added = [*questions, {"id": "Q4", "text": "Which model sizes?", "answer_type": "text"}]
+    amend_protocol(flow, _text(questions=added), "Sizes too.", by=HUMAN)
+    v1 = _by_version(flow)[1]
+    assert v1.counts_now is not None
+    assert (v1.counts_now.answers, v1.counts_now.questions) == ("all", ("Q1", "Q2", "Q3"))
+    # every question is reworded: none does
+    reworded = [{**q, "text": q["text"] + " (as reported)"} for q in added]
+    amend_protocol(flow, _text(questions=reworded), "As reported.", by=HUMAN)
+    history = _by_version(flow)
+    for earlier in (history[1], history[2]):
+        assert earlier.counts_now is not None
+        assert (earlier.counts_now.answers, earlier.counts_now.questions) == ("none", ())
+    assert history[3].counts_now is not None and history[3].counts_now.answers == "all"
+    assert history[3].counts_now.questions == ("Q1", "Q2", "Q3", "Q4")
+
+
+def test_each_stages_records_are_split_by_version_and_by_who_made_them(tmp_path: Path) -> None:
+    # review of #702, R1-2: non-zero counts for every stage, the agent's and people's apart
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    _to_review(flow)
+    store = flow.store
+    before = protocol_history(store)[0].records
+    made = {  # version -> stage -> (by the agent, by people)
+        1: {"screening": (2, 0), "fulltext": (1, 2), "answers": (0, 3), "appraisals": (2, 1)},
+        7: {"screening": (1, 1), "fulltext": (3, 0), "answers": (2, 1), "appraisals": (0, 2)},
+    }
+    agents = {
+        "screening": "filter-agent",
+        "fulltext": "fulltext-agent",
+        "answers": "review-agent",
+        "appraisals": "appraisal-agent",
+    }
+    for version, stages in made.items():
+        for stage, (by_agent, by_people) in stages.items():
+            for by in [agents[stage]] * by_agent + [HUMAN] * by_people:
+                if stage in ("screening", "fulltext"):
+                    where = "filter" if stage == "screening" else "filter.fulltext"
+                    record = _decision("p-long", where, "include", by)
+                    store.append(
+                        "decisions", record.model_copy(update={"protocol_version": version})
+                    )
+                elif stage == "answers":
+                    store.append(
+                        "answers",
+                        Answer(
+                            paper_id="p-long",
+                            question_id="Q1",
+                            answer="LongBench",
+                            found=False,
+                            by=by,
+                            protocol_version=version,
+                        ),
+                    )
+                else:
+                    store.append(
+                        "appraisals",
+                        Appraisal(
+                            id=f"ap-{version}-{by}-{len(store.read('appraisals'))}",
+                            study_id="p-long",
+                            paper_id="p-long",
+                            tool="se-quality-2008",
+                            tool_version="1",
+                            item_id="1",
+                            judgement="no",
+                            reason="not reported",
+                            by=by,
+                            protocol_version=version,
+                        ),
+                    )
+    v1 = protocol_history(store)[0].records
+    assert (v1.screening.agent, v1.screening.people) == (2, before.screening.people)
+    assert (v1.fulltext.agent, v1.fulltext.people) == (1, 2)
+    assert (v1.answers.agent, v1.answers.people) == (0, 3)
+    assert (v1.appraisals.agent, v1.appraisals.people) == (2, 1)
+    # the records made under version 7 are counted under it alone (it has no protocol text, so
+    # it is not a version the history lists)
+    from literate.core.protocol_history import _records
+
+    v7 = _records(store)[7]
+    assert (v7.screening.agent, v7.screening.people) == (1, 1)
+    assert (v7.fulltext.agent, v7.fulltext.people) == (3, 0)
+    assert (v7.answers.agent, v7.answers.people) == (2, 1)
+    assert (v7.appraisals.agent, v7.appraisals.people) == (0, 2)

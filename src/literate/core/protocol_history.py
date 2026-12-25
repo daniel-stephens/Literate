@@ -13,23 +13,23 @@ hidden in blind screening can be read from it.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.amend import Amendment, amendments
 from literate.core.decisions import FILTER, is_person
+from literate.core.flow import PROTOCOL_ADOPTED, PROTOCOL_AMENDED, PROTOCOL_EDITED
 from literate.core.models import Event
+from literate.core.protocol import ProtocolError, protocol_from_yaml
 from literate.core.stages import FULLTEXT
 from literate.core.store_api import Store
-from literate.core.versions import adopted_versions, review_versions, screening_versions
+from literate.core.versions import adopted_versions, question_versions, screening_versions
 
 SCOPING = "scoping"
-EDITED = "protocol.edited"
-ADOPTED = "protocol.adopted"
-AMENDED = "protocol.amended"
 SUBMITTED = "stage.submit"
 COUNTED_RUNS = ("full", "import", "references", "citations")
-"""Search runs that brought records in; a query agent's pilot counts is not one."""
+"""Search runs that count as a search made; a query agent's pilot count is not one."""
 
 
 class Act(BaseModel):
@@ -56,7 +56,8 @@ class Records(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     searches: int = 0
-    """Search runs that brought records in: database searches, imports, citation lookups."""
+    """Search runs that ran (status ``ok``): database searches, imports, citation lookups. A
+    pilot count, and a run skipped or failed, is not one."""
     screening: Split = Split()
     """Decisions at title and abstract (``filter``)."""
     fulltext: Split = Split()
@@ -72,8 +73,13 @@ class CountsNow(BaseModel):
 
     screening: bool
     """Its criteria are the ones in force, so its screening decisions stand."""
-    answers: bool
-    """Its extract questions are the ones in force, so its answers stand."""
+    answers: Literal["all", "some", "none"]
+    """How many of its extract questions are unchanged in the version in force. An answer carries
+    over question by question (:func:`~literate.core.versions.question_versions`), so amending
+    one question leaves the answers to the others standing. ``all`` also when the version has no
+    extract question (there is no answer to lose)."""
+    questions: tuple[str, ...] = ()
+    """The ids of its extract questions whose answers still count, in its own order."""
 
 
 class VersionHistory(BaseModel):
@@ -108,13 +114,13 @@ def protocol_history(store: Store) -> list[VersionHistory]:
     events = store.read("events")
     adopted = set(adopted_versions(store))
     in_force = store.meta.protocol_version
-    screening, answers = screening_versions(store), review_versions(store)
+    screening, standing = screening_versions(store), question_versions(store)
     amended = {a.version: a for a in amendments(store)}
     records = _records(store)
     history = []
     for version in store.list_versions("protocol"):
         info = store.version_info("protocol", version)
-        edit = _last(events, EDITED, version)
+        edit = _last(events, PROTOCOL_EDITED, version)
         history.append(
             VersionHistory(
                 version=version,
@@ -124,16 +130,37 @@ def protocol_history(store: Store) -> list[VersionHistory]:
                 drafted=_act(_draft(events, version)),
                 edited=_act(edit),
                 written=bool(edit is not None and edit.data.get("written")),
-                adopted_by=_act(_last(events, ADOPTED, version)),
+                adopted_by=_act(_last(events, PROTOCOL_ADOPTED, version)),
                 amendment=amended.get(version),
-                amended=_act(_last(events, AMENDED, version)),
+                amended=_act(_last(events, PROTOCOL_AMENDED, version)),
                 records=records.get(version, Records()),
-                counts_now=CountsNow(screening=version in screening, answers=version in answers)
+                counts_now=_counts_now(store, version, version in screening, standing)
                 if version in adopted
                 else None,
             )
         )
     return history
+
+
+def _counts_now(
+    store: Store, version: int, screening: bool, standing: dict[str, frozenset[int]]
+) -> CountsNow:
+    """Whether ``version``'s screening decisions stand, and which of its extract questions are
+    the same in the version in force (``standing``: per question of that version, the adopted
+    versions holding it unchanged). A version whose text cannot be read has no question known to
+    stand."""
+    try:
+        own = [
+            q.id
+            for q in protocol_from_yaml(store.read_version("protocol", version)).extract_questions
+        ]
+    except ProtocolError:
+        return CountsNow(screening=screening, answers="none")
+    kept = tuple(q for q in own if version in standing.get(q, ()))
+    answers: Literal["all", "some", "none"] = (
+        "all" if len(kept) == len(own) else "some" if kept else "none"
+    )
+    return CountsNow(screening=screening, answers=answers, questions=kept)
 
 
 def _act(event: Event | None) -> Act | None:
@@ -181,7 +208,9 @@ def _records(store: Store) -> dict[int, Records]:
         made = [d for d in decisions if d.protocol_version == version]
         out[version] = Records(
             searches=sum(
-                1 for r in runs if r.protocol_version == version and r.kind in COUNTED_RUNS
+                1
+                for r in runs
+                if r.protocol_version == version and r.kind in COUNTED_RUNS and r.status == "ok"
             ),
             screening=_split([d.by for d in made if d.stage == FILTER]),
             fulltext=_split([d.by for d in made if d.stage == FULLTEXT]),

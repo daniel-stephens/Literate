@@ -730,7 +730,7 @@ def test_the_protocols_versions_and_one_versions_text(
     (version,) = listed["versions"]
     assert version["in_force"] and version["adopted"] and version["written"]
     assert version["edited"]["by"] == TEST_USER and version["adopted_by"]["by"] == TEST_USER
-    assert version["counts_now"] == {"screening": True, "answers": True}
+    assert version["counts_now"] == {"screening": True, "answers": "all", "questions": ["Q1"]}
     assert version["records"]["screening"] == {"agent": 0, "people": 0}
     one = client.get("/projects/demo/protocol/versions/1").json()
     assert one["version"] == 1 and one["text"].startswith("review_question: Why\n")
