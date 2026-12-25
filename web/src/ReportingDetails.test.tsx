@@ -44,6 +44,16 @@ describe("ReportingDetails", () => {
     expect(screen.getByLabelText("Funding")).toBeVisible();
   });
 
+  it("keeps the form and its Saved on screen when every field on record is cleared after sign-off", async () => {
+    server({ registration: null, funding: "A grant", competing_interests: null });
+    render(<ReportingDetails slug="demo" person="dana" folded />);
+    await userEvent.clear(await screen.findByLabelText("Funding"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeVisible();
+    expect(screen.getByLabelText("Funding")).toBeVisible();
+    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
+  });
+
   it("does not fold what is already on record, and does not fold before sign-off", async () => {
     server({ registration: null, funding: "A grant", competing_interests: null });
     const first = render(<ReportingDetails slug="demo" person="dana" folded />);

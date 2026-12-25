@@ -1,9 +1,10 @@
 // The Synthesis page (SPEC §3.8, H5-13): run the synthesis agent from the web, see why a run
-// stopped, and read the report the decision dock signs off. The exports are listed below it by
-// ReportsPanel. A report on disk is not always the current draft: after the review goes back, the
+// stopped, and read the report the decision dock signs off. The exports are listed by ReportsPanel:
+// below the report on the Synthesis page, above everything once the review is complete. A report on disk is not always the current draft: after the review goes back, the
 // newest report predates it and is labelled as earlier. A systematic review (H8-6b) shows its
 // synthesis plan and certainty table first, then its registration, funding and competing
-// interests (H8-13); the report waits for an approved plan.
+// interests (H8-13; folded to one line after sign-off while empty); the report waits for an
+// approved plan.
 import { useState } from "react";
 import { api, type Citation, type ProjectStatus } from "./api";
 import { useLoad } from "./data/useLoad";

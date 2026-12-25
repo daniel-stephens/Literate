@@ -326,5 +326,8 @@ describe("Certainty (adapted from GRADE)", () => {
     expect(await screen.findByRole("region", { name: "Certainty of Defects" })).toBeInTheDocument();
     expect(within(await plan()).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Override|Rate/ })).not.toBeInTheDocument();
+    // nothing is on record for registration or funding: after sign-off the form is one line
+    expect(await screen.findByText("Add registration and funding")).toBeInTheDocument();
+    expect(screen.getByLabelText("Funding")).not.toBeVisible();
   });
 });

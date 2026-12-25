@@ -86,7 +86,8 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
         competing_interests: current.interests,
       });
       setForm(toForm(stored));
-      setOnRecord(recorded(toForm(stored)));
+      // a save only ever unfolds: clearing every field keeps the form, and its "Saved.", on screen
+      if (recorded(toForm(stored))) setOnRecord(true);
       setSaved(true);
     } catch (err) {
       setError((err as Error).message);
@@ -144,7 +145,7 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
     </section>
   );
   // After sign-off an empty form is five blank fields above the report: one line that opens them.
-  // Once something is on record the form shows as it is.
+  // The fold is decided when the details load; once something is on record the form shows as it is.
   if (folded && !onRecord) {
     return (
       <details className="reporting-fold">
