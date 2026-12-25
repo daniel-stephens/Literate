@@ -813,8 +813,11 @@ export interface ScreeningRecord {
 export interface FulltextReport {
   paper: string;
   retrieval: "retrieved" | "not_retrieved" | "waiting";
-  /** The study the report belongs to: its primary report's id, or its own id when unlinked. */
+  /** The id of the study the report belongs to, or its own id when unlinked. The id is the
+   * primary report's when the link is made, and stays when the primary report later moves. */
   study: string;
+  /** The study's primary report now (the report itself when unlinked; older servers omit it). */
+  primary_report?: string;
   agent: ScreeningRecord | null;
   final: { decision: ScreeningRecord; source: "person" | "agent" } | null;
   /** The agent's verdict exists but waits for the person's blind decision (H8-4; older servers omit it). */

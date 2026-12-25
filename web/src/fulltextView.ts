@@ -12,8 +12,11 @@ export type Retrieval = FulltextReport["retrieval"];
 
 export interface FulltextRow extends Row {
   retrieval: Retrieval;
-  /** The study the report belongs to: its primary report's id, or its own id when unlinked. */
+  /** The id of the study the report belongs to, or its own id when unlinked. */
   study: string;
+  /** The study's primary report now: not always the study's id, which stays when the primary
+   * report is relinked to another study (#414). */
+  primaryReport: string;
   /** The other reports of the same study (none when unlinked). */
   linked: string[];
   /** This report is its linked study's primary report. */
@@ -60,8 +63,9 @@ export function fulltextRows(reports: FulltextReport[], papers: Paper[]): Fullte
       shown: final,
       retrieval: r.retrieval,
       study: r.study,
+      primaryReport: r.primary_report ?? r.study,
       linked,
-      primary: linked.length > 0 && r.study === r.paper,
+      primary: linked.length > 0 && (r.primary_report ?? r.study) === r.paper,
     };
   });
   return rows.sort(
@@ -129,5 +133,5 @@ export function fulltextBlockers(rows: FulltextRow[]): string[] {
  * its typed text goes. A failed save changes nothing, so what the person typed stays.
  */
 export function rowVersion(row: FulltextRow): string {
-  return JSON.stringify([row.paper.id, row.retrieval, row.study, row.linked, row.person, row.agent?.decision, row.agent?.reason]);
+  return JSON.stringify([row.paper.id, row.retrieval, row.study, row.primaryReport, row.linked, row.person, row.agent?.decision, row.agent?.reason]);
 }
