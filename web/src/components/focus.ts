@@ -99,12 +99,11 @@ export function useTabInside(box: RefObject<HTMLElement | null>, fallback?: RefO
 /** An edge of a box that holds a frame: put one as the box's first child and one (`end`) as its
  * last. Tab out of the frame is the browser's own move and no key reaches the page, so it lands
  * on the edge, and the edge sends focus round: from the end to the box's first stop, from the
- * start to its last. It is not a stop itself and says nothing to a screen reader. */
+ * start to its last. It is not a stop itself: an empty span that passes focus on at once (not `aria-hidden`, which may not be put on something focusable). */
 export function TabEdge({ box, end = false }: { box: RefObject<HTMLElement | null>; end?: boolean }): ReactElement {
   return createElement("span", {
     tabIndex: 0,
     "data-tab-edge": end ? "end" : "start",
-    "aria-hidden": true,
     className: "visually-hidden",
     onFocus: () => {
       if (box.current === null) return;

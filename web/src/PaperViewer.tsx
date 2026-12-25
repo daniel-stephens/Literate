@@ -199,11 +199,11 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             {error}
           </p>
         )}
-        {/* on the Text tab the body scrolls and holds no control: a stop of its own, so the keyboard
-            can reach it and scroll the text */}
+        {/* on the Text and Details tabs the body scrolls and may hold no control: a stop of its own,
+            so the keyboard can reach it and scroll */}
         <div
           className="viewer-body"
-          {...(tab === "text" ? { tabIndex: 0, role: "region", "aria-label": `Text of ${paper.title}` } : {})}
+          {...(tab === "pdf" ? {} : { tabIndex: 0, role: "region", "aria-label": `${tab === "text" ? "Text" : "Details"} of ${paper.title}` })}
         >
           {tab === "pdf" && (
             <iframe

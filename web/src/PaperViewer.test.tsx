@@ -142,6 +142,9 @@ describe("PaperViewer", () => {
       reached = document.activeElement === text;
     }
     expect(reached).toBe(true);
+    // the Details tab scrolls too (a long abstract, no control under it)
+    await userEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.getByRole("region", { name: `Details of ${UPLOAD.title}` })).toHaveAttribute("tabindex", "0");
   });
 
   it("shows an uploaded PDF and jumps to a page", async () => {

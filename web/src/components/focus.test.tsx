@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import Dialog from "./Dialog";
 import { onTop, useFocusBack, useTabInside } from "./focus";
@@ -10,6 +10,14 @@ function Panel({ name, onClose }: { name: string; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useFocusBack();
   useTabInside(box);
+  useEffect(() => {
+    // as the paper viewer does: Escape closes it only while it is the one on top
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && onTop(box.current)) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <div ref={box} role="dialog" aria-modal="true" aria-label={name}>
       <button type="button" autoFocus>
@@ -52,9 +60,10 @@ describe("keeping focus inside what is open (#762)", () => {
     expect(screen.getByRole("dialog", { name: "Inner" })).toBeInTheDocument();
     expect(onTop(screen.getByRole("dialog", { name: "Outer" }))).toBe(false);
     expect(onTop(screen.getByRole("dialog", { name: "Inner" }))).toBe(true);
+    // both listen for Escape on the window: one press closes the panel alone
     await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "Outer" })).toBeInTheDocument(); // still open: the panel is on top
-    await userEvent.click(screen.getByRole("button", { name: "Close Inner" }));
+    expect(screen.queryByRole("dialog", { name: "Inner" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Outer" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Outer" })).not.toBeInTheDocument();
   });
