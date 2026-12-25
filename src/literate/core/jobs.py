@@ -60,6 +60,9 @@ class JobEnv:
     runtime_for: RuntimeChooser | None = None
     """Builds the runtime an agent job runs on from the person's choice (``None`` for a server
     that starts no agent jobs)."""
+    shared: Any = None
+    """Something the jobs of one batch share in this process (the uploads' index of the library,
+    #397); ``None`` when the job stands alone."""
 
     def runtime(self, args: dict[str, Any]) -> tuple[Any, Any, str | None]:
         """``(tracker, runtime, model)`` for the ``runtime`` and ``model`` named in ``args``, or

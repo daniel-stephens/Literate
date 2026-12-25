@@ -268,3 +268,38 @@ def test_a_failed_merge_is_recorded_and_a_retry_counts_cleanly(
     ident = identification(store)
     assert (ident.records_from_databases, ident.duplicates_removed) == (4, 0)
     assert ident.records_after_duplicates_removed == 4 == len(store.list_papers())
+
+
+def test_a_batch_of_pdfs_reads_the_library_once_and_keeps_its_index_current(
+    flow: ProjectFlow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#397: the papers are read once for the batch, not once per PDF, and a record a PDF of the
+    batch attached to is not offered to the next PDF."""
+    _import(flow, "scopus.ris")
+    papers = {flow.store.read_paper(i).doi: i for i in flow.store.list_papers()}
+    target = papers["10.5555/eml.2022.0011"]
+    title = "Reporting Search Strategies in Software Engineering Reviews"
+    authors = "Imogen Tarrant, Example University"
+    first = _pdf(tmp_path, "one.pdf", [title, authors, "Abstract", "Text one."])
+    second = _pdf(tmp_path, "two.pdf", [title, authors, "Abstract", "Text two."])
+    other = _pdf(tmp_path, "other.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
+    store_type = type(flow.store)
+    real = store_type.read_paper
+    reads: list[str] = []
+
+    def counted(self: object, paper_id: str):  # type: ignore[no-untyped-def]
+        reads.append(paper_id)
+        return real(self, paper_id)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(store_type, "read_paper", counted)
+    upload = upload_files(flow, [first, second, other], by=HUMAN)
+    monkeypatch.undo()
+    assert len(reads) == 4  # the four imported records, once; before: twice for each PDF
+    # the first PDF took the record; the second, with the same title, is a paper of its own
+    assert upload.items[0].paper_id == target
+    assert upload.items[1].paper_id not in papers.values() and upload.items[1].ok
+    assert flow.store.read_paper(target).file == "one.pdf"
+    assert upload.library_size == 6
+    # the same bytes later in another batch: the index of that batch knows who holds them
+    again = upload_files(flow, [first], by=HUMAN)
+    assert again.items[0].duplicate and again.items[0].paper_id == target
