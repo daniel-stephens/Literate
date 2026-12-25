@@ -30,6 +30,8 @@ interface Props {
   named: boolean;
   busy: boolean;
   person: string;
+  /** Why the last check made from this panel was refused: shown here, where it can be seen. */
+  error?: string | null;
   onClose: () => void;
   onVerify: () => void;
   onAnswer: (input: AnswerInput) => void;
@@ -37,7 +39,7 @@ interface Props {
 }
 
 export default function EvidencePanel(props: Props) {
-  const { slug, paper, question, answer: given, needsYou, inSample, blind, again = false, editable, named, busy, onClose, onVerify, onAnswer, onStep } = props;
+  const { slug, paper, question, answer: given, needsYou, inSample, blind, again = false, editable, named, busy, error = null, onClose, onVerify, onAnswer, onStep } = props;
   const [revealed, setRevealed] = useState(false);
   const hidden = blind && !revealed;
   const answer = hidden ? null : given; // nothing of a hidden answer is used: not its text, quote or page
@@ -161,6 +163,11 @@ export default function EvidencePanel(props: Props) {
                   Not reported
                 </button>
               </div>
+            )}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
             )}
             {editing !== null && (
               <Correction

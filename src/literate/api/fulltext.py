@@ -91,7 +91,11 @@ def state(ctx: ApiContext, slug: str) -> dict[str, Any]:
         final = shown_final_decisions(store, FULLTEXT)
         unseen = hidden_verdicts(store, FILTER)  # being a candidate would show the verdict
         withheld = hidden_verdicts(store, FULLTEXT)  # screened, shown after the blind decision
-        study = {r: s.study_id for s in studies(store).values() for r in s.report_ids}
+        linked = studies(store)
+        study = {r: s.study_id for s in linked.values() for r in s.report_ids}
+        # a study keeps its id when its primary report moves to another study (#414), so the id
+        # does not say which report is the primary one now
+        primary = {r: s.primary_report for s in linked.values() for r in s.report_ids}
         records = retrievals(store)
         reports = []
         listed = [p for p in fulltext_candidates(store) if p not in unseen]
@@ -108,6 +112,7 @@ def state(ctx: ApiContext, slug: str) -> dict[str, Any]:
                     "paper": paper,
                     "retrieval": retrieval,
                     "study": study.get(paper, paper),
+                    "primary_report": primary.get(paper, paper),
                     "agent": agent[paper].model_dump(mode="json") if paper in agent else None,
                     "final": final[paper].model_dump(mode="json") if paper in final else None,
                     "hidden": paper in withheld,

@@ -1153,6 +1153,17 @@ returns focus to the button that opened it, and renders it through a portal when
 inside the header. The Attempts, model connections and Feedback dialogs use it; a new dialog should
 too.
 
+**Styles (H14-2d0).** A component's styles go in a stylesheet next to it, imported at the top of
+the component: `Thing.css` beside `Thing.tsx`, with `import "./Thing.css";`. A new page should not
+append to `index.css`: every PR editing the end of that file is what made parallel PRs conflict.
+`index.css` keeps the colour variables, the base rules for elements and what several pages share.
+`main.tsx` imports `index.css` before anything else (`main.test.ts` holds that), so in the built
+stylesheet the page-wide rules come first and a component's rule wins over a page-wide one of the
+same weight. Class names are global, so a component's classes carry its own name
+(`.protocol-page` in `ProtocolPage.css`; the dialog's `.modal` names are kept from before the
+component). `ProtocolPage.css` (H13-7b) and `components/Dialog.css` are the two so far; the
+existing rules leave `index.css` feature by feature with the folder moves.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
@@ -2118,8 +2129,10 @@ per review:
   `found_and_kept` (the exact share both matched and kept); `None` when there is nothing to divide.
 
 A paper the filter agent fails to judge is listed in `unjudged` and left out of the keeps
-denominators; a review where no paper is judged stops the run, and a budget stop during the
-screening keeps the review's finds with keeps `None` (`screening_stopped`). Each `ReviewResult`
+denominators. A review where no paper is judged, and a budget stop during the screening, both
+stop the run and keep the review's finds, with keeps `None` and the reason in
+`screening_stopped`; `unjudged` then lists every screened paper, or is `None` at a budget stop,
+where the number left is not known. The command prints each review's unjudged count. Each `ReviewResult`
 also lists `missed` and `dropped` (judged and not kept) titles and both estimates beside what was
 spent. The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the
 reviews that finished. The keeps share is approximate: the criteria in the YAML are paraphrased
@@ -2146,7 +2159,9 @@ Not every database takes a `*`. `TRUNCATION` (`stages/search.py`) says for each 
 search does; the agent's first message lists it under "Truncation in each" for the available
 databases, and `truncation_rules` (part of `plan_rules`, the run's output rules) sends back a
 plan whose query for OpenAlex, Semantic Scholar or Crossref holds a `*`, asking for the word forms
-in full. The concepts' terms keep their stems. The same message and the prompt state the query
+in full. Semantic Scholar and Crossref also read no operators (`PLAIN_WORDS`, #704; Crossref was
+checked live, Semantic Scholar is from its documentation): `plain_word_rules` sends back a query for either that holds `AND`, `OR`, `NOT` or a
+bracket, and the note asks for the few words that best name the topic. The concepts' terms keep their stems. The same message and the prompt state the query
 length limit (`MAX_QUERY`, 1,000 characters; #707): a longer query was always sent back as a schema
 breach, but the agent was not told the limit before it wrote and could use up its corrections
 (`MAX_CORRECTIONS`) on it. The replication eval runs with no database

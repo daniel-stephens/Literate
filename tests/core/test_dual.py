@@ -290,3 +290,16 @@ def test_full_text_counts_from_the_shown_decisions_leave_out_hidden_verdicts(
     seen = fulltext_counts(flow.store, shown)
     assert seen.included_reports == 0 and seen.excluded == {} and seen.undecided == 3
     assert fulltext_exclusions(flow.store, shown) == []
+
+
+def test_the_screeners_sentence_says_what_the_agent_learned_from() -> None:
+    """#444: the two-reviewer sentence claimed a guide learned from the person's labels even in
+    a review where no guide was adopted."""
+    from literate.core.dual import screeners_text
+
+    without, with_guide = screeners_text(2), screeners_text(2, guide_adopted=True)
+    assert "no screening guide written from the person's labels was adopted" in without
+    assert "learns from" not in without
+    assert "the agent's screening guide learns from the same person's labels" in with_guide
+    assert without.startswith("Screeners") and without.endswith("The counts say what was done.")
+    assert screeners_text(1) == screeners_text(1, guide_adopted=True)  # one reviewer: no claim

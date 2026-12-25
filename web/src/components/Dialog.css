@@ -1,0 +1,9 @@
+/* The dialog over the page (Dialog.tsx). The dialogs not yet on the component (H14-2c2) use the
+   same classes. */
+.modal-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 1rem; background: rgb(15 31 46 / 0.45); }
+.modal { width: min(32rem, 100%); max-height: calc(100vh - 2rem); overflow: auto; display: flex; flex-direction: column; gap: 0.85rem; padding: 1.4rem; background: var(--sheet); border-radius: var(--radius); box-shadow: 0 16px 48px rgb(0 0 0 / 0.22); }
+.modal h2 { margin: 0; }
+.modal .hint { margin: 0; }
+.modal-actions { display: flex; gap: 0.5rem; align-items: center; }
+.modal-actions .spacer { flex: 1; }
+.modal.wide { width: min(46rem, 100%); }

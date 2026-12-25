@@ -3,7 +3,7 @@
 // answers, each with its quote, page and quote check, so a claim can be checked against its
 // evidence without leaving the report; Open the paper shows the paper itself. The summary, Methods
 // and Overview stay open; each other section and the References fold (H5-16).
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "./api";
 import PaperViewer from "./PaperViewer";
@@ -23,7 +23,19 @@ export default function ReportDocument({ slug, version, text, citations }: Props
   const [open, setOpen] = useState<Citation | null>(null);
   const [viewing, setViewing] = useState<Paper | null>(null);
 
-  const cite = (key: string) => setOpen(byKey.get(key) ?? null);
+  const from = useRef<HTMLElement | null>(null); // the citation the evidence was opened from
+  const cite = (key: string, clicked?: HTMLElement) => {
+    from.current = clicked ?? null;
+    setOpen(byKey.get(key) ?? null);
+  };
+  // Stacked, the evidence sticks to the top of the view and can sit over the citation it was
+  // opened from (#726): once it is drawn, bring the citation clear of it. `.cite` has a scroll
+  // margin as tall as the panel in that layout only (index.css); beside the report the page moves
+  // only if the narrower text has carried the citation out of view.
+  const openKey = open?.key ?? null;
+  useEffect(() => {
+    if (openKey !== null) from.current?.scrollIntoView?.({ block: "nearest" });
+  }, [openKey]);
   const close = useCallback(() => setOpen(null), []); // stable, so the panel's key listener stays put
   const linking = { byKey, onCite: cite, open: open?.key ?? null };
   return (
@@ -74,7 +86,8 @@ export default function ReportDocument({ slug, version, text, citations }: Props
 
 interface Linking {
   byKey: Map<string, Citation>;
-  onCite: (key: string) => void;
+  /** `clicked` is the citation pressed, so the page can keep it in view. */
+  onCite: (key: string, clicked?: HTMLElement) => void;
   open: string | null;
 }
 
@@ -152,7 +165,7 @@ function Cite({ keys, byKey, onCite, open }: { keys: string[] } & Linking) {
                 className={`cite${open === key ? " open" : ""}`}
                 title={citation.title}
                 aria-pressed={open === key}
-                onClick={() => onCite(key)}
+                onClick={(event) => onCite(key, event.currentTarget)}
               >
                 {citation.label}
               </button>

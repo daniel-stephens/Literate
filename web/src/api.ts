@@ -813,8 +813,11 @@ export interface ScreeningRecord {
 export interface FulltextReport {
   paper: string;
   retrieval: "retrieved" | "not_retrieved" | "waiting";
-  /** The study the report belongs to: its primary report's id, or its own id when unlinked. */
+  /** The id of the study the report belongs to, or its own id when unlinked. The id is the
+   * primary report's when the link is made, and stays when the primary report later moves. */
   study: string;
+  /** The study's primary report now (the report itself when unlinked; older servers omit it). */
+  primary_report?: string;
   agent: ScreeningRecord | null;
   final: { decision: ScreeningRecord; source: "person" | "agent" } | null;
   /** The agent's verdict exists but waits for the person's blind decision (H8-4; older servers omit it). */
@@ -1256,9 +1259,21 @@ export const api = {
   },
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
-  /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */
-  talk: (slug: string, text: string) =>
-    call<TalkReply>("POST", `/projects/${enc(slug)}/checkpoints/scoping/talk`, { text }),
+  /** One interview turn before the draft: the reply, the summary so far and whether it can draft. With `edit`, the time of one of the person's earlier answers, `text` is
+   * that answer's new wording, changed in `by`'s name; the agent replies to the change. */
+  talk: (slug: string, text: string, edit?: { time: string; by: string }) =>
+    call<TalkReply>(
+      "POST",
+      `/projects/${enc(slug)}/checkpoints/scoping/talk`,
+      edit ? { text, edit: edit.time, by: edit.by } : { text },
+    ),
+  /** Change, add or (with an empty value) remove one line of the interview's summary. */
+  editUnderstanding: (slug: string, by: string, label: string, value: string) =>
+    call<{ understanding: Understood[] }>("PUT", `/projects/${enc(slug)}/checkpoints/scoping/understanding`, {
+      by,
+      label,
+      value,
+    }),
   /** Post the interview's opening messages if the scoping chat has not started (no model call). */
   openScoping: (slug: string) =>
     call<{ opened: boolean; messages: string[] }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/open`),

@@ -49,7 +49,9 @@ def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None
     first = client.get("/projects/sys/synthesis-plan").json()
     assert first["quality_scoring"] is True and "approve a synthesis plan" in first["blocked"]
     assert [o["id"] for o in first["outcomes"]] == ["O1", "O2"]
-    assert client.post("/projects/sys/certainty/run", json={}).status_code == 409
+    no_plan = client.post("/projects/sys/certainty/run", json={})
+    assert no_plan.status_code == 409  # and it says what is waiting, not "synthesis" (#444)
+    assert "approve a synthesis plan before rating certainty" in no_plan.text
     assert _job(client, "/projects/sys/synthesis-plan/run")["result"]["version"] == 1
     edited = {**stage._plan(), "sensitivity": "None planned."}
     put = client.put("/projects/sys/synthesis-plan", json={"by": HUMAN, "plan": edited})

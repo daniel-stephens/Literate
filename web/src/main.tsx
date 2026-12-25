@@ -1,8 +1,10 @@
+// index.css first: the page-wide rules come before any component's own stylesheet in the bundle,
+// so a component's rule wins over a page-wide one of the same weight (decisions/736.md)
+import "./index.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import DataUsePage from "./DataUse";
-import "./index.css";
 import { useRoute } from "./routes";
 import SignIn from "./SignIn";
 

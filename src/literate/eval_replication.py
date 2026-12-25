@@ -299,11 +299,12 @@ class ReviewResult(BaseModel):
     """Titles of the included studies the concepts miss."""
     dropped: tuple[str, ...]
     """Titles of the included studies the filter agent judged and did not keep."""
-    unjudged: tuple[str, ...] = ()
+    unjudged: tuple[str, ...] | None = ()
     """Titles of the screened papers (included and sampled) the filter agent failed to judge;
-    they count in no keeps share."""
+    they count in no keeps share. Every screened paper when none was judged; ``None`` when the
+    budget stopped the screening, since how many were left is then not known."""
     screening_stopped: str | None = None
-    """Why the screening stopped before every paper was judged (the budget); keeps are then
+    """Why the screening stopped (the budget ran out, or no paper was judged); keeps are then
     ``None`` and the finds stand."""
     cost_estimate: tuple[EstimateCheck, ...]
     """The query agent's run, then the screening's."""
@@ -541,13 +542,16 @@ def _one(
         halted = None
     except EvalError as exc:  # the budget: the finds stand, the keeps are unknown
         decided, halted = None, f"EvalError: {exc}"
+    unjudged: tuple[str, ...] | None = (
+        None  # a budget stop: how many were left is not known
+        if decided is None
+        else tuple(r.title for r in plan.papers if decided.get(r.id) is None)
+    )
     if decided is not None and all(decided.get(p) is None for p in ids):
-        raise EvalError(f"the filter agent judged none of the {len(ids)} papers")
+        # nothing to divide by, but the finds are paid for: they stand, as at a budget stop (#695)
+        decided, halted = None, f"EvalError: the filter agent judged none of the {len(ids)} papers"
     spent = (round(tracker.spent_usd, 6), round(screening.spent_usd, 6))
     sampled = [r.id for r in plan.papers if not r.included]
-    unjudged = (
-        () if decided is None else tuple(r.title for r in plan.papers if decided.get(r.id) is None)
-    )
     judged = decided or {}
     return ReviewResult(
         key=plan.review.key,
