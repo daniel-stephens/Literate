@@ -268,3 +268,119 @@ def test_a_failed_merge_is_recorded_and_a_retry_counts_cleanly(
     ident = identification(store)
     assert (ident.records_from_databases, ident.duplicates_removed) == (4, 0)
     assert ident.records_after_duplicates_removed == 4 == len(store.list_papers())
+
+
+def test_a_batch_of_pdfs_reads_the_library_once_and_keeps_its_index_current(
+    flow: ProjectFlow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#397: the papers are read once for the batch, not once per PDF, and a record a PDF of the
+    batch attached to is not offered to the next PDF."""
+    _import(flow, "scopus.ris")
+    papers = {flow.store.read_paper(i).doi: i for i in flow.store.list_papers()}
+    target = papers["10.5555/eml.2022.0011"]
+    title = "Reporting Search Strategies in Software Engineering Reviews"
+    authors = "Imogen Tarrant, Example University"
+    first = _pdf(tmp_path, "one.pdf", [title, authors, "Abstract", "Text one."])
+    second = _pdf(tmp_path, "two.pdf", [title, authors, "Abstract", "Text two."])
+    other = _pdf(tmp_path, "other.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
+    same = tmp_path / "pdfs" / "one-again.pdf"  # the first one's bytes under another name
+    same.write_bytes(first.read_bytes())
+    store_type = type(flow.store)
+    real = store_type.read_paper
+    reads: list[str] = []
+
+    def counted(self: object, paper_id: str):  # type: ignore[no-untyped-def]
+        reads.append(paper_id)
+        return real(self, paper_id)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(store_type, "read_paper", counted)
+    upload = upload_files(flow, [first, second, other, same], by=HUMAN)
+    monkeypatch.undo()
+    by_file = {i.file: i for i in upload.items}
+    # the four imported records once, the matched one again before it is written, and the
+    # holder of the repeated bytes for the report; before: up to twice four for each PDF
+    assert len(reads) == 6 and reads.count(target) == 3
+    # the first PDF took the record; the second, with the same title, is a paper of its own
+    assert by_file["one.pdf"].paper_id == target
+    assert by_file["two.pdf"].ok and by_file["two.pdf"].paper_id not in papers.values()
+    assert flow.store.read_paper(target).file == "one.pdf"
+    # the same bytes within the batch: the index learned who holds them
+    assert by_file["one-again.pdf"].duplicate and by_file["one-again.pdf"].paper_id == target
+    assert upload.library_size == 6
+
+
+def test_a_match_is_written_on_the_record_as_it_is_now(flow: ProjectFlow, tmp_path: Path) -> None:
+    """#397: the index finds the record; what is written is built on a fresh read, so a change
+    made after the index was read is kept, and a record that got a PDF meanwhile is not taken."""
+    from literate.ingest.ingest import Library, ingest_file
+
+    _import(flow, "scopus.ris")
+    papers = {flow.store.read_paper(i).doi: i for i in flow.store.list_papers()}
+    target = papers["10.5555/eml.2022.0011"]
+    title = "Reporting Search Strategies in Software Engineering Reviews"
+    lines = [title, "Imogen Tarrant, Example University", "Abstract", "Text."]
+    library = Library(flow.store)
+    assert library.match(None, title, None) is not None  # the index is read now
+    before = flow.store.read_paper(target)
+    flow.store.write_paper(before.model_copy(update={"abstract": "Added by another command."}))
+    flow.store.add_file("one.pdf", _pdf(tmp_path, "one.pdf", lines).read_bytes())
+    attached = ingest_file(flow.store, "one.pdf", library=library).paper
+    assert attached.id == target and attached.abstract == "Added by another command."
+    # another command gives a second record its PDF after the index was read: it is not taken
+    doi = "10.5555/jra.2021.0101"
+    stale = Library(flow.store)
+    assert stale.match(doi, None, None) is not None
+    taken = flow.store.read_paper(papers[doi])
+    flow.store.write_paper(taken.model_copy(update={"text_path": "text/elsewhere.pages.json"}))
+    late = [
+        "Screening Prioritisation for Systematic Reviews",
+        "R. Ellery",
+        f"https://doi.org/{doi}",
+    ]
+    flow.store.add_file(
+        "late.pdf", _pdf(tmp_path, "late.pdf", [*late, "Abstract", "T."]).read_bytes()
+    )
+    own = ingest_file(flow.store, "late.pdf", library=stale).paper
+    assert own.id != papers[doi]
+    assert flow.store.read_paper(papers[doi]).text_path == "text/elsewhere.pages.json"
+
+
+def test_a_record_that_cannot_be_read_fails_every_ingest_job_of_the_batch(
+    flow: ProjectFlow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#397: the index is read inside the jobs, so the failure is recorded per file; and a failed
+    read leaves no partial index, so a later PDF of the batch fails too and does not become a
+    second paper for a record it would have matched."""
+    _import(flow, "scopus.ris")
+    ids = sorted(flow.store.list_papers())
+    by_doi = {flow.store.read_paper(i).doi: i for i in ids}
+    target = by_doi["10.5555/eml.2022.0011"]
+    bad = ids[0] if ids[0] != target else ids[1]  # either way a partial index would go wrong
+    other = _pdf(tmp_path, "a-other.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
+    match = _pdf(
+        tmp_path,
+        "b-match.pdf",
+        [
+            "Reporting Search Strategies in Software Engineering Reviews",
+            "Imogen Tarrant, Example University",
+            "Abstract",
+            "Text.",
+        ],
+    )
+    store_type = type(flow.store)
+    real = store_type.read_paper
+
+    def broken(self: object, paper_id: str):  # type: ignore[no-untyped-def]
+        if paper_id == bad:
+            raise RuntimeError(f"{paper_id} cannot be read")
+        return real(self, paper_id)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(store_type, "read_paper", broken)
+    upload = upload_files(flow, [other, match], by=HUMAN)
+    monkeypatch.undo()
+    assert [i.ok for i in upload.items] == [False, False]
+    assert all("cannot be read" in (i.error or "") for i in upload.items)
+    assert sorted(flow.store.list_papers()) == ids  # no paper added, none doubled
+    assert flow.store.read_paper(target).text_path is None
+    failed = [e for e in flow.store.read("events") if e.kind == "job.failed"]
+    assert len(failed) == 2

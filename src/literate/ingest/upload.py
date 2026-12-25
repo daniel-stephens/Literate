@@ -21,7 +21,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.jobs import JobEnv, JobRunner, job_args, job_kind, run_job
 from literate.core.machine import TransitionError, require_human
 from literate.core.paths import validate_filename
-from literate.ingest.ingest import IngestError, IngestResult, ingest_file
+from literate.ingest.ingest import IngestError, IngestResult, Library, ingest_file
 
 CHECKPOINT = "gather.upload"
 INGEST = "ingest"
@@ -31,7 +31,8 @@ INGEST = "ingest"
 @job_kind(INGEST)
 def ingest_job(env: JobEnv, args: dict[str, object]) -> IngestResult:
     """Ingest the stored upload ``args["file"]`` as ``args["by"]`` (:func:`ingest_file`)."""
-    return ingest_file(env.store, str(args["file"]), by=str(args["by"]))
+    library = env.shared if isinstance(env.shared, Library) else None
+    return ingest_file(env.store, str(args["file"]), by=str(args["by"]), library=library)
 
 
 class UploadError(ValueError):
@@ -158,10 +159,12 @@ def upload_data(
     store = flow.store
     for name, data in files:
         store.add_file(name, data)
+    # the papers are read once for the batch, by its first job (#397)
+    env = JobEnv(store, shared=Library(store))
     with JobRunner(store, stage=machine.current_checkpoint, after_job=after_job) as runner:
         for name, _ in files:
             args = job_args({"file": name, "by": by})
-            runner.submit(f"ingest {name}", partial(run_job, INGEST, JobEnv(store), args))
+            runner.submit(f"ingest {name}", partial(run_job, INGEST, env, args))
         outcomes = runner.wait()
     items = []
     for (name, _), outcome in zip(files, outcomes, strict=True):

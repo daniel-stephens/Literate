@@ -7,7 +7,7 @@ file's SHA-256, so the same bytes uploaded twice are one paper. Every outcome is
 paper. Ported in part from the prototype's ``documents/services/ingestion_service.py``.
 
 A PDF of a paper imported from a database export (H8-2) attaches to that record instead of becoming
-a new paper (:func:`imported_match`): the record gains the file and its page text, and an
+a new paper (:meth:`Library.match`): the record gains the file and its page text, and an
 ``ingest.attached`` event (not ``ingest.done``: PRISMA does not count it as a new record) names the
 ``import_run_id`` and the ``upload_id`` the bytes would have had.
 """
@@ -60,8 +60,13 @@ def paper_id_for(data: bytes) -> str:
     return ID_PREFIX + hashlib.sha256(data).hexdigest()[:ID_HEX]
 
 
-def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestResult:
+def ingest_file(
+    store: Store, name: str, *, by: str = INGEST_ACTOR, library: Library | None = None
+) -> IngestResult:
     """Turn the upload ``files/<name>`` into a paper with page-numbered text.
+
+    ``library`` is the index of the project's papers a batch of uploads shares, so the papers are
+    read once for the batch and not once per PDF (#397); without one it is built here.
 
     Raises:
         IngestError: the file is not a readable PDF or has no text (recorded as ``ingest.failed``).
@@ -69,7 +74,8 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
     """
     data = store.read_file(name)
     paper_id = paper_id_for(data)
-    holder = paper_id if store.has_paper(paper_id) else _attached_to(store, paper_id)
+    library = library or Library(store)
+    holder = paper_id if store.has_paper(paper_id) else library.holder(paper_id)
     if holder is not None:
         existing = store.read_paper(holder)
         _event(store, INGEST_DUPLICATE, by, {"file": name, "paper_id": holder})
@@ -86,7 +92,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
         # the pages that failed; a title the layout could not give ("title: …") lost no text
         failed = [w for w in extraction.warnings if w.startswith("page ")]
         problems = text_problems(extraction.pages, failed)
-        imported = imported_match(store, meta.doi, meta.title, meta.year)
+        imported = library.fresh_match(meta.doi, meta.title, meta.year)
         if imported is not None:
             paper = imported.model_copy(
                 update={
@@ -120,6 +126,7 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
         store.write_pages(paper.id, extraction.pages)
         pages_written = True
         store.write_paper(paper)
+        library.wrote(paper)
     except Exception as exc:
         reason = f"{type(exc).__name__}: {exc}"
         # a page map left without a paper is harmless (no paper points at it, and ingesting the
@@ -157,44 +164,93 @@ def ingest_file(store: Store, name: str, *, by: str = INGEST_ACTOR) -> IngestRes
     return IngestResult(paper=paper, warnings=tuple(extraction.warnings))
 
 
-def imported_match(
-    store: Store, doi: str | None, title: str | None, year: int | None
-) -> PaperRecord | None:
-    """The imported record without a PDF that a PDF with this metadata is the full text of.
+class Library:
+    """What ingesting a PDF needs to know of the project's papers, read once: the imported records
+    still without a PDF, and which paper holds which uploaded PDF. One is shared by a batch of
+    uploads (``JobEnv.shared``) and kept current with :meth:`wrote`, so a batch over a large
+    imported library reads the papers once, not once per PDF (#397). It is used from one thread
+    (a job runner's), and it knows nothing of papers another request writes meanwhile."""
 
-    Its DOI first; else the one record whose normalised title matches
-    (:func:`~literate.core.dedupe.titles_match`) and whose year agrees (or either is unknown).
-    Two records matching by title are ambiguous: none is chosen, and the PDF becomes a new paper.
-    """
-    candidates = [
-        paper
-        for paper in (store.read_paper(i) for i in store.list_papers())
-        if paper.found_via.startswith(IMPORTED) and paper.text_path is None
-    ]
-    wanted = normalise_doi(doi)
-    if wanted:
-        for paper in candidates:
-            if normalise_doi(paper.doi) == wanted:
-                return paper
-    if not title:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+        self._waiting: dict[str, PaperRecord] = {}
+        self._holders: dict[str, str] = {}
+        self._loaded = False
+
+    def _load(self) -> None:
+        """Read the papers, at the first question asked: inside the first job of a batch, so a
+        record that cannot be read fails that job and is recorded like any other failure."""
+        if self._loaded:
+            return
+        # into fresh tables, kept only when every paper was read: after a failure the index is
+        # still unloaded, so the next job reads again and fails with its own recorded error
+        # (a partial index would let it miss a match and report success)
+        waiting: dict[str, PaperRecord] = {}
+        holders: dict[str, str] = {}
+        for paper_id in self._store.list_papers():
+            _index(self._store.read_paper(paper_id), waiting, holders)
+        self._waiting, self._holders, self._loaded = waiting, holders, True
+
+    def wrote(self, paper: PaperRecord) -> None:
+        """Take in ``paper`` as it was just written (or read)."""
+        self._load()
+        _index(paper, self._waiting, self._holders)
+
+    def holder(self, upload_id: str) -> str | None:
+        """The imported paper that already holds the PDF whose bytes have the id ``upload_id``."""
+        self._load()
+        return self._holders.get(upload_id)
+
+    def fresh_match(
+        self, doi: str | None, title: str | None, year: int | None
+    ) -> PaperRecord | None:
+        """:meth:`match`, with the matched record read again from the store: the index only finds
+        it. What is written back is then built on the record as it is now, so a change made to it
+        since the index was read (by another command on the project) is kept. A record that has
+        gained a PDF meanwhile is no match any more, and the next candidate is tried."""
+        while (found := self.match(doi, title, year)) is not None:
+            current = self._store.read_paper(found.id)
+            self.wrote(current)
+            if current.text_path is None:
+                return current
         return None
-    by_title = [
-        paper
-        for paper in candidates
-        if titles_match(paper.title, title)
-        and (year is None or paper.year is None or paper.year == year)
-        # a PDF with its own DOI (a preprint, a corrigendum) is not another DOI's record
-        and not (wanted and normalise_doi(paper.doi) and normalise_doi(paper.doi) != wanted)
-    ]
-    return by_title[0] if len(by_title) == 1 else None
+
+    def match(self, doi: str | None, title: str | None, year: int | None) -> PaperRecord | None:
+        """The imported record without a PDF that a PDF with this metadata is the full text of.
+
+        Its DOI first; else the one record whose normalised title matches
+        (:func:`~literate.core.dedupe.titles_match`) and whose year agrees (or either is
+        unknown). Two records matching by title are ambiguous: none is chosen, and the PDF
+        becomes a new paper."""
+        self._load()
+        candidates = list(self._waiting.values())
+        wanted = normalise_doi(doi)
+        if wanted:
+            for paper in candidates:
+                if normalise_doi(paper.doi) == wanted:
+                    return paper
+        if not title:
+            return None
+        by_title = [
+            paper
+            for paper in candidates
+            if titles_match(paper.title, title)
+            and (year is None or paper.year is None or paper.year == year)
+            # a PDF with its own DOI (a preprint, a corrigendum) is not another DOI's record
+            and not (wanted and normalise_doi(paper.doi) and normalise_doi(paper.doi) != wanted)
+        ]
+        return by_title[0] if len(by_title) == 1 else None
 
 
-def _attached_to(store: Store, upload_id: str) -> str | None:
-    """The imported paper that already holds the PDF whose bytes have the id ``upload_id``."""
-    for paper_id in store.list_papers():
-        if store.read_paper(paper_id).external_ids.get(UPLOAD_ID) == upload_id:
-            return paper_id
-    return None
+def _index(paper: PaperRecord, waiting: dict[str, PaperRecord], holders: dict[str, str]) -> None:
+    """Put ``paper`` into a :class:`Library`'s two tables."""
+    upload_id = paper.external_ids.get(UPLOAD_ID)
+    if upload_id:
+        holders[upload_id] = paper.id
+    if paper.found_via.startswith(IMPORTED) and paper.text_path is None:
+        waiting[paper.id] = paper
+    else:
+        waiting.pop(paper.id, None)
 
 
 def _event(store: Store, kind: str, by: str, data: dict[str, object]) -> None:
