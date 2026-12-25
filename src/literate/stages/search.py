@@ -98,7 +98,8 @@ cannot approve anything.
    `TITLE-ABS-KEY(...)`). A query follows its own database: keep the stems' * in every database
    the list below says takes one. Only in a database that takes none, replace each stem in that
    one query with its two or three commonest forms (predict OR prediction OR predicting), not
-   every form; there a * is refused or read as a letter.
+   every form; there a * is refused or read as a letter. Do the same for a stem shorter than a
+   database's least length (PubMed wants four letters before the *: bug OR bugs, not bug*).
    A systematic search must not miss relevant papers: when in doubt, prefer the query that finds
    too much, since screening removes the rest. Give a short rationale for each query; the person
    edits them before approving.
