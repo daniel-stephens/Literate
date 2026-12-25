@@ -27,11 +27,15 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await holds.getByRole("button", { name: "Hide the counts" }).click();
   await expect(page.getByText("Approves the library of 3 papers with your name")).toBeVisible();
   await page.getByRole("button", { name: "Next: screen the papers" }).click();
-  await expect(page.getByText("The library of 3 papers was approved and went on to screening.")).toBeVisible();
+
+  // Next leads on to the Filter page (H9-1c); Gather is done, and from it Go to Filter comes back
+  await expectPlace(page, "Filter papers", "filter · not started", "protocol v1", "3 papers");
   await expect(stage(page, "Gather")).toContainText("Done");
+  await stage(page, "Gather").click();
+  await expect(page.getByText("The library of 3 papers was approved and went on to screening.")).toBeVisible();
+  await page.getByRole("button", { name: "Go to Filter" }).click();
 
   // Filter: label the calibration papers, run the agent, approve the screening
-  await stage(page, "Filter").click();
   await expectPlace(page, "Filter papers", "filter · not started", "protocol v1", "3 papers");
   const screening = page.getByRole("region", { name: "Screening progress" });
   await expect(screening).toContainText("0 of 3 labelled by you");

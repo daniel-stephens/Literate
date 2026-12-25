@@ -358,6 +358,49 @@ describe("Review page", () => {
   });
 });
 
+describe("Review page, the summary table over the whole window (H9-1c)", () => {
+  beforeEach(showTable);
+
+  it("fills the window on Full screen and leaves it on Exit or Esc", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const card = screen.getByRole("region", { name: "Answers" });
+    const button = screen.getByRole("button", { name: "Full screen" });
+    expect(card).not.toHaveClass("full");
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(button);
+    expect(card).toHaveClass("full");
+    expect(screen.getByRole("button", { name: "Exit full screen" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(card).not.toHaveClass("full");
+    await userEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    await userEvent.click(screen.getByRole("button", { name: "Exit full screen" }));
+    expect(card).not.toHaveClass("full");
+  });
+
+  it("closes an open evidence panel on Esc before it leaves full screen", async () => {
+    server("awaiting_review", ANSWERED);
+    const grid = await open();
+    const card = screen.getByRole("region", { name: "Answers" });
+    await userEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    await userEvent.click(within(grid).getByRole("button", { name: "Q1 for Second paper, needs your check" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(card).toHaveClass("full"); // the panel closed; the table still fills the window
+    await userEvent.keyboard("{Escape}");
+    expect(card).not.toHaveClass("full");
+  });
+
+  it("has no Full screen button paper by paper", async () => {
+    localStorage.setItem("literate.review.layout", "papers");
+    server("awaiting_review", ANSWERED);
+    render(<StageView slug="demo" person="dana" />);
+    await screen.findByRole("region", { name: "Answers" });
+    expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Review page, paper by paper", () => {
   const VERIFY = "POST /projects/demo/answers/verify";
   const SAVE = "POST /projects/demo/answers";

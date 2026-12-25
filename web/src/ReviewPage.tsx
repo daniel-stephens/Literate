@@ -62,6 +62,17 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const [chip, setChip] = useState<ReviewChip | null>(null);
   const [open, setOpen] = useState<CellRef | null>(null);
   const [layout, setLayout] = useState<Layout>(savedLayout);
+  // the summary table over the whole window (H9-1c); Esc leaves it, once no evidence panel is open
+  const [full, setFull] = useState(false);
+  const tableFull = full && layout === "table";
+  useEffect(() => {
+    if (!tableFull || open !== null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tableFull, open]);
   const [editOpen, setEditOpen] = useState(false); // an open edit in the workspace holds the view
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -264,7 +275,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
       {rows.length === 0 ? (
         <p className="quiet">No paper is included, so there is nothing to review.</p>
       ) : (
-        <section className="grid-card" aria-label="Answers">
+        <section className={`grid-card${tableFull ? " full" : ""}`} aria-label="Answers">
           <div className="review-layout" role="group" aria-label="View">
             <button type="button" className={`chip-button${layout === "papers" ? " chosen" : ""}`} aria-pressed={layout === "papers"} onClick={() => chooseLayout("papers")}>
               Paper by paper
@@ -274,12 +285,17 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
             </button>
           </div>
           {layout === "table" && (
-            <Chips
-              chips={REVIEW_CHIPS}
-              chosen={shownChip}
-              count={(id) => rows.filter((r) => rowMatches(r, id)).length}
-              onChoose={setChip}
-            />
+            <div className="grid-tools">
+              <Chips
+                chips={REVIEW_CHIPS}
+                chosen={shownChip}
+                count={(id) => rows.filter((r) => rowMatches(r, id)).length}
+                onChoose={setChip}
+              />
+              <button type="button" className="secondary small" aria-pressed={full} onClick={() => setFull((on) => !on)}>
+                {full ? "Exit full screen" : "Full screen"}
+              </button>
+            </div>
           )}
           {layout === "papers" ? (
             <PaperReview
