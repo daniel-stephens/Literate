@@ -47,7 +47,9 @@ export default function ChatPanel({
   const showingNow = useRef(false);
 
   // docked beside the Scoping page whenever it is shown: before, during and after scoping
-  const shown = viewing ?? (place ? stageOf(place.checkpoint) : null);
+  // "done" before the review is complete is the stage the review is at, as on the page (StageView)
+  const asked = viewing === "done" && place?.checkpoint !== "done" ? null : viewing;
+  const shown = asked ?? (place ? stageOf(place.checkpoint) : null);
   const docked = place !== null && shown === "scoping";
   const scoping =
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";

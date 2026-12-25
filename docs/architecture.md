@@ -1027,7 +1027,7 @@ React + TypeScript + Vite, no router or state library (AGENTS §4). `web/src/api
 for the API (every call to `/api/*`, which Vite's dev server proxies unchanged to the Django server,
 `make server`, and which Django serves under the same path in the image; errors carry the API's
 `detail`, the server's validation lists joined into one message). `App.tsx` holds the person's id (kept in
-`localStorage`, editable in the header), the project picker (the URL hash is the chosen project) and the
+`localStorage`, editable in the header), the project picker (the address names the chosen project: Routes, below) and the
 new-project form. `StageView.tsx` is screen 1 of SPEC §3.9: the current checkpoint and status, the
 project settings at `project`, the latest protocol (version and YAML) at `scoping`, the send-back
 notes, and, only while the checkpoint awaits review and a person's id is set, Approve, Send back (with a

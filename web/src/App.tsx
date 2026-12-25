@@ -21,6 +21,12 @@ function oldLink(): Route | null {
   return parseRoute(window.location.pathname).name === "home" ? legacyHashRoute(window.location.hash) : null;
 }
 
+/** Whether the address is the review `slug`'s, at any stage. */
+function showing(slug: string): boolean {
+  const now = parseRoute(window.location.pathname);
+  return now.name === "review" && now.slug === slug;
+}
+
 /** Go to a review, or with no slug to the home page. */
 function open(slug: string) {
   navigate(slug ? { name: "review", slug, stage: null } : { name: "home" });
@@ -50,8 +56,13 @@ export default function App({ session }: { session?: Session }) {
     return () => window.removeEventListener("hashchange", redirect);
   }, []);
 
-  const onView = useCallback((stage: string) => navigate({ name: "review", slug, stage }), [slug]);
-  const onStray = useCallback(() => navigate({ name: "review", slug, stage: null }, { replace: true }), [slug]);
+  // A stage view may ask after the person has left its review (an approval answered late): only
+  // the review in the address may change the address.
+  const onView = useCallback((stage: string) => showing(slug) && navigate({ name: "review", slug, stage }), [slug]);
+  const onStray = useCallback(
+    () => showing(slug) && navigate({ name: "review", slug, stage: null }, { replace: true }),
+    [slug],
+  );
 
   useEffect(() => {
     let current = true;

@@ -188,11 +188,11 @@ describe("Projects", () => {
 });
 
 /** A scoping review whose protocol is approved and whose Gather stage has not started. */
-function stubReview(checkpoint = "gather.upload") {
+function stubReview(checkpoint = "gather.upload", state = "not_started") {
   const status = {
     ...PROJECT,
     checkpoint,
-    status: "not_started",
+    status: state,
     checkpoints: ["project", "scoping", "gather.upload", "filter", "review", "synthesis"],
   };
   return stubFetch((method, path) => {
@@ -304,6 +304,30 @@ describe("addresses (H14-1b)", () => {
     stubReview("done");
     render(<App />);
     expect(await stageHeading("Review complete")).toBeInTheDocument();
+  });
+
+  it("stays where the person went when an approval is answered after they left the review", async () => {
+    let answer: (response: Response) => void = () => {};
+    const served = stubReview("scoping", "awaiting_review");
+    const fetchMock = vi.fn((url: string, init?: RequestInit) =>
+      init?.method === "POST" && url.endsWith("/checkpoints/scoping/approve")
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : served(url, init),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState(null, "", "/reviews/demo");
+    render(<App session={{ account: { username: "ana", admin: false }, logOut: () => {} }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Approve scoping" }));
+    await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Other review" }));
+    expect(window.location.pathname).toBe("/reviews/other");
+    const entries = window.history.length;
+    answer(
+      new Response(JSON.stringify({ approved: "scoping", checkpoint: "gather.upload", status: "not_started", done: false })),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50)); // the late answer is handled
+    expect(window.location.pathname).toBe("/reviews/other");
+    expect(window.history.length).toBe(entries);
   });
 
   it("says an unknown address was not found, with the path and a way back", async () => {
