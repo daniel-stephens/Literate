@@ -5,7 +5,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 ## Run summary, session 14 (2026-12-25, early, with three other sessions)
 
-**Merged (6 PRs).** H13-13's evals, all but replication:
+**Merged (7 PRs, one from the UI session).** H13-13's evals, all but replication:
 - `make eval-features`: planted instructions, the model check, the cost estimate (#641, #643).
 - `make eval-search`: query help and gap analysis (#646, #648).
 - The unsupported-claims rates in `make eval`, and `make eval-pdfs` for scans, two-column pages and tables (#652).
@@ -28,6 +28,8 @@ Also a mypy-breaking dependency pinned (#637). From the UI session: H14-1a, the 
   - Pages: H9-1d in three parts (#655), then H13-3, H13-7, H13-8 after H14-1.
   - Quality: the unfound quotes, the review estimate, server tech debt.
   - This one: H13-13, progress, backlog.
+
+**Next.** H13-13d (#657); fixing the unfound quotes and the review estimate (quality session); H14-1b, the fixed layout (UI session).
 
 **needs-human.**
 - The owner's call on two-person blind screening (#562).
