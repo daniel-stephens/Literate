@@ -117,16 +117,30 @@ def add_member(slug: str, user: Any, role: str) -> Membership:
 def leaves_no_owner(slug: str, username: str) -> bool:
     """Whether ``username`` is an owner of ``slug`` and no other owner has an active account (an
     owner who cannot log in does not count): removing or demoting them would leave none. Locks the
-    owners' rows (call it in a transaction), so two owners stepping down at once cannot both pass.
+    owners' membership rows and their accounts (call it in a transaction), so two owners stepping
+    down or being deactivated at once cannot both pass.
     Used by the members routes (409) and the admin (a form error)."""
-    owners = list(
-        Membership.objects.select_for_update(of=("self",))
+    rows = (
+        Membership.objects.select_related("user")
+        .select_for_update(of=("self", "user"))  # the accounts too: deactivating one changes it
         .filter(project__slug=slug, role=OWNER)
-        .values_list("user__username", "user__is_active")
     )
+    owners = [(row.user.get_username(), row.user.is_active) for row in rows]
     return username in {name for name, _ in owners} and not any(
         active for name, active in owners if name != username
     )
+
+
+def only_owner_of(username: str) -> list[str]:
+    """The projects ``username`` is the last active owner of, by slug: deleting or deactivating
+    the account would leave each with no owner who can log in (#577). Locks the owners' rows
+    (call it in a transaction), as :func:`leaves_no_owner` does."""
+    owned = (
+        Membership.objects.filter(user__username=username, role=OWNER)
+        .order_by("project__slug")
+        .values_list("project__slug", flat=True)
+    )
+    return [slug for slug in owned if leaves_no_owner(slug, username)]
 
 
 def route_of(request: HttpRequest) -> str:

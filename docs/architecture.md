@@ -787,7 +787,10 @@ superuser only. Its log-in form, `LimitedLoginForm`, runs `ratelimit.retry_after
 and `clear` as `POST /api/auth/login` does (a right password for a non-admin is refused but not
 counted); the site's `login` turns a refusal into 429 with `Retry-After` and records `login`,
 `login-failed` or `login-refused` with route `/admin/login/` (`RecordWrites` covers `/api` only).
-Registered: users (Django's `UserAdmin` with forms that refuse reserved names), `Membership` (a form
+The site's `logout` records a `logout` row with route `/admin/logout/` for a POST that logs
+someone out. Registered: users (Django's `UserAdmin` with forms that refuse reserved names; its
+change form and `delete_view` refuse to deactivate or delete the only active owner of a project,
+`members.only_owner_of`, and it has no bulk delete, #577), `Membership` (a form
 and `delete_view` that call `members.leaves_no_owner`, the check behind the API's 409; no bulk
 delete), `Activity` (no add, change or delete permission) and `LoginFailure` (list and delete).
 Every `ModelAdmin` but the activity's logs its adds, changes and deletes through `Recorded`, which

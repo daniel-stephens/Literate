@@ -5,8 +5,9 @@ server's owner, to manage accounts from a browser instead of the command line.
 - Its log-in form is under the same limits as ``POST /api/auth/login``
   (:mod:`literate_server.ratelimit`): a refusal answers 429 with ``Retry-After``, and the attempts
   are recorded in the activity record as ``login``, ``login-failed`` or ``login-refused``.
-- Users (add, deactivate, set a password; a name kept for the agents is refused), project members
-  (a project keeps an active owner, as the API's 409), the activity record (read-only, for
+- Users (add, deactivate, set a password; a name kept for the agents is refused; the only active
+  owner of a project is neither deleted nor deactivated), project members (a project keeps an
+  active owner, as the API's 409), the activity record (read-only, for
   superusers too) and log-in failures (deleting a ``user:<name>`` row unlocks that account).
 - Feedback sent with the web UI's Feedback button (H12-5b): listed newest first, filtered and
   searched; only its status can be changed, nothing added; a superuser may delete it.
@@ -39,6 +40,11 @@ from literate_server.feedback.models import Feedback
 from literate_server.store.models import ROLES, Membership
 
 LOGIN_ROUTE = "/admin/login/"
+LOGOUT_ROUTE = "/admin/logout/"
+ONLY_OWNER = (
+    "Without this account, {projects} would have no active owner: make someone else an owner"
+    " there before deleting or deactivating it"
+)
 NOT_AN_ADMIN = "This account cannot use the admin page: it needs an admin (superuser) account."
 
 
@@ -114,6 +120,22 @@ class LiterateAdminSite(admin.AdminSite):
         )
         return response
 
+    def logout(self, request: HttpRequest, extra_context: dict[str, Any] | None = None) -> Any:
+        """Django's admin log-out, recorded as ``logout`` like the API's (#577); a request that
+        logs nobody out (a GET, or no session) records nothing."""
+        username = request.user.get_username() if request.user.is_authenticated else ""
+        response = super().logout(request, extra_context)
+        if username and request.method == "POST":
+            record(
+                "logout",
+                username=username,
+                address=ratelimit.client_address(request),
+                method="POST",
+                route=LOGOUT_ROUTE,
+                status=response.status_code,
+            )
+        return response
+
 
 site = LiterateAdminSite(name="admin")
 
@@ -169,6 +191,20 @@ class ChangeUserForm(UserChangeForm):  # type: ignore[type-arg]
         """The username, unless kept for the agents."""
         return _person(self.cleaned_data["username"])
 
+    def clean(self) -> dict[str, Any]:
+        """Refuse to deactivate the only active owner of a project (#577): an owner who cannot
+        log in does not count as one."""
+        cleaned = super().clean() or {}
+        user = self.instance
+        if user.pk is not None and cleaned.get("is_active") is False:
+            was_active = get_user_model().objects.filter(pk=user.pk, is_active=True).exists()
+            projects = members.only_owner_of(user.get_username()) if was_active else []
+            if projects:
+                raise ValidationError(
+                    ONLY_OWNER.format(projects=", ".join(projects)), code="last_owner"
+                )
+        return cleaned
+
 
 @admin.register(get_user_model(), site=site)
 class Users(Recorded, UserAdmin):  # type: ignore[type-arg]
@@ -176,6 +212,21 @@ class Users(Recorded, UserAdmin):  # type: ignore[type-arg]
 
     add_form = AddUserForm
     form = ChangeUserForm
+    actions = None  # a delete goes through delete_view, which keeps every project an owner
+
+    def delete_view(
+        self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        """Django's delete page, unless the account is the only active owner of a project: the
+        delete would take its memberships with it (#577)."""
+        with transaction.atomic():  # the owners' rows stay locked until the delete
+            user = self.get_object(request, unquote(object_id))  # None for a bad id
+            projects = members.only_owner_of(user.get_username()) if user is not None else []
+            if projects:
+                message = ONLY_OWNER.format(projects=", ".join(projects))
+                self.message_user(request, message, messages.ERROR)
+                return HttpResponseRedirect("../change/")
+            return super().delete_view(request, object_id, extra_context)
 
 
 class MembershipForm(forms.ModelForm):  # type: ignore[type-arg]
