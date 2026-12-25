@@ -481,6 +481,8 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
     expect(within(panel).getByRole("form", { name: "Your answer" })).toBeInTheDocument(); // the form is still open
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    // the answer in the form is not saved, so the panel asks first (#316)
+    await userEvent.click(await within(panel).findByRole("button", { name: "Leave without saving" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
