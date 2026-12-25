@@ -832,3 +832,21 @@ def test_a_failed_sample_paper_a_person_answered_is_not_a_success(
     assert outcome.missing == ("p-two",) and fresh.machine.status == "failed"
     outcome, _ = _review(fresh, FakeTurn.final(_output()), max_papers=1)
     assert outcome.ok and outcome.stop_reason == "completed"
+
+
+def test_a_number_that_is_not_finite_is_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # #435: NaN passed the rules and failed the paper after the run; now it gets a correction turn
+    seen: list[str] = []
+
+    def script(messages: list[Any]) -> FakeTurn:
+        seen.extend(m.tool_result.error or "" for m in messages if m.tool_result is not None)
+        bad = _output(Q1={**_output()["answers"][0], "answer": float("nan")})
+        return FakeTurn.final(_output() if seen else bad)
+
+    outcome = answer_paper(flow, FakeRuntime(script, tracker), tracker, "p-long")
+    assert outcome.ok
+    assert {a.question_id: a.answer for a in flow.store.read("answers")}["Q1"] == "LongBench"
+    (rejection,) = [text for text in seen if text]
+    assert "answers/0/answer: the number is not finite (NaN or Infinity)" in rejection

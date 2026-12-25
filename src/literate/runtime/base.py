@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -299,10 +300,29 @@ def schema_breach(error: str) -> tuple[str, str] | None:
     return (found.group(1), found.group(2)) if found else None
 
 
+def _not_finite(value: Any, path: str = "") -> str | None:
+    """The path of the first NaN or infinite number in ``value``, or ``None`` (#435)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return path or "<root>"
+    items: Any = ()
+    if isinstance(value, dict):
+        items = value.items()
+    elif isinstance(value, list):
+        items = enumerate(value)
+    for key, item in items:
+        found = _not_finite(item, f"{path}/{key}" if path else str(key))
+        if found is not None:
+            return found
+    return None
+
+
 def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
     """Check ``output`` against a JSON ``schema``: ``None`` if valid, else the error message."""
     if schema is None:
         return None
+    where = _not_finite(output)
+    if where is not None:  # NaN and Infinity are not JSON, and no schema keyword refuses NaN
+        return f"{_BREACH}{where}: the number is not finite (NaN or Infinity); give a plain number"
     try:
         jsonschema.validate(output, schema)
     except jsonschema.ValidationError as exc:

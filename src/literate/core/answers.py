@@ -31,6 +31,9 @@ REVIEW_AGENT = "review-agent"
 """The ``by`` on the review agent's answers."""
 MAX_ANSWER = 2000
 MAX_QUOTE = 1000
+MAX_NUMBER = 10**18
+"""The largest size of a number given as a JSON number: beyond it the answer would be stored as a
+very long text that no length rule checked."""
 NOT_REPORTED = "not reported"
 """The answer text of a question the paper does not report."""
 _ERROR_CHARS = 300
@@ -141,7 +144,13 @@ def _answer_rule(question: Question) -> dict[str, Any]:
     if question.answer_type == "yes_no":
         return {"type": "string", "pattern": YES_NO_PATTERN}
     if question.answer_type == "number":
-        return {"pattern": NUMBER_PATTERN}  # a JSON number passes; its text is checked later
+        # a JSON number passes within the bound (no ``maxLength`` holds a number, #435); its text
+        # is checked later
+        return {
+            "if": {"type": "number"},
+            "then": {"minimum": -MAX_NUMBER, "maximum": MAX_NUMBER},
+            "else": {"pattern": NUMBER_PATTERN},
+        }
     return {"type": "string"}
 
 
@@ -226,6 +235,8 @@ def typed_answer(question: Question, answer: str) -> str:
     text = " ".join(answer.split())
     if not text:
         raise AnswerError(f"{question.id}: the answer must not be blank")
+    if len(text) > MAX_ANSWER:
+        raise AnswerError(f"{question.id}: the answer is longer than {MAX_ANSWER} characters")
     if question.answer_type == "yes_no":
         if text.lower() not in ("yes", "no"):
             raise AnswerError(f"{question.id}: a yes_no answer is yes or no, not {text[:40]!r}")
