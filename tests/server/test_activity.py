@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.conf import settings
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test import override_settings
 
@@ -81,11 +81,7 @@ def test_log_in_failure_refusal_success_and_log_out_are_recorded_without_the_pas
         ("dana", "logout", "", "POST", "/auth/logout", 200),
     ]
     assert _rows()[4][:2] == ("", "login-failed")  # a name with no account is not kept
-    with connection.cursor() as cursor:  # nowhere in any column of any row
-        cursor.execute(
-            "SELECT count(*) FROM activity WHERE activity::text LIKE %s", [f"%{PASSWORD}%"]
-        )
-        assert cursor.fetchone() == (0,)
+    assert _containing(PASSWORD) == 0  # nowhere in any column of any row
 
 
 def test_adduser_and_addmember_are_recorded(
@@ -99,11 +95,7 @@ def test_adduser_and_addmember_are_recorded(
         ("ada", "adduser", "", "", "adduser ada --admin", None),
         ("ada", "addmember", "demo", "", "addmember demo ada reviewer", None),
     ]
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT count(*) FROM activity WHERE activity::text LIKE %s", [f"%{PASSWORD}%"]
-        )
-        assert cursor.fetchone() == (0,)
+    assert _containing(PASSWORD) == 0
 
 
 def test_rows_are_append_only(backend: ApiBackend) -> None:
@@ -153,6 +145,12 @@ def test_the_activity_command_filters_by_user_project_and_date(backend: ApiBacke
     assert len(run("--user", "dana", "--since", "2026-12-21")) == 1
     assert len(run("--limit", "1")) == 1
     assert run("--user", "nobody") == ["No activity matches."]
+    # the error paths (#558): a date that is not one, and a limit below 1
+    with pytest.raises(CommandError, match="--since must be a date such as 2026-12-01"):
+        run("--since", "last week")
+    with pytest.raises(CommandError, match="--limit must be at least 1"):
+        run("--limit", "0")
+    assert len(run("--since", "2026-12-22T00:00")) == 2  # a time is taken too
 
 
 def test_pruning_removes_only_rows_older_than_the_setting(

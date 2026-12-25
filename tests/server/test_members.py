@@ -219,3 +219,42 @@ def test_addmember_gives_an_owner_to_a_project_without_members(backend: ApiBacke
     ]:
         with pytest.raises(CommandError, match=message):
             call_command("addmember", *args, stdout=out)
+
+
+def test_two_owners_stepping_down_at_once_cannot_both_pass(backend: ApiBackend) -> None:
+    """#558: the owner check locks the owners' rows, so the second of two owners who step down
+    at the same moment waits for the first and is then refused."""
+    import time
+
+    from django.db import connection, transaction
+
+    backend.create("demo")
+    backend.own("demo", "ana", members.OWNER)
+    refused: dict[str, bool] = {}
+    checked = threading.Event()
+
+    def step_down(name: str, hold: bool) -> None:
+        try:
+            with transaction.atomic():
+                last = members.leaves_no_owner("demo", name)
+                if hold:  # the first keeps its transaction open while the second arrives
+                    checked.set()
+                    time.sleep(0.5)
+                if not last:
+                    Membership.objects.filter(project__slug="demo", user__username=name).update(
+                        role=members.REVIEWER
+                    )
+                refused[name] = last
+        finally:
+            connection.close()
+
+    first = threading.Thread(target=step_down, args=(TEST_USER, True))
+    first.start()
+    assert checked.wait(10)
+    second = threading.Thread(target=step_down, args=("ana", False))
+    second.start()
+    first.join(20)
+    second.join(20)
+    assert refused == {TEST_USER: False, "ana": True}
+    owners = Membership.objects.filter(project__slug="demo", role=members.OWNER)
+    assert [m.user.username for m in owners] == ["ana"]

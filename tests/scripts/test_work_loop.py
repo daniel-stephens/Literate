@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+import subprocess
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -236,6 +237,25 @@ def test_a_large_change_after_the_approval_needs_another_review() -> None:
 def test_a_pr_does_not_land_unless_ci_is_green(checks: list[dict[str, str]], message: str) -> None:
     ok, reason = land.decide(_pr([("APPROVE", "2026-12-21T11:00:00Z")], checks), 0)
     assert not ok and message in reason
+
+
+@pytest.mark.parametrize(
+    ("body", "issue"),
+    [
+        ("Closes #12\n\n## What changed", "12"),
+        ("Part of #34\n\n## What changed", "34"),  # a stacked PR (#558)
+        ("Part of #34.\n\nCloses #12", "12"),  # the issue it closes wins
+        ("No issue named here", ""),
+    ],
+)
+def test_review_finds_the_issue_of_a_stacked_pr(tmp_path: Path, body: str, issue: str) -> None:
+    script = (ROOT / "scripts" / "review.sh").read_text()
+    start = script.index("ISSUE=\"$(grep -oiE '(closes|fixes|resolves)")
+    end = script.index("fi\n", start) + 3
+    (tmp_path / "pr.md").write_text(body + "\n")
+    lines = f'WORK="{tmp_path}"\n{script[start:end]}printf "%s" "$ISSUE"\n'
+    found = subprocess.run(["bash", "-c", lines], capture_output=True, text=True, check=True)
+    assert found.stdout == issue
 
 
 def test_review_reads_ci_by_default_and_runs_make_check_only_when_asked() -> None:
