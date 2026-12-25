@@ -86,7 +86,10 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(chat.getByText("Tell the agent about your review.")).toBeVisible();
   await chat.getByRole("textbox", { name: "Message" }).fill(QUESTION);
   await chat.getByRole("button", { name: "Send" }).click();
-  await expect(chat.getByText("Which years should the review cover?")).toBeVisible();
+  // the restatement; the question is held for the person's yes (H9-1d2, as in steps.ts)
+  await expect(
+    chat.getByText("A map of how LLMs are evaluated on long documents. Is that right?"),
+  ).toBeVisible();
   await chat.getByRole("button", { name: "Draft the protocol" }).click();
   await expectPlace(page, "Scoping", "scoping · awaiting review", "protocol v0", "0 papers");
   const protocol = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Protocol v1" }) });
