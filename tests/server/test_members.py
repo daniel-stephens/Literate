@@ -236,11 +236,11 @@ def test_two_owners_stepping_down_at_once_cannot_both_pass(backend: ApiBackend) 
     blocked: list[bool] = []
 
     def waiting() -> bool:
-        """Whether some connection of this database is waiting for a row lock."""
+        """Whether some connection is waiting for a lock."""
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT count(*) FROM pg_stat_activity"
-                " WHERE wait_event_type = 'Lock' AND datname = current_database()"
+                # pg_locks is read afresh each time; pg_stat_activity is cached in a transaction
+                "SELECT count(*) FROM pg_locks WHERE NOT granted"
             )
             return bool(cursor.fetchone()[0])
 
