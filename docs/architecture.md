@@ -223,11 +223,18 @@ it (any member may read it). The runs and their defaults (tokens per item, in / 
 | `screening.round` | filter | papers, at most 40 (the pool) | 3,000 | 500 |
 | `screening.model_check` | filter | the person's decided papers, at most the size asked (`&size=`, 20 by default); 0 below 10 | 3,000 | 500 |
 | `filter.fulltext` | filter.fulltext | candidates without a final decision | 15,000 | 800 |
-| `review` | review | papers to review without answers | 15,000 | 1,500 |
+| `review` | review | papers to review without answers | twice the characters of text the review sends of a paper (at most 60,000), averaged over the papers to do; 100,000 when none has text | 3,000 |
 | `appraisal` | appraisal | included studies | 15,000 | 2,000 |
 | `synthesis_plan` | synthesis | 1 | 15,000 | 3,000 |
 | `certainty` | synthesis | 1 | 15,000 | 3,000 |
 | `synthesis` | synthesis | 1 | 30,000 | 6,000 |
+
+The review default is sized from the papers (#666): a review sends a paper's text again with
+every model call (two to six in the first run, and about half the papers get a repair run), so its
+input tokens were 7.1 and 9.5 times the text's in two live benchmark runs, about 98,000 and 131,000
+per paper against the earlier flat 15,000. `_review_tokens` reads the text of at most 50 of the
+papers still to review; `source` stays `"defaults"`. `filter.fulltext` and `appraisal` also read
+whole papers and keep their flat defaults until a live run measures them.
 
 `agent.run` records the checkpoint and the agent (`by`), not the kind of job, so history is read
 per agent: the guide agent's runs at `filter` never price screening, nor the criteria trial's

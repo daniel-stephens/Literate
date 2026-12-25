@@ -8,7 +8,8 @@ agent run used at that checkpoint, and prices them for each model in the price t
 
 Tokens per item are the tokens of the run's past ``agent.run`` events (its own agent at its
 checkpoint) divided by the items they did (``source: history``), else the run's default in
-:data:`RUNS` (``source: defaults``); the range is :data:`LOW_FACTOR` to :data:`HIGH_FACTOR` times
+:data:`RUNS` (``source: defaults``; for a review, sized from the text of the papers to do); the
+range is :data:`LOW_FACTOR` to :data:`HIGH_FACTOR` times
 that. The defaults, the range and ``fits`` are documented in ``docs/architecture.md`` ("Budget
 warnings and the cost estimate"). The estimate never stops a run; the tracker still refuses a
 call past the budget (SPEC §3.4).
@@ -37,6 +38,7 @@ from literate.core.model_check import MODEL_CHECK_AGENT, check_size, checked_pap
 from literate.core.overturns import GUIDE_AGENT, stale_decisions
 from literate.core.protocol import protocol_from_yaml
 from literate.core.stages import FULLTEXT
+from literate.core.store import UnknownRecordError
 from literate.core.store_api import Store
 from literate.runtime.cost import DEFAULT_PRICES, CostTracker
 
@@ -49,6 +51,17 @@ CRITERIA_TRIAL_PAPERS = 10  # literate.stages.criteria_trial.MAX_PAPERS
 LEARNING_POOL = 40  # literate.core.learning.POOL_SIZE
 CRITERIA_TRIED = "criteria.tried"  # literate.stages.criteria_trial.CRITERIA_TRIED
 LEARNING_ROUND = "learning.round"  # literate.core.learning.LEARNING_ROUND
+
+REVIEW_TEXT_CHARS = 60_000  # literate.stages.review.MAX_TEXT_CHARS
+REVIEW_TOKENS_PER_CHAR = 2.0
+"""Input tokens a review spends per character of a paper's text it sends: about a quarter token
+per character, times about eight sends of the paper (each model call of the first run sends it
+again, and about half the papers get a repair run). Measured at 7.1 and 9.5 sends in two live
+benchmark runs (#666)."""
+REVIEW_TOKENS_OUT = 3_000
+"""Output tokens per reviewed paper (2,819 and 3,293 in the same two runs)."""
+REVIEW_SIZED_PAPERS = 50
+"""The most papers whose text is read to size a review estimate, so the route stays cheap."""
 
 Fits = Literal["yes", "maybe", "no"]
 
@@ -71,12 +84,36 @@ def _fulltext_left(store: Store) -> int:
     return sum(1 for p in fulltext_candidates(store) if p not in decided)
 
 
-def _unanswered(store: Store) -> int:
+def _to_review(store: Store) -> list[str]:
+    """The papers to review that have no answers yet, in the review's order."""
     version = store.meta.protocol_version
     if version < 1:
-        return 0
+        return []
     answered = answered_papers(store, protocol_from_yaml(store.read_version("protocol", version)))
-    return sum(1 for p in review_papers(store) if p not in answered)
+    return [p for p in review_papers(store) if p not in answered]
+
+
+def _unanswered(store: Store) -> int:
+    return len(_to_review(store))
+
+
+def _review_tokens(store: Store) -> tuple[int, int] | None:
+    """The review run's tokens per paper from the text of the papers still to review (#666): the
+    mean characters the review sends of a paper (at most :data:`REVIEW_TEXT_CHARS`) times
+    :data:`REVIEW_TOKENS_PER_CHAR`, over at most :data:`REVIEW_SIZED_PAPERS` papers. ``None``
+    when no paper to review has text that can be read."""
+    sent = []
+    for paper in _to_review(store)[:REVIEW_SIZED_PAPERS]:
+        try:
+            pages = store.read_pages(paper)
+        except UnknownRecordError:
+            continue
+        chars = sum(len(p.text) for p in pages)
+        if chars:
+            sent.append(min(chars, REVIEW_TEXT_CHARS))
+    if not sent:
+        return None
+    return round(REVIEW_TOKENS_PER_CHAR * sum(sent) / len(sent)), REVIEW_TOKENS_OUT
 
 
 def _screened(store: Store) -> int:
@@ -129,6 +166,10 @@ class RunKind:
     sized: Callable[[Store, int], int] | None = None
     """Items a run of a requested size would do, for a run that takes one (the model check);
     ``None`` when the run's size is not the caller's to choose."""
+    sized_tokens: Callable[[Store], tuple[int, int] | None] | None = None
+    """Default tokens per item taken from the project (the size of the papers to do), used when
+    there is no history; when it is ``None`` or returns ``None``, ``tokens_in`` and ``tokens_out``
+    are the default."""
 
 
 RUNS: dict[str, RunKind] = {
@@ -155,7 +196,17 @@ RUNS: dict[str, RunKind] = {
     "filter.fulltext": RunKind(
         FULLTEXT, "report", _fulltext_left, 15_000, 800, FULLTEXT_AGENT, _fulltext_done
     ),
-    "review": RunKind("review", "paper", _unanswered, 15_000, 1_500, REVIEW_AGENT, _answered),
+    # the flat default is a paper of 50,000 characters; the papers' own text sizes it when read
+    "review": RunKind(
+        "review",
+        "paper",
+        _unanswered,
+        100_000,
+        REVIEW_TOKENS_OUT,
+        REVIEW_AGENT,
+        _answered,
+        sized_tokens=_review_tokens,
+    ),
     "appraisal": RunKind(
         "appraisal",
         "study",
@@ -267,7 +318,12 @@ def estimate_run(
         raise ValueError(f"the agent run {run!r} does not take a size")
     items = kind.count(store) if size is None or kind.sized is None else kind.sized(store, size)
     history = tokens_per_item(store, kind)
-    t_in, t_out, n = history if history is not None else (kind.tokens_in, kind.tokens_out, 0)
+    if history is not None:
+        t_in, t_out, n = history
+    else:
+        sized = kind.sized_tokens(store) if kind.sized_tokens is not None else None
+        t_in, t_out = sized if sized is not None else (kind.tokens_in, kind.tokens_out)
+        n = 0
 
     def priced(name: str, configured: bool) -> ModelEstimate:
         cost = 0.0 if configured and free else items * tracker.cost_of(name, t_in, t_out)
