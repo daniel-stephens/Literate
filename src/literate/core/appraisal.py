@@ -176,7 +176,7 @@ def _judges(items: list[str], of: str) -> dict[str, Any]:
                     {
                         "contains": {
                             "$comment": f"has no judgement for item {i}, a criterion of {of}: "
-                            "judge every criterion of the study's categories",
+                            "judge every one of its criteria, each by its id exactly as written",
                             "properties": {"item_id": {"const": i}},
                             "required": ["item_id"],
                         }

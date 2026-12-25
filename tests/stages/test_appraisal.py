@@ -393,3 +393,28 @@ def test_the_rules_ask_for_each_chosen_categorys_criteria_unless_screening_stops
     assert _mmat(["rct"], {"S1": "cant_tell", "S2": "yes"}) is None
     # a screening item passed is no stop
     assert "a criterion of category rct" in (_mmat(["rct"], passed) or "")
+
+
+def test_a_stop_group_of_two_items_stops_only_when_both_fail() -> None:
+    """The flat tool's group of items 2 and 3: both "no" and nothing more is asked for; one of
+    them alone and the criteria are."""
+    from literate.core.appraisal import output_rules, output_schema
+    from literate.core.appraisal_tools import load_tool
+    from literate.runtime.base import check_submission
+
+    tool = load_tool("se-quality-2008")
+    assert ("2", "3") in tool.screening.stop_groups  # type: ignore[union-attr]
+
+    def problem(answers: dict[str, str]) -> str | None:
+        judgements = [
+            {"item_id": i, "answer": a, "reason": "r"}
+            | ({"quote": "q", "paper_id": "a", "page": 1} if a == "yes" else {})
+            for i, a in answers.items()
+        ]
+        output = {"design": "d", "design_reason": "r", "judgements": judgements}
+        return check_submission(output, output_schema(tool), output_rules(tool, ["a"]))
+
+    assert problem({"1": "yes", "2": "no", "3": "no"}) is None
+    one = problem({"1": "yes", "2": "yes", "3": "no"}) or ""
+    assert "has no judgement for item 4, a criterion of the tool" in one
+    assert "each by its id exactly as written" in one
