@@ -2020,6 +2020,14 @@ to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped; `--fe
 The keeps and combined shares (screening the included studies and a sample of the excluded ones)
 are #657.
 
+The first live run (2026-12-25) found 0.17 and 0.09 of the two reviews' included studies: the
+query agent made a required concept block of every facet of the question and used narrow phrases.
+Its prompt (`stages/search.py::SYSTEM_PROMPT`, #678) now asks for two or three core concepts, no
+concept for a facet a paper may leave unsaid (design, setting, data sets, outcomes, dates) or for
+the general field, and single words and stems with a trailing `*`, which `term_in` reads as a
+prefix. Over four live runs with seeds 0 to 3 the finds were 0.85 to 0.98 and 0.80 to 0.99. The
+plans are broader: within the reviews' own record sets they match 16% to 72% of the records.
+
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
 `checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)
