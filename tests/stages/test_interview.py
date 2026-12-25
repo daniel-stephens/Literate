@@ -447,9 +447,20 @@ def test_after_a_yes_confirm_may_not_ask(
     _ask(flow, tracker, 2)
     _check_in(flow, tracker, "answer 2")
     sneaky = _turn(confirm, "x", ready=True)
-    runtime = FakeRuntime([sneaky, _said("Shall I draft?", ready=True)], tracker)
+    seen: list[str] = []
+    turns = [sneaky, _said("Shall I draft?", ready=True)]
+
+    def script(messages: list[Any]) -> FakeTurn:
+        seen.extend(m.tool_result.error or "" for m in messages if m.tool_result is not None)
+        return turns.pop(0)
+
+    runtime = FakeRuntime(script, tracker)
     reply = scoping_interview(flow, runtime, tracker, "Yes.")
     assert reply.ok and reply.reply == "Noted.\n\nPress Draft the protocol when you are ready."
+    # the correction says it in words (#424), not as the rule's regular expression
+    (rejection,) = [text for text in seen if text]
+    assert "is not allowed: confirm must not end in a question" in rejection
+    assert "uff1f" not in rejection and "]*$" not in rejection
     # after a no, the agent's confirm and question are its own
     no, _ = _talk(flow, tracker, "No, not yet.", _said("Which years?"))
     assert no.ok and no.reply == "Noted. Is that right?" and no.pending == "Which years?"
