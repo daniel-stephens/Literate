@@ -25,6 +25,7 @@ from literate.core.dual import screeners_text
 from literate.core.models import Appraisal, ProjectMeta, SearchRun
 from literate.core.prisma import Prisma2020, prisma_2020
 from literate.core.protocol import Protocol, protocol_from_yaml
+from literate.core.reporting import REPORTING_UPDATED
 from literate.core.review_types import ReviewSettings
 from literate.core.store_api import Store
 from literate.export.checklist import CHECKLIST_COLUMNS, NOT_REPORTED, Status, _cell
@@ -132,6 +133,8 @@ class _Facts(BaseModel):
     synthesis_plan: int | None
     certainty: int | None
     report: str | None
+    not_registered_by: str | None = None
+    """Who last recorded that the review is not registered (#747)."""
 
 
 def prisma_2020_checklist(store: Store) -> Checklist2020:
@@ -190,6 +193,14 @@ def _facts(store: Store) -> _Facts:
         synthesis_plan=plans[-1] if plans else None,
         certainty=certainty[-1] if certainty else None,
         report=f"report.v{reports[-1]:03d}.md" if reports else None,
+        not_registered_by=next(
+            (
+                e.by
+                for e in reversed(store.read("events"))
+                if e.kind == REPORTING_UPDATED and "not_registered" in e.data.get("changed", [])
+            ),
+            None,
+        ),
     )
 
 
@@ -414,8 +425,13 @@ def _process_limits(f: _Facts) -> _Filled:
 
 def _registration(f: _Facts) -> _Filled:
     reg = f.meta.registration
+    if reg is None and f.meta.not_registered:
+        who = f" (recorded by {f.not_registered_by})" if f.not_registered_by else ""
+        return "reported", f"The review was not registered{who}.", ["project.yaml"]
     if reg is None:
-        return _yours("the review is not registered (say so in the paper).")
+        return _yours(
+            "whether the review is registered (record the registration, or that there is none)."
+        )
     return "reported", f"{reg.registry}, {reg.id}, {reg.registered_on:%Y-%m-%d}.", ["project.yaml"]
 
 

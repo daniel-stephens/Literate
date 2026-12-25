@@ -286,6 +286,21 @@ def test_a_category_outside_the_list_is_corrected_in_the_run(
     assert run.data["turns"] == 2
 
 
+def test_several_answers_for_one_question_are_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    """#747: a paper that reports several values got one entry per value; the turn is sent back
+    with what to do, and the corrected turn is recorded."""
+    extra = {**_output()["answers"][0], "answer": "a second value"}
+    first = FakeTurn.final({"answers": [*_output()["answers"], extra]})
+    outcome, _ = _answer(flow, tracker, first, FakeTurn.final(_output()))
+    assert outcome.ok and _events(flow, REVIEW_FAILED) == []
+    given = [a.question_id for a in flow.store.read("answers")]
+    assert len(given) == len(set(given)) == len(_output()["answers"])
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 2
+
+
 def test_refusals_write_nothing(flow: ProjectFlow, tracker: CostTracker, tmp_path: Path) -> None:
     events = len(flow.store.read("events"))
     with pytest.raises(TransitionError, match="p-out is not included"):

@@ -26,6 +26,8 @@ class ReportingIn(BaseModel):
 
     by: str
     registration: Registration | None = None
+    not_registered: bool = False
+    """The person states that the review is not registered (PRISMA 2020 item 24a)."""
     funding: str | None = Field(default=None, max_length=2000)
     competing_interests: str | None = Field(default=None, max_length=2000)
 
@@ -43,6 +45,7 @@ def put_reporting(ctx: ApiContext, slug: str, body: ReportingIn) -> dict[str, An
             meta = record_reporting(
                 ctx.store(slug),
                 registration=body.registration,
+                not_registered=body.not_registered,
                 funding=body.funding,
                 competing_interests=body.competing_interests,
                 by=body.by,
