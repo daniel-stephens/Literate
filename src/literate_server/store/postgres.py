@@ -691,6 +691,18 @@ class PostgresStore:
             row.save(update_fields=["withdrawn_as", "withdrawn"])
         return str(row.withdrawn_as)
 
+    def replace_attachment(self, name: str, data: bytes, text: str) -> str:
+        """Withdraw the listed attachment and store a new one under its name, in one transaction:
+        a failure leaves the earlier one listed (#482). Returns the name it is kept under.
+        UnknownRecordError: none listed."""
+        name = validate_filename(name)
+        _storable(text, f"the text of attachment {name!r}")
+        blob = self._put(data)  # bytes without a row are garbage, never a record
+        with transaction.atomic():
+            kept = self.withdraw_attachment(name)
+            m.AttachmentRow.objects.create(project_id=self._id, name=name, text=text, **blob)
+        return kept
+
     # ---- report artefacts and the bundle ---------------------------------------------------------
 
     def _artifact(self, name: str) -> m.ReportArtifactRow | None:

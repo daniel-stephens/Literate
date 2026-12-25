@@ -331,6 +331,13 @@ class Store(Protocol):
         numbered from 001 per project and never reused. UnknownRecordError: none listed."""
         ...
 
+    def replace_attachment(self, name: str, data: bytes, text: str) -> str:
+        """Withdraw the listed attachment ``name`` and store a new one under that name, as one
+        step; returns the name the earlier one is kept under (as :meth:`withdraw_attachment`).
+        A failure leaves the earlier one listed, with its text (#482). UnknownRecordError: none
+        listed."""
+        ...
+
     # ---- report artefacts and the bundle -------------------------------------------------------
 
     def write_report_artifact(self, name: str, content: str | bytes) -> PurePath:

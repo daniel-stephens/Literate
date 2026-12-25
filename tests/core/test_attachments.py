@@ -184,3 +184,45 @@ def test_a_refused_replacement_keeps_the_listed_attachment(
         add_attachment(store, "notes.md", b"second", by="dana")
     assert store.list_attachments() == ["notes.md"]
     assert store.read_attachment_text("notes.md") == "first"
+
+
+@pytest.mark.parametrize("failing", ["write", "first rename", "last rename"])
+def test_a_failed_replacement_leaves_the_earlier_attachment_listed(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """#482: a disk failure while replacing must not leave the project with neither listed."""
+    import os
+
+    from literate.core import store as store_module
+
+    add_attachment(store, "notes.md", b"first", by="dana")
+    events = len(store.read("events"))
+    renames: list[str] = []
+    real_replace, real_write = os.replace, store_module._write_temp
+
+    def write(target: Path, data: bytes) -> str:
+        raise OSError("no space left on device")
+
+    def replace(src: str, dst: object) -> None:
+        renames.append(str(dst))
+        fails_at = 1 if failing == "first rename" else 2
+        if "attachments" in str(dst) and len(renames) == fails_at:
+            raise OSError("the disk went away")
+        real_replace(src, dst)  # type: ignore[arg-type]
+
+    if failing == "write":
+        monkeypatch.setattr(store_module, "_write_temp", write)
+    else:
+        monkeypatch.setattr(store_module.os, "replace", replace)
+    with pytest.raises(OSError, match="no space left|the disk went away"):
+        add_attachment(store, "notes.md", b"second version", by="dana")
+    monkeypatch.setattr(store_module, "_write_temp", real_write)
+    monkeypatch.setattr(store_module.os, "replace", real_replace)
+    assert store.list_attachments() == ["notes.md"]
+    assert store.read_attachment_text("notes.md") == "first"  # the earlier one, text and file
+    assert (store.path / "attachments" / "files" / "notes.md").read_bytes() == b"first"
+    assert len(store.read("events")) == events  # no "added" event for what was not added
+    left = [p.name for p in (store.path / "attachments").rglob("*") if p.is_file()]
+    assert sorted(left) == ["notes.md", "notes.md.txt"]  # no temporary or withdrawn copy left
+    add_attachment(store, "notes.md", b"second version", by="dana")  # and it works afterwards
+    assert store.read_attachment_text("notes.md") == "second version"

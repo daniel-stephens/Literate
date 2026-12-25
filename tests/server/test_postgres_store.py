@@ -303,6 +303,30 @@ def test_nan_is_stored_as_null_and_a_lone_surrogate_is_refused(db: None, tmp_pat
     assert len(store.read("events")) == 1 and store.list_notes() == []
 
 
+def test_a_failed_replacement_leaves_the_earlier_attachment_listed(
+    db: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#482: the withdrawal and the new row are one transaction."""
+    from django.db import DatabaseError
+
+    from literate_server.store import models as m
+
+    store = _store_type().create(tmp_path, "demo", name="Demo", review_type="scoping")
+    store.add_attachment("notes.txt", b"raw", "the text")
+
+    def broken(**kw: Any) -> None:
+        raise DatabaseError("the connection was lost")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(m.AttachmentRow.objects, "create", broken)
+        with pytest.raises(DatabaseError):
+            store.replace_attachment("notes.txt", b"new", "new text")
+    assert store.list_attachments() == ["notes.txt"]
+    assert store.read_attachment_text("notes.txt") == "the text"
+    assert not m.AttachmentRow.objects.filter(withdrawn_as__isnull=False).exists()
+    assert store.replace_attachment("notes.txt", b"new", "new text") == "001-notes.txt"
+
+
 def test_an_attachment_with_a_nul_is_stored_without_it(db: None, tmp_path: Path) -> None:
     store = _store_type().create(tmp_path, "demo", "Demo", "scoping")
     add_attachment(store, "notes.txt", b"first", by="dana")

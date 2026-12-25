@@ -942,6 +942,45 @@ class ProjectStore:
         _fsync_dir(withdrawn)
         return kept
 
+    def replace_attachment(self, name: str, data: bytes, text: str) -> str:
+        """Withdraw the listed attachment and store a new one under its name; returns the name
+        the earlier one is kept under.
+
+        The new file and text are written to temporary files first, so the step that can fail
+        for lack of space or permission happens while the earlier attachment is still listed; a
+        failure after it has moved puts it back (#482).
+
+        Raises:
+            UnknownRecordError: No such attachment.
+        """
+        name = validate_filename(name)
+        folder = self._path / "attachments"
+        if not (folder / "files" / name).is_file():
+            raise UnknownRecordError(f"no attachment {name!r}")
+        (folder / "text").mkdir(parents=True, exist_ok=True)
+        new_file = folder / "files" / name
+        new_text = folder / "text" / f"{name}.txt"
+        temps: list[str] = []
+        try:
+            temps.append(_write_temp(new_text, text.encode("utf-8")))
+            temps.append(_write_temp(new_file, data))
+            kept = self.withdraw_attachment(name)
+            try:
+                os.replace(temps[0], new_text)
+                os.replace(temps[1], new_file)  # last: an attachment is listed by its file
+            except BaseException:  # put the earlier one back before the error goes on
+                withdrawn = folder / "withdrawn"
+                new_text.unlink(missing_ok=True)
+                if (withdrawn / f"{kept}.txt").is_file():
+                    (withdrawn / f"{kept}.txt").rename(new_text)
+                (withdrawn / kept).rename(new_file)
+                raise
+        finally:
+            for temp in temps:
+                Path(temp).unlink(missing_ok=True)
+        _fsync_dir(folder / "files")
+        return kept
+
     # ---- report artefacts ------------------------------------------------------------------------
 
     def _artifact_file(self, name: str) -> Path:

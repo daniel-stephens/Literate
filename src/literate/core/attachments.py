@@ -124,9 +124,10 @@ def add_attachment(store: Store, name: str, data: bytes, by: str) -> Attachment:
     if contains_nul(text):  # checked before the earlier one is withdrawn: a refusal keeps it
         raise AttachmentError(f"{name}: its text contains a NUL character")
     record: dict[str, object] = {"name": name, "chars": len(text)}
-    if name in store.list_attachments():  # replaced: the earlier one is kept as withdrawn
-        record["replaced"] = store.withdraw_attachment(name)
-    store.add_attachment(name, data, text)
+    if name in store.list_attachments():  # replaced in one step: a failure keeps the earlier one
+        record["replaced"] = store.replace_attachment(name, data, text)
+    else:
+        store.add_attachment(name, data, text)
     store.append("events", Event(kind=ADDED, by=by, data=record))
     return Attachment(name=name, chars=len(text))
 
