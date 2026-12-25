@@ -44,7 +44,7 @@ AGENT_ID = "scoping-agent"
 UNDERSTOOD = "scoping.understood"
 """The event holding the interview's latest summary."""
 HISTORY = 50
-"""How many scoping chat messages the interview and the drafting agent see: room for a full
+"""How many scoping chat messages the interview, the drafting agent and Explore see: room for a full
 interview (15 questions, their answers and the check-ins) with a margin for system messages."""
 QUESTION_LIMIT = 10
 """Questions the interview may ask before it must ask whether it has enough to draft."""
@@ -443,8 +443,8 @@ def _count_text(turns: list[bool], check_in: bool) -> str:
 
 
 def conversation_text(store: Store) -> str | None:
-    """The scoping conversation so far and the latest summary, for the drafting agent; ``None``
-    when there has been no conversation."""
+    """The scoping conversation so far and the latest summary, for the drafting agent and for
+    Explore; ``None`` when there has been no conversation."""
     history = _scoping_chat(store)
     summary = latest_understanding(store)
     if not history and not summary:
