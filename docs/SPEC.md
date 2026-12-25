@@ -171,6 +171,11 @@ the human labels come from `eval/labels/*.yaml`.
   (2) chat panel, always visible; (3) paper table with decisions, reasons and filters (unsure first);
   (4) answer grid, papers × questions, where a cell opens the paper at the quoted page with the quote
   highlighted.
+  Its pages have addresses (H14-1; the table is `web/src/routes.ts`): `/` is all reviews,
+  `/reviews/<slug>` a review at the stage it is at, `/reviews/<slug>/<stage>` a review showing that
+  stage (a stage id such as `scoping`, or `done`), `/data-use` where the papers go. An old link
+  (`/#<slug>`) opens its review. Any other path says the page was not found. `/api`, `/admin` and
+  `/static` are the server's.
 
 ### 3.10 Server (H10 onwards)
 ```
