@@ -1314,7 +1314,7 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 @container (max-width: 52rem) {
   /* a column, so the evidence's sticky range is the whole report: it stays at the top of the
      view wherever in the report its citation is */
-  .report-layout.with-panel { display: flex; flex-direction: column; }
+  .report-layout.with-panel { display: flex; flex-direction: column; align-items: stretch; }
   .report-layout.with-panel > .evidence-aside { order: -1; z-index: 2; max-height: 45vh; }
 }
 .evidence-aside header { position: relative; padding-right: 4rem; }
