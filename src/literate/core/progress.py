@@ -76,7 +76,7 @@ def stage_progress(store: Store, checkpoint: str) -> Progress | None:
     if stage_of(checkpoint) == GATHER:
         papers = store.list_papers()
         read = sum(1 for paper in papers if store.read_paper(paper).text_path is not None)
-        return _progress(checkpoint, read, len(papers), "text read")
+        return _progress(checkpoint, read, len(papers), "read")
     if checkpoint == FILTER:
         return _screened(store, FILTER, store.list_papers())
     if checkpoint == FULLTEXT:

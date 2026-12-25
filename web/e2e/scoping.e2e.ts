@@ -24,6 +24,9 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expectPlace(page, "Filter papers", "filter · not started", "protocol v1", "3 papers");
   const screening = page.getByRole("region", { name: "Screening progress" });
   await expect(screening).toContainText("0 of 3 labelled by you");
+  // the bar at the top of the page: papers done and papers left (H13-3)
+  const screened = page.getByRole("progressbar", { name: "Papers screened" });
+  await expect(screened).toHaveAttribute("aria-valuetext", "0 of 3 papers screened · 3 left");
   await expect(page.getByRole("button", { name: "Run the filter agent" })).toBeDisabled();
   for (const [paper, decision, reason] of [
     [/^Alpha/, "Include", "Evaluates an LLM."],
@@ -36,6 +39,7 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
     await page.getByRole("button", { name: "Save decision" }).click();
   }
   await expect(screening).toContainText(/2 include\s*1 exclude\s*0 unsure$/);
+  await expect(screened).toHaveAttribute("aria-valuetext", "All 3 papers screened");
   await page.getByRole("button", { name: "Run the filter agent" }).click();
   await expectPlace(page, "Filter papers", "filter · awaiting review");
   await expect(screening).toContainText("3 of 3 labelled by you");
@@ -51,9 +55,12 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(stage(page, "Filter")).toContainText("Done");
   const progress = page.getByRole("region", { name: "Review progress" });
   await expect(progress).toContainText("0 of 2 included papers answered");
+  const answered = page.getByRole("progressbar", { name: "Papers answered" });
+  await expect(answered).toHaveAttribute("aria-valuetext", "0 of 2 papers answered · 2 left");
   await page.getByRole("button", { name: "Run the review agent" }).click();
   await expectPlace(page, "Review papers", "review · awaiting review");
   await expect(progress).toContainText("2 of 2 included papers answered");
+  await expect(answered).toHaveAttribute("aria-valuetext", "All 2 papers answered");
   await expect(progress).toContainText(/2 exact\s*0 close match\s*0 wrong page\s*0 not found\s*2 not reported\s*0 checked/);
   await expect(page.getByText("2 calibration papers not answered by the agent or not checked by you")).toBeVisible();
   for (const paper of [/^Alpha/, /^Beta/]) {

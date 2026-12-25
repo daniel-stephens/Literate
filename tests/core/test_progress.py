@@ -50,9 +50,7 @@ def test_gather_counts_the_papers_whose_text_was_read(
     library: ProjectStore, checkpoint: str
 ) -> None:
     found = stage_progress(library, checkpoint)
-    assert found == Progress(
-        checkpoint=checkpoint, unit="papers", done=2, total=4, what="text read"
-    )
+    assert found == Progress(checkpoint=checkpoint, unit="papers", done=2, total=4, what="read")
 
 
 def test_filter_counts_each_paper_the_agent_or_a_person_decided(library: ProjectStore) -> None:
