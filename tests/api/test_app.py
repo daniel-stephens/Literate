@@ -699,7 +699,7 @@ def test_progress_of_a_checkpoint(backend: ApiBackend, client: TestClient) -> No
             "unit": "papers",
             "done": 1,
             "total": 2,
-            "what": "text read",
+            "what": "read",
         }
     }
     assert client.get("/projects/demo/progress/filter").json()["progress"]["total"] == 2

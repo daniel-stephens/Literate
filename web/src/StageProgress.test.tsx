@@ -63,6 +63,11 @@ describe("the progress bar of a stage page (H13-3b)", () => {
       "The study is appraised",
     );
     expect(progressLine(fact({ done: 0, total: 1 }))).toBe("0 of 1 paper screened · 1 left");
+    // Gather's wording, as the server sends it (review of #706, R1-2)
+    const gather = fact({ checkpoint: "gather.upload", what: "read" });
+    expect(progressLine(gather)).toBe("12 of 40 papers read · 28 left");
+    expect(progressLine({ ...gather, done: 40 })).toBe("All 40 papers read");
+    expect(progressLine({ ...gather, done: 1, total: 1 })).toBe("The paper is read");
   });
 
   it("names the bar after the unit and what is counted", async () => {
@@ -114,6 +119,8 @@ describe("the progress bar of a stage page (H13-3b)", () => {
     // a stage the review's type does not have, and a status without its checkpoints
     expect(progressCheckpoint("appraisal", "review", SCOPING)).toBeNull();
     expect(progressCheckpoint("review", "filter", undefined)).toBe("review");
+    // a finished review asks nothing (review of #706, R1-3)
+    expect(progressCheckpoint("done", "done", SCOPING)).toBeNull();
   });
 
   it("asks nothing for a stage the review does not have", async () => {

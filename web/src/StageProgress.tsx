@@ -13,6 +13,7 @@ export function progressCheckpoint(
   current: string,
   checkpoints: readonly string[] | undefined,
 ): string | null {
+  if (stage === "done") return null; // a finished review: the server has no such checkpoint to count
   if (stageOf(current) === stage) return current;
   const used = (checkpoints ?? [stage]).filter((checkpoint) => stageOf(checkpoint) === stage);
   return used.length > 0 ? used[used.length - 1] : null;
