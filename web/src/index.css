@@ -1540,10 +1540,11 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .metadata-values, .metadata-papers { list-style: none; margin: 0; padding: 0; }
 .metadata-values { display: flex; flex-direction: column; gap: 0.15rem; }
 .metadata-value { width: 100%; display: grid; grid-template-columns: minmax(0, 11rem) minmax(2rem, 1fr) 2.5rem; align-items: center; gap: 0.6rem; padding: 0.25rem 0.4rem; background: none; color: inherit; border: 0; border-radius: var(--radius); text-align: left; font-weight: 400; }
-.metadata-value:hover, .metadata-value[aria-expanded="true"] { background: var(--paper); }
+/* as specific as the global button:hover rule, or a hovered value would be dark on dark */
+button.metadata-value:hover:not(:disabled), button.metadata-value[aria-expanded="true"] { background: var(--paper); color: inherit; }
 .metadata-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metadata-bar { display: block; height: 0.5rem; border-radius: 999px; background: var(--paper); overflow: hidden; }
-.metadata-value:hover .metadata-bar, .metadata-value[aria-expanded="true"] .metadata-bar { background: var(--line); }
+button.metadata-value:hover .metadata-bar, button.metadata-value[aria-expanded="true"] .metadata-bar { background: var(--line); }
 .metadata-bar > span { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
 .metadata-count { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .metadata-papers { margin: 0.2rem 0 0.5rem 0.4rem; padding-left: 0.75rem; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.875rem; }

@@ -96,6 +96,31 @@ describe("the metadata view of the gathered papers (H13-8)", () => {
     expect(within(authors).getByRole("button", { name: "Show the 10 most frequent" })).toBeInTheDocument();
   });
 
+  it("reads the list again when the library's size changes while it is open", async () => {
+    mockPapers(PAPERS);
+    const { rerender } = render(<LibraryMetadata slug="demo" papers={3} onOpen={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show the counts" }));
+    const found = await screen.findByRole("region", { name: "How found" });
+    expect(within(found).getByRole("button", { name: "Uploaded: 2 papers" })).toBeInTheDocument();
+    // a paper is uploaded: the count the page gives changes, and the view asks again
+    mockPapers([...PAPERS, { id: "d", title: "Delta", source: "upload", found_via: "upload" }]);
+    rerender(<LibraryMetadata slug="demo" papers={4} onOpen={vi.fn()} />);
+    expect(await within(found).findByRole("button", { name: "Uploaded: 3 papers" })).toBeInTheDocument();
+    expect(asked).toEqual(["/api/projects/demo/papers"]); // one more read, of the new list
+  });
+
+  it("shows a long name in full on hover, and names its body only while it is open", async () => {
+    const long = "Proceedings of the Fortieth International Conference on Machine Learning";
+    mockPapers([{ id: "a", title: "Alpha", venue: long }]);
+    render(<LibraryMetadata slug="demo" papers={1} onOpen={vi.fn()} />);
+    const toggle = screen.getByRole("button", { name: "Show the counts" });
+    expect(toggle).not.toHaveAttribute("aria-controls"); // nothing to point at while closed
+    await userEvent.click(toggle);
+    const body = document.getElementById(screen.getByRole("button", { name: "Hide the counts" }).getAttribute("aria-controls")!);
+    expect(body).not.toBeNull();
+    expect(await screen.findByTitle(long)).toHaveTextContent(long);
+  });
+
   it("says an empty library has nothing to count", async () => {
     await show([]);
     expect(await screen.findByText("No papers yet: there is nothing to count.")).toBeInTheDocument();

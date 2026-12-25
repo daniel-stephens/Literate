@@ -29,7 +29,12 @@ export default function LibraryMetadata({ slug, papers: count, onOpen }: Props) 
           <h2 id={id}>What the library holds</h2>
           <p className="quiet">The papers by year, venue, author, source and how they were found.</p>
         </div>
-        <button type="button" aria-expanded={open} aria-controls={`${id}-body`} onClick={() => setOpen((on) => !on)}>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? `${id}-body` : undefined}
+          onClick={() => setOpen((on) => !on)}
+        >
           {open ? "Hide the counts" : "Show the counts"}
         </button>
       </div>
@@ -116,7 +121,9 @@ function Value({
         aria-label={`${value.label}: ${paperCount(count)}`}
         onClick={onToggle}
       >
-        <span className="metadata-label">{value.label}</span>
+        <span className="metadata-label" title={value.label}>
+          {value.label}
+        </span>
         <span className="metadata-bar" aria-hidden="true">
           <span style={{ width: `${(count / most) * 100}%` }} />
         </span>
