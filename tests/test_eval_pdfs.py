@@ -32,6 +32,28 @@ def test_the_fixtures_are_small_pdfs_and_only_the_scan_lacks_a_text_layer() -> N
     assert in_order(two_column, TRUTH["two-column.pdf"])
 
 
+def test_the_scan_fixture_has_the_same_bytes_whenever_it_is_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # #685: Pillow dates a PDF with the time of the build unless told otherwise
+    import time
+
+    from PIL import PdfImagePlugin
+
+    real = time.gmtime
+    scan = FIXTURES[0]
+    built = []
+    for now in (1_800_000_000, 1_900_000_000):  # 2027 and 2030
+
+        def gmtime(seconds: float | None = None, now: int = now) -> time.struct_time:
+            return real(now if seconds is None else seconds)
+
+        monkeypatch.setattr(PdfImagePlugin.time, "gmtime", gmtime)
+        built.append(scan.make())
+    assert built[0] == built[1]
+    assert b"D:19700101000000Z" in built[0]
+
+
 def test_similarity_is_one_for_the_same_text_and_less_for_scrambled_order() -> None:
     truth = "\n".join(TRUTH["two-column.pdf"])
     assert similarity(truth, truth) == 1.0
