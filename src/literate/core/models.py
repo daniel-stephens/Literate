@@ -252,6 +252,9 @@ class ChatMessage(StoreModel):
     """For the scoping agent's question: why the answer matters for the review."""
     example: str | None = None
     """For the scoping agent's question: a sample answer showing the kind of detail that helps."""
+    edited_from: str | None = None
+    """Only in the chat as shown (never written): the first wording of an answer the person
+    changed later; ``text`` is then the new one."""
 
 
 class Event(StoreModel):
