@@ -705,6 +705,8 @@ def test_the_agent_is_shown_the_question_it_holds(flow: ProjectFlow, tracker: Co
     assert "# The question you are holding\n" in system
     assert "They have not\nseen it yet:\nWho will read the report?\n" in system
     assert "Who will read the report?" not in [m.content for m in runtime.tasks[0].messages]
+    # a question to the agent is about what the person sees, not the held one (#687, R3-2)
+    assert "never about this question" in " ".join(system.split())
     # asked now, at once, and not counted a second time
     assert reply.reply == "Who will read the report?" and reply.pending is None
     assert reply.questions_asked == 2 and questions_asked(flow.store) == 2
@@ -948,6 +950,8 @@ def test_asked_for_its_view_the_agent_is_told_to_give_one(
     words = " ".join(runtime.tasks[0].system.split())
     assert "never answer a question with another list of options" in words
     assert "Shall we go with that?" in words
+    # the agent's choice is not the person's until they agree (review of #687, R3-1)
+    assert 'add it to "understanding" only once they have said yes' in words
     # the same prompt and rules whatever words the answer uses: it is restated as an answer
     assert runtime.tasks[0].output_rules is None and reply.reply == "Noted. Is that right?"
     _, asked = _talk(flow, tracker, "what would you recommend?", _said("Main question?"))

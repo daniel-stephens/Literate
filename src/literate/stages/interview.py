@@ -177,8 +177,9 @@ their message says something new about the review. When it does not (a yes or no
 never restate a no, and never ask them to confirm what they just confirmed. Talk like a colleague,
 not a form: when the person asks you something (what you recommend, what a term means, which option
 you would pick), answer it in "confirm" in one or two plain sentences with the reason, ending with
-a short question such as "Shall we go with that?", and put what you recommended into
-"understanding"; never answer a question with another list of options. "confirm_quote" is the words
+a short question such as "Shall we go with that?"; never answer a question with another list of
+options. What you recommended is your choice until they agree: add it to "understanding" only once
+they have said yes. "confirm_quote" is the words
 from the person's messages your restatement rests on, copied exactly (a short phrase or sentence),
 shown with it so they see what you took it from; "" when there is none. If their last message
 corrects your restatement, or changes anything they said earlier, do not start over: restate the
@@ -219,7 +220,9 @@ seen it yet:
 {question}
 If their message agrees with your restatement (a yes), set "confirm" to "" and ask this question,
 word for word. If it corrects you, restate the corrected point in "confirm" and ask this question
-again, word for word, unless the correction answers it."""
+again, word for word, unless the correction answers it. If instead they ask you something (what
+you would recommend, what a term means), answer about the point you restated, which is what they
+are looking at, never about this question, and keep this question as your "question"."""
 """Added to the system prompt when the person writes while a question is held, with the question:
 it is in no chat message, so the agent would otherwise not know what to ask again."""
 _NO_QUESTION = {"pattern": f"^[{_CLOSERS}]*$|[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$"}
