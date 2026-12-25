@@ -929,12 +929,7 @@ class ProjectStore:
         if not original.is_file():
             raise UnknownRecordError(f"no attachment {name!r}")
         withdrawn = folder / "withdrawn"
-        withdrawn.mkdir(exist_ok=True)
-        numbers = [int(m.group(1)) for p in withdrawn.iterdir() if (m := _WITHDRAWN.match(p.name))]
-        number = max(numbers, default=0) + 1
-        while any(withdrawn.glob(f"{number:03d}-*")):  # never replace a withdrawn copy
-            number += 1
-        kept = f"{number:03d}-{name}"
+        kept = self._withdrawn_name(name)
         text = folder / "text" / f"{name}.txt"
         if text.is_file():
             text.rename(withdrawn / f"{kept}.txt")
@@ -942,43 +937,70 @@ class ProjectStore:
         _fsync_dir(withdrawn)
         return kept
 
+    def _withdrawn_name(self, name: str) -> str:
+        """The name a withdrawn copy of ``name`` is kept under: one above the highest number in
+        ``attachments/withdrawn/`` (made if missing), never one already used."""
+        withdrawn = self._path / "attachments" / "withdrawn"
+        withdrawn.mkdir(exist_ok=True)
+        numbers = [int(m.group(1)) for p in withdrawn.iterdir() if (m := _WITHDRAWN.match(p.name))]
+        number = max(numbers, default=0) + 1
+        while any(withdrawn.glob(f"{number:03d}-*")):  # never replace a withdrawn copy
+            number += 1
+        return f"{number:03d}-{name}"
+
     def replace_attachment(self, name: str, data: bytes, text: str) -> str:
         """Withdraw the listed attachment and store a new one under its name; returns the name
         the earlier one is kept under.
 
-        The new file and text are written to temporary files first, so the step that can fail
-        for lack of space or permission happens while the earlier attachment is still listed; a
-        failure after it has moved puts it back (#482).
+        The new file and text are written to temporary files first, so the step most likely to
+        fail (no space, no permission) happens before anything moves. Then the earlier text and
+        file move to ``attachments/withdrawn/``, the new ones are renamed into place and the
+        folders are flushed, all under one rollback: an error at any of those steps removes what
+        was put in place and moves the earlier text and file back, so the earlier attachment is
+        listed with its text again (#482). A process killed part way is not covered: a file
+        system has no single operation for the exchange.
 
         Raises:
             UnknownRecordError: No such attachment.
         """
         name = validate_filename(name)
         folder = self._path / "attachments"
-        if not (folder / "files" / name).is_file():
+        old_file, old_text = folder / "files" / name, folder / "text" / f"{name}.txt"
+        if not old_file.is_file():
             raise UnknownRecordError(f"no attachment {name!r}")
         (folder / "text").mkdir(parents=True, exist_ok=True)
-        new_file = folder / "files" / name
-        new_text = folder / "text" / f"{name}.txt"
+        kept = self._withdrawn_name(name)
+        kept_file, kept_text = folder / "withdrawn" / kept, folder / "withdrawn" / f"{kept}.txt"
         temps: list[str] = []
+        moved_text = moved_file = placed_text = placed_file = False
         try:
-            temps.append(_write_temp(new_text, text.encode("utf-8")))
-            temps.append(_write_temp(new_file, data))
-            kept = self.withdraw_attachment(name)
-            try:
-                os.replace(temps[0], new_text)
-                os.replace(temps[1], new_file)  # last: an attachment is listed by its file
-            except BaseException:  # put the earlier one back before the error goes on
-                withdrawn = folder / "withdrawn"
-                new_text.unlink(missing_ok=True)
-                if (withdrawn / f"{kept}.txt").is_file():
-                    (withdrawn / f"{kept}.txt").rename(new_text)
-                (withdrawn / kept).rename(new_file)
-                raise
+            temps.append(_write_temp(old_text, text.encode("utf-8")))
+            temps.append(_write_temp(old_file, data))
+            if old_text.is_file():
+                old_text.rename(kept_text)
+                moved_text = True
+            old_file.rename(kept_file)  # until it moves, the earlier attachment is listed
+            moved_file = True
+            os.replace(temps[0], old_text)
+            placed_text = True
+            os.replace(temps[1], old_file)  # last: an attachment is listed by its file
+            placed_file = True
+            for changed in (folder / "withdrawn", folder / "text", folder / "files"):
+                _fsync_dir(changed)
+        except BaseException:
+            # take the new file and text away, then put the earlier text and file back
+            if placed_file:
+                old_file.unlink(missing_ok=True)
+            if placed_text:
+                old_text.unlink(missing_ok=True)
+            if moved_text:
+                kept_text.rename(old_text)
+            if moved_file:
+                kept_file.rename(old_file)
+            raise
         finally:
             for temp in temps:
                 Path(temp).unlink(missing_ok=True)
-        _fsync_dir(folder / "files")
         return kept
 
     # ---- report artefacts ------------------------------------------------------------------------
