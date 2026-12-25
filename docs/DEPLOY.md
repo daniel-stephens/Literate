@@ -335,7 +335,9 @@ form). It lists and manages:
 
 - **Users**: add an account (names kept for the agents, such as `agent`, `system` or `…-agent`, are
   refused), set a password ("Reset password" on the user's page), deactivate one (untick
-  "Active"; prefer this to deleting, which also deletes the person's memberships).
+  "Active"; prefer this to deleting, which also deletes the person's memberships). An account that
+  is the only active owner of a project can be neither deleted nor deactivated: the page names
+  the projects, and you make someone else an owner there first (under Members).
 - **Members**: who is on which project in which role; filter by project and role, add, change a
   role, remove. A project's last active owner can be neither demoted nor removed.
 - **Activity**: the who-did-what record below, searchable by username and filterable by kind and

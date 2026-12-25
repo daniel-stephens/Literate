@@ -42,8 +42,8 @@ from literate_server.store.models import ROLES, Membership
 LOGIN_ROUTE = "/admin/login/"
 LOGOUT_ROUTE = "/admin/logout/"
 ONLY_OWNER = (
-    "This account is the only active owner of {projects}: make someone else an owner there"
-    " before deleting or deactivating it"
+    "Without this account, {projects} would have no active owner: make someone else an owner"
+    " there before deleting or deactivating it"
 )
 NOT_AN_ADMIN = "This account cannot use the admin page: it needs an admin (superuser) account."
 

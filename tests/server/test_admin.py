@@ -181,7 +181,7 @@ def test_the_only_active_owners_account_is_neither_deleted_nor_deactivated(
     owner = model.objects.get(username=TEST_USER)
     admin = _admin()
     page = f"/admin/auth/user/{owner.pk}/"
-    refusal = b"This account is the only active owner of demo"
+    refusal = b"Without this account, demo would have no active owner"
     deleted = admin.post(page + "delete/", {"post": "yes"}, follow=True)
     assert refusal in deleted.content and model.objects.filter(pk=owner.pk).exists()
     fields = {"username": TEST_USER, "date_joined_0": "2026-12-23", "date_joined_1": "09:00:00"}
@@ -202,7 +202,7 @@ def test_the_only_active_owners_account_is_neither_deleted_nor_deactivated(
     assert not model.objects.get(pk=owner.pk).is_active
     # sam is now the only active owner; an account that is already inactive may be deleted
     refused = admin.post(f"/admin/auth/user/{sam.pk}/delete/", {"post": "yes"}, follow=True)
-    assert b"This account is the only active owner of demo" in refused.content
+    assert refusal in refused.content
     assert admin.post(page + "delete/", {"post": "yes"}).status_code == 302
     assert not model.objects.filter(pk=owner.pk).exists()
 
