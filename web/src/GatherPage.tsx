@@ -28,6 +28,9 @@ import { useJob } from "./useJob";
 import { searchOn, stageIndex } from "./stages";
 
 
+/** Edits of the query plan that are not saved: open in the form, or being checked by a save. */
+export type QueryEdits = false | "open" | "checking";
+
 interface Props {
   slug: string;
   person: string;
@@ -43,7 +46,7 @@ interface Props {
   /** Show another stage's page, such as Filter once the library is approved (H9-1c). */
   onOpenStage?: (stage: string) => void;
   /** Told whether edits of the query plan are open and unsaved, so Approve queries can wait (#243). */
-  onUnsavedQueries?: (unsaved: boolean) => void;
+  onUnsavedQueries?: (edits: QueryEdits) => void;
 }
 
 const STEPS = [
@@ -256,7 +259,7 @@ interface StepProps {
   setError: (message: string | null) => void;
   onOpen: OpenPaper;
   /** Told whether edits of the query plan are open and unsaved (#243). */
-  onUnsaved?: (unsaved: boolean) => void;
+  onUnsaved?: (edits: QueryEdits) => void;
 }
 
 function Databases({ slug, onConfigure }: { slug: string; onConfigure: () => void }) {
@@ -441,10 +444,12 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
   const [edits, setEdits] = useState<{ version: string; draft: PlanDraft }>({ version, draft: NO_EDITS });
   const planDraft = edits.version === version ? edits.draft : NO_EDITS;
   const unsaved = editsOpen(planDraft);
+  // "checking" while the save's job runs: the edits are neither saved nor on screen to cancel
+  const editing = !unsaved ? false : running ? "checking" : "open";
   useEffect(() => {
-    onUnsaved?.(unsaved);
+    onUnsaved?.(editing);
     return () => onUnsaved?.(false);
-  }, [unsaved, onUnsaved]);
+  }, [editing, onUnsaved]);
   const approvedBy = typeof draft?.queries_approved_by === "string" ? draft.queries_approved_by : null;
   const runs = (Array.isArray(draft?.runs) ? draft.runs : []) as SearchRunRow[];
   const counts = (draft?.identification ?? null) as Identification | null;
@@ -559,10 +564,6 @@ function termsOf(text: string): string[] {
   return [...new Set(text.split("\n").map((t) => t.trim()).filter(Boolean))];
 }
 
-/**
- * The plan. With ``edit`` (H2-14, H13-1c) the person can change the keywords, edit, add and remove
- * queries, and save every pending change at once; the server checks the queries again.
- */
 /** The edits open on a query plan. Queries are keyed by their position: a database may have several (H13-1b). */
 interface PlanDraft {
   drafts: Record<number, string>;
@@ -585,6 +586,10 @@ interface PlanEditing {
   setDraft: (draft: PlanDraft) => void;
 }
 
+/**
+ * The plan. With ``edit`` (H2-14, H13-1c) the person can change the keywords, edit, add and remove
+ * queries, and save every pending change at once; the server checks the queries again.
+ */
 function PlanView({ plan, edit }: { plan: QueryPlan; edit?: PlanEditing }) {
   const value = edit?.draft ?? NO_EDITS;
   const { drafts, removed, added, concepts } = value;

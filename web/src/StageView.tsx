@@ -18,7 +18,7 @@ import StageProgress from "./StageProgress";
 import { linkProps } from "./routes";
 import ReviewPage from "./ReviewPage";
 import Understanding from "./Understanding";
-import GatherPage from "./GatherPage";
+import GatherPage, { type QueryEdits } from "./GatherPage";
 import GoBack from "./GoBack";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import Members from "./Members";
@@ -94,7 +94,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // edits of the query plan are open on the Gather page and not saved (#243)
-  const [unsavedQueries, setUnsavedQueries] = useState(false);
+  const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -610,7 +610,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               )}
               {queriesPending && unsavedQueries && (
                 <p className="hint dock-wide" role="status">
-                  Save or cancel your changes to the queries before approving them.
+                  {unsavedQueries === "checking"
+                    ? "Your changes to the queries are being checked. Approve them once that is done."
+                    : "Save or cancel your changes to the queries before approving them."}
                 </p>
               )}
               <div className="decide-col">
@@ -620,7 +622,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                       type="button"
                       className="approve"
                       // approving now would run the saved queries, not the ones being typed (#243)
-                      disabled={!canDecide || unsavedQueries}
+                      disabled={!canDecide || unsavedQueries !== false}
                       title={unsavedQueries ? "Save or cancel your changes to the queries first." : undefined}
                       onClick={() =>
                         void act(

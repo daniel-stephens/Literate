@@ -456,6 +456,29 @@ describe("Gather page", () => {
     expect(screen.queryByText("Save or cancel your changes to the queries before approving them.")).not.toBeInTheDocument();
   });
 
+  it("starts the new plan version with no edits open once the save has worked (#243)", async () => {
+    // review of #750, R1-1: the job finishes and the draft comes back as the next version
+    const project = reviewing(PLAN);
+    const done = { job_id: "job-e", state: "done", result: { ok: true, stop_reason: "completed" } };
+    server(project, { ...PUT_PLAN, "GET /projects/demo/jobs/job-e": done });
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the arXiv query" }));
+    const box = screen.getByRole("textbox", { name: "arXiv query" });
+    await userEvent.clear(box);
+    await userEvent.type(box, "ti:benchmark");
+    const saved = { ...PLAN, queries: PLAN.queries.map((q) => (q.database === "arxiv" ? { ...q, query: "ti:benchmark" } : q)) };
+    project.draft = { ...project.draft, version: 2, plan: saved };
+    await userEvent.click(screen.getByRole("button", { name: "Save and check the query" }));
+    // while the job runs the approval waits, and the line does not ask for a save that is under way
+    expect(await screen.findByText("Your changes to the queries are being checked. Approve them once that is done.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve queries" })).toBeDisabled();
+    // version 2 arrives: the edit is closed and the approval is free
+    await waitFor(() => expect(screen.getByRole("button", { name: "Approve queries" })).toBeEnabled(), { timeout: 4000 });
+    expect(screen.queryByRole("textbox", { name: "arXiv query" })).not.toBeInTheDocument();
+    expect(screen.getByText("ti:benchmark")).toBeInTheDocument();
+    expect(screen.queryByText(/changes to the queries/)).not.toBeInTheDocument();
+  });
+
   it("adds a query of the person's own, removes one and edits the right one of two (H13-1c)", async () => {
     const second = { database: "arxiv", query: "ti:benchmark", rationale: "Added by dana.", check: null };
     const calls = server(reviewing({ ...PLAN, queries: [...PLAN.queries, second] }), PUT_PLAN);
