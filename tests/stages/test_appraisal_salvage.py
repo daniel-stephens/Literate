@@ -242,7 +242,7 @@ def test_a_study_with_no_page_text_is_named_with_what_to_do(flow: ProjectFlow) -
     from literate.core.models import PageText
 
     assert "Upload a report's full text" in NO_TEXT_REMEDY
-    assert "mark its report not retrieved" in NO_TEXT_REMEDY
+    assert "mark its reports not retrieved" in NO_TEXT_REMEDY
     # nothing run yet: the plain refusal, with no remedy that does not apply
     waiting = appraisal_gate(flow.store, HUMAN) or ""
     assert waiting == "2 included studies are not appraised (s1, c)"
@@ -330,4 +330,24 @@ def test_the_runs_failure_keeps_the_remedy_and_the_other_reasons_within_the_limi
         "unappraised: 2 of 2 included studies have no appraisal. No page text for c: "
         + NO_TEXT_REMEDY
         + " Others (s1: error: HTTP 500)"
+    )
+
+
+def test_a_capped_run_still_names_a_textless_study_it_did_not_reach(flow: ProjectFlow) -> None:
+    """#817: with ``max_studies`` the run stops at the cap; a study with no page text further
+    down the list is named with the remedy all the same, not as "not tried in this run"."""
+    from literate.core.appraisal import NO_TEXT_REMEDY, included_studies
+    from literate.core.models import PageText, PaperRecord
+    from tests.stages.test_appraisal import _decide
+
+    flow.store.write_paper(PaperRecord(id="d", title="Paper d", source="upload"))
+    flow.store.write_pages("d", [PageText(page=1, text="")])
+    for stage in ("filter", "filter.fulltext"):
+        _decide(flow, "d", stage, "include")
+    assert [s.study_id for s in included_studies(flow.store)] == ["s1", "c", "d"]
+    outcome, runtime = _run(flow, max_studies=1)  # s1 is appraised; the cap stops before c
+    assert len(runtime.tasks) == 1 and outcome.reason == (
+        "unappraised: 2 of 3 included studies have no appraisal. No page text for d: "
+        + NO_TEXT_REMEDY
+        + " Others (c: not tried in this run)"
     )

@@ -490,12 +490,12 @@ def run_appraisal(
     appraised = attempted = 0
     cost = 0.0
     reasons: dict[str, str] = {}
-    textless: list[str] = []
+    # every unappraised study with nothing to read, whatever max_studies lets this run reach
+    textless = [
+        s.study_id for s in targets if s.study_id not in done and not has_page_text(store, s)
+    ]
     for study in targets:
-        if study.study_id in done:
-            continue
-        if not has_page_text(store, study):
-            textless.append(study.study_id)
+        if study.study_id in done or study.study_id in textless:
             continue
         if max_studies is not None and attempted >= max_studies:
             break

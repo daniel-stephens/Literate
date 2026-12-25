@@ -434,7 +434,7 @@ def pages(store: Store, paper_id: str) -> list[PageText]:
 
 
 NO_TEXT_REMEDY = (
-    "Upload a report's full text, or go back to full-text screening and mark its report not "
+    "Upload a report's full text, or go back to full-text screening and mark its reports not "
     "retrieved."
 )
 """What a person does about an included study with no page text; the gate and the run say it.
