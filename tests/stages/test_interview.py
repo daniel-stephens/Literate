@@ -20,11 +20,13 @@ from literate.stages.interview import (
     CHECK_IN_QUESTION,
     CONFIRM_REPLY,
     CONFIRMED,
+    MAX_QUOTE,
     OFFER_TO_DRAFT,
     OPENED,
     OPENING_MESSAGES,
     OPENING_QUESTION,
     UNDERSTOOD,
+    _asks_for_advice,
     confirm_answer,
     conversation_text,
     interview_ready,
@@ -56,10 +58,25 @@ def tracker(flow: ProjectFlow) -> CostTracker:
 
 def _said(question: str, ready: bool = False, **understood: str) -> FakeTurn:
     """An interview reply: "Noted." then ``question``; ``understood`` becomes the summary."""
-    items = [{"label": k.replace("_", " ").capitalize(), "value": v} for k, v in understood.items()]
-    return FakeTurn.final(
-        {"confirm": "Noted.", "question": question, "understanding": items, "ready": ready}
-    )
+    items = [
+        {"label": k.replace("_", " ").capitalize(), "value": v, "quote": ""}
+        for k, v in understood.items()
+    ]
+    return _turn("Noted.", question, ready, understanding=items)
+
+
+def _turn(confirm: str, question: str, ready: bool = False, **more: Any) -> FakeTurn:
+    """An interview reply with every field of the output; ``more`` replaces any of them."""
+    output = {
+        "confirm": confirm,
+        "confirm_quote": "",
+        "question": question,
+        "why": "",
+        "example": "",
+        "understanding": [],
+        "ready": ready,
+    }
+    return FakeTurn.final({**output, **more})
 
 
 def _talk(flow: ProjectFlow, tracker: CostTracker, text: str, turn: FakeTurn) -> Any:
@@ -276,7 +293,7 @@ def test_the_prompt_aims_at_research_questions_extraction_and_gaps(
     words = " ".join(system.split())  # the prompt is wrapped
     for asked_for in ("the research questions", "what to extract from each paper", "the gaps"):
         assert asked_for in words
-    assert "Ask exactly one short question per turn" in words
+    assert "Ask one question per turn" in words and "checklist" in words
     assert "at most 10 questions" in words and "at most 5 more" in words
     assert "# Questions so far\nYou have asked 0 of at most 10 questions." in system
 
@@ -301,7 +318,7 @@ def test_after_ten_questions_the_next_turn_must_check_in(
     )
     reply = scoping_interview(flow, runtime, tracker, "answer 9")
     assert reply.ok and reply.ready
-    assert reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert reply.reply == "Noted.\n\n" + CHECK_IN_QUESTION
     assert "You must now ask whether you have enough to draft" in runtime.tasks[0].system
     assert (reply.questions_asked, reply.question_limit) == (10, 15)
 
@@ -368,7 +385,7 @@ def test_a_forced_check_in_asks_the_fixed_question(
     _ask(flow, tracker, 10)
     # ready, but worded as an 11th question: the person sees the check-in, not the question
     reply, _ = _talk(flow, tracker, "answer 9", _said("Which databases?", ready=True))
-    assert reply.ok and reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert reply.ok and reply.reply == "Noted.\n\n" + CHECK_IN_QUESTION
     # two short messages: what it took from the answer, then the check-in
     assert [m.text for m in flow.store.read("chat")[-2:]] == ["Noted.", CHECK_IN_QUESTION]
     # a check-in the agent chooses before the limit keeps its own words
@@ -398,7 +415,7 @@ def test_after_a_yes_the_interview_offers_the_draft_instead_of_asking_again(
     # #260 R2-2: the person answered a check-in and the agent is still ready
     _ask(flow, tracker, 10)
     first, _ = _check_in(flow, tracker, "answer 10")
-    assert first.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert first.reply == "Noted.\n\n" + CHECK_IN_QUESTION
     yes, _ = _check_in(flow, tracker, "Yes.")
     assert yes.reply == "Noted.\n\nPress Draft the protocol when you are ready."
     assert yes.ready and interview_ready(flow.store)
@@ -424,9 +441,7 @@ def test_after_a_yes_confirm_may_not_ask(
     # #421 R1-2: the offer replaces the question, so a question in confirm is corrected too
     _ask(flow, tracker, 2)
     _check_in(flow, tracker, "answer 2")
-    sneaky = FakeTurn.final(
-        {"confirm": confirm, "question": "x", "understanding": [], "ready": True}
-    )
+    sneaky = _turn(confirm, "x", ready=True)
     runtime = FakeRuntime([sneaky, _said("Shall I draft?", ready=True)], tracker)
     reply = scoping_interview(flow, runtime, tracker, "Yes.")
     assert reply.ok and reply.reply == "Noted.\n\nPress Draft the protocol when you are ready."
@@ -448,12 +463,10 @@ def test_a_forced_check_in_refuses_a_question_in_confirm(
 ) -> None:
     # #260 R2-1: on a forced turn only the question is fixed, so confirm may not carry one
     _ask(flow, tracker, 10)
-    sneaky = FakeTurn.final(
-        {"confirm": "Noted. Which databases?", "question": "x", "understanding": [], "ready": True}
-    )
+    sneaky = _turn("Noted. Which databases?", "x", ready=True)
     runtime = FakeRuntime([sneaky, _said("Do I have enough?", ready=True)], tracker)
     reply = scoping_interview(flow, runtime, tracker, "answer 10")
-    assert reply.ok and reply.reply == "Noted.\n\nDo I have enough to draft the protocol now?"
+    assert reply.ok and reply.reply == "Noted.\n\n" + CHECK_IN_QUESTION
     assert "Which databases" not in flow.store.read("chat")[-1].text  # corrected, not shown
 
 
@@ -535,12 +548,6 @@ def test_no_opening_question_outside_a_fresh_scoping(tmp_path: Path) -> None:
 
 
 # ---- H9-1d2: the agent restates, and holds its next question for the person's yes ----------------
-
-
-def _turn(confirm: str, question: str, ready: bool = False) -> FakeTurn:
-    return FakeTurn.final(
-        {"confirm": confirm, "question": question, "understanding": [], "ready": ready}
-    )
 
 
 def test_the_next_question_waits_for_the_persons_yes(
@@ -767,3 +774,169 @@ def test_a_failed_turn_leaves_the_question_held_for_the_next(
     reply, runtime = _talk(flow, tracker, "yes", _turn("", "Who will read the report?"))
     assert "They have not\nseen it yet:\nWho will read the report?\n" in runtime.tasks[0].system
     assert reply.reply == "Who will read the report?" and reply.questions_asked == 1
+
+
+# ---- H9-1d3: the person's own words, why and example, a recommendation when asked ----------------
+
+
+def test_each_summary_line_quotes_the_persons_own_words(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "It is for a NIST report,  read by policy staff.", _said("Main question?"))
+    confirm_answer(flow, by=HUMAN)
+    understood = [
+        # found, though the agent changed the case and the spacing: kept as the person wrote it
+        {"label": "Purpose", "value": "NIST report", "quote": '"it is for a NIST report, read"'},
+        # the agent's own wording: dropped, the line stays
+        {"label": "Audience", "value": "Policy staff", "quote": "policy makers at NIST"},
+        # the person's yes is not an answer
+        {"label": "Agreed", "value": "Yes", "quote": "Yes, that's right."},
+    ]
+    _talk(
+        flow, tracker, "How agents tip over.", _turn("Noted.", "Years?", understanding=understood)
+    )
+    quotes = {i.label: i.quote for i in latest_understanding(flow.store)}
+    assert quotes == {"Purpose": "It is for a NIST report, read", "Audience": "", "Agreed": ""}
+    # the next turn's agent, the drafting agent and Explore read the quote with the line
+    line = '- Purpose: NIST report (the person said: "It is for a NIST report, read")'
+    text = conversation_text(flow.store)  # what the drafting agent and Explore are given
+    assert text is not None and line in text
+    _, runtime = _talk(flow, tracker, "Since 2020.", _said("Which agents?"))
+    assert line in runtime.tasks[0].system
+    assert "- Audience: Policy staff\n" in runtime.tasks[0].system  # no quote, no bracket
+
+
+def test_a_quote_too_short_to_place_is_dropped(flow: ProjectFlow, tracker: CostTracker) -> None:
+    understood = [{"label": "Years", "value": "2020 on", "quote": "20"}]
+    _talk(flow, tracker, "Since 2020.", _turn("Noted.", "Which?", understanding=understood))
+    assert [i.quote for i in latest_understanding(flow.store)] == [""]
+    assert MAX_QUOTE == 300
+
+
+def test_the_restatement_carries_the_persons_words(flow: ProjectFlow, tracker: CostTracker) -> None:
+    open_interview(flow)
+    turn = _turn(
+        "You want a field map.", "Main question?", confirm_quote="check what has been done"
+    )
+    _talk(flow, tracker, "I want to check what has been done in this field.", turn)
+    said = flow.store.read("chat")[-1]
+    assert said.text == "You want a field map. Is that right?"
+    assert said.quote == "check what has been done"
+    # a quote not in the person's words is left off
+    turn = _turn("A NIST report.", "Main question?", confirm_quote="for NIST policy staff")
+    _talk(flow, tracker, "No, a report.", turn)
+    assert flow.store.read("chat")[-1].quote is None
+
+
+def test_a_quote_of_the_whole_last_message_is_left_off(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    turn = _turn("A NIST report.", "Main question?", confirm_quote="for a NIST report")
+    _talk(flow, tracker, "For a NIST report.", turn)
+    assert flow.store.read("chat")[-1].quote is None
+
+
+def test_each_question_says_why_and_gives_an_example(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    turn = _turn(
+        "A dissertation chapter.",
+        "What should the review answer?\n- the main question\n- up to three more",
+        why="Why I ask: The questions decide what every paper is read for.",
+        example="For example: How do agents switch from following rules to breaking them?",
+    )
+    _talk(flow, tracker, "A dissertation chapter.", turn)
+    restated = flow.store.read("chat")[-1]
+    assert restated.why is None and restated.example is None  # the restatement is not a question
+    # the held question keeps its explanation when the person says yes, its lead-ins dropped
+    confirm_answer(flow, by=HUMAN)
+    asked = flow.store.read("chat")[-1]
+    assert asked.text.startswith("What should the review answer?")
+    assert asked.why == "The questions decide what every paper is read for."
+    assert asked.example == "How do agents switch from following rules to breaking them?"
+
+
+def test_a_question_asked_at_once_carries_its_explanation(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _talk(flow, tracker, "not sure", _turn("", "Which years?", why="Years bound the search."))
+    asked = flow.store.read("chat")[-1]
+    assert (asked.text, asked.why, asked.example) == (
+        "Which years?",
+        "Years bound the search.",
+        None,
+    )
+
+
+def test_a_check_in_carries_no_explanation(flow: ProjectFlow, tracker: CostTracker) -> None:
+    turn = _turn("Noted.", "Shall I draft?", ready=True, why="Because.", example="Yes.")
+    _talk(flow, tracker, "That is all.", turn)
+    assert [(m.why, m.example, m.quote) for m in flow.store.read("chat")[-2:]] == [
+        (None, None, None),
+        (None, None, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "asks"),
+    [
+        ("Anything you recommend", True),
+        ("What would you suggest?", True),
+        ("up to you", True),
+        ("I recommend English only", False),
+        ("Since 2020, English only", False),
+    ],
+)
+def test_a_request_for_advice_is_recognised(text: str, asks: bool) -> None:
+    assert _asks_for_advice(text) is asks
+
+
+def test_asked_for_a_recommendation_the_agent_gives_one(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "Rule-breaking agents.", _said("Which years and languages?"))
+    confirm_answer(flow, by=HUMAN)
+    options = _turn("", "Which limit?\n1. Since 2018.\n2. Since 2020.")
+    pick = _turn(
+        "I'd use 2020 onward, English only: that is when LLM agents appear.",
+        "Which kinds of agents should count?",
+        understanding=[{"label": "Context", "value": "2020 onward, English", "quote": ""}],
+    )
+    # a list of options instead of a recommendation is sent back; the recommendation is posted
+    runtime = FakeRuntime([options, pick], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "Anything you recommend")
+    assert reply.ok and len(runtime.tasks) == 1
+    assert "# The person asked for your recommendation" in runtime.tasks[0].system
+    assert "Which years and languages?" in runtime.tasks[0].system  # the question to answer
+    assert flow.store.read("chat")[-1].text == (
+        "I'd use 2020 onward, English only: that is when LLM agents appear. Shall we go with that?"
+    )
+    assert pending_question(flow.store) == "Which kinds of agents should count?"
+    # an ordinary answer gets no such note
+    _, plain = _talk(flow, tracker, "Since 2020.", _said("Which agents?"))
+    assert "asked for your recommendation" not in plain.tasks[0].system
+
+
+def test_a_forced_check_in_comes_before_a_recommendation(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _ask(flow, tracker, 10)
+    reply, runtime = _talk(flow, tracker, "up to you", _said("Enough?", ready=True))
+    assert reply.ok and reply.reply == "Noted.\n\n" + CHECK_IN_QUESTION
+    assert "asked for your recommendation" not in runtime.tasks[0].system
+
+
+def test_the_method_plans_six_rounds_and_asks_for_anything_else(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    method = method_for("scoping", "interview")
+    for round_ in ("1. Purpose", "2. Questions", "3. Scope", "4. Boundaries", "5. Extraction"):
+        assert round_ in method
+    assert "6. Anything else" in method and "Explain each new round" in method
+    assert CHECK_IN_QUESTION.endswith("or is there anything else worth adding?")
+    _, runtime = _talk(flow, tracker, "Benchmarks.", _said("What is it for?"))
+    words = " ".join(runtime.tasks[0].system.split())
+    assert "numbered line" in words and "copied exactly" in words
