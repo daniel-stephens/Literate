@@ -28,6 +28,42 @@ const NONE = { registration: null, funding: null, competing_interests: null };
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ReportingDetails", () => {
+  it("folds to one line after sign-off while nothing is on record, and shows the form once something is", async () => {
+    const calls = server(NONE);
+    render(<ReportingDetails slug="demo" person="dana" folded />);
+    const line = await screen.findByText("Add registration and funding");
+    expect(screen.getByLabelText("Funding")).not.toBeVisible(); // the fields are behind the line
+    await userEvent.click(line);
+    expect(screen.getByLabelText("Funding")).toBeVisible();
+    await userEvent.type(screen.getByLabelText("Funding"), "NIST internal");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    // on record now: the form stands open, with no line to fold it behind
+    await waitFor(() => expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Funding")).toHaveValue("NIST internal");
+    expect(screen.getByLabelText("Funding")).toBeVisible();
+  });
+
+  it("does not fold a recorded statement that the review is not registered", async () => {
+    // the statement is a recorded detail like the others (#747 met the fold of #779's lane)
+    server({ ...NONE, not_registered: true });
+    render(<ReportingDetails slug="demo" person="dana" folded />);
+    expect(await screen.findByRole("checkbox", { name: /This review is not registered/ })).toBeChecked();
+    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
+  });
+
+  it("does not fold what is already on record, and does not fold before sign-off", async () => {
+    server({ registration: null, funding: "A grant", competing_interests: null });
+    const first = render(<ReportingDetails slug="demo" person="dana" folded />);
+    expect(await screen.findByLabelText("Funding")).toHaveValue("A grant");
+    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
+    first.unmount();
+    server(NONE);
+    render(<ReportingDetails slug="demo" person="dana" />);
+    expect(await screen.findByLabelText("Funding")).toBeVisible();
+    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
+  });
+
   it("records the registration, funding and competing interests by name", async () => {
     const calls = server(NONE);
     render(<ReportingDetails slug="demo" person="dana" />);
@@ -47,10 +83,36 @@ describe("ReportingDetails", () => {
       body: {
         by: "dana",
         registration: { registry: "OSF Registries", id: "10.17605/OSF.IO/ABCDE", registered_on: "2026-11-02" },
+        not_registered: false,
         funding: "NIST",
         competing_interests: "None declared.",
       },
     });
+  });
+
+  it("records that the review is not registered, with the registration fields set aside (#747)", async () => {
+    const calls = server(NONE);
+    render(<ReportingDetails slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Registry"), "OSF"); // half a registration
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: /This review is not registered/ }));
+    expect(screen.getByLabelText("Registry")).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      by: "dana",
+      registration: null,
+      not_registered: true,
+      funding: "",
+      competing_interests: "",
+    });
+    expect(screen.getByRole("checkbox", { name: /This review is not registered/ })).toBeChecked();
+  });
+
+  it("shows a recorded statement as ticked", async () => {
+    server({ ...NONE, not_registered: true });
+    render(<ReportingDetails slug="demo" person="dana" />);
+    expect(await screen.findByRole("checkbox", { name: /This review is not registered/ })).toBeChecked();
   });
 
   it("shows what is on record, clears an empty registration and says why a save was refused", async () => {

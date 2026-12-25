@@ -235,7 +235,7 @@ def test_a_tool_error_goes_back_to_the_agent(flow: ProjectFlow, tracker: CostTra
         (
             [FakeTurn.final({"answers": _output()["answers"][:2]})],
             "invalid_output",
-            "has 2 items, needs at least 3",  # the runtime's rules, after its corrections
+            "has no entry for Q3",  # the runtime's rules, after its corrections
         ),
         (
             [FakeTurn.final(_output(Q2={**_output()["answers"][1], "answer": "maybe"}))],
@@ -284,6 +284,23 @@ def test_a_category_outside_the_list_is_corrected_in_the_run(
     assert "if" not in json.dumps(task.output_schema)  # only the rules use if/then
     (run,) = _events(flow, AGENT_RUN)
     assert run.data["turns"] == 2
+
+
+def test_several_answers_for_one_question_are_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    """#747: a paper that reports several values got one entry per value; the turn is sent back
+    with what to do, and the corrected turn is recorded."""
+    extra = {**_output()["answers"][0], "answer": "a second value"}
+    first = FakeTurn.final({"answers": [*_output()["answers"], extra]})
+    # then the right count, with the first question twice and the last one left out
+    second = FakeTurn.final({"answers": [*_output()["answers"][:-1], extra]})
+    outcome, _ = _answer(flow, tracker, first, second, FakeTurn.final(_output()))
+    assert outcome.ok and _events(flow, REVIEW_FAILED) == []
+    given = [a.question_id for a in flow.store.read("answers")]
+    assert len(given) == len(set(given)) == len(_output()["answers"])
+    (run,) = _events(flow, AGENT_RUN)
+    assert run.data["turns"] == 3
 
 
 def test_refusals_write_nothing(flow: ProjectFlow, tracker: CostTracker, tmp_path: Path) -> None:

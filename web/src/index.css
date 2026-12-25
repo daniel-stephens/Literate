@@ -276,7 +276,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .card-title { font-size: 1.125rem; font-weight: 600; }
 .project-id { color: var(--ink-faint); font-size: 0.8125rem; font-family: var(--mono); }
 .card-about { color: var(--ink); }
-.mini-rail { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.25rem; margin: 0.35rem 0 0.15rem; }
+/* one segment per stage, however many the review's type has (seven for a systematic review) */
+.mini-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.25rem; margin: 0.35rem 0 0.15rem; }
 .mini-rail span { height: 0.3rem; border-radius: 999px; background: var(--line); }
 .mini-rail .done { background: var(--ok); }
 .mini-rail .current { background: var(--accent); }
@@ -677,7 +678,9 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
 .decide-col { display: flex; flex-direction: column; gap: 0.35rem; }
 .dock-note { margin: 0; font-size: 0.8125rem; }
 .decide .approve { padding-inline: 1.25rem; }
-.return { display: flex; gap: 0.5rem; align-items: flex-end; flex: 1; min-width: 18rem; max-width: 34rem; }
+/* wide enough for its placeholder: beside the decision when there is room, on a row of its own
+   when there is not (the agent panel beside the work area) */
+.return { display: flex; gap: 0.5rem; align-items: flex-end; flex: 1 1 26rem; min-width: min(26rem, 100%); max-width: 34rem; }
 .send-back { flex: 1; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); }
 .send-back input { width: 100%; }
 .workspace:not(:has(.chat.docked)) .dock { padding-right: max(9rem, var(--gutter)); }

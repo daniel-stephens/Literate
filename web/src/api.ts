@@ -937,6 +937,8 @@ export interface Registration {
 /** The registration, funding and competing interests on record (H8-13); null where none. */
 export interface ReportingDetails {
   registration: Registration | null;
+  /** A person stated that the review is not registered (#747; older servers omit it). */
+  not_registered?: boolean;
   funding: string | null;
   competing_interests: string | null;
 }

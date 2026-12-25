@@ -3,6 +3,46 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 14c (2026-12-25 day, four lanes in parallel)
+
+**Merged (42 PRs; #682, #690 and #698 also merged after session 14b).**
+- **H13 is done**, every item:
+  - the progress bar (#682, #706);
+  - the protocol page (#702, #731);
+  - the metadata view (#717);
+  - the evals (H13-13, earlier).
+- **H9-1c and H9-1d are done:**
+  - Gather leads on to Filter, and the Review table can fill the window (#723);
+  - the scoping interview starts itself, restates and asks for a yes, quotes the person, explains its questions and takes edits (#687, #710, #725, #734, #749).
+- **H14:**
+  - the chat is a right-hand panel on every stage (#693);
+  - a data-loading hook (#701, #718);
+  - a shared Dialog (#730);
+  - component stylesheets (#745).
+- **Quality:**
+  - the recall-first query agent finds 70% to 99% of a published review's studies, against 9% to 17% before (#683);
+  - queries keep to the database's syntax and length (#708, #748);
+  - 14 tech-debt items (the pages and UI sessions closed 8 more).
+- **Head-to-head session:** synthesis findings with counts (#713).
+
+**Learned.** Shared tables and files are where parallel PRs collide (the routes table in `docs/architecture.md`, the end of `index.css`). A new row goes beside the related row, and a component's CSS goes beside the component. A decision relayed between sessions is not the owner's answer: a security trade-off (#709) waits for the owner.
+
+**Open.**
+- UI: #757 (the last dialogs), #765 (Filter on useLoad), H14-1d (#763, the Scoping tabs), the 1280px Send-button fix, then the folder moves, H14-4 and H14-3.
+- Pages: #754, the relink count bug, #747, then a demo walk-through.
+- Quality: #752, #759, #767, #415, #395.
+
+**Next.** H14-1d, then H14-2's folder moves, H14-4 (wording, including #572), and H14-3.
+
+**needs-human.**
+- #709: log-in limits counted per username and address, with a cap per username.
+- The Claude sign-in that reviews use ends between 2026-12-26 and 2026-12-29 (`claude auth login`).
+- Should the chat panel start hidden on Filter and Review?
+- Two-person blind screening (#562).
+- The AWS region, domain and SSH address.
+
+**Cost.** About **$21.50** of the $25 cap: the head-to-head session's $21.30, plus about $0.20 for the quality session's query-agent runs. Every lane is told to make no live call without asking. **The next row starts from $21.50**; the rows before #748 keep $21.30 because the quality session's runs were not split by PR.
+
 ## Run summary, head-to-head session (2026-12-25, with the owner, beside the four lanes)
 
 **What the owner asked.** Run the app against published reviews in different fields, score it with an
@@ -545,21 +585,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-25 00:48Z | #645 H13-13b2 | #648 | 2 | Gap eval: planted gap found, 0 false gaps, but the full set raises it too. | 9.09 |
-| 2026-12-25 01:27Z | #589 H14-1a | #650 | 1 | UI session. The route table and the router, the H14-1 contract. | 9.09 |
-| 2026-12-25 02:05Z | #651 H13-13c | #652 | 1 | Claims and difficult-PDF evals. Live: 26% of quotes not found (fails 10%); PDFs all 1.0. Review estimate ~3× low. | 9.47 |
-| 2026-12-25 02:50Z | #655 H9-1d1 | #662 | 1 | Pages session. The scoping chat starts itself; Explore reads it. | 9.47 |
-| 2026-12-25 03:04Z | #654 H14-1b | #664 | 2 | UI session. An address per review and stage. Unblocks H13-3/7/8. | 9.47 |
-| 2026-12-25 03:13Z | #656 quotes | #665 | 3 | Quality session. Unfound quotes 26% → 6% (one-passage quotes, a repair run). | 9.96 |
-| 2026-12-25 03:13Z | #666 estimate | #670 | 1 | Quality session. The review estimate is sized from the papers' text; real runs now fall inside it. | 9.96 |
-| 2026-12-25 03:19Z | #663 H13-13d1 | #671 | 1 | Replication eval, finds: 17% and 9% of the reviews' studies on the old query prompt. | 9.97 |
-| 2026-12-25 03:26Z | #638 tech debt | #674 | 1 | Quality session. Decision notes collect oldest first; #649 too. | 9.97 |
-| 2026-12-25 03:48Z | #660 H9-1d2 | #673 | 2 | Pages session. The scoping agent checks it understood before asking on. | 9.97 |
-| 2026-12-25 03:53Z | #631 tech debt | #676 | 1 | Quality session. Attempts find every maker in one query. | 9.97 |
-| 2026-12-25 04:11Z | #685 bug | #686 | 1 | Quality session. The flaky scan fixture: fixed PDF dates. | 10.12 |
-| 2026-12-25 04:26Z | #577 tech debt | #684 | 1 | Quality session. Every project keeps an active owner; admin logouts recorded. | 10.12 |
-| 2026-12-25 04:40Z | #667 H14-1c1 | #680 | 2 | UI session. The layout frame: header, facts band, stages down the left. | 10.12 |
-| 2026-12-25 04:43Z | #657 H13-13d2 | #688 | 2 | Replication eval, keeps: 98% and 89% of included studies kept, 0 unjudged. H13-13 done. | 11.24 |
+| 2026-12-25 12:32Z | #691 H13-7b | #731 | 2 | Pages session. A protocol page: every version, who did what to it, and what each stage did under it. | 21.30 |
+| 2026-12-25 12:41Z | #457 tech debt | #735 | 1 | Pages session. Test that a vanished export file closes the viewer. | 21.30 |
+| 2026-12-25 12:45Z | #308 #182 tech debt | #741 | 1 | Pages session. The Gather view's counts with no plan file left; deferred Gather page tests. | 21.30 |
+| 2026-12-25 12:45Z | #724 H9-1d5 | #725 | 2 | Pages session. The Scoping chat opens itself, confirms with a button, and shows quotes, why and example. | 21.30 |
+| 2026-12-25 12:49Z | #398 tech debt | #743 | 2 | Quality session. Full-text run counts from fulltext_counts; retrievals read once. | 21.30 |
+| 2026-12-25 12:56Z | #435 tech debt | #742 | 1 | Quality session. Non-finite and oversized number answers get a correction turn. | 21.30 |
+| 2026-12-25 13:02Z | #695 tech debt | #744 | 2 | Quality session. Replication eval keeps its finds, prints unjudged, and a real budget stop. | 21.30 |
+| 2026-12-25 13:07Z | #736 H14-2d0 | #745 | 2 | UI session. A component's styles next to the component: index.css first, Dialog.css as the example. | 21.30 |
+| 2026-12-25 13:10Z | #738 tech debt | #746 | 1 | Pages session. The evidence panel says why a check was refused. | 21.30 |
+| 2026-12-25 13:32Z | #243 tech debt | #750 | 1 | Pages session. Query edits survive a failed save; Approve queries waits for them. | 21.30 |
+| 2026-12-25 13:34Z | #728 H9-1d6 | #749 | 1 | Pages session. On the Scoping page the person edits a summary line or an earlier answer. | 21.30 |
+| 2026-12-25 13:42Z | #726 tech debt | #751 | 1 | UI session. The citation pressed stays clear of the stacked evidence panel. | 21.30 |
+| 2026-12-25 13:45Z | #414 tech debt | #753 | 1 | Pages session. A linked study's current primary report after a relink. | 21.30 |
+| 2026-12-25 13:54Z | #444 tech debt | #755 | 1 | Pages session. The screeners sentence, reporting-bias items and the certainty refusal say what is recorded. | 21.30 |
+| 2026-12-25 13:57Z | #704 query agent | #748 | 2 | Quality session. Semantic Scholar and Crossref queries are plain words. | 21.50 |
 
 ## Lead notes
 

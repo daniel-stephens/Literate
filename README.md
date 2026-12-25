@@ -84,7 +84,9 @@ order (`docs/architecture.md` has the detail):
    agent** for each outcome and override any level with a reason. The report waits for an approved
    plan.
 5. **Registration, funding and competing interests.** Record them in the form on the Synthesis
-   page (or `PUT /projects/{slug}/reporting`); the PRISMA 2020 checklist reports them.
+   page (or `PUT /projects/{slug}/reporting`); the PRISMA 2020 checklist reports them. If the review is
+   not registered, say so (the form's box, or `literate reporting <slug> --not-registered --by <id>`):
+   the checklist then states it instead of leaving item 24a open.
 6. **Exports.** As for a scoping review, plus the PRISMA 2020 checklist
    (`prisma_2020_checklist.md`), the two-phase PRISMA 2020 flow, the full-text exclusions with
    reasons (`fulltext_excluded.csv`) and the appraisal table (`appraisal.csv`). `methods.md` names

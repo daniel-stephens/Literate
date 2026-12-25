@@ -88,7 +88,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
         <>
           <SynthesisPlanPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
           <CertaintyPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
-          <ReportingDetails slug={slug} person={person} />
+          <ReportingDetails slug={slug} person={person} folded={status.done} />
         </>
       )}
 

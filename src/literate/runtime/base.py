@@ -261,16 +261,19 @@ def _schema_message(exc: jsonschema.ValidationError) -> str:
     """``exc``'s message, without repeating a long value: a length breach is told by its count,
     and a ``pattern``, ``enum`` or ``not pattern`` breach quotes at most :data:`_ECHO_CHARS` of the
     value. An ``enum`` or a ``pattern`` with a ``$comment`` is told by that comment, which says
-    what is allowed in the agent's own terms instead of quoting the values or the regex."""
+    what is allowed in the agent's own terms instead of quoting the values or the regex; a list
+    with too few or too many items adds its ``$comment`` to the count."""
     rule, bound, value = exc.validator, exc.validator_value, exc.instance
+    comment = exc.schema.get("$comment") if isinstance(exc.schema, dict) else None
     if rule in ("minItems", "maxItems", "minLength", "maxLength") and hasattr(value, "__len__"):
         unit = "items" if str(rule).endswith("Items") else "characters"
         limit = "at least" if str(rule).startswith("min") else "at most"
-        return f"has {len(value)} {unit}, needs {limit} {bound}"
+        counted = f"has {len(value)} {unit}, needs {limit} {bound}"
+        # a list whose rule says in words what belongs in it tells the agent what to do (#747)
+        return f"{counted}: {comment}" if unit == "items" and isinstance(comment, str) else counted
     shown = repr(value)
     if len(shown) > _ECHO_CHARS:
         shown = shown[: _ECHO_CHARS - 1] + "…"
-    comment = exc.schema.get("$comment") if isinstance(exc.schema, dict) else None
     if rule == "pattern":
         if isinstance(comment, str):  # a rule that says in words what the pattern asks (#424)
             return f"{shown} is not allowed: {comment}"

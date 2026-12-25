@@ -1,0 +1,4 @@
+/* The registration and funding form folded to one line after sign-off (ReportingDetails.tsx) */
+.reporting-fold { margin: 0 0 1rem; padding: 0.7rem 1rem; border: 1px dashed var(--line-strong); border-radius: var(--radius); }
+.reporting-fold > summary { cursor: pointer; font-weight: 600; color: var(--ink-soft); }
+.reporting-fold[open] > summary { margin-bottom: 0.75rem; }
