@@ -1122,6 +1122,17 @@ room for a column: there it starts hidden and opens over the page. Opening it fr
 the cursor in the message box; loading a page does not move focus. A storage that cannot be read
 or written means the default, never an error.
 
+### Page code on demand (`web/src/components/onDemand.tsx`, H14-3a)
+
+The Project and Scoping pages come with the app; every other stage's page is a file of its own in
+the build, fetched the first time the page is drawn: `const FilterPage = onDemand(() =>
+import("./FilterPage"))`. `onDemand` wraps `React.lazy` with a `Suspense` of its own, so the loading
+lines show in the page's own place and nothing beside it is blanked; a later visit draws the page
+at once. `StageView.tsx` loads Gather, Filter with Full text, Review, Appraisal, Synthesis and the
+Downloads panel this way, and `App.tsx` the protocol page. Measured on the build (#803): the first
+script went from 588 kB to 368 kB (170 kB to 110 kB compressed); the pages are 5 to 65 kB each. A new
+page that is not where a review starts should be loaded this way too.
+
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 
 A component that shows something from the API loads it with `useLoad(key, load, { revision })` and
