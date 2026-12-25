@@ -304,7 +304,8 @@ class ActivityAdmin(ReadOnly):
 
 @admin.register(LoginFailure, site=site)
 class LoginFailures(Recorded, ReadOnly):
-    """Failed log-ins; deleting an account's ``user:<name>`` rows unlocks it."""
+    """Failed log-ins; deleting an account's ``user:<name>`` and ``pair:<name>@<address>`` rows
+    unlocks it."""
 
     list_display = ("key", "at")
     search_fields = ("key",)

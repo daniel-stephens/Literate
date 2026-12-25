@@ -92,6 +92,8 @@ def test_the_admin_login_is_limited_counted_recorded_and_unlocked_by_deleting_th
     listed = other.get("/admin/accounts/loginfailure/")
     assert listed.status_code == 200 and b"user:root" in listed.content
     assert LoginFailure.objects.filter(key__startswith="pair:root@").count() == 5
+    found = other.get("/admin/accounts/loginfailure/?q=root")  # the guide's search: the name alone
+    assert b"user:root" in found.content and b"pair:root@" in found.content
     mine = LoginFailure.objects.filter(key="user:root") | LoginFailure.objects.filter(
         key__startswith="pair:root@"
     )

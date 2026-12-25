@@ -89,8 +89,9 @@ SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = 14 * 24 * 3600  # two weeks, renewed by logging in again
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_TRUSTED_ORIGINS = list(CONFIG.csrf_trusted_origins)
-# Log-in limits (H12-4a, literate_server.ratelimit): failures per username and per client address
-# within a window, counted in Postgres so every web process sees them.
+# Log-in limits (H12-4a, literate_server.ratelimit): failures per username and client address,
+# per username across addresses and per client address, within a window, counted in Postgres so
+# every web process sees them.
 LITERATE_LOGIN_MAX_FAILURES = CONFIG.login_max_failures
 LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME = CONFIG.login_max_failures_per_username
 LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS = CONFIG.login_max_failures_per_address
