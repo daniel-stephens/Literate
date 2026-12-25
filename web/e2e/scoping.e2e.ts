@@ -172,6 +172,14 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(evidence).toBeInViewport({ ratio: 0.9 });
   await expect(last).toBeInViewport();
   await evidence.getByRole("button", { name: /close/i }).click();
+  // a citation at the very top of the view is brought clear of the panel, not left under it (#726)
+  await last.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await last.click();
+  await expect(evidence).toBeInViewport({ ratio: 0.9 });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const [over, pressed] = [(await evidence.boundingBox())!, (await last.boundingBox())!];
+  expect(pressed.y).toBeGreaterThanOrEqual(over.y + over.height - 1);
+  await evidence.getByRole("button", { name: /close/i }).click();
   await page.setViewportSize(size);
   await page.getByRole("button", { name: "Approve the report" }).click();
   await expectPlace(page, "Review complete", "done · approved", "protocol v1", "3 papers");
