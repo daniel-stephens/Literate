@@ -4,6 +4,7 @@
 // server for this review (config.yaml); searches and citation lookups use only these databases.
 import { useEffect, useRef, useState } from "react";
 import { api, type ConnectorCheck, type ReviewConfig, type ServerConfig } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { DEFAULTS, announceConfig, connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useCanAct } from "./access";
@@ -21,8 +22,7 @@ export default function DatabaseConnection({ slug, person }: { slug: string; per
 
   useEffect(() => {
     let current = true;
-    api
-      .config()
+    loadServerConfig()
       .then((loaded) => {
         if (current && Array.isArray(loaded?.connectors)) setServer(loaded);
       })

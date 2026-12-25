@@ -3,6 +3,7 @@
 // review's other choices (its LLM and its databases) have their status bars at the top of the page.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type ServerConfig } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
 import { useCanAct } from "./access";
@@ -20,8 +21,7 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
 
   useEffect(() => {
     let current = true;
-    api
-      .config()
+    loadServerConfig()
       .then((loaded) => {
         if (!current) return;
         if (Array.isArray(loaded?.runtimes) && Array.isArray(loaded.connectors)) setServer(loaded);

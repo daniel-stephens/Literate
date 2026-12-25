@@ -4,6 +4,7 @@
 // LlmPill is the same status, small, for the stage header.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
@@ -65,8 +66,7 @@ function useServerConfig(): ServerConfig | null {
   const [server, setServer] = useState<ServerConfig | null>(null);
   useEffect(() => {
     let current = true;
-    api
-      .config()
+    loadServerConfig()
       .then((loaded) => {
         if (current && Array.isArray(loaded?.runtimes)) setServer(loaded);
       })

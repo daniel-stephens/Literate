@@ -7,6 +7,7 @@
 // own model connections. A refusal (too few decided papers, not your connection) is the server's.
 import { useCallback, useEffect, useState } from "react";
 import { api, type ModelCheck as Check, type ModelCheckRequest, type ModelConnection, type ServerConfig } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import { useCanAct } from "./access";
 import { CostEstimate, usd } from "./CostEstimate";
 import { RUNTIME_LABEL } from "./reviewConfig";
@@ -67,7 +68,7 @@ export default function ModelCheck({ slug, person, owner }: Props) {
   }, [slug]);
   useEffect(load, [load]);
   useEffect(() => {
-    api.config().then(
+    loadServerConfig().then(
       (found) => setServer(Array.isArray(found?.runtimes) ? found : null),
       () => setServer(null), // the review's own model is still offered
     );
