@@ -5,11 +5,12 @@
 // primary report and count once. The paper table is the title/abstract one (FilterPage `Queue`).
 // `FilterSteps` puts the two steps side by side when the review type has both.
 import { useCanAct } from "./access";
-import { useEffect, useMemo, useState } from "react";
-import { api, type FulltextState, type Paper, type ProjectStatus } from "./api";
+import { useMemo, useState } from "react";
+import { api, type Paper, type ProjectStatus } from "./api";
+import { useLoad } from "./data/useLoad";
 import { Disagreements, dualPhase, useDual } from "./DualScreening";
 import FilterPage, { Queue } from "./FilterPage";
-import { DECISION_WORDS, filterFacts, type Criterion } from "./filterView";
+import { DECISION_WORDS, filterFacts } from "./filterView";
 import FulltextReport from "./FulltextReport";
 import {
   FULLTEXT_CHIPS,
@@ -85,10 +86,8 @@ export function FilterSteps(props: Props) {
 }
 
 export default function FulltextPage({ slug, person, status, revision, onChanged, refusal = null }: Props) {
-  const [state, setState] = useState<FulltextState | null>(null);
-  const [papers, setPapers] = useState<Paper[] | null>(null);
-  const [criteria, setCriteria] = useState<Criterion[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  // what an action or a finished run said went wrong; a failed load is `loaded.error`
+  const [failed, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<FulltextChip | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -104,23 +103,29 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
   const [dual, dualError] = useDual(slug, revision + reload);
   const phase = dualPhase(dual, FULLTEXT);
 
-  useEffect(() => {
-    let live = true;
-    // the criteria are only words for the reasons: without the filter draft an id stands alone
-    Promise.all([api.fulltext(slug), api.papers(slug), api.draft(slug, "filter").catch(() => null)])
-      .then(([loaded, library, draft]) => {
-        if (!live) return;
-        setState(loaded);
-        setPapers(Array.isArray(library?.papers) ? library.papers : []);
-        setCriteria(filterFacts(draft).criteria);
-      })
-      .catch((err: Error) => {
-        if (live) setError(err.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [slug, revision, reload]);
+  // the reports, the library and the criteria's words, read together (H14-2a's loader): a reload
+  // keeps what is on screen until the new answer arrives, and a failed one keeps it and says why
+  const loaded = useLoad(
+    `fulltext:${slug}`,
+    async () => {
+      // the criteria are only words for the reasons: without the filter draft an id stands alone
+      const [state, library, draft] = await Promise.all([
+        api.fulltext(slug),
+        api.papers(slug),
+        api.draft(slug, "filter").catch(() => null),
+      ]);
+      return {
+        state,
+        papers: Array.isArray(library?.papers) ? library.papers : [],
+        criteria: filterFacts(draft).criteria,
+      };
+    },
+    { revision: revision + reload },
+  );
+  const state = loaded.data?.state ?? null;
+  const papers = loaded.data?.papers ?? null;
+  const criteria = useMemo(() => loaded.data?.criteria ?? [], [loaded.data]);
+  const error = failed ?? loaded.error;
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
