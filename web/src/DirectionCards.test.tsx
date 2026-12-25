@@ -88,7 +88,9 @@ describe("DirectionCards", () => {
     await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
     expect(onDrafting).not.toHaveBeenCalled();
     const card = (await screen.findByText("Wellbeing")).closest("li")!;
-    await waitFor(() => expect(within(card).getByRole("button", { name: "Draft this" })).toBeEnabled());
+    // the button comes back when the exploring job is seen to have ended, and the job is first asked
+    // about a second after it starts (useJob's POLL_MS): waitFor's own second is too short for that
+    await waitFor(() => expect(within(card).getByRole("button", { name: "Draft this" })).toBeEnabled(), { timeout: 5000 });
     await userEvent.click(within(card).getByRole("button", { name: "Draft this" }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('Drafting the protocol for "Wellbeing".'));
     expect(onDrafting).toHaveBeenCalledTimes(1);
