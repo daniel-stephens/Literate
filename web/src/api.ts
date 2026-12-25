@@ -708,6 +708,20 @@ export interface AppraisalTool {
   categories: { id: string; name: string; criteria: AppraisalCriterion[] }[];
 }
 
+/** A person's judgement of an item from before the study's newest agent run (#395): after a
+ * send-back the run replaces every item, and this is what the person had decided. */
+export interface AppraisalEarlier {
+  judgement: string;
+  reason: string;
+  quote: string | null;
+  page: number | null;
+  by: string;
+  /** ISO time it was made. */
+  at: string;
+  /** True when the person agreed with the agent's draft of the time, false for their own override. */
+  confirmed: boolean;
+}
+
 /** One criterion's current judgement of one study: the agent's draft or a person's. */
 export interface AppraisalRecord {
   id: string;
@@ -722,6 +736,8 @@ export interface AppraisalRecord {
   quote_check: "exact" | "fuzzy" | "wrong_page" | "not_found" | null;
   by: string;
   confirms: string | null;
+  /** Set only beside an agent's draft; absent from older servers. */
+  earlier?: AppraisalEarlier | null;
 }
 
 /** An item the agent did not judge validly (H8-10): a person judges it, as in an override. */
@@ -729,6 +745,8 @@ export interface AppraisalGap {
   item_id: string;
   category: string | null;
   reason: string;
+  /** Absent from older servers. */
+  earlier?: AppraisalEarlier | null;
 }
 
 /** An included study with its design and its judgements, failed quotes and unquoted answers first. */
