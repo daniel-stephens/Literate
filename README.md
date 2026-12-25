@@ -280,7 +280,7 @@ advances. Every command takes `--by` (default `$USER`) where a person acts.
 7. **review**: `run` answers the calibration sample first; check it with `answer … --verify` or
    `--answer … --quote … --page N`; `run` again for the rest; check failed quotes; `approve`.
 8. **synthesis**: `run` drafts the report; `show`; `approve` signs off and writes the exports.
-   Set `LITERATE_SYNTHESIS_PER_QUESTION=1` for a more detailed report: one agent call per question,
+   Set `LITERATE_SYNTHESIS_PER_QUESTION=1` (or `on`) for a more detailed report: one agent call per question,
    then one for the whole review (more calls, so it costs more).
 9. `literate export my-review` writes `reports/prisma.json`, `prisma.md`, `references.bib`,
    `papers.csv`, the screening record `screening.csv`, the charting table `charting.csv` and the

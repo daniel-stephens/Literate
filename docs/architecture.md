@@ -1794,7 +1794,7 @@ topic headings: how many papers support a theme, the concrete details the answer
 id right after the statement it supports, what may explain a contradiction, and gaps the answers
 show. A category or yes/no question carries a `Tally` line counted by code (#712).
 
-With `per_question=True`, or `LITERATE_SYNTHESIS_PER_QUESTION=1` in the environment (off by
+With `per_question=True`, or `LITERATE_SYNTHESIS_PER_QUESTION` set to `1` or `on` in the environment (off by
 default), a protocol with two or more extract questions is synthesised in a call per extract
 question first (`question_syntheses`, each on a copy of the protocol holding that one question),
 then in the usual whole-review call, whose message also holds those syntheses inside `<written>`
