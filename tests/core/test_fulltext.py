@@ -324,6 +324,68 @@ def test_a_study_moved_to_a_new_id_keeps_its_design(tmp_path: Path) -> None:
     assert after["inc"].design is None  # the new study does not take the other study's design
 
 
+def _linked(store: object) -> dict[str, list[str]]:
+    from literate.core.studies import studies
+
+    found = studies(store).items()  # type: ignore[arg-type]
+    return {sid: sorted(s.report_ids) for sid, s in found if len(s.report_ids) > 1}
+
+
+def test_a_link_that_would_separate_linked_reports_is_refused(tmp_path: Path) -> None:
+    """#772: linking "inc" with "exc", primary "inc", while "inc" is linked with pre and conf
+    would replace that study and leave pre and conf on their own. It is refused, naming them."""
+    flow = _three_reports(tmp_path)  # study "inc": pre, conf, inc
+    store = flow.store
+    records = len(store.read("studies"))
+    with pytest.raises(DecisionError) as refused:
+        link_reports(store, ["inc", "exc"], primary="inc", by=HUMAN)
+    said = str(refused.value)
+    assert '"Paper pre" (pre)' in said and '"Paper conf" (conf)' in said
+    assert "add them to the link, or unlink them first" in said
+    assert len(store.read("studies")) == records and _linked(store) == {
+        "inc": ["conf", "inc", "pre"]
+    }
+    # adding them is allowed; so is a link that names the whole study and one more
+    link_reports(store, ["inc", "exc", "pre", "conf"], primary="inc", by=HUMAN)
+    assert _linked(store) == {"inc": ["conf", "exc", "inc", "pre"]}
+
+
+def test_reports_are_taken_out_of_a_study_and_the_rest_stay_linked(tmp_path: Path) -> None:
+    from literate.core.fulltext import unlink_reports
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)
+    store = flow.store
+    first = studies(store)["inc"]
+    store.append("studies", first.model_copy(update={"design": "rct", "design_reason": "says so"}))
+    unlink_reports(store, ["conf"], by=HUMAN)
+    assert _linked(store) == {"inc": ["inc", "pre"]}
+    # the primary report itself: the rest is one study under the first of them, with the design
+    link_reports(store, ["inc", "pre", "conf"], primary="inc", by=HUMAN)
+    unlink_reports(store, ["inc"], by=HUMAN)
+    assert _linked(store) == {"pre": ["conf", "pre"]}
+    after = studies(store)
+    assert after["pre"].design == "rct" and after["inc"].design is None
+    assert after["inc"].report_ids == ["inc"]
+    # now the link the first test refused goes through
+    link_reports(store, ["inc", "exc"], primary="inc", by=HUMAN)
+    assert _linked(store) == {"pre": ["conf", "pre"], "inc": ["exc", "inc"]}
+
+
+def test_unlinking_is_checked(flow: ProjectFlow) -> None:
+    from literate.core.fulltext import unlink_reports
+
+    with pytest.raises(DecisionError, match="not linked to another report"):
+        unlink_reports(flow.store, ["inc"], by=HUMAN)
+    with pytest.raises(DecisionError, match="no paper"):
+        unlink_reports(flow.store, ["nowhere"], by=HUMAN)
+    with pytest.raises(DecisionError, match="at least one"):
+        unlink_reports(flow.store, [], by=HUMAN)
+    with pytest.raises(DecisionError):
+        unlink_reports(flow.store, ["inc"], by="fulltext-agent")
+    assert flow.store.read("studies") == []
+
+
 def test_linking_is_checked(flow: ProjectFlow) -> None:
     with pytest.raises(DecisionError, match="at least two"):
         link_reports(flow.store, ["inc", "inc"], primary="inc", by=HUMAN)

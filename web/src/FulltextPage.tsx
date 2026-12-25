@@ -311,9 +311,21 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
                 editable={editable}
                 named={named}
                 busy={busy}
-                onLink={(reports, primary) =>
-                  void act(() => api.linkStudy(slug, by, reports, primary), `Linked ${reports.length} reports as one study.`)
-                }
+                onLink={(reports, primary) => {
+                  // an unticked report is taken out first: the server refuses a link that would
+                  // separate linked reports without being asked (#772)
+                  const out = row.linked.filter((id) => !reports.includes(id));
+                  const linked = reports.length > 1;
+                  void act(
+                    async () => {
+                      if (out.length > 0) await api.unlinkStudy(slug, by, linked ? out : [row.paper.id]);
+                      if (linked) await api.linkStudy(slug, by, reports, primary);
+                    },
+                    [linked && `Linked ${reports.length} reports as one study.`, out.length > 0 && (linked ? `Took ${out.length} out of the study.` : "Took this report out of its study.")]
+                      .filter(Boolean)
+                      .join(" "),
+                  );
+                }}
               />
             </FulltextReport>
           )}

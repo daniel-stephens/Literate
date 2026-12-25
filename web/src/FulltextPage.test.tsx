@@ -424,6 +424,53 @@ describe("the Full text step (H8-3)", () => {
     expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-c", "p-a"], primary: "p-c" });
   });
 
+  const TRIO = [REPORTS[0], REPORTS[1], { ...REPORTS[2], study: "p-d" }, { ...REPORTS[3], study: "p-d" }].map((r) =>
+    r.paper === "p-a" ? { ...r, study: "p-d" } : r,
+  ); // p-a, p-c and p-d are one study
+
+  it("takes an unticked report out of the study before linking the rest (#772)", async () => {
+    const calls = server(TRIO);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    expect(screen.getByText(/Untick a report to take it out of this study/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Agent excluded" })); // unticked
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    const order = calls.filter((c) => c.method === "POST").map((c) => c.path.replace("/projects/demo/fulltext/", ""));
+    expect(order).toEqual(["studies/unlink", "studies"]);
+    expect(posted(calls, "/studies/unlink")[0].body).toEqual({ by: "dana", reports: ["p-a"] });
+    expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-c", "p-d"] });
+  });
+
+  it("takes this report out of its study when every other one is unticked (#772)", async () => {
+    const calls = server(TRIO);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Agent excluded" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" }));
+    await userEvent.click(screen.getByRole("button", { name: "Take this report out of the study" }));
+    await waitFor(() => expect(posted(calls, "/studies/unlink")).toHaveLength(1));
+    expect(posted(calls, "/studies/unlink")[0].body).toEqual({ by: "dana", reports: ["p-c"] }); // the others stay linked
+    expect(posted(calls, "/fulltext/studies")).toHaveLength(0);
+  });
+
+  it("shows the server's refusal of a link that would separate linked reports (#772)", async () => {
+    server();
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    const refusal = 'this link would take "Journal version" (p-d) out of the study they are linked in: add them to the link, or unlink them first';
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url).endsWith("/fulltext/studies") ? new Response(JSON.stringify({ detail: refusal }), { status: 422 }) : base(url, init),
+    );
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Agent excluded" }));
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("add them to the link, or unlink them first");
+  });
+
   it("keeps the form and shows the reason when marking is refused", async () => {
     server();
     const base = vi.mocked(fetch).getMockImplementation()!;

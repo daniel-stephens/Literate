@@ -273,11 +273,14 @@ def link_reports(
     """Link several reports of one study (C5); the study's id is its primary report's id.
 
     A report already in another linked study moves to this one; a study's design, if any, is
-    kept.
+    kept. A link never separates reports a person linked unless they ask for it (#772): when
+    ``primary`` is in a linked study and the link leaves out other reports of that study, it is
+    refused, naming them; they are added to the link or taken out first (:func:`unlink_reports`).
 
     Raises:
         DecisionError: ``by`` is not a person, fewer than two distinct reports, an unknown paper,
-            or ``primary`` is not one of them.
+            ``primary`` is not one of them, or the link would separate reports of the primary
+            report's study.
         TransitionError: the project is not at ``stage``. Nothing is written.
     """
     require_person(by)
@@ -296,6 +299,13 @@ def link_reports(
         # under the same id would replace that study and unlink its reports
         _rehome(store, before, by)
         before = None
+    if before is not None:
+        left = [r for r in before.report_ids if r not in ids]
+        if left:  # a record under this id would replace the study and unlink them
+            raise DecisionError(
+                f"this link would take {_titles(store, left)} out of the study they are linked "
+                f"in with {_titles(store, [primary])}: add them to the link, or unlink them first"
+            )
     design = before.design if before is not None else None
     reason = before.design_reason if before is not None else None
     study = Study(
@@ -308,6 +318,58 @@ def link_reports(
     )
     store.append("studies", study)
     return study
+
+
+def _titles(store: Store, papers: list[str]) -> str:
+    """The papers by title, for a message a person reads: ``"A" (p-1) and "B" (p-2)``."""
+    named = [f'"{store.read_paper(p).title}" ({p})' for p in papers]
+    return " and ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
+
+
+def unlink_reports(
+    store: Store, report_ids: list[str], by: str, stage: str = FULLTEXT
+) -> list[Study]:
+    """Take reports out of the linked studies they are in: each becomes a study of its own.
+
+    The other reports of a study stay linked to each other; when the study's primary report is
+    taken out, the rest are recorded again under the id of the first of them, with the study's
+    design. Records are appended, never edited.
+
+    Raises:
+        DecisionError: ``by`` is not a person, no report is named, an unknown paper, or a report
+            that is not linked to another.
+        TransitionError: the project is not at ``stage``. Nothing is written.
+    """
+    require_person(by)
+    _require_stage(store, stage)
+    ids = list(dict.fromkeys(report_ids))
+    if not ids:
+        raise DecisionError("name at least one report to unlink")
+    unknown = [p for p in ids if not store.has_paper(p)]
+    if unknown:
+        raise DecisionError(f"no paper {unknown[0]!r} in the library")
+    now = {r: s for s in studies(store).values() for r in s.report_ids}
+    alone = [p for p in ids if len(now[p].report_ids) < 2]
+    if alone:
+        raise DecisionError(f"{_titles(store, alone)} is not linked to another report")
+    written: list[Study] = []
+    for paper in ids:
+        study = next(s for s in studies(store).values() if paper in s.report_ids)
+        rest = [r for r in study.report_ids if r != paper]
+        if study.study_id == paper and rest:
+            # its id goes with it: the others are one study under the first of them
+            held = studies(store).get(rest[0])
+            if held is not None and rest[0] not in held.report_ids:
+                _rehome(store, held, by)
+            keep = {"study_id": rest[0], "report_ids": rest, "primary_report": rest[0]}
+            store.append("studies", study.model_copy(update={**keep, "by": by, "time": utcnow()}))
+        holder = studies(store).get(paper)
+        if holder is not None and paper not in holder.report_ids:
+            _rehome(store, holder, by)  # the id is held by a study this report left earlier
+        single = Study(study_id=paper, report_ids=[paper], primary_report=paper, by=by)
+        store.append("studies", single)
+        written.append(single)
+    return written
 
 
 def _rehome(store: Store, study: Study, by: str) -> None:
