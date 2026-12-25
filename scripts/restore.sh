@@ -165,9 +165,10 @@ echo "Running the migrations..." >&2
 if [[ "$FAIL_QUEUED" -eq 1 ]]; then
   # A worker sends its queued jobs again when it starts (literate_server.jobs.recover): here they
   # are another stack's jobs, which would run with this stack's API keys.
-  echo "Marking the backup's queued jobs as failed..." >&2
-  "${compose[@]}" exec -T db sh -c \
-    'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q -c "UPDATE jobs SET state = '"'failed'"', error = '"'not run: this job was queued on the stack this data was copied from'"', ended = now() WHERE state = '"'queued'"'"'
+  echo "Ending the backup's queued jobs as failed..." >&2
+  # through the server's own code (#532): a job.failed event and a failed checkpoint, not only
+  # the row, so no checkpoint is left drafting with no job at work
+  "${compose[@]}" run --rm --no-deps -T web python -m literate_server failqueuedjobs >&2
 fi
 
 echo "Starting web and worker..." >&2

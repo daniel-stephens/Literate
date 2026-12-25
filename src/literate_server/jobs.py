@@ -374,6 +374,45 @@ def recover(reason: str = CUT_OFF) -> list[str]:
     return cut
 
 
+NOT_RUN = "not run: this job was queued on the stack this data was copied from"
+"""The error of a queued job ended by :func:`fail_queued`."""
+
+
+def fail_queued(reason: str = NOT_RUN) -> list[str]:
+    """End every ``queued`` job without running it, as ``<slug>/<job id>`` (#532): for data
+    copied from another stack, before the worker starts. Each is ended as a cut-off job is
+    (:func:`~literate.api.jobs.record_cut_off`): ``job.failed`` with ``reason``, the checkpoint
+    it left ``drafting`` failed with it, and the row ``failed``, so no job is left queued with no
+    end and no checkpoint stays drafting with nothing at work. A row another process has taken
+    is left to it; one that cannot be recorded is logged and its row still ends."""
+    ended: list[str] = []
+    for pk in m.JobRow.objects.filter(state=QUEUED).order_by("pk").values_list("pk", flat=True):
+        try:
+            with transaction.atomic():
+                row = (
+                    m.JobRow.objects.select_for_update(skip_locked=True)
+                    .select_related("project")
+                    .filter(pk=pk, state=QUEUED)
+                    .first()
+                )
+                if row is None:
+                    continue
+                record_cut_off(_open(row), row.kind, row.job_id, row.name, row.stage, reason)
+                row.state, row.error, row.ended = FAILED, reason, timezone.now()
+                row.save(update_fields=["state", "error", "ended"])
+                name = f"{row.project.slug}/{row.job_id}"
+        except Exception:
+            log.exception("could not record queued job row %s as not run", pk)
+            connections.close_all()
+            with contextlib.suppress(Exception):  # it must not run on this stack even so
+                m.JobRow.objects.filter(pk=pk, state=QUEUED).update(
+                    state=FAILED, error=reason, ended=timezone.now()
+                )
+            continue
+        ended.append(name)
+    return ended
+
+
 def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
