@@ -288,6 +288,24 @@ def _plan_with_one_record(flow: ProjectFlow) -> None:
     )
 
 
+def test_the_gather_view_shows_its_counts_with_no_plan_file_on_disk(flow: ProjectFlow) -> None:
+    # #308 R2-1: the early "no query plan yet" return used to hide the counts and the missing plan
+    _merge_without_plan(flow)
+    assert flow.store.read_latest("query_plan") is None
+    out = checkpoint_view(flow.store, "gather.search")
+    assert out.facts["version"] is None
+    assert out.facts["identification"]["missing_plans"] == [1]
+    assert out.facts["identification"]["records_from_databases"] == 9
+    assert any("no query plan yet" in line for line in out.lines)
+    assert any("plan file missing for version 1" in line for line in out.lines)
+
+
+def test_the_gather_view_of_a_new_project_has_no_counts(tmp_path: Path) -> None:
+    fresh = ProjectFlow.create(tmp_path / "fresh", "fresh", "Fresh", "scoping")
+    out = checkpoint_view(fresh.store, "gather.search")
+    assert out.facts["version"] is None and "identification" not in out.facts
+
+
 def test_the_gather_view_names_a_missing_plan_when_no_merged_plan_is_left(
     flow: ProjectFlow,
 ) -> None:

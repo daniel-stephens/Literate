@@ -220,6 +220,7 @@ def _show_search(store: Store, out: View) -> None:
         out.fact(
             "version", None, "nothing to show: no query plan yet (literate run … gather.search)"
         )
+        _show_identification(store, out)  # a project with no plan file left still has its counts
         return
     version, text = latest
     approval = queries_approval(store)
@@ -257,6 +258,11 @@ def _show_search(store: Store, out: View) -> None:
             )
             or "runs: none yet",
         )
+    _show_identification(store, out)
+
+
+def _show_identification(store: Store, out: View) -> None:
+    """The identification counts, naming any merged plan whose file is missing (#308)."""
     counts = identification(store)
     if counts.databases or counts.missing_plans:
         missing = (
