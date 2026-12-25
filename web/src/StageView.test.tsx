@@ -549,6 +549,56 @@ describe("StageView", () => {
     };
   }
 
+  it("shows Scoping's parts as tabs while scoping is in hand: Protocol, Directions, Sources (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started", papers: 3 }) };
+    mockApi(writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]));
+    render(<StageView slug="demo" person="dana" />);
+    const row = await screen.findByRole("tablist", { name: "Scoping" });
+    expect(within(row).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Protocol", "Directions", "Sources 3"]);
+    expect(within(row).getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
+    // each part is in its own panel; the ones not selected are drawn but hidden
+    const protocol = screen.getByRole("tabpanel", { name: "Protocol" });
+    expect(within(protocol).getByRole("button", { name: "Write the protocol yourself" })).toBeInTheDocument();
+    expect(screen.queryByRole("tabpanel", { name: "Directions" })).not.toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("tab", { name: "Directions" }));
+    const directions = screen.getByRole("tabpanel", { name: "Directions" });
+    expect(directions).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Write the protocol yourself" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{ArrowRight}"); // from the Directions tab, which has the cursor
+    const sources = screen.getByRole("tabpanel", { name: /^Sources/ });
+    expect(await within(sources).findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
+  });
+
+  it("keeps what was typed under Protocol across a visit to another tab (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    mockApi(writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]));
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Write the protocol yourself" }));
+    await userEvent.type(screen.getByLabelText("Review question"), "Why so?");
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
+    expect(screen.queryByRole("button", { name: "Save for review" })).not.toBeInTheDocument(); // hidden, still drawn
+    await userEvent.click(screen.getByRole("tab", { name: "Protocol" }));
+    expect(screen.getByLabelText("Review question")).toHaveValue("Why so?");
+  });
+
+  it("has no tab row on the Project page or on Scoping once scoping is over (H14-1d)", async () => {
+    const current = { status: status({ checkpoint: "gather.upload", status: "not_started", protocol_version: 1 }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    const served = writing(current, shown, () => [500, {}]);
+    mockApi((method, path, body) =>
+      path.endsWith("/protocol/amendments") ? [200, { amendments: [] }] : served(method, path, body),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    await screen.findByRole("heading", { level: 1, name: "Gather papers" });
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    await screen.findByRole("heading", { level: 1, name: "Scoping" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Project" }));
+    await screen.findByRole("heading", { level: 1, name: "Project settings" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
   it("keeps the unsaved protocol when the person looks at another stage and comes back", async () => {
     const current = { status: status({ status: "not_started" }) };
     mockApi(writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]));

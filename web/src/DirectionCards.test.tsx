@@ -56,6 +56,16 @@ afterEach(() => vi.unstubAllGlobals());
 const props = { slug: "demo", person: "dana", revision: 0, canDraft: true, folded: false, onStarted: vi.fn(), onError: vi.fn() };
 
 describe("DirectionCards", () => {
+  it("says so when it is folded with no directions and has a line to say, and nothing without one (H14-1d)", async () => {
+    const calls = stub({ version: null, directions: [] });
+    const { rerender } = render(<DirectionCards {...props} folded none="No directions were explored." />);
+    expect(await screen.findByText("No directions were explored.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Explore directions" })).not.toBeInTheDocument();
+    rerender(<DirectionCards {...props} folded />);
+    expect(screen.queryByText("No directions were explored.")).not.toBeInTheDocument();
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
   it("shows each direction with its pilot count and examples", async () => {
     stub(FOUND);
     render(<DirectionCards {...props} />);

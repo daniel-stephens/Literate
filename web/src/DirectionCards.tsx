@@ -18,13 +18,16 @@ interface Props {
   canDraft: boolean;
   /** Fold the cards away, for when a draft is already on the page. */
   folded: boolean;
+  /** Said in place of nothing when it is folded and no directions were explored: under its own
+   * tab an empty panel would look broken (H14-1d). */
+  none?: string;
   onStarted: (message: string) => void;
   onError: (message: string) => void;
 }
 
 const SCOPE_LABEL = { narrow: "Narrow", medium: "Medium", broad: "Broad" } as const;
 
-export default function DirectionCards({ slug, person, revision, canDraft, folded, onStarted, onError }: Props) {
+export default function DirectionCards({ slug, person, revision, canDraft, folded, none, onStarted, onError }: Props) {
   const [found, setFound] = useState<Directions | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<Paper | null>(null);
@@ -78,7 +81,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
 
   if (found === null) return null;
   if (found.version === null) {
-    if (folded) return null;
+    if (folded) return none ? <p className="quiet">{none}</p> : null;
     return (
       <section className="explore-invite">
         <div>
