@@ -29,6 +29,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects` | `projects.list_projects` | H10-4a | no | no |
 | GET | `/projects/{slug}` | `projects.status` | H10-4a | read | no |
 | GET | `/projects/{slug}/checkpoints/{checkpoint}` | `projects.show` | H10-4a | no | no |
+| GET | `/projects/{slug}/progress/{checkpoint}` | `projects.progress` | H10-4a | no | no |
 | POST | `/projects/{slug}/checkpoints/{checkpoint}/approve` | `projects.approve` | H10-4a | write | no |
 | POST | `/projects/{slug}/checkpoints/{checkpoint}/send-back` | `projects.send_back` | H10-4a | write | no |
 | POST | `/projects/{slug}/go-back` | `projects.go_back` | H10-4a | write | no |

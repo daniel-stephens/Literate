@@ -16,7 +16,7 @@ from literate.api.projects import status_view
 from literate.cli import main
 from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
-from literate.core.models import ChatMessage, Event
+from literate.core.models import ChatMessage, Event, PageText, PaperRecord
 from literate.core.store import ProjectStore
 from tests.api.backends import ApiBackend
 
@@ -683,3 +683,31 @@ def test_a_followed_stream_sends_what_is_recorded_after_it_starts(
     status, body = asyncio.run(follow())
     assert status == 200
     assert body.decode().startswith(f"id: {first + 1}\nevent: late\n")
+
+
+def test_progress_of_a_checkpoint(backend: ApiBackend, client: TestClient) -> None:
+    _new(client)
+    store = backend.open("demo")
+    key = store.write_pages("a", [PageText(page=1, text="Text of a.")])
+    store.write_paper(PaperRecord(id="a", title="Paper a", text_path=key))
+    store.write_paper(PaperRecord(id="b", title="Paper b"))
+    read = client.get("/projects/demo/progress/gather.upload")
+    assert read.status_code == 200
+    assert read.json() == {
+        "progress": {
+            "checkpoint": "gather.upload",
+            "unit": "papers",
+            "done": 1,
+            "total": 2,
+            "what": "text read",
+        }
+    }
+    assert client.get("/projects/demo/progress/filter").json()["progress"]["total"] == 2
+    # no per-paper work, or not a stage of a scoping review: no bar
+    for checkpoint in ("scoping", "synthesis", "appraisal", "filter.fulltext"):
+        assert client.get(f"/projects/demo/progress/{checkpoint}").json() == {"progress": None}
+    assert client.get("/projects/demo/progress/nowhere").status_code == 422
+    assert client.get("/projects/missing/progress/filter").status_code == 404
+    # a read: a read-only member may ask
+    backend.own("demo", "rita", "read-only")
+    assert backend.client(user="rita").get("/projects/demo/progress/filter").status_code == 200
