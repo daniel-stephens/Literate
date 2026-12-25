@@ -407,11 +407,14 @@ def fail_queued(reason: str = NOT_RUN) -> tuple[list[str], list[str]]:
                     continue
                 name = f"{row.project.slug}/{row.job_id}"
                 store = _open(row)
-                if _ending(store, row.job_id) is None:
+                error = reason
+                written = _ending(store, row.job_id)
+                if written is None:
                     record_cut_off(store, row.kind, row.job_id, row.name, row.stage, reason)
                 else:  # its end is written: only the checkpoint and the row are left
                     fail_drafting(store, row.kind, row.stage, reason)
-                row.state, row.error, row.ended = FAILED, reason, timezone.now()
+                    error = str(written.data.get("error") or reason)  # as the log has it
+                row.state, row.error, row.ended = FAILED, error, timezone.now()
                 row.save(update_fields=["state", "error", "ended"])
         except Exception:
             log.exception("could not record %s as not run", name)

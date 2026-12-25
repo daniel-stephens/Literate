@@ -35,5 +35,5 @@ class Command(BaseCommand):
         if left:
             raise CommandError(
                 f"{left} job(s) are still queued and would run when the worker starts: "
-                "see the log above, then run this command again before starting the worker"
+                "see the log above, and do not start the worker while any is queued"
             )

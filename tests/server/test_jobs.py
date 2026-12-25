@@ -559,9 +559,12 @@ def test_a_queued_job_whose_end_is_already_written_gets_no_second_event(
     store.append(
         "events", core_jobs.job_event(JOB_FAILED, job_id, "scoping", "scoping", error="no broker")
     )
+    StageMachine(backend.open("demo")).start_drafting("scoping", by="scoping-agent")
     assert jobs.fail_queued() == ([f"demo/{job_id}"], [])
     assert [kind for kind, _ in _job_events(backend)] == ["job.queued", "job.failed"]
-    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "failed"
+    status = client.get(f"/projects/demo/jobs/{job_id}").json()
+    assert status["state"] == "failed" and status["error"] == "no broker"  # as the log has it
+    assert backend.open("demo").meta.stage_status == "failed"  # the checkpoint is not left drafting
 
 
 def test_a_job_that_cannot_be_queued_is_failed_and_frees_the_project(
