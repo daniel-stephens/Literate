@@ -56,7 +56,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import ChatMessage, Event
 from literate.core.store_api import Store
-from literate.runtime.base import AgentRuntime, Message
+from literate.runtime.base import SYSTEM_PREFIX, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.skills import method_for
 from literate.stages.base import build_task, record_agent_run, run_agent
@@ -938,5 +938,5 @@ def _same_marks(word: str) -> str:
 def _as_message(message: ChatMessage) -> Message:
     if message.role == "agent":
         return Message(role="assistant", content=message.text)
-    prefix = "[system] " if message.role == "system" else ""
+    prefix = SYSTEM_PREFIX if message.role == "system" else ""
     return Message(role="user", content=prefix + message.text)

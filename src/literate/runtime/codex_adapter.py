@@ -39,6 +39,7 @@ from literate.runtime.base import (
     prompt_hash,
     redact_secrets,
     submission_problem,
+    transcript,
 )
 from literate.runtime.cost import CostTracker
 from literate.runtime.mcp_server import rejected_path
@@ -312,9 +313,9 @@ class CodexRuntime:
 
 def _prompt(task: AgentTask) -> str:
     """The system prompt, the messages and the submit hint, as one prompt."""
-    parts = [task.system + SUBMIT_HINT]
-    parts.extend(m.content for m in task.messages if m.content)
-    return "\n\n".join(parts)
+    return "\n\n".join(
+        part for part in (task.system + SUBMIT_HINT, transcript(task.messages)) if part
+    )
 
 
 def _decoded(output: str | bytes | None) -> str:

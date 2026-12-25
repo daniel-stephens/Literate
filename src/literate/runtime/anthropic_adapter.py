@@ -21,6 +21,7 @@ from typing import Any, Protocol
 import anthropic
 
 from literate.runtime.base import (
+    AGENT_FIRST_CUE,
     MAX_CORRECTIONS,
     SUBMIT_TOOL,
     AgentResult,
@@ -407,6 +408,9 @@ def _history_to_wire(messages: list[Message]) -> list[dict[str, Any]]:
         else:
             wire.append({"role": "user", "content": message.content})
     flush()
+    if wire and wire[0]["role"] == "assistant":
+        # a first turn by the assistant is not relied on: the conversation is said to start so
+        wire.insert(0, {"role": "user", "content": AGENT_FIRST_CUE})
     return wire
 
 

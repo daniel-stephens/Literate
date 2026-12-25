@@ -66,6 +66,43 @@ class Message(RuntimeModel):
     tool_result: ToolResult | None = None
 
 
+AGENT_FIRST_CUE = "(The conversation starts with your own messages, which follow.)"
+"""The user turn put before a history that begins with the assistant, for a provider whose first
+turn must be the user's: the scoping interview opens with the agent's question (H9-1d, #668)."""
+
+
+TRANSCRIPT_NOTE = (
+    'The conversation so far. "You" marks your own earlier messages, "Person" what the person'
+    ' wrote, and "System" a note from the application, not from the person.'
+)
+"""The first line of a labelled :func:`transcript`, so the labels cannot be misread: in a single
+user message, "You:" could otherwise be taken as the person addressing the agent."""
+SYSTEM_PREFIX = "[system] "
+"""How a stage marks the application's own note among the person's messages (a failed turn, a
+draft that is ready): it is not the person's, and a labelled transcript says so."""
+
+
+def transcript(messages: list[Message]) -> str:
+    """``messages`` as one text, for a runtime that takes a single prompt.
+
+    A history with no assistant turn is its messages one after another, as written. Once the
+    assistant has spoken, the text opens with :data:`TRANSCRIPT_NOTE` and every turn says who
+    spoke ("You", "Person", or "System" for the application's notes), or the agent's own earlier
+    words would read as the person's.
+    """
+    spoken = [m for m in messages if m.content]
+    if not any(m.role == "assistant" for m in spoken):
+        return "\n\n".join(m.content for m in spoken)
+    who = {"user": "Person", "assistant": "You", "tool": "Tool"}
+    lines = [TRANSCRIPT_NOTE]
+    for message in spoken:
+        if message.role == "user" and message.content.startswith(SYSTEM_PREFIX):
+            lines.append(f"System: {message.content[len(SYSTEM_PREFIX) :]}")
+        else:
+            lines.append(f"{who[message.role]}: {message.content}")
+    return "\n\n".join(lines)
+
+
 class Usage(RuntimeModel):
     """Token counts summed over every model call of one run."""
 
