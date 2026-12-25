@@ -364,6 +364,11 @@ def test_a_failed_plan_run_writes_only_its_reason(
         ({"a": "RCT, randomization was not reported"}, "low"),
         ({"a": "RCT without blinding"}, "high"),
         ({"a": "RCT, no placebo and no blinding of assessors"}, "high"),
+        ({"a": "cohort study (RCT not feasible)"}, "low"),
+        ({"a": "randomized controlled trial not conducted"}, "low"),
+        ({"a": "no blinding or randomization, compared with an RCT"}, "low"),
+        ({"a": "RCT; nonrandom allocation"}, "low"),
+        ({"a": "nonrandomized comparison within an RCT"}, "low"),
         # negations that go with another word
         ({"a": "non-inferiority randomized controlled trial"}, "high"),
         ({"a": "non-blinded randomized trial"}, "high"),

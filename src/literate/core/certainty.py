@@ -69,7 +69,11 @@ _DOUBTED = re.compile(
     # "no RCT", "not a prospective double-blind randomized trial"
     r"\b(non|not|no|never|quasi|pseudo|without|lacking|unclear)\b[\s-]*"
     rf"{_UNRELATED}(?:\w+[\s-]+){{0,5}}(random\w*|rcts?\b)"
-    r"|\bunrandom\w*"
+    r"|\b(un|non|quasi|pseudo)random\w*"
+    # "no blinding or randomization": the negation reaches past the word it stands before
+    r"|\b(no|not|without|neither)\b[^,;:.()]*\b(or|nor)\s+random"
+    # the experiment itself said not to have happened: "RCT not feasible"
+    r"|\b(trial|experiment|study|rcts?)\s+(was\s+|were\s+)?not\s+(feasible|possible|conducted|done|used)\b"
     r"|\bquasi[\s-]*experiment"
     # the randomization itself doubted just after it is named: "randomization unclear",
     # "randomization procedure unclear", "randomization was not reported"
