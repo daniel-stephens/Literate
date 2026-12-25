@@ -128,7 +128,13 @@ export default function Members({ slug, onChanged }: Props) {
           <label>
             Person
             <select value={adding} onChange={(e) => setAdding(e.target.value)}>
-              <option value="">{addable.length ? "Choose a person" : "Everyone is on this review"}</option>
+              <option value="">
+                {addable.length
+                  ? "Choose a person"
+                  : accounts.data === null && accounts.error === null
+                    ? "Loading the accounts…"
+                    : "Everyone is on this review"}
+              </option>
               {addable.map((name) => (
                 <option key={name} value={name}>
                   {name}
