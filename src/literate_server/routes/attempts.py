@@ -144,7 +144,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         nested ones included, each with its parent and branch point. A project of the family the
         caller is not a member of is left out."""
         projects = family(slug)
-        parents = {p.pk: p.slug for p in projects}
+        slug_of = {p.pk: p.slug for p in projects}
         shown = set(members.visible(request.user, [p.slug for p in projects]))
         root = projects[0].slug
         listed = [p for p in projects if p.slug in shown]
@@ -152,6 +152,6 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         return {
             "root": root if root in shown else None,
             "projects": [
-                entry(p, parents.get(p.attempt_of_id or 0), made_by.get(p.pk)) for p in listed
+                entry(p, slug_of.get(p.attempt_of_id or 0), made_by.get(p.pk)) for p in listed
             ],
         }
