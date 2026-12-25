@@ -1280,7 +1280,9 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 /* The report as a document (H5-14): text column, evidence panel beside it */
 .report-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .report-layout.with-panel { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); }
-@media (max-width: 960px) { .report-layout.with-panel { grid-template-columns: minmax(0, 1fr); } }
+/* by the work area's width, not the window's: the agent panel may be beside it (H14-1c2) */
+.report-area { container-type: inline-size; }
+
 .report-doc { max-width: 46rem; line-height: 1.65; font-size: 1.0625rem; }
 .report-doc p, .report-doc ul { margin: 0 0 0.9rem; }
 .report-doc ul { padding-left: 1.25rem; }
@@ -1308,6 +1310,11 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
   position: sticky; top: 0; max-height: calc(100vh - 14rem); overflow-y: auto;
   display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem 1.15rem;
   background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+@container (max-width: 52rem) {
+  .report-layout.with-panel { grid-template-columns: minmax(0, 1fr); }
+  /* the evidence goes above the report it was opened from, not far below it */
+  .report-layout.with-panel > .evidence-aside { order: -1; max-height: 45vh; }
 }
 .evidence-aside header { position: relative; padding-right: 4rem; }
 .evidence-aside h2 { font-size: 1rem; margin: 0; line-height: 1.35; }
@@ -1385,7 +1392,8 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .paper-answer .quote { margin: 0; overflow-wrap: anywhere; }
 .paper-answer .actions { margin: 0.15rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
-@media (max-width: 900px) {
+/* by the page's width (.screen-page is the container), not the window's */
+@container (max-width: 52rem) {
   .workspace-panes { grid-template-columns: minmax(0, 1fr); }
   .workspace-paper { position: static; height: 55vh; }
 }

@@ -27,6 +27,8 @@ export default function ReportDocument({ slug, version, text, citations }: Props
   const close = useCallback(() => setOpen(null), []); // stable, so the panel's key listener stays put
   const linking = { byKey, onCite: cite, open: open?.key ?? null };
   return (
+    // .report-area is the container the layout measures (index.css): the work area, not the window
+    <div className="report-area">
     <div className={`report-layout${open ? " with-panel" : ""}`}>
       <article className="report-doc" aria-label={`Report v${version}`}>
         <p className="eyebrow">Report v{version}</p>
@@ -65,6 +67,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
           <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />,
           document.body,
         )}
+    </div>
     </div>
   );
 }

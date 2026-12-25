@@ -11,6 +11,7 @@ import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAct
 import { useProjectEvents } from "./events";
 
 const POLL_MS = 1000;
+const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
 
 /** Where the person's choice to hide the panel is kept ("1" hidden, "0" shown). */
 const HIDDEN_KEY = "literate.chat.hidden";
@@ -36,7 +37,6 @@ function keepHidden(hidden: boolean): void {
     // the choice lasts for this page only
   }
 }
-const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
 
 /** `viewing` is the stage shown beside the chat; null means the project's current stage. `person`
  * is who attaches documents (the chat itself needs no name). */
