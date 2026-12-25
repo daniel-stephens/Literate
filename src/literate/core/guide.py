@@ -234,6 +234,12 @@ def read_guide(store: Store, number: int) -> Guide:
     return guide_from_yaml(text)
 
 
+def guide_was_adopted(store: Store) -> bool:
+    """Whether a person ever adopted a screening guide in this review, under any criteria: what
+    the exports say about how the agent screened (#444)."""
+    return any(e.kind == GUIDE_ADOPTED for e in store.read("events"))
+
+
 def adopted_guide(store: Store) -> AdoptedGuide | None:
     """The latest adopted guide written under a protocol with the current criteria, if any.
 
