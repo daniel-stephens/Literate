@@ -26,6 +26,7 @@ from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES, export_al
 from tests.api.backends import ApiBackend
 from tests.core.test_prisma_2020 import HUMAN, PAPERS, PROTOCOL
 from tests.core.test_prisma_2020 import flow as two_phase  # noqa: F401  (a fixture)
+from tests.export.test_methods import _bundle
 from tests.stages.test_filter import _to_filter
 
 EXPECTED = [
@@ -125,6 +126,14 @@ def test_export_writes_the_2020_checklist_for_a_systematic_review(two_phase: Pro
     assert [r[0] for r in rows[1:]] == EXPECTED
     assert store.read_report_artifact(CHECKLIST_2020_CSV) == checklist_2020_csv(checklist)
     assert store.report_artifact_path("prisma_scr_checklist.md") is None
+    # the availability bundle holds the 2020 checklist it was exported with (#417)
+    _, names, manifest = _bundle(store)
+    for name in CHECKLIST_2020_FILES:
+        assert f"reports/{name}" in names
+    assert {f"reports/{name}" for name in CHECKLIST_2020_FILES} <= {
+        entry["path"] for entry in manifest["files"]
+    }
+    assert not {f"reports/{name}" for name in swap} & names  # neither PRISMA-ScR file
 
 
 def test_a_scoping_review_keeps_prisma_scr(tmp_path: Path) -> None:
