@@ -133,7 +133,7 @@ def test_export_writes_the_2020_checklist_for_a_systematic_review(two_phase: Pro
     assert {f"reports/{name}" for name in CHECKLIST_2020_FILES} <= {
         entry["path"] for entry in manifest["files"]
     }
-    assert "reports/prisma_scr_checklist.md" not in names
+    assert not {f"reports/{name}" for name in swap} & names  # neither PRISMA-ScR file
 
 
 def test_a_scoping_review_keeps_prisma_scr(tmp_path: Path) -> None:
