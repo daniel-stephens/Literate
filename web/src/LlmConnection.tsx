@@ -4,6 +4,7 @@
 // LlmPill is the same status, small, for the stage header.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "./api";
+import Dialog from "./components/Dialog";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
 import { useCanAct, type Role } from "./access";
@@ -194,12 +195,7 @@ function LlmModal({
 
   useEffect(() => {
     first.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   const effective = runtime || server?.default_runtime || "";
   const info = server?.runtimes.find((r) => r.name === effective);
@@ -264,172 +260,163 @@ function LlmModal({
 
   const runtimes = (server?.runtimes ?? []).filter((r) => r.name !== "fake" || config.runtime === "fake");
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="llm-modal-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id="llm-modal-title">LLM connection</h2>
-        <p className="hint">
-          Every agent in this review uses it. API keys stay in the server's <code>.env</code>.
-        </p>
-        {owner ? (
-          <label className="field">
-            Model connection
-            <select
-              ref={first}
-              aria-label="Model connection"
-              value={connection === null ? "" : String(connection)}
-              onChange={(e) => setConnection(e.target.value === "" ? null : Number(e.target.value))}
-            >
-              <option value="">None: the provider and model below</option>
-              {mine.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {c.model} (yours)
-                </option>
-              ))}
-              {config.connection != null && !mine.some((c) => c.id === config.connection) && (
-                <option value={config.connection}>{connectionLabel(config.connection, mine)}</option>
-              )}
-            </select>
-            <span className="hint">
-              One of your own model connections, with your key; set them up under Model connections.
-              {mineError ? ` Your connections cannot be read: ${mineError}` : ""}
-            </span>
-          </label>
-        ) : (
-          config.connection != null && (
-            <p className="notice" role="status">
-              This review runs on {connectionLabel(config.connection, mine)}. Only an owner can change or clear it.
-            </p>
-          )
-        )}
-        {connection !== null && (
-          <p className="notice" role="status">
-            Runs use the model connection {connectionLabel(connection, mine)}, not the provider and model below.
-            {owner ? " Choose None above to use them." : ""}
-          </p>
-        )}
+    <Dialog title="LLM connection" ownFocus onClose={onClose}>
+      <p className="hint">
+        Every agent in this review uses it. API keys stay in the server's <code>.env</code>.
+      </p>
+      {owner ? (
         <label className="field">
-          Provider
+          Model connection
           <select
-            ref={owner ? undefined : first}
-            value={runtime}
-            disabled={connection !== null}
-            onChange={(e) => {
-              setRuntime(e.target.value);
-              setModel("");
-              forget();
-            }}
+            ref={first}
+            aria-label="Model connection"
+            value={connection === null ? "" : String(connection)}
+            onChange={(e) => setConnection(e.target.value === "" ? null : Number(e.target.value))}
           >
-            <option value="">
-              Server default{server?.default_runtime ? `: ${RUNTIME_LABEL[server.default_runtime] ?? server.default_runtime}` : ""}
-            </option>
-            {runtimes.map((r) => (
-              <option key={r.name} value={r.name}>
-                {RUNTIME_LABEL[r.name] ?? r.name}
-                {r.ready ? "" : " (not available here)"}
+            <option value="">None: the provider and model below</option>
+            {mine.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} · {c.model} (yours)
               </option>
             ))}
+            {config.connection != null && !mine.some((c) => c.id === config.connection) && (
+              <option value={config.connection}>{connectionLabel(config.connection, mine)}</option>
+            )}
           </select>
-          {info && !info.ready && <span className="hint warn-text">{info.reason}</span>}
-          {local && <span className="hint">Any server with an OpenAI-compatible API, running where Literate's server can reach it.</span>}
+          <span className="hint">
+            One of your own model connections, with your key; set them up under Model connections.
+            {mineError ? ` Your connections cannot be read: ${mineError}` : ""}
+          </span>
         </label>
-        {local && runtime && (
-          <label className="field">
-            Server address
-            <input
-              value={baseUrl}
-              disabled={connection !== null}
-              placeholder={info?.base_url ?? "http://localhost:11434/v1"}
-              onChange={(e) => {
-                setBaseUrl(e.target.value);
-                forget();
-              }}
-            />
-            <span className="hint">{LOCAL_EXAMPLES}</span>
-          </label>
-        )}
+      ) : (
+        config.connection != null && (
+          <p className="notice" role="status">
+            This review runs on {connectionLabel(config.connection, mine)}. Only an owner can change or clear it.
+          </p>
+        )
+      )}
+      {connection !== null && (
+        <p className="notice" role="status">
+          Runs use the model connection {connectionLabel(connection, mine)}, not the provider and model below.
+          {owner ? " Choose None above to use them." : ""}
+        </p>
+      )}
+      <label className="field">
+        Provider
+        <select
+          ref={owner ? undefined : first}
+          value={runtime}
+          disabled={connection !== null}
+          onChange={(e) => {
+            setRuntime(e.target.value);
+            setModel("");
+            forget();
+          }}
+        >
+          <option value="">
+            Server default{server?.default_runtime ? `: ${RUNTIME_LABEL[server.default_runtime] ?? server.default_runtime}` : ""}
+          </option>
+          {runtimes.map((r) => (
+            <option key={r.name} value={r.name}>
+              {RUNTIME_LABEL[r.name] ?? r.name}
+              {r.ready ? "" : " (not available here)"}
+            </option>
+          ))}
+        </select>
+        {info && !info.ready && <span className="hint warn-text">{info.reason}</span>}
+        {local && <span className="hint">Any server with an OpenAI-compatible API, running where Literate's server can reach it.</span>}
+      </label>
+      {local && runtime && (
         <label className="field">
-          Model
+          Server address
           <input
-            aria-label="Model"
-            list="llm-model-options"
-            value={model}
+            value={baseUrl}
             disabled={connection !== null}
-            placeholder={info?.default_model ?? (local ? "Type a model name, or test to list the server's models" : "the provider's default")}
+            placeholder={info?.base_url ?? "http://localhost:11434/v1"}
             onChange={(e) => {
-              const next = e.target.value;
-              // a suggestion picked arrives without a typing kind (or as a replacement); keystrokes
-              // say insertText / deleteContentBackward, and are tested on leaving the field instead
-              const kind = (e.nativeEvent as InputEvent).inputType;
-              const picked = listed.includes(next) && (!kind || kind === "insertReplacementText");
-              setModel(next);
-              if (local && picked) void test(next);
-            }}
-            onBlur={() => {
-              const typed = model.trim();
-              if (local && typed && typed !== asked.current) void test(typed); // typed by hand
+              setBaseUrl(e.target.value);
+              forget();
             }}
           />
-          <datalist id="llm-model-options">
-            {listed.map((id) => (
-              <option key={id} value={id} />
-            ))}
-          </datalist>
-          <span className="hint">
-            Type any model name{listed.length > 0 ? ", or pick one of the suggestions" : ""}.
-            {info?.default_model ? ` Empty means ${info.default_model}.` : ""}
-          </span>
-          {!local && model.trim() && (info?.models?.length ?? 0) > 0 && !isPriced(model.trim(), info?.models ?? []) && (
-            <span className="hint warn-text">
-              This model has no price in the cost tracker, so it is charged at the most expensive rate
-              {server?.fallback_price ? ` ($${server.fallback_price.input_usd} in / $${server.fallback_price.output_usd} out per 1M tokens)` : ""}.
-            </span>
-          )}
-          {local && <span className="hint">A local model costs nothing; its tokens are still counted.</span>}
+          <span className="hint">{LOCAL_EXAMPLES}</span>
         </label>
-        <div className={`llm-test ${check ? stateOf(check, false).tone : ""}`} role="status">
-          {check === null ? (
-            <span className="hint">Test the connection before saving.</span>
-          ) : check.active ? (
-            <span>
-              <span className="dot" aria-hidden="true" /> Connected in {check.ms} ms · {check.models.length} models listed
-              {check.model_listed === false ? ` · ${check.model} is not one of them` : ""}
-              {check.tools === false && <span className="warn-text"> · {NO_TOOLS}</span>}
-            </span>
-          ) : (
-            <span>
-              <span className="dot" aria-hidden="true" /> Not connected: {check.reason}
-            </span>
-          )}
-        </div>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
+      )}
+      <label className="field">
+        Model
+        <input
+          aria-label="Model"
+          list="llm-model-options"
+          value={model}
+          disabled={connection !== null}
+          placeholder={info?.default_model ?? (local ? "Type a model name, or test to list the server's models" : "the provider's default")}
+          onChange={(e) => {
+            const next = e.target.value;
+            // a suggestion picked arrives without a typing kind (or as a replacement); keystrokes
+            // say insertText / deleteContentBackward, and are tested on leaving the field instead
+            const kind = (e.nativeEvent as InputEvent).inputType;
+            const picked = listed.includes(next) && (!kind || kind === "insertReplacementText");
+            setModel(next);
+            if (local && picked) void test(next);
+          }}
+          onBlur={() => {
+            const typed = model.trim();
+            if (local && typed && typed !== asked.current) void test(typed); // typed by hand
+          }}
+        />
+        <datalist id="llm-model-options">
+          {listed.map((id) => (
+            <option key={id} value={id} />
+          ))}
+        </datalist>
+        <span className="hint">
+          Type any model name{listed.length > 0 ? ", or pick one of the suggestions" : ""}.
+          {info?.default_model ? ` Empty means ${info.default_model}.` : ""}
+        </span>
+        {!local && model.trim() && (info?.models?.length ?? 0) > 0 && !isPriced(model.trim(), info?.models ?? []) && (
+          <span className="hint warn-text">
+            This model has no price in the cost tracker, so it is charged at the most expensive rate
+            {server?.fallback_price ? ` ($${server.fallback_price.input_usd} in / $${server.fallback_price.output_usd} out per 1M tokens)` : ""}.
+          </span>
         )}
-        {!named && <p className="error">Enter your name above to change the connection.</p>}
-        <div className="modal-actions">
-          <button type="button" className="secondary" disabled={testing || connection !== null} onClick={() => void test()}>
-            {testing ? "Testing…" : "Test connection"}
-          </button>
-          <span className="spacer" />
-          <button type="button" className="secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={!named || saving || (!owner && connection !== null) || (connection === null && local && !!runtime && !model.trim())}
-            onClick={() => void save()}
-          >
-            Save
-          </button>
-        </div>
+        {local && <span className="hint">A local model costs nothing; its tokens are still counted.</span>}
+      </label>
+      <div className={`llm-test ${check ? stateOf(check, false).tone : ""}`} role="status">
+        {check === null ? (
+          <span className="hint">Test the connection before saving.</span>
+        ) : check.active ? (
+          <span>
+            <span className="dot" aria-hidden="true" /> Connected in {check.ms} ms · {check.models.length} models listed
+            {check.model_listed === false ? ` · ${check.model} is not one of them` : ""}
+            {check.tools === false && <span className="warn-text"> · {NO_TOOLS}</span>}
+          </span>
+        ) : (
+          <span>
+            <span className="dot" aria-hidden="true" /> Not connected: {check.reason}
+          </span>
+        )}
       </div>
-    </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {!named && <p className="error">Enter your name above to change the connection.</p>}
+      <div className="modal-actions">
+        <button type="button" className="secondary" disabled={testing || connection !== null} onClick={() => void test()}>
+          {testing ? "Testing…" : "Test connection"}
+        </button>
+        <span className="spacer" />
+        <button type="button" className="secondary" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={!named || saving || (!owner && connection !== null) || (connection === null && local && !!runtime && !model.trim())}
+          onClick={() => void save()}
+        >
+          Save
+        </button>
+      </div>
+    </Dialog>
   );
 }

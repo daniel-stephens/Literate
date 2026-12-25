@@ -90,6 +90,21 @@ describe("LlmConnection", () => {
     expect(checks).toHaveLength(2);
   });
 
+  it("keeps Tab inside the LLM connection dialog (H14-2c2)", async () => {
+    stub(DEFAULT_CONFIG, () => answer());
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog", { name: "LLM connection" });
+    expect(within(dialog).getByRole("combobox", { name: /Provider/ })).toHaveFocus();
+    // Tab, then Shift+Tab, further than the dialog has controls: focus never leaves it (#593)
+    for (const shift of [false, true]) {
+      for (let press = 0; press < 20; press += 1) {
+        await userEvent.tab({ shift });
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      }
+    }
+  });
+
   it("connects a local LLM from the modal: address, test, model from the list, save", async () => {
     const { checks, puts } = stub(DEFAULT_CONFIG, (body) =>
       body.runtime === "local"

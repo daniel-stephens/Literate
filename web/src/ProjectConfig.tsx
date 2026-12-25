@@ -3,6 +3,7 @@
 // review's other choices (its LLM and its databases) have their status bars at the top of the page.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type ServerConfig } from "./api";
+import Dialog from "./components/Dialog";
 import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
 import { useCanAct } from "./access";
 
@@ -157,12 +158,7 @@ function BudgetModal({
 
   useEffect(() => {
     input.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   async function submit(budget: number | null) {
     setSaving(true);
@@ -178,61 +174,56 @@ function BudgetModal({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <form
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="budget-modal-title"
-        onClick={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (problem === null) void submit(value);
-        }}
-      >
-        <h2 id="budget-modal-title">Budget for this review</h2>
-        <p className="hint">
-          Calls to a cloud model stop before they would pass it; a local model is free.{" "}
-          {spent > ceiling
-            ? `This review has spent ${usd(spent)}, more than this server's most (${usd(ceiling)}), so no new budget can be set; it stays at the server's ${usd(ceiling)}.`
-            : `Between ${usd(spent)} (spent so far) and ${usd(ceiling)} (this server's most).`}
+    <Dialog
+      title="Budget for this review"
+      ownFocus
+      onClose={onClose}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (problem === null) void submit(value);
+      }}
+    >
+      <p className="hint">
+        Calls to a cloud model stop before they would pass it; a local model is free.{" "}
+        {spent > ceiling
+          ? `This review has spent ${usd(spent)}, more than this server's most (${usd(ceiling)}), so no new budget can be set; it stays at the server's ${usd(ceiling)}.`
+          : `Between ${usd(spent)} (spent so far) and ${usd(ceiling)} (this server's most).`}
+      </p>
+      {!named && <p className="error">Enter your name above to change the budget.</p>}
+      <label className="budget-amount">
+        <span>Budget (USD)</span>
+        <input
+          ref={input}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="0.5"
+          value={amount}
+          disabled={spent > ceiling}
+          aria-invalid={problem !== null}
+          onChange={(event) => setAmount(event.target.value)}
+        />
+      </label>
+      {problem && <p className="hint">{problem}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
         </p>
-        {!named && <p className="error">Enter your name above to change the budget.</p>}
-        <label className="budget-amount">
-          <span>Budget (USD)</span>
-          <input
-            ref={input}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.5"
-            value={amount}
-            disabled={spent > ceiling}
-            aria-invalid={problem !== null}
-            onChange={(event) => setAmount(event.target.value)}
-          />
-        </label>
-        {problem && <p className="hint">{problem}</p>}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
+      )}
+      <div className="modal-actions">
+        {own !== null && (
+          <button type="button" className="secondary" disabled={!named || saving} onClick={() => void submit(null)}>
+            Use the server's default ({usd(ceiling)})
+          </button>
         )}
-        <div className="modal-actions">
-          {own !== null && (
-            <button type="button" className="secondary" disabled={!named || saving} onClick={() => void submit(null)}>
-              Use the server's default ({usd(ceiling)})
-            </button>
-          )}
-          <span className="spacer" />
-          <button type="button" className="secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" disabled={!named || saving || problem !== null}>
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </form>
-    </div>
+        <span className="spacer" />
+        <button type="button" className="secondary" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="submit" disabled={!named || saving || problem !== null}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </Dialog>
   );
 }
