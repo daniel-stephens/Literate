@@ -880,21 +880,22 @@ original's members are copied with their roles, and the caller becomes an owner.
 attempt calls no model and moves no stage; the attempt starts at the original's checkpoint.
 It answers 201 with the attempt's family entry.
 
-`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the
-first project, then every attempt made from it or from one of its attempts, breadth first, each
-`{"slug", "name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`,
-`parent` and `point` are `null` for the first project; `checkpoint` and `status` are the stored
-meta's). Projects of the family the caller is not a member of are left out (`root` is `null` when
-that is the first one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or
-`null`. `GET /api/projects` adds `attempt_of`: for each listed attempt, the slug of the
-project it came from (H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an
-"Attempts" button beside the open review's name opens a dialog with the family, nested by parent,
-each with who made it, when and its stage; choosing one opens it. An owner or reviewer starts an
-attempt there (name and optional note) and lands in it; a read-only member sees no Start button. An
-attempt shows "attempt of <original>, from event N" beside its name in the header, on its stage page
-and on its card, and the project list puts attempts under their original. The folder store of the CLI cannot branch: `ProjectStore.branch` raises
-`AttemptsNotSupportedError` before writing anything. Migration `store/0006_attempts` adds the two
-nullable columns to `projects` and changes no row.
+`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the first
+project, then every attempt made from it or from one of its attempts, breadth first, each `{"slug",
+"name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`, `parent` and
+`point` are `null` for the first project; `checkpoint` and `status` are the stored meta's). Projects
+of the family the caller is not a member of are left out (`root` is `null` when that is the first
+one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or `null`. `GET
+/api/projects` adds `attempt_of`: for each listed attempt, the slug of the project it came from
+(H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an "Attempts" button beside the open review's
+name opens a dialog with the family, nested by parent, each with who made it, when and its stage;
+choosing one opens it. An owner or reviewer starts an attempt there (name and optional note) and
+lands in it; a read-only member sees no Start button. An attempt shows "attempt of <original>, from
+event N" beside its name in the header and on its card (the label's `title` has the words in full,
+for when the header cuts it short), and the project list puts attempts under their original. The
+folder store of the CLI cannot branch: `ProjectStore.branch` raises `AttemptsNotSupportedError`
+before writing anything. Migration `store/0006_attempts` adds the two nullable columns to `projects`
+and changes no row.
 
 ### `by` is the logged-in user (`literate_server.actor`, H12-3)
 
@@ -1177,8 +1178,17 @@ focus back to what had it when the dialog opened (the button that opened it); if
 field cannot take the cursor (it is disabled), the heading takes it. A caller renders the dialog
 through a portal when it is opened from inside the header. Every centred dialog uses it (Attempts,
 model connections, Feedback, LLM connection, databases, budget: H14-2c1, H14-2c2); a new dialog
-should too. The side panels (the paper viewer, the evidence panel, the appraisal judgement panel)
-are dialogs to a screen reader as well and do not yet keep Tab inside (#762).
+should too. The focus rules are in `components/focus.ts`, for a panel with markup of its own:
+`useTabInside(box, fallback)` keeps Tab inside the box while it is mounted, and `useFocusBack()`
+gives focus back, on closing, to what had it when the component was first drawn. Only the box on top
+acts (`onTop(box)`): of the open boxes with no other open box inside them, the one that opened last.
+It keeps Tab and answers Escape, so one key never acts on two layers; the one under it takes over
+again when it closes. A frame is a Tab stop, and because keys pressed inside a frame never reach the
+page, a box that holds one puts a `TabEdge` at each end: focus leaving the frame lands on the edge,
+which sends it round. The paper viewer uses all of these (#762): Tab goes into the PDF, the
+scrolling text of the Text tab is a stop of its own, and `web/e2e/scoping.e2e.ts` checks the move
+into the frame in a browser; the evidence panel and the appraisal judgement panel are dialogs to a
+screen reader as well and do not yet keep Tab inside.
 
 `Tabs` (H14-1d) is a row of tabs over parts of one page, with `TabPanel` for each part: `<Tabs label
 prefix tabs selected onSelect>`. Left, Right, Home and End move between the tabs and select; the row

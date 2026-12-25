@@ -267,7 +267,7 @@ function ProjectCard({
   const here = status ? positionIn(rail, status.checkpoint) : -1;
   const waiting = status?.status === "awaiting_review";
   return (
-    <li className={depth > 0 ? "attempt-card" : undefined} style={depth > 0 ? { marginLeft: `${Math.min(depth, 3) * 1.5}rem` } : undefined}>
+    <li className={depth > 0 ? `attempt-card depth-${Math.min(depth, 3)}` : undefined}>
       {/* a link, so a review opens in a new tab too */}
       <a
         className={`project-card${waiting ? " waiting" : ""}`}
