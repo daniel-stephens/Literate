@@ -1160,8 +1160,9 @@ append to `index.css`: every PR editing the end of that file is what made parall
 `main.tsx` imports `index.css` before anything else (`main.test.ts` holds that), so in the built
 stylesheet the page-wide rules come first and a component's rule wins over a page-wide one of the
 same weight. Class names are global, so a component's classes carry its own name
-(`.modal-backdrop`, not `.backdrop`). `components/Dialog.css` is the first one; the existing rules
-leave `index.css` feature by feature with the folder moves.
+(`.protocol-page` in `ProtocolPage.css`; the dialog's `.modal` names are kept from before the
+component). `ProtocolPage.css` (H13-7b) and `components/Dialog.css` are the two so far; the
+existing rules leave `index.css` feature by feature with the folder moves.
 
 ### Chat panel, run button and live updates (H1-5b)
 
