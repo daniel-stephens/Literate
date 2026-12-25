@@ -318,6 +318,10 @@ describe("addresses (H14-1b)", () => {
     window.history.replaceState(null, "", "/reviews/demo");
     render(<App session={{ account: { username: "ana", admin: false }, logOut: () => {} }} />);
     await userEvent.click(await screen.findByRole("button", { name: "Approve scoping" }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/projects/demo/checkpoints/scoping/approve",
+      expect.objectContaining({ method: "POST" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
     await userEvent.click(await screen.findByRole("button", { name: "Other review" }));
     expect(window.location.pathname).toBe("/reviews/other");
