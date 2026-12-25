@@ -78,6 +78,16 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(answered).toHaveAttribute("aria-valuetext", "All 2 papers answered");
   await expect(progress).toContainText(/2 exact\s*0 close match\s*0 wrong page\s*0 not found\s*2 not reported\s*0 checked/);
   await expect(page.getByText("2 calibration papers not answered by the agent or not checked by you")).toBeVisible();
+  // the summary table over the whole window (H9-1c): it really fills it, and Esc leaves it
+  await page.getByRole("button", { name: "Summary table" }).click();
+  await page.getByRole("button", { name: "Full screen" }).click();
+  const table = page.getByRole("region", { name: "Answers" });
+  const box = await table.boundingBox();
+  const window = page.viewportSize();
+  expect(box).toEqual({ x: 0, y: 0, width: window?.width, height: window?.height });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
+  await page.getByRole("button", { name: "Paper by paper" }).click();
   for (const paper of [/^Alpha/, /^Beta/]) {
     await expect(page.getByRole("heading", { name: paper, level: 3 })).toBeVisible();
     for (const id of ["Q1", "Q2"]) {
