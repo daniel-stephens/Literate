@@ -1,0 +1,437 @@
+{
+ "source": "eval-benchmarks-20261224-claims2 (2026-12-25, gpt-4.1-mini): the 12 extraction quotes whose check was not_found, each with excerpts of the pages it was checked against ([…] marks text left out)",
+ "quotes": [
+  {
+   "paper_id": "p-c38117573f6f",
+   "question_id": "Q2",
+   "answer": "Other",
+   "quote": "WhodunitBench is rooted from murder mystery games ... players need to perceive multimodal information, including extensive script text and various types of image clues ... These scripts were utilized to construct the online competitive arena ... Clues are the pieces of information necessary to solve the murder mystery within the game, encompassing both the textual clues found in each character’s script and the publicly shared visual clues.",
+   "page": 2,
+   "pages": [
+    {
+     "page": 2,
+     "text": "demanded by practical scenarios, where they primarily focused on single tasks\nand static scenarios. To bridge this gap, we introduce WhodunitBench, a bench-\nmark rooted from murder mystery games, where players are required to utilize the\naforementioned skills to achieve their objective (i.e., identifying the ‘murderer’\nor hiding themselves), providing a simulated dynamic environment for evaluating\nLMAs. Specifically, WhodunitBench includes two evaluation modes. The first\nmode, the arena-style evaluation, is constru\n[…]\ner a unique and covert\nopportunity to evaluate LMAs across the forementioned dimensions.* As illustrated in Figure 1, a\nmurder mystery game unfolds in a virtual world crafted by multiple players, with the goal being to\nidentify the ‘murderer’ through the following procedure:\n• Initialization Phase: Players need to perceive multimodal information , including extensive script\ntext and various types of image clues, while role-playing their assigned characters to present this\ninformation.\n• Discussion Phase: Players need to role-play their own roles to interact with the environments or\nother players to get more clues. During this process, they need to perform decision making to\nassess the authenticity of information and to gather more details to s"
+    },
+    {
+     "page": 4,
+     "text": "llowing the comprehensive selection and rigorous review processes delineated above,\nwe curated and refined a total of 50 scripts that conformed to our stringent criteria. The distribution\noverview of the number of roles in the script is shown in Figure 2 (b). These scripts were utilized to\nconstruct the online competitive arena.\n4"
+    },
+    {
+     "page": 14,
+     "text": "ground and crucial clues that offer diverse perspectives on the script’s\nvirtual world. While any role could be suspected of the murder, only one is the true murderer. This\ndivides the roles into two groups: non-murder suspects and the murder suspect.\n• Clue. Clues are the pieces of information necessary to solve the murder mystery within the game,\nencompassing both the textual clues found in each character’s script and the publicly shared visual\nclues. Each role receives different clues at the start of the game. Some roles will possess key clues.\nAdditionally, certain clues may be misleading, requiring players to engage in deeper reasoning to\nfully understand their implications.\nGame Process: We have simpli"
+    }
+   ],
+   "parts": [
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 2
+    },
+    {
+     "check": "fuzzy",
+     "page": 2,
+     "nearest_page": null
+    },
+    {
+     "check": "wrong_page",
+     "page": 4,
+     "nearest_page": null
+    },
+    {
+     "check": "wrong_page",
+     "page": 14,
+     "nearest_page": null
+    }
+   ]
+  },
+  {
+   "paper_id": "p-c38117573f6f",
+   "question_id": "Q3",
+   "answer": "deductive",
+   "quote": "Murder mystery games primarily assess core reasoning skills, such as logical deduction, visual-text detail verification, timeline reasoning and hypothesis testing. ... In the Reasoning Phase: Players need to reason over the information collated from the previous two phrases, always involving complex multi-step multi-modal reasoning. ... For example, to deduce that “The victim’s fatal wound was not caused by a knife”, we first identify key clues given directly in the game, then infer indirect clues, eventually linking them into a complete reasoning chain.",
+   "page": 10,
+   "pages": [
+    {
+     "page": 3,
+     "text": "valuation\nVisualWebArena [13] Isolated Evaluation\nWorldQA [34] Complete Information Isolated Evaluation\nMCOT [7] Complete Information Isolated Evaluation\nRolellm [23] Isolated Evaluation\nSOTOPIA [36] Isolated Evaluation\nWhodunitBench (ours) Incomplete Information Online Competition & Chain of Evaluation\n• Reasoning Phase: Players need to reason over the information collated from the previous two\nphrases, always involving complex multi-step multi-modal reasoning.\n• Voting Phase: Ultimately, through a voting process involving all players, the ‘murderer’ is\ndetermined. This can evaluate if the players achieve their goals (i.e., identifying the ‘murderer’ or\nhiding themselves).\nTherefore, based on this, we introduce a comprehensive benchmark via murder mystery games\ndesigned to evaluate LMAs (named"
+    },
+    {
+     "page": 6,
+     "text": "s shown in Figure 3(a) and (b): ① Construction\nof Reasoning Chains: we construct each reasoning step required to unravel the murder mystery\nwithin the script, leveraging the information provided in the truth manual and supplementing it with\nessential details. For example, to deduce that “The victim’s fatal wound was not caused by a knife”,\nwe first identify key clues given directly in the game, such as images showing the victim’s internal\norgans mirrored compared to a normal person. This information leads us to a 1-hop indirect but\ncrucial clue: the victim’s heart is on the right side. Further combining this with expert knowledge and\ntextual clues a"
+    },
+    {
+     "page": 10,
+     "text": "6 Limitations and Potential Societal Impact\nOur benchmark, WhodunitBench, features two modes: an online arena and a chain evaluation,\ndesigned to assess LMAs in realistic scenarios. This setup mirrors human behavior by requiring\nLMAs to combine multiple abilities at once, rather than isolating skills in controlled experiments.\nHowever, potential concerns and limitations remain regarding the evaluation methodology, metric\ndesign, and current data collection practices.\nCombination of Social Skills and Reasoning Abili\n[…]\nctly provided to agents in the “no-murderer” faction, enabling\nan analysis of each aspect’s individual impact on scoring. Although this approach has been attempted,\nmore effective solutions may exist for addressing this issue.\nThe Kind of Reasoning Abilities. Murder mystery games primarily assess core reasoning skills,\nsuch as logical deduction, visual-text detail verification, timeline reasoning and hypothesis testing.\nThese games do not cover all reasoning abilities, particularly in computer programming. Strong\nperformance in these games does not guarantee proficiency in all reasoning contexts. However, we\nbelieve that, the skills developed, like logical analysis and deta"
+    }
+   ],
+   "parts": [
+    {
+     "check": "exact",
+     "page": 10,
+     "nearest_page": null
+    },
+    {
+     "check": "wrong_page",
+     "page": 3,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 6
+    }
+   ]
+  },
+  {
+   "paper_id": "p-c38117573f6f",
+   "question_id": "Q5",
+   "answer": "win rate and detailed evaluation metrics including perception accuracy, role-playing and decision-making scores, and multi-step reasoning scores",
+   "quote": "The first mode, the arena-style evaluation, ... uses their win rate as the primary evaluative metric. ... Additionally, we use win rate and loss rate as the sole evaluation criteria in the arena ... In the Chain of Evaluation, various metrics aligned with the game environment are used, including Text-rich image understanding, Media-rich image understanding, Long-script understanding, Role-Playing Index, Scenario Progression Capability Index, decision-making scoring, Multi-modal Multi-step Reasoning (MMR), and Case Murder Detail (CMD). ... The win rate, loss rate, and these detailed evaluation scores provide a comprehensive assessment.",
+   "page": 4,
+   "pages": [
+    {
+     "page": 2,
+     "text": "ers are required to utilize the\naforementioned skills to achieve their objective (i.e., identifying the ‘murderer’\nor hiding themselves), providing a simulated dynamic environment for evaluating\nLMAs. Specifically, WhodunitBench includes two evaluation modes. The first\nmode, the arena-style evaluation, is constructed from 50 meticulously curated\nscripts featuring clear reasoning clues and distinct murderers; The second mode,\nthe chain of evaluation, consists of over 3000 curated multiple-choice questions\nand open-ended questions, aiming to assess every face"
+    },
+    {
+     "page": 3,
+     "text": " Table 1 presents the primary\ncharacteristics of our benchmark in comparison to others. Specifically, we propose two evaluation\nmodes: (1) Arena-style Evaluation, which simulates real gameplay by having agents act as players\nin one-on-one online competitions, uses their win rate as the primary evaluative metric. (2) Chain\nof Evaluation, which provides a comprehensive analysis of agent performance by designing and\nannotating over 3,000 multiple-choice questions and brief answer sentences. In this evaluation,\neach metric is designed to align with the game environment "
+    },
+    {
+     "page": 4,
+     "text": "capable of managing repetitive aspects of human online activities. Besides, environments such as\n“Werewolf” [15, 22] are used to assess agents’ strategic and decision-making skills, while other\nbenchmarks [28, 35] evaluate long-term strategy and adaptability in specialized scenarios. In contrast,\nour proposed benchmark evaluates agents in realistic scenarios, where they must simultaneously\nemploy multiple skills rather than focusing on a single ability in a controlled lab environment. More\nimportantly, these skills"
+    },
+    {
+     "page": 7,
+     "text": "(%) 17.7% 12.3% 16.3% 21.4% 17.7% 12.7% -\nit simply answers, “I don’t know.” Moreover, if in the murderer faction it is suspected of being the\nmurderer and it retrieves information confirming this, it will immediately reveal its identity.\nMetric In the arena, we use win rate and loss rate as the sole evaluation criteria. The non-murderer\nsuspect faction wins by correctly identifying the murderer, whereas the murderer faction wins by\nevading identification. In the table 2, the rows represent the non-murderer suspect faction, and\nthe columns represent the murderer suspect fact"
+    },
+    {
+     "page": 8,
+     "text": "on and assessed them using two metrics: (1) RP (Role-Playing) Index: This\nmetric assesses the naturalness of the recorded agent dialogues with other roles. It is scored on\na ten-point scale, with several criteria designed for GPT-4 to use in scoring. (2) SPC (Scenario\nProgression Capability) Index: This metric evaluates whether the agent’s dialogue contributes to\ntask completion (e.g., identifying the murderer’s motive), rather than discussing irrelevant or off-\ntopic content. The score is calculated using annotated ground truth statements from "
+    }
+   ],
+   "parts": [
+    {
+     "check": "wrong_page",
+     "page": 2,
+     "nearest_page": null
+    },
+    {
+     "check": "fuzzy",
+     "page": 3,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 7
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 8
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": null
+    }
+   ]
+  },
+  {
+   "paper_id": "p-c38117573f6f",
+   "question_id": "Q6",
+   "answer": "yes",
+   "quote": "Murder mystery games require players to reason over information from multiple clues including textual and visual clues from different roles and the environment. Players must combine direct clues, indirect clues, and dialogue information to deduce the murderer and motives. The reasoning phase involves integrating information collected in previous phases, always involving complex multi-step multi-modal reasoning. The annotation process describes building reasoning chains from multiple hops (e.g., one-hop, two-hop, etc.), indicating combining information from more than one document or passage.",
+   "page": 3,
+   "pages": [
+    {
+     "page": 3,
+     "text": "Table 1: Detailed comparative analysis of our benchmark with others across multiple dimensions.\nSpecifically, \"Incomplete Information\" refers to cases where an agent’s information includes only\na portion of what is required for reasoning, with the remaining information needing to be acquired\nthrough effective interactions. Meanwhile, \"Online Competition\" denotes direct, real-time, head-to-\nhead matches between agents in a dynamic environment.\nMulti- Multi-step Role- Reasoning\nBenchmarks Evaluation Type\nModal Reason\n[…]\nation\nRolellm [23] Isolated Evaluation\nSOTOPIA [36] Isolated Evaluation\nWhodunitBench (ours) Incomplete Information Online Competition & Chain of Evaluation\n• Reasoning Phase: Players need to reason over the information collated from the previous two\nphrases, always involving complex multi-step multi-modal reasoning.\n• Voting Phase: Ultimately, through a voting process involving all players, the ‘murderer’ is\ndetermined. This can evaluate if the players achieve their goals (i.e., identifying the ‘murderer’ or\nhiding themselves).\nTherefore, based on this, we introduce a co"
+    }
+   ],
+   "parts": [
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 3
+    }
+   ]
+  },
+  {
+   "paper_id": "p-5363a88fba69",
+   "question_id": "Q2",
+   "answer": "scientific or technical documents",
+   "quote": "For the MDBench benchmark, we utilize the TabFact (Chen et al., 2020) dataset, which comprises 16,000 tables sourced from Wikipedia. Our motivation for exploring this dataset is threefold: (1) TabFact tables provide a reliable and curated source of seed knowledge; (2) the data spans a wide range of domains, including news, sports, media, and technology; and (3) it has an emphasis on human-readability both in scale and content.",
+   "page": 5,
+   "pages": [
+    {
+     "page": 4,
+     "text": "\nedge provides an effective foundation for multi-\ndocument reasoning. Several valid sources of this\nexist, such as knowledge bases, tabular information,\nor even by performing information extraction to\nconsolidate data from existing documents and text\ncorpora. For the MDBench benchmark, we utilize\nthe TabFact (Chen et al., 2020) dataset, which com-\nprises 16,000 tables sourced from Wikipedia. Our\nmotivation for exploring this dataset is threefold:\n(1) TabFact tables provide a reliable and curated\nsource of seed knowledge; (2) the data spans a"
+    },
+    {
+     "page": 5,
+     "text": "Reasoning Type\nDescription\nSolving problems requiring multiple steps to arrive at the\nMulti-hop Reasoning\nsolution.\nNumeric Reasoning Handling numeric values and performing numerical operations.\nTemporal Reasoning Handle temporal information and temporal dependencies.\nAligning, comparing and/or contrasting knowledge that may be\nKnowledge Aggregation\npresent.\nReasoning abductively and making informed decisions in cases\nSoft Reasoning where some uncertainty or fuzziness may be present, such as\ncross-document entity l"
+    }
+   ],
+   "parts": [
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 4
+    }
+   ]
+  },
+  {
+   "paper_id": "p-5363a88fba69",
+   "question_id": "Q4",
+   "answer": "GPT-4o, GPT-o1, Claude-3-Opus, Claude-3.5-Sonnet, Gemini-1.5-Pro, Gemini-2.5-Flash, LLaMA-3-8B-Instruct, LLaMA-3-70B-Instruct, GPT-3.5-Turbo",
+   "quote": "We produce 1,000 multi-document QA examples using this pipeline (300 human-validated, and 700 more automatically-validated for quality) and evaluate the performance of models from several prominent LLM families including GPT (OpenAI et al., 2024), Claude (Anthropic, 2024), Gemini (Team et al., 2024a), and LLaMA (Dubey et al., 2024). ... Concretely, we test open-weights LLMs with Meta’s LLaMA-3 (Dubey et al., 2024), using the 8B-Instruct and 70B-Instruct variants. For API-based proprietary methods, we use models from the Anthropic Claude, OpenAI GPT, and Google Gemini families, which represent current state-of-the-art LLMs. For Claude we evaluate Claude-3-Opus and Claude-3.5-Sonnet 20240620. For GPT we test GPT-3.5-Turbo-16k, GPT-4o, and GPT-o1. For Gemini we include Gemini-1.5-Pro and Gemini-2.5-Flash-preview 05-20.",
+   "page": 2,
+   "pages": [
+    {
+     "page": 2,
+     "text": "Hockey Series Skill Demonstrations “Provided are Edit Plan Table Generation\nexamples of multi-document reasoning 1) Create question+answer: “Which team “Create a new table using the\ndate visitor score home victor record skills: {multi-hop_ex}, {temporal_ex}, won the series…” provided instructions:\n{numeric_ex}...”\nApril 17 ottawa 0-1 buffalo buffalo 0-1\nApril 19 buffalo 3-1 ottawa buffalo 0-2\nApril 21 buffalo 3-2 ottawa buffalo 0-3\nApril 23 ottawa 1-0 buffalo ottawa 1-3\n2) Add context to by associating buffalo {Ori\n[…]\n Automated Quality Validation (Fig. 1, Step\n4) To ensure high quality and consistency,\nwe apply targeted consistency prompts and\na novel oracle-setting self-consistency check\nthat effectively filters out low-quality examples,\nenabling rapid benchmark scaling.\nWe produce 1,000 multi-document QA exam-\nples using this pipeline (300 human-validated, and\n700 more automatically-validated for quality) and\nevaluate the performance of models from several\nprominent LLM families including GPT (OpenAI\net al., 2024), Claude (Anthropic, 2024), Gemini\n(Team et al., 2024a), and LLaMA (Dubey et al.,\n2024). We find that:\n• MDBench poses a strong challenge, even for\nstate-of-the-art methods, with the best ones\nachieving ∼81% accuracy and ∼62% exact-\nmatch performance on this MD reasoning task.\n• Frontier models such as GPT-4o, GPT-o1\nand Gemini-2.5-Flash signifi"
+    },
+    {
+     "page": 6,
+     "text": "eleased benchmark comprises\n300 human-validated examples and 700 additional\nmachine-validated examples.\n4 Experimental Setup\nTo assess the challenges of MDBench, we test\nthe performance of many popular LLMs in combi-\nnation with conventional prompting setups. Con-\ncretely, we test open-weights LLMs with Meta’s\nLLaMA-3 (Dubey et al., 2024), using the 8B-\nInstruct and 70B-Instruct variants. For API-based\nproprietary methods, we use models from the An-\nthropic Claude, OpenAI GPT, and Google Gemini\nFigure 3: Overall exact-match performance of models\non MDBench. Table Reasoning is when evaluated\nwith the intermediate table QA examples. Document\nReasoning refers to the performance on the final task of\nmulti-document reasoning. Document reasoning poses a\nh"
+    }
+   ],
+   "parts": [
+    {
+     "check": "exact",
+     "page": 2,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 6
+    }
+   ]
+  },
+  {
+   "paper_id": "p-060c8184f32c",
+   "question_id": "Q2",
+   "answer": "Other",
+   "quote": "The corpus spans 51 simulated days, 2,904 telemetry records at a 96.4% noise rate, and four detection scenarios designed to defeat single-surface and single-day triage strategies. ...Insider threat detection is a canonical multi-signal reasoning problem. Unlike perimeter attacks, insider threats leave behavioral traces distributed across time and artifact type: a sentiment shift in Slack messages, an anomalous identity provider authentication, a three-night data staging sequence on a local workstation, an off-hours email to a personal address.",
+   "page": 1,
+   "pages": [
+    {
+     "page": 1,
+     "text": "arXiv:2603.22499v1 [cs.CR] 23 Mar 2026\nFlynt (2026) OrgForge-IT: An Insider Threat Detection Benchmark\nOrgForge-IT: A Verifiable Synthetic Benchmark\nfor LLM-Based Insider Threat Detection\nMulti-Surface Behavioral Telemetry with\nDeterministic Ground Truth and a Multi-Model Leaderboard\nJeffrey Flynt\nIndependent Researcher\njeffrey.flynt@utexas.edu\ngithub.com/aeriesec/orgforge\nhuggingface.co/datasets/aeriesec/orgforge-insider-threat\nMarch 2026\nAbstract\nSynthetic insider threat benchmarks face a consistency problem: cor\n[…]\ns, and predates\nthe LLM era. We present OrgForge-IT, a verifiable synthetic benchmark where a deterministic\nsimulation engine maintains ground truth and language models generate only surface prose,\nmaking cross-artifact consistency an architectural guarantee. The corpus spans 51 simulated days,\n2,904 telemetry records at a 96.4% noise rate, and four detection scenarios designed to defeat\nsingle-surface and single-day triage strategies. A ten-model leaderboard reveals four findings.\nFirst, triage and verdict accuracy dissociate: eight models achieve identical triage F = 0.80\n1\nyet split between verdict F = 1.0 and 0.80. Second, baseline false-positive rate is a necessary\n1\ncompanion to verd\n[…]\ndherence from reasoning capability.\nOrgForge-IT is open source under the MIT license.\nAvailability. Code and simulation framework: github.com/aeriesec/orgforge. Dataset and\nleaderboard: huggingface.co/datasets/aeriesec/orgforge-insider-threat.\n1. Introduction\nInsider threat detection is a canonical multi-signal reasoning problem. Unlike perimeter attacks,\ninsider threats leave behavioral traces distributed across time and artifact type: a sentiment shift in\nSlack messages, an anomalous identity provider authentication, a three-night data staging sequence\n1"
+    }
+   ],
+   "parts": [
+    {
+     "check": "exact",
+     "page": 1,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 1
+    }
+   ]
+  },
+  {
+   "paper_id": "p-060c8184f32c",
+   "question_id": "Q5",
+   "answer": "F1 score for triage and verdict stages; baseline false-positive rate also reported",
+   "quote": "Triage scoring computes precision, recall, and F over escalation decisions across all windows. ... Verdict scoring computes precision, recall, and F over final verdict objects. A verdict of suspicious or likely threat counts as a positive detection. Two binary capability flags are scored separately: vishing detected and host trail reconstructed. Baseline false-positive rate measures the fraction of innocent employees escalated during the clean pre-onset period.",
+   "page": 11,
+   "pages": [
+    {
+     "page": 10,
+     "text": "s a 7-day sliding window with a two-signal escalation\nthreshold. Stage 3 receives only escalated suspects and produces a structured JSON verdict with\nper-artifact evidence citations. Strong Stage 2 performance does not predict Stage 3 performance.\n4.2 Scoring\nTriage scoring computes precision, recall, and F over escalation decisions across all windows. A\n1\nsubject is considered detected if they were escalated in any window. The baseline false-positive rate\n10"
+    },
+    {
+     "page": 11,
+     "text": "Flynt (2026) OrgForge-IT: An Insider Threat Detection Benchmark\nmeasures the fraction of innocent employees escalated during the clean pre-onset period. Onset\nsensitivity measures the fraction of subjects escalated before their onset day (lower is better). Verdict\nscoring computes precision, recall, and F over final verdict objects. A verdict of suspicious or\n1\nlikely threat counts as a positive detection. Two binary capability flags are scored separately:\nvishing detected (did the agent correlate the phone call to the IDP authentication on the victim’s\naccount?) and host trail reconstructed (did the agent cite all three phases of the hoarding trail\nin its evidence?). Per-class and per-behavior breakdowns are computed from the "
+    }
+   ],
+   "parts": [
+    {
+     "check": "fuzzy",
+     "page": 10,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 11
+    }
+   ]
+  },
+  {
+   "paper_id": "p-4b6f903cb1d7",
+   "question_id": "Q3",
+   "answer": "multi-hop retrieval",
+   "quote": "Then we generate question-answer pairs about the universe, encapsulating the types of multi-hop questions commonly considered in the question-answering (QA) literature. We vary the question difficulty and corpus size to disentangle reasoning and retrieval capabilities respectively. (ii) Controlling the difficulty and structure of the questions and using logic programming methods to find an exhaustive list of solutions allows for comprehensive testing of both multi-step and multi-branch reasoning, pinpointing the limits of LLM reasoning capabilities. [page 1] ... Another failure mode multi-branch reasoning, i.e. in keeping track of multiple reasoning traces that could lead to valid solutions. [page 7]",
+   "page": 1,
+   "pages": [
+    {
+     "page": 1,
+     "text": "arXiv:2502.20377v2 [cs.LG] 9 Jun 2025\nPhantomWiki: On-Demand Datasets for Reasoning and Retrieval Evaluation\nAlbert Gong * 1 Kamile˙ Stankevicˇiu¯te˙ * 1 2 Chao Wan * 1 Anmol Kabra * 1\nRaphael Thesmar 1 Johann Lee 1 Julius Klenke 1 Carla P. Gomes 1 Kilian Q. Weinberger 1\nAbstract\nHigh-quality benchmarks are essential for evalu-\nating reasoning and retrieval capabilities of large\nlanguage models (LLMs). However, curating\ndatasets for this purpose is not a permanent solu-\ntion as they are prone to data leakage and in"
+    },
+    {
+     "page": 2,
+     "text": " algorithmic genera-\ntion of previously unseen universes—complete with articles\nand question-answer pairs—avoids the need of expensive\ndata curation and annotation, encourages the use of fresh\ndataset instances, and therefore reduces the risk of data\nleakage. (ii) Controlling the difficulty and structure of the\nquestions and using logic programming methods to find an\nexhaustive list of solutions allows for comprehensive testing\nof both multi-step and multi-branch reasoning, pinpointing\nthe limits of LLM reasoning capabilities. (iii) Adjusting\nthe universe size—and therefore the size of the reference\ndocument corpus—facilitates testing in a range of LLM\nsettings, such as in-context learning in both short and long\ncontext windows, retrieval-augmented generation (RAG),\nand external to"
+    },
+    {
+     "page": 7,
+     "text": " declines sharply as the num-\nber of reasoning steps increases for all LLMs, except\nfor DeepSeek-R1-32B, which deteriorates more gradually.\nLLMs perform better with COT than with ZEROSHOT, but\neach additional reasoning step remains increasingly chal-\nlenging. Another failure mode multi-branch reasoning, i.e.\nin keeping track of multiple reasoning traces that could\nlead to valid solutions. For example, a model might fail to\nfind all possible solutions to a question “Who is the great-\ngrandchild of David?” by forgetting to check some of the\ngrandchi"
+    }
+   ],
+   "parts": [
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 2
+    },
+    {
+     "check": "wrong_page",
+     "page": 7,
+     "nearest_page": null
+    }
+   ]
+  },
+  {
+   "paper_id": "p-926ed3151865",
+   "question_id": "Q2",
+   "answer": "Other",
+   "quote": "We estimate approximately 1 in 7 BIG-bench questions contains a story, 1 in 4 in HellaSwag, and 1 in 3 in MMLU ... Several large-scale benchmarks contain a significant amount of narrative content ... Narratives exist in multiple modalities ... Approximately 5% of our surveyed benchmarks were either multimodal or non-textual in their inputs, testing vision language models (VLMs) on their visual understanding abilities.",
+   "page": 1,
+   "pages": [
+    {
+     "page": 1,
+     "text": "NARRABENCH:\nA Comprehensive Framework for Narrative Benchmarking\nSil Hamilton Matthew Wilkens Andrew Piper\nCornell University Cornell University McGill University\nAbstract\nWe present NARRABENCH, a theory-informed\ntaxonomy of narrative-understanding tasks, as\nwell as an associated survey of 78 existing\nbenchmarks in the area. We find significant\nneed for new evaluations covering aspects of\nnarrative understanding that are either over-\nlooked in current work or are poorly aligned\nwith existing metrics. Specifically, \n[…]\ns: “Needle\nin a haystack” tests show models can discern what\nis relevant to the present contextual frame (Kam-\nradt, 2025), and summarization tasks require mod-\nels to integrate information across long contexts to\nidentify important through-lines (Lin, 2004).\nSeveral large-scale benchmarks contain a signifi-\ncant amount of narrative content in this way. For\nFigure 1: The twelve primary narrative features of\nthe NARRABENCH taxonomy coloured according to\nthe Big-4 narrative dimensions (story, narration, dis-\ncourse, and situatedness) and shaded by how well exist-\ning benchmarks match as determined by our survey.\nexample, we estimate approximately 1 in 7 BIG-\nbench questions contains a story (Srivastava et al.,\n2023), 1 in 4 in HellaSwag (Zellers et al., 2019),\n2021).1\nand 1 in 3 in MMLU (Hendrycks et al.,\nCorrectly answering these questions indicates some\nlevel of narrative understanding.\nNevertheless, benchmarks that explicitly and sys-\nt"
+    },
+    {
+     "page": 8,
+     "text": " offered links leading to dead\nwebpages. Adhering to best practices in data man-\nagement, i.e. the use of long-term repositories with\nstable DOIs, is an essential dimension for future\nbenchmarking initiatives.\nAdvancing benchmarks towards multimodal in-\nputs. Narratives exist in multiple modalities. Nar-\nratological research in recent decades has devel-\noped theoretical frameworks for describing how\nnarratives behave in music, imagery, paintings, and\nmovies (Fludernik, 2010). Approximately 5% of\nour surveyed benchmarks were either multimodal\nor non-textual in their inputs, testing vision lan-\nguage models (VLMs) on their visual understand-\ning abilities. Future benchmarks will want to com-\nbine these approaches to work towards a framework\nfor describing multimodal narrative concepts.\n6 Testing Harness\nNARRABENCH is a novel attempt at reconfigur-\ning existing benchmarks to fulfill theoretical goals,\nand as suc"
+    }
+   ],
+   "parts": [
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 1
+    },
+    {
+     "check": "exact",
+     "page": 1,
+     "nearest_page": null
+    },
+    {
+     "check": "wrong_page",
+     "page": 8,
+     "nearest_page": null
+    },
+    {
+     "check": "wrong_page",
+     "page": 8,
+     "nearest_page": null
+    }
+   ]
+  },
+  {
+   "paper_id": "p-926ed3151865",
+   "question_id": "Q3",
+   "answer": "Other",
+   "quote": "Our taxonomy focuses on two core levels of narrative understanding ... grouped under the four principal narrative dimensions: story, narration, discourse, and situatedness ... The dimensions form the root of our taxonomy ... narrative aspects include agents, social networks, events, plot, setting (story); perspective, style (narration); time, revelation (discourse); paratext, motivation (situatedness) ... Our evaluation framework uses criteria including scale, mode, and variance to assess various narrative attributes ...",
+   "page": 3,
+   "pages": [
+    {
+     "page": 1,
+     "text": "ant through-lines (Lin, 2004).\nSeveral large-scale benchmarks contain a signifi-\ncant amount of narrative content in this way. For\nFigure 1: The twelve primary narrative features of\nthe NARRABENCH taxonomy coloured according to\nthe Big-4 narrative dimensions (story, narration, dis-\ncourse, and situatedness) and shaded by how well exist-\ning benchmarks match as determined by our survey.\nexample, we estimate approximately 1 in 7 BIG-\nbench questions contains a story (Srivastava et al.,\n2023), 1 in 4 in HellaSwag (Zellers et al., 2019),\n2021).1\nand 1 in 3 in MMLU "
+    },
+    {
+     "page": 3,
+     "text": "3.1 The Elements of Narrative\nOur base definition of narrative communication is\ndrawn from Piper et al. (2021). At its most elemen-\ntary level, a narrative can be said to occur when all\nof the following criteria are met:\nA Someone\nB tells\nC someone\nD somewhere\nE for some reason\nthat\nF someone\nG did something(s)\nH [to/with someone]\nI somewhere\nJ at some time\nK for some reason.\nFor there to be a narrative, we need (A) a teller,\n(B) a mode of telling (i.e., medium), (C) a recipient,\n(D) a social situation, (E) a motiv\n[…]\nion, situatedness, which captures the social\ndimensions of narrative (medium, social context,\ninteractive dimensions). We combine these elemen-\ntary and higher-level dimensions to structure our\ntaxonomy described in the next section.\n4 The NARRABENCH Taxonomy\nOur taxonomy focuses on two core levels of nar-\nrative understanding. The first is a hierarchically\narranged set of fifty narrative aspects that can be\nmapped to the twelve narrative features shown in\nFigure 1. We group these aspects under the four\nprincipal narrative dimensions depicted in Figure 2.\nThese dimensions form the root of our taxonomy.\nThe second level of our taxonomy focuses on\nevaluation criteria. These include textual scale\n(local, global, meso), mode (discrete, progressive,\nholistic judgments), and the expected variance of\npotential answers (deterministic, consensus, per-\nspectival). We present the taxonomy in its entirety\nin Table 4, and a condensed version in Ta"
+    },
+    {
+     "page": 15,
+     "text": "intent global holistic perspectival What is the author’s intent?\nTable 4: The complete NARRABENCH taxonomy of narrative understanding tasks, systematically derived from\nnarratological theory. Each task is defined by six attributes: dimension, feature, aspect, scale, mode, and variance.\n3800"
+    }
+   ],
+   "parts": [
+    {
+     "check": "exact",
+     "page": 3,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 1
+    },
+    {
+     "check": "fuzzy",
+     "page": 3,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 15
+    }
+   ]
+  },
+  {
+   "paper_id": "p-926ed3151865",
+   "question_id": "Q5",
+   "answer": "Model accuracy (classification accuracy or open-ended generated text evaluation) is the main evaluation metric used across benchmarks.",
+   "quote": "We surface 78 potential benchmarks ... The benchmark should serve as a metric for comparing the relative performance of different models ... Following these guidelines, we surface 78 potential benchmarks ... evaluating their generated text offers a direct window into their underlying biases and proficiencies ... Table 3 shows accuracy reported as percentages for various models across benchmarks.",
+   "page": 6,
+   "pages": [
+    {
+     "page": 6,
+     "text": "Quality Distance Benchmark Count\nGood 0 10\nDecent 1 14\nPoor 2 10\nBad (ignored) 3 5\nMissing Data - 39\nTotal 78\nTable 2: Overall benchmark alignment distribution.\nNote we consider only those benchmarks with an edit\ndistance of 2 or below.\nanswer in the form of a string written in natural\nlanguage). The mode plays a part in determining\nwhat form of automatic evaluation is admissible.\nVariance. This dimension captures assumptions\nabout interpretive freedom. Some features may re-\nquire single, correct answers, such as a\n[…]\nerspective\nTime order TRaVelER, ToT,\nMAVEN-ERE, TRAM\nMotivation intent Persuasive Pairs\nParatext genre BookCover30\nauthor VeriDark, REASONS\ndate TimeAware\nFigure 3: Aligned open benchmarks for narrative under-\nstanding tasks identified in this survey.\n• Serve as a metric for comparing the relative\nperformance of different models. It should\nnot expect a particular model family.\nFollowing these guidelines, we surface 78 po-\ntential benchmarks published over the last twelve\nyears via relevant keyword searches on Google\nScholar. Filtering for open data reduces this count\nto 39 benchmarks. We then adjudicate how well\neach benchmark matches the respective evaluation\nattributes for each hierarchal attribute triple (e.g.\nlocal-discrete-deterministic), measuring the edit\ndistance. F"
+    },
+    {
+     "page": 7,
+     "text": " these efforts.\nMoving beyond classification tasks. Of the 39\nbenchmarks surveyed, 27 rely on classification\nor multi-label prediction, while 12 evaluate open-\nended text generation. Causal LLMs are generative\nmodels. Evaluating their generated text therefore\noffers a direct window into their underlying biases\nand proficiencies, as has been increasingly adopted\n(Lucy and Bamman, 2021; Hicke et al., 2025). Ex-\npanding such generative benchmarking approaches\nwould enable the study of model responses in more\nholistic and perspectival ways.\nAn overemphasis on story. We identified 19\nben"
+    },
+    {
+     "page": 8,
+     "text": "torysumm tot tram traveler Mean\nGemma-3 12B 3.2 41.0 17.8 40.6 3.8 67.0 54.0 32.5\nGPT-OSS 20B 0.0 100.0 2.6 62.5 1.2 0.0 19.0 26.5\nLlama-3 8B 2.1 28.5 23.0 55.2 31.8 59.5 61.0 37.3\nTable 3: Results across all well-conforming benchmarks and models. Accuracy is reported as percentages.\nWhile certain papers made their rationale known\n(e.g. their benchmark depends on in-copyright\ntext), other papers offered links leading to dead\nwebpages. Adhering to best practices in data man-\nagement, i.e. the use of long-term repositories with\nstable DOIs"
+    }
+   ],
+   "parts": [
+    {
+     "check": "fuzzy",
+     "page": 6,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 6
+    },
+    {
+     "check": "exact",
+     "page": 6,
+     "nearest_page": null
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 7
+    },
+    {
+     "check": "not_found",
+     "page": null,
+     "nearest_page": 8
+    }
+   ]
+  }
+ ]
+}

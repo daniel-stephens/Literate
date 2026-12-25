@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import random
 import time
+from pathlib import Path
 
 import pytest
 
 from literate.core.models import PageText
-from literate.core.quotes import FUZZY_RATIO, check_quote, normalise, partial_ratio
+from literate.core.quotes import (
+    FUZZY_RATIO,
+    check_quote,
+    normalise,
+    partial_ratio,
+    quote_parts,
+)
 
 LIGATURE_FI = chr(0xFB01)
 SOFT_HYPHEN = chr(0x00AD)
@@ -445,3 +453,82 @@ def test_a_dropped_number_led_sentence_is_not_bridged() -> None:
         "settings."
     )
     assert check_quote(quote, pages, 1).check == "not_found"
+
+
+# ---- the quotes not found in the 2026-12-25 benchmark eval (#656) ----------------------------
+
+RECORDED = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "review" / "unfound_quotes.json").read_text()
+)["quotes"]
+
+
+def test_the_recorded_fixture_has_the_twelve_quotes() -> None:
+    assert len(RECORDED) == 12
+    assert len({(q["paper_id"], q["question_id"]) for q in RECORDED}) == 12
+
+
+@pytest.mark.parametrize("row", RECORDED, ids=lambda q: f"{q['paper_id']}-{q['question_id']}")
+def test_a_recorded_quote_is_still_not_found_and_its_parts_say_why(row: dict) -> None:  # type: ignore[type-arg]
+    # none of the twelve is the paper's text: the model joined passages, left words out of the
+    # middle or reworded. The check is not loosened for them; the parts explain each failure.
+    pages = [PageText(**p) for p in row["pages"]]
+    assert check_quote(row["quote"], pages, row["page"]).check == "not_found"
+    parts = quote_parts(row["quote"], pages, row["page"])
+    assert [
+        {"check": p.check, "page": p.page, "nearest_page": p.nearest_page} for p in parts
+    ] == row["parts"]
+    assert any(p.check == "not_found" for p in parts)
+    for part in parts:
+        if part.nearest is not None:  # the nearest text is the paper's own: it checks
+            assert part.check == "not_found" and part.nearest in part.text
+            assert check_quote(part.nearest, pages, part.nearest_page or 0).check == "exact"
+
+
+def test_quote_parts_of_found_and_unfound_parts() -> None:
+    stitched = (
+        "We study how large language models reason ... retrieval-augmented generation in depth "
+        "... models never reason at all over anything"
+    )
+    first, second, third = quote_parts(stitched, PAGES, 1)
+    assert (first.check, first.page, first.nearest) == ("exact", 1, None)
+    assert (second.check, second.page) == ("wrong_page", 4)
+    assert (third.check, third.page, third.nearest) == ("not_found", None, None)  # no long run
+    # words left out of the middle: the longest run of the paper's own words, and its page
+    page = [
+        PageText(
+            page=7, text="Accuracy falls, as Smith (2020) found, once the inputs pass 32k tokens."
+        )
+    ]
+    (part,) = quote_parts("Accuracy falls once the inputs pass 32k tokens in every model.", page, 7)
+    assert (part.check, part.nearest, part.nearest_page) == (
+        "not_found",
+        "once the inputs pass 32k tokens",
+        7,
+    )
+    # equal runs on two pages: the cited page wins
+    same = "alpha beta gamma delta epsilon zeta"
+    twice = [PageText(page=1, text=same), PageText(page=2, text=same)]
+    (part,) = quote_parts(f"{same} and then something else entirely different", twice, 2)
+    assert (part.check, part.nearest, part.nearest_page) == ("not_found", same, 2)
+    assert quote_parts("...", PAGES, 1) == []
+
+
+def test_a_short_fragment_is_found_only_verbatim_as_the_check_has_it() -> None:
+    pages = [
+        PageText(page=1, text="We test long inputs in every model. Accuracy was 98%. The gain"),
+        PageText(page=2, text="was small. Recall was 71% overall."),
+    ]
+    near_miss = "We test long inputs in every model ... Accuracy was 99%"
+    assert check_quote(near_miss, pages, 1).check == "not_found"
+    first, second = quote_parts(near_miss, pages, 1)
+    assert first.check == "exact"
+    assert (second.check, second.page) == ("not_found", None)  # 0.93 alike, and still not found
+    # verbatim on the cited page, on a neighbour, and across the page break
+    for short, page in (("Accuracy was 98%", 1), ("Recall was 71%", 2), ("The gain was small", 1)):
+        quote = f"We test long inputs in every model ... {short}"
+        assert check_quote(quote, pages, 1).check == "exact"
+        _, part = quote_parts(quote, pages, 1)
+        assert (part.check, part.page) == ("exact", page)
+    # a short quote that is not elided is checked whole, as check_quote checks it
+    (whole,) = quote_parts("Accuracy was 99%", pages, 1)
+    assert whole.check == check_quote("Accuracy was 99%", pages, 1).check

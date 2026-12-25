@@ -88,6 +88,22 @@ class QuoteResult(BaseModel):
     """The best :func:`partial_ratio` seen (1.0 for an exact match)."""
 
 
+class QuotePart(BaseModel):
+    """One part of a quote (the whole quote, or a fragment between ellipses) and where it is."""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    """The part as quoted, normalised."""
+    check: QuoteCheck
+    page: int | None = None
+    """Where the part was found (``None`` for ``not_found``)."""
+    nearest: str | None = None
+    """For a part not found: the longest run of its words that is verbatim on some page, when it
+    has :data:`MIN_PIECE` characters or more. It shows where the quote leaves the paper's text."""
+    nearest_page: int | None = None
+
+
 def normalise(text: str) -> str:
     """``text`` made comparable: NFKC, hyphenation joined, quotes and dashes unified, one space."""
     text = unicodedata.normalize("NFKC", text)
@@ -150,6 +166,76 @@ def check_quote(quote: str, pages: Sequence[PageText], page: int) -> QuoteResult
         return QuoteResult(check="not_found")  # a short fragment ("99% accuracy") is not there
     results = [_check_needle(f, texts, page) for f in long]
     return min(results, key=lambda r: (_RANK[r.check], r.ratio))
+
+
+def quote_parts(quote: str, pages: Sequence[PageText], page: int) -> list[QuotePart]:
+    """``quote`` part by part, to tell its author what failed (the review agent's repair run).
+
+    The parts are the fragments between ellipses (one part for a quote without any), each checked
+    as :func:`check_quote` checks a fragment: a fragment of an elided quote shorter than
+    :data:`MIN_FRAGMENT` is found only when it is verbatim on the cited page or a page next to it
+    (``exact``), never by a fuzzy match, which would pass ``99%`` for the page's ``98%``. A part
+    that is ``not_found`` carries the longest run of its words found verbatim on a page, the cited
+    page preferred. This explains a result; it never decides one: :func:`check_quote` stays the
+    check.
+    """
+    texts = {p.page: _squash(normalise(p.text)) for p in pages}
+    trimmed = _FRAMING_ELLIPSIS.sub("", normalise(quote))
+    parts: list[QuotePart] = []
+    pieces = [p.strip() for p in _ELLIPSIS.split(trimmed)]
+    for piece in pieces:
+        if not _WORD.search(piece):
+            continue
+        needle = _squash(piece)
+        if len(pieces) > 1 and len(needle) < MIN_FRAGMENT:
+            near = (page, page - 1, page + 1)
+            on = next((n for n in near if needle in texts.get(n, "")), None)
+            if on is None and needle in "".join(texts.get(n, "") for n in sorted(near)):
+                on = page  # across a page break, as check_quote's joined pages find it
+            result = QuoteResult(check="not_found" if on is None else "exact", page=on)
+        else:
+            result = _check_needle(needle, texts, page)
+        nearest: tuple[str, int] | None = None
+        if result.check == "not_found":
+            nearest = _longest_verbatim(piece, texts, page)
+        parts.append(
+            QuotePart(
+                text=piece,
+                check=result.check,
+                page=result.page,
+                nearest=None if nearest is None else nearest[0],
+                nearest_page=None if nearest is None else nearest[1],
+            )
+        )
+    return parts
+
+
+def _longest_verbatim(piece: str, texts: dict[int, str], page: int) -> tuple[str, int] | None:
+    """The longest run of whole words of ``piece`` that is verbatim on one page, and that page;
+    ``None`` when no run has :data:`MIN_PIECE` characters (as compared). Among equal runs the
+    cited page wins, then the lowest page."""
+    words = piece.split()
+    squashed = [_squash(w) for w in words]
+    order = sorted(texts, key=lambda n: (n != page, n))
+
+    def where(first: int, last: int) -> int | None:
+        needle = "".join(squashed[first:last])
+        return next((n for n in order if needle in texts[n]), None)
+
+    best: tuple[int, int, int, int] | None = None  # length, first, last, page
+    last = 0
+    for first in range(len(words)):
+        last = max(last, first)
+        while last < len(words) and where(first, last + 1) is not None:
+            last += 1  # a run without its first word is still on the page, so ``last`` never falls
+        size = len("".join(squashed[first:last]))
+        if last > first and (best is None or size > best[0]):
+            found = where(first, last)
+            if found is not None:
+                best = (size, first, last, found)
+    if best is None or best[0] < MIN_PIECE:
+        return None
+    return " ".join(words[best[1] : best[2]]), best[3]
 
 
 def _check_needle(needle: str, texts: dict[int, str], page: int) -> QuoteResult:

@@ -1638,13 +1638,21 @@ paper after the run; `answers_from_output` stays the final check (a repeated id 
 is refused there). Each found answer gets `check_quote`'s result. When any is `not_found` or
 `wrong_page`, one repair run follows (H6-18, `REPAIR_TURNS` turns): its message (`repair_message`)
 says which quotes failed and how, with each question, answer and quote, and shows the cited pages
-and their neighbours; its schema and rules are the review's for just those questions, so it cannot
-touch the others. A repaired answer replaces the first only when its check ranks higher
+and their neighbours. Under each quote it says what the check found part by part (`quote_parts`,
+#656): each fragment between ellipses with the page it is on, or that it is not in the paper in
+those words, with the longest run of its words that is the paper's own text and that run's page, so
+the agent can see where it joined passages, left words out or reworded. Its rules are the review's
+for just those questions, so it cannot touch the others; its schema (`REPAIR_OUTPUT_SCHEMA`) lets a
+quote over `MAX_QUOTE` (1,000 characters) through, and the stage drops that one draft
+(`repair_error` in the event) instead of the runtime failing the run and losing every other fix.
+The prompts ask for one passage of one or two sentences from one page, under `QUOTE_GUIDE` (400)
+characters, with nothing left out of its middle. A repaired answer replaces the first only when its check ranks higher
 (`not_found` < `wrong_page` < `fuzzy` < `exact`) or it is `found: false`; a failed or invalid repair
 keeps the first answers. Both runs are recorded and their cost is the paper's; `ReviewOutcome.repaired`
 counts the answers changed, and a `review.repaired` event lists, per failing question, the first
 quote, page and check, whether it was replaced, and what the repair gave (`repair_found`,
-`repair_check`; `None` when it gave nothing valid). One `Answer` per question is
+`repair_check`; `None` when it gave nothing valid) and `repair_error` (why its draft was dropped,
+else `None`). One `Answer` per question is
 appended by `review-agent` (not reported: `found: false`, answer `not reported`, no quote, page or
 check). A failure appends no answer, records `review.failed`, and leaves the checkpoint drafting.
 `Answer` now enforces rule 2: a found answer needs a quote and a page, a not-reported one has

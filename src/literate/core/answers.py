@@ -156,15 +156,20 @@ class DraftAnswer:
     page: int | None
 
 
-def answers_from_output(output: Any, protocol: Protocol) -> list[DraftAnswer]:
+def answers_from_output(
+    output: Any, protocol: Protocol, schema: dict[str, Any] | None = None
+) -> list[DraftAnswer]:
     """The agent's answers, one per protocol question, in protocol order.
+
+    ``schema`` is the schema the output was asked for when that is not
+    :data:`REVIEW_OUTPUT_SCHEMA` (the repair run's lets an overlong quote through, #656).
 
     Raises:
         AnswerError: the output breaks the schema; a question is missing, unknown or repeated; a
             found answer has no quote or page, or breaks its question's type.
     """
     try:
-        jsonschema.validate(output, REVIEW_OUTPUT_SCHEMA)
+        jsonschema.validate(output, REVIEW_OUTPUT_SCHEMA if schema is None else schema)
     except jsonschema.ValidationError as exc:
         raise AnswerError(f"invalid review output: {_short(exc)}") from exc
     questions = {q.id: q for q in protocol.extract_questions}

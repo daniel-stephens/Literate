@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from literate.core.answers import REVIEW_OUTPUT_SCHEMA, DraftAnswer
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.models import PageText, PaperRecord
@@ -20,12 +21,16 @@ from literate.stages.base import AGENT_RUN
 from literate.stages.review import (
     AGENT_ID,
     MAX_TEXT_CHARS,
+    REPAIR_PROMPT,
     REVIEW_FAILED,
     REVIEW_REPAIRED,
     SYSTEM_PROMPT,
     answer_paper,
     paper_message,
+    repair_message,
 )
+
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 HUMAN = "dana"
 PROTOCOL = Protocol(
@@ -175,7 +180,15 @@ def test_the_prompt_says_what_to_do_when_no_category_fits_and_what_a_page_is() -
         "A page is the number N of the [page N] marker before the quote, so it is 1 or more"
         in system
     )
-    assert "quote one continuous passage rather than joining passages with an ellipsis" in system
+    assert (
+        "quote one continuous passage from one page, of one or two sentences and under 400"
+        in system
+    )
+    assert 'do not join passages with an ellipsis ("...") or in any other way' in system
+    assert "with nothing left out from the middle: keep citations such as (Smith, 2020)" in system
+    repair = " ".join(REPAIR_PROMPT.split())
+    assert "under 400 characters, with no ellipsis" in repair
+    assert "a quote over 1000 characters is discarded" in repair
 
 
 def test_only_a_listed_other_gets_the_hint() -> None:
@@ -495,6 +508,7 @@ def test_a_quote_not_found_is_repaired_once(flow: ProjectFlow, tracker: CostTrac
                 "replaced": True,
                 "repair_found": True,
                 "repair_check": "exact",
+                "repair_error": None,
             }
         ],
     }
@@ -503,11 +517,89 @@ def test_a_quote_not_found_is_repaired_once(flow: ProjectFlow, tracker: CostTrac
     assert "- Q1 [text]: Which benchmark is used?\n  your answer: LongBench\n" in message
     assert '  your quote (page 1, not found on any page): "We evaluate GPT-5' in message
     assert "[page 1]\nWe introduce LongBench" in message and "[page 2]\nAll code" in message
+    assert (
+        '  - "We evaluate GPT-5 on a million tokens": not in the paper in these words\n' in message
+    )
     assert "[page 3]" not in message  # only the cited page and its neighbours
     assert "Q2 [" not in message  # questions whose quotes checked are not asked again
     rules = runtime.tasks[1].output_rules
     assert rules["properties"]["answers"]["minItems"] == 1
     assert rules["properties"]["answers"]["items"]["properties"]["question_id"] == {"enum": ["Q1"]}
+
+
+def _recorded(paper: str, question: str) -> tuple[DraftAnswer, list[PageText]]:
+    """One of the quotes of the 2026-12-25 benchmark eval that were not found (#656)."""
+    data = json.loads((FIXTURES / "review" / "unfound_quotes.json").read_text())
+    (row,) = (q for q in data["quotes"] if (q["paper_id"], q["question_id"]) == (paper, question))
+    draft = DraftAnswer(question, True, row["answer"], row["quote"], row["page"])
+    return draft, [PageText(**p) for p in row["pages"]]
+
+
+def test_the_repair_message_says_what_the_check_found_part_by_part() -> None:
+    protocol = PROTOCOL.model_copy(update={"questions": (Question(id="Q2", text="Which texts?"),)})
+    paper = PaperRecord(id="p-c38117573f6f", title="WhodunitBench", source="upload")
+    # a quote stitched from four passages of three pages, the first reworded
+    draft, pages = _recorded("p-c38117573f6f", "Q2")
+    message = repair_message(protocol, paper, pages, [(draft, "not_found")])
+    assert (
+        '  - "WhodunitBench is rooted from murder mystery games": not in the paper in these '
+        "words; the longest stretch of it that is the paper's own text, on page 2, is "
+        '"rooted from murder mystery games"\n'
+    ) in message
+    assert '  - "players need to perceive multimodal information' in message
+    assert 'image clues": found on page 2\n' in message
+    assert 'competitive arena": found on page 4, not page 2\n' in message
+    assert '  - "Clues are the pieces of information necessary to solve' in message
+    assert '…": found on page 14, not page 2\n' in message  # a long part is cut
+    # one passage with words left out of its middle: where the paper's own text stops
+    draft, pages = _recorded("p-926ed3151865", "Q2")
+    message = repair_message(protocol, paper, pages, [(draft, "not_found")])
+    assert (
+        "the paper's own text, on page 1, is "
+        '"estimate approximately 1 in 7 BIG-bench questions contains a"'
+    ) in message
+    # a long verbatim stretch keeps its end, which is where the quote left the paper
+    draft, pages = _recorded("p-5363a88fba69", "Q2")
+    message = repair_message(protocol, paper, pages, [(draft, "not_found")])
+    assert '(2) the data spans a"\n' in message
+    assert 'on page 4, is "For the MDBench benchmark, we utilize th […] ' in message
+
+
+def test_an_overlong_repair_quote_loses_only_its_own_fix(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # in the eval, one quote over the limit failed the whole repair run and lost every other fix
+    made_up_2 = {**_output()["answers"][1], "quote": "The code will never be released", "page": 2}
+    long = {**_output()["answers"][1], "quote": "All code and data are released " * 40, "page": 2}
+    assert len(long["quote"]) > 1000
+    runtime = FakeRuntime(
+        _scripted(
+            FakeTurn.final(_output(Q1=MADE_UP, Q2=made_up_2)),
+            FakeTurn.final(_repair(Q1=FIXED, Q2=long)),
+        ),
+        tracker,
+    )
+    outcome = answer_paper(flow, runtime, tracker, "p-long")
+    assert outcome.ok and outcome.repaired == 1 and len(runtime.tasks) == 2
+    q1, q2, _ = flow.store.read("answers")
+    assert (q1.quote, q1.quote_check) == (FIXED["quote"], "exact")
+    assert (q2.quote, q2.quote_check) == (made_up_2["quote"], "not_found")  # the first one stays
+    (event,) = _events(flow, REVIEW_REPAIRED)
+    by_id = {q["question_id"]: q for q in event.data["questions"]}
+    assert by_id["Q1"]["replaced"] and by_id["Q1"]["repair_error"] is None
+    assert by_id["Q2"] == {
+        "question_id": "Q2",
+        "quote": made_up_2["quote"],
+        "page": 2,
+        "check": "not_found",
+        "replaced": False,
+        "repair_found": None,
+        "repair_check": None,
+        "repair_error": "the quote is longer than 1000 characters",
+    }
+    assert runtime.tasks[0].output_schema == REVIEW_OUTPUT_SCHEMA  # the first run's limit stays
+    items = runtime.tasks[1].output_schema["properties"]["answers"]["items"]
+    assert items["properties"]["quote"]["maxLength"] == 20_000
 
 
 def test_a_wrong_page_quote_is_repaired_too(flow: ProjectFlow, tracker: CostTracker) -> None:
