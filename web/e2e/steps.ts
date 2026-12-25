@@ -50,7 +50,11 @@ export async function approveProtocol(page: Page): Promise<void> {
   await expect(chat.getByText("Tell the agent about your review.")).toBeVisible();
   await chat.getByRole("textbox", { name: "Message" }).fill("How are LLMs evaluated on long documents?");
   await chat.getByRole("button", { name: "Send" }).click();
-  await expect(chat.getByText("Which years should the review cover?")).toBeVisible();
+  // the agent restates the answer and holds its question for the person's yes (H9-1d2); the page
+  // has no button for the yes until H9-1d's page half, and the draft does not need it
+  await expect(
+    chat.getByText("A map of how LLMs are evaluated on long documents. Is that right?"),
+  ).toBeVisible();
   await chat.getByRole("button", { name: "Draft the protocol" }).click();
   await expectPlace(page, "Scoping", "scoping · awaiting review");
   const protocol = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Protocol v1" }) });

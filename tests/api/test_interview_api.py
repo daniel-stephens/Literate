@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 
 from literate.runtime.fake import FakeTurn
 from literate_server import members
-from tests.api.backends import ApiBackend
+from tests.api.backends import TEST_USER, ApiBackend
 from tests.api.test_explore_api import HUMAN, Factory, _wait
 from tests.stages.test_scoping import _output as scoping_output
 
@@ -32,10 +32,13 @@ def client(backend: ApiBackend, tmp_path: Path, factory: Factory) -> TestClient:
     return client
 
 
-def test_talk_then_draft_then_revise(client: TestClient, factory: Factory) -> None:
+def test_talk_then_draft_then_revise(
+    backend: ApiBackend, client: TestClient, factory: Factory
+) -> None:
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json() == {
         "understanding": [],
         "ready": False,
+        "pending": False,
         "questions_asked": 0,
         "question_limit": 10,
     }
@@ -51,14 +54,29 @@ def test_talk_then_draft_then_revise(client: TestClient, factory: Factory) -> No
     ]
     talked = client.post("/projects/demo/checkpoints/scoping/talk", json={"text": "Benchmarks."})
     assert talked.status_code == 200
-    assert talked.json()["reply"] == "Noted.\n\nWhich years?" and talked.json()["ready"] is False
+    assert talked.json()["reply"] == "Noted. Is that right?" and talked.json()["ready"] is False
+    assert talked.json()["pending"] == "Which years?"
     assert talked.json()["questions_asked"] == 1 and talked.json()["question_limit"] == 10
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json() == {
         "understanding": [{"label": "Topic", "value": "Multi-party QA"}],
         "ready": False,
+        "pending": True,
         "questions_asked": 1,
         "question_limit": 10,
     }
+    # the person agrees: their yes and the held question are posted, once, in their name
+    confirmed = client.post("/projects/demo/checkpoints/scoping/confirm", json={"by": "someone"})
+    assert confirmed.status_code == 200 and confirmed.json() == {"question": "Which years?"}
+    again = client.post("/projects/demo/checkpoints/scoping/confirm", json={"by": HUMAN})
+    assert again.json() == {"question": None}
+    messages = client.get("/projects/demo/chat").json()["messages"]
+    assert [(m["role"], m["text"]) for m in messages[-2:]] == [
+        ("user", "Yes, that's right."),
+        ("agent", "Which years?"),
+    ]
+    assert client.get("/projects/demo/checkpoints/scoping/understanding").json()["pending"] is False
+    events = backend.open("demo").read("events")
+    assert [e.by for e in events if e.kind == "scoping.confirmed"] == [TEST_USER]  # the session's
     assert client.get("/projects/demo").json()["status"] == "not_started"
 
     factory.turns = [FakeTurn.final(scoping_output())]
