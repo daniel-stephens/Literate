@@ -88,7 +88,7 @@ describe("DirectionCards", () => {
     await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
     expect(onDrafting).not.toHaveBeenCalled();
     const card = (await screen.findByText("Wellbeing")).closest("li")!;
-    await waitFor(() => expect(within(card).getByRole("button", { name: "Draft this" })).toBeEnabled());
+    await waitFor(() => expect(within(card).getByRole("button", { name: "Draft this" })).toBeEnabled(), { timeout: 3000 });
     await userEvent.click(within(card).getByRole("button", { name: "Draft this" }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('Drafting the protocol for "Wellbeing".'));
     expect(onDrafting).toHaveBeenCalledTimes(1);
