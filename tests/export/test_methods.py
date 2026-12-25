@@ -438,6 +438,30 @@ def test_the_registration_sentence_tells_unsaid_from_not_registered(store: Proje
     assert "No registration of the protocol is recorded." not in text
 
 
+def test_a_guide_adopted_before_a_criteria_amendment_is_not_called_never_adopted(
+    store: ProjectStore, tmp_path: Path
+) -> None:
+    """#761: with the criteria amended after the adoption, no guide is in force, but one was
+    adopted: methods.md must not say none was, as the checklist's item 8 says one was."""
+    from literate.core.protocol import Criterion
+
+    text, _ = methods(store)
+    assert "No screening guide was adopted" not in text  # the fixture's guide is in force
+    amended = PROTOCOL.model_copy(
+        update={"exclusion": (Criterion(id="E9", text="Not peer reviewed"),)}
+    )
+    store.write_version("protocol", protocol_to_yaml(amended))
+    store.update_meta(protocol_version=3)
+    # screened again under the new criteria, or the section says only that nothing was screened
+    again = _d("p-1", "include", HUMAN).model_copy(update={"protocol_version": 3})
+    store.append("decisions", again)
+    text, _ = methods(store)
+    assert "A screening guide was adopted under earlier criteria." in text
+    assert "No screening guide was adopted" not in text
+    empty = ProjectStore.create(tmp_path / "other", "none", "None", "scoping")
+    assert "A screening guide was adopted under earlier criteria" not in methods(empty)[0]
+
+
 def test_a_stage_not_run_is_stated_as_not_run(tmp_path: Path) -> None:
     store = ProjectStore.create(tmp_path, "empty", "Empty", "scoping")
     store.create_search_run(SearchRun(run_id="imp", database="ACM DL", query="q", kind="import"))
