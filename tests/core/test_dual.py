@@ -303,3 +303,27 @@ def test_the_screeners_sentence_says_what_the_agent_learned_from() -> None:
     assert "the agent's screening guide learns from the same person's labels" in with_guide
     assert without.startswith("Screeners") and without.endswith("The counts say what was done.")
     assert screeners_text(1) == screeners_text(1, guide_adopted=True)  # one reviewer: no claim
+
+
+def test_a_filter_runs_outcome_carries_no_counts_in_a_two_reviewer_review(tmp_path: Path) -> None:
+    """#415: the outcome is the job's result, and its counts are the agent's verdicts by
+    decision; one reviewer sees them, two do not, on every path a run returns by."""
+    from literate.runtime.cost import CostTracker
+    from literate.runtime.fake import FakeRuntime
+    from literate.stages.filter import _stop, run_filter, shown_counts
+
+    counts = {"include": 2, "exclude": 3, "unsure": 1}
+    outcomes = {}
+    for kind in ("systematic", "scoping"):
+        flow = project(tmp_path / kind, kind, slug=kind)
+        agent_screens(flow, {p: a for p, (a, _) in FIXTURE.items()})
+        assert shown_counts(flow.store, counts) == ({} if kind == "systematic" else counts)
+        tracker = CostTracker(flow.store, budget_usd=5.0)
+        early = run_filter(flow, FakeRuntime([], tracker), tracker)  # returns before screening
+        if flow.machine.status != "drafting":
+            flow.start_drafting("filter", by=FILTER_AGENT)
+        stopped = _stop(flow, "budget", "budget: none left", 0, 0.0)
+        outcomes[kind] = (early.counts, stopped.counts)
+        assert early.stop_reason != "completed", early.stop_reason
+    assert outcomes["systematic"] == ({}, {})
+    assert outcomes["scoping"] == (counts, counts)
