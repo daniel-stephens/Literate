@@ -298,8 +298,62 @@ describe("Review page", () => {
     await userEvent.keyboard("{Escape}"); // in the note: leaves the field, keeps the panel and the text
     expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
     expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3v j");
+    // the note is not saved: Escape asks first (#316), and a second Escape stays
     await userEvent.keyboard("{Escape}");
+    const asked = await within(panel).findByRole("alertdialog", { name: "Unsaved work" });
+    expect(asked).toHaveTextContent("Your note is not saved.");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(within(panel).queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3v j");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await within(panel).findByRole("button", { name: "Leave without saving" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("asks before Next drops a typed note or an answer being written (#316)", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.type(await within(panel).findByLabelText("Note on this paper"), " again");
+    await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    // still on this answer, with the text, until the person says
+    expect(await within(panel).findByRole("alertdialog")).toHaveTextContent("Your note is not saved.");
+    await userEvent.click(within(panel).getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3 again");
+    // an open correction is named too
+    await userEvent.click(within(panel).getByRole("button", { name: /Correct|Answer it yourself/ }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    expect(await within(panel).findByRole("alertdialog")).toHaveTextContent("Your answer and your note are not saved.");
+    await userEvent.click(within(panel).getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument());
+  });
+
+  it("moves on without asking when nothing is unsaved", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await within(panel).findByLabelText("Note on this paper");
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps a typed note when the person looks at another stage and comes back (#316)", async () => {
+    const calls = server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.type(await within(panel).findByLabelText("Note on this paper"), " again");
+    const rail = screen.getByRole("navigation", { name: "Review stages" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Gather" })); // the panel covers the rail
+    // the page is kept, hidden, and its keys are off: "v" verifies nothing from another stage
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    (document.activeElement as HTMLElement).blur(); // a browser takes focus from a hidden field; jsdom does not
+    await userEvent.keyboard("v");
+    expect(calls.some((c) => c.path.endsWith("/answers/verify"))).toBe(false);
+    fireEvent.click(within(rail).getByRole("button", { name: "Review" }));
+    const back = await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ });
+    expect(within(back).getByLabelText("Note on this paper")).toHaveValue("Check table 3 again");
   });
 
   it("closes on a click on the backdrop, not when a selection ends outside the panel", async () => {

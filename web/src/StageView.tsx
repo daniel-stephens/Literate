@@ -95,6 +95,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [notice, setNotice] = useState<string | null>(null);
   // edits of the query plan are open on the Gather page and not saved (#243)
   const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
+  const [reviewUnsaved, setReviewUnsaved] = useState(false); // unsaved work on the Review page (#316)
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -416,14 +417,20 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             />
           )}
 
-          {viewing === "review" && stageIndex(checkpoint) >= stageIndex("review") && (
-            <ReviewPage
-              slug={slug}
-              person={person}
-              status={status}
-              revision={revision}
-              onChanged={() => setRevision((n) => n + 1)}
-            />
+          {/* kept mounted, hidden, while an answer or a note is typed and not saved: choosing another
+              stage and coming back keeps the work (#316). The wrapper takes no part in the layout. */}
+          {(viewing === "review" || reviewUnsaved) && stageIndex(checkpoint) >= stageIndex("review") && (
+            <div hidden={viewing !== "review"} style={viewing === "review" ? { display: "contents" } : undefined}>
+              <ReviewPage
+                slug={slug}
+                person={person}
+                status={status}
+                revision={revision}
+                onChanged={() => setRevision((n) => n + 1)}
+                active={viewing === "review"}
+                onUnsaved={setReviewUnsaved}
+              />
+            </div>
           )}
 
           {viewing === "appraisal" && stageIndex(checkpoint) >= stageIndex("appraisal") && (
