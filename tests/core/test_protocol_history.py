@@ -100,7 +100,8 @@ def test_records_are_counted_under_the_version_they_were_made_under(tmp_path: Pa
     assert v1.records.searches == 1  # not the pilot count, nor a run skipped or failed
     assert v1.records.fulltext.people == 0 and v1.records.appraisals.agent == 0
 
-    # an amendment of a question: v2 is in force; v1's screening stands, its answers do not
+    # an amendment of Q2: v2 is in force; v1's screening stands, and of its answers only Q2's
+    # no longer count
     questions = [q.model_dump() for q in PROTOCOL.questions]
     questions[1] = {**questions[1], "text": "Is the code or the data released?"}
     amendment = amend_protocol(flow, _text(questions=questions), "Data counts too.", by=HUMAN)
@@ -177,9 +178,12 @@ def test_each_stages_records_are_split_by_version_and_by_who_made_them(tmp_path:
     _to_review(flow)
     store = flow.store
     before = protocol_history(store)[0].records
+    added = [q.model_dump() for q in PROTOCOL.questions]
+    added.append({"id": "Q4", "text": "Which model sizes?", "answer_type": "text"})
+    amend_protocol(flow, _text(questions=added), "Sizes too.", by=HUMAN)  # a real second version
     made = {  # version -> stage -> (by the agent, by people)
         1: {"screening": (2, 0), "fulltext": (1, 2), "answers": (0, 3), "appraisals": (2, 1)},
-        7: {"screening": (1, 1), "fulltext": (3, 0), "answers": (2, 1), "appraisals": (0, 2)},
+        2: {"screening": (1, 1), "fulltext": (3, 0), "answers": (2, 1), "appraisals": (0, 2)},
     }
     agents = {
         "screening": "filter-agent",
@@ -229,12 +233,9 @@ def test_each_stages_records_are_split_by_version_and_by_who_made_them(tmp_path:
     assert (v1.fulltext.agent, v1.fulltext.people) == (1, 2)
     assert (v1.answers.agent, v1.answers.people) == (0, 3)
     assert (v1.appraisals.agent, v1.appraisals.people) == (2, 1)
-    # the records made under version 7 are counted under it alone (it has no protocol text, so
-    # it is not a version the history lists)
-    from literate.core.protocol_history import _records
-
-    v7 = _records(store)[7]
-    assert (v7.screening.agent, v7.screening.people) == (1, 1)
-    assert (v7.fulltext.agent, v7.fulltext.people) == (3, 0)
-    assert (v7.answers.agent, v7.answers.people) == (2, 1)
-    assert (v7.appraisals.agent, v7.appraisals.people) == (0, 2)
+    # the records made under v2 are counted under it alone
+    v2 = protocol_history(store)[1].records
+    assert (v2.screening.agent, v2.screening.people) == (1, 1)
+    assert (v2.fulltext.agent, v2.fulltext.people) == (3, 0)
+    assert (v2.answers.agent, v2.answers.people) == (2, 1)
+    assert (v2.appraisals.agent, v2.appraisals.people) == (0, 2)
