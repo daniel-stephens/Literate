@@ -1,0 +1,98 @@
+{
+  "slug": "eval-replication-20261225-v3r1",
+  "model": "gpt-4.1-mini",
+  "runtime": "openai",
+  "seed": 0,
+  "max_usd": 1.0,
+  "estimate_low_usd": 0.0162,
+  "estimate_high_usd": 0.0324,
+  "reviews": [
+    {
+      "key": "Radjenovic_2013",
+      "citation": "Radjenović, D., Heričko, M., Torkar, R. and Živkovič, A. (2013). Software fault prediction metrics: A systematic literature review. Information and Software Technology 55(8), 1397-1418. doi:10.1016/j.infsof.2013.02.009",
+      "records": 5935,
+      "included": 48,
+      "finds": 0.9792,
+      "concepts": [
+        "software metrics: metric* OR measure* OR indicator* OR feature* OR attribute* OR factor* OR code churn OR complexity OR coupling OR cohesion OR size OR lines of code OR loc OR object-oriented metrics OR process metrics OR traditional metrics OR software metric OR software measurement",
+        "fault prediction: fault OR defect OR bug OR error OR failure OR fault-proneness OR defect-proneness OR bug-proneness OR predict* OR classify OR model* OR estimate OR identify"
+      ],
+      "queries": [
+        "acm: TITLE-ABS-KEY((metric* OR measure* OR indicator* OR feature* OR attribute* OR factor* OR \"code churn\" OR complexity OR coupling OR cohesion OR size OR \"lines of code\" OR loc OR \"object-oriented metrics\" OR \"process metrics\" OR \"traditional metrics\" OR \"software metric\" OR \"software measurement\") AND (fault OR defect OR bug OR error OR failure OR fault-proneness OR defect-proneness OR bug-proneness) AND (predict* OR classify OR model* OR estimate OR identify))",
+        "ieee: ((metric* OR measure* OR indicator* OR feature* OR attribute* OR factor* OR \"code churn\" OR complexity OR coupling OR cohesion OR size OR \"lines of code\" OR loc OR \"object-oriented metrics\" OR \"process metrics\" OR \"traditional metrics\" OR \"software metric\" OR \"software measurement\") AND (fault OR defect OR bug OR error OR failure OR fault-proneness OR defect-proneness OR bug-proneness) AND (predict* OR classify OR model* OR estimate OR identify))",
+        "scopus: TITLE-ABS-KEY((metric* OR measure* OR indicator* OR feature* OR attribute* OR factor* OR \"code churn\" OR complexity OR coupling OR cohesion OR size OR \"lines of code\" OR loc OR \"object-oriented metrics\" OR \"process metrics\" OR \"traditional metrics\" OR \"software metric\" OR \"software measurement\") AND (fault OR defect OR bug OR error OR failure OR fault-proneness OR defect-proneness OR bug-proneness) AND (predict* OR classify OR model* OR estimate OR identify))"
+      ],
+      "missed": [
+        "An application of fuzzy clustering to software quality prediction"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.002736,
+        "inside": false
+      },
+      "cost_usd": 0.002736
+    },
+    {
+      "key": "Hall_2012",
+      "citation": "Hall, T., Beecham, S., Bowes, D., Gray, D. and Counsell, S. (2012). A Systematic Literature Review on Fault Prediction Performance in Software Engineering. IEEE Transactions on Software Engineering 38(6), 1276-1304. doi:10.1109/TSE.2011.103",
+      "records": 8793,
+      "included": 104,
+      "finds": 0.7981,
+      "concepts": [
+        "fault prediction: fault* OR defect* OR bug* OR error* OR fail*",
+        "prediction or modeling: predict* OR model* OR classif* OR estimate* OR forecast*",
+        "software unit: class OR module OR file OR component OR package OR subsystem OR system"
+      ],
+      "queries": [
+        "arxiv: all:(fault* OR defect* OR bug* OR error* OR fail*) AND all:(predict* OR model* OR classif* OR estimate* OR forecast*) AND all:(class OR module OR file OR component OR package OR subsystem OR system)",
+        "pubmed: ((fault* OR defect* OR bug* OR error* OR fail*)[tiab]) AND ((predict* OR model* OR classif* OR estimate* OR forecast*)[tiab]) AND ((class OR module OR file OR component OR package OR subsystem OR system)[tiab])",
+        "openalex: title:(fault* OR defect* OR bug* OR error* OR fail*) AND abstract:(predict* OR model* OR classif* OR estimate* OR forecast*) AND (title:(class OR module OR file OR component OR package OR subsystem OR system) OR abstract:(class OR module OR file OR component OR package OR subsystem OR system))",
+        "semantic_scholar: fault* OR defect* OR bug* OR error* OR fail* AND predict* OR model* OR classif* OR estimate* OR forecast* AND class OR module OR file OR component OR package OR subsystem OR system",
+        "crossref: query= (fault* OR defect* OR bug* OR error* OR fail*) AND (predict* OR model* OR classif* OR estimate* OR forecast*) AND (class OR module OR file OR component OR package OR subsystem OR system)",
+        "ieee: ((fault* OR defect* OR bug* OR error* OR fail*)) AND ((predict* OR model* OR classif* OR estimate* OR forecast*)) AND ((class OR module OR file OR component OR package OR subsystem OR system))",
+        "acm: TITLE-ABS-KEY((fault* OR defect* OR bug* OR error* OR fail*) AND (predict* OR model* OR classif* OR estimate* OR forecast*) AND (class OR module OR file OR component OR package OR subsystem OR system))",
+        "scopus: TITLE-ABS-KEY((fault* OR defect* OR bug* OR error* OR fail*) AND (predict* OR model* OR classif* OR estimate* OR forecast*) AND (class OR module OR file OR component OR package OR subsystem OR system))"
+      ],
+      "missed": [
+        "Project Data Incorporating Qualitative Factors for Improved Software Defect Prediction",
+        "prediction of fault count data using genetic programming",
+        "Predictive data mining model for software bug estimation using average weighted similarity",
+        "Local and Global Recency Weighting Approach to Bug Prediction",
+        "A Rough Set Model for Software Defect Prediction",
+        "A defect prediction model for software based on service oriented architecture using EXPERT COCOMO",
+        "A Comparative Evaluation of Using Genetic Programming for Predicting Fault Count Data",
+        "Data Mining Static Code Attributes to Learn Defect Predictors",
+        "A Comparative Study of Ensemble Feature Selection Techniques for Software Defect Prediction",
+        "Defect Prediction using Combined Product and Project Metrics - A Case Study from the Open Source \"Apache\" MyFaces Project Family",
+        "Building a genetically engineerable evolvable program (GEEP) using breadth-based explicit knowledge for predicting software defects",
+        "Using machine learning for estimating the defect content after an inspection",
+        "A Value-Added Predictive Defect Type Distribution Model Based on Project Characteristics",
+        "A Bayesian belief network for assessing the likelihood of fault content",
+        "Software defect prediction using static code metrics underestimates defect-proneness",
+        "Naive Bayes Software Defect Prediction Model",
+        "Visualization of test information to assist fault localization",
+        "Estimating software fault-proneness for tuning testing activities",
+        "An Investigation of the Effect of Discretization on Defect Prediction Using Static Measures",
+        "A Replicated Quantitative Analysis of Fault Distributions in Complex Software Systems",
+        "The Application of Gray-Prediction Theory in the Software Defects Management"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.00327,
+        "inside": false
+      },
+      "cost_usd": 0.00327
+    }
+  ],
+  "total_cost_usd": 0.006006,
+  "wall_seconds": 26.103,
+  "stopped": null
+}

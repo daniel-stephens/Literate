@@ -17,6 +17,7 @@ from literate.eval_search import (
     LIVE_SEARCH,
     SearchEvalResult,
     about,
+    concepts_match,
     drop_categories,
     false_gaps,
     offline_recall,
@@ -286,6 +287,39 @@ def test_offline_recall_needs_every_concept() -> None:
     texts = {"p1": "An LLM reads novels", "p2": "An LLM reads code", "p3": "A story"}
     assert offline_recall(texts, concepts) == (pytest.approx(1 / 3), ("p2", "p3"))
     assert offline_recall({}, concepts) == (None, ())
+
+
+def test_core_stemmed_concepts_find_the_included_studies_the_live_plan_missed() -> None:
+    # #678: the titles of the studies two published reviews included (SYNERGY), and the concept
+    # blocks of the plan the query agent drafted for each in the live run of 2026-12-25
+    fixture = Path(__file__).parent / "fixtures" / "search" / "replication_titles.json"
+    reviews = json.loads(fixture.read_text())["reviews"]
+    assert {k: len(v["titles"]) for k, v in reviews.items()} == {
+        "Radjenovic_2013": 48,
+        "Hall_2012": 104,
+    }
+
+    def recall(titles: list[str], blocks: list[list[str]]) -> float:
+        concepts = [Concept(name=f"c{n}", terms=tuple(b)) for n, b in enumerate(blocks)]
+        found, _ = offline_recall({str(n): t for n, t in enumerate(titles)}, concepts)
+        assert found is not None
+        return found
+
+    # two core ideas, single words and stems: what the prompt now asks for
+    core = [
+        ["fault*", "defect*", "bug*", "failure*", "error*"],
+        ["predict*", "estimat*", "model*", "classif*", "prone*"],
+    ]
+    for review in reviews.values():
+        assert len(review["live_plan"]) == 4  # a block for every facet of the question
+        assert recall(review["titles"], review["live_plan"]) < 0.05
+        assert recall(review["titles"], core) > 0.7
+    # the narrow phrase is what misses: "fault prediction" against "Predicting fault-proneness"
+    title = "Predicting fault-proneness using OO metrics. An industrial case study"
+    assert title in reviews["Radjenovic_2013"]["titles"]
+    assert not concepts_match(title, [Concept(name="c", terms=("fault prediction",))])
+    split = [Concept(name="a", terms=("fault*",)), Concept(name="b", terms=("predict*",))]
+    assert concepts_match(title, split)
 
 
 def test_same_gap_and_false_gaps() -> None:

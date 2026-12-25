@@ -1117,9 +1117,48 @@ def test_the_agent_is_told_to_use_the_questions_and_name_missed_perspectives() -
     prompt = " ".join(SYSTEM_PROMPT.split())
     assert "its research questions, the questions asked of each paper" in prompt
     assert "list keywords for each" in prompt
+    # #678: few required concepts, and terms that match every word form
+    assert "name the core concepts the search must combine: the two or three ideas" in prompt
+    assert (
+        "Every concept is ANDed with the others, so each extra one loses relevant papers" in prompt
+    )
+    for facet in ("study design or validation", "its setting or context", "its data sets", "dates"):
+        assert facet in prompt
+    assert "When one concept joins two ideas, make it two concepts" in prompt
+    assert "write a word with several endings once as a stem with a trailing * (predict*" in prompt
+    assert "Use single words, not phrases, wherever a single word carries the idea" in prompt
+    assert "Do not make one of the general field either" in prompt
+    assert "Keep a stem's * where the database supports truncation" in prompt
+    assert "prefer the query that finds too much" in prompt
     assert "Name the perspectives your queries leave out, in `perspectives`" in prompt
     for kind in PERSPECTIVE_KINDS:  # each kind the schema takes is explained
         assert f"(`{kind}`)" in prompt or f"use `{kind}`" in prompt
+
+
+def test_a_plan_of_stemmed_core_concepts_is_stored_and_approved(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.queryplan import plan_from_yaml
+
+    concepts = [
+        {"name": "faults", "terms": ["fault*", "defect*", "bug*"]},
+        {"name": "prediction", "terms": ["predict*", "estimat*"]},
+    ]
+    queries = [
+        {"database": "openalex", "query": "(fault* OR defect* OR bug*) AND (predict* OR estimat*)"},
+        {"database": "arxiv", "query": "all:(fault* OR defect* OR bug*) AND all:predict*"},
+    ]
+    queries = [{**q, "rationale": "Stems for every word form."} for q in queries]
+    _planned(flow, tracker, concepts=concepts, queries=queries)
+    latest = flow.store.read_latest("query_plan")
+    assert latest is not None
+    plan = plan_from_yaml(latest[1])
+    assert [c.terms for c in plan.concepts] == [
+        ("fault*", "defect*", "bug*"),
+        ("predict*", "estimat*"),
+    ]
+    assert plan.queries[0].query == "(fault* OR defect* OR bug*) AND (predict* OR estimat*)"
+    assert flow.approve_queries(by=HUMAN) == 1
 
 
 @pytest.mark.parametrize(

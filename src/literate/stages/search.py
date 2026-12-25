@@ -70,16 +70,38 @@ Your job is to draft the database searches for this review. You propose; the per
 cannot approve anything.
 
 1. From the protocol's review question, its research questions, the questions asked of each paper
-   and the inclusion criteria, name the concepts the search must combine (usually 2 to 4) and list
-   keywords for each: synonyms, spelling variants and related terms. A research question may need
-   a term the review question alone does not suggest.
+   and the inclusion criteria, name the core concepts the search must combine: the two or three
+   ideas that every relevant paper has to mention in its title or abstract, usually what is
+   studied and what is done to it or measured about it. A research question may need a term the
+   review question alone does not suggest.
+   - Every concept is ANDed with the others, so each extra one loses relevant papers. Do not make
+     a concept of something a relevant paper may leave unsaid: its study design or validation
+     ("empirical study"), its setting or context, its data sets, the variables or outcomes it
+     reports, or its dates. Do not make one of the general field either ("software",
+     "software projects", "patients"): the other concepts' terms already place a paper in it. The
+     person screens for all of those; use the database's own date filter for a period.
+   - When one concept joins two ideas, make it two concepts: "fault prediction" as a phrase misses
+     "predicting fault-proneness" and "defect predictors", while (fault* OR defect* OR bug*) AND
+     (predict*) finds them. Keep each concept to ways of saying that one idea: terms for two
+     ideas in one OR list match every paper that mentions either.
+   - Then list keywords for each concept, generously: synonyms, spelling variants, related terms
+     and every word form. Use single words, not phrases, wherever a single word carries the idea,
+     and write a word with several endings once as a stem with a trailing * (predict* for
+     predict, prediction, predicting, predictor). Do not qualify a word with one the field
+     already implies: "software metric*" misses "object-oriented metrics", "design measures" and
+     "code churn", where metric* OR measure* OR churn finds them. Keep a phrase only when its
+     words mean something else apart.
 2. Write one query for every database listed as available, in that database's own syntax: OR the
    terms within a concept, AND the concepts together, and use its field tags where they help (for
    example arXiv `all:` / `ti:` / `abs:`, PubMed `[tiab]` and MeSH terms, Scopus
-   `TITLE-ABS-KEY(...)`). Give a short rationale for each query; the person edits them before
-   approving.
+   `TITLE-ABS-KEY(...)`). Keep a stem's * where the database supports truncation and list the
+   word forms where it does not. A systematic search must not miss relevant papers: when in
+   doubt, prefer the query that finds too much, since screening removes the rest. Give a short
+   rationale for each query; the person edits them before approving.
 3. Use search_database to try a query and see its total hit count and first hits. Revise a query
-   that finds far too much or too little, or that misses the seed papers listed below.
+   that misses the seed papers listed below or finds too little; narrow one only when it finds
+   far more than a person could screen, and then by tightening a concept's terms, not by adding a
+   concept.
 4. Name the perspectives your queries leave out, in `perspectives`, so the person can decide
    whether the search should cover them. Look for three kinds: another field that studies the same
    thing under its own terms (`field`), other words for a concept that your queries do not use

@@ -1,0 +1,83 @@
+{
+  "slug": "eval-replication-20261225-v3r2",
+  "model": "gpt-4.1-mini",
+  "runtime": "openai",
+  "seed": 1,
+  "max_usd": 1.0,
+  "estimate_low_usd": 0.0162,
+  "estimate_high_usd": 0.0324,
+  "reviews": [
+    {
+      "key": "Radjenovic_2013",
+      "citation": "Radjenović, D., Heričko, M., Torkar, R. and Živkovič, A. (2013). Software fault prediction metrics: A systematic literature review. Information and Software Technology 55(8), 1397-1418. doi:10.1016/j.infsof.2013.02.009",
+      "records": 5935,
+      "included": 48,
+      "finds": 0.9583,
+      "concepts": [
+        "software metrics: metric* OR measure* OR indicator* OR feature* OR attribute* OR process metric* OR code metric* OR source code metric* OR object-oriented metric* OR software metric* OR software measure*",
+        "fault prediction: fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*"
+      ],
+      "queries": [
+        "arxiv: all:(metric* OR measure* OR indicator* OR feature* OR attribute* OR \"process metric*\" OR \"code metric*\" OR \"source code metric*\" OR \"object-oriented metric*\" OR \"software metric*\" OR \"software measure*\") AND all:(fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*)",
+        "pubmed: ((metric*[tiab] OR measure*[tiab] OR indicator*[tiab] OR feature*[tiab] OR attribute*[tiab] OR \"process metric*\"[tiab] OR \"code metric*\"[tiab] OR \"source code metric*\"[tiab] OR \"object-oriented metric*\"[tiab] OR \"software metric*\"[tiab] OR \"software measure*\"[tiab])) AND ((fault*[tiab] OR defect*[tiab] OR bug*[tiab] OR error*[tiab] OR failure*[tiab] OR predict*[tiab] OR classify*[tiab] OR identify*[tiab] OR detect*[tiab] OR estimate*[tiab] OR model*[tiab]))",
+        "openalex: (metric* OR measure* OR indicator* OR feature* OR attribute* OR \"process metric*\" OR \"code metric*\" OR \"source code metric*\" OR \"object-oriented metric*\" OR \"software metric*\" OR \"software measure*\") and (fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*)",
+        "semantic_scholar: (metric* OR measure* OR indicator* OR feature* OR attribute* OR \"process metric*\" OR \"code metric*\" OR \"source code metric*\" OR \"object-oriented metric*\" OR \"software metric*\" OR \"software measure*\") AND (fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*)",
+        "crossref: (metric* OR measure* OR indicator* OR feature* OR attribute* OR \"process metric*\" OR \"code metric*\" OR \"source code metric*\" OR \"object-oriented metric*\" OR \"software metric*\" OR \"software measure*\") AND (fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*)",
+        "ieee: (metric* OR measure* OR indicator* OR feature* OR attribute* OR \"process metric*\" OR \"code metric*\" OR \"source code metric*\" OR \"object-oriented metric*\" OR \"software metric*\" OR \"software measure*\") AND (fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*)",
+        "acm: (metric* OR measure* OR indicator* OR feature* OR attribute* OR \"process metric*\" OR \"code metric*\" OR \"source code metric*\" OR \"object-oriented metric*\" OR \"software metric*\" OR \"software measure*\") AND (fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*)",
+        "scopus: TITLE-ABS-KEY(metric* OR measure* OR indicator* OR feature* OR attribute* OR \"process metric*\" OR \"code metric*\" OR \"source code metric*\" OR \"object-oriented metric*\" OR \"software metric*\" OR \"software measure*\") AND TITLE-ABS-KEY(fault* OR defect* OR bug* OR error* OR failure* OR predict* OR classify* OR identify* OR detect* OR estimate* OR model*)"
+      ],
+      "missed": [
+        "An application of fuzzy clustering to software quality prediction",
+        "An extensive comparison of bug prediction approaches"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.003147,
+        "inside": false
+      },
+      "cost_usd": 0.003147
+    },
+    {
+      "key": "Hall_2012",
+      "citation": "Hall, T., Beecham, S., Bowes, D., Gray, D. and Counsell, S. (2012). A Systematic Literature Review on Fault Prediction Performance in Software Engineering. IEEE Transactions on Software Engineering 38(6), 1276-1304. doi:10.1109/TSE.2011.103",
+      "records": 8793,
+      "included": 104,
+      "finds": 0.9904,
+      "concepts": [
+        "Fault prediction: fault* OR defect* OR bug* OR error*",
+        "Prediction models: predict* OR model* OR classif* OR machine learn* OR statistic* OR regression OR technique* OR algorithm* OR method*"
+      ],
+      "queries": [
+        "arxiv: all:(fault* OR defect* OR bug* OR error*) AND all:(predict* OR model* OR classif* OR machine learn* OR statistic* OR regression OR technique* OR algorithm* OR method*)",
+        "pubmed: (fault*[tiab] OR defect*[tiab] OR bug*[tiab] OR error*[tiab]) AND (predict*[tiab] OR model*[tiab] OR classif*[tiab] OR \"machine learn*\"[tiab] OR statistic*[tiab] OR regression[tiab] OR technique*[tiab] OR algorithm*[tiab] OR method*[tiab])",
+        "openalex: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR \"machine learn*\" OR statistic* OR regression OR technique* OR algorithm* OR method*)",
+        "semantic_scholar: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR \"machine learn*\" OR statistic* OR regression OR technique* OR algorithm* OR method*)",
+        "crossref: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR \"machine learn*\" OR statistic* OR regression OR technique* OR algorithm* OR method*)",
+        "ieee: (TITLE-ABS-KEY(fault* OR defect* OR bug* OR error*)) AND (TITLE-ABS-KEY(predict* OR model* OR classif* OR \"machine learn*\" OR statistic* OR regression OR technique* OR algorithm* OR method*))",
+        "acm: (title abstract keywords(fault* OR defect* OR bug* OR error*)) AND (title abstract keywords(predict* OR model* OR classif* OR \"machine learn*\" OR statistic* OR regression OR technique* OR algorithm* OR method*))",
+        "scopus: TITLE-ABS-KEY(fault* OR defect* OR bug* OR error*) AND TITLE-ABS-KEY(predict* OR model* OR classif* OR \"machine learn*\" OR statistic* OR regression OR technique* OR algorithm* OR method*)"
+      ],
+      "missed": [
+        "A Replicated Quantitative Analysis of Fault Distributions in Complex Software Systems"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.002655,
+        "inside": false
+      },
+      "cost_usd": 0.002655
+    }
+  ],
+  "total_cost_usd": 0.005802,
+  "wall_seconds": 23.864,
+  "stopped": null
+}
