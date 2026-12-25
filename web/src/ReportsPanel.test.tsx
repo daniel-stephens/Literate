@@ -131,8 +131,11 @@ describe("ReportsPanel viewer (H5-18)", () => {
     // another file's viewer is unaffected by a reload that still lists it
     await userEvent.click(screen.getByRole("button", { name: "View papers.csv" }));
     expect(await screen.findByRole("region", { name: "Viewing papers.csv" })).toBeInTheDocument();
+    // this reload is seen to arrive (methods.md is gone again), and papers.csv, still listed, stays open
+    listed = files(true).map((f) => (f.name === "methods.md" ? { ...f, exists: false, bytes: null, modified: null } : f));
     rerender(<ReportsPanel slug="demo" revision={3} />);
-    expect(await screen.findByRole("region", { name: "Viewing papers.csv" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "View methods.md" })).not.toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "Viewing papers.csv" })).toBeInTheDocument();
   });
 
   it("shows a Markdown file's headings, lists, tables and code, and never its HTML", async () => {
