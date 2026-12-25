@@ -3,6 +3,7 @@
 // the version in force. Read-only: the Scoping page edits and amends. Its address is
 // /reviews/<slug>/protocol; the data is GET /projects/{slug}/protocol/versions.
 import { useId, useState } from "react";
+import "./ProtocolPage.css";
 import { api, type ProtocolAct, type ProtocolVersionHistory, type RecordSplit } from "./api";
 import { useLoad } from "./data/useLoad";
 import ProtocolDocument from "./ProtocolDocument";

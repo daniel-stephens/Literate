@@ -1,0 +1,17 @@
+/* The protocol page (H13-7b): the version in force first, each version a card; one column at any
+   width. Its own file beside the component, with class names of its own (protocol-*), so page PRs
+   do not all append to index.css. */
+.protocol-page { flex: 1; min-height: 0; overflow: auto; }
+.protocol-column { max-width: var(--column, 60rem); width: 100%; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; display: flex; flex-direction: column; gap: 1rem; }
+.protocol-page-head h1, .protocol-page-head p { margin: 0; }
+.protocol-page-head { display: flex; flex-direction: column; gap: 0.35rem; }
+.protocol-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1rem; }
+.protocol-version > section { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem 1.15rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.protocol-version.in-force > section { border-color: var(--ok); }
+.protocol-version-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.protocol-version-head h2 { margin: 0; }
+.protocol-version-head button { margin-left: auto; }
+.protocol-version h3 { margin: 0.25rem 0 0; font-size: 0.9375rem; }
+.protocol-acts, .protocol-records { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.protocol-reason { display: block; color: var(--ink-soft); }
+.protocol-standing { margin: 0; color: var(--ink-soft); }
