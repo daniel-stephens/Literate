@@ -1,0 +1,45 @@
+{
+  "min_similarity": 0.9,
+  "files": [
+    {
+      "name": "scan.pdf",
+      "kind": "scan",
+      "size_bytes": 4069,
+      "similarity": 1.0,
+      "order_kept": true,
+      "ocr_pages": [
+        1
+      ],
+      "passed": true,
+      "skipped": null,
+      "error": null,
+      "text": "Scanned papers hold pictures of their pages.\nText recognition reads the words back from\nthe picture, so a quote can still be found\n\non the page it cites, even in an old paper."
+    },
+    {
+      "name": "two-column.pdf",
+      "kind": "two_column",
+      "size_bytes": 1197,
+      "similarity": 1.0,
+      "order_kept": true,
+      "ocr_pages": [],
+      "passed": true,
+      "skipped": null,
+      "error": null,
+      "text": "Reading Long Stories\nLong documents test whether a model can keep\ntrack of facts spread over many pages. We\nbuild a benchmark of detective stories in\nwhich the culprit is named only at the end.\nEach story is split into chapters, and the\nmodel answers after every chapter. Accuracy\nfalls as the evidence grows further apart,\nmost of all for the smaller models we tried."
+    },
+    {
+      "name": "table.pdf",
+      "kind": "table",
+      "size_bytes": 1210,
+      "similarity": 1.0,
+      "order_kept": true,
+      "ocr_pages": [],
+      "passed": true,
+      "skipped": null,
+      "error": null,
+      "text": "Table 1. Results on the benchmark.\nModel Accuracy Tokens Cost\nAlpha 0.71 12000 0.40\nBeta 0.64 9000 0.25\nGamma 0.58 30000 1.10"
+    }
+  ],
+  "passed": true,
+  "total_cost_usd": 0.0
+}
