@@ -3,6 +3,7 @@
 // it (the page behind is not reachable while it is open, #593); the cursor starts on the heading
 // unless the caller puts it in a field.
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
+import "./Dialog.css";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
