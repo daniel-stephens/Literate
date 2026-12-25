@@ -128,7 +128,13 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
 
   function step(direction: 1 | -1) {
     const next = direction === 1 ? nextCell(rows, open) : previousCell(rows, open);
-    if (next) setOpen(next);
+    if (next) openCellAt(next);
+  }
+
+  /** Open a cell's evidence; a refusal shown for the cell before it is not this cell's. */
+  function openCellAt(cell: CellRef) {
+    setError(null);
+    setOpen(cell);
   }
 
   async function act(work: () => Promise<unknown>, message: string) {
@@ -236,7 +242,8 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           {notice}
         </p>
       )}
-      {error && (
+      {/* while the evidence panel is open it says the error itself: the page is behind it (#738) */}
+      {error && open === null && (
         <p className="error" role="alert">
           {error}
         </p>
@@ -327,7 +334,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           ) : shown.length === 0 ? (
             <p className="quiet">{shownChip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
           ) : (
-            <Grid rows={shown} onOpen={setOpen} />
+            <Grid rows={shown} onOpen={openCellAt} />
           )}
           {layout === "papers" && editable && !named && <p className="hint">Enter your name at the top to check answers.</p>}
           {layout === "table" && (
@@ -353,6 +360,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           named={named}
           busy={busy}
           person={person}
+          error={error}
           onClose={() => setOpen(null)}
           onVerify={verify}
           onAnswer={save}
