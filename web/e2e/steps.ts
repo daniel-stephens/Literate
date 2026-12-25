@@ -13,6 +13,23 @@ export async function expectPlace(page: Page, heading: string, ...line: string[]
   for (const part of line) await expect(facts.getByText(part, { exact: true })).toBeVisible();
 }
 
+/** The agent panel is a column beside the work area, not over it (H14-1c2): its left edge is at
+ * or right of the work area's right edge, and hiding it gives the work area the width. */
+export async function expectChatBeside(page: Page): Promise<void> {
+  const chat = page.getByRole("complementary", { name: "Project chat" });
+  const work = page.locator(".stage-column");
+  const beside = (await work.boundingBox())!;
+  const panel = (await chat.boundingBox())!;
+  expect(panel.x).toBeGreaterThanOrEqual(beside.x + beside.width);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await chat.getByRole("button", { name: "Hide chat" }).click();
+  await expect(chat).toHaveCount(0);
+  expect((await work.boundingBox())!.width).toBeGreaterThan(beside.width + 200);
+  await page.getByRole("button", { name: /^Open chat/ }).click();
+  await expect(chat).toBeVisible();
+  expect((await work.boundingBox())!.width).toBeCloseTo(beside.width, 0);
+}
+
 /** The stage's button in the navigation, whose text carries "Done" or "Now". */
 export function stage(page: Page, name: string): Locator {
   return page.getByRole("navigation", { name: "Review stages" }).getByRole("button", { name });

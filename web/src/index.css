@@ -328,7 +328,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
   grid-template-columns: 11.5rem minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
-.workspace:has(.chat.docked) { grid-template-columns: 11.5rem minmax(0, 1.25fr) minmax(24rem, 1fr); }
+/* the agent panel, on the right on every stage while it is shown (H14-1c2) */
+.workspace:has(.chat.docked) { grid-template-columns: 11.5rem minmax(0, 1fr) minmax(20rem, 25.5rem); }
 
 /* the line of facts, under the header on every stage */
 .facts {
@@ -399,7 +400,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
   border: 1.5px solid var(--frame-edge);
   font-size: 0.75rem;
 }
-.rail-text { flex: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; min-width: 0; }
+.rail-text { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.4rem; min-width: 0; }
 .rail-sub { font-size: 0.75rem; font-weight: 600; color: var(--frame-soft); }
 .rail li.done { color: var(--frame-done); }
 .rail li.done .rail-mark { background: var(--frame-done-fill); border-color: var(--frame-done-fill); color: var(--white); }
@@ -774,28 +775,11 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
   gap: 0.5rem;
   padding: 0.75rem 1.15rem 0.75rem 1rem;
   border-radius: 999px;
-  box-shadow: 0 10px 30px -8px rgb(28 25 21 / 45%);
+  box-shadow: 0 10px 30px -8px rgb(15 31 46 / 45%);
 }
 .chat-launcher:hover:not(:disabled) { transform: translateY(-1px); }
 .badge { min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem; display: grid; place-items: center; border-radius: 999px; background: var(--accent); color: white; font-size: 0.75rem; }
 
-.chat.widget {
-  position: fixed;
-  right: 1.75rem;
-  bottom: 1.75rem;
-  z-index: 20;
-  width: min(27rem, calc(100vw - 2rem));
-  height: min(40rem, calc(100vh - 8.5rem));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--sheet);
-  border: 1px solid var(--line);
-  border-radius: 1.1rem;
-  box-shadow: 0 24px 60px -16px rgb(28 25 21 / 35%), 0 2px 6px rgb(28 25 21 / 8%);
-  animation: rise 160ms ease-out;
-}
-.chat.widget .chat-head { padding: 1rem 1rem 0.85rem 1.5rem; align-items: flex-start; }
 .chat.docked .chat-head { align-items: flex-start; }
 
 @keyframes rise {
@@ -822,12 +806,12 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
   .app > header { padding: 0.6rem 1rem; }
   /* the stages go back to a row above the work area */
   .workspace, .workspace:has(.chat.docked) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
-  .workspace:has(.chat.docked) { grid-template-rows: auto auto minmax(0, 1fr) minmax(18rem, 48vh); }
   .rail { grid-column: 1; grid-row: 2; padding: 0.4rem 0.7rem; overflow: auto hidden; }
   .rail ol { flex-direction: row; }
   .rail button { width: auto; white-space: nowrap; }
   .stage-column { grid-row: 3; margin: 0.75rem 1rem; }
-  .chat.docked { grid-row: 4; margin: 0 1rem 1rem; }
+  /* no room for a column: the agent panel opens over the page, and starts hidden (ChatPanel.tsx) */
+  .chat.docked { position: fixed; inset: auto 1rem 1rem 1rem; z-index: 20; height: min(36rem, calc(100vh - 15rem)); /* the header, the facts and the stages stay clear */ margin: 0; box-shadow: 0 24px 60px -16px rgb(15 31 46 / 35%); }
   .rail-text .rail-sub { display: none; }
   .stage-head, .stage-scroll { padding-inline: 1.15rem; }
   .dock { margin-inline: -1.15rem; padding-inline: 1.15rem; }
@@ -1074,16 +1058,19 @@ table.library-table th { padding: 0; vertical-align: middle; }
 .readiness.ok { background: var(--ok-soft); border-color: #c4dccb; }
 
 .screen-layout { display: grid; grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.queue { position: sticky; top: 0; display: flex; flex-direction: column; gap: 0.6rem; max-height: calc(100vh - 14rem); min-height: 0; padding: 0.85rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+/* after .queue, so a narrow work area (the agent panel beside it) really unsticks the list */
 @container (max-width: 48rem) {
   .screen-layout { grid-template-columns: minmax(0, 1fr); }
   .screen-steps { grid-template-columns: minmax(0, 1fr); }
   .queue { position: static; max-height: 22rem; }
 }
-.queue { position: sticky; top: 0; display: flex; flex-direction: column; gap: 0.6rem; max-height: calc(100vh - 14rem); min-height: 0; padding: 0.85rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 button.chip-button { padding: 0.15rem 0.6rem; font-size: 0.8125rem; border-radius: 999px; background: var(--white); color: var(--ink-soft); border-color: var(--line); font-weight: 600; }
 button.chip-button:hover:not(:disabled) { background: var(--paper); border-color: var(--ink-soft); }
 button.chip-button.chosen { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+/* a chosen chip under the pointer keeps its fill: its label is the sheet's colour */
+button.chip-button.chosen:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
 .chip-button .count { opacity: 0.7; font-weight: 500; }
 .queue-list { list-style: none; margin: 0; padding: 0; overflow: auto; display: flex; flex-direction: column; gap: 0.25rem; }
 .queue-empty { padding: 0.5rem 0.25rem; }
@@ -1293,7 +1280,9 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 /* The report as a document (H5-14): text column, evidence panel beside it */
 .report-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .report-layout.with-panel { grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); }
-@media (max-width: 960px) { .report-layout.with-panel { grid-template-columns: minmax(0, 1fr); } }
+/* by the work area's width, not the window's: the agent panel may be beside it (H14-1c2) */
+.report-area { container-type: inline-size; }
+
 .report-doc { max-width: 46rem; line-height: 1.65; font-size: 1.0625rem; }
 .report-doc p, .report-doc ul { margin: 0 0 0.9rem; }
 .report-doc ul { padding-left: 1.25rem; }
@@ -1321,6 +1310,12 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
   position: sticky; top: 0; max-height: calc(100vh - 14rem); overflow-y: auto;
   display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem 1.15rem;
   background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+@container (max-width: 52rem) {
+  /* a column, so the evidence's sticky range is the whole report: it stays at the top of the
+     view wherever in the report its citation is */
+  .report-layout.with-panel { display: flex; flex-direction: column; align-items: stretch; }
+  .report-layout.with-panel > .evidence-aside { order: -1; z-index: 2; max-height: 45vh; }
 }
 .evidence-aside header { position: relative; padding-right: 4rem; }
 .evidence-aside h2 { font-size: 1rem; margin: 0; line-height: 1.35; }
@@ -1398,7 +1393,8 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .paper-answer .quote { margin: 0; overflow-wrap: anywhere; }
 .paper-answer .actions { margin: 0.15rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
-@media (max-width: 900px) {
+/* by the page's width (.screen-page is the container), not the window's */
+@container (max-width: 52rem) {
   .workspace-panes { grid-template-columns: minmax(0, 1fr); }
   .workspace-paper { position: static; height: 55vh; }
 }

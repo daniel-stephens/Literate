@@ -1102,6 +1102,16 @@ highlights and "your turn"; failures, warnings in words and exclude decisions us
 an exclude never looks like an include. The logo, "All reviews" and the review cards on the home page are links (`linkProps`), so
 a review opens in a new tab. The web UI loads no font from another host.
 
+The agent panel (H14-1c2) is the frame's right column on every stage: `ChatPanel.tsx` renders
+`aside.chat.docked` ("Project chat"), and `.workspace:has(.chat.docked)` gives it one column of
+20 to 25.5rem, so the frame does not move between stages. "Hide chat" in the panel's heading
+collapses it to the "Chat" button (which counts the agent's new messages) and the work area takes
+the width; the choice is kept in `localStorage` (`literate.chat.hidden`) across stages, reviews and
+reloads. With no choice made the panel is shown, except in a window under 880px, where there is no
+room for a column: there it starts hidden and opens over the page. Opening it from the button puts
+the cursor in the message box; loading a page does not move focus. A storage that cannot be read
+or written means the default, never an error.
+
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 
 A component that shows something from the API loads it with `useLoad(key, load, { revision })`

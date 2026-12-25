@@ -1,6 +1,6 @@
 // Journey 1 (H9-3): a scoping review from a new project to its downloads, as a person does it.
 import { expect, test } from "@playwright/test";
-import { approveProtocol, expectPlace, FIXTURES, stage, startReview } from "./steps";
+import { approveProtocol, expectChatBeside, expectPlace, FIXTURES, stage, startReview } from "./steps";
 
 test("a scoping review, from a new project to the downloads", async ({ page }) => {
   const title = await startReview(page, "Scoping");
@@ -53,6 +53,7 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(screened).toHaveAttribute("aria-valuetext", "All 3 papers screened");
   await page.getByRole("button", { name: "Run the filter agent" }).click();
   await expectPlace(page, "Filter papers", "filter · awaiting review");
+  await expectChatBeside(page); // the agent panel is a column of the frame here too, and can be hidden
   await expect(screening).toContainText("3 of 3 labelled by you");
   await expect(screening).toContainText("3 of 3 papers screened");
   await expect(screening).toContainText("the agent agreed with you on 100% of 3 papers");
@@ -72,6 +73,12 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expectPlace(page, "Review papers", "review · awaiting review");
   await expect(progress).toContainText("2 of 2 included papers answered");
   await expect(answered).toHaveAttribute("aria-valuetext", "All 2 papers answered");
+  // beside the agent panel the paper and its answers stack: neither pane is squeezed into a sliver
+  const panes = page.locator(".workspace-panes > *");
+  await expect(panes).toHaveCount(2);
+  const [paper, answers] = [(await panes.nth(0).boundingBox())!, (await panes.nth(1).boundingBox())!];
+  expect(answers.y).toBeGreaterThanOrEqual(paper.y + paper.height);
+  expect(paper.width).toBeGreaterThan(400);
   await expect(progress).toContainText(/2 exact\s*0 close match\s*0 wrong page\s*0 not found\s*2 not reported\s*0 checked/);
   await expect(page.getByText("2 calibration papers not answered by the agent or not checked by you")).toBeVisible();
   for (const paper of [/^Alpha/, /^Beta/]) {
@@ -105,6 +112,31 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(report).toContainText("Two benchmarks test LLMs on long documents.");
   await expect(report.getByRole("heading", { name: "RQ1. Which benchmarks are used?" })).toBeVisible();
   await expect(report.getByRole("heading", { name: "References (2)" })).toBeVisible();
+  // a citation's evidence opens above the report beside the agent panel, and the report keeps its width
+  const before = (await report.boundingBox())!.width;
+  await report.getByRole("heading", { name: "RQ1. Which benchmarks are used?" }).click(); // open the section
+  await report.locator("details[open] button.cite").first().click();
+  const evidence = page.getByRole("complementary", { name: /^Evidence from / });
+  await expect(evidence).toBeVisible();
+  const [text, aside] = [(await report.boundingBox())!, (await evidence.boundingBox())!];
+  expect(text.width).toBeGreaterThanOrEqual(Math.min(before, 400));
+  expect(Math.abs(aside.x - text.x)).toBeLessThan(40); // stacked in one column, not side by side
+  await evidence.getByRole("button", { name: /close/i }).click();
+  await expect(evidence).toHaveCount(0);
+  // from further down the report, in a short window: the evidence opens in view, and the citation
+  // it was opened from is still on screen
+  await report.getByRole("heading", { name: "References (2)" }).click(); // a longer page
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 560 });
+  const last = report.locator("details[open] button.cite").last();
+  await last.evaluate((el) => el.scrollIntoView({ block: "center" })); // clear of the decision bar
+  const scrolled = await page.locator(".stage-scroll").evaluate((el) => el.scrollTop);
+  expect(scrolled).toBeGreaterThan(260); // further than the evidence panel is tall: it cannot be in view by luck
+  await last.click();
+  await expect(evidence).toBeInViewport({ ratio: 0.9 });
+  await expect(last).toBeInViewport();
+  await evidence.getByRole("button", { name: /close/i }).click();
+  await page.setViewportSize(size);
   await page.getByRole("button", { name: "Approve the report" }).click();
   await expectPlace(page, "Review complete", "done · approved", "protocol v1", "3 papers");
   await expect(stage(page, "Synthesis")).toContainText("Done");

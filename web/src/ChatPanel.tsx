@@ -1,7 +1,8 @@
 // Screen 2 (SPEC §3.9): the project chat.
-// At scoping it sits beside the protocol and a message is the scoping run: the agent drafts the
-// protocol, which the stage view then shows for approval. Elsewhere it is a widget in the corner
-// that answers and may propose a command; it never runs it.
+// It is the panel on the right of the frame on every stage (H14-1c2). "Hide chat" collapses it to
+// the Chat button, and the choice is remembered in the browser. At scoping a message is the scoping
+// run: the agent drafts the protocol, which the stage view then shows for approval. Elsewhere it
+// answers and may propose a command; it never runs it.
 import { useContext, useEffect, useRef, useState } from "react";
 import { CanWrite } from "./access";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
@@ -11,6 +12,31 @@ import { useProjectEvents } from "./events";
 
 const POLL_MS = 1000;
 const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
+
+/** Where the person's choice to hide the panel is kept ("1" hidden, "0" shown). */
+const HIDDEN_KEY = "literate.chat.hidden";
+/** Under this width the panel opens over the page, so it starts hidden (index.css). */
+const NARROW = "(max-width: 880px)";
+
+/** Whether the panel starts hidden: the person's last choice, or with none made, only in a narrow
+ * window. A storage that cannot be read (private mode) means no choice, never an error. */
+function startsHidden(): boolean {
+  try {
+    const kept = window.localStorage.getItem(HIDDEN_KEY);
+    if (kept !== null) return kept === "1";
+  } catch {
+    // no choice can be read: the default below
+  }
+  return typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches;
+}
+
+function keepHidden(hidden: boolean): void {
+  try {
+    window.localStorage.setItem(HIDDEN_KEY, hidden ? "1" : "0");
+  } catch {
+    // the choice lasts for this page only
+  }
+}
 
 /** `viewing` is the stage shown beside the chat; null means the project's current stage. `person`
  * is who attaches documents (the chat itself needs no name). */
@@ -34,8 +60,9 @@ export default function ChatPanel({
   const [exploring, setExploring] = useState(false); // the job running is an explore, not a draft
   const [revising, setRevising] = useState(false); // the job running revises a draft awaiting review
   const [ready, setReady] = useState(false); // the interview says it has enough to draft
-  const [open, setOpen] = useState(false);
-  const [seen, setSeen] = useState(0); // messages already read while the widget was open
+  const [hidden, setHidden] = useState(startsHidden);
+  const [opened, setOpened] = useState(false); // brought back with the Chat button: the cursor goes to the box
+  const [seen, setSeen] = useState(0); // messages already read while the panel was shown
   const list = useRef<HTMLOListElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [attached, setAttached] = useState<Attachment[]>([]);
@@ -46,11 +73,12 @@ export default function ChatPanel({
   const loadedOnce = useRef(false);
   const showingNow = useRef(false);
 
-  // docked beside the Scoping page whenever it is shown: before, during and after scoping
+  // the person's documents are attached on the Scoping page, whenever it is shown: before, during
+  // and after scoping (Explore and Draft the protocol follow the stage the review is at)
   // "done" before the review is complete is the stage the review is at, as on the page (StageView)
   const asked = viewing === "done" && place?.checkpoint !== "done" ? null : viewing;
   const shown = asked ?? (place ? stageOf(place.checkpoint) : null);
-  const docked = place !== null && shown === "scoping";
+  const onScoping = place !== null && shown === "scoping";
   const scoping =
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
   // a draft awaiting review: a message asks for changes, and the agent drafts the next version
@@ -133,7 +161,7 @@ export default function ChatPanel({
     };
   }, [slug, jobId, exploring]);
 
-  const showing = docked || open;
+  const showing = !hidden;
   useEffect(() => {
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
@@ -142,7 +170,7 @@ export default function ChatPanel({
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
-    if (!docked) return;
+    if (!onScoping) return;
     let current = true;
     api
       .attachments(slug)
@@ -156,7 +184,7 @@ export default function ChatPanel({
     return () => {
       current = false;
     };
-  }, [slug, docked]);
+  }, [slug, onScoping]);
 
   // whether the interview has enough to draft, so Draft the protocol can lead
   useEffect(() => {
@@ -202,9 +230,16 @@ export default function ChatPanel({
     }
   }
 
-  function close() {
-    setOpen(false);
+  function hide() {
+    setHidden(true);
+    keepHidden(true);
     setSeen(messages.length);
+  }
+
+  function show() {
+    setHidden(false);
+    keepHidden(false);
+    setOpened(true);
   }
 
   async function send(event?: React.FormEvent) {
@@ -296,17 +331,17 @@ export default function ChatPanel({
         ? "The protocol is approved."
         : "Ask anything. You run any suggestion.";
 
-  if (place === null && error === null) return null; // docked or widget is not known yet
+  if (place === null && error === null) return null; // which stage is shown is not known yet
 
   const unread = showing ? 0 : messages.slice(seen).filter((m) => m.role !== "user").length;
-  if (!docked && !open) {
+  if (hidden) {
     return (
       <button
         type="button"
         className="chat-launcher"
         aria-label={unread > 0 ? `Open chat, ${unread} new` : "Open chat"}
         aria-expanded={false}
-        onClick={() => setOpen(true)}
+        onClick={show}
       >
         <ChatIcon />
         <span>Chat</span>
@@ -317,22 +352,17 @@ export default function ChatPanel({
 
   return (
     <aside
-      className={docked ? "chat docked" : "chat widget"}
+      className="chat docked"
       aria-label="Project chat"
-      onKeyDown={(e) => {
-        if (!docked && e.key === "Escape") close();
-      }}
     >
       <header className="chat-head">
         <div>
           <h2>Chat</h2>
           <p className="lead">{lead}</p>
         </div>
-        {!docked && (
-          <button type="button" className="icon" aria-label="Close chat" onClick={close}>
-            ×
-          </button>
-        )}
+        <button type="button" className="icon" aria-label="Hide chat" title="Hide chat" onClick={hide}>
+          ×
+        </button>
       </header>
       <ol className="messages" ref={list}>
         {messages.length === 0 && jobId === null && (
@@ -403,7 +433,7 @@ export default function ChatPanel({
           {error}
         </p>
       )}
-      {docked && <AttachedList attached={attached} named={named && canWrite} onDetach={(name) => void detach(name)} />}
+      {onScoping && <AttachedList attached={attached} named={named && canWrite} onDetach={(name) => void detach(name)} />}
       {!canWrite && <p className="hint chat-read-only">Your role in this review is read-only: you can read the chat but not write in it.</p>}
       <form hidden={!canWrite} onSubmit={(e) => void send(e)}>
         <textarea
@@ -417,7 +447,7 @@ export default function ChatPanel({
                 : "Ask about the brief, the protocol, or what to do next"
           }
           value={text}
-          autoFocus={!docked}
+          autoFocus={opened}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -433,7 +463,7 @@ export default function ChatPanel({
               : "Enter to send, Shift+Enter for a new line"}
           </span>
           <span className="send-buttons">
-            {docked && (
+            {onScoping && (
               <>
                 <input
                   ref={picker}

@@ -56,4 +56,18 @@ test("a narrow window keeps the stages above the work area and the header inside
   // and still work
   await page.getByRole("navigation", { name: "Review stages" }).getByRole("button", { name: "Project" }).click();
   await expect(page.getByRole("heading", { name: "Project settings", level: 1 })).toBeVisible();
+
+  // no room for the agent panel's column (H14-1c2): loaded in a narrow window it starts hidden,
+  // and the Chat button opens it over the page
+  await page.reload();
+  const chat = page.getByRole("complementary", { name: "Project chat" });
+  await expect(page.getByRole("button", { name: /^Open chat/ })).toBeVisible();
+  await expect(chat).toHaveCount(0);
+  await page.getByRole("button", { name: /^Open chat/ }).click();
+  await expect(chat.getByRole("textbox", { name: "Message" })).toBeFocused();
+  const panel = await box(chat);
+  expect(panel.x).toBeGreaterThanOrEqual(0);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(WIDTH);
+  await chat.getByRole("button", { name: "Hide chat" }).click();
+  await expect(chat).toHaveCount(0);
 });
