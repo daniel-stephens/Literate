@@ -174,9 +174,15 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .account { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem 0.6rem; color: var(--frame-soft); font-size: 0.875rem; white-space: nowrap; }
 .account strong { color: var(--frame-text); }
 /* the app inside the session wrapper keeps the full height (hidden under the form while logged out) */
-.session { height: 100%; min-height: 0; }
+/* #root is a column: a banner above the app (a log-out that failed) takes its own height and the
+   app the rest, so the app's bottom is never pushed out of the window (#537) */
+#root { display: flex; flex-direction: column; }
+#root > .banner { flex: none; }
+.session { flex: 1 1 0; min-height: 0; }
 .session[hidden] { display: none; }
-.sign-in { max-width: 24rem; margin: 12vh auto 2rem; padding: 0 1.25rem; }
+/* the log-in page scrolls when the window is short or the zoom high: body does not scroll (#537) */
+#root:has(> .sign-in) { overflow-y: auto; }
+.sign-in { flex: none; box-sizing: border-box; width: 100%; max-width: 24rem; margin: 12vh auto 2rem; padding: 0 1.25rem; }
 .sign-in h1 { display: flex; align-items: center; gap: 0.6rem; font-size: 1.5rem; }
 .sign-in-form { display: grid; gap: 0.9rem; padding: 1.25rem; background: var(--white); border: 1px solid var(--line-strong); border-radius: 0.75rem; }
 .sign-in-form h2 { margin: 0; font-size: 1.15rem; }
