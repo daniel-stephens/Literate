@@ -208,7 +208,7 @@ describe("Appraisal page", () => {
         : good(url, init),
     ));
     rerender(show(1));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("the database is away");
     expect(screen.getByRole("region", { name: "Judgements by study" })).toBeInTheDocument();
     vi.stubGlobal("fetch", good);
     rerender(show(2));
