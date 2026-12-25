@@ -4,6 +4,7 @@
 // can become the quote) or marks it not reported. The highlight is display only: the badge shows
 // the server's quote check, which is the record.
 import { useEffect, useRef, useState } from "react";
+import { cannot } from "./access";
 import { api, type Paper } from "./api";
 import PaperSource from "./PaperSource";
 import { CHECK_HELP, CHECK_WORDS, type AnswerFact, type Question } from "./reviewView";
@@ -216,7 +217,7 @@ export default function EvidencePanel(props: Props) {
                 onSave={() => onAnswer(editing)}
               />
             )}
-            {!named && editable && <p className="hint">Enter your name at the top to check answers.</p>}
+            {!named && editable && <p className="hint">{cannot("check answers")}</p>}
             {/* a note can be written at any checkpoint (ProjectFlow.write_note), also after approval */}
             <Note slug={slug} paper={paper.id} person={props.person} editable={named} onUnsaved={setNoteUnsaved} />
           </section>

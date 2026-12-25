@@ -150,7 +150,7 @@ describe("StageView", () => {
     expect(screen.getByRole("button", { name: "Send back" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Edit protocol" })).toBeDisabled();
     expect(screen.getByText(/Your role in this review is read-only/)).toBeInTheDocument();
-    expect(screen.queryByText(/Enter your name above to approve/)).not.toBeInTheDocument(); // the name is not what is missing
+    expect(screen.queryByText(/Enter your name/)).not.toBeInTheDocument(); // the name is not what is missing
   });
 
   it("opens the members panel from the project page", async () => {
@@ -421,7 +421,7 @@ describe("StageView", () => {
     mockApi(scopingAwaitingReview(current));
     const { unmount } = render(<StageView slug="demo" person="  " />);
     expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeDisabled();
-    expect(screen.getByText(/Enter your name above to approve or send back/)).toBeInTheDocument();
+    expect(screen.queryByText(/Enter your name/)).not.toBeInTheDocument(); // no one is asked for a name any more (#572)
     expect(screen.getByText("Your approval is recorded with your name.")).toBeInTheDocument();
     expect(screen.getByLabelText("Note for the agent")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send back" })).toBeInTheDocument();

@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, PAPER_CHANGED, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 
 type Item = UploadResult["items"][number];
 
@@ -54,7 +54,7 @@ function UploadButton({ person, progress, upload }: { person: string; progress: 
   const named = useCanAct(person);
   return (
     <>
-      <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`}>
+      <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`} title={named ? undefined : cannot("upload")}>
         <input
           ref={input}
           type="file"
@@ -70,7 +70,7 @@ function UploadButton({ person, progress, upload }: { person: string; progress: 
               });
           }}
         />
-        <span aria-hidden="true">＋</span> {named ? "Add PDFs" : "Enter your name above to upload"}
+        <span aria-hidden="true">＋</span> Add PDFs
       </label>
       {progress && <Working text={progress} />}
     </>
@@ -352,7 +352,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
             !canUpload
               ? "The library takes no more uploads: the review has moved past Gather."
               : !named
-                ? "Enter your name at the top of the page to upload."
+                ? cannot("upload")
                 : "Wait for the upload to finish, then drop more.",
           );
           return;
@@ -427,7 +427,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
             {canUpload
               ? named
                 ? "Drop your PDFs here, or use Add PDFs. Each one is read page by page, so answers can cite pages later."
-                : "Enter your name at the top of the page, then drop your PDFs here."
+                : cannot("add papers")
               : "No papers were added to this review."}
           </p>
         </div>

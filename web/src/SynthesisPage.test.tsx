@@ -159,7 +159,7 @@ describe("Synthesis page", () => {
     server(status("not_started"), NO_REPORT);
     await open("");
     expect(await screen.findByRole("button", { name: "Write the report" })).toBeDisabled();
-    expect(screen.getByText("Enter your name above first.")).toBeInTheDocument();
+    expect(screen.getByText("Your role in this review is read-only.")).toBeInTheDocument();
   });
 
   it("says the review is complete without terminal commands, with the report and its downloads", async () => {

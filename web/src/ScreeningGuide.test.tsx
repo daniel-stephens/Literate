@@ -147,7 +147,7 @@ describe("ScreeningGuide (H3-4c)", () => {
     server({ [GUIDE]: { adopted: null, versions: [2] }, [NOTES]: { notes: [] }, "GET /projects/demo/screening/guide/2": V2 });
     const panel = show(2, "");
     expect(await within(panel).findByRole("button", { name: "Adopt this guide" })).toBeDisabled();
-    expect(within(panel).getByText("Enter your name at the top to adopt it.")).toBeInTheDocument();
+    expect(within(panel).getByText("Your role in this review is read-only, so you cannot adopt it.")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Add note" })).toBeDisabled();
   });
 

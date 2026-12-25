@@ -5,7 +5,7 @@ import { api, type CertaintyDomain, type CertaintyLevel, type CertaintyRow, type
 import { useLoad } from "./data/useLoad";
 import { outcomesOf } from "./SynthesisPlanPanel";
 import { useJob } from "./useJob";
-import { useCanAct } from "./access";
+import { cannot, useCanAct } from "./access";
 
 export const LEVELS: Record<CertaintyLevel, string> = { high: "High", moderate: "Moderate", low: "Low", very_low: "Very low" };
 /** The domains as the API's ``core/certainty.py`` names them (Dybå & Dingsøyr 2008). */
@@ -111,7 +111,8 @@ function CertaintyOutcome({ slug, person, row, name, studies, closed, onChanged 
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = useCanAct(person) && reason.trim() !== "" && !busy;
+  const may = useCanAct(person);
+  const ready = may && reason.trim() !== "" && !busy;
 
   async function override(to: CertaintyLevel | null) {
     setError(null);
@@ -206,7 +207,7 @@ function CertaintyOutcome({ slug, person, row, name, studies, closed, onChanged 
               </button>
             )}
           </div>
-          {!ready && !busy && <p className="hint">An override needs your name and a reason.</p>}
+          {!ready && !busy && <p className="hint">{may ? "An override needs a reason." : cannot("override a rating")}</p>}
         </div>
       )}
     </section>

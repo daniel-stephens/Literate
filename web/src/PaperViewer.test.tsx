@@ -310,13 +310,13 @@ describe("PaperViewer: typing in a missing abstract", () => {
     expect(screen.getByLabelText("Abstract")).toHaveValue("Half an abstract");
   });
 
-  it("asks for a name before saving, and offers nothing to edit outside the library", async () => {
+  it("says the role is read-only before saving, and offers nothing to edit outside the library", async () => {
     stub({ "/projects/demo/papers/p-2": BARE });
     const { unmount } = render(<PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="" />);
     await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
     await userEvent.type(screen.getByLabelText("Abstract"), "Text");
     expect(screen.getByRole("button", { name: "Save the abstract" })).toBeDisabled();
-    expect(screen.getByText(/Enter your name at the top of the page/)).toBeInTheDocument();
+    expect(screen.getByText(/read-only, so you cannot save/)).toBeInTheDocument();
     unmount();
     render(<PaperViewer slug="demo" paper={BARE} inLibrary={false} onClose={() => {}} person="dana" />);
     expect(screen.getByText("The database gave no abstract.")).toBeInTheDocument();

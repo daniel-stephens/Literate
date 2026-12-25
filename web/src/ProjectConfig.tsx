@@ -6,7 +6,7 @@ import { api, type ApiError, type ServerConfig } from "./api";
 import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 
 const OLD_SERVER =
   "This server does not report its configuration. Update Literate and restart the server to see it here.";
@@ -189,7 +189,7 @@ function BudgetModal({
           ? `This review has spent ${usd(spent)}, more than this server's most (${usd(ceiling)}), so no new budget can be set; it stays at the server's ${usd(ceiling)}.`
           : `Between ${usd(spent)} (spent so far) and ${usd(ceiling)} (this server's most).`}
       </p>
-      {!named && <p className="error">Enter your name above to change the budget.</p>}
+      {!named && <p className="hint">{cannot("change the budget")}</p>}
       <label className="budget-amount">
         <span>Budget (USD)</span>
         <input

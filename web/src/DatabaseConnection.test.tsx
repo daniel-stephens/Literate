@@ -194,7 +194,7 @@ describe("DatabaseConnection", () => {
     render(<DatabaseConnection slug="demo" person="" />);
     await userEvent.click(await screen.findByRole("button", { name: "Manage…" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/Enter your name above/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/read-only, so you cannot change which databases are used/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Test arXiv" })).toBeEnabled();
     expect(within(dialog).getByRole("checkbox", { name: "Use arXiv" })).toBeDisabled();
   });
