@@ -29,45 +29,45 @@ export default function ReportDocument({ slug, version, text, citations }: Props
   return (
     // .report-area is the container the layout measures (index.css): the work area, not the window
     <div className="report-area">
-    <div className={`report-layout${open ? " with-panel" : ""}`}>
-      <article className="report-doc" aria-label={`Report v${version}`}>
-        <p className="eyebrow">Report v{version}</p>
-        {/* the summary reads at a glance; each question and the references open on a click */}
-        {sections([...report.body, ...referencesOf(report.appendix)]).map((section, i) =>
-          section.head === null || ALWAYS_OPEN.has(plain(section.head.inlines)) ? (
-            <Blocks key={i} blocks={section.head ? [section.head, ...section.blocks] : section.blocks} {...linking} />
-          ) : (
-            <details key={i} className="report-section">
-              <summary>
-                {/* still a heading, so the questions stay in the page's outline */}
-                <h2 className="report-section-title">
-                  <Inlines pieces={section.head.inlines} {...linking} />
-                  {plain(section.head.inlines) === "References" && ` (${countItems(section.blocks)})`}
-                </h2>
-              </summary>
-              <Blocks blocks={section.blocks} {...linking} />
-            </details>
-          ),
+      <div className={`report-layout${open ? " with-panel" : ""}`}>
+        <article className="report-doc" aria-label={`Report v${version}`}>
+          <p className="eyebrow">Report v{version}</p>
+          {/* the summary reads at a glance; each question and the references open on a click */}
+          {sections([...report.body, ...referencesOf(report.appendix)]).map((section, i) =>
+            section.head === null || ALWAYS_OPEN.has(plain(section.head.inlines)) ? (
+              <Blocks key={i} blocks={section.head ? [section.head, ...section.blocks] : section.blocks} {...linking} />
+            ) : (
+              <details key={i} className="report-section">
+                <summary>
+                  {/* still a heading, so the questions stay in the page's outline */}
+                  <h2 className="report-section-title">
+                    <Inlines pieces={section.head.inlines} {...linking} />
+                    {plain(section.head.inlines) === "References" && ` (${countItems(section.blocks)})`}
+                  </h2>
+                </summary>
+                <Blocks blocks={section.blocks} {...linking} />
+              </details>
+            ),
+          )}
+        </article>
+        {open && (
+          <EvidenceAside
+            key={open.key}
+            slug={slug}
+            citation={open}
+            lines={report.evidence[open.key] ?? []}
+            viewerOpen={viewing !== null}
+            onView={setViewing}
+            onClose={close}
+          />
         )}
-      </article>
-      {open && (
-        <EvidenceAside
-          key={open.key}
-          slug={slug}
-          citation={open}
-          lines={report.evidence[open.key] ?? []}
-          viewerOpen={viewing !== null}
-          onView={setViewing}
-          onClose={close}
-        />
-      )}
-      {/* on <body>: inside the sticky panel the viewer would sit under the decision dock */}
-      {viewing &&
-        createPortal(
-          <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />,
-          document.body,
-        )}
-    </div>
+        {/* on <body>: inside the sticky panel the viewer would sit under the decision dock */}
+        {viewing &&
+          createPortal(
+            <PaperViewer key={viewing.id} slug={slug} paper={viewing} inLibrary onClose={() => setViewing(null)} />,
+            document.body,
+          )}
+      </div>
     </div>
   );
 }

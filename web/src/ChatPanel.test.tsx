@@ -54,6 +54,7 @@ function stub(reply: (text: string) => [number, unknown]) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks(); // a storage made to throw
   localStorage.clear(); // the choice to hide the panel
   history = [];
   attachments = [];
@@ -357,7 +358,6 @@ describe("ChatPanel", () => {
     render(<ChatPanel slug="demo" />);
     await userEvent.click(await screen.findByRole("button", { name: "Hide chat" }));
     expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument(); // hidden for this page
-    vi.restoreAllMocks();
   });
 
   it("names the agent chosen in the review's configuration; the server applies it", async () => {

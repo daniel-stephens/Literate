@@ -1312,9 +1312,10 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
   background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 @container (max-width: 52rem) {
-  .report-layout.with-panel { grid-template-columns: minmax(0, 1fr); }
-  /* the evidence goes above the report it was opened from, not far below it */
-  .report-layout.with-panel > .evidence-aside { order: -1; max-height: 45vh; }
+  /* a column, so the evidence's sticky range is the whole report: it stays at the top of the
+     view wherever in the report its citation is */
+  .report-layout.with-panel { display: flex; flex-direction: column; }
+  .report-layout.with-panel > .evidence-aside { order: -1; z-index: 2; max-height: 45vh; }
 }
 .evidence-aside header { position: relative; padding-right: 4rem; }
 .evidence-aside h2 { font-size: 1rem; margin: 0; line-height: 1.35; }

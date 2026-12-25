@@ -105,6 +105,20 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   expect(Math.abs(aside.x - text.x)).toBeLessThan(40); // stacked in one column, not side by side
   await evidence.getByRole("button", { name: /close/i }).click();
   await expect(evidence).toHaveCount(0);
+  // from further down the report, in a short window: the evidence opens in view, and the citation
+  // it was opened from is still on screen
+  await report.getByRole("heading", { name: "References (2)" }).click(); // a longer page
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 560 });
+  const last = report.locator("details[open] button.cite").last();
+  await last.evaluate((el) => el.scrollIntoView({ block: "center" })); // clear of the decision bar
+  const scrolled = await page.locator(".stage-scroll").evaluate((el) => el.scrollTop);
+  expect(scrolled).toBeGreaterThan(260); // further than the evidence panel is tall: it cannot be in view by luck
+  await last.click();
+  await expect(evidence).toBeInViewport({ ratio: 0.9 });
+  await expect(last).toBeInViewport();
+  await evidence.getByRole("button", { name: /close/i }).click();
+  await page.setViewportSize(size);
   await page.getByRole("button", { name: "Approve the report" }).click();
   await expectPlace(page, "Review complete", "done · approved", "protocol v1", "3 papers");
   await expect(stage(page, "Synthesis")).toContainText("Done");
