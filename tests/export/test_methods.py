@@ -717,3 +717,53 @@ def test_a_send_back_leaves_the_agents_own_figures_as_they_were(tmp_path: Path) 
     assert agent_figures() == first  # not "0 decided" beside six compared pairs
     agent_screens(flow, {"p2": "exclude", "p4": "include", "p5": "include"}, tag=" again")
     assert agent_figures() == first
+
+
+def test_screening_csv_carries_the_full_text_phases_blind_record(store: ProjectStore) -> None:
+    """#415: in a two-reviewer review screening.csv gives, for the full-text phase too, the final
+    decision, whether the person decided blind, the agent's decision before the reveal (only once
+    the person decided blind), and the adjudication."""
+    import csv
+
+    from literate.core.decisions import FULLTEXT
+    from literate.core.dual import (
+        adjudications,
+        agent_before_reveal,
+        blind_decisions,
+        is_dual,
+        shown_final_decisions,
+    )
+    from literate.export.tables import DUAL_COLUMNS, FULLTEXT_DUAL_COLUMNS, screening_csv
+
+    assert is_dual(store)
+    text = screening_csv(store)
+    rows = {r["id"]: r for r in csv.DictReader(io.StringIO(text))}
+    header = text.splitlines()[0].split(",")
+    assert tuple(header[-len(FULLTEXT_DUAL_COLUMNS) :]) == FULLTEXT_DUAL_COLUMNS
+    assert tuple(header[-9:-5]) == DUAL_COLUMNS  # the filter phase's columns stay before them
+    final = shown_final_decisions(store, FULLTEXT)
+    blind = blind_decisions(store, FULLTEXT)
+    agent = agent_before_reveal(store, FULLTEXT)
+    settled = adjudications(store, FULLTEXT)
+    assert blind and final and set(blind) <= set(final)
+    for paper, row in rows.items():
+        got = tuple(row[c] for c in FULLTEXT_DUAL_COLUMNS)
+        if paper not in final:
+            assert got == ("", "", "", "", ""), paper  # not screened at full text
+            continue
+        assert got == (
+            final[paper].decision.decision,
+            "yes" if paper in blind else "no",
+            agent[paper].decision if paper in blind and paper in agent else "",
+            settled[paper].decision if paper in settled else "",
+            settled[paper].by if paper in settled else "",
+        ), paper
+    assert any(r["fulltext_blind"] == "yes" for r in rows.values())
+    assert any(r["fulltext_decision"] == "" for r in rows.values())
+
+
+def test_a_one_reviewer_screening_csv_has_no_dual_columns(tmp_path: Path) -> None:
+    from literate.export.tables import SCREENING_COLUMNS, screening_csv
+
+    flow = ProjectFlow.create(tmp_path, "solo", "Solo", "scoping")
+    assert tuple(screening_csv(flow.store).splitlines()[0].split(",")) == SCREENING_COLUMNS

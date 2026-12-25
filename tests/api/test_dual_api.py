@@ -65,7 +65,12 @@ def test_the_exports_and_insights_hide_the_verdicts(
     for name in ("screening.csv", "charting.csv", "fulltext_excluded.csv", "prisma.json"):
         _clean(client.get(f"/projects/{hidden}/reports/{name}").text)
     header, *rows = client.get(f"/projects/{hidden}/reports/screening.csv").text.splitlines()
-    assert header.endswith("blind,agent_before_reveal,adjudication,adjudicated_by")
+    filter_phase = "blind,agent_before_reveal,adjudication,adjudicated_by"
+    full_text = (
+        "fulltext_decision,fulltext_blind,fulltext_agent_before_reveal,"
+        "fulltext_adjudication,fulltext_adjudicated_by"
+    )
+    assert header.endswith(f"{filter_phase},{full_text}")  # the full-text phase too (#415)
     assert all(",include," not in r and ",exclude," not in r for r in rows)
     insights = client.get(f"/projects/{hidden}/insights").json()
     _clean(insights)
@@ -249,4 +254,5 @@ def test_deciding_reveals_and_adjudicating_settles(
     assert client.post(f"/projects/{hidden}/export").is_success
     csv = client.get(f"/projects/{hidden}/reports/screening.csv").text.splitlines()
     (p2,) = [r for r in csv if r.startswith("p2,")]
-    assert p2.endswith(f",yes,include,include,{SECOND}")  # blind; agent; adjudication; who
+    # blind; agent; adjudication; who; then five empty full-text cells: not screened there yet
+    assert p2.endswith(f",yes,include,include,{SECOND},,,,,")
