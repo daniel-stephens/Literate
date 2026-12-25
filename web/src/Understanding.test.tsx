@@ -136,6 +136,34 @@ describe("Understanding, with the person's words and edits (H9-1d6)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(writes).toHaveLength(sent);
     expect(screen.getByText("A blog post")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument(); // the refusal goes with its form
+  });
+
+  it("gives the buttons back when the agent renames the line being edited", async () => {
+    lines = [{ label: "Purpose", value: "A blog post" }];
+    serveSummary();
+    const { rerender } = render(<Understanding slug="demo" revision={0} person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Purpose" }));
+    lines = [{ label: "Aim", value: "A blog post" }];
+    rerender(<Understanding slug="demo" revision={1} person="dana" />);
+    expect(await screen.findByRole("button", { name: "Edit Aim" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a line" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("keeps Add a line after the last line is removed, and refuses a label already listed", async () => {
+    lines = [{ label: "Purpose", value: "A blog post" }];
+    serveSummary();
+    render(<Understanding slug="demo" revision={0} person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a line" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "What it is about" }), "purpose");
+    await userEvent.type(screen.getByRole("textbox", { name: "What you want" }), "A paper");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(screen.getByText(/already has a line “purpose”/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Purpose" }));
+    expect(await screen.findByRole("button", { name: "Add a line" })).toBeInTheDocument();
+    expect(screen.queryByText("A blog post")).not.toBeInTheDocument();
   });
 
   it("offers no edits without a name, or to a read-only member", async () => {

@@ -20,7 +20,8 @@ interface Props {
 
 export default function Understanding({ slug, revision, person = "" }: Props) {
   const loaded = useLoad(`understanding:${slug}`, () => api.understanding(slug), { revision });
-  // what a save answered, shown until the next read replaces it
+  // what a save answered, shown until the chat moves on (a new revision): the agent's next turn
+  // rewrites the summary
   const [saved, setSaved] = useState<{ revision: number; items: Understood[] } | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // a line's label, or "" for a new line
   const [label, setLabel] = useState("");
@@ -32,7 +33,15 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
   const editable = canWrite && by !== "";
 
   const read = Array.isArray(loaded.data?.understanding) ? loaded.data.understanding : [];
-  const items = saved !== null && saved.revision === revision ? saved.items : read;
+  const mine = saved !== null && saved.revision === revision;
+  const items = mine ? saved.items : read;
+  // the form of a line the agent has since dropped or renamed is closed, not left without a place
+  const shown = editing && !items.some((item) => item.label === editing) ? null : editing;
+  const taken = items.some((item) => item.label.toLowerCase() === label.trim().toLowerCase());
+  const cancel = () => {
+    setEditing(null);
+    setError(null);
+  };
   const ready = loaded.data?.ready === true;
 
   function open(line: Understood | null) {
@@ -57,7 +66,8 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
     }
   }
 
-  if (items.length === 0) return null; // before the interview, or an older server without it
+  // before the interview, or an older server without it; a summary the person emptied stays, to add to
+  if (items.length === 0 && !mine) return null;
   return (
     <section className="understanding" aria-labelledby="understanding-title">
       <h2 id="understanding-title">What the agent understood so far</h2>
@@ -66,7 +76,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
           <div key={`${item.label}-${i}`}>
             <dt>{item.label}</dt>
             <dd>
-              {editing === item.label ? (
+              {shown === item.label ? (
                 <form
                   className="understanding-form"
                   aria-label={`Change ${item.label}`}
@@ -79,7 +89,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
                   <button type="submit" className="small" disabled={busy || value.trim() === ""}>
                     Save
                   </button>
-                  <button type="button" className="secondary small" disabled={busy} onClick={() => setEditing(null)}>
+                  <button type="button" className="secondary small" disabled={busy} onClick={cancel}>
                     Cancel
                   </button>
                 </form>
@@ -88,7 +98,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
                   <span>{item.value}</span>
                   {item.edited && <span className="understanding-yours"> You wrote this</span>}
                   {item.quote && <span className="understanding-quote">You said: “{item.quote}”</span>}
-                  {editable && editing === null && (
+                  {editable && shown === null && (
                     <span className="understanding-actions">
                       <button type="button" className="link" aria-label={`Edit ${item.label}`} onClick={() => open(item)}>
                         Edit
@@ -110,7 +120,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
           </div>
         ))}
       </dl>
-      {editing === "" && (
+      {shown === "" && (
         <form
           className="understanding-form"
           aria-label="Add a line"
@@ -121,19 +131,20 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
         >
           <input aria-label="What it is about" placeholder="Years" value={label} maxLength={60} autoFocus onChange={(e) => setLabel(e.target.value)} />
           <input aria-label="What you want" placeholder="2020 to date" value={value} maxLength={400} onChange={(e) => setValue(e.target.value)} />
-          <button type="submit" className="small" disabled={busy || label.trim() === "" || value.trim() === ""}>
+          <button type="submit" className="small" disabled={busy || label.trim() === "" || value.trim() === "" || taken}>
             Add
           </button>
-          <button type="button" className="secondary small" disabled={busy} onClick={() => setEditing(null)}>
+          <button type="button" className="secondary small" disabled={busy} onClick={cancel}>
             Cancel
           </button>
         </form>
       )}
-      {editable && editing === null && items.length < MOST_LINES && (
+      {editable && shown === null && items.length < MOST_LINES && (
         <button type="button" className="link" onClick={() => open(null)}>
           Add a line
         </button>
       )}
+      {shown === "" && taken && <p className="hint">The summary already has a line “{label.trim()}”. Edit that line instead.</p>}
       {error && (
         <p className="error" role="alert">
           {error}

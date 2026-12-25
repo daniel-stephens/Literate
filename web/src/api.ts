@@ -1256,8 +1256,7 @@ export const api = {
   },
   searchRun: (slug: string, runId: string) =>
     call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
-  /** One interview turn before the draft: the reply, the summary so far and whether it can draft. */
-  /** One interview turn. With `edit`, the time of one of the person's earlier answers, `text` is
+  /** One interview turn before the draft: the reply, the summary so far and whether it can draft. With `edit`, the time of one of the person's earlier answers, `text` is
    * that answer's new wording, changed in `by`'s name; the agent replies to the change. */
   talk: (slug: string, text: string, edit?: { time: string; by: string }) =>
     call<TalkReply>(

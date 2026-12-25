@@ -495,10 +495,18 @@ export default function ChatPanel({
               >
                 <textarea aria-label="Your answer" value={rewording} autoFocus onChange={(e) => setRewording(e.target.value)} />
                 <span className="message-edit-buttons">
-                  <button type="submit" className="small" disabled={sending || rewording.trim() === "" || rewording.trim() === m.text}>
+                  <button type="submit" className="small" disabled={sending || jobId !== null || rewording.trim() === "" || rewording.trim() === m.text}>
                     Save
                   </button>
-                  <button type="button" className="secondary small" disabled={sending} onClick={() => setEditingAt(null)}>
+                  <button
+                    type="button"
+                    className="secondary small"
+                    disabled={sending}
+                    onClick={() => {
+                      setEditingAt(null);
+                      setError(null);
+                    }}
+                  >
                     Cancel
                   </button>
                 </span>
