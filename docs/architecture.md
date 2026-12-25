@@ -1124,20 +1124,20 @@ or written means the default, never an error.
 
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 
-A component that shows something from the API loads it with `useLoad(key, load, { revision })`
-and gets `{ data, error, loading, reload }`. The key says what is loaded (`"reports:demo"`): a new
-key drops the data and loads again, and a null key loads nothing. A changed `revision` or a call to
+A component that shows something from the API loads it with `useLoad(key, load, { revision })` and
+gets `{ data, error, loading, reload }`. The key says what is loaded (`"reports:demo"`): a new key
+drops the data and loads again, and a null key loads nothing. A changed `revision` or a call to
 `reload()` loads again and keeps the data on screen until the new answer arrives; a reload that
 fails keeps the data and sets `error` (the API's own message). An answer that arrives after the key
-changed, or after the component is gone, is ignored. `useProjectLoad(slug, name, load, { on })`
-is the same for something of one review, loaded again when the review records an event `on` answers
+changed, or after the component is gone, is ignored. `useProjectLoad(slug, name, load, { on })` is
+the same for something of one review, loaded again when the review records an event `on` answers
 true for, on the review's one event stream. There is no cache and no library (`decisions/694.md`).
-`ReportsPanel`, `Members`, `LearningRounds`, `GapAnalysis`, `SynthesisPage`, the Attempts and
-model connections dialogs and the Filter page load this way (H14-2a, H14-2b, H14-2b2); the other
-large pages follow, and a new page
-should start with it rather than a hand-written effect. A component that also acts keeps an
-action's failure in its own state and shows `failed ?? loaded.error`, so a refused action is never
-hidden by a load that worked, and a load's error goes with the next load that works.
+`ReportsPanel`, `Members`, `LearningRounds`, `GapAnalysis`, `SynthesisPage`, the Attempts and model
+connections dialogs and the Filter page load this way (H14-2a, H14-2b, H14-2b2); the other large
+pages follow, and a new page should start with it rather than a hand-written effect. A component
+that also acts keeps an action's failure in its own state and shows `failed ?? loaded.error`, so a
+refused action is never hidden by a load that worked, and a load's error goes with the next load
+that works.
 
 ### Shared components (`web/src/components/`, H14-2c)
 
