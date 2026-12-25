@@ -16,6 +16,7 @@ Nothing else in ``src/`` writes under a project folder; ``tests/core/test_store.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -972,7 +973,7 @@ class ProjectStore:
         kept = self._withdrawn_name(name)
         kept_file, kept_text = folder / "withdrawn" / kept, folder / "withdrawn" / f"{kept}.txt"
         temps: list[str] = []
-        moved_text = moved_file = placed_text = placed_file = False
+        moved_text = moved_file = placed_text = False
         try:
             temps.append(_write_temp(old_text, text.encode("utf-8")))
             temps.append(_write_temp(old_file, data))
@@ -984,19 +985,19 @@ class ProjectStore:
             os.replace(temps[0], old_text)
             placed_text = True
             os.replace(temps[1], old_file)  # last: an attachment is listed by its file
-            placed_file = True
             for changed in (folder / "withdrawn", folder / "text", folder / "files"):
                 _fsync_dir(changed)
         except BaseException:
-            # take the new file and text away, then put the earlier text and file back
-            if placed_file:
-                old_file.unlink(missing_ok=True)
-            if placed_text:
-                old_text.unlink(missing_ok=True)
-            if moved_text:
-                kept_text.rename(old_text)
-            if moved_file:
-                kept_file.rename(old_file)
+            # put the earlier file and text back over the new ones; each step on its own, so a
+            # second error in one does not keep the other from running
+            with contextlib.suppress(OSError):
+                if moved_file:
+                    os.replace(kept_file, old_file)
+            with contextlib.suppress(OSError):
+                if moved_text:
+                    os.replace(kept_text, old_text)
+                elif placed_text:  # there was no earlier text: the new one goes
+                    old_text.unlink(missing_ok=True)
             raise
         finally:
             for temp in temps:
