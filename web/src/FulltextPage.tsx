@@ -87,7 +87,7 @@ export function FilterSteps(props: Props) {
 
 export default function FulltextPage({ slug, person, status, revision, onChanged, refusal = null }: Props) {
   // what an action or a finished run said went wrong; a failed load is `loaded.error`
-  const [failed, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<FulltextChip | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -129,7 +129,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(message);
+    setFailed(message);
     setReload((n) => n + 1);
     onChanged();
   });
@@ -141,14 +141,14 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
 
   async function act(work: () => Promise<unknown>, message: string) {
     setBusy(true);
-    setError(null);
+    setFailed(null);
     try {
       await work();
       setNotice(message);
       setReload((n) => n + 1);
       onChanged();
     } catch (err) {
-      setError((err as Error).message);
+      setFailed((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -209,11 +209,11 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
                 type="button"
                 disabled={!named || busy}
                 onClick={() => {
-                  setError(null);
+                  setFailed(null);
                   api
                     .runFulltext(slug)
                     .then((job) => setJobId(job.job_id))
-                    .catch((err: Error) => setError(err.message));
+                    .catch((err: Error) => setFailed(err.message));
                 }}
               >
                 {decided > 0 ? "Resume the full-text agent" : "Run the full-text agent"}

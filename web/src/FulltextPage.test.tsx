@@ -388,7 +388,7 @@ describe("the Full text step (H8-3)", () => {
     const again = (revision: number) =>
       rerender(<FilterSteps slug="demo" person="dana" status={status("filter.fulltext", "drafting")} revision={revision} onChanged={() => {}} />);
     again(1);
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("the database is away");
     expect(rows().length).toBeGreaterThan(0); // still there
     vi.stubGlobal("fetch", good);
     again(2);
