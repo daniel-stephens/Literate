@@ -357,7 +357,8 @@ def _script(**names: str | None) -> Any:
         first = messages[0].content
         asked = [q for q in ("Q1", "Q2", "Q3") if f"\n{q} [" in first]
         if len(asked) != 1:
-            return FakeTurn.final(_output())
+            whole_fails = names.get("whole") == "fail"
+            return FakeTurn.failure("HTTP 500") if whole_fails else FakeTurn.final(_output())
         name = names.get(asked[0], f"Detailed {asked[0]}")
         return (
             FakeTurn.failure("HTTP 500")
@@ -417,6 +418,13 @@ def test_a_runtime_error_in_a_question_call_fails_the_checkpoint(flow: ProjectFl
     assert len(runtime.tasks) == 2  # Q1, then Q2 stops the run before the whole-review call
     spent = sum(e.data["cost_usd"] for e in _events(flow, AGENT_RUN))
     assert spent > 0 and outcome.cost_usd == pytest.approx(spent)  # Q1's call is counted too
+
+
+def test_a_failed_whole_review_call_still_counts_the_question_calls(flow: ProjectFlow) -> None:
+    outcome, runtime = _run_script(flow, _script(whole="fail"), per_question=True, model="gpt-4o")
+    assert not outcome.ok and outcome.stop_reason == "error" and len(runtime.tasks) == 4
+    spent = sum(e.data["cost_usd"] for e in _events(flow, AGENT_RUN))
+    assert spent > 0 and outcome.cost_usd == pytest.approx(spent)
 
 
 def test_a_spent_budget_in_a_question_call_fails_the_checkpoint(flow: ProjectFlow) -> None:
