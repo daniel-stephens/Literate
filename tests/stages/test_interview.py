@@ -16,11 +16,15 @@ from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.skills import method_for
 from literate.stages.interview import (
+    OPENED,
+    OPENING_MESSAGES,
+    OPENING_QUESTION,
     UNDERSTOOD,
     conversation_text,
     interview_ready,
     latest_understanding,
     must_check_in,
+    open_interview,
     question_limit,
     questions_asked,
     scoping_interview,
@@ -79,6 +83,8 @@ def test_an_interview_turn_asks_and_records_the_summary(
     assert flow.machine.status == "not_started"  # no stage moved
     kinds = [e.kind for e in flow.store.read("events")][events_before:]
     assert UNDERSTOOD in kinds and not any(k.startswith("stage.") for k in kinds)
+    understood = [e for e in flow.store.read("events") if e.kind == UNDERSTOOD]
+    assert understood[-1].data["question"] == "Which years should count?"  # what the turn asked
     assert "interview" in runtime.tasks[0].system
 
 
@@ -456,3 +462,62 @@ def test_a_turn_reads_the_events_log_once(
     monkeypatch.setattr(flow.store, "read", counting)
     _talk(flow, tracker, "more", _said("Question 3?"))
     assert reads.count("events") == 1
+
+
+def test_the_interview_opens_with_the_purpose_question(flow: ProjectFlow) -> None:
+    assert open_interview(flow) == OPENING_MESSAGES
+    chat = flow.store.read("chat")
+    # short messages, one at a time: a greeting, the question, then the options
+    assert [(m.role, m.stage, m.text) for m in chat] == [
+        ("agent", "scoping", text) for text in OPENING_MESSAGES
+    ]
+    assert OPENING_QUESTION in OPENING_MESSAGES
+    assert all(len(text.split()) <= 25 for text in OPENING_MESSAGES)
+    events = flow.store.read("events")
+    assert [e.kind for e in events].count(OPENED) == 1
+    assert [e.by for e in events if e.kind == OPENED] == ["scoping-agent"]  # no person decided
+    # it is the interview's first question, with nothing understood yet
+    assert questions_asked(flow.store) == 1
+    assert latest_understanding(flow.store) == ()
+    assert not interview_ready(flow.store)
+    assert flow.machine.status == "not_started"  # no stage moved
+    # posted once: calling again changes nothing
+    assert open_interview(flow) is None
+    assert len(flow.store.read("chat")) == len(OPENING_MESSAGES)
+    assert [e.kind for e in flow.store.read("events")].count(OPENED) == 1
+
+
+def test_the_next_turn_sees_the_opening_question(flow: ProjectFlow, tracker: CostTracker) -> None:
+    open_interview(flow)
+    reply, runtime = _talk(flow, tracker, "A section of a NIST report.", _said("Which question?"))
+    messages = runtime.tasks[0].messages
+    assert [(m.role, m.content) for m in messages[:3]] == [
+        ("assistant", text) for text in OPENING_MESSAGES
+    ]
+    assert messages[3].content == "A section of a NIST report."
+    assert "You have asked 1 of at most 10 questions." in runtime.tasks[0].system
+    assert reply.questions_asked == 2
+
+
+def test_no_opening_question_once_the_person_has_written(flow: ProjectFlow) -> None:
+    flow.store.append("chat", ChatMessage(role="user", text="Hello", stage="scoping"))
+    assert open_interview(flow) is None
+    assert all(m.text != OPENING_QUESTION for m in flow.store.read("chat"))
+
+
+def test_no_opening_question_after_an_interview_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _talk(flow, tracker, "Benchmarks for long context.", _said("Which years?"))
+    chat_before = len(flow.store.read("chat"))
+    assert open_interview(flow) is None
+    assert len(flow.store.read("chat")) == chat_before
+
+
+def test_no_opening_question_outside_a_fresh_scoping(tmp_path: Path) -> None:
+    flow = ProjectFlow.create(tmp_path, "early", "Early", "scoping")
+    assert open_interview(flow) is None  # still at the settings step
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    assert open_interview(flow) is None  # a draft is under way
+    assert flow.store.read("chat") == []

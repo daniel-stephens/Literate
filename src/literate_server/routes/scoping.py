@@ -69,6 +69,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         """One interview turn before the draft: the reply, the summary so far, and ``ready``."""
         return routes.talk(ctx, slug, body)
 
+    @api.post("/projects/{slug}/checkpoints/scoping/open")
+    def open_chat(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """Post the interview's opening messages if the scoping chat has not started."""
+        return routes.open_chat(ctx, slug)
+
     @api.get("/projects/{slug}/checkpoints/scoping/understanding")
     def understanding(request: HttpRequest, slug: str) -> dict[str, Any]:
         """What the scoping agent has understood in the interview, and whether it can draft."""

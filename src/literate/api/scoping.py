@@ -35,6 +35,7 @@ from literate.stages.criteria_trial import check_trial, latest_criteria_trial
 from literate.stages.interview import (
     interview_ready,
     latest_understanding,
+    open_interview,
     question_limit,
     questions_asked,
     scoping_interview,
@@ -199,6 +200,15 @@ def talk(ctx: ApiContext, slug: str, body: TalkIn) -> dict[str, Any]:
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
         reply = scoping_interview(project, runtime, tracker, body.text, model=model)
     return reply.model_dump(mode="json")
+
+
+def open_chat(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``POST …/scoping/open``: post the interview's opening messages if the scoping chat has not
+    started (no model call). ``opened`` says whether they were posted now; calling again changes
+    nothing."""
+    with ctx.writing(slug):
+        posted = open_interview(ctx.flow(slug))
+    return {"opened": posted is not None, "messages": list(posted or ())}
 
 
 def understanding(ctx: ApiContext, slug: str) -> dict[str, Any]:

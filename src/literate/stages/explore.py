@@ -1,7 +1,8 @@
 """Scoping, explore first (H1-6): directions a review could take, each with a pilot search.
 
 For a person who does not yet know what they want. The scoping agent reads the brief, the
-person's request and the uploads, and proposes 2 to 4 directions. Code then searches each
+person's request, the scoping conversation so far with the interview's latest summary (H9-1d),
+and the uploads, and proposes 2 to 4 directions. Code then searches each
 direction's query once on the review's broadest database that can run, so every direction shows a
 rough paper count and a few example papers. The result is a ``directions`` version and a chat
 message. Exploring is advice only: it never drafts, submits or approves; choosing a direction
@@ -42,6 +43,7 @@ from literate.core.review_config import review_connectors
 from literate.runtime.base import AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
+from literate.stages.interview import conversation_text
 
 _log = logging.getLogger(__name__)
 
@@ -75,8 +77,9 @@ widths, not rewordings of one idea). For each give:
 - scope: "narrow", "medium" or "broad".
 - query: a short keyword search query for a bibliographic database (plain words and phrases,
   AND / OR allowed), which will be run once to show how much has been published.
-Ground them in the project brief, the person's request and the uploads. Add notes only if
-something should be said about all of them. Submit with submit_output."""
+Ground them in the project brief, the person's request, the conversation so far and the
+uploads. Add notes only if something should be said about all of them. Submit with
+submit_output."""
 
 
 class ExploreOutcome(BaseModel):
@@ -118,11 +121,15 @@ def explore_scoping(
     store = flow.store
     connectors = provider or review_connectors(store)  # a bad config.yaml fails before any call
     asked = request.strip()
+    # read before the request joins the chat, so the agent reads that message once
+    talked = conversation_text(store)
     if asked:
         store.append("chat", ChatMessage(role="user", text=asked, stage=CHECKPOINT))
     first = "Offer directions this review could take."
     if asked:
         first += f"\n\nThe person says:\n{asked}"
+    if talked:
+        first += f"\n\n{talked}"
     attached = attachments_text(store)
     if attached:
         first += f"\n\nThe person's own documents:\n\n{attached}"
