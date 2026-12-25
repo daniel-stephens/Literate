@@ -23,9 +23,10 @@ interface Form {
   interests: string;
 }
 
-/** Whether anything is filled in: a registration, funding or competing interests. */
+/** Whether anything is filled in: a registration (or the statement that there is none), funding
+ * or competing interests. */
 function recorded(form: Form): boolean {
-  return Object.values(form).some((value) => value.trim() !== "");
+  return form.none || [form.registry, form.id, form.date, form.funding, form.interests].some((value) => value.trim() !== "");
 }
 
 function toForm(d: Details): Form {
