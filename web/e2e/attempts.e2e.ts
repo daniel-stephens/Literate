@@ -6,7 +6,8 @@ import { approveProtocol, expectPlace, startReview } from "./steps";
 
 test("an attempt is made and changed, and the original is unchanged when reopened", async ({ page }) => {
   const title = await startReview(page, "Scoping", "Attempts");
-  const original = new URL(page.url()).pathname; // /reviews/<slug>
+  // the address after Start scoping is /reviews/<slug>/scoping; the review's own is /reviews/<slug>
+  const original = new URL(page.url()).pathname.split("/").slice(0, 3).join("/");
 
   await page.getByRole("button", { name: "Attempts" }).click();
   const dialog = page.getByRole("dialog", { name: "Attempts" });

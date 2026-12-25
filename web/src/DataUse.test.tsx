@@ -43,7 +43,7 @@ function serve(status: number, data: unknown, me: [number, unknown] = [401, { de
 }
 
 beforeEach(() => {
-  window.location.hash = "";
+  window.history.replaceState(null, "", "/");
 });
 
 afterEach(() => {

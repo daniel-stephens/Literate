@@ -79,7 +79,7 @@ async function settle(second: Page, paper: RegExp, reason: string, other = false
 
 test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
   await startReview(page, "Systematic");
-  const slug = decodeURIComponent(new URL(page.url()).hash.slice(1));
+  const slug = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]); // /reviews/<slug>/…
   await addSecondPerson(page);
   const second = await secondPerson(browser, slug);
 
