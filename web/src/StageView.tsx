@@ -15,6 +15,7 @@ import { FilterSteps } from "./FulltextPage";
 import ReportsPanel from "./ReportsPanel";
 import SynthesisPage from "./SynthesisPage";
 import StageProgress from "./StageProgress";
+import { linkProps } from "./routes";
 import ReviewPage from "./ReviewPage";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
@@ -260,7 +261,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position">
           {checkpoint} · {status.status.replaceAll("_", " ")}
         </span>
-        <span>protocol v{status.protocol_version}</span>
+        {status.protocol_version >= 1 ? (
+          <a {...linkProps({ name: "protocol", slug })} title="The protocol's versions and what was done under each">
+            protocol v{status.protocol_version}
+          </a>
+        ) : (
+          <span>protocol v{status.protocol_version}</span>
+        )}
         <span>
           {status.papers} {status.papers === 1 ? "paper" : "papers"}
         </span>

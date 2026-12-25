@@ -353,6 +353,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .facts .pill.failed { background: var(--frame-bad); color: var(--frame-bad-text); }
 .facts .llm-pill { margin-left: auto; background: transparent; color: var(--frame-text); border-color: var(--frame-edge); }
 .facts button.link { color: var(--frame-soft); font-weight: 400; text-underline-offset: 2px; }
+/* the link to the protocol page (H13-7b): the band's own text colour, not the browser's blue */
+.facts a { color: var(--frame-soft); text-underline-offset: 2px; }
 
 .stage { display: contents; }
 

@@ -12,6 +12,7 @@ import FeedbackButton from "./Feedback";
 import ModelConnectionsButton from "./ModelConnections";
 import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route } from "./routes";
 import type { Session } from "./SignIn";
+import ProtocolPage from "./ProtocolPage";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
 
@@ -39,7 +40,7 @@ export default function App({ session }: { session?: Session }) {
   const address = useRoute();
   // an old link shows its review at once; the effect below then rewrites the address
   const route = (address.name === "home" ? oldLink() : null) ?? address;
-  const slug = route.name === "review" ? route.slug : "";
+  const slug = route.name === "review" || route.name === "protocol" ? route.slug : "";
   const viewing = route.name === "review" ? route.stage : null; // null: the stage the review is at
   const [projects, setProjects] = useState<string[] | null>(null);
   const [attemptOf, setAttemptOf] = useState<Record<string, string>>({});
@@ -153,6 +154,8 @@ export default function App({ session }: { session?: Session }) {
             <a {...linkProps(HOME)}>All reviews</a>
           </p>
         </main>
+      ) : route.name === "protocol" ? (
+        <ProtocolPage key={slug} slug={slug} />
       ) : slug ? (
         <div className="workspace">
           <StageView

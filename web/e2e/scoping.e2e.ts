@@ -68,6 +68,28 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
 
   // Review: the agent answers, the person checks every answer, approve
   await expectPlace(page, "Review papers", "review · not started", "protocol v1", "3 papers");
+  // the protocol page (H13-7b): the version in force and what was recorded under it
+  // the link is in the dark band's own text colour, not the browser's blue
+  await expect(page.getByRole("link", { name: "protocol v1" })).toHaveCSS("color", "rgb(169, 188, 203)");
+  await page.getByRole("link", { name: "protocol v1" }).click();
+  await expect(page.getByRole("heading", { name: "Protocol", level: 1 })).toBeVisible();
+  const inForce = page.getByRole("region", { name: "Version 1" });
+  await expect(inForce).toContainText("In force");
+  await expect(inForce).toContainText("Title and abstract decisions: 3 by the agent, 3 by people");
+  await inForce.getByRole("button", { name: "Read this version" }).click();
+  await expect(inForce.getByRole("article")).toBeVisible();
+  // the page is its own scrolling area (the app's body does not scroll): in a short window the
+  // end of the document can be reached
+  const whole = page.viewportSize();
+  await page.setViewportSize({ width: whole?.width ?? 1280, height: 420 });
+  const sheet = page.getByRole("main");
+  expect(await sheet.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await sheet.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  expect(await sheet.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(inForce.getByRole("button", { name: "Hide this version" })).not.toBeInViewport();
+  await page.setViewportSize(whole ?? { width: 1280, height: 720 });
+  await page.getByRole("link", { name: "Back to the review" }).click();
+  await expectPlace(page, "Review papers", "review · not started", "protocol v1", "3 papers");
   await expect(stage(page, "Filter")).toContainText("Done");
   const progress = page.getByRole("region", { name: "Review progress" });
   await expect(progress).toContainText("0 of 2 included papers answered");

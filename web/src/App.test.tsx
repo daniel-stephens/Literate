@@ -398,6 +398,20 @@ describe("addresses (H14-1b)", () => {
     expect(window.history.length).toBe(entries);
   });
 
+  it("shows the protocol page at its address, with a way back to the review (H13-7b)", async () => {
+    const fetchMock = stubReview();
+    window.history.replaceState(null, "", "/reviews/demo/protocol");
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Protocol" })).toBeInTheDocument();
+    // the page asks for the versions, not for a stage's draft or the chat
+    const asked = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(asked).toContain("/api/projects/demo/protocol/versions");
+    expect(asked.some((url) => url.includes("/checkpoints/") || url.endsWith("/chat"))).toBe(false);
+    await userEvent.click(screen.getByRole("link", { name: "Back to the review" }));
+    expect(window.location.pathname).toBe("/reviews/demo");
+    expect(await stageHeading("Gather papers")).toBeInTheDocument();
+  });
+
   it("says an unknown address was not found, with the path and a way back", async () => {
     stubReview();
     window.history.replaceState(null, "", "/reviews/demo/nowhere");

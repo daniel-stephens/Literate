@@ -6,6 +6,7 @@
 //   /                          all reviews
 //   /reviews/<slug>            a review, at the stage it is at
 //   /reviews/<slug>/<stage>    a review, showing <stage> (an id of STAGES, or "done")
+//   /reviews/<slug>/protocol   the review's protocol: its versions and what was done under each
 //   /data-use                  where your papers go
 //   /#<slug>                   an old link, read by legacyHashRoute
 //
@@ -18,6 +19,7 @@ import { STAGES } from "./stages";
 export type Route =
   | { name: "home" }
   | { name: "review"; slug: string; stage: string | null }
+  | { name: "protocol"; slug: string }
   | { name: "data-use" }
   | { name: "not-found"; path: string };
 
@@ -25,6 +27,8 @@ export type Route =
 export const DATA_USE_PATH = "/data-use";
 
 const REVIEWS = "reviews";
+/** The page of a review's protocol (H13-7b): `/reviews/<slug>/protocol`. */
+const PROTOCOL = "protocol";
 
 /** Stages an address may name. Whether a review's type uses the stage, or has reached it, is for
  * the page to decide: it has the review's status, the address does not. */
@@ -53,6 +57,7 @@ export function parseRoute(pathname: string): Route {
   const slug = decode(rawSlug);
   if (slug === null || slug === "") return notFound;
   if (stage === undefined) return { name: "review", slug, stage: null };
+  if (stage === PROTOCOL) return { name: "protocol", slug }; // before the stage ids: no stage has this name
   return STAGE_IDS.has(stage) ? { name: "review", slug, stage } : notFound;
 }
 
@@ -66,6 +71,8 @@ export function routePath(route: Route): string {
       return DATA_USE_PATH;
     case "not-found":
       return route.path;
+    case "protocol":
+      return `/${REVIEWS}/${encodeURIComponent(route.slug)}/${PROTOCOL}`;
     case "review": {
       const review = `/${REVIEWS}/${encodeURIComponent(route.slug)}`;
       return route.stage === null ? review : `${review}/${route.stage}`;
