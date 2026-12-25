@@ -2015,30 +2015,50 @@ are still scored. `literate eval-pdfs [--out FILE]` (`make eval-pdfs`) writes `P
 `eval/results/<UTC date>-pdfs.json` and exits 1 when a file that was read fails;
 `scripts/make_eval_pdfs.py [folder]` writes the fixtures and their truth to look at.
 
-## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d1)
+## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d)
 
-`run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, max_usd=)` measures, on
-published systematic reviews, the share of their included studies the app *finds*. A review is a
-SYNERGY v1.0 dataset (CC-BY 4.0): `eval/replication/<key>.yaml` (a `Review`: key, citation, data
-source and a protocol paraphrased from the paper, `load_review`) and `eval/replication/<key>.jsonl`
-(`Record`s: OpenAlex id, DOI, title, abstract, year, included). `fetch_review(key, folder)` writes
-the records from the Dataverse API (`labels.csv` and the OpenAlex works in `works_*.zip`, parsed by
-`parse_synergy`, which rebuilds each abstract from its inverted index); the files are git-ignored,
-and the fetch makes no request once the file is there. The defaults are `REVIEWS`
-(`Radjenovic_2013`, `Hall_2012`).
+`run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, sample=, max_usd=)`
+measures, on published systematic reviews, the share of their included studies the app *finds*,
+*keeps*, and both. A review is a SYNERGY v1.0 dataset (CC-BY 4.0): `eval/replication/<key>.yaml`
+(a `Review`: key, citation, data source and a protocol paraphrased from the paper, `load_review`)
+and `eval/replication/<key>.jsonl` (`Record`s: OpenAlex id, DOI, title, abstract, year,
+included). `fetch_review(key, folder)` writes the records from the Dataverse API (`labels.csv` and
+the OpenAlex works in `works_*.zip`, parsed by `parse_synergy`, which rebuilds each abstract from
+its inverted index); the files are git-ignored, and the fetch makes no request once the file is
+there. The defaults are `REVIEWS` (`Radjenovic_2013`, `Hall_2012`).
+
+The papers screened for a review are every included study plus `sample_excluded(records, sample,
+seed, key)`: `min(sample, MAX_SAMPLE)` excluded records (default `DEFAULT_SAMPLE`, 150; cap 500)
+drawn by a `random.Random` seeded with the seed and the key, from the excluded records sorted by
+id, so the same arguments draw the same sample whatever the file's order.
 
 The run refuses as `run_search_evals` does (auto-approve and `LITERATE_SEARCH=on`), and also when a
-review's records are missing or a project `<slug>-<key>` exists. It first builds each review's
-project in a temporary folder and records the H13-5 estimate of its `gather.search` run; when the
-high end of the total is above `max_usd` (default `DEFAULT_MAX_USD`, $1.00) it refuses with nothing
-written. Then, per review, a project with the protocol adopted as written and an empty library (no
-included study is a seed) runs `run_query_agent` with offline connectors (`eval_search._offline`),
-and `offline_recall` over the included studies' titles and abstracts gives `finds` and `missed`.
-The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the reviews that
-finished. `literate eval-replication [--reviews K1,K2] [--max-usd X]` writes `ReplicationResult`
-to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped; `--fetch` only fetches.
-The keeps and combined shares (screening the included studies and a sample of the excluded ones)
-are #657.
+review is named twice, its records are missing, or one of its projects `<slug>-<key>-query` and
+`<slug>-<key>-screen` exists. It first builds each review's two projects in a temporary folder and
+records the H13-5 estimates of the `gather.search` run and the `filter` run over the screened
+papers; when the high end of the total is above `max_usd` (default `DEFAULT_MAX_USD`, $1.00;
+`make eval-replication` passes `REPLICATION_MAX_USD`, $1.50) it refuses with nothing written. Then,
+per review:
+
+- *finds*: in `-query`, with the protocol adopted as written and an empty library (no included
+  study is a seed), `run_query_agent` runs with offline connectors (`eval_search._offline`), and
+  `offline_recall` over the included studies' titles and abstracts gives `finds` and `missed`;
+- *keeps*: in `-screen`, whose library is the screened papers, the filter agent judges each one
+  through `trial_screen` (`eval_features._screen`); `include` and `unsure` (`KEPT`) count as kept;
+- `shares(included, missed, sampled, decided)` gives a `Shares`: `finds`, `keeps`,
+  `excluded_kept` (the share of the sampled excluded records kept), `combined` (finds x keeps) and
+  `found_and_kept` (the exact share both matched and kept); `None` when there is nothing to divide.
+
+A paper the filter agent fails to judge is listed in `unjudged` and left out of the keeps
+denominators; a review where no paper is judged stops the run, and a budget stop during the
+screening keeps the review's finds with keeps `None` (`screening_stopped`). Each `ReviewResult`
+also lists `missed` and `dropped` (judged and not kept) titles and both estimates beside what was
+spent. The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the
+reviews that finished. The keeps share is approximate: the criteria in the YAML are paraphrased
+from each published review's abstract and stated criteria, and SYNERGY's labels are the authors'
+final, full-text decisions (`decisions/657.md`). `literate eval-replication [--reviews K1,K2] [--sample N] [--max-usd X]`
+writes `ReplicationResult` to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run
+stopped; `--fetch` only fetches.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 

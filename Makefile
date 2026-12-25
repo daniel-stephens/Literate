@@ -98,14 +98,18 @@ eval-search:
 eval-pdfs:
 	$(PY) -m literate eval-pdfs
 
-## eval-replication: the replication eval on published reviews (SPEC §6, H13-13d1): fetches the
-## SYNERGY records once (network), then the query agent's finds. Live, estimated first and
-## refused above --max-usd; capped by LITERATE_BUDGET_USD; not part of `check`.
+## eval-replication: the replication eval on published reviews (SPEC §6, H13-13d): fetches the
+## SYNERGY records once (network), then the query agent's finds and the filter agent's keeps on the
+## included studies and a sample of the excluded ones. Live, estimated first and refused above
+## REPLICATION_MAX_USD; capped by LITERATE_BUDGET_USD; not part of `check`.
 REPLICATION_SLUG ?= eval-replication-$(shell date -u +%Y%m%d-%H%M)
+REPLICATION_MAX_USD ?= 1.50
+REPLICATION_SAMPLE ?= 150
 eval-replication:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		$(PY) -m literate eval-replication --fetch && \
-		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-replication --slug "$(REPLICATION_SLUG)"
+		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-replication --slug "$(REPLICATION_SLUG)" \
+		--max-usd "$(REPLICATION_MAX_USD)" --sample "$(REPLICATION_SAMPLE)"
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for
