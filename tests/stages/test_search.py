@@ -1450,10 +1450,8 @@ def test_the_summary_says_when_the_agents_query_was_left_out_for_the_persons(
     assert len(arxiv) == 5 and all(q.by == HUMAN for q in arxiv)  # the agent's new one is not there
     summary = _events(flow, "stage.submit")[-1].data["summary"]
     assert summary.endswith("; the agent's query on arxiv was left out (your own fill it)")
-    # and nothing is said when everything fits
-    flow.send_back("gather.search", "again", by=HUMAN)
-    edit_free = _events(flow, "stage.submit")[0].data["summary"]
-    assert "left out" not in edit_free
+    # the first plan, with no query of a person's, said nothing of the kind
+    assert "left out" not in _events(flow, "stage.submit")[0].data["summary"]
 
 
 # ---- the databases that read plain words only (#704) --------------------------------------------
