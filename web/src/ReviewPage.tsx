@@ -6,11 +6,12 @@
 // decision dock; this page says what still blocks approval.
 import { useCanAct } from "./access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Paper, type ProjectStatus } from "./api";
+import { api, type ProjectStatus } from "./api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
 import { Working } from "./PaperUpload";
 import PaperReview from "./PaperReview";
 import { CostEstimate } from "./CostEstimate";
+import { useLoad } from "./data/useLoad";
 import { useJob } from "./useJob";
 import { Blockers, Chips, Steps, count, typing } from "./Workbench";
 import {
@@ -59,9 +60,9 @@ function savedLayout(): Layout {
 }
 
 export default function ReviewPage({ slug, person, status, revision, onChanged, active = true, onUnsaved }: Props) {
-  const [facts, setFacts] = useState<ReviewFacts | null>(null);
-  const [papers, setPapers] = useState<Paper[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // what an action or a finished run said (a failure, or what to do next); a failed load is
+  // `loaded.error`
+  const [said, setSaid] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<ReviewChip | null>(null);
   const [open, setOpen] = useState<CellRef | null>(null);
@@ -105,25 +106,23 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
   const editable = current && status.status !== "approved";
   const named = useCanAct(person);
 
-  useEffect(() => {
-    let live = true;
-    Promise.all([api.draft(slug, "review"), api.papers(slug)])
-      .then(([draft, library]) => {
-        if (!live) return;
-        setFacts(reviewFacts(draft));
-        setPapers(library.papers);
-      })
-      .catch((err: Error) => {
-        if (live) setError(err.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [slug, revision, reload]);
+  // the answers and the library, read together (H14-2a's loader): a reload keeps what is on
+  // screen until the new answer arrives, and a failed one keeps it and says why
+  const loaded = useLoad(
+    `review:${slug}`,
+    async () => {
+      const [draft, library] = await Promise.all([api.draft(slug, "review"), api.papers(slug)]);
+      return { facts: reviewFacts(draft), papers: library.papers };
+    },
+    { revision: revision + reload },
+  );
+  const facts = loaded.data?.facts ?? null;
+  const papers = loaded.data?.papers ?? null;
+  const error = said ?? loaded.error;
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(
+    setSaid(
       message && message.includes("needs_verification")
         ? "The agent answered the calibration papers. Check every answer on the calibration papers (marked Calibration), or give it again where asked, then run the agent again for the rest."
         : message,
@@ -181,7 +180,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
     if (!open) return;
     const done = open;
     setBusy(true);
-    setError(null);
+    setSaid(null);
     setRefused(null);
     try {
       await work();
@@ -324,11 +323,11 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
           busy={busy}
           running={jobId !== null}
           onRun={() => {
-            setError(null);
+            setSaid(null);
             api
               .run(slug, "review")
               .then((job) => setJobId(job.job_id))
-              .catch((err: Error) => setError(err.message));
+              .catch((err: Error) => setSaid(err.message));
           }}
           onSubmit={() => {
             setBusy(true);
@@ -338,7 +337,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
                 setNotice("Submitted. Approve the review below.");
                 onChanged();
               })
-              .catch((err: Error) => setError(err.message))
+              .catch((err: Error) => setSaid(err.message))
               .finally(() => setBusy(false));
           }}
         />
