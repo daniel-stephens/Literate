@@ -116,6 +116,22 @@ describe("Gather page", () => {
     expect(await screen.findByText(/Loading what this server can run|Configuration/)).toBeInTheDocument();
   });
 
+  it("shows what the library holds under the library while searching is on (H13-8)", async () => {
+    const library = [{ id: "p-1", title: "First paper", year: 2024, source: "arxiv", found_via: "search:r-1" }];
+    const calls = server({
+      status: status("gather.upload", "not_started"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [] },
+      library,
+    });
+    await openGather();
+    const holds = await screen.findByRole("region", { name: "What the library holds" });
+    await userEvent.click(within(holds).getByRole("button", { name: "Show the counts" }));
+    const found = await within(holds).findByRole("region", { name: "How found" });
+    expect(within(found).getByRole("button", { name: "Database search: 1 paper" })).toBeInTheDocument();
+    expect(within(holds).getByRole("button", { name: "arXiv: 1 paper" })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "GET" && c.path === "/projects/demo/papers")).toBe(true);
+  });
+
   it("uploads PDFs one at a time and shows the library", async () => {
     const project = {
       status: { ...status("gather.upload", "not_started"), papers: 0 },

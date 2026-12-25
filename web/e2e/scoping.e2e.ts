@@ -14,6 +14,17 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(library.getByText("3 added", { exact: true })).toBeVisible();
   await expectPlace(page, "Gather papers", "gather.upload · awaiting review", "protocol v1", "3 papers");
   await expect(library.getByRole("row")).toHaveCount(4); // the header and three papers
+  // what the library holds (H13-8): the counts, and the papers behind one
+  const holds = page.getByRole("region", { name: "What the library holds" });
+  await holds.getByRole("button", { name: "Show the counts" }).click();
+  const uploaded = holds.getByRole("region", { name: "How found" }).getByRole("button", { name: "Uploaded: 3 papers" });
+  // under the pointer the row stays light: the global button hover must not darken it
+  await uploaded.hover();
+  await expect(uploaded).toHaveCSS("background-color", "rgb(238, 241, 244)");
+  await uploaded.click();
+  await expect(uploaded).toHaveCSS("background-color", "rgb(238, 241, 244)"); // open, and hovered
+  await expect(holds.getByRole("list", { name: "Papers: Uploaded" }).getByRole("listitem")).toHaveCount(3);
+  await holds.getByRole("button", { name: "Hide the counts" }).click();
   await expect(page.getByText("Approves the library of 3 papers with your name")).toBeVisible();
   await page.getByRole("button", { name: "Next: screen the papers" }).click();
   await expect(page.getByText("The library of 3 papers was approved and went on to screening.")).toBeVisible();
