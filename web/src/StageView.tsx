@@ -1,7 +1,7 @@
 // Screen 1 (SPEC §3.9): where the project is, its current draft, and the person's decisions.
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CanWrite, type Role } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import AppraisalPage from "./AppraisalPage";
@@ -92,7 +92,18 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [error, setError] = useState<string | null>(null);
   // a refused approval of a screening step, which its Disagreements panel explains (H8-4)
   const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // What an action just did ("Approved. Scoping is next."). Each notice has an identity (`seq`), so
+  // the same words said twice are two notices, and remembers how many loads of the status had
+  // completed when it was said (`from`).
+  const [said, setSaid] = useState<{ text: string; seq: number; from: number } | null>(null);
+  const notice = said?.text ?? null;
+  const [loads, setLoads] = useState(0); // loads of the status that have completed
+  const counts = useRef({ seq: 0, loads: 0 });
+  const setNotice = useCallback((text: string | null) => {
+    if (text === null) return setSaid(null);
+    counts.current.seq += 1;
+    setSaid({ text, seq: counts.current.seq, from: counts.current.loads });
+  }, []);
   // edits of the query plan are open on the Gather page and not saved (#243)
   const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
   const [note, setNote] = useState("");
@@ -116,6 +127,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         const shown = loaded.checkpoint === "done" ? null : await api.draft(slug, loaded.checkpoint);
         if (!current) return;
         setStatus(loaded);
+        counts.current.loads += 1;
+        setLoads(counts.current.loads);
         setDraft(shown);
         setError(null); // a load that works clears a load that failed; a run's failure stays
         // nothing left to edit or write: the draft left review, an agent took over, scoping is over
@@ -187,23 +200,26 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     };
   }, [slug, pastStage, revision]);
 
+  const saidSeq = said?.seq ?? null;
   useEffect(() => {
-    if (notice === null) return;
+    if (saidSeq === null) return;
     const timer = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [saidSeq, setNotice]);
 
-  // A notice says what an action just did ("Approved. Scoping is next."), so it belongs to the
-  // place the review was at and the place the action took it to. Once the review moves on again
-  // (the agent drafts, another stage starts) it is out of date and goes, without waiting for the
-  // timer above.
+  // A notice belongs to the place (checkpoint and status) its action took the review to: the place
+  // shown by the first load of the status that completes after it was said, which is the same
+  // place when the action moved nothing. Any later change of place puts it out of date and it
+  // goes, without waiting for the timer above: the agent starts drafting, the searches finish and
+  // the review is back where it was, another stage begins.
   const place = status === null ? null : `${status.checkpoint} ${status.status}`;
-  const [noticed, setNoticed] = useState<{ text: string | null; places: string[] }>({ text: null, places: [] });
-  if (noticed.text !== notice) {
-    setNoticed({ text: notice, places: place === null ? [] : [place] });
-  } else if (notice !== null && place !== null && !noticed.places.includes(place)) {
-    if (noticed.places.length >= 2) setNotice(null);
-    else setNoticed({ text: notice, places: [...noticed.places, place] });
+  const [arrived, setArrived] = useState<{ seq: number; place: string } | null>(null);
+  if (said !== null && place !== null) {
+    if (arrived?.seq !== said.seq) {
+      if (loads > said.from) setArrived({ seq: said.seq, place });
+    } else if (place !== arrived.place) {
+      setSaid(null);
+    }
   }
 
   async function act<T>(action: () => Promise<T>, after?: (result: T) => void, failed?: (message: string) => void) {
