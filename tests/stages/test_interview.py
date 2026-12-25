@@ -13,6 +13,7 @@ from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
 from literate.core.models import ChatMessage, Event
+from literate.runtime.base import submission_problem
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.skills import method_for
@@ -995,6 +996,30 @@ def test_asked_for_its_view_the_agent_must_give_one(
     assert pending_question(flow.store) == "Which kinds of agents?"
 
 
+@pytest.mark.parametrize(
+    "dodge",
+    [
+        "- Since 2018.\n- Since 2020.",  # a bulleted list
+        "(1) Since 2018. (2) Since 2020.\n(2) Since 2020.",  # a bracketed one
+        "Either:\n2) since 2020",
+        " " * 30,  # nothing but spaces
+        "2020",  # a single word is no recommendation with its reason
+    ],
+)
+def test_a_list_or_an_empty_reply_is_no_recommendation(
+    flow: ProjectFlow, tracker: CostTracker, dodge: str
+) -> None:
+    # review of #734, R1-1 and R1-3: sent back, and told why
+    pick = _turn("Use 2020 onward.", "Which kinds of agents?", asked_for_view=True)  # short is fine
+    dodged = _turn(dodge, "x", asked_for_view=True)
+    runtime = FakeRuntime([dodged, pick], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "Anything you recommend?")
+    assert reply.ok and reply.reply == "Use 2020 onward. Shall we go with that?"
+    # the correction the agent was given says what is missing, not only which rule failed
+    problem = submission_problem(dodged.output, runtime.tasks[0])
+    assert problem is not None and "the person asked for your recommendation" in problem
+
+
 def test_a_recommendation_that_already_asks_is_left_as_it_is(
     flow: ProjectFlow, tracker: CostTracker
 ) -> None:
@@ -1036,6 +1061,23 @@ def test_a_recommendation_asked_for_after_a_check_in_keeps_the_interview_open(
     stay = _turn("I would add nothing more: this is enough.", "x", ready=True, asked_for_view=True)
     done, _ = _talk(flow, tracker, "anything else you suggest?", stay)
     assert done.reply == "I would add nothing more: this is enough.\n\n" + OFFER_TO_DRAFT
+
+
+def test_a_recommendation_at_a_forced_check_in_ends_without_a_question(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #734, R1-2: the prompt and the count text say so, and a question there is corrected
+    _ask(flow, tracker, 10)
+    asks = _turn(
+        "I would settle the years first. Shall we go with that?", "x", True, asked_for_view=True
+    )
+    states = _turn("I would settle the years first.", "x", True, asked_for_view=True)
+    runtime = FakeRuntime([asks, states], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "up to you")
+    assert reply.ok and reply.reply == "I would settle the years first.\n\n" + CHECK_IN_QUESTION
+    system = " ".join(runtime.tasks[0].system.split())
+    assert "is given there as a statement" in system
+    assert "give it as a statement with no closing question" in system
 
 
 def test_a_forced_check_in_still_checks_in_when_asked_for_a_view(

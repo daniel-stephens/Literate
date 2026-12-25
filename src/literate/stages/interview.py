@@ -208,10 +208,11 @@ it asks you for your own recommendation, view or choice ("what would you suggest
 recommend?", "up to you"); false when they answer you, accept what you proposed ("yes, go with your
 recommendation"), correct you ("no, your suggestion is too narrow"), or only use such words in an
 answer ("the results and any recommendations"). When it is true, "confirm" must hold your
-recommendation: an empty one, or a list of options, is sent back to you. "confirm_quote" is the
-words
-from the person's messages your restatement rests on, copied exactly (a short phrase or sentence),
-shown with it so they see what you took it from; "" when there is none. If their last message
+recommendation: an empty one, or a list of options, is sent back to you; on a turn that must check
+in, give it as a statement with no closing question, since the check-in question follows it.
+"confirm_quote" is the words from the person's messages your restatement rests on, copied exactly
+(a short phrase or sentence), shown with it so they see what you took it from; "" when there is
+none. If their last message
 corrects your restatement, or changes anything they said earlier, do not start over: restate the
 corrected point in "confirm", update "understanding", and ask your last question again, word for
 word, unless the correction answers it. "question" is your next question: one plain sentence,
@@ -269,8 +270,34 @@ at the end of ``confirm``, gets a correction turn."""
 _ADVICE_RULES: dict[str, Any] = {
     "type": "object",
     "if": {"properties": {"asked_for_view": {"const": True}}, "required": ["asked_for_view"]},
-    # a recommendation in the agent's own words: not an empty restatement, not another list
-    "then": {"properties": {"confirm": {"minLength": 20, "not": {"pattern": "(^|\\n)\\s*1[.)]"}}}},
+    # a recommendation in the agent's own words: some words, and not another list of options. Each
+    # rule says what is wrong in its comment, which the correction turn gives the agent
+    "then": {
+        "properties": {
+            "confirm": {
+                "allOf": [
+                    {
+                        "not": {
+                            "pattern": "^\\s*\\S*\\s*$",
+                            "$comment": (
+                                'the person asked for your recommendation: say in "confirm" the'
+                                " one choice you would make and why"
+                            ),
+                        }
+                    },
+                    {
+                        "not": {
+                            "pattern": "(^|\\n)\\s*(?:[-*\u2022]|\\(?\\d+[.)])\\s",
+                            "$comment": (
+                                "the person asked for your recommendation: give one choice with"
+                                " its reason, not a list of options"
+                            ),
+                        }
+                    },
+                ]
+            }
+        }
+    },
 }
 """``output_rules`` of every turn (H9-1d3b): when the agent says the person asked for its view
 (``asked_for_view``), its ``confirm`` must hold a recommendation, or it gets a correction turn.
@@ -849,7 +876,8 @@ def _count_text(turns: list[bool], check_in: bool) -> str:
     if check_in:
         return (
             f"{said} You must now ask whether you have enough to draft the protocol (ready: "
-            "true); do not ask another question this turn."
+            'true); do not ask another question this turn, in "confirm" either: a recommendation'
+            " the person asked for is given there as a statement."
         )
     if limit > QUESTION_LIMIT:
         return (
