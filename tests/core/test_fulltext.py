@@ -257,6 +257,44 @@ def test_excluded_reports_are_exported_with_their_reason(flow: ProjectFlow) -> N
     assert rows[1]["reason"] == "A retracted paper."  # nopdf is not an exclusion
 
 
+def test_a_relink_does_not_replace_the_study_that_kept_the_id(tmp_path: Path) -> None:
+    """#758: "inc" leaves its study, which keeps the id "inc"; a later link with "inc" as
+    primary must not take that id from the two reports still linked under it."""
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)  # study "inc": pre, conf, inc
+    store = flow.store
+
+    def linked() -> dict[str, list[str]]:
+        return {
+            sid: sorted(s.report_ids) for sid, s in studies(store).items() if len(s.report_ids) > 1
+        }
+
+    link_reports(store, ["inc", "uns"], primary="uns", by=HUMAN)
+    assert linked() == {"inc": ["conf", "pre"], "uns": ["inc", "uns"]}
+    included = fulltext_counts(store).included_studies
+    link_reports(store, ["inc", "exc"], primary="inc", by=HUMAN)
+    after = studies(store)
+    assert linked() == {"pre": ["conf", "pre"], "inc": ["exc", "inc"]}  # "uns" is alone again
+    assert after["pre"].primary_report == "pre" and after["inc"].primary_report == "inc"
+    assert fulltext_counts(store).included_studies == included  # pre and conf still count once
+    assert len(store.read("studies")) == 4  # append-only: two links, the move, the new link
+
+
+def test_a_study_moved_to_a_new_id_keeps_its_design(tmp_path: Path) -> None:
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)
+    store = flow.store
+    first = studies(store)["inc"]
+    store.append("studies", first.model_copy(update={"design": "rct", "design_reason": "says so"}))
+    link_reports(store, ["inc", "uns"], primary="uns", by=HUMAN)
+    link_reports(store, ["inc", "exc"], primary="inc", by=HUMAN)
+    after = studies(store)
+    assert (after["pre"].design, after["pre"].design_reason) == ("rct", "says so")
+    assert after["inc"].design is None  # the new study does not take the other study's design
+
+
 def test_linking_is_checked(flow: ProjectFlow) -> None:
     with pytest.raises(DecisionError, match="at least two"):
         link_reports(flow.store, ["inc", "inc"], primary="inc", by=HUMAN)

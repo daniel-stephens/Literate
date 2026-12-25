@@ -291,6 +291,11 @@ def link_reports(
     if primary not in ids:
         raise DecisionError(f"the primary report {primary!r} must be one of the linked reports")
     before = studies(store).get(primary)
+    if before is not None and primary not in before.report_ids:
+        # the id is held by a study this report left earlier, which kept it (#758): a record
+        # under the same id would replace that study and unlink its reports
+        _rehome(store, before, by)
+        before = None
     design = before.design if before is not None else None
     reason = before.design_reason if before is not None else None
     study = Study(
@@ -303,6 +308,20 @@ def link_reports(
     )
     store.append("studies", study)
     return study
+
+
+def _rehome(store: Store, study: Study, by: str) -> None:
+    """Record ``study`` again under the id of its current primary report, so its old id is free.
+
+    A study keeps the id of the report that was its primary when it was linked, also after that
+    report moves to another study. Before that id is given to a new link, the study that still
+    holds it is written under its own primary report's id, with the same reports and design.
+    If that id is in turn held by another study its report left, that one moves first.
+    """
+    holder = studies(store).get(study.primary_report)
+    if holder is not None and study.primary_report not in holder.report_ids:
+        _rehome(store, holder, by)
+    store.append("studies", study.model_copy(update={"study_id": study.primary_report, "by": by}))
 
 
 def _included_studies(store: Store, included: list[str]) -> list[Study]:
