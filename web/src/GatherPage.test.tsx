@@ -680,23 +680,7 @@ describe("Gather page", () => {
     expect(calls.find((c) => c.path.endsWith("/gather.search/run"))?.body).toEqual({});
   });
 
-  it("offers to resume searches that stopped part way", async () => {
-    server({
-      status: status("gather.search", "drafting"),
-      draft: {
-        slug: "demo",
-        checkpoint: "gather.search",
-        version: 1,
-        queries_approved_by: "dana",
-        plan: PLAN,
-        runs: [{ run_id: "s-3", database: "openalex", status: "ok", hits: 25, total: 5321, reason: null }],
-      },
-    });
-    await openGather();
-    expect(await screen.findByRole("button", { name: "Resume the searches" })).toBeEnabled();
-  });
-
-  it("resumes the stopped searches with the approved queries (#182 R2-1)", async () => {
+  it("offers to resume searches that stopped part way, and resumes them with the approved queries (#182 R2-1)", async () => {
     const calls = server(
       {
         status: status("gather.search", "drafting"),
@@ -712,7 +696,9 @@ describe("Gather page", () => {
       { "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-9" } },
     );
     await openGather();
-    await userEvent.click(await screen.findByRole("button", { name: "Resume the searches" }));
+    const resume = await screen.findByRole("button", { name: "Resume the searches" });
+    expect(resume).toBeEnabled();
+    await userEvent.click(resume);
     await waitFor(() =>
       expect(calls.find((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/gather.search/run")?.body).toEqual({}),
     );
@@ -778,6 +764,24 @@ describe("Gather page", () => {
     });
     await openGather();
     expect(await screen.findByTestId("raw-draft")).toHaveTextContent("queries: [broken");
+  });
+
+  it("shows the counts and the missing plan when no plan file is left at all (#308)", async () => {
+    // review of #741, R1-1: the view now sends the counts with no plan; the page shows them
+    server({
+      status: status("gather.search", "not_started"),
+      draft: {
+        slug: "demo",
+        checkpoint: "gather.search",
+        version: null,
+        identification: { records_from_databases: 9, records_from_uploads: 1, duplicates_removed: 2, records_after_duplicates_removed: 8, records_from_citation_searching: 0, missing_plans: [1] },
+      },
+    });
+    await openGather();
+    const line = await screen.findByTestId("identification");
+    expect(line).toHaveTextContent("9 records from databases and 1 uploaded; 2 duplicates removed; 8 left.");
+    expect(line).toHaveTextContent("The file of query plan v1 is missing");
+    expect(screen.getByRole("button", { name: "Draft the queries" })).toBeInTheDocument();
   });
 
   it("names a query plan whose file is missing beside the counts (#308 R2-2)", () => {

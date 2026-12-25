@@ -498,7 +498,7 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
         <button type="button" disabled={!named} onClick={() => void start(() => api.run(slug, "gather.search"))}>
           {state === "failed" ? "Run the searches again" : "Run the searches"}
         </button>
-        {runs.length > 0 && <RunsTable slug={slug} runs={runs} counts={counts} onOpen={onOpen} />}
+        {runs.length > 0 ? <RunsTable slug={slug} runs={runs} counts={counts} onOpen={onOpen} /> : <Identified counts={counts} />}
         {plan && <PlanView plan={plan} />}
       </div>
     );
@@ -515,6 +515,8 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
         disabled={!named}
         onRun={(request) => void start(() => api.run(slug, "gather.search", request))}
       />
+      {/* with no plan file left, the records already merged are still counted and said (#308) */}
+      <Identified counts={counts} />
       {plan && (
         <details className="source">
           <summary>The previous plan (v{String(draft?.version ?? "")})</summary>
@@ -822,14 +824,21 @@ function RunsTable({
         </tbody>
       </table>
       {shown && <RunRecords slug={slug} runId={shown} onOpen={onOpen} />}
-      {counts && (
-        <p className="hint" data-testid="identification">
-          {counts.records_from_databases} records from databases and {counts.records_from_uploads} uploaded;{" "}
-          {counts.duplicates_removed} duplicates removed; {counts.records_after_duplicates_removed} left.
-          {missingPlans(counts)}
-        </p>
-      )}
+      <Identified counts={counts} />
     </>
+  );
+}
+
+/** How many records were identified, naming a merged plan whose file is missing; nothing when the
+ * view gave no counts. */
+function Identified({ counts }: { counts: Identification | null }) {
+  if (!counts) return null;
+  return (
+    <p className="hint" data-testid="identification">
+      {counts.records_from_databases} records from databases and {counts.records_from_uploads} uploaded;{" "}
+      {counts.duplicates_removed} duplicates removed; {counts.records_after_duplicates_removed} left.
+      {missingPlans(counts)}
+    </p>
   );
 }
 
