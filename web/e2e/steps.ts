@@ -22,6 +22,9 @@ export async function expectChatBeside(page: Page): Promise<void> {
   const panel = (await chat.boundingBox())!;
   expect(panel.x).toBeGreaterThanOrEqual(beside.x + beside.width);
   expect(panel.x + panel.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // beside the panel the decision bar's note field is still wide enough to read its placeholder
+  const note = page.getByRole("textbox", { name: "Note for the agent" });
+  expect((await note.boundingBox())!.width).toBeGreaterThan(300);
   await chat.getByRole("button", { name: "Hide chat" }).click();
   await expect(chat).toHaveCount(0);
   expect((await work.boundingBox())!.width).toBeGreaterThan(beside.width + 200);
