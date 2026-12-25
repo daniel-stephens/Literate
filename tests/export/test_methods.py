@@ -426,6 +426,18 @@ def test_the_ai_statement_is_plain_and_cites_its_sources(store: ProjectStore) ->
     assert "Certainty assessment: not run." in text
 
 
+def test_the_registration_sentence_tells_unsaid_from_not_registered(store: ProjectStore) -> None:
+    """#747: with no registration, methods.md says "not registered" only when a person said so."""
+    store.update_meta(registration=None)
+    text, _ = methods(store)
+    assert "No registration of the protocol is recorded." in text
+    assert "The protocol was not registered." not in text
+    store.update_meta(not_registered=True)
+    text, _ = methods(store)
+    assert "The protocol was not registered." in text
+    assert "No registration of the protocol is recorded." not in text
+
+
 def test_a_stage_not_run_is_stated_as_not_run(tmp_path: Path) -> None:
     store = ProjectStore.create(tmp_path, "empty", "Empty", "scoping")
     store.create_search_run(SearchRun(run_id="imp", database="ACM DL", query="q", kind="import"))

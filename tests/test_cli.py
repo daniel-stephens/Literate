@@ -865,6 +865,28 @@ def test_submit_the_library_as_it_is(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert code == EXIT_USER_ERROR and "already awaits review" in err
 
 
+def test_reporting_records_that_the_review_is_not_registered(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#747: the statement can be given from the CLI, and it keeps the other details."""
+    store = new(tmp_path, capsys)
+    store.update_meta(funding="NIST")
+    code, out, err = run(tmp_path, "reporting", "demo", capsys=capsys)
+    assert code == EXIT_OK, err
+    assert "not_registered: false" in out and "funding: NIST" in out
+    code, _, err = run(
+        tmp_path, "reporting", "demo", "--not-registered", "--by", "agent", capsys=capsys
+    )
+    assert code == EXIT_USER_ERROR and "human" in err
+    code, out, err = run(
+        tmp_path, "reporting", "demo", "--not-registered", "--by", "dana", capsys=capsys
+    )
+    assert code == EXIT_OK, err
+    assert "not_registered: true" in out and "funding: NIST" in out
+    meta = ProjectStore.open(tmp_path, "demo").meta
+    assert meta.not_registered is True and meta.funding == "NIST" and meta.registration is None
+
+
 def test_go_back(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store = new(tmp_path, capsys)
     flow = ProjectFlow(store)

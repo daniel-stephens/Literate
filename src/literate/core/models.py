@@ -49,7 +49,10 @@ class ProjectMeta(StoreModel):
     current_stage: str = "project"
     stage_status: str = "not_started"
     registration: Registration | None = None
-    """Where the protocol is registered (PRISMA 2020 item 24a); ``None``: not registered."""
+    """Where the protocol is registered (PRISMA 2020 item 24a); ``None``: none is recorded."""
+    not_registered: bool = False
+    """A person stated that the review is not registered, which item 24a asks the report to say
+    (#747). ``False`` with no registration means nobody has said either way."""
     funding: str | None = Field(default=None, min_length=1)
     """Sources of support for the review (PRISMA 2020 item 25)."""
     competing_interests: str | None = Field(default=None, min_length=1)

@@ -78,7 +78,7 @@ async function settle(second: Page, paper: RegExp, reason: string, other = false
 }
 
 test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
-  await startReview(page, "Systematic");
+  const title = await startReview(page, "Systematic");
   const slug = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]); // /reviews/<slug>/…
   await addSecondPerson(page);
   const second = await secondPerson(browser, slug);
@@ -347,4 +347,11 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   expect(await download(page, "prisma_2020_checklist.csv")).toContain(
     `16a,Results,Study selection: flow,reported,${selection},prisma.json; prisma.md`,
   );
+
+  // on the home page the review's card has one segment per stage, seven here, all on one line
+  await page.getByRole("link", { name: "All reviews" }).click();
+  const segments = page.getByRole("link", { name: title, exact: true }).locator(".mini-rail > span");
+  await expect(segments).toHaveCount(7);
+  const tops = await segments.evaluateAll((spans) => spans.map((span) => Math.round(span.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
 });

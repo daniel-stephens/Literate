@@ -17,6 +17,8 @@ interface Form {
   registry: string;
   id: string;
   date: string;
+  /** The person states that the review is not registered (PRISMA 2020 item 24a asks to say so). */
+  none: boolean;
   funding: string;
   interests: string;
 }
@@ -31,6 +33,7 @@ function toForm(d: Details): Form {
     registry: d.registration?.registry ?? "",
     id: d.registration?.id ?? "",
     date: d.registration?.registered_on ?? "",
+    none: d.registration === null && d.not_registered === true,
     funding: d.funding ?? "",
     interests: d.competing_interests ?? "",
   };
@@ -67,7 +70,7 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
     ) : null;
   }
   const reg = [form.registry, form.id, form.date].map((v) => v.trim());
-  const partial = reg.some((v) => v !== "") && reg.some((v) => v === "");
+  const partial = !form.none && reg.some((v) => v !== "") && reg.some((v) => v === "");
   const set = (key: keyof Form) => (event: { target: { value: string } }) => {
     setForm({ ...form, [key]: event.target.value });
     setSaved(false);
@@ -77,11 +80,13 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
     setBusy(true);
     setError(null);
     try {
-      const registration = current.registry.trim()
-        ? { registry: current.registry.trim(), id: current.id.trim(), registered_on: current.date }
-        : null;
+      const registration =
+        !current.none && current.registry.trim()
+          ? { registry: current.registry.trim(), id: current.id.trim(), registered_on: current.date }
+          : null;
       const stored = await api.saveReporting(slug, person.trim(), {
         registration,
+        not_registered: current.none,
         funding: current.funding,
         competing_interests: current.interests,
       });
@@ -98,7 +103,8 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
   const details = (
     <section className="config-group" aria-labelledby="reporting-title">
       <h2 id="reporting-title">Registration, funding and competing interests</h2>
-      <p className="hint">PRISMA 2020 items 24a, 25 and 26. Leave a field empty if there is none.</p>
+      <p className="hint">PRISMA 2020 items 24a, 25 and 26. Leave funding or competing interests empty if there is none. If the review is
+        not registered, tick the box: empty registration fields say only that nothing is recorded.</p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -108,17 +114,28 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
         <div className="form-row">
           <label className="field">
             Registry
-            <input value={form.registry} placeholder="OSF Registries" onChange={set("registry")} />
+            <input value={form.registry} placeholder="OSF Registries" disabled={form.none} onChange={set("registry")} />
           </label>
           <label className="field">
             Registration number
-            <input value={form.id} onChange={set("id")} />
+            <input value={form.id} disabled={form.none} onChange={set("id")} />
           </label>
           <label className="field">
             Registered on
-            <input type="date" value={form.date} onChange={set("date")} />
+            <input type="date" value={form.date} disabled={form.none} onChange={set("date")} />
           </label>
         </div>
+        <label className="hint">
+          <input
+            type="checkbox"
+            checked={form.none}
+            onChange={(event) => {
+              setForm({ ...form, none: event.target.checked });
+              setSaved(false);
+            }}
+          />{" "}
+          This review is not registered. The checklist then says so, instead of leaving item 24a open.
+        </label>
         <label className="field">
           Funding
           <textarea value={form.funding} onChange={set("funding")} />
