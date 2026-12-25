@@ -786,7 +786,6 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 /* the heading and Hide chat on one line at any width: the text takes what is left */
 .chat.docked .chat-head { align-items: flex-start; flex-wrap: nowrap; }
 .chat.docked .chat-head > div { flex: 1; min-width: 0; }
-.chat.docked .chat-head > .icon { flex: none; }
 
 @keyframes rise {
   from { opacity: 0; transform: translateY(0.5rem); }
