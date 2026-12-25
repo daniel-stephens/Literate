@@ -51,6 +51,8 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 15_000 },
   reporter: "list",
-  use: { baseURL: UI, browserName: "chromium", trace: "retain-on-failure" },
+  // the window is stated, not left to the default: the layout checks (the chat's buttons inside the
+  // agent panel, the note field's width) are about a 1280px window, a common laptop width
+  use: { baseURL: UI, browserName: "chromium", trace: "retain-on-failure", viewport: { width: 1280, height: 720 } },
   webServer: served ? [] : external ? [ui] : [api, ui],
 });

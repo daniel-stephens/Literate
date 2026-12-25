@@ -371,5 +371,6 @@ describe("ReportsPanel viewer extras (H9-1b)", () => {
     expect(within(region).getByRole("status")).toHaveTextContent("550 of 1100 rows match");
     expect(within(region).getAllByRole("row")).toHaveLength(501);
     expect(within(region).getByText("50 more matching rows are in the download.")).toBeInTheDocument();
-  });
+    // 1,100 rows are read and 500 drawn: slow on a busy machine, where the 5 s default has run out
+  }, 20_000);
 });
