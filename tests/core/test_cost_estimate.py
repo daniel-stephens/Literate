@@ -222,3 +222,111 @@ def test_the_local_runtime_fits_with_no_model_named(tmp_path: Path) -> None:
     assert (mine.model, mine.configured, mine.price_source) == ("local", True, "free")
     assert mine.low_usd == mine.high_usd == 0 and estimate.fits == "yes"
     assert estimate.model is None
+
+
+# ---- the review default is sized from the papers (#666) ------------------------------------------
+
+BENCHMARK_CHARS = (29_374, 104_496, 81_621, 101_193, 73_392, 110_235, 68_929, 53_530)
+"""Characters of text of the 8 benchmark papers reviewed in the two live runs of 2026-12-25."""
+BENCHMARK_REVIEW_USD = (0.349408, 0.462430)
+"""What the review of those papers cost on gpt-4.1-mini (783,309 in and 22,550 out tokens; then
+1,050,689 in and 26,345 out)."""
+
+
+def _to_review(tmp_path: Path, chars: tuple[int, ...]) -> Store:
+    """A project at review whose included papers have text of the given sizes (0: no text)."""
+    from literate.core.models import PageText
+    from literate.core.protocol import protocol_to_yaml
+    from tests.stages.test_review import HUMAN, PROTOCOL
+
+    flow = ProjectFlow.create(tmp_path, "rev", "Review", "scoping")
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.store.write_version("protocol", protocol_to_yaml(PROTOCOL))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    papers = [f"p-{n}" for n in range(len(chars))]
+    for paper, size in zip(papers, chars, strict=True):
+        flow.store.write_paper(PaperRecord(id=paper, title=paper, source="upload"))
+        half = size // 2
+        pages = [PageText(page=1, text="a" * half), PageText(page=2, text="b" * (size - half))]
+        flow.store.write_pages(paper, pages if size else [PageText(page=1, text="  \n ")])
+    for checkpoint in ("gather.upload", "gather.search", "gather.snowball"):
+        flow.machine.start_drafting(checkpoint, by=HUMAN)
+        flow.machine.submit(checkpoint, by=HUMAN)
+        flow.machine.approve(checkpoint, by=HUMAN)
+    flow.decide([(p, "include", "I1", "fits") for p in papers], by=HUMAN)
+    flow.submit_manual_filter(by=HUMAN)
+    flow.approve("filter", by=HUMAN)
+    return flow.store
+
+
+def _review(store: Store) -> CostEstimate:
+    tracker = CostTracker(store, budget_usd=25.0)
+    return estimate_run(store, "review", tracker, runtime="openai", model="gpt-4.1-mini")
+
+
+def test_the_review_default_is_sized_from_the_papers_and_covers_the_live_runs(
+    tmp_path: Path,
+) -> None:
+    estimate = _review(_to_review(tmp_path, BENCHMARK_CHARS))
+    assert estimate.source == "defaults" and estimate.items == 8
+    sent = [min(c, 60_000) for c in BENCHMARK_CHARS]  # the review sends at most 60,000
+    assert estimate.tokens_in_per_item == round(2.0 * sum(sent) / 8) == 110_726
+    assert estimate.tokens_out_per_item == 3_000
+    mine = estimate.estimates[0]
+    for spent in BENCHMARK_REVIEW_USD:
+        assert mine.low_usd <= spent <= mine.high_usd
+    # the flat 15,000 in and 1,500 out it replaces put the high end at a third of the lower spend
+    old = 8 * (15_000 * 0.40 + 1_500 * 1.60) / 1_000_000 * HIGH_FACTOR
+    assert old < BENCHMARK_REVIEW_USD[0] / 3
+
+
+def test_a_review_with_no_readable_text_uses_the_flat_default(tmp_path: Path) -> None:
+    estimate = _review(_to_review(tmp_path, (0, 0)))
+    kind = RUNS["review"]
+    assert (kind.tokens_in, kind.tokens_out) == (100_000, 3_000)
+    assert (estimate.tokens_in_per_item, estimate.tokens_out_per_item) == (100_000, 3_000)
+    assert estimate.source == "defaults" and estimate.items == 2
+
+
+def test_only_the_papers_still_to_review_size_it_and_history_wins(tmp_path: Path) -> None:
+    from literate.core.models import Answer
+    from tests.stages.test_review import PROTOCOL
+
+    store = _to_review(tmp_path, (10_000, 40_000, 0))
+    assert _review(store).tokens_in_per_item == round(2.0 * (10_000 + 40_000) / 2)  # not the blank
+    for question in PROTOCOL.questions:  # p-0 is answered: only p-1 is left to size it
+        answer = Answer(
+            paper_id="p-0",
+            question_id=question.id,
+            answer="not reported",
+            found=False,
+            by="review-agent",
+            protocol_version=store.meta.protocol_version,
+        )
+        store.append("answers", answer)
+    after = _review(store)
+    assert after.items == 2 and after.tokens_in_per_item == 80_000
+    _run_event(store, "review", "review-agent", 90_000, 2_000)  # the run that answered p-0
+    history = _review(store)
+    assert history.source == "history"
+    assert (history.tokens_in_per_item, history.tokens_out_per_item) == (90_000, 2_000)
+
+
+def test_at_most_the_limit_of_papers_is_read_to_size_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core import cost_estimate
+
+    store = _to_review(tmp_path, (10_000, 40_000))
+    monkeypatch.setattr(cost_estimate, "REVIEW_SIZED_PAPERS", 1)
+    estimate = _review(store)
+    assert estimate.items == 2 and estimate.tokens_in_per_item == 20_000  # the first paper only
+
+
+def test_the_review_constant_matches_the_stage() -> None:
+    from literate.core.cost_estimate import REVIEW_TEXT_CHARS
+    from literate.stages.review import MAX_TEXT_CHARS
+
+    assert REVIEW_TEXT_CHARS == MAX_TEXT_CHARS
