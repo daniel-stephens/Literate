@@ -26,7 +26,6 @@ from literate.stages.interview import (
     OPENING_MESSAGES,
     OPENING_QUESTION,
     UNDERSTOOD,
-    _asks_for_advice,
     confirm_answer,
     conversation_text,
     interview_ready,
@@ -905,66 +904,6 @@ def test_a_check_in_carries_no_explanation(flow: ProjectFlow, tracker: CostTrack
     ]
 
 
-@pytest.mark.parametrize(
-    ("text", "asks"),
-    [
-        ("Anything you recommend", True),
-        ("What would you suggest?", True),
-        ("up to you", True),
-        ("what do you think?", True),
-        ("Which would you pick", True),
-        ("Any suggestions?", True),
-        ("What\u2019s your recommendation", True),
-        ("I recommend English only", False),
-        ("I\u2019d recommend English only", False),
-        ("Since 2020, English only", False),
-        # review of #687, R1-1: ordinary answers that use the words
-        ("It will feed NIST's recommendations to agencies", False),
-        ("Recommender systems in education", False),
-        ("How LLMs give medical advice", False),
-        ("Papers that suggest a mechanism", False),
-    ],
-)
-def test_a_request_for_advice_is_recognised(text: str, asks: bool) -> None:
-    assert _asks_for_advice(text) is asks
-
-
-def test_asked_for_a_recommendation_the_agent_gives_one(
-    flow: ProjectFlow, tracker: CostTracker
-) -> None:
-    open_interview(flow)
-    _talk(flow, tracker, "Rule-breaking agents.", _said("Which years and languages?"))
-    confirm_answer(flow, by=HUMAN)
-    options = _turn("", "Which limit?\n1. Since 2018.\n2. Since 2020.")
-    pick = _turn(
-        "I'd use 2020 onward, English only: that is when LLM agents appear.",
-        "Which kinds of agents should count?",
-        understanding=[{"label": "Context", "value": "2020 onward, English", "quote": ""}],
-    )
-    # a list of options instead of a recommendation is sent back; the recommendation is posted
-    runtime = FakeRuntime([options, pick], tracker)
-    reply = scoping_interview(flow, runtime, tracker, "Anything you recommend")
-    assert reply.ok and len(runtime.tasks) == 1
-    assert "# The person asked for your recommendation" in runtime.tasks[0].system
-    assert "Which years and languages?" in runtime.tasks[0].system  # the question to answer
-    assert flow.store.read("chat")[-1].text == (
-        "I'd use 2020 onward, English only: that is when LLM agents appear. Shall we go with that?"
-    )
-    assert pending_question(flow.store) == "Which kinds of agents should count?"
-    # an ordinary answer gets no such note
-    _, plain = _talk(flow, tracker, "Since 2020.", _said("Which agents?"))
-    assert "asked for your recommendation" not in plain.tasks[0].system
-
-
-def test_a_forced_check_in_comes_before_a_recommendation(
-    flow: ProjectFlow, tracker: CostTracker
-) -> None:
-    _ask(flow, tracker, 10)
-    reply, runtime = _talk(flow, tracker, "up to you", _said("Enough?", ready=True))
-    assert reply.ok and reply.reply == "Noted.\n\n" + CHECK_IN_QUESTION
-    assert "asked for your recommendation" not in runtime.tasks[0].system
-
-
 def test_the_method_plans_six_rounds_and_asks_for_anything_else(
     flow: ProjectFlow, tracker: CostTracker
 ) -> None:
@@ -976,58 +915,6 @@ def test_the_method_plans_six_rounds_and_asks_for_anything_else(
     _, runtime = _talk(flow, tracker, "Benchmarks.", _said("What is it for?"))
     words = " ".join(runtime.tasks[0].system.split())
     assert "numbered line" in words and "copied exactly" in words
-
-
-def test_an_answer_that_uses_the_word_is_restated_not_replaced(
-    flow: ProjectFlow, tracker: CostTracker
-) -> None:
-    # review of #687, R1-1: no advice note, no advice rules, the ordinary restatement
-    open_interview(flow)
-    reply, runtime = _talk(
-        flow, tracker, "It will feed NIST's recommendations to agencies.", _said("Main question?")
-    )
-    assert "asked for your recommendation" not in runtime.tasks[0].system
-    assert runtime.tasks[0].output_rules is None
-    assert reply.reply == "Noted. Is that right?"
-
-
-def test_advice_asked_while_a_question_is_held_is_about_what_the_person_sees(
-    flow: ProjectFlow, tracker: CostTracker
-) -> None:
-    # review of #687, R1-2: the held question is not the one to recommend an answer to
-    open_interview(flow)
-    _talk(flow, tracker, "Agents.", _said("Which languages?"))
-    confirm_answer(flow, by=HUMAN)
-    _talk(flow, tracker, "English, I think.", _turn("English only.", "Which study designs?"))
-    pick = _turn("I'd keep English only: most agent work is in English.", "Which study designs?")
-    reply, runtime = _talk(flow, tracker, "what would you recommend?", pick)
-    system = runtime.tasks[0].system
-    assert "# The person asked for your recommendation" in system
-    # the question to answer is the one the person answered, which the restatement is about
-    assert "the one to answer, was:\nWhich languages?\n" in system
-    assert "It is not the one to answer" in system
-    assert "once they agree with your recommendation:\nWhich study designs?" in system
-    assert "# The question you are holding" not in system  # one set of instructions, not two
-    assert reply.reply.endswith("Shall we go with that?")
-    assert reply.pending == "Which study designs?" and reply.questions_asked == 3
-
-
-def test_advice_asked_after_a_check_in_is_about_what_to_add(
-    flow: ProjectFlow, tracker: CostTracker
-) -> None:
-    # review of #687, R1-5: its own wording and rules; "ready" stays false
-    _ask(flow, tracker, 2)
-    _check_in(flow, tracker, "answer 2")
-    still_ready = _turn("I would add the years to cover.", "Which years?", ready=True)
-    add = _turn("I would add the years to cover: they bound the search.", "Which years?")
-    runtime = FakeRuntime([still_ready, add], tracker)
-    reply = scoping_interview(flow, runtime, tracker, "anything you recommend?")
-    system = runtime.tasks[0].system
-    assert "# The person asked what you would add" in system
-    assert "the one to answer, was:" not in system  # the check-in is not a question to answer
-    assert "# The person asked for your recommendation" not in system
-    assert reply.ok and not reply.ready and reply.pending == "Which years?"
-    assert reply.reply.endswith("Shall we go with that?")
 
 
 def test_a_held_question_asked_by_the_model_keeps_its_explanation(
@@ -1048,3 +935,20 @@ def test_a_held_question_asked_by_the_model_keeps_its_explanation(
     _talk(flow, tracker, "yes, and since 2020", _turn("", "Which agents?"))
     other = flow.store.read("chat")[-1]
     assert (other.text, other.why, other.example) == ("Which agents?", None, None)
+
+
+def test_asked_for_its_view_the_agent_is_told_to_give_one(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # guidance in the prompt only; enforcing it in code is #697
+    open_interview(flow)
+    reply, runtime = _talk(
+        flow, tracker, "It will feed NIST's recommendations to agencies.", _said("Main question?")
+    )
+    words = " ".join(runtime.tasks[0].system.split())
+    assert "never answer a question with another list of options" in words
+    assert "Shall we go with that?" in words
+    # the same prompt and rules whatever words the answer uses: it is restated as an answer
+    assert runtime.tasks[0].output_rules is None and reply.reply == "Noted. Is that right?"
+    _, asked = _talk(flow, tracker, "what would you recommend?", _said("Main question?"))
+    assert asked.tasks[0].output_rules is None

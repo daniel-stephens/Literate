@@ -28,8 +28,8 @@ offers the draft, or has nothing to restate (an empty ``confirm``) asks at once.
 The interview shows what it rests on: a summary line and a restatement may quote the person's own
 words, kept only when they are found in the person's messages (:func:`_found_quote`), so a quote is
 never the agent's paraphrase. A round's first question says why it is asked and gives a sample
-answer. Asked for its view ("anything you recommend?"), the agent must give one
-(:func:`_asks_for_advice`).
+answer. Asked for its view ("anything you recommend?"), the agent is told to give one; that is
+asked in the prompt, not enforced in code (#697).
 
 :func:`open_interview` starts the conversation for the person (H9-1d): before they have said
 anything, it posts a fixed first question (what the review is for), so the chat never opens empty.
@@ -65,9 +65,6 @@ QUESTION_LIMIT = 10
 """Questions the interview may ask before it must ask whether it has enough to draft."""
 EXTRA_QUESTIONS = 5
 """Further questions allowed once the person has answered that check-in."""
-ADVICE_CHECK = "Shall we go with that?"
-"""Added to the agent's recommendation, when it was asked for one and does not end with a
-question."""
 CHECK_IN_QUESTION = (
     "Do I have enough to draft the protocol now, or is there anything else worth adding?"
 )
@@ -243,73 +240,6 @@ _AFTER_CHECK_IN_RULES: dict[str, Any] = {
 :data:`OFFER_TO_DRAFT`, so ``confirm`` may not carry a question either."""
 
 
-_ASKS_FOR_ADVICE = re.compile(
-    r"\b(?:"
-    # "what would you recommend", "anything you suggest", "which would you pick"
-    r"(?:what|which|anything|something|whatever|how|do|would|could|can)\b[^.!?\n]{0,40}?"
-    r"\byou(?:['\u2019]d)?\s+(?:recommend|suggest|advise|pick|choose|go\s+with|think)"
-    r"|your\s+(?:recommendations?|suggestions?|advice|call|choice|pick|view|opinion|best\s+guess)"
-    r"|any\s+(?:advice|suggestions?|recommendations?)"
-    r"|up\s+to\s+you|you\s+(?:pick|choose|decide|tell\s+me)"
-    r")\b",
-    re.IGNORECASE,
-)
-"""A message that asks the agent for its recommendation rather than answering it: a request form
-("what would you suggest", "any advice", "up to you"), never the bare words, which ordinary
-answers use ("NIST's recommendations", "papers that suggest a mechanism")."""
-_OWN_ADVICE = re.compile(
-    r"^\s*(?:i|we)(?:['\u2019]d| would)?\s+(?:recommend|suggest)", re.IGNORECASE
-)
-"""The person giving their own recommendation ("I recommend English only"): an answer."""
-_ADVICE_RULES: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        # a recommendation in the agent's own words, not an empty restatement or another list
-        "confirm": {"minLength": 20, "not": {"pattern": "(^|\\n)\\s*1[.)]"}},
-    },
-}
-"""``output_rules`` for a turn answering a request for advice: a reply without a recommendation
-gets a correction turn."""
-_ADVICE_NOTE = """
-
-# The person asked for your recommendation
-Their last message asks what you recommend about your last question. Answer that question now in
-"confirm" (not a different one, and not whether to draft): name the one choice you would make for
-this review and why, in one or two plain sentences, and end by asking whether to go with it (for
-example "Shall we go with that?"). Do not offer a list of options instead. Put your recommendation
-into "understanding". Your "question" is what you would ask next once they agree: never another
-check of the recommendation."""
-_ANSWER_THIS = """
-Your last question, the one to answer, was:
-{question}
-Recommend an answer to exactly that question (one of its options, or your own), even if your
-summary already holds a value for it: that may be your own guess, and the person is asking you to
-choose."""
-"""Added to :data:`_ADVICE_NOTE` with the agent's last question."""
-_ADVICE_HELD = """
-You restated the person's answer and they have not agreed to it yet; your recommendation is about
-that question and what you restated, not about the question you are holding. You hold this
-question, which they have not seen. It is not the one to answer: make it your "question", to ask
-once they agree with your recommendation:
-{question}"""
-"""Added to :data:`_ADVICE_NOTE`, in place of :data:`_HELD_NOTE`, when the person asks for a
-recommendation while a question is held."""
-_ADVICE_AFTER_CHECK_IN = """
-
-# The person asked what you would add
-You asked whether you have enough to draft, and their reply asks for your recommendation. In
-"confirm", recommend the one thing you would still settle or add before drafting, and why, in one
-or two plain sentences, ending by asking whether to go with it (for example "Shall we go with
-that?"). Set "ready" to false, and make your "question" the next thing you would ask once they
-agree. If you would add nothing, say so in "confirm" and still set "ready" to false: the person
-decides when to draft."""
-"""The advice note for the turn after a check-in: the question to answer is the check-in itself,
-so the agent recommends what to add, not an answer to "do I have enough"."""
-_ADVICE_AFTER_CHECK_IN_RULES: dict[str, Any] = {
-    "type": "object",
-    "properties": {"ready": {"const": False}, "confirm": {"minLength": 20}},
-}
-"""``output_rules`` for that turn: a recommendation, with the interview still open."""
 _LEAD_IN = re.compile(r"^(?:for example|for instance|e\.g\.|example|why i ask|why)\s*[:,]\s*", re.I)
 """A label the agent may put before "why" or "example", which the chat already shows."""
 _QUOTE_MARKS = "\"' \u201c\u201d\u2018\u2019"
@@ -392,23 +322,10 @@ def scoping_interview(
     system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
     # whatever the person has written since: a turn that failed leaves the question held
     held = _held_question(recorded, None)
-    last_asked = _last_question(events)
-    # asked for its view, the agent must give one; a turn that must check in checks in instead
-    advice = not check_in and _asks_for_advice(text)
-    after_check_in = bool(turns) and not turns[-1]
-    if advice and after_check_in:
-        system += _ADVICE_AFTER_CHECK_IN
-    elif advice and held is not None:
-        # the person is looking at the restatement of their answer to the question before the
-        # held one: that is what the recommendation is about
-        seen = _last_question(events[:-1])
-        system += _ADVICE_NOTE + (_ANSWER_THIS.format(question=seen) if seen else "")
-        system += _ADVICE_HELD.format(question=held)
-    elif advice:
-        system += _ADVICE_NOTE + (_ANSWER_THIS.format(question=last_asked) if last_asked else "")
-    elif held is not None and not check_in:
+    if held is not None and not check_in:
         # the person wrote instead of pressing yes: the agent has not shown this question yet
         system += _HELD_NOTE.format(question=held)
+    last_asked = _last_question(events)
     task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CHECKPOINT,
@@ -416,7 +333,7 @@ def scoping_interview(
         tracker,
         messages=[*(_as_message(m) for m in history), Message(role="user", content=text)],
         output_schema=INTERVIEW_OUTPUT_SCHEMA,
-        output_rules=_rules(turns, check_in, advice),
+        output_rules=_rules(turns, check_in),
         model=model,
         max_turns=max_turns,
         seed=seed,
@@ -450,7 +367,7 @@ def scoping_interview(
         # or an offer to draft asks at once, and so does a turn with nothing to restate.
         pending = question if confirm and not ready else None
         if pending and not confirm.rstrip(_CLOSER_CHARS).endswith(("?", "\uff1f")):
-            confirm = f"{confirm} {ADVICE_CHECK if advice else CONFIRM_CHECK}"
+            confirm = f"{confirm} {CONFIRM_CHECK}"
         posted = [confirm] if pending else [t for t in (confirm, question) if t]
         # not counted: a check-in, and the last question asked again after a correction
         asked = not ready and _is_new_question(question, last_asked)
@@ -708,19 +625,10 @@ def _must_check_in(turns: list[bool]) -> bool:
     return asked >= QUESTION_LIMIT and not _checked_in_after_limit(turns)
 
 
-def _rules(turns: list[bool], check_in: bool, advice: bool = False) -> dict[str, Any] | None:
-    """The turn's ``output_rules``: a forced check-in, or what follows a check-in and, when the
-    person asked for a recommendation, that it gives one."""
+def _rules(turns: list[bool], check_in: bool) -> dict[str, Any] | None:
     if check_in:
         return _CHECK_IN_RULES
-    if turns and not turns[-1]:  # the turn after a check-in
-        return _ADVICE_AFTER_CHECK_IN_RULES if advice else _AFTER_CHECK_IN_RULES
-    return _ADVICE_RULES if advice else None
-
-
-def _asks_for_advice(text: str) -> bool:
-    """Whether the person's message asks the agent what it recommends."""
-    return _ASKS_FOR_ADVICE.search(text) is not None and not _OWN_ADVICE.match(text)
+    return _AFTER_CHECK_IN_RULES if turns and not turns[-1] else None
 
 
 def _closing(turns: list[bool], check_in: bool, ready: bool) -> str | None:
