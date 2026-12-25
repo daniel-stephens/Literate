@@ -603,7 +603,7 @@ def _first_message(
     if ready:
         notes = [f"- {name}: {TRUNCATION[name]}" for name in ready if name in TRUNCATION]
         parts.append("Truncation in each:\n" + "\n".join(notes))
-        parts.append(f"Each query: at most {MAX_QUERY} characters.")
+    parts.append(f"Each query: at most {MAX_QUERY} characters.")  # whatever is available
     if skipped:
         parts.append("Databases that cannot run here:\n" + "\n".join(skipped))
     if seeds:

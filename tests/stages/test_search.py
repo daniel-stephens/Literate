@@ -1203,13 +1203,34 @@ def test_an_over_long_query_is_sent_back_and_corrected_in_the_run(
     problem = validate_output(_long_plan(1053), QUERY_AGENT_OUTPUT_SCHEMA)
     assert problem is not None
     assert "queries/0/query: has 1053 characters, needs at most 1000" in problem
-    outcome, runtime, _ = _run(
-        flow, tracker, FakeTurn.final(_long_plan(1053)), FakeTurn.final(_long_plan(1000))
-    )
+    seen: list[str] = []
+
+    def script(messages: list[Any]) -> FakeTurn:
+        """The over-long plan, then a corrected one once the rejection has come back."""
+        seen.extend(m.tool_result.error or "" for m in messages if m.tool_result is not None)
+        return FakeTurn.final(_long_plan(1000 if seen else 1053))
+
+    runtime = FakeRuntime(script, tracker)
+    outcome = run_query_agent(flow, runtime, tracker, provider=Provider())
     assert outcome.ok and len(runtime.tasks) == 1 and flow.machine.status == "awaiting_review"
+    # the count and the limit reached the agent in the run, as the rejection of its submission
+    assert any("has 1053 characters, needs at most 1000" in text for text in seen)
+    assert all(text.startswith("rejected: ") for text in seen if text)
     latest = flow.store.read_latest("query_plan")
     assert latest is not None
     assert len(plan_from_yaml(latest[1]).queries[0].query) == 1000
+
+
+def test_the_limit_is_stated_when_no_database_is_available(tmp_path: Path) -> None:
+    # the evals run the agent with every connector unavailable, and it still writes queries
+    from literate.stages.search import _first_message
+
+    flow = ProjectFlow.create(tmp_path, "none", "None", "scoping")
+    flow.store.write_version("protocol", "review_question: q\n")
+    availability = dict.fromkeys(("arxiv", "openalex"), "switched off")
+    first = _first_message(flow.store, 1, availability, [], "")
+    assert "Databases available: none" in first and "Truncation in each" not in first
+    assert "Each query: at most 1000 characters." in first
 
 
 def test_a_query_never_shortened_fails_the_checkpoint_with_its_length(
