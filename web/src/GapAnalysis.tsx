@@ -2,8 +2,9 @@
 // library's records, and nothing of the reviewers' own view, and names what the library lacks
 // (core/gaps.py, stages/gaps.py). Each gap is a suggestion: a person accepts or dismisses it.
 // Nothing here searches or changes the library.
-import { useEffect, useState } from "react";
-import { api, type GapsView } from "./api";
+import { useState } from "react";
+import { api } from "./api";
+import { useLoad } from "./data/useLoad";
 import { useJob } from "./useJob";
 import { Working } from "./PaperUpload";
 import { useCanAct } from "./access";
@@ -28,58 +29,46 @@ interface Props {
 }
 
 export default function GapAnalysis({ slug, person, papers }: Props) {
-  const [view, setView] = useState<GapsView | null>(null);
-  const [reload, setReload] = useState(0);
+  // nothing gathered yet: nothing to load. Loaded again when the library grows, after a run and
+  // after a decision, with the analysis on screen meanwhile
+  const gaps = useLoad(papers === 0 ? null : `gaps:${slug}`, () => api.gaps(slug), { revision: papers });
+  const view = gaps.data;
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null); // a run or a decision that failed
+  const error = failed ?? gaps.error;
   const [notes, setNotes] = useState<Record<string, string>>({});
   const named = useCanAct(person);
 
-  useEffect(() => {
-    if (papers === 0) return;
-    let live = true;
-    api
-      .gaps(slug)
-      .then((loaded) => {
-        if (live) setView(loaded);
-      })
-      .catch((err: Error) => {
-        if (live) setError(err.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [slug, papers, reload]);
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(message);
-    setReload((n) => n + 1);
+    setFailed(message);
+    gaps.reload();
   });
 
   if (papers === 0) return null; // nothing gathered yet: nothing to read
 
   function run() {
-    setError(null);
+    setFailed(null);
     setStarting(true); // one click, one run: each run spends budget and writes a version
     api
       .runGaps(slug)
       .then((job) => setJobId(job.job_id))
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => setFailed(err.message))
       .finally(() => setStarting(false));
   }
 
   async function decide(version: number, gap: string, decision: "accepted" | "dismissed") {
     setBusy(true);
-    setError(null);
+    setFailed(null);
     try {
       await api.decideGap(slug, person.trim(), version, gap, decision, (notes[gap] ?? "").trim() || null);
       setNotes((all) => ({ ...all, [gap]: "" }));
-      setReload((n) => n + 1);
+      gaps.reload();
     } catch (err) {
-      setError((err as Error).message);
+      setFailed((err as Error).message);
     } finally {
       setBusy(false);
     }

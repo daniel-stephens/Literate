@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, type ModelConnection, type ModelConnectionIn } from "./api";
+import { useLoad } from "./data/useLoad";
 
 export const KIND_NAMES: Record<ModelConnection["kind"], string> = {
   openai: "OpenAI",
@@ -49,21 +50,20 @@ function message(err: unknown): string {
 }
 
 function ConnectionsDialog({ onClose }: { onClose: () => void }) {
-  const [list, setList] = useState<ModelConnection[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const connections = useLoad("connections", () => api.connections());
+  const list = connections.data;
+  const load = connections.reload;
+  const [failed, setFailed] = useState<string | null>(null); // a connection that could not be deleted
+  const error = failed ?? connections.error;
   const [editing, setEditing] = useState<ModelConnection | "new" | null>(null);
   const [deleting, setDeleting] = useState<ModelConnection | null>(null);
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const pressedOutside = useRef(false);
 
-  const load = useCallback(() => {
-    api.connections().then(setList, (err: unknown) => setError(message(err)));
-  }, []);
   useEffect(() => {
     heading.current?.focus();
-    load();
-  }, [load]);
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) onClose();
@@ -74,13 +74,13 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
 
   async function remove(c: ModelConnection) {
     setBusy(true);
-    setError(null);
+    setFailed(null);
     try {
       await api.deleteConnection(c.id);
       setDeleting(null);
       load();
     } catch (err) {
-      setError(message(err));
+      setFailed(message(err));
     } finally {
       setBusy(false);
     }

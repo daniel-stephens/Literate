@@ -125,6 +125,27 @@ describe("GapAnalysis (H13-2b)", () => {
     expect(within(region).getByLabelText("Note on G1")).toHaveValue("");
   });
 
+  it("clears a failed load's error on the next load that works (H14-2b)", async () => {
+    const routes: Record<string, unknown> = {};
+    server(routes);
+    const { rerender } = show(40);
+    const region = await panel();
+    expect(await within(region).findByRole("alert")).toHaveTextContent("refused: GET /projects/demo/gaps");
+    routes["GET /projects/demo/gaps"] = { analysis: ANALYSIS, library_now: 41 };
+    rerender(<GapAnalysis slug="demo" person="dana" papers={41} />); // the library grew: loaded again
+    expect(await within(region).findByRole("listitem", { name: "Gap G1" })).toBeInTheDocument();
+    expect(within(region).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a refused decision over a load that worked, and keeps the gaps on screen", async () => {
+    server({ "GET /projects/demo/gaps": { analysis: ANALYSIS, library_now: 40 } });
+    show(40);
+    const region = await panel();
+    await userEvent.click(await within(region).findByRole("button", { name: "Accept G1" }));
+    expect(await within(region).findByRole("alert")).toHaveTextContent("refused: POST /projects/demo/gaps/decide");
+    expect(within(region).getByRole("listitem", { name: "Gap G2" })).toBeInTheDocument();
+  });
+
   it("shows a refused decision", async () => {
     server({ "GET /projects/demo/gaps": { analysis: ANALYSIS, library_now: 40 } });
     show(40);

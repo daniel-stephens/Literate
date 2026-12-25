@@ -4,8 +4,9 @@
 // newest report predates it and is labelled as earlier. A systematic review (H8-6b) shows its
 // synthesis plan and certainty table first, then its registration, funding and competing
 // interests (H8-13); the report waits for an approved plan.
-import { useEffect, useState } from "react";
-import { api, type Citation, type Draft, type ProjectStatus, type SynthesisPlanView } from "./api";
+import { useState } from "react";
+import { api, type Citation, type ProjectStatus } from "./api";
+import { useLoad } from "./data/useLoad";
 import CertaintyPanel from "./CertaintyPanel";
 import ReportDocument from "./ReportDocument";
 import ReportingDetails from "./ReportingDetails";
@@ -26,50 +27,35 @@ interface Props {
 const RUNNABLE = new Set(["not_started", "sent_back", "failed"]);
 
 export default function SynthesisPage({ slug, person, status, revision, onChanged }: Props) {
-  const [draft, setDraft] = useState<Draft | null>(null);
+  // both loaded again when the review changes (`revision`), with the page on screen meanwhile
+  const report = useLoad(`synthesis-draft:${slug}`, () => api.draft(slug, "synthesis"), { revision });
+  const draft = report.data;
+  // kept apart from the page's error: a scoping review never needed this request
+  const planned = useLoad(`synthesis-plan:${slug}`, () => api.synthesisPlan(slug), { revision });
+  const plan = planned.data;
+  const planError = planned.error;
   const [jobId, setJobId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [plan, setPlan] = useState<SynthesisPlanView | null>(null);
-  const [planError, setPlanError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null); // a run that did not start or stopped
+  const error = failed ?? report.error;
 
   const current = status.checkpoint === "synthesis";
   const named = useCanAct(person);
   const running = jobId !== null || (current && status.status === "drafting");
 
-  useEffect(() => {
-    let live = true;
-    api
-      .draft(slug, "synthesis")
-      .then((loaded) => live && setDraft(loaded))
-      .catch((err: Error) => live && setError(err.message));
-    api
-      .synthesisPlan(slug)
-      .then((loaded) => {
-        if (live) {
-          setPlan(loaded);
-          setPlanError(null);
-        }
-      })
-      // kept apart from the page's error: a scoping review never needed this request
-      .catch((err: Error) => live && setPlanError(err.message));
-    return () => {
-      live = false;
-    };
-  }, [slug, revision]);
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(message);
+    setFailed(message);
     onChanged();
   });
 
   async function run() {
-    setError(null);
+    setFailed(null);
     try {
       setJobId((await api.run(slug, "synthesis")).job_id);
       onChanged(); // the status is drafting now
     } catch (err) {
-      setError((err as Error).message);
+      setFailed((err as Error).message);
     }
   }
 

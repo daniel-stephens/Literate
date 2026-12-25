@@ -2,8 +2,9 @@
 // 5, where the agent with the person's guide is least sure. The person labels what is chosen, starts
 // the next round, and sees where the agent decided differently. The agent's verdicts on papers the
 // person has not labelled are never shown (rule 5): the API does not return them.
-import { useEffect, useState } from "react";
-import { api, type RoundsView } from "./api";
+import { useState } from "react";
+import { api } from "./api";
+import { useLoad } from "./data/useLoad";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
 
@@ -20,28 +21,17 @@ interface Props {
 }
 
 export default function LearningRounds({ slug, titles, revision, onOpen, onChanged }: Props) {
-  const [view, setView] = useState<RoundsView | null>(null);
+  // loaded again when the page reloads (`revision`); the panel stays on screen meanwhile
+  const rounds = useLoad(`rounds:${slug}`, () => api.rounds(slug), { revision });
+  const view = rounds.data;
   const [jobId, setJobId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null); // a round that did not start or stopped
+  const error = failed ?? rounds.error;
 
-  useEffect(() => {
-    let live = true;
-    api
-      .rounds(slug)
-      .then((latest) => {
-        if (live) setView(latest);
-      })
-      .catch((err: Error) => {
-        if (live) setError(err.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [slug, revision]);
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(message);
+    setFailed(message);
     onChanged(); // the page reloads, which changes ``revision`` and reloads this panel too
   });
 
@@ -100,11 +90,11 @@ export default function LearningRounds({ slug, titles, revision, onOpen, onChang
                 type="button"
                 disabled={!view.can_start}
                 onClick={() => {
-                  setError(null);
+                  setFailed(null);
                   api
                     .startRound(slug)
                     .then((job) => setJobId(job.job_id))
-                    .catch((err: Error) => setError(err.message));
+                    .catch((err: Error) => setFailed(err.message));
                 }}
               >
                 Start the next round
