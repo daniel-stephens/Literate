@@ -1,6 +1,7 @@
 """The Makefile is the PR gate; these tests pin what `make check` runs (issue #1, H0-1)."""
 
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -120,14 +121,19 @@ def test_test_target_starts_postgres_only_without_a_database_url() -> None:
 
 def _dev_db(tmp_path: Path, docker: str | None) -> subprocess.CompletedProcess[str]:
     """Run ``scripts/dev-db.sh`` with ``docker`` (a shell script body) as the only docker on the
-    path, or with none."""
+    path, or with none. The path holds nothing but the stand-in and the two tools the script
+    calls, so the machine's own docker is never run."""
     tools = tmp_path / "bin"
     tools.mkdir()
     if docker is not None:
         fake = tools / "docker"
         fake.write_text("#!/bin/sh\n" + docker)
         fake.chmod(0o755)
-    env = {"PATH": f"{tools}:/usr/bin:/bin"}
+    for tool in ("dirname", "sed"):  # all the script needs besides docker and the shell
+        found = shutil.which(tool)
+        assert found is not None
+        (tools / tool).symlink_to(found)
+    env = {"PATH": str(tools)}  # nothing else: a real docker on the machine is never found
     script = str(ROOT / "scripts" / "dev-db.sh")
     return subprocess.run(["/bin/sh", script], capture_output=True, text=True, env=env, check=False)
 
