@@ -5,10 +5,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
 
-/** The page's heading and the line beside it: "checkpoint · status", "protocol vN", "N papers". */
+/** The page's heading, and the line of facts under the header: "checkpoint · status",
+ * "protocol vN", "N papers". */
 export async function expectPlace(page: Page, heading: string, ...line: string[]): Promise<void> {
-  const head = page.getByRole("banner").filter({ has: page.getByRole("heading", { name: heading, level: 1 }) });
-  for (const part of line) await expect(head.getByText(part, { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+  const facts = page.getByRole("group", { name: "About this review" });
+  for (const part of line) await expect(facts.getByText(part, { exact: true })).toBeVisible();
 }
 
 /** The stage's button in the navigation, whose text carries "Done" or "Now". */
