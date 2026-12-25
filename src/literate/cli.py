@@ -54,6 +54,13 @@ from literate.core.store import ProjectStore, StoreError
 from literate.core.store_api import Store
 from literate.core.views import View, checkpoint_view, plain
 from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
+from literate.eval_replication import (
+    DEFAULT_MAX_USD,
+    DEFAULT_SAMPLE,
+    REVIEWS,
+    fetch_review,
+    run_replication,
+)
 from literate.eval_search import run_search_evals
 from literate.evaluation import EvalError, RuntimeFactory, run_eval, write_result
 from literate.export.report import export_all
@@ -1048,6 +1055,11 @@ def _eval_inputs(
     pdfs = sorted(folder.glob("*.pdf")) if folder.is_dir() else []
     if not pdfs:
         raise CliError(f"no PDFs in {folder}")
+    return (pdfs, *_runtimes(args))
+
+
+def _runtimes(args: argparse.Namespace) -> tuple[RuntimeFactory, Callable[[], None]]:
+    """The runtime factory of ``--runtime`` and a preflight that builds it once."""
     name = args.runtime or runtime_name_from_env()
 
     def runtime_for(tracker: CostTracker) -> AgentRuntime:
@@ -1059,7 +1071,7 @@ def _eval_inputs(
     def preflight() -> None:  # the adapters only keep the tracker when built
         runtime_for(cast(CostTracker, None))
 
-    return pdfs, runtime_for, preflight
+    return runtime_for, preflight
 
 
 def cmd_eval_features(args: argparse.Namespace, out: Output) -> int:
@@ -1142,6 +1154,40 @@ def cmd_eval_search(args: argparse.Namespace, out: Output) -> int:
     out.fact("false_gaps", None if gaps is None else len(gaps.false_gaps))
     out.fact("total_cost_usd", result.total_cost_usd)
     if result.stopped is None and query and query.perspective_named and gaps and gaps.gap_found:
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    return EXIT_FAILED
+
+
+def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
+    """Run the replication eval on published reviews (SPEC §6) and write its result as JSON; with
+    ``--fetch``, only fetch the reviews' records. Exit 1 when the run stopped."""
+    folder, keys = Path(args.folder), [k for k in args.reviews.split(",") if k]
+    try:
+        if args.fetch:
+            for key in keys:
+                out.fact(key, str(fetch_review(key, folder)))
+            return EXIT_OK
+        runtime_for, preflight = _runtimes(args)
+        result = run_replication(
+            _root(args), folder, keys, runtime_for, slug=args.slug, model=args.model,
+            seed=args.seed, sample=args.sample, max_usd=args.max_usd, preflight=preflight,
+        )  # fmt: skip
+    except EvalError as exc:
+        raise CliError(str(exc)) from exc
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    out.fact("stopped", result.stopped)
+    for review in result.reviews:
+        out.fact(review.key, review.shares.model_dump())
+    out.fact("estimate_high_usd", result.estimate_high_usd)
+    out.fact("total_cost_usd", result.total_cost_usd)
+    if result.stopped is None:
         return EXIT_OK
     out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
     return EXIT_FAILED
@@ -1532,6 +1578,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", default=None, help="result file (default eval/results/<date>-<slug>.json)"
     )
     search.set_defaults(func=cmd_eval_search)
+
+    rep = sub.add_parser("eval-replication", help="replicate published reviews (live)")
+    rep.add_argument("--reviews", default=",".join(REVIEWS), help="comma-separated SYNERGY keys")
+    rep.add_argument("--folder", default="eval/replication", help="reviews' YAML and records")
+    rep.add_argument("--fetch", action="store_true", help="only fetch the records (network)")
+    rep.add_argument("--slug", default="eval-replication", help="prefix of the new projects")
+    rep.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
+    rep.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
+    rep.add_argument("--seed", type=int, default=0, help="seed of the sample and the agents")
+    rep.add_argument("--sample", type=int, default=DEFAULT_SAMPLE, help="excluded records screened")
+    rep.add_argument("--max-usd", type=float, default=DEFAULT_MAX_USD, help="refuse above this")
+    rep.add_argument("--out", default=None, help="result file (default eval/results/…)")
+    rep.set_defaults(func=cmd_eval_replication)
 
     export = sub.add_parser(
         "export",

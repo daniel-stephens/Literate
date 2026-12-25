@@ -1,0 +1,34 @@
+# The replication eval's review (H13-13d): the question and criteria are paraphrased from the
+# published review (its abstract, research questions and study selection criteria), not quoted.
+key: Radjenovic_2013
+citation: >-
+  Radjenović, D., Heričko, M., Torkar, R. and Živkovič, A. (2013). Software fault prediction
+  metrics: A systematic literature review. Information and Software Technology 55(8),
+  1397-1418. doi:10.1016/j.infsof.2013.02.009
+source: >-
+  SYNERGY v1.0 (asreview/synergy-dataset, CC-BY 4.0; Dataverse doi:10.34894/HE6NAQ), labels from
+  Yu, Kraft and Menzies (2018), doi:10.5281/zenodo.1162952; 5935 records, 48 included.
+protocol:
+  review_question: Which software metrics are used in software fault prediction models, how
+    applicable are they, and how does the context influence their selection and performance
+    (studies published 1991 to 2011)?
+  questions:
+  - id: Q1
+    text: Which software metrics (object-oriented, traditional source code or process metrics) does the study use?
+    answer_type: text
+  - id: Q2
+    text: Which data sets and which context (industrial or open source, size, language) is the study evaluated on?
+    answer_type: text
+  - id: Q3
+    text: Which metrics does the study report as most effective at predicting faults?
+    answer_type: text
+  inclusion:
+  - id: I1
+    text: The study uses software metrics as independent variables to predict faults or fault-proneness.
+  - id: I2
+    text: The study validates the metrics empirically on data from software projects.
+  exclusion:
+  - id: E1
+    text: The study predicts something other than faults (for example effort, maintainability or reliability growth) or proposes metrics without validating them for fault prediction.
+  - id: E2
+    text: The study was published before 1991 or after 2011, is not peer reviewed, or is not written in English.

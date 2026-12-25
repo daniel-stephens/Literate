@@ -9,6 +9,7 @@
 projects/*/
 !projects/.gitkeep
 eval/papers/*.pdf
+eval/replication/*.jsonl
 
 # python
 .venv/

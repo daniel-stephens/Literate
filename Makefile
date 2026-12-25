@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-parity e2e image image-check image-e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-parity eval-replication e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -91,6 +91,15 @@ eval-search:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-search --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SEARCH_SLUG)"
+
+## eval-replication: the replication eval on published reviews (SPEC §6, H13-13d): fetches the
+## SYNERGY records once (network), then the query agent's finds and the filter's keeps. Live,
+## estimated first and refused above --max-usd; capped by LITERATE_BUDGET_USD; not part of `check`.
+REPLICATION_SLUG ?= eval-replication-$(shell date -u +%Y%m%d-%H%M)
+eval-replication:
+	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
+		$(PY) -m literate eval-replication --fetch && \
+		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-replication --slug "$(REPLICATION_SLUG)"
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for
