@@ -2141,8 +2141,8 @@ Not every database takes a `*`. `TRUNCATION` (`stages/search.py`) says for each 
 search does; the agent's first message lists it under "Truncation in each" for the available
 databases, and `truncation_rules` (part of `plan_rules`, the run's output rules) sends back a
 plan whose query for OpenAlex, Semantic Scholar or Crossref holds a `*`, asking for the word forms
-in full. Semantic Scholar and Crossref also read no operators (`PLAIN_WORDS`, #704, from their
-documentation): `plain_word_rules` sends back a query for either that holds `AND`, `OR`, `NOT` or a
+in full. Semantic Scholar and Crossref also read no operators (`PLAIN_WORDS`, #704; Crossref was
+checked live, Semantic Scholar is from its documentation): `plain_word_rules` sends back a query for either that holds `AND`, `OR`, `NOT` or a
 bracket, and the note asks for the few words that best name the topic. The concepts' terms keep their stems. The same message and the prompt state the query
 length limit (`MAX_QUERY`, 1,000 characters; #707): a longer query was always sent back as a schema
 breach, but the agent was not told the limit before it wrote and could use up its corrections
