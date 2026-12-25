@@ -249,6 +249,35 @@ describe("Review page", () => {
     expect(await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
   });
 
+  it("leaves another answer's panel alone when a check returns after the person moved to it (#770)", async () => {
+    const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers/verify": { recorded: {} } });
+    // the check's answer is held back until the person has opened another answer
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release = () => {};
+    let asked = false;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/answers/verify")) {
+        asked = true;
+        await held;
+      }
+      return base(url, init);
+    });
+    const grid = await open();
+    const first = await openCell(/^Q1 for Second paper/);
+    await userEvent.click(within(first).getByRole("button", { name: /^Verify/ }));
+    await waitFor(() => expect(asked).toBe(true));
+    fireEvent.click(within(grid).getByRole("button", { name: "Q2 for Second paper" })); // the panel covers the grid
+    expect(await screen.findByRole("dialog", { name: /^Q2 for Second paper/ })).toBeInTheDocument();
+    release();
+    // the check is recorded (the page reads the answers again), and the person is still where they went:
+    // not moved on to the next answer that needs them
+    await waitFor(() => expect(calls.filter((c) => c.path === "/projects/demo/checkpoints/review").length).toBeGreaterThan(1));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" })).toBeEnabled());
+    expect(screen.getByRole("dialog", { name: /^Q2 for Second paper/ })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument();
+  });
+
   it("corrects an answer with the listed categories, a quote and a page", async () => {
     const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers": { recorded: [{ quote_check: "exact" }] } });
     await open();
