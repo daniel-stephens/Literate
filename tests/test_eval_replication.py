@@ -108,6 +108,7 @@ def test_finds_keeps_and_combined_match_a_hand_computed_case(tmp_path: Path, fol
         "combined": 0.5625,
         "found_and_kept": 0.5,
     }
+    assert (review.matched, review.matched_excluded) == (0.9, 1.0)  # 9 of 10, and 6 of 6
     assert review.missed == (INCLUDED["WD"],) and review.dropped == (INCLUDED["WB"],)
     assert review.queries == ("openalex: fault AND metric",)
     assert review.concepts == ("faults: fault*", "m: metric*")

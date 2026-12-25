@@ -1,0 +1,86 @@
+{
+  "slug": "eval-replication-20261225-f2-s2",
+  "model": "gpt-4.1-mini",
+  "runtime": "openai",
+  "seed": 2,
+  "max_usd": 1.0,
+  "estimate_low_usd": 0.0162,
+  "estimate_high_usd": 0.0324,
+  "reviews": [
+    {
+      "key": "Radjenovic_2013",
+      "citation": "Radjenović, D., Heričko, M., Torkar, R. and Živkovič, A. (2013). Software fault prediction metrics: A systematic literature review. Information and Software Technology 55(8), 1397-1418. doi:10.1016/j.infsof.2013.02.009",
+      "records": 5935,
+      "included": 48,
+      "finds": 0.9792,
+      "matched": 0.568,
+      "matched_excluded": 0.5646,
+      "concepts": [
+        "software metrics: metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR fan-in OR fan-out OR process OR change OR code OR object-oriented OR source code OR process metrics",
+        "software fault prediction: fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*"
+      ],
+      "queries": [
+        "arxiv: all:(metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR fan-in OR fan-out OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") AND all:(fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*)",
+        "pubmed: (metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR \"fan-in\" OR \"fan-out\" OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") [tiab] AND (fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*) [tiab]",
+        "openalex: (metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR fan-in OR fan-out OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") AND (fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*)",
+        "semantic_scholar: (metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR fan-in OR fan-out OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") AND (fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*)",
+        "crossref: (metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR fan-in OR fan-out OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") AND (fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*)",
+        "ieee: (metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR \"fan-in\" OR \"fan-out\" OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") AND (fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*)",
+        "acm: (metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR fan-in OR fan-out OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") AND (fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*)",
+        "scopus: TITLE-ABS-KEY(metric* OR measure* OR churn OR size OR complex* OR coupl* OR cohesion OR inheritance OR polymorphism OR encapsulation OR depth OR \"fan-in\" OR \"fan-out\" OR process OR change OR code OR \"object-oriented\" OR \"source code\" OR \"process metrics\") AND TITLE-ABS-KEY(fault* OR defect* OR bug* OR error* OR predict* OR classif* OR model* OR risk OR propensity OR likelihood OR proneness OR identif*)"
+      ],
+      "missed": [
+        "An application of fuzzy clustering to software quality prediction"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.003326,
+        "inside": false
+      },
+      "cost_usd": 0.003326
+    },
+    {
+      "key": "Hall_2012",
+      "citation": "Hall, T., Beecham, S., Bowes, D., Gray, D. and Counsell, S. (2012). A Systematic Literature Review on Fault Prediction Performance in Software Engineering. IEEE Transactions on Software Engineering 38(6), 1276-1304. doi:10.1109/TSE.2011.103",
+      "records": 8793,
+      "included": 104,
+      "finds": 0.9904,
+      "matched": 0.5243,
+      "matched_excluded": 0.5187,
+      "concepts": [
+        "fault prediction: fault* OR defect* OR bug* OR error* OR fail*",
+        "prediction models: predict* OR model* OR classif* OR estim* OR forecast* OR analys*"
+      ],
+      "queries": [
+        "arxiv: all:(fault* OR defect* OR bug* OR error* OR fail*) AND all:(predict* OR model* OR classif* OR estim* OR forecast* OR analys*)",
+        "pubmed: (fault*[tiab] OR defect*[tiab] OR bug*[tiab] OR error*[tiab] OR fail*[tiab]) AND (predict*[tiab] OR model*[tiab] OR classif*[tiab] OR estim*[tiab] OR forecast*[tiab] OR analys*[tiab])",
+        "openalex: title:(fault* OR defect* OR bug* OR error* OR fail*) AND title:(predict* OR model* OR classif* OR estim* OR forecast* OR analys*)",
+        "semantic_scholar: fault* OR defect* OR bug* OR error* OR fail* AND predict* OR model* OR classif* OR estim* OR forecast* OR analys*",
+        "crossref: query=title:(fault* OR defect* OR bug* OR error* OR fail*) AND title:(predict* OR model* OR classif* OR estim* OR forecast* OR analys*)",
+        "ieee: ((fault* OR defect* OR bug* OR error* OR fail*) AND (predict* OR model* OR classif* OR estim* OR forecast* OR analys*))",
+        "acm: ((fault* OR defect* OR bug* OR error* OR fail*) AND (predict* OR model* OR classif* OR estim* OR forecast* OR analys*))",
+        "scopus: TITLE-ABS-KEY((fault* OR defect* OR bug* OR error* OR fail*) AND (predict* OR model* OR classif* OR estim* OR forecast* OR analys*))"
+      ],
+      "missed": [
+        "Visualization of test information to assist fault localization"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.003082,
+        "inside": false
+      },
+      "cost_usd": 0.003082
+    }
+  ],
+  "total_cost_usd": 0.006407,
+  "wall_seconds": 59.204,
+  "stopped": null
+}

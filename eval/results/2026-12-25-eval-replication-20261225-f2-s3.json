@@ -1,0 +1,96 @@
+{
+  "slug": "eval-replication-20261225-f2-s3",
+  "model": "gpt-4.1-mini",
+  "runtime": "openai",
+  "seed": 3,
+  "max_usd": 1.0,
+  "estimate_low_usd": 0.0162,
+  "estimate_high_usd": 0.0324,
+  "reviews": [
+    {
+      "key": "Radjenovic_2013",
+      "citation": "Radjenović, D., Heričko, M., Torkar, R. and Živkovič, A. (2013). Software fault prediction metrics: A systematic literature review. Information and Software Technology 55(8), 1397-1418. doi:10.1016/j.infsof.2013.02.009",
+      "records": 5935,
+      "included": 48,
+      "finds": 0.8125,
+      "matched": 0.1171,
+      "matched_excluded": 0.1114,
+      "concepts": [
+        "software metrics: metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling",
+        "fault prediction: fault* OR defect* OR bug*",
+        "prediction: predict* OR classif* OR model* OR estim*"
+      ],
+      "queries": [
+        "arxiv: ti:(metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling) AND ti:(fault* OR defect* OR bug*) AND ti:(predict* OR classif* OR model* OR estim*)",
+        "pubmed: (metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling)[tiab] AND (fault* OR defect* OR bug*)[tiab] AND (predict* OR classif* OR model* OR estim*)[tiab]",
+        "openalex: (metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling) AND (fault* OR defect* OR bug*) AND (predict* OR classif* OR model* OR estim*)",
+        "semantic_scholar: (metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling) AND (fault* OR defect* OR bug*) AND (predict* OR classif* OR model* OR estim*)",
+        "crossref: (metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling) AND (fault* OR defect* OR bug*) AND (predict* OR classif* OR model* OR estim*)",
+        "ieee: (metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling) AND (fault* OR defect* OR bug*) AND (predict* OR classif* OR model* OR estim*)",
+        "acm: (metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling) AND (fault* OR defect* OR bug*) AND (predict* OR classif* OR model* OR estim*)",
+        "scopus: TITLE-ABS-KEY(metric* OR measure* OR churn OR lines_of_code OR cyclomatic OR complexity OR halstead OR fan_in OR fan_out OR cohesion OR coupling) AND TITLE-ABS-KEY(fault* OR defect* OR bug*) AND TITLE-ABS-KEY(predict* OR classif* OR model* OR estim*)"
+      ],
+      "missed": [
+        "A comprehensive empirical validation of design measures for object-oriented systems",
+        "The confounding effect of class size on the validity of object-oriented metrics",
+        "An Empirical Study on Object-Oriented Metrics and Software Evolution in Order to Reduce Testing Costs by Predicting Change-Prone Classes",
+        "Using Software Dependencies and Churn Metrics to Predict Field Failures: An Empirical Case Study",
+        "How good is your blind spot sampling policy?",
+        "Validation of the coupling dependency metric as a predictor of run-time failures and maintenance measures",
+        "Evaluating the impact of object-oriented design on software quality",
+        "An application of fuzzy clustering to software quality prediction",
+        "Using Historical In-Process and Product Metrics for Early Estimation of Software Failures"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.002826,
+        "inside": false
+      },
+      "cost_usd": 0.002826
+    },
+    {
+      "key": "Hall_2012",
+      "citation": "Hall, T., Beecham, S., Bowes, D., Gray, D. and Counsell, S. (2012). A Systematic Literature Review on Fault Prediction Performance in Software Engineering. IEEE Transactions on Software Engineering 38(6), 1276-1304. doi:10.1109/TSE.2011.103",
+      "records": 8793,
+      "included": 104,
+      "finds": 0.9808,
+      "matched": 0.4084,
+      "matched_excluded": 0.4015,
+      "concepts": [
+        "fault prediction: fault* OR defect* OR bug* OR error* OR failure*",
+        "prediction or modeling: predict* OR model* OR classif* OR regress* OR estim* OR forecast*"
+      ],
+      "queries": [
+        "arxiv: all:(fault* OR defect* OR bug* OR error* OR failure*) AND all:(predict* OR model* OR classif* OR regress* OR estim* OR forecast*)",
+        "pubmed: (fault* OR defect* OR bug* OR error* OR failure*) [tiab] AND (predict* OR model* OR classif* OR regress* OR estim* OR forecast*) [tiab]",
+        "openalex: (fault* OR defect* OR bug* OR error* OR failure*) AND (predict* OR model* OR classif* OR regress* OR estim* OR forecast*)",
+        "semantic_scholar: (fault* OR defect* OR bug* OR error* OR failure*) AND (predict* OR model* OR classif* OR regress* OR estim* OR forecast*)",
+        "crossref: (fault* OR defect* OR bug* OR error* OR failure*) AND (predict* OR model* OR classif* OR regress* OR estim* OR forecast*)",
+        "ieee: (fault* OR defect* OR bug* OR error* OR failure*) AND (predict* OR model* OR classif* OR regress* OR estim* OR forecast*)",
+        "acm: (fault* OR defect* OR bug* OR error* OR failure*) AND (predict* OR model* OR classif* OR regress* OR estim* OR forecast*)",
+        "scopus: TITLE-ABS-KEY(fault* OR defect* OR bug* OR error* OR failure*) AND TITLE-ABS-KEY(predict* OR model* OR classif* OR regress* OR estim* OR forecast*)"
+      ],
+      "missed": [
+        "Visualization of test information to assist fault localization",
+        "A Replicated Quantitative Analysis of Fault Distributions in Complex Software Systems"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.002701,
+        "inside": false
+      },
+      "cost_usd": 0.002701
+    }
+  ],
+  "total_cost_usd": 0.005527,
+  "wall_seconds": 42.763,
+  "stopped": null
+}

@@ -186,6 +186,8 @@ def test_the_agent_sees_protocol_databases_and_seeds(
     assert "favour recall" in first
     assert "The adopted protocol (v1)" in first and "Which benchmark is used?" in first
     assert "Databases available: arxiv, openalex" in first
+    assert "Truncation in each:\n- arxiv: takes a trailing * (predict*)\n" in first
+    assert "- openalex: no *: a query with one is refused." in first
     assert "- scopus: SCOPUS_API_KEY is not set" in first
     assert "PERK - long-context reasoning as test-time learning!" in first
     assert "(doi 10.48550/ARXIV.2501.15089)" in first
@@ -1117,9 +1119,91 @@ def test_the_agent_is_told_to_use_the_questions_and_name_missed_perspectives() -
     prompt = " ".join(SYSTEM_PROMPT.split())
     assert "its research questions, the questions asked of each paper" in prompt
     assert "list keywords for each" in prompt
+    # #678: few required concepts, and terms that match every word form
+    assert "name the core concepts the search must combine: the two or three ideas" in prompt
+    assert (
+        "Every concept is ANDed with the others, so each extra one loses relevant papers" in prompt
+    )
+    for facet in ("study design or validation", "its setting or context", "its data sets", "dates"):
+        assert facet in prompt
+    assert "When one concept joins two ideas, make it two concepts" in prompt
+    assert "write a word with several endings once as a stem with a trailing * (predict*" in prompt
+    assert "Use single words, not phrases, wherever a single word carries the idea" in prompt
+    assert "Do not make one of the general field either" in prompt
+    assert "keep the stems' * in every database the list below says takes one" in prompt
+    assert "replace each stem in that one query with its two or three commonest forms" in prompt
+    assert "always write them with stems, whatever the databases" in prompt
+    assert "prefer the query that finds too much" in prompt
     assert "Name the perspectives your queries leave out, in `perspectives`" in prompt
     for kind in PERSPECTIVE_KINDS:  # each kind the schema takes is explained
         assert f"(`{kind}`)" in prompt or f"use `{kind}`" in prompt
+
+
+def test_a_plan_of_stemmed_core_concepts_is_stored_and_approved(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.queryplan import plan_from_yaml
+
+    concepts = [
+        {"name": "faults", "terms": ["fault*", "defect*", "bug*"]},
+        {"name": "prediction", "terms": ["predict*", "estimat*"]},
+    ]
+    full = "(fault OR faults OR defect OR defects OR bug OR bugs) AND (predict OR prediction)"
+    stemmed = "all:(fault* OR defect* OR bug*) AND all:predict*"
+    rationale = "Stems where the database takes them."
+
+    def plan(openalex: str) -> dict[str, Any]:
+        queries = [
+            {"database": "openalex", "query": openalex, "rationale": rationale},
+            {"database": "arxiv", "query": stemmed, "rationale": rationale},
+        ]
+        return _output(concepts=concepts, queries=queries)
+
+    # a * in the query for a database that takes none is sent back with the reason (#678)
+    outcome, runtime, _ = _run(
+        flow,
+        tracker,
+        FakeTurn.final(plan("(fault* OR defect* OR bug*) AND predict*")),
+        FakeTurn.final(plan(full)),
+    )
+    assert outcome.ok and len(runtime.tasks) == 1  # corrected within the one run
+    latest = flow.store.read_latest("query_plan")
+    assert latest is not None
+    stored = plan_from_yaml(latest[1])
+    assert [c.terms for c in stored.concepts] == [
+        ("fault*", "defect*", "bug*"),
+        ("predict*", "estimat*"),
+    ]
+    by_database = {q.database: q.query for q in stored.queries}
+    assert by_database == {"openalex": full, "arxiv": stemmed}  # the corrected plan, stems kept
+    assert flow.approve_queries(by=HUMAN) == 1
+
+
+def test_the_truncation_rules_name_the_database_and_cover_every_one() -> None:
+    import jsonschema
+
+    from literate.connectors.base import FACTORIES
+    from literate.runtime.base import validate_output
+    from literate.stages.search import NO_TRUNCATION, TRUNCATION, plan_rules
+
+    assert set(TRUNCATION) == set(FACTORIES)  # a new connector must say whether it takes a *
+    assert NO_TRUNCATION == ("openalex", "semantic_scholar", "crossref")
+    rules = plan_rules(["arxiv", "openalex"])
+    assert rules is not None
+    good = {
+        "queries": [
+            {"database": "arxiv", "query": "all:predict*"},
+            {"database": "openalex", "query": "predict OR prediction"},
+        ]
+    }
+    jsonschema.validate(good, rules)
+    bad = {"queries": [good["queries"][0], {"database": "openalex", "query": "predict*"}]}
+    problem = validate_output(bad, rules)
+    assert problem is not None
+    assert "the query for openalex holds a *, which openalex does not take" in problem
+    only_arxiv = plan_rules(["arxiv"])
+    assert only_arxiv is not None and "items" not in only_arxiv["properties"]["queries"]
+    assert plan_rules([]) is None
 
 
 @pytest.mark.parametrize(

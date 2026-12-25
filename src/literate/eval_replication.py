@@ -43,7 +43,7 @@ from literate.core.machine import auto_approve_enabled
 from literate.core.models import PaperRecord
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import ProtocolError, protocol_from_yaml, protocol_to_yaml
-from literate.core.queryplan import plan_from_yaml
+from literate.core.queryplan import Concept, plan_from_yaml
 from literate.eval_features import DEFAULT_MODEL, EstimateCheck, _screen, inside
 from literate.eval_search import _offline, offline_recall
 from literate.evaluation import AUTO, STAND_IN, EvalError, RuntimeFactory, skip_step
@@ -228,6 +228,18 @@ class Shares(BaseModel):
     """The exact share of the included studies both matched and kept."""
 
 
+def _matched(
+    texts: Sequence[tuple[bool, str]], concepts: Sequence[Concept], *, excluded_only: bool
+) -> float | None:
+    """The share of the review's records (all, or the excluded ones) the concept blocks match;
+    ``None`` without records."""
+    rows = {
+        str(n): text for n, (included, text) in enumerate(texts) if not (excluded_only and included)
+    }
+    found = offline_recall(rows, concepts)[0]
+    return None if found is None else round(found, 4)
+
+
 def _share(part: int, whole: int) -> float | None:
     return round(part / whole, 4) if whole else None
 
@@ -275,6 +287,12 @@ class ReviewResult(BaseModel):
     sampled: int
     """The excluded records screened."""
     shares: Shares
+    matched: float | None = None
+    """The share of all the review's records the drafted concepts match: how much of what the
+    published review's search found a person would still have to screen (#678). The records are
+    already on the review's topic, so this overstates how broad the plan is in an open database."""
+    matched_excluded: float | None = None
+    """The same share among the records the review excluded."""
     concepts: tuple[str, ...]
     queries: tuple[str, ...]
     missed: tuple[str, ...]
@@ -359,6 +377,9 @@ class _Plan(BaseModel):
     records: int
     papers: tuple[Record, ...]
     """Every included study, then the sample of the excluded ones."""
+    texts: tuple[tuple[bool, str], ...] = ()
+    """Whether it was included, and the title and abstract, of every record of the review: what
+    the plan's breadth is measured on (#678)."""
     estimates: tuple[EstimateCheck, ...] = ()
 
 
@@ -437,6 +458,7 @@ def run_replication(
                 protocol=protocol,
                 records=len(records),
                 papers=tuple(papers),
+                texts=tuple((r.included, f"{r.title}\n{r.abstract}") for r in records),
             )
         )
     if preflight is not None:
@@ -534,6 +556,8 @@ def _one(
         included=len(included),
         sampled=len(sampled),
         shares=shares(list(included), missed, sampled, decided),
+        matched=_matched(plan.texts, drafted.concepts, excluded_only=False),
+        matched_excluded=_matched(plan.texts, drafted.concepts, excluded_only=True),
         concepts=tuple(f"{c.name}: {' OR '.join(c.terms)}" for c in drafted.concepts),
         queries=tuple(f"{q.database}: {q.query}" for q in drafted.queries),
         missed=tuple(included[p].title for p in missed),
