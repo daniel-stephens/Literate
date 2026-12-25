@@ -311,6 +311,6 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-25 14:49Z | #766 fix | #771 | 1 | UI session. The Scoping chat's buttons stay inside the agent panel. | 21.50 |
 | 2026-12-25 14:55Z | #760 H14-2b2 | #765 | 2 | UI session. The Filter page loads with useLoad. | 21.50 |
 | 2026-12-25 15:02Z | #758 tech debt | #764 | 2 | Pages session. A new link does not replace the study that kept its primary's id. | 21.50 |
-| 2026-12-25 17:13Z | #776 fix | #779 | 2 | Pages session. Downloads first on the Done page; the empty registration form folds after sign-off. | 21.50 |
+| 2026-12-25 17:13Z | #776 fix | #779 | 2 | UI session. Downloads first on the Done page; the empty registration form folds after sign-off. | 21.50 |
 | 2026-12-25 17:27Z | #747 tech debt | #769 | 2 | Pages session. Record "not registered"; a turn with several answers for a question is told what to do. | 21.50 |
-| 2026-12-25 17:39Z | #775 fix | #778 | 3 | Pages session. Seven stage segments on one line, a readable note field, notices that go when the review moves on. | 21.50 |
+| 2026-12-25 17:39Z | #775 fix | #778 | 3 | UI session. Seven stage segments on one line, a readable note field, notices that go when the review moves on. | 21.50 |
