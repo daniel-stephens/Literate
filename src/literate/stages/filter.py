@@ -90,7 +90,10 @@ app and reports only how accurately it counts steps. An exclusion criterion for 
 mention the subject, without studying it, is "met" for both. When only the paper's subject points
 to "met" on an inclusion criterion, give "not_met" if the text shows the study measures something
 else, and "unclear" if it does not say what was measured. The reason for a "met" inclusion
-criterion names the research question, measure or result that meets it.
+criterion names the research question, measure or result that meets it. A title and abstract leave
+much out: an exclusion criterion is "met" only when they show that it applies, never because they
+are silent on something the full text may hold; silence is "unclear", which keeps the paper for
+the full-text check.
 Give each verdict a one-sentence reason grounded in the paper. Do not guess: prefer "unclear" to a
 verdict the text does not support. A criterion that depends on something the paper's record does
 not give (for example "Year: unknown" against a criterion on the year) is "unclear", not "not_met".

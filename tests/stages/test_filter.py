@@ -676,3 +676,5 @@ def test_the_prompt_judges_what_the_study_measures_not_its_subject() -> None:
         'The reason for a "met" inclusion criterion names the research question, measure or '
         "result that meets it." in system
     )
+    assert 'an exclusion criterion is "met" only when they show that it applies' in system
+    assert 'silence is "unclear", which keeps the paper for the full-text check' in system
