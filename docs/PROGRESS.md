@@ -3,6 +3,40 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, head-to-head session (2026-12-25, with the owner, beside the four lanes)
+
+**What the owner asked.** Run the app against published reviews in different fields, score it with an
+independent judge, and improve it until the scores are high.
+
+**Live spend: $10.05 in this session, not counted in the figures below. With session 14b's $11.24
+the total is about $21.30 of the $25 cap: about $3.70 is left for every session together.**
+
+**Findings (one run each, 5 to 57 papers per review; a first reading, not a measurement).**
+- Three published reviews as answer keys: computing (Mohamed et al., arXiv:2507.03156), health (Mu et al.
+  2026) and economics (Croak et al. 2025). `gpt-4.1-mini`, no human help.
+- Screening, both stages: 25 of 26 included studies kept; kappa against the review 0.51 (computing) and
+  0.55 (economics), where two human screeners reach about 0.77. The full-text agent alone drops only
+  13 to 21 of 40 excluded papers.
+- Extraction: 60% (computing) and 71% (health) of data elements match the review's table; human
+  extractors are at about 85 to 89%.
+- Synthesis: an independent judge (a fresh `claude -p`, no tools, both orders, not told which is which)
+  preferred the published review's findings on every dimension.
+- A run of two nearly identical screening prompts gave kappa 0.70 and 0.57 on the same papers: single
+  runs cannot show a gain of that size.
+
+**Open.**
+- #713 (#712): the synthesis states findings with counts and detail, and can make a call per question
+  (a switch, off by default). The judge preferred it to the old version on two reviews. In review.
+- #703 (#699), `needs-human`: a screening rule (judge what a study measures) whose gain did not hold in
+  repeats and which cost recall on the economics review. It needs repeated runs, so more budget.
+
+**Needs the owner.** The spending cap (repeats cost $15 to $20); PDFs of the papers publishers would not
+serve to a script; a person's blind ratings of about 30 judged answers; whether to try a stronger model
+for full-text screening.
+
+**Where it is.** The harness, answer keys and results are in `.run/h2h/` of the main checkout
+(git-ignored, not yet in the repository); the write-up for the owner is a shared doc.
+
 ## Run summary, session 14b (2026-12-25 morning, four sessions in parallel lanes)
 
 **Merged (12 PRs, 10 from the other sessions).**
