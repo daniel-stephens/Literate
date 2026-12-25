@@ -1,6 +1,7 @@
 // The web UI's routes (H14-1a): the one table of its pages and their addresses, and the few
 // functions that read and change the address. No router library: four routes on the browser's
-// History API do not need one (AGENTS §4, decisions/589.md).
+// History API do not need one (AGENTS §4, decisions/589.md). `App.tsx` and `main.tsx` render the
+// page of the current route (H14-1b).
 //
 //   /                          all reviews
 //   /reviews/<slug>            a review, at the stage it is at
@@ -10,7 +11,6 @@
 //
 // /api, /admin and /static belong to the server; it answers index.html for every other path.
 import { useMemo, useSyncExternalStore, type MouseEvent } from "react";
-import { DATA_USE_PATH } from "./DataUse";
 import { STAGES } from "./stages";
 
 /** A page of the web UI. `stage: null` is the stage the review is at; `not-found` keeps the
@@ -20,6 +20,9 @@ export type Route =
   | { name: "review"; slug: string; stage: string | null }
   | { name: "data-use" }
   | { name: "not-found"; path: string };
+
+/** The address of the page that says where the papers go (`DataUse.tsx`). */
+export const DATA_USE_PATH = "/data-use";
 
 const REVIEWS = "reviews";
 
@@ -53,7 +56,8 @@ export function parseRoute(pathname: string): Route {
   return STAGE_IDS.has(stage) ? { name: "review", slug, stage } : notFound;
 }
 
-/** The path of a route: `parseRoute(routePath(route))` gives the route back. */
+/** The path of a route: `parseRoute(routePath(route))` gives the route back. A `not-found` route
+ * only ever comes from `parseRoute`, so its path is written as it was read. */
 export function routePath(route: Route): string {
   switch (route.name) {
     case "home":
@@ -78,10 +82,11 @@ export function legacyHashRoute(hash: string): Route | null {
 
 /** Go to `to` without loading the page: a new history entry, or with `replace` the current one
  * rewritten (a redirect, so Back does not return to it). Nothing happens when the address is
- * already `to`. */
+ * already `to`; an address with a hash (an old link, `/#demo`) is never `to`, so going to the
+ * home page from one clears the hash. */
 export function navigate(to: Route, options: { replace?: boolean } = {}): void {
   const path = routePath(to);
-  if (path === window.location.pathname) return;
+  if (path === window.location.pathname + window.location.hash) return;
   if (options.replace) window.history.replaceState(null, "", path);
   else window.history.pushState(null, "", path);
   window.dispatchEvent(new Event(NAVIGATED));

@@ -1,7 +1,8 @@
 // The app shell: who is logged in, the reviews, and the stage view of the chosen one. The person
 // who acts is the logged-in account (H12-3): the server records the session's user as `by`.
-// No router or state library (AGENTS §4): the chosen project is the URL hash.
-import { useEffect, useState, type FormEvent } from "react";
+// The page shown is the route of the address (`routes.ts`, H14-1b): `/` the reviews,
+// `/reviews/<slug>` a review, `/reviews/<slug>/<stage>` one of its stages.
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
 import Attempts, { AttemptOf, familyOrder } from "./Attempts";
@@ -9,38 +10,59 @@ import ChatPanel from "./ChatPanel";
 import { DataUseLink } from "./DataUse";
 import FeedbackButton from "./Feedback";
 import ModelConnectionsButton from "./ModelConnections";
+import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route } from "./routes";
 import type { Session } from "./SignIn";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary } from "./stages";
 
-function currentSlug(): string {
-  try {
-    return decodeURIComponent(window.location.hash.replace(/^#\/?/, ""));
-  } catch {
-    return ""; // a malformed hash (e.g. "#%") shows the project picker
-  }
+/** The review an old link names (`/#demo`, from before the routes), when the address is one:
+ * only the home page's hash is. A malformed hash (`/#%`) names none and shows the home page. */
+function oldLink(): Route | null {
+  return parseRoute(window.location.pathname).name === "home" ? legacyHashRoute(window.location.hash) : null;
 }
 
-function showProject(slug: string) {
-  window.location.hash = encodeURIComponent(slug);
+/** Whether the address is the review `slug`'s, at any stage. */
+function showing(slug: string): boolean {
+  const now = parseRoute(window.location.pathname);
+  return now.name === "review" && now.slug === slug;
+}
+
+/** Go to a review, or with no slug to the home page. */
+function open(slug: string) {
+  navigate(slug ? { name: "review", slug, stage: null } : { name: "home" });
 }
 
 export default function App({ session }: { session?: Session }) {
   const person = session?.account.username ?? "";
-  const [slug, setSlug] = useState(currentSlug);
+  const address = useRoute();
+  // an old link shows its review at once; the effect below then rewrites the address
+  const route = (address.name === "home" ? oldLink() : null) ?? address;
+  const slug = route.name === "review" ? route.slug : "";
+  const viewing = route.name === "review" ? route.stage : null; // null: the stage the review is at
   const [projects, setProjects] = useState<string[] | null>(null);
   const [attemptOf, setAttemptOf] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<Record<string, ProjectStatus | null>>({});
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<{ slug: string; stage: string } | null>(null);
   const [role, setRole] = useState<{ slug: string; role: Role | undefined } | null>(null);
-  const viewing = view?.slug === slug ? view.stage : null; // a new project starts at its current stage
 
   useEffect(() => {
-    const onHash = () => setSlug(currentSlug());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    // in the same history entry, so Back does not return to the old link
+    const redirect = () => {
+      const old = oldLink();
+      if (old) navigate(old, { replace: true });
+    };
+    redirect();
+    window.addEventListener("hashchange", redirect);
+    return () => window.removeEventListener("hashchange", redirect);
   }, []);
+
+  // A stage view may ask after the person has left its review (an approval answered late): only
+  // the review in the address may change the address.
+  const onView = useCallback((stage: string) => showing(slug) && navigate({ name: "review", slug, stage }), [slug]);
+  const onStray = useCallback(
+    () => showing(slug) && navigate({ name: "review", slug, stage: null }, { replace: true }),
+    [slug],
+  );
 
   useEffect(() => {
     let current = true;
@@ -70,11 +92,6 @@ export default function App({ session }: { session?: Session }) {
       current = false;
     };
   }, [slug]);
-
-  function open(next: string) {
-    showProject(next);
-    setSlug(next);
-  }
 
   const title = slug ? (statuses[slug]?.name ?? slug) : null;
 
@@ -129,14 +146,25 @@ export default function App({ session }: { session?: Session }) {
           {error}
         </p>
       )}
-      {slug ? (
+      {route.name === "not-found" ? (
+        <main className="not-found">
+          <h1>Page not found</h1>
+          <p>
+            There is no page at <code>{route.path}</code>. The address may be mistyped, or the page may have moved.
+          </p>
+          <p>
+            <a {...linkProps({ name: "home" })}>All reviews</a>
+          </p>
+        </main>
+      ) : slug ? (
         <div className="workspace">
           <StageView
             key={slug}
             slug={slug}
             person={person}
             view={viewing}
-            onView={(stage) => setView({ slug, stage })}
+            onView={onView}
+            onStray={onStray}
             onRole={(found) => setRole((old) => (old?.slug === slug && old.role === found ? old : { slug, role: found }))}
           />
           <CanWrite.Provider value={!(role?.slug === slug && role.role === "read-only")}>

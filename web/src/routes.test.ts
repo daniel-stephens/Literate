@@ -111,6 +111,12 @@ describe("moving between routes (H14-1a)", () => {
     expect(result.current).toEqual({ name: "review", slug: "demo", stage: null });
   });
 
+  it("clears an old link's hash when going to the home page from it (#653)", () => {
+    window.history.replaceState(null, "", "/#%");
+    navigate({ name: "home" });
+    expect(window.location.pathname + window.location.hash).toBe("/");
+  });
+
   it("drops an old link's hash when it opens the review", () => {
     window.history.replaceState(null, "", "/#demo");
     navigate(legacyHashRoute(window.location.hash)!, { replace: true });

@@ -60,6 +60,8 @@ async function secondPerson(browser: Browser, slug: string): Promise<Page> {
   await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
   await page.goto(`/#${encodeURIComponent(slug)}`);
   await logIn(page, SECOND);
+  // an old link (from before H14-1) opens its review at the review's address
+  await expect(page).toHaveURL(new RegExp(`/reviews/${encodeURIComponent(slug)}$`));
   return page;
 }
 
@@ -77,7 +79,7 @@ async function settle(second: Page, paper: RegExp, reason: string, other = false
 
 test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
   await startReview(page, "Systematic");
-  const slug = decodeURIComponent(new URL(page.url()).hash.slice(1));
+  const slug = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]); // /reviews/<slug>/…
   await addSecondPerson(page);
   const second = await secondPerson(browser, slug);
 

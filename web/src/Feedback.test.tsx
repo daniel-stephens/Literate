@@ -30,7 +30,7 @@ function serve(answer: [number, unknown]) {
 }
 
 beforeEach(() => {
-  window.location.hash = "";
+  window.history.replaceState(null, "", "/");
 });
 
 afterEach(() => {
@@ -55,7 +55,7 @@ describe("The Feedback button", () => {
 
   it("sends the kind, the text, the path and the open project, and says thanks", async () => {
     const sent = serve([201, { id: 7 }]);
-    window.location.hash = "demo";
+    window.history.replaceState(null, "", "/reviews/demo");
     render(<App session={SESSION} />);
     await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
     const dialog = screen.getByRole("dialog", { name: "Feedback" });

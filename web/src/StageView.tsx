@@ -73,6 +73,9 @@ interface Props {
   /** The stage the person is looking at (null follows the current one); kept here if not given. */
   view?: string | null;
   onView?: (stage: string) => void;
+  /** Called when `view` is a stage this review's type does not use (an address can name any
+   * stage); the caller shows the review where it is instead. */
+  onStray?: () => void;
   /** Told the caller's role in the project once it is known (H12-2b). */
   onRole?: (role: Role | undefined) => void;
 }
@@ -81,7 +84,7 @@ interface Props {
  * between two models many times (H13-12). */
 const MODEL_CHANGES_SHOWN = 3;
 
-export default function StageView({ slug, person, view: shownView, onView, onRole }: Props) {
+export default function StageView({ slug, person, view: shownView, onView, onStray, onRole }: Props) {
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +133,17 @@ export default function StageView({ slug, person, view: shownView, onView, onRol
 
   const role = status?.role;
   useEffect(() => onRole?.(role), [role, onRole]);
+
+  // an address may name any stage: one this review's type does not use goes back to where the review is
+  const stray =
+    status !== null && view !== null && view !== "done" && !stagesFor(status.checkpoints).some((s) => s.id === view);
+  // the stage last turned away, for the note; it goes when the person chooses a stage
+  const [strayed, setStrayed] = useState<string | null>(null);
+  if (stray && view !== strayed) setStrayed(view);
+  else if (!stray && view !== null && strayed !== null) setStrayed(null);
+  useEffect(() => {
+    if (stray) onStray?.();
+  }, [stray, onStray]);
 
   // a finished stage that has a document (the settings, the approved protocol) can be read again
   const pastStage =
@@ -225,7 +239,9 @@ export default function StageView({ slug, person, view: shownView, onView, onRol
   // before any draft, or after a send back or a failure, the person may write the protocol (H1-12a)
   const canWrite = checkpoint === "scoping" && (WRITABLE as readonly string[]).includes(status.status);
   const currentStage = stageOf(checkpoint);
-  const viewing = view ?? currentStage;
+  // "done" before the review is complete (asked for by the last approval, before the status
+  // reloads, or typed into the address) is the stage the review is at
+  const viewing = (stray || (view === "done" && checkpoint !== "done") ? null : view) ?? currentStage;
   const showingCurrent = viewing === currentStage;
   // the draft moved on (another tab, the CLI) while the Edit form was open: saving would drop that version
   const editStale =
@@ -276,6 +292,11 @@ export default function StageView({ slug, person, view: shownView, onView, onRol
             <p className="notice read-only-note">
               Your role in this review is read-only: you can read everything, but not approve, run, upload or change
               anything. A project owner can change your role.
+            </p>
+          )}
+          {strayed !== null && (
+            <p className="notice" role="status">
+              This review has no {stageLabel(strayed)} stage. Showing where the review is.
             </p>
           )}
           {notice && (

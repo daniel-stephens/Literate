@@ -5,9 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, NOT_LOGGED_IN, type DataUse } from "./api";
 import FeedbackButton from "./Feedback";
-
-/** The page's own address; the server answers it with the web UI (literate_server.web). */
-export const DATA_USE_PATH = "/data-use";
+import { DATA_USE_PATH } from "./routes";
 
 /** The link to this page, in the app's header and on the log-in page; with the open ``project``,
  * the page also names the hosts of the model connections that project uses (H13-6c). */

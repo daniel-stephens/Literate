@@ -69,7 +69,7 @@ function serve(role: "owner" | "reviewer" | "read-only", fail?: number) {
 }
 
 beforeEach(() => {
-  window.location.hash = "";
+  window.history.replaceState(null, "", "/");
   FAMILY.splice(3);
 });
 
@@ -86,7 +86,7 @@ async function openFamily() {
 
 describe("Attempts", () => {
   it.each(["owner", "reviewer"] as const)("lets a %s start an attempt with a name and a note, and opens it", async (role) => {
-    window.location.hash = "#demo";
+    window.history.replaceState(null, "", "/reviews/demo");
     const posts = serve(role);
     render(<App session={SESSION} />);
     const dialog = await openFamily();
@@ -96,13 +96,13 @@ describe("Attempts", () => {
     await userEvent.type(within(form).getByRole("textbox", { name: "Attempt name" }), " Other questions ");
     await userEvent.type(within(form).getByRole("textbox", { name: "Note" }), "Ask about costs");
     await userEvent.click(within(form).getByRole("button", { name: "Start" }));
-    await waitFor(() => expect(window.location.hash).toBe("#demo-attempt-3"));
+    await waitFor(() => expect(window.location.pathname).toBe("/reviews/demo-attempt-3"));
     expect(posts).toEqual([{ by: "ana", name: "Other questions", note: "Ask about costs" }]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("shows a refused start in words and lets the person try again", async () => {
-    window.location.hash = "#demo";
+    window.history.replaceState(null, "", "/reviews/demo");
     serve("owner", 500);
     render(<App session={SESSION} />);
     const dialog = await openFamily();
@@ -113,11 +113,11 @@ describe("Attempts", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("the server said no");
     expect(within(form).getByRole("button", { name: "Start" })).toBeEnabled();
     expect(screen.getByRole("dialog", { name: "Attempts" })).toBeInTheDocument();
-    expect(window.location.hash).toBe("#demo");
+    expect(window.location.pathname).toBe("/reviews/demo");
   });
 
   it("shows a read-only member the family but no Start button", async () => {
-    window.location.hash = "#demo";
+    window.history.replaceState(null, "", "/reviews/demo");
     const posts = serve("read-only");
     render(<App session={SESSION} />);
     const dialog = await openFamily();
@@ -127,7 +127,7 @@ describe("Attempts", () => {
   });
 
   it("lists the original and nested attempts with stage and maker, and opens the one chosen", async () => {
-    window.location.hash = "#demo-attempt-1";
+    window.history.replaceState(null, "", "/reviews/demo-attempt-1");
     serve("owner");
     render(<App session={SESSION} />);
     // the open attempt says what it is an attempt of
@@ -147,12 +147,12 @@ describe("Attempts", () => {
     expect(original.closest("li")).toContainElement(open);
 
     await userEvent.click(original);
-    await waitFor(() => expect(window.location.hash).toBe("#demo"));
+    await waitFor(() => expect(window.location.pathname).toBe("/reviews/demo"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("closes on Escape and gives focus back to the button", async () => {
-    window.location.hash = "#demo";
+    window.history.replaceState(null, "", "/reviews/demo");
     serve("owner");
     render(<App session={SESSION} />);
     await openFamily();

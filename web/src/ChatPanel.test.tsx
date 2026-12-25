@@ -221,6 +221,13 @@ describe("ChatPanel", () => {
     expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
   });
 
+  it("is docked at an early /done address while scoping is current, as the page shows Scoping", async () => {
+    checkpoint = "scoping";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="done" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
+  });
+
   it("is a widget on other pages, even while scoping is current", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
