@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CanWrite } from "./access";
@@ -54,14 +54,16 @@ function stub(reply: (text: string) => [number, unknown]) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear(); // the choice to hide the panel
   history = [];
   attachments = [];
   checkpoint = "gather";
   stageStatus = "not_started";
 });
 
+/** The panel, which is shown on every stage unless the person hid it. */
 async function openChat() {
-  await userEvent.click(await screen.findByRole("button", { name: /^Open chat/ }));
+  await screen.findByRole("complementary", { name: "Project chat" });
 }
 
 describe("ChatPanel", () => {
@@ -202,38 +204,47 @@ describe("ChatPanel", () => {
     vi.useRealTimers();
   });
 
-  it("sits beside the protocol at scoping, with no launcher or close button", async () => {
-    checkpoint = "scoping";
-    stub(() => [200, {}]);
-    render(<ChatPanel slug="demo" />);
-    expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
-    expect(screen.queryByRole("button", { name: /Open chat/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close chat" })).not.toBeInTheDocument();
-  });
+  it.each(["project", "scoping", "gather", "filter", "review", "synthesis"])(
+    "is a panel beside the page on the %s stage, not a window over it (H14-1c2)",
+    async (at) => {
+      checkpoint = at;
+      stub(() => [200, {}]);
+      render(<ChatPanel slug="demo" />);
+      expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
+      expect(screen.queryByRole("button", { name: /Open chat/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Hide chat" })).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus(); // loading does not move focus
+    },
+  );
 
   it.each([
     ["the review has moved past scoping", "filter"],
     ["the review has not reached scoping", "project"],
-  ])("is docked on the Scoping page when %s", async (_why, at) => {
+  ])("shows the attached documents on the Scoping page when %s", async (_why, at) => {
     checkpoint = at;
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" viewing="scoping" />);
-    expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
+    const panel = await screen.findByRole("complementary", { name: "Project chat" });
+    expect(await within(panel).findByRole("button", { name: "Attach documents" })).toBeInTheDocument();
   });
 
-  it("is docked at an early /done address while scoping is current, as the page shows Scoping", async () => {
+  it("shows the attached documents at an early /done address while scoping is current, as the page shows Scoping", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" viewing="done" />);
-    expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
+    const panel = await screen.findByRole("complementary", { name: "Project chat" });
+    expect(await within(panel).findByRole("button", { name: "Attach documents" })).toBeInTheDocument();
   });
 
-  it("is a widget on other pages, even while scoping is current", async () => {
+  it("keeps the attached documents off other pages, even while scoping is current", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" viewing="gather" />);
-    expect(await screen.findByRole("button", { name: /Open chat|Chat/ })).toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "Project chat" })).not.toBeInTheDocument();
+    const panel = await screen.findByRole("complementary", { name: "Project chat" });
+    expect(within(panel).getByRole("textbox", { name: "Message" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Attach documents" })).not.toBeInTheDocument();
+    // Explore and Draft the protocol follow the stage the review is at, not the page (as before)
+    expect(within(panel).getByRole("button", { name: "Explore" })).toBeInTheDocument();
   });
 
   it("explores directions from the scoping chat with the message as the request", async () => {
@@ -282,33 +293,71 @@ describe("ChatPanel", () => {
     expect(posted).toEqual([]);
   });
 
-  it("is a widget at scoping while another stage is being looked at", async () => {
+  it("takes scoping messages on another page while scoping is current", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" viewing="gather" />);
     await openChat();
-    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("widget");
     expect(screen.getByPlaceholderText("Say what this review should cover, or answer the agent")).toBeInTheDocument();
   });
 
-  it("is a closed widget elsewhere that counts new messages and closes again", async () => {
+  it("hides to the Chat button, counts new messages there, and comes back with the cursor in the box", async () => {
     history = [message("agent", "Hi.")];
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" />);
-    expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Hide chat" }));
+    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Project chat" })).not.toBeInTheDocument();
     history = [...history, message("agent", "A new reply.")];
     act(() => FakeEventSource.emit("agent.run"));
-    expect(await screen.findByRole("button", { name: "Open chat, 1 new" })).toBeInTheDocument();
-    await openChat();
-    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("widget");
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat, 1 new" }));
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
     expect(screen.getByText("Hi.")).toBeInTheDocument();
     expect(screen.getByText("A new reply.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Close chat" }));
-    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
-    await openChat();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    // it is part of the page, not a dialog: Escape does not hide it
     await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+  });
+
+  it("remembers the choice to hide it across stages, reviews and reloads", async () => {
+    stub(() => [200, {}]);
+    const first = render(<ChatPanel slug="demo" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Hide chat" }));
+    expect(localStorage.getItem("literate.chat.hidden")).toBe("1");
+    first.unmount();
+    checkpoint = "scoping";
+    const second = render(<ChatPanel slug="other" viewing="scoping" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
+    expect(localStorage.getItem("literate.chat.hidden")).toBe("0");
+    second.unmount();
+    render(<ChatPanel slug="demo" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+  });
+
+  it("starts hidden in a narrow window when no choice was made, and shown when the person chose so", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 880px)" }));
+    stub(() => [200, {}]);
+    const narrow = render(<ChatPanel slug="demo" />);
+    expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    narrow.unmount();
+    localStorage.setItem("literate.chat.hidden", "0");
+    render(<ChatPanel slug="demo" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+  });
+
+  it("shows the panel when the browser's storage cannot be read or written", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Hide chat" }));
+    expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument(); // hidden for this page
+    vi.restoreAllMocks();
   });
 
   it("names the agent chosen in the review's configuration; the server applies it", async () => {

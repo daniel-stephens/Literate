@@ -328,7 +328,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
   grid-template-columns: 11.5rem minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
-.workspace:has(.chat.docked) { grid-template-columns: 11.5rem minmax(0, 1.25fr) minmax(24rem, 1fr); }
+/* the agent panel, on the right on every stage while it is shown (H14-1c2) */
+.workspace:has(.chat.docked) { grid-template-columns: 11.5rem minmax(0, 1fr) minmax(20rem, 25.5rem); }
 
 /* the line of facts, under the header on every stage */
 .facts {
@@ -774,28 +775,11 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
   gap: 0.5rem;
   padding: 0.75rem 1.15rem 0.75rem 1rem;
   border-radius: 999px;
-  box-shadow: 0 10px 30px -8px rgb(28 25 21 / 45%);
+  box-shadow: 0 10px 30px -8px rgb(15 31 46 / 45%);
 }
 .chat-launcher:hover:not(:disabled) { transform: translateY(-1px); }
 .badge { min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem; display: grid; place-items: center; border-radius: 999px; background: var(--accent); color: white; font-size: 0.75rem; }
 
-.chat.widget {
-  position: fixed;
-  right: 1.75rem;
-  bottom: 1.75rem;
-  z-index: 20;
-  width: min(27rem, calc(100vw - 2rem));
-  height: min(40rem, calc(100vh - 8.5rem));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--sheet);
-  border: 1px solid var(--line);
-  border-radius: 1.1rem;
-  box-shadow: 0 24px 60px -16px rgb(28 25 21 / 35%), 0 2px 6px rgb(28 25 21 / 8%);
-  animation: rise 160ms ease-out;
-}
-.chat.widget .chat-head { padding: 1rem 1rem 0.85rem 1.5rem; align-items: flex-start; }
 .chat.docked .chat-head { align-items: flex-start; }
 
 @keyframes rise {
@@ -822,12 +806,12 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
   .app > header { padding: 0.6rem 1rem; }
   /* the stages go back to a row above the work area */
   .workspace, .workspace:has(.chat.docked) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
-  .workspace:has(.chat.docked) { grid-template-rows: auto auto minmax(0, 1fr) minmax(18rem, 48vh); }
   .rail { grid-column: 1; grid-row: 2; padding: 0.4rem 0.7rem; overflow: auto hidden; }
   .rail ol { flex-direction: row; }
   .rail button { width: auto; white-space: nowrap; }
   .stage-column { grid-row: 3; margin: 0.75rem 1rem; }
-  .chat.docked { grid-row: 4; margin: 0 1rem 1rem; }
+  /* no room for a column: the agent panel opens over the page, and starts hidden (ChatPanel.tsx) */
+  .chat.docked { position: fixed; inset: auto 1rem 1rem 1rem; z-index: 20; height: min(40rem, calc(100vh - 8.5rem)); margin: 0; box-shadow: 0 24px 60px -16px rgb(15 31 46 / 35%); }
   .rail-text .rail-sub { display: none; }
   .stage-head, .stage-scroll { padding-inline: 1.15rem; }
   .dock { margin-inline: -1.15rem; padding-inline: 1.15rem; }
