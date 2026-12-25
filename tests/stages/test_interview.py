@@ -17,17 +17,23 @@ from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.skills import method_for
 from literate.stages.interview import (
+    ANSWER_EDITED,
     CHECK_IN_QUESTION,
     CONFIRM_REPLY,
     CONFIRMED,
+    EDIT_NOTE,
     MAX_QUOTE,
     OFFER_TO_DRAFT,
     OPENED,
     OPENING_MESSAGES,
     OPENING_QUESTION,
+    SUMMARY_EDITED,
     UNDERSTOOD,
+    EditError,
+    chat_view,
     confirm_answer,
     conversation_text,
+    edit_understanding,
     interview_ready,
     latest_understanding,
     must_check_in,
@@ -956,3 +962,162 @@ def test_asked_for_its_view_the_agent_is_told_to_give_one(
     assert runtime.tasks[0].output_rules is None and reply.reply == "Noted. Is that right?"
     _, asked = _talk(flow, tracker, "what would you recommend?", _said("Main question?"))
     assert asked.tasks[0].output_rules is None
+
+
+# ---- H9-1d4: the person edits a summary line or an earlier answer --------------------------------
+
+
+def _sizes(flow: ProjectFlow) -> tuple[int, int]:
+    return len(flow.store.read("chat")), len(flow.store.read("events"))
+
+
+def test_the_person_edits_a_summary_line_and_the_agent_keeps_it(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "A blog post.", _said("Main question?", purpose="Blog post", years="2020"))
+    items = edit_understanding(flow, "Purpose", "A NIST  report section", by=HUMAN)
+    assert [(i.label, i.value, i.edited) for i in items] == [
+        ("Purpose", "A NIST report section", True),
+        ("Years", "2020", False),
+    ]
+    assert latest_understanding(flow.store) == items
+    (edit,) = [e for e in flow.store.read("events") if e.kind == SUMMARY_EDITED]
+    assert (edit.by, edit.data["label"]) == (HUMAN, "Purpose")
+    assert (edit.data["previous"], edit.data["value"]) == ("Blog post", "A NIST report section")
+    # an edit does not move the interview: the count, ready and the held question are as they were
+    assert pending_question(flow.store) == "Main question?"
+    assert questions_asked(flow.store) == 2 and not interview_ready(flow.store)
+    # the agent is told the line is the person's, and it stays marked while the agent keeps it
+    _, runtime = _talk(
+        flow, tracker, "Yes.", _said("Which agents?", purpose="A NIST report section", years="2020")
+    )
+    assert "- Purpose: A NIST report section (written by the person" in runtime.tasks[0].system
+    assert "- Years: 2020\n" in runtime.tasks[0].system
+    assert "marked as written by the person" in " ".join(runtime.tasks[0].system.split())
+    assert [i.edited for i in latest_understanding(flow.store)] == [True, False]
+    # once the agent changes the line (the person said so in the chat), it is the agent's again
+    _talk(flow, tracker, "Make it a chapter.", _said("Which agents?", purpose="A chapter"))
+    assert [(i.value, i.edited) for i in latest_understanding(flow.store)] == [("A chapter", False)]
+
+
+def test_a_summary_edit_adds_and_removes_lines(flow: ProjectFlow, tracker: CostTracker) -> None:
+    items = edit_understanding(flow, "Audience", "Policy staff", by=HUMAN)  # before any turn
+    assert [(i.label, i.value, i.edited) for i in items] == [("Audience", "Policy staff", True)]
+    edit_understanding(flow, "Years", "2020 on", by=HUMAN)
+    items = edit_understanding(flow, "Audience", "", by=HUMAN)
+    assert [i.label for i in items] == ["Years"] and latest_understanding(flow.store) == items
+    removed = [e for e in flow.store.read("events") if e.kind == SUMMARY_EDITED][-1]
+    assert (removed.data["previous"], removed.data["value"]) == ("Policy staff", None)
+    # the drafting agent reads the person's lines too
+    text = conversation_text(flow.store)
+    assert text is not None and "- Years: 2020 on (written by the person" in text
+
+
+def test_a_summary_edit_is_refused_with_nothing_written(
+    flow: ProjectFlow, tracker: CostTracker, tmp_path: Path
+) -> None:
+    before = _sizes(flow)
+    with pytest.raises((DecisionError, ApprovalError)):
+        edit_understanding(flow, "Years", "2021", by="scoping-agent")
+    with pytest.raises(ValueError, match="which line"):
+        edit_understanding(flow, "  ", "2021", by=HUMAN)
+    with pytest.raises(ValueError, match="no line"):
+        edit_understanding(flow, "Years", "", by=HUMAN)
+    assert _sizes(flow) == before
+    early = ProjectFlow.create(tmp_path / "early", "early", "Early", "scoping")
+    with pytest.raises(TransitionError):
+        edit_understanding(early, "Years", "2021", by=HUMAN)  # still at the settings step
+    run_scoping(flow, FakeRuntime([FakeTurn.final(_output())], tracker), tracker)
+    before = _sizes(flow)
+    with pytest.raises(TransitionError, match="only during the scoping interview"):
+        edit_understanding(flow, "Years", "2021", by=HUMAN)  # a draft awaits review
+    assert _sizes(flow) == before
+
+
+def test_changing_an_earlier_answer_keeps_the_conversation_going(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "A blog post.", _said("Main question?", purpose="Blog post"))
+    confirm_answer(flow, by=HUMAN)
+    _talk(flow, tracker, "How agents tip over.", _said("Which agents?"))
+    confirm_answer(flow, by=HUMAN)
+    first = next(m for m in flow.store.read("chat") if m.text == "A blog post.")
+    before = len(flow.store.read("chat"))
+
+    runtime = FakeRuntime([_said("Which agents?", purpose="NIST report")], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "A NIST report.", edit=first.time, by=HUMAN)
+    assert reply.ok
+    # the agent is told what changed, after the whole conversation
+    told = runtime.tasks[0].messages[-1].content
+    assert "A blog post." in told and "A NIST report." in told
+    assert "How agents tip over." in [m.content for m in runtime.tasks[0].messages]
+    # nothing is cut: a note and the agent's reply follow at the end
+    shown = chat_view(flow.store)
+    assert len(shown) == before + 2
+    assert shown[before].text == f"{EDIT_NOTE}\u201cA NIST report.\u201d"
+    # the answer shows its new wording, marked as edited; the log keeps the old
+    changed = next(m for m in shown if m.time == first.time)
+    assert (changed.text, changed.edited_from) == ("A NIST report.", "A blog post.")
+    assert [m.edited_from for m in shown if m.time != first.time] == [None] * (len(shown) - 1)
+    assert "A blog post." in [m.text for m in flow.store.read("chat")]
+    (event,) = [e for e in flow.store.read("events") if e.kind == ANSWER_EDITED]
+    assert (event.by, event.data["previous"], event.data["text"]) == (
+        HUMAN,
+        "A blog post.",
+        "A NIST report.",
+    )
+    # the question asked again is not a new one
+    assert reply.questions_asked == 3 and questions_asked(flow.store) == 3
+    # it can be changed again, from its new wording
+    runtime = FakeRuntime([_said("Which agents?")], tracker)
+    scoping_interview(flow, runtime, tracker, "A NIST report chapter.", edit=first.time, by=HUMAN)
+    assert "\u201cA NIST report.\u201d" in runtime.tasks[0].messages[-1].content
+    again = next(m for m in chat_view(flow.store) if m.time == first.time)
+    assert (again.text, again.edited_from) == ("A NIST report chapter.", "A blog post.")
+
+
+def test_a_quote_is_found_in_an_answer_as_it_now_reads(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _talk(flow, tracker, "A blog post.", _said("Main question?"))
+    first = next(m for m in flow.store.read("chat") if m.text == "A blog post.")
+    understood = [
+        {"label": "Purpose", "value": "NIST report", "quote": "a NIST report"},
+        {"label": "Was", "value": "Blog", "quote": "a blog post"},  # no longer what they say
+    ]
+    runtime = FakeRuntime([_turn("Noted.", "Main question?", understanding=understood)], tracker)
+    scoping_interview(flow, runtime, tracker, "A NIST report.", edit=first.time, by=HUMAN)
+    assert [i.quote for i in latest_understanding(flow.store)] == ["A NIST report", ""]
+
+
+def test_only_the_persons_answers_can_be_changed(flow: ProjectFlow, tracker: CostTracker) -> None:
+    open_interview(flow)
+    _talk(flow, tracker, "A blog post.", _said("Main question?"))
+    confirm_answer(flow, by=HUMAN)
+    chat = flow.store.read("chat")
+    agent = next(m for m in chat if m.role == "agent")
+    yes = next(m for m in chat if m.text == CONFIRM_REPLY)
+    mine = next(m for m in chat if m.text == "A blog post.")
+    before = _sizes(flow)
+    runtime = FakeRuntime([], tracker)
+    for when in (agent.time, yes.time, mine.time.replace(year=2001)):
+        with pytest.raises(EditError):
+            scoping_interview(flow, runtime, tracker, "x", edit=when, by=HUMAN)
+    for by in (None, "scoping-agent"):  # an edit names the person who made it
+        with pytest.raises((DecisionError, ApprovalError)):
+            scoping_interview(flow, runtime, tracker, "x", edit=mine.time, by=by)
+    assert _sizes(flow) == before and runtime.tasks == []
+    # a note about an edit is not an answer to change either
+    scoping_interview(
+        flow,
+        FakeRuntime([_said("Main question?")], tracker),
+        tracker,
+        "y",
+        edit=mine.time,
+        by=HUMAN,
+    )
+    note = next(m for m in flow.store.read("chat") if m.text.startswith(EDIT_NOTE))
+    with pytest.raises(EditError):
+        scoping_interview(flow, runtime, tracker, "z", edit=note.time, by=HUMAN)

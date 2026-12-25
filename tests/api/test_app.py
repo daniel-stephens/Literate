@@ -258,6 +258,8 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/checkpoints/scoping/open"),
         # the person's yes to the agent's restatement: the held question is posted (H9-1d2)
         ("POST", "/projects/{slug}/checkpoints/scoping/confirm"),
+        # the person's own edit of a line of the interview's summary (H9-1d4)
+        ("PUT", "/projects/{slug}/checkpoints/scoping/understanding"),
         ("POST", "/projects/{slug}/checkpoints/scoping/revise"),  # send-back, then a draft
         # a person's new protocol version; may move back to an approved stage, never forward
         ("POST", "/projects/{slug}/protocol/amendments"),

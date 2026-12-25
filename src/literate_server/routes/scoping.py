@@ -25,6 +25,7 @@ from literate.api.scoping import (
     RunScoping,
     TalkIn,
     TryCriteria,
+    UnderstandingEdit,
 )
 
 CHUNK_BYTES = 64 * 1024
@@ -83,6 +84,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def understanding(request: HttpRequest, slug: str) -> dict[str, Any]:
         """What the scoping agent has understood in the interview, and whether it can draft."""
         return routes.understanding(ctx, slug)
+
+    @api.put("/projects/{slug}/checkpoints/scoping/understanding")
+    def edit_summary(request: HttpRequest, slug: str, body: UnderstandingEdit) -> dict[str, Any]:
+        """The person changes, adds or removes one line of the interview's summary."""
+        return routes.edit_summary(ctx, slug, body)
 
     @api.post("/projects/{slug}/checkpoints/scoping/revise", response={202: dict[str, Any]})
     def revise_job(request: HttpRequest, slug: str, body: ReviseIn) -> Status[dict[str, Any]]:

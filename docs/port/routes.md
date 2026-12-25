@@ -41,6 +41,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/checkpoints/scoping/open` | `scoping.open_chat` | H10-4b | write | no |
 | POST | `/projects/{slug}/checkpoints/scoping/confirm` | `scoping.confirm` | H10-4b | write | no |
 | GET | `/projects/{slug}/checkpoints/scoping/understanding` | `scoping.understanding` | H10-4b | no | no |
+| PUT | `/projects/{slug}/checkpoints/scoping/understanding` | `scoping.edit_summary` | H10-4b | write | no |
 | POST | `/projects/{slug}/checkpoints/scoping/revise` | `scoping.revise_job` | H10-4b | write | no |
 | POST | `/projects/{slug}/checkpoints/scoping/explore` | `scoping.explore_job` | H10-4b | write | no |
 | GET | `/projects/{slug}/checkpoints/scoping/directions` | `scoping.directions` | H10-4b | no | no |

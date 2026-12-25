@@ -31,6 +31,12 @@ never the agent's paraphrase. A round's first question says why it is asked and 
 answer. Asked for its view ("anything you recommend?"), the agent is told to give one; that is
 asked in the prompt, not enforced in code (#697).
 
+The person can put right what the interview holds, and nothing recorded is rewritten:
+:func:`edit_understanding` changes a line of the summary (a ``SUMMARY_EDITED`` event; the agent
+keeps the line as the person wrote it), and ``edit`` on :func:`scoping_interview` changes the
+wording of an earlier answer (an ``ANSWER_EDITED`` event; :func:`chat_view` shows the new wording,
+the log keeps the first).
+
 :func:`open_interview` starts the conversation for the person (H9-1d): before they have said
 anything, it posts a fixed first question (what the review is for), so the chat never opens empty.
 It costs no model call and counts as the interview's first question.
@@ -39,6 +45,7 @@ It costs no model call and counts as the interview's first question.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -87,6 +94,15 @@ CONFIRM_REPLY = "Yes, that's right."
 """The person's yes, as it shows in the chat when they confirm the agent's restatement."""
 CONFIRM_CHECK = "Is that right?"
 """Added to the agent's restatement when it does not already end with a question."""
+ANSWER_EDITED = "scoping.answer_edited"
+"""The event recording that the person changed one of their earlier answers in the chat:
+``data.time`` names the answer, ``data.previous`` and ``data.text`` its old and new wording. The
+conversation is not rewound: a note at the end says what changed, and the agent replies to it."""
+EDIT_NOTE = "I changed an earlier answer to: "
+"""How the note about an edited answer begins in the chat."""
+SUMMARY_EDITED = "scoping.summary_edited"
+"""The event recording that the person changed a line of the summary: ``data`` has the whole new
+summary, the line's label, its previous value and its new value (``None``: removed)."""
 OFFER_TO_DRAFT = "Press Draft the protocol when you are ready."
 """How a ready turn ends once there is nothing left to ask: the extra questions are used up, or the
 person has answered a check-in and the agent is still ready. Asking again would repeat itself."""
@@ -194,7 +210,9 @@ recommendation or a check-in. When "ready" is
 true, it is whether you have enough to draft the protocol now, and it is asked at once. Once the
 person has said yes to that, or you may not ask more, the person is shown an offer to draft
 instead of your question, so do not ask anything in "confirm" either. Do not paste the summary
-into either, as the person sees "understanding" beside the chat.
+into either, as the person sees "understanding" beside the chat. Lines of "understanding" marked
+as written by the person are theirs: keep them as they are unless the person changes them in the
+chat.
 
 Keep "understanding" as the full, current summary of what the person has told you so far, as short
 label/value pairs, using the summary labels "# Method" names, each with "quote": the person's own
@@ -258,6 +276,12 @@ class UnderstoodItem(BaseModel):
     quote: str = ""
     """The person's own words this line rests on, exactly as they wrote them in the interview;
     empty when the agent gave none that could be found in their messages."""
+    edited: bool = False
+    """The person wrote this line themselves (:func:`edit_understanding`)."""
+
+
+class EditError(ValueError):
+    """The answer to change is not one of the person's answers in the interview."""
 
 
 class InterviewReply(BaseModel):
@@ -289,13 +313,22 @@ def scoping_interview(
     tracker: CostTracker,
     text: str,
     *,
+    edit: datetime | None = None,
+    by: str | None = None,
     model: str | None = None,
     max_turns: int = 6,
     seed: int | None = None,
 ) -> InterviewReply:
     """One interview turn: record the person's ``text``, get the agent's reply and summary.
 
+    With ``edit``, the time of one of the person's earlier answers, ``text`` replaces that answer's
+    wording, in ``by``'s name (an ``ANSWER_EDITED`` event keeps the old one; :func:`chat_view`
+    shows the new). The conversation goes on: a note at the end says what changed, and the agent
+    restates the corrected point and carries on from where it was.
+
     Raises:
+        EditError: ``edit`` names none of the person's answers. Nothing is written.
+        DecisionError: with ``edit``, ``by`` is not a person's id. Nothing is written.
         TransitionError: the project is not at scoping, or the draft awaits review or is approved
             (talk to it with revise instead). Nothing is written.
         BriefMissingError: the project has no brief. Nothing is written.
@@ -310,14 +343,33 @@ def scoping_interview(
             f"scoping is {machine.status}: revise the draft instead of starting the interview"
         )
     store = flow.store
+    recorded = store.read("events")  # one read: the answers' edits, the summary and the count
+    said_to_agent, posted_text = text, text
+    edited: Event | None = None
+    if edit is not None:
+        require_person(by or "")
+        shown = _shown(store.read("chat"), recorded)
+        target = next((m for m in shown if m.time == edit and _is_editable(m)), None)
+        if target is None:
+            raise EditError("there is no answer of yours at that time to change")
+        posted_text = f"{EDIT_NOTE}\u201c{text}\u201d"
+        said_to_agent = (
+            f"I changed my earlier answer \u201c{target.text}\u201d to: \u201c{text}\u201d"
+        )
+        edited = Event(
+            kind=ANSWER_EDITED,
+            stage=CHECKPOINT,
+            by=by,
+            data={"time": edit.isoformat(), "previous": target.text, "text": text},
+        )
     history = _scoping_chat(store)
     documents = attachments_text(store)
     system = INTERVIEW_PROMPT + "\n\n# Method\n" + method_for(store.meta.review_type, "interview")
     if documents:
         system += f"\n\n# The person's own documents\n{documents}"
-    recorded = store.read("events")  # one read: the summary, the count and a held question
-    events = [e for e in recorded if e.kind == UNDERSTOOD]
-    summary = _latest_understanding(events)
+    log = [e for e in recorded if e.kind in (UNDERSTOOD, SUMMARY_EDITED)]
+    events = [e for e in log if e.kind == UNDERSTOOD]
+    summary = _latest_understanding(log)
     if summary:
         system += "\n\n# What you have understood so far\n" + _lines(summary)
     turns = _turns_asked(events)
@@ -334,7 +386,10 @@ def scoping_interview(
         CHECKPOINT,
         system,
         tracker,
-        messages=[*(_as_message(m) for m in history), Message(role="user", content=text)],
+        messages=[
+            *(_as_message(m) for m in history),
+            Message(role="user", content=said_to_agent),
+        ],
         output_schema=INTERVIEW_OUTPUT_SCHEMA,
         output_rules=_rules(turns, check_in),
         model=model,
@@ -342,7 +397,9 @@ def scoping_interview(
         seed=seed,
         by=AGENT_ID,
     )
-    store.append("chat", ChatMessage(role="user", text=text, stage=CHECKPOINT))
+    if edited is not None:
+        store.append("events", edited)
+    store.append("chat", ChatMessage(role="user", text=posted_text, stage=CHECKPOINT))
     result, usage_known = run_agent(runtime, task, tools, tracker)
     try:
         if not result.ok:
@@ -381,12 +438,17 @@ def scoping_interview(
             # the held question, asked now by the model: it keeps the explanation it was held with
             why = why or events[-1].data.get("pending_why")
             example = example or events[-1].data.get("pending_example")
-        said = [m.text for m in store.read("chat") if _is_answer(m)]  # this turn's included
+        # the person's answers as they now read, this turn's included
+        changes = [*recorded, edited] if edited is not None else recorded
+        said = [m.text for m in _shown(store.read("chat"), changes) if _is_answer(m)]
+        # a line the person wrote themselves stays marked as theirs while the agent keeps it
+        theirs = {(i.label, i.value) for i in summary if i.edited}
         items = tuple(
             UnderstoodItem(
                 label=item["label"],
                 value=item["value"],
                 quote=_found_quote(str(item.get("quote", "")), said),
+                edited=(item["label"], item["value"]) in theirs,
             )
             for item in result.output["understanding"]
             if not _UNSET.match(item["value"])  # a placeholder is not something understood
@@ -445,9 +507,66 @@ def _interview_events(store: Store) -> list[Event]:
     return [e for e in store.read("events") if e.kind == UNDERSTOOD]
 
 
+def _summary_events(store: Store) -> list[Event]:
+    """The interview's turns and the person's edits of the summary, oldest first, from one read
+    of the events log."""
+    return [e for e in store.read("events") if e.kind in (UNDERSTOOD, SUMMARY_EDITED)]
+
+
 def latest_understanding(store: Store) -> tuple[UnderstoodItem, ...]:
-    """The interview's latest summary; empty before the first interview turn."""
-    return _latest_understanding(_interview_events(store))
+    """The interview's latest summary, with the person's own edits; empty before the first
+    interview turn or edit."""
+    return _latest_understanding(_summary_events(store))
+
+
+def edit_understanding(
+    flow: ProjectFlow, label: str, value: str, *, by: str
+) -> tuple[UnderstoodItem, ...]:
+    """The person changes one line of the summary, or adds it; an empty ``value`` removes it.
+
+    Recorded as a ``SUMMARY_EDITED`` event with the whole new summary; the agent is told the line
+    is the person's and keeps it. The interview does not move: the count, ``ready`` and a held
+    question are as they were. Returns the new summary.
+
+    Raises:
+        DecisionError: ``by`` is not a person's id.
+        TransitionError: the project is not at scoping, or the draft awaits review or is approved.
+        ValueError: the label is empty, or there is no such line to remove.
+    """
+    require_person(by)
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status in (
+        "awaiting_review",
+        "approved",
+    ):
+        raise TransitionError("the summary can be edited only during the scoping interview")
+    label, value = " ".join(label.split()), " ".join(value.split())
+    if not label:
+        raise ValueError("say which line of the summary to change")
+    current = latest_understanding(flow.store)
+    previous = next((i for i in current if i.label == label), None)
+    if previous is None and not value:
+        raise ValueError(f"the summary has no line {label!r} to remove")
+    mine = UnderstoodItem(label=label, value=value, edited=True)
+    if previous is None:
+        items = (*current, mine)
+    else:
+        items = tuple((mine if i is previous else i) for i in current if value or i is not previous)
+    flow.store.append(
+        "events",
+        Event(
+            kind=SUMMARY_EDITED,
+            stage=CHECKPOINT,
+            by=by,
+            data={
+                "understanding": [i.model_dump() for i in items],
+                "label": label,
+                "previous": previous.value if previous else None,
+                "value": value or None,
+            },
+        ),
+    )
+    return items
 
 
 def _latest_understanding(events: list[Event]) -> tuple[UnderstoodItem, ...]:
@@ -694,9 +813,38 @@ def _scoping_chat(store: Store) -> list[ChatMessage]:
     return [m for m in store.read("chat") if m.stage == CHECKPOINT][-HISTORY:]
 
 
+def chat_view(store: Store) -> list[ChatMessage]:
+    """The project chat as the person sees it: an answer they changed shows its new wording, with
+    ``edited_from`` its first one. The chat log keeps every message as it was written."""
+    return _shown(store.read("chat"), store.read("events"))
+
+
+def _shown(chat: list[ChatMessage], events: list[Event]) -> list[ChatMessage]:
+    """``chat`` with each answer the ``events`` say was changed in its latest wording."""
+    changes = {
+        e.data["time"]: e.data["text"]
+        for e in events
+        if e.kind == ANSWER_EDITED and isinstance(e.data.get("time"), str)
+    }
+    if not changes:
+        return chat
+    return [
+        m.model_copy(update={"text": changes[when], "edited_from": m.text})
+        if m.role == "user" and (when := m.time.isoformat()) in changes
+        else m
+        for m in chat
+    ]
+
+
+def _is_editable(message: ChatMessage) -> bool:
+    """One of the person's answers they can change: not their yes, not a note about an edit."""
+    return _is_answer(message) and not message.text.startswith(EDIT_NOTE)
+
+
 def _lines(items: tuple[UnderstoodItem, ...]) -> str:
     return "\n".join(
         f"- {item.label}: {item.value}"
+        + (" (written by the person: keep it as it is)" if item.edited else "")
         + (f' (the person said: "{item.quote}")' if item.quote else "")
         for item in items
     )

@@ -12,6 +12,7 @@ write as it is made, so the call's cost and ``agent.run`` records are kept when 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -26,6 +27,7 @@ from literate.core.attachments import (
     list_attachments,
     remove_attachment,
 )
+from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
@@ -33,7 +35,10 @@ from literate.core.store import UnknownRecordError
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial
 from literate.stages.interview import (
+    EditError,
+    chat_view,
     confirm_answer,
+    edit_understanding,
     interview_ready,
     latest_understanding,
     open_interview,
@@ -68,6 +73,19 @@ class TalkIn(BaseModel):
     text: str = Field(max_length=4000)
     runtime: str | None = None
     model: str | None = None
+    edit: datetime | None = None
+    """The time of one of the person's earlier answers: ``text`` becomes its new wording, and the
+    agent replies to the change (the conversation is not rewound)."""
+    by: str | None = None
+    """Who changes the answer; needed with ``edit`` (on the server, the logged-in user)."""
+
+
+class UnderstandingEdit(HumanAction):
+    """Body of a change to one line of the interview's summary: its label and new value (an
+    empty value removes the line)."""
+
+    label: str = Field(max_length=60)
+    value: str = Field(max_length=400)
 
 
 class ReviseIn(HumanAction):
@@ -193,7 +211,12 @@ def talk(ctx: ApiContext, slug: str, body: TalkIn) -> dict[str, Any]:
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-        reply = scoping_interview(project, runtime, tracker, body.text, model=model)
+        try:
+            reply = scoping_interview(
+                project, runtime, tracker, body.text, edit=body.edit, by=body.by, model=model
+            )
+        except EditError as exc:
+            raise InputError(str(exc)) from exc
     return reply.model_dump(mode="json")
 
 
@@ -228,6 +251,21 @@ def understanding(ctx: ApiContext, slug: str) -> dict[str, Any]:
         "questions_asked": questions_asked(store),
         "question_limit": question_limit(store),
     }
+
+
+def edit_summary(ctx: ApiContext, slug: str, body: UnderstandingEdit) -> dict[str, Any]:
+    """``PUT …/scoping/understanding``: the person changes, adds or (with an empty value) removes
+    one line of the interview's summary; the agent keeps it as they wrote it. Returns the new
+    summary."""
+    _no_nul(body.label + body.value)
+    with ctx.writing(slug):
+        try:
+            items = edit_understanding(ctx.flow(slug), body.label, body.value, by=body.by)
+        except (DecisionError, TransitionError):
+            raise
+        except ValueError as exc:
+            raise InputError(str(exc)) from exc
+    return {"understanding": [i.model_dump() for i in items]}
 
 
 def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
@@ -413,6 +451,7 @@ def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
 
 
 def chat_history(ctx: ApiContext, slug: str, limit: int = CHAT_HISTORY_DEFAULT) -> dict[str, Any]:
-    """``GET /chat``: the most recent ``limit`` chat messages, oldest first."""
-    messages = ctx.store(slug).read("chat")[-limit:]
+    """``GET /chat``: the most recent ``limit`` chat messages, oldest first; an answer the person
+    changed shows its new wording, with ``edited_from`` its first."""
+    messages = chat_view(ctx.store(slug))[-limit:]
     return {"messages": [m.model_dump(mode="json") for m in messages]}
