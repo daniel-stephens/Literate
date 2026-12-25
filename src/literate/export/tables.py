@@ -66,7 +66,8 @@ FULLTEXT_DUAL_COLUMNS = (
 )
 """Added after :data:`DUAL_COLUMNS` in a two-reviewer review whose type screens full texts
 (#415): the same record for the ``filter.fulltext`` phase, with the final full-text decision
-first. Empty for a paper that was not screened at full text."""
+first. Empty for a paper that was not screened at full text, or whose report was later marked
+not retrieved or excluded again at title and abstract."""
 CHARTING_FIXED = ("id", "citation_key", "title", "year")
 """The charting table's first columns; two per extract question follow."""
 

@@ -2452,7 +2452,8 @@ lacks a blind decision or a disagreement is unsettled; `refuse_confirmation` tur
 confirmation off. The routes are in `literate.api.dual`. `screening.csv` carries the record in a
 two-reviewer review: `blind`, `agent_before_reveal`, `adjudication` and `adjudicated_by` for
 title and abstract, then `fulltext_decision` and the same four prefixed `fulltext_` for the
-full-text phase (#415), empty for a paper not screened there.
+full-text phase (#415), empty for a paper not screened there or whose report was later marked
+not retrieved.
 
 On the web (H8-4b) `web/src/DualScreening.tsx` reads `GET /dual`: when `dual` is true, the Filter
 page and the Full text step offer no **Agree with the agent**, say "Hidden until you decide" for a
