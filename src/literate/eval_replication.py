@@ -203,6 +203,12 @@ class ReviewResult(BaseModel):
     included: int
     finds: float | None
     """The share of the included studies the drafted concepts match."""
+    matched: float | None = None
+    """The share of all the review's records the concepts match: how much of what the published
+    review's search found a person would still have to screen (#678). The records are already on
+    the review's topic, so this overstates how broad the plan is in an open database."""
+    matched_excluded: float | None = None
+    """The same share among the records the review excluded."""
     concepts: tuple[str, ...]
     queries: tuple[str, ...]
     missed: tuple[str, ...]
@@ -363,6 +369,10 @@ def _finds(
     included = {r.id: r for r in records if r.included}
     texts = {p: f"{r.title}\n{r.abstract}" for p, r in included.items()}
     finds, missed = offline_recall(texts, plan.concepts)
+    every = {r.id: f"{r.title}\n{r.abstract}" for r in records}
+    matched = offline_recall(every, plan.concepts)[0]
+    excluded = {p: text for p, text in every.items() if p not in included}
+    matched_excluded = offline_recall(excluded, plan.concepts)[0]
     cost = round(tracker.spent_usd, 6)
     return ReviewResult(
         key=review.key,
@@ -370,6 +380,8 @@ def _finds(
         records=len(records),
         included=len(included),
         finds=None if finds is None else round(finds, 4),
+        matched=None if matched is None else round(matched, 4),
+        matched_excluded=None if matched_excluded is None else round(matched_excluded, 4),
         concepts=tuple(f"{c.name}: {' OR '.join(c.terms)}" for c in plan.concepts),
         queries=tuple(f"{q.database}: {q.query}" for q in plan.queries),
         missed=tuple(included[p].title for p in missed),

@@ -2025,8 +2025,19 @@ query agent made a required concept block of every facet of the question and use
 Its prompt (`stages/search.py::SYSTEM_PROMPT`, #678) now asks for two or three core concepts, no
 concept for a facet a paper may leave unsaid (design, setting, data sets, outcomes, dates) or for
 the general field, and single words and stems with a trailing `*`, which `term_in` reads as a
-prefix. Over four live runs with seeds 0 to 3 the finds were 0.85 to 0.98 and 0.80 to 0.99. The
-plans are broader: within the reviews' own record sets they match 16% to 72% of the records.
+prefix. Over four live runs with seeds 0 to 3 the finds were 0.81 to 0.98 and 0.70 to 0.99
+(`eval/results/2026-12-25-eval-replication-20261225-f2-s0.json` to `-s3.json`). The plans are
+broader, and the eval reports by how much: `matched` is the share of all the review's records the
+concept blocks match and `matched_excluded` the share of the excluded ones, 11% to 57% in those
+runs against under 1% before. The records are the published review's own search results, already
+on its topic, so the share overstates a plan's breadth in an open database.
+
+Not every database takes a `*`. `TRUNCATION` (`stages/search.py`) says for each one whether its
+search does; the agent's first message lists it under "Truncation in each" for the available
+databases, and `truncation_rules` (part of `plan_rules`, the run's output rules) sends back a
+plan whose query for OpenAlex, Semantic Scholar or Crossref holds a `*`, asking for the word forms
+in full. The concepts' terms keep their stems. The replication eval runs with no database
+available, so it does not exercise this rule; the fake-runtime tests do.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 

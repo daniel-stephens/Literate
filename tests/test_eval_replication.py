@@ -79,6 +79,7 @@ def test_finds_match_a_hand_computed_case(tmp_path: Path, folder: Path) -> None:
     assert result.stopped is None
     (review,) = result.reviews
     assert (review.records, review.included, review.finds) == (10, 4, 0.75)
+    assert (review.matched, review.matched_excluded) == (0.9, 1.0)  # 9 of 10, and 6 of 6
     assert review.missed == (INCLUDED["WD"],)
     assert review.queries == ("openalex: fault AND metric",)
     assert review.concepts == ("faults: fault*", "m: metric*")

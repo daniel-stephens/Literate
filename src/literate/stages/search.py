@@ -90,14 +90,18 @@ cannot approve anything.
      predict, prediction, predicting, predictor). Do not qualify a word with one the field
      already implies: "software metric*" misses "object-oriented metrics", "design measures" and
      "code churn", where metric* OR measure* OR churn finds them. Keep a phrase only when its
-     words mean something else apart.
+     words mean something else apart. The concepts' `terms` are the plan's keywords, which the
+     person reads and edits: always write them with stems, whatever the databases.
 2. Write one query for every database listed as available, in that database's own syntax: OR the
    terms within a concept, AND the concepts together, and use its field tags where they help (for
    example arXiv `all:` / `ti:` / `abs:`, PubMed `[tiab]` and MeSH terms, Scopus
-   `TITLE-ABS-KEY(...)`). Keep a stem's * where the database supports truncation and list the
-   word forms where it does not. A systematic search must not miss relevant papers: when in
-   doubt, prefer the query that finds too much, since screening removes the rest. Give a short
-   rationale for each query; the person edits them before approving.
+   `TITLE-ABS-KEY(...)`). A query follows its own database: keep the stems' * in every database
+   the list below says takes one. Only in a database that takes none, replace each stem in that
+   one query with its two or three commonest forms (predict OR prediction OR predicting), not
+   every form; there a * is refused or read as a letter.
+   A systematic search must not miss relevant papers: when in doubt, prefer the query that finds
+   too much, since screening removes the rest. Give a short rationale for each query; the person
+   edits them before approving.
 3. Use search_database to try a query and see its total hit count and first hits. Revise a query
    that misses the seed papers listed below or finds too little; narrow one only when it finds
    far more than a person could screen, and then by tightening a concept's terms, not by adding a
@@ -194,7 +198,7 @@ def run_query_agent(
             )
         ],
         output_schema=QUERY_AGENT_OUTPUT_SCHEMA,
-        output_rules=coverage_rules([name for name, why in availability.items() if why is None]),
+        output_rules=plan_rules([name for name, why in availability.items() if why is None]),
         registry=registry,
         model=model,
         max_turns=max_turns,
@@ -220,6 +224,58 @@ def run_query_agent(
     return SearchOutcome(
         ok=True, stop_reason=result.stop_reason, plan_version=version, cost_usd=result.cost_usd
     )
+
+
+TRUNCATION: dict[str, str] = {
+    "arxiv": "takes a trailing * (predict*)",
+    "pubmed": "takes a trailing * after four letters or more (pred*, not bug*)",
+    "ieee": "takes a trailing * after three letters or more",
+    "scopus": "takes a trailing * (predict*)",
+    "acm": "takes a trailing * (predict*)",
+    "openalex": "no *: a query with one is refused. It stems plurals itself; write the other "
+    "word forms in full (predict OR prediction OR predicting)",
+    "semantic_scholar": "no *: the query is plain words. Write the word forms in full "
+    "(predict OR prediction OR predicting)",
+    "crossref": "no *: the query is plain words. Write the word forms in full "
+    "(predict OR prediction OR predicting)",
+}
+"""Whether each database's search takes a trailing ``*`` (#678), as the agent is told with the
+list of databases. OpenAlex's ``search=`` refuses a wildcard; Semantic Scholar's relevance search
+and Crossref's ``query=`` read free text, where ``predict*`` is a literal token."""
+NO_TRUNCATION = tuple(name for name, note in TRUNCATION.items() if note.startswith("no *"))
+"""The databases whose queries may not hold a ``*``; :func:`truncation_rules` refuses one."""
+
+
+def truncation_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
+    """Output rules, one per database of ``databases`` that takes no ``*``: a query for it that
+    holds one is rejected with the reason, and the agent corrects it."""
+    return [
+        {
+            "if": {"properties": {"database": {"const": name}}, "required": ["database"]},
+            "then": {
+                "not": {
+                    "$comment": f"the query for {name} holds a *, which {name} does not take: "
+                    "write the word forms in full there",
+                    "properties": {"query": {"pattern": r"\*"}},
+                    "required": ["query"],
+                }
+            },
+        }
+        for name in databases
+        if name in NO_TRUNCATION
+    ]
+
+
+def plan_rules(databases: Sequence[str]) -> dict[str, Any] | None:
+    """The agent's output rules for a plan over the available ``databases``: a query for each
+    (:func:`coverage_rules`) and no ``*`` where the database takes none
+    (:func:`truncation_rules`)."""
+    rules = coverage_rules(databases)
+    per_query = truncation_rules(databases)
+    if rules is None or not per_query:
+        return rules
+    rules["properties"]["queries"]["items"] = {"allOf": per_query}
+    return rules
 
 
 def coverage_rules(databases: Sequence[str]) -> dict[str, Any] | None:
@@ -540,6 +596,9 @@ def _first_message(
     ready = [name for name, reason in availability.items() if reason is None]
     skipped = [f"- {name}: {reason}" for name, reason in availability.items() if reason]
     parts.append("Databases available: " + (", ".join(ready) or "none"))
+    if ready:
+        notes = [f"- {name}: {TRUNCATION[name]}" for name in ready if name in TRUNCATION]
+        parts.append("Truncation in each:\n" + "\n".join(notes))
     if skipped:
         parts.append("Databases that cannot run here:\n" + "\n".join(skipped))
     if seeds:
