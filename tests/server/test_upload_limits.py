@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from django.conf import settings
 
+from literate.api import gather
 from literate.api.gather import MAX_EXPORT_BASE64, MAX_UPLOAD_BYTES
 from literate.core.attachments import MAX_ATTACHMENT_BYTES
 from literate.core.flow import ProjectFlow
@@ -42,11 +43,17 @@ def _refused(answer: object, *words: str) -> None:
         assert word in detail, detail
 
 
-def test_the_pdf_upload_takes_only_a_pdf_of_at_most_50_mb(client: ApiClient) -> None:
+def test_the_pdf_upload_takes_only_a_pdf_of_at_most_50_mb(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert MAX_UPLOAD_BYTES == 50 * 1024 * 1024
     url = f"/projects/demo/files/paper.pdf?by={HUMAN}"
     _refused(client.put(url, content=b"PK\x03\x04 a zip"), "paper.pdf is not a PDF")
-    _refused(client.put(url, content=b"%PDF" + b"x" * MAX_UPLOAD_BYTES), "larger than 50 MB")
+    # the cap itself is checked with a small one, not 50 MB built in memory (#546)
+    monkeypatch.setattr(gather, "MAX_UPLOAD_BYTES", 1024 * 1024)
+    _refused(client.put(url, content=b"%PDF" + b"x" * 1024 * 1024), "larger than 1 MB")
+    under = client.put(url, content=b"%PDF" + b"x" * 1024)
+    assert "larger than" not in under.text  # a small file is not refused for its size
 
 
 def test_an_attachment_is_a_pdf_docx_txt_or_md_of_at_most_20_mb(client: ApiClient) -> None:

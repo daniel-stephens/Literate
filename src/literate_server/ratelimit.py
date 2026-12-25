@@ -42,14 +42,16 @@ def client_address(request: HttpRequest) -> str:
 
 
 def _keys(username: str, address: str) -> list[tuple[str, int]]:
-    keys = [(f"addr:{address[:KEY_CHARS]}", settings.LOGIN_MAX_FAILURES_PER_ADDRESS)]
+    keys = [(f"addr:{address[:KEY_CHARS]}", settings.LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS)]
     if username:  # a blank username counts against the address only (no empty `user:` row)
-        keys.insert(0, (f"user:{username.casefold()[:KEY_CHARS]}", settings.LOGIN_MAX_FAILURES))
+        keys.insert(
+            0, (f"user:{username.casefold()[:KEY_CHARS]}", settings.LITERATE_LOGIN_MAX_FAILURES)
+        )
     return keys
 
 
 def _window() -> timedelta:
-    return timedelta(seconds=settings.LOGIN_WINDOW_SECONDS)
+    return timedelta(seconds=settings.LITERATE_LOGIN_WINDOW_SECONDS)
 
 
 def retry_after(username: str, address: str) -> int | None:
