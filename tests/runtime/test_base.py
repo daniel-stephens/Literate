@@ -162,3 +162,17 @@ def test_redact_secrets(text: str, kept: str) -> None:
     from literate.runtime.base import redact_secrets
 
     assert redact_secrets(text) == kept
+
+
+def test_a_pattern_rule_with_a_comment_is_told_in_words_not_as_a_regex() -> None:
+    # #424: the model is told what is asked, not shown the regular expression
+    plain = {"properties": {"confirm": {"pattern": "[^?]$"}}}
+    problem = validate_output({"confirm": "Is it?"}, plain)
+    assert problem is not None and "'Is it?' does not match '[^?]$'" in problem
+    said = {"properties": {"confirm": {"pattern": "[^?]$", "$comment": "ask nothing here"}}}
+    problem = validate_output({"confirm": "Is it?"}, said)
+    assert problem is not None and problem.endswith(
+        "confirm: 'Is it?' is not allowed: ask nothing here"
+    )
+    assert "[^?]" not in problem
+    assert validate_output({"confirm": "Noted."}, said) is None

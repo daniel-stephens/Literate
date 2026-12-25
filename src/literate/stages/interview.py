@@ -245,7 +245,10 @@ you would recommend, what a term means), answer about the point you restated, wh
 are looking at, never about this question, and keep this question as your "question"."""
 """Added to the system prompt when the person writes while a question is held, with the question:
 it is in no chat message, so the agent would otherwise not know what to ask again."""
-_NO_QUESTION = {"pattern": f"^[{_CLOSERS}]*$|[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$"}
+_NO_QUESTION = {
+    "pattern": f"^[{_CLOSERS}]*$|[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$",
+    "$comment": "confirm must not end in a question: say what you understood and ask nothing there",
+}
 """A ``confirm`` that is empty or does not end in a question mark, before any closing bracket or
 quote."""
 _CHECK_IN_RULES: dict[str, Any] = {
