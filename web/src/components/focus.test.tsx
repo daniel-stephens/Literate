@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import Dialog from "./Dialog";
-import { useFocusBack, useTabInside } from "./focus";
+import { onTop, useFocusBack, useTabInside } from "./focus";
 
 /** A side panel with markup of its own, as the paper viewer has. */
 function Panel({ name, onClose }: { name: string; onClose: () => void }) {
@@ -44,6 +44,41 @@ function Page() {
 }
 
 describe("keeping focus inside what is open (#762)", () => {
+  it("closes only the panel on top on Escape, then the dialog under it on the next", async () => {
+    render(<Page />);
+    await userEvent.click(screen.getByRole("button", { name: "Open the dialog" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open the panel" }));
+    // the dialog's own Escape handler sees the key too: it leaves it to what is open over it
+    expect(screen.getByRole("dialog", { name: "Inner" })).toBeInTheDocument();
+    expect(onTop(screen.getByRole("dialog", { name: "Outer" }))).toBe(false);
+    expect(onTop(screen.getByRole("dialog", { name: "Inner" }))).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Outer" })).toBeInTheDocument(); // still open: the panel is on top
+    await userEvent.click(screen.getByRole("button", { name: "Close Inner" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Outer" })).not.toBeInTheDocument();
+  });
+
+  it("takes the inner one as on top when a dialog and a panel inside it are drawn in the same render", async () => {
+    function Both() {
+      return (
+        <Dialog title="Outer" onClose={() => {}}>
+          <button type="button">Outer first</button>
+          <Panel name="Inner" onClose={() => {}} />
+        </Dialog>
+      );
+    }
+    render(<Both />);
+    // the child's effect runs before the parent's, so the dialog registered last: it is still under
+    expect(onTop(screen.getByRole("dialog", { name: "Inner" }))).toBe(true);
+    expect(onTop(screen.getByRole("dialog", { name: "Outer" }))).toBe(false);
+    const inner = screen.getByRole("dialog", { name: "Inner" });
+    for (let press = 0; press < 5; press += 1) {
+      await userEvent.tab();
+      expect(inner).toContainElement(document.activeElement as HTMLElement);
+    }
+  });
+
   it("keeps Tab inside a panel with its own markup, and gives focus back when it closes", async () => {
     function Lone() {
       const [open, setOpen] = useState(false);

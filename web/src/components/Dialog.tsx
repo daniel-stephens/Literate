@@ -4,7 +4,7 @@
 // unless the caller puts it in a field, and goes back to where it was when the dialog closes.
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
 import "./Dialog.css";
-import { useFocusBack, useTabInside } from "./focus";
+import { onTop, useFocusBack, useTabInside } from "./focus";
 
 interface Props {
   /** The heading, which also names the dialog for a screen reader. */
@@ -50,7 +50,7 @@ export default function Dialog({ title, wide = false, busy = false, onClose, onS
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
+      if (event.key === "Escape" && !busy && onTop(box.current)) onClose(); // a panel open over it closes first
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

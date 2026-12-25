@@ -4,7 +4,7 @@
 // the source and to an open-access copy when the database named one.
 import { useEffect, useRef, useState } from "react";
 import { useCanAct } from "./access";
-import { useFocusBack, useTabInside } from "./components/focus";
+import { onTop, TabEdge, useFocusBack, useTabInside } from "./components/focus";
 import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
 
@@ -45,7 +45,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !typing.current) onClose();
+      if (event.key === "Escape" && !typing.current && onTop(panel.current)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -113,6 +113,8 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
         aria-label={paper.title}
         onClick={(event) => event.stopPropagation()}
       >
+        {/* the PDF is a frame: Tab out of it is the browser's, and these turn it round (focus.ts) */}
+        <TabEdge box={panel} />
         <header className="viewer-head">
           <div>
             <h2>{paper.title}</h2>
@@ -197,7 +199,12 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             {error}
           </p>
         )}
-        <div className="viewer-body">
+        {/* on the Text tab the body scrolls and holds no control: a stop of its own, so the keyboard
+            can reach it and scroll the text */}
+        <div
+          className="viewer-body"
+          {...(tab === "text" ? { tabIndex: 0, role: "region", "aria-label": `Text of ${paper.title}` } : {})}
+        >
           {tab === "pdf" && (
             <iframe
               key={page}
@@ -266,6 +273,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             </div>
           )}
         </div>
+        <TabEdge box={panel} end />
       </aside>
     </div>
   );

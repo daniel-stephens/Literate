@@ -1,10 +1,12 @@
 // Keeping keyboard focus inside whatever is open over the page (H14-2c1, #593, #762): a dialog or a
 // side panel that says `aria-modal`. Tab goes round inside it, and closing gives focus back to
 // what had it before. `Dialog` uses these; so does a panel with markup of its own.
-import { useEffect, useState, type RefObject } from "react";
+import { createElement, useEffect, useState, type ReactElement, type RefObject } from "react";
 
+/** What Tab stops at. A frame (the PDF in the paper viewer) is a stop: Tab goes into it. The edges
+ * (`TabEdge`) are not stops of their own; they only turn focus round. */
 export const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"]):not([data-tab-edge])';
 
 /** The radio buttons of `radio`'s group among `all`, or null when it is not a grouped radio. */
 function groupOf(radio: Element | null, all: HTMLElement[]): HTMLInputElement[] | null {
@@ -60,20 +62,31 @@ export function keepTabInside(event: KeyboardEvent, box: HTMLElement, fallback?:
   to.focus();
 }
 
-/** What is open over the page, innermost last: a viewer opened from a dialog is on top of it, and
- * only the top one keeps Tab, or the two would pull focus back and forth. */
+/** What is open over the page, in the order it opened. */
 const open: HTMLElement[] = [];
+
+/** Whether `box` is the one on top: of the open boxes that have no other open box inside them (a
+ * panel drawn inside a dialog is on top of it, whichever of the two registered first), the one
+ * that opened last (a viewer drawn through a portal is not inside what opened it). A box that is
+ * not registered is taken to be on top, so a caller without the hook behaves as before. Only the
+ * top box keeps Tab and answers Escape, or one key would act on two layers. */
+export function onTop(box: HTMLElement | null): boolean {
+  if (box === null || !open.includes(box)) return true;
+  const innermost = open.filter((one) => !open.some((other) => other !== one && one.contains(other)));
+  return innermost[innermost.length - 1] === box;
+}
 
 /** Keep Tab inside `box` while the component is mounted. It listens on the window, so Tab is
  * caught also when focus has fallen out (the control that had it was disabled or removed, or
- * plain text was clicked). `fallback` takes focus when the box has no control. */
+ * plain text was clicked). `fallback` takes focus when the box has no control. Keys pressed
+ * inside a frame do not reach this listener: a box that holds one needs `TabEdge` at its ends. */
 export function useTabInside(box: RefObject<HTMLElement | null>, fallback?: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const mine = box.current;
     if (mine === null) return;
     open.push(mine);
     const onKey = (event: KeyboardEvent) => {
-      if (open[open.length - 1] === mine) keepTabInside(event, mine, fallback?.current);
+      if (onTop(mine)) keepTabInside(event, mine, fallback?.current);
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -81,6 +94,24 @@ export function useTabInside(box: RefObject<HTMLElement | null>, fallback?: RefO
       open.splice(open.lastIndexOf(mine), 1);
     };
   }, [box, fallback]);
+}
+
+/** An edge of a box that holds a frame: put one as the box's first child and one (`end`) as its
+ * last. Tab out of the frame is the browser's own move and no key reaches the page, so it lands
+ * on the edge, and the edge sends focus round: from the end to the box's first stop, from the
+ * start to its last. It is not a stop itself and says nothing to a screen reader. */
+export function TabEdge({ box, end = false }: { box: RefObject<HTMLElement | null>; end?: boolean }): ReactElement {
+  return createElement("span", {
+    tabIndex: 0,
+    "data-tab-edge": end ? "end" : "start",
+    "aria-hidden": true,
+    className: "visually-hidden",
+    onFocus: () => {
+      if (box.current === null) return;
+      const stops = tabStops(box.current);
+      (end ? stops[0] : stops[stops.length - 1])?.focus();
+    },
+  });
 }
 
 /** Give focus back, when the component goes, to what had it when it came (the button that opened
