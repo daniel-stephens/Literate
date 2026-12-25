@@ -225,3 +225,51 @@ def test_a_nul_in_an_appraisal_body_is_refused_before_anything_runs(
         assert "NUL" in response.json()["detail"], path
     assert len(backend.open("sys").read("events")) == events  # no run, no correction
     assert backend.open("sys").read("appraisals") == []
+
+
+def test_the_view_gives_a_persons_earlier_judgement_beside_a_new_draft(client: TestClient) -> None:
+    """#395 R1-5: after a send-back the agent's new run replaces every item; the view gives the
+    person's judgement from before that run with the new draft, and none where nothing was lost."""
+
+    def s1() -> dict[str, Any]:
+        view = client.get("/projects/sys/appraisal").json()
+        study = next(s for s in view["studies"] if s["study_id"] == "s1")
+        return {j["item_id"]: j for j in study["judgements"]}
+
+    def run() -> None:
+        started = client.post("/projects/sys/appraisal/run", json={})
+        assert started.status_code == 202
+        assert _wait_sys(client, started.json()["job_id"])["result"]["ok"] is True
+
+    run()
+    assert {j["earlier"] for j in s1().values()} == {None}  # a first run: nothing earlier
+    post = client.post
+    override = {"by": HUMAN, "study": "s1", "item": "4", "judgement": "no", "reason": "my own view"}
+    assert post("/projects/sys/appraisal/override", json=override).status_code == 200
+    confirmed = {"by": HUMAN, "study": "s1", "item": "3"}
+    assert post("/projects/sys/appraisal/confirm", json=confirmed).status_code == 200
+    now = s1()
+    assert now["4"]["by"] == HUMAN and now["4"]["earlier"] is None  # theirs is current: no loss
+    for study in ("s1", "c"):
+        assert post("/projects/sys/appraisal/confirm-study", json={"by": HUMAN, "study": study})
+    sent = post(
+        "/projects/sys/checkpoints/appraisal/send-back", json={"by": HUMAN, "note": "look again"}
+    )
+    assert sent.is_success, sent.text
+    run()
+    after = s1()
+    assert after["4"]["by"] == "appraisal-agent"  # the new draft replaced the override
+    earlier = after["4"]["earlier"]
+    assert earlier["at"] and {k: v for k, v in earlier.items() if k != "at"} == {
+        "judgement": "no",
+        "reason": "my own view",
+        "quote": None,
+        "page": None,
+        "by": HUMAN,
+        "confirmed": False,
+    }
+    assert after["3"]["earlier"]["confirmed"] is True and after["3"]["earlier"]["by"] == HUMAN
+    assert after["1"]["earlier"]["confirmed"] is True  # from confirm-study
+    # the person judges item 4 again: theirs is current and the earlier one is not repeated
+    assert post("/projects/sys/appraisal/override", json=override).status_code == 200
+    assert s1()["4"]["earlier"] is None

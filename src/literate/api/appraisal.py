@@ -37,6 +37,7 @@ from literate.core.appraisal import (
     confirm_study,
     correct_design,
     current,
+    earlier,
     included_studies,
     is_final,
     needs_person,
@@ -44,7 +45,7 @@ from literate.core.appraisal import (
     project_tool,
 )
 from literate.core.appraisal_tools import AppraisalToolError
-from literate.core.decisions import DecisionError
+from literate.core.decisions import DecisionError, is_person
 from literate.core.machine import TransitionError
 from literate.core.models import Appraisal
 from literate.stages.appraisal import CHECKPOINT
@@ -111,6 +112,23 @@ def _order(record: Appraisal, place: dict[str, int]) -> tuple[int, int]:
     return rank, place.get(record.item_id, len(place))
 
 
+def _earlier(record: Appraisal | None) -> dict[str, Any] | None:
+    """A person's judgement from before the study's newest agent run, as the page shows it
+    (:func:`~literate.core.appraisal.earlier`); ``confirmed`` says it agreed with the agent's
+    draft of that time instead of overriding it."""
+    if record is None:
+        return None
+    return {
+        "judgement": record.judgement,
+        "reason": record.reason,
+        "quote": record.quote,
+        "page": record.page,
+        "by": record.by,
+        "at": record.time.isoformat(),
+        "confirmed": record.confirms is not None,
+    }
+
+
 def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
     """``GET …/appraisal``: the tool and every included study with its design and current
     judgements."""
@@ -119,17 +137,32 @@ def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
         tool = project_tool(store)
         now = current(store, tool)
         left = needs_person(store, tool)
+        before = earlier(store, tool)
         place = {c.id: n for n, c in enumerate(tool.all_items())}
         rows = []
         for study in included_studies(store):
             items = sorted(now.get(study.study_id, {}).values(), key=lambda r: _order(r, place))
+            old = before.get(study.study_id, {})
             rows.append(
                 {
                     **study.model_dump(mode="json"),
-                    "judgements": [r.model_dump(mode="json") for r in items],
+                    "judgements": [
+                        {
+                            **r.model_dump(mode="json"),
+                            # beside the agent's new draft only: a person's own current
+                            # judgement lost nothing
+                            "earlier": None if is_person(r.by) else _earlier(old.get(r.item_id)),
+                        }
+                        for r in items
+                    ],
                     "confirmed": sum(is_final(r) for r in items),
                     "needs_person": [
-                        {"item_id": g.item_id, "category": g.category, "reason": g.reason}
+                        {
+                            "item_id": g.item_id,
+                            "category": g.category,
+                            "reason": g.reason,
+                            "earlier": _earlier(old.get(g.item_id)),
+                        }
                         for g in left.get(study.study_id, [])
                     ],
                 }

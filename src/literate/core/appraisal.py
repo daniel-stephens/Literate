@@ -515,6 +515,22 @@ def needs_person(store: Store, tool: AppraisalTool) -> dict[str, list[Gap]]:
     }
 
 
+def earlier(store: Store, tool: AppraisalTool) -> dict[str, dict[str, Appraisal]]:
+    """Per study and item, the newest judgement a person made under ``tool`` **before** the
+    study's newest agent run started (#395). After a send-back the new run's drafts replace every
+    item, so such a judgement is no longer current (:func:`current`); it stays in the log, and
+    this is how a page shows it beside the new draft. A study never appraised again has none."""
+    latest = runs(store, tool)
+    found: dict[str, dict[str, Appraisal]] = {}
+    for r in store.read("appraisals"):
+        run = latest.get(r.study_id)
+        if run is None or r.tool != tool.id or r.tool_version != tool.version:
+            continue
+        if r.by != APPRAISAL_AGENT and r.time < run.start:
+            found.setdefault(r.study_id, {})[r.item_id] = r  # the log is in time order
+    return found
+
+
 def _state(
     store: Store, tool: AppraisalTool
 ) -> tuple[dict[str, Run], dict[str, dict[str, Appraisal]]]:
