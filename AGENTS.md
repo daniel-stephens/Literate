@@ -199,7 +199,8 @@ worktree).
   `docs/SPEC.md`. Read them from the environment or a git-ignored `.env`. The prototype's
   `../LiteratureAgent/.env` may be copied to `./.env` on first run; never print its contents, never commit it.
 - `.gitignore` must cover `.env`, `projects/*/` run output (except fixtures), `node_modules/`, caches.
-- Spending cap for live LLM calls across the whole run: **$25** by default (`LITERATE_BUDGET_USD`). The
+- Spending cap for live LLM calls across the whole run: **$50** (raised from $25 by the owner on
+  2026-12-25). Each live run is still capped with `LITERATE_BUDGET_USD`, whose default stays $25. The
   harness's cost tracker enforces it. If a live eval would cross it, skip the eval and note it in
   `docs/PROGRESS.md`.
 
