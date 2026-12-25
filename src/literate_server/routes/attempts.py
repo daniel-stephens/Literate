@@ -58,21 +58,28 @@ def parents(slugs: list[str]) -> dict[str, str]:
     )
 
 
-def entry(project: Project, parent: str | None) -> dict[str, Any]:
-    """One project of a family: its slug and name, who made it and when, its ``parent`` and
-    branch point (``None`` for the first project), and where it stands (the stored meta's
-    checkpoint and status, as the last stage event left them)."""
+def makers(projects: list[Project]) -> dict[int, str | None]:
+    """Who made each attempt among ``projects``, by project id, in one query (#631): the ``by``
+    of the attempt's own first event, the one after the events copied from its original. An
+    attempt branched from another attempt also holds that one's copied ``attempt.started`` event,
+    so only the event at ``branch_point + 1`` counts."""
+    points = {p.pk: p.branch_point + 1 for p in projects if p.branch_point is not None}
+    found: dict[int, str | None] = {}
+    rows = EventLog.objects.filter(project_id__in=points, kind=ATTEMPT_STARTED).values_list(
+        "project_id", "seq", "record"
+    )
+    for project_id, seq, record in rows:
+        if seq == points[project_id]:
+            found[project_id] = record.get("by") if isinstance(record, dict) else None
+    return found
+
+
+def entry(project: Project, parent: str | None, made_by: str | None) -> dict[str, Any]:
+    """One project of a family: its slug and name, who made it (``made_by``, from
+    :func:`makers`) and when, its ``parent`` and branch point (``None`` for the first project),
+    and where it stands (the stored meta's checkpoint and status, as the last stage event left
+    them)."""
     meta = project.meta
-    made_by = None
-    if project.branch_point is not None:  # its own first event: copied events come before it
-        started = (
-            EventLog.objects.filter(
-                project=project, seq=project.branch_point + 1, kind=ATTEMPT_STARTED
-            )
-            .values_list("record", flat=True)
-            .first()
-        )
-        made_by = started.get("by") if isinstance(started, dict) else None
     return {
         "slug": project.slug,
         "name": meta.get("name"),
@@ -129,7 +136,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
                 ).exists()
             ):
                 save_config(attempt, {**config.model_dump(), "connection": None}, body.by)
-        return Status(201, entry(project, slug))
+        return Status(201, entry(project, slug, makers([project]).get(project.pk)))
 
     @api.get("/projects/{slug}/attempts")
     def list_attempts(request: HttpRequest, slug: str) -> dict[str, Any]:
@@ -140,9 +147,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         parents = {p.pk: p.slug for p in projects}
         shown = set(members.visible(request.user, [p.slug for p in projects]))
         root = projects[0].slug
+        listed = [p for p in projects if p.slug in shown]
+        made_by = makers(listed)
         return {
             "root": root if root in shown else None,
             "projects": [
-                entry(p, parents.get(p.attempt_of_id or 0)) for p in projects if p.slug in shown
+                entry(p, parents.get(p.attempt_of_id or 0), made_by.get(p.pk)) for p in listed
             ],
         }
