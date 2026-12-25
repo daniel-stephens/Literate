@@ -3,9 +3,10 @@
 // field is write-only: the server answers only whether a key is set and, for a long key, its last
 // four characters, and the field is emptied after each save. A refusal is shown in the server's words.
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, type ModelConnection, type ModelConnectionIn } from "./api";
+import Dialog from "./components/Dialog";
 import { useLoad } from "./data/useLoad";
 
 export const KIND_NAMES: Record<ModelConnection["kind"], string> = {
@@ -58,19 +59,6 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [editing, setEditing] = useState<ModelConnection | "new" | null>(null);
   const [deleting, setDeleting] = useState<ModelConnection | null>(null);
   const [busy, setBusy] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const pressedOutside = useRef(false);
-
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
 
   async function remove(c: ModelConnection) {
     setBusy(true);
@@ -87,95 +75,75 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        pressedOutside.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (pressedOutside.current && event.target === event.currentTarget && !busy) onClose();
-      }}
-    >
-      <div
-        className="modal wide"
-        role="dialog"
-        aria-modal="true"
-        data-keys="own"
-        aria-labelledby="connections-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id="connections-title" ref={heading} tabIndex={-1}>
-          Model connections
-        </h2>
-        <p className="hint">
-          Your own connections to a model, with your own key. An owner of a review can run it on one of theirs, or check one
-          against their screening first. Your key is kept encrypted and never shown again.
+    <Dialog title="Model connections" wide busy={busy} onClose={onClose}>
+      <p className="hint">
+        Your own connections to a model, with your own key. An owner of a review can run it on one of theirs, or check one
+        against their screening first. Your key is kept encrypted and never shown again.
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
         </p>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {editing ? (
-          <ConnectionForm
-            saved={editing === "new" ? null : editing}
-            onDone={() => {
-              setEditing(null);
-              load();
-            }}
-            onCancel={() => setEditing(null)}
-          />
-        ) : list === null ? (
-          !error && <p role="status">Reading your connections…</p>
-        ) : (
-          <>
-            {list.length === 0 ? (
-              <p>You have no model connections yet.</p>
-            ) : (
-              <ul className="connection-list">
-                {list.map((c) => (
-                  <li key={c.id}>
-                    <div>
-                      <strong>{c.name}</strong>: {KIND_NAMES[c.kind]} at <code>{c.host}</code>, model {c.model}; {keyLabel(c)};{" "}
-                      {priceLabel(c)}
+      )}
+      {editing ? (
+        <ConnectionForm
+          saved={editing === "new" ? null : editing}
+          onDone={() => {
+            setEditing(null);
+            load();
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      ) : list === null ? (
+        !error && <p role="status">Reading your connections…</p>
+      ) : (
+        <>
+          {list.length === 0 ? (
+            <p>You have no model connections yet.</p>
+          ) : (
+            <ul className="connection-list">
+              {list.map((c) => (
+                <li key={c.id}>
+                  <div>
+                    <strong>{c.name}</strong>: {KIND_NAMES[c.kind]} at <code>{c.host}</code>, model {c.model}; {keyLabel(c)};{" "}
+                    {priceLabel(c)}
+                  </div>
+                  {deleting?.id === c.id ? (
+                    <div className="connection-actions" role="group" aria-label={`Delete ${c.name}?`}>
+                      <span>Delete it? A review that runs on it stops until its owner chooses another.</span>
+                      <button type="button" disabled={busy} onClick={() => void remove(c)}>
+                        Delete {c.name}
+                      </button>
+                      <button type="button" className="secondary" disabled={busy} onClick={() => setDeleting(null)}>
+                        Keep it
+                      </button>
                     </div>
-                    {deleting?.id === c.id ? (
-                      <div className="connection-actions" role="group" aria-label={`Delete ${c.name}?`}>
-                        <span>Delete it? A review that runs on it stops until its owner chooses another.</span>
-                        <button type="button" disabled={busy} onClick={() => void remove(c)}>
-                          Delete {c.name}
-                        </button>
-                        <button type="button" className="secondary" disabled={busy} onClick={() => setDeleting(null)}>
-                          Keep it
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="connection-actions">
-                        <button type="button" className="secondary" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
-                          Edit
-                        </button>
-                        <button type="button" className="secondary" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}>
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="modal-actions">
-              <button type="button" onClick={() => setEditing("new")}>
-                Add a connection
-              </button>
-              <span className="spacer" />
-              <button type="button" className="secondary" onClick={onClose} disabled={busy}>
-                Close
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+                  ) : (
+                    <div className="connection-actions">
+                      <button type="button" className="secondary" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
+                        Edit
+                      </button>
+                      <button type="button" className="secondary" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}>
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="modal-actions">
+            <button type="button" onClick={() => setEditing("new")}>
+              Add a connection
+            </button>
+            <span className="spacer" />
+            <button type="button" className="secondary" onClick={onClose} disabled={busy}>
+              Close
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 

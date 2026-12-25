@@ -102,6 +102,28 @@ describe("The Feedback button", () => {
     expect(screen.queryByText("Thanks, sent")).not.toBeInTheDocument();
   });
 
+  it("keeps Tab inside the dialog, from a chosen kind backwards and after a send (H14-2c1, #593)", async () => {
+    serve([201, { id: 7 }]);
+    render(<App session={SESSION} />);
+    await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
+    const dialog = screen.getByRole("dialog", { name: "Feedback" });
+    // the kinds are one stop: Shift+Tab from a later one goes to the dialog's last control
+    await userEvent.click(within(dialog).getByRole("radio", { name: "An idea" }));
+    await userEvent.tab({ shift: true });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(document.activeElement).not.toBe(within(dialog).getByRole("radio", { name: "An idea" }));
+    // after a send the Send button is disabled: Tab still lands inside the dialog
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Your comment" }), "Thanks");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(await within(dialog).findByText("Thanks, sent")).toBeInTheDocument();
+    await userEvent.tab();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("closes on Escape and on Cancel, and gives focus back to the button", async () => {
     serve([201, { id: 1 }]);
     render(<App session={SESSION} />);
