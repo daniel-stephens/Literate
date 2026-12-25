@@ -598,6 +598,32 @@ describe("StageView", () => {
     expect(screen.getByRole("button", { name: "Save as new version" })).toBeVisible();
   });
 
+  it("shows the Protocol tab when a draft is started from a direction, where the draft will arrive (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    const served = writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]);
+    const direction = {
+      id: "D1",
+      title: "Wellbeing",
+      review_question: "How do chatbots affect wellbeing?",
+      finds: "Effects on wellbeing.",
+      helps: "Counsellors.",
+      scope: "broad",
+      query: "chatbot AND wellbeing",
+      pilot: { database: "openalex", total: null, reason: null, examples: [] },
+    };
+    mockApi((method, path, body) => {
+      if (path.endsWith("/checkpoints/scoping/directions")) return [200, { version: 1, request: null, notes: null, directions: [direction] }];
+      if (method === "POST" && path.endsWith("/directions/D1/draft")) return [202, { job_id: "job-1" }];
+      if (path.endsWith("/jobs/job-1")) return [200, { job_id: "job-1", state: "running" }];
+      return served(method, path, body);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Directions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Draft this" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true"));
+    expect(screen.getByText('Drafting the protocol for "Wellbeing".')).toBeInTheDocument();
+  });
+
   it("says a refusal on the page when the protocol form is open under a tab that is not shown (H14-1d)", async () => {
     const current = { status: status({ status: "awaiting_review", protocol_version: 0 }) };
     const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };

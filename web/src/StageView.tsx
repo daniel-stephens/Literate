@@ -662,6 +662,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   folded={draft?.version != null || status.status === "drafting"}
                   none="No directions were explored for this review. They are offered before the first draft."
                   onStarted={(message) => setNotice(message)}
+                  onDrafting={() => setScopingTab("protocol")} // the draft arrives under Protocol
                   onError={(message) => setError(message)}
                 />
               )}

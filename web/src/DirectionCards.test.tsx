@@ -81,10 +81,17 @@ describe("DirectionCards", () => {
   it("drafts the chosen direction", async () => {
     const calls = stub(FOUND);
     const onStarted = vi.fn();
-    render(<DirectionCards {...props} onStarted={onStarted} />);
+    const onDrafting = vi.fn();
+    render(<DirectionCards {...props} onStarted={onStarted} onDrafting={onDrafting} />);
+    // exploring again starts a run too, but no draft: the page is not told one is coming
+    await userEvent.click(await screen.findByRole("button", { name: "Explore again" }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
+    expect(onDrafting).not.toHaveBeenCalled();
     const card = (await screen.findByText("Wellbeing")).closest("li")!;
+    await waitFor(() => expect(within(card).getByRole("button", { name: "Draft this" })).toBeEnabled());
     await userEvent.click(within(card).getByRole("button", { name: "Draft this" }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('Drafting the protocol for "Wellbeing".'));
+    expect(onDrafting).toHaveBeenCalledTimes(1);
     expect(calls.some((c) => c.url === "/api/projects/demo/checkpoints/scoping/directions/D2/draft")).toBe(true);
   });
 

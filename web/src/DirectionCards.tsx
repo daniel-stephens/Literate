@@ -22,12 +22,14 @@ interface Props {
    * tab an empty panel would look broken (H14-1d). */
   none?: string;
   onStarted: (message: string) => void;
+  /** A draft was started from a direction: the page shows where the draft will be (H14-1d). */
+  onDrafting?: () => void;
   onError: (message: string) => void;
 }
 
 const SCOPE_LABEL = { narrow: "Narrow", medium: "Medium", broad: "Broad" } as const;
 
-export default function DirectionCards({ slug, person, revision, canDraft, folded, none, onStarted, onError }: Props) {
+export default function DirectionCards({ slug, person, revision, canDraft, folded, none, onStarted, onDrafting, onError }: Props) {
   const [found, setFound] = useState<Directions | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<Paper | null>(null);
@@ -72,6 +74,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
       const started = await api.draftDirection(slug, id);
       setJob({ id: started.job_id, what: `Drafting "${title}"` });
       onStarted(`Drafting the protocol for "${title}".`);
+      onDrafting?.();
     } catch (err) {
       onError((err as Error).message);
     } finally {
