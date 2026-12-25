@@ -1,7 +1,16 @@
 import { act, renderHook } from "@testing-library/react";
 import type { MouseEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { legacyHashRoute, linkProps, navigate, parseRoute, routePath, useRoute, type Route } from "./routes";
+import {
+  legacyHashRoute,
+  linkProps,
+  navigate,
+  parseRoute,
+  routePath,
+  useLegacyHashRedirect,
+  useRoute,
+  type Route,
+} from "./routes";
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
@@ -151,6 +160,42 @@ describe("moving between routes (H14-1a)", () => {
     const { unmount } = renderHook(() => useRoute());
     unmount();
     expect(remove.mock.calls.map(([type]) => type)).toContain("popstate");
+  });
+});
+
+describe("an old link's hash (H14-1b)", () => {
+  it("is dropped when navigate goes to the path the address already has", () => {
+    window.history.replaceState(null, "", "/#demo");
+    navigate({ name: "home" });
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.hash).toBe("");
+  });
+
+  it("is turned into the review's address before anything shows, replacing the old entry", () => {
+    window.history.replaceState(null, "", "/#demo");
+    const replace = vi.spyOn(window.history, "replaceState");
+    renderHook(() => useLegacyHashRedirect());
+    expect(window.location.pathname).toBe("/reviews/demo");
+    expect(window.location.hash).toBe("");
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("is followed when it changes later", async () => {
+    renderHook(() => useLegacyHashRedirect());
+    act(() => {
+      window.location.hash = "#demo";
+    });
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/reviews/demo"));
+  });
+
+  it("is left alone when it names nothing, or when the page is not the home page", () => {
+    window.history.replaceState(null, "", "/#%");
+    renderHook(() => useLegacyHashRedirect());
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.hash).toBe("#%");
+    window.history.replaceState(null, "", "/reviews/other#demo");
+    renderHook(() => useLegacyHashRedirect());
+    expect(window.location.pathname).toBe("/reviews/other");
   });
 });
 

@@ -12,7 +12,7 @@ const DANA = { username: "dana", admin: false };
 
 beforeEach(() => {
   localStorage.clear();
-  window.location.hash = "";
+  window.history.replaceState(null, "", "/");
   document.cookie = "csrftoken=token-1";
 });
 

@@ -9,9 +9,12 @@
 //   /#<slug>                   an old link, read by legacyHashRoute
 //
 // /api, /admin and /static belong to the server; it answers index.html for every other path.
-import { useMemo, useSyncExternalStore, type MouseEvent } from "react";
-import { DATA_USE_PATH } from "./DataUse";
+import { useLayoutEffect, useMemo, useSyncExternalStore, type MouseEvent } from "react";
 import { STAGES } from "./stages";
+
+/** The data-use page's address; the server answers it with the web UI (literate_server.web). It is
+ * defined here, not in the page, so the route table depends on no page (#653). */
+export const DATA_USE_PATH = "/data-use";
 
 /** A page of the web UI. `stage: null` is the stage the review is at; `not-found` keeps the
  * path that matched nothing, so the page can say what was not found. */
@@ -53,7 +56,8 @@ export function parseRoute(pathname: string): Route {
   return STAGE_IDS.has(stage) ? { name: "review", slug, stage } : notFound;
 }
 
-/** The path of a route: `parseRoute(routePath(route))` gives the route back. */
+/** The path of a route: `parseRoute(routePath(route))` gives the route back. A `not-found` route
+ * only ever comes from `parseRoute`, so its path is never one the server owns (/api, /admin). */
 export function routePath(route: Route): string {
   switch (route.name) {
     case "home":
@@ -78,10 +82,10 @@ export function legacyHashRoute(hash: string): Route | null {
 
 /** Go to `to` without loading the page: a new history entry, or with `replace` the current one
  * rewritten (a redirect, so Back does not return to it). Nothing happens when the address is
- * already `to`. */
+ * already `to`; an address with an old `#hash` is not, so going to that path drops the hash. */
 export function navigate(to: Route, options: { replace?: boolean } = {}): void {
   const path = routePath(to);
-  if (path === window.location.pathname) return;
+  if (path === window.location.pathname && window.location.hash === "") return;
   if (options.replace) window.history.replaceState(null, "", path);
   else window.history.pushState(null, "", path);
   window.dispatchEvent(new Event(NAVIGATED));
@@ -119,4 +123,19 @@ export function linkProps(to: Route): {
       navigate(to);
     },
   };
+}
+
+/** Opens the review an old link names (`/#demo`) at its own address, replacing the old one so Back
+ * does not return to it. Only the home page's hash is an old link, and a hash that names nothing
+ * is left alone. Runs before the first paint and on every later hash change in the page. */
+export function useLegacyHashRedirect(): void {
+  useLayoutEffect(() => {
+    const redirect = () => {
+      const old = window.location.pathname === "/" ? legacyHashRoute(window.location.hash) : null;
+      if (old !== null) navigate(old, { replace: true });
+    };
+    redirect();
+    window.addEventListener("hashchange", redirect);
+    return () => window.removeEventListener("hashchange", redirect);
+  }, []);
 }

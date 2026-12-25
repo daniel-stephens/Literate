@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -6,7 +6,7 @@ import { ApiError, OFFLINE, api } from "./api";
 
 beforeEach(() => {
   localStorage.clear();
-  window.location.hash = "";
+  window.history.replaceState(null, "", "/");
 });
 
 afterEach(() => {
@@ -60,7 +60,7 @@ describe("App", () => {
   it.each(["owner", "reviewer"] as const)(
     "lets a logged-in %s act with no typing (H12-3)",
     async (role) => {
-      window.location.hash = "#demo";
+      window.history.replaceState(null, "", "/reviews/demo");
       const approvals: unknown[] = [];
       stubFetch((method, path, body) => {
         if (path === "/projects") return [200, { projects: ["demo"] }];
@@ -100,7 +100,7 @@ describe("App", () => {
     await userEvent.clear(screen.getByLabelText("Project id"));
     await userEvent.type(screen.getByLabelText("Project id"), "demo");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(window.location.hash).toBe("#demo"));
+    await waitFor(() => expect(window.location.pathname).toBe("/reviews/demo"));
   });
 
   it("fills the project id from the review title until it is edited", async () => {
@@ -177,11 +177,81 @@ describe("Projects", () => {
     expect(await screen.findByText("Waiting for you to approve the settings")).toBeInTheDocument();
     expect(screen.getByText("1 review is waiting for you.")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Demo" }));
-    await waitFor(() => expect(window.location.hash).toBe("#demo"));
+    await waitFor(() => expect(window.location.pathname).toBe("/reviews/demo"));
     expect(await screen.findByText("Check the setup, then start")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
     expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ui-preview" })).toBeInTheDocument();
+  });
+});
+
+/** A scoping review that awaits the person's approval, served for the route tests. */
+function stubDemoReview() {
+  return stubFetch((method, path) => {
+    if (path === "/projects") return [200, { projects: ["demo"] }];
+    if (method === "GET" && path === "/projects/demo") return [200, { ...PROJECT, role: "owner" }];
+    if (method === "GET" && path === "/projects/demo/checkpoints/scoping") {
+      return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL }];
+    }
+    if (path.endsWith("/chat")) return [200, { messages: [] }];
+    return [404, { detail: `not in this test: ${method} ${path}` }];
+  });
+}
+
+const SESSION = { account: { username: "ana", admin: false }, logOut: () => {} };
+
+describe("App routes (H14-1b)", () => {
+  it("opens an old /#slug link as /reviews/slug and drops the hash", async () => {
+    stubDemoReview();
+    window.location.hash = "#demo";
+    render(<App session={SESSION} />);
+    expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/reviews/demo");
+    expect(window.location.hash).toBe("");
+  });
+
+  it("opens an old link typed while the page is open", async () => {
+    stubDemoReview();
+    render(<App session={SESSION} />);
+    expect(await screen.findByRole("heading", { name: "Welcome back, ana" })).toBeInTheDocument();
+    window.location.hash = "#demo";
+    expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/reviews/demo");
+  });
+
+  it("shows the stage the address names, changes the address when another stage is chosen, and follows Back", async () => {
+    stubDemoReview();
+    window.history.replaceState(null, "", "/reviews/demo/project");
+    render(<App session={SESSION} />);
+    const rail = await screen.findByRole("navigation", { name: "Review stages" });
+    const stage = (name: string) => within(rail).getByRole("button", { name });
+    expect(stage("Project")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(stage("Scoping"));
+    expect(window.location.pathname).toBe("/reviews/demo/scoping");
+    expect(stage("Scoping")).toHaveAttribute("aria-pressed", "true");
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe("/reviews/demo/project"));
+    await waitFor(() => expect(stage("Project")).toHaveAttribute("aria-pressed", "true"));
+  });
+
+  it("shows the stage the review is at when the address names none", async () => {
+    stubDemoReview();
+    window.history.replaceState(null, "", "/reviews/demo");
+    render(<App session={SESSION} />);
+    const rail = await screen.findByRole("navigation", { name: "Review stages" });
+    expect(within(rail).getByRole("button", { name: "Scoping" })).toHaveAttribute("aria-pressed", "true");
+    expect(window.location.pathname).toBe("/reviews/demo");
+  });
+
+  it("says a page is not found, keeps its address, and links to all reviews", async () => {
+    stubDemoReview();
+    window.history.replaceState(null, "", "/reviews/demo/nowhere");
+    render(<App session={SESSION} />);
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(screen.getByText("/reviews/demo/nowhere")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Go to all reviews" }));
+    expect(window.location.pathname).toBe("/");
+    expect(await screen.findByRole("heading", { name: "Welcome back, ana" })).toBeInTheDocument();
   });
 });
 

@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { DataUse } from "./api";
-import DataUsePage, { DATA_USE_PATH } from "./DataUse";
+import DataUsePage from "./DataUse";
+import { DATA_USE_PATH } from "./routes";
 import SignIn from "./SignIn";
 
 const FACTS: DataUse = {
@@ -42,7 +43,7 @@ function serve(status: number, data: unknown, me: [number, unknown] = [401, { de
 }
 
 beforeEach(() => {
-  window.location.hash = "";
+  window.history.replaceState(null, "", "/");
 });
 
 afterEach(() => {
@@ -147,7 +148,7 @@ describe("Where your papers go", () => {
   });
 
   it("links from the header with the open project", async () => {
-    window.location.hash = "demo";
+    window.history.replaceState(null, "", "/reviews/demo");
     serve(200, FACTS, [200, { username: "dana", admin: false }]);
     render(<SignIn>{(session) => <App session={session} />}</SignIn>);
     const link = await screen.findByRole("link", { name: "Where your papers go" });

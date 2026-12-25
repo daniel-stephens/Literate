@@ -58,7 +58,7 @@ async function addSecondPerson(page: Page): Promise<void> {
 async function secondPerson(browser: Browser, slug: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
-  await page.goto(`/#${encodeURIComponent(slug)}`);
+  await page.goto(`/reviews/${encodeURIComponent(slug)}`);
   await logIn(page, SECOND);
   return page;
 }
@@ -77,7 +77,7 @@ async function settle(second: Page, paper: RegExp, reason: string, other = false
 
 test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
   await startReview(page, "Systematic");
-  const slug = decodeURIComponent(new URL(page.url()).hash.slice(1));
+  const slug = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]);
   await addSecondPerson(page);
   const second = await secondPerson(browser, slug);
 

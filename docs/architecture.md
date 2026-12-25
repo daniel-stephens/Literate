@@ -1061,8 +1061,13 @@ changes the address with the History API (no page load) and `useRoute()` gives a
 current route, following `navigate`, Back and Forward. `linkProps(route)` gives an `<a>` its `href`
 and a click handler that leaves modified clicks to the browser, so a page opens in a new tab.
 There is no router library (`decisions/589.md`). The server needs no change: it already answers
-`index.html` for every path outside `/api`, `/admin` and `/static`. Until H14-1b wires `App.tsx` and
-`main.tsx` to this module, the app still keeps the chosen review in the URL hash.
+`index.html` for every path outside `/api`, `/admin` and `/static`.
+
+Since H14-1b `App.tsx` and `main.tsx` use it: the open review and the stage being looked at are
+`useRoute()`'s `slug` and `stage`, not state, and opening a review or choosing a stage in the rail is a
+`navigate`. `useLegacyHashRedirect()` (called by `App`) turns an old `/#<slug>` link, on load or typed
+while the page is open, into `/reviews/<slug>`, replacing the old history entry. An address that matches
+no route shows "Page not found". `/data-use` is still outside the log-in (`main.tsx`).
 
 ### Chat panel, run button and live updates (H1-5b)
 

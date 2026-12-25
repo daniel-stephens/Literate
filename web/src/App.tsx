@@ -1,6 +1,6 @@
 // The app shell: who is logged in, the reviews, and the stage view of the chosen one. The person
 // who acts is the logged-in account (H12-3): the server records the session's user as `by`.
-// No router or state library (AGENTS §4): the chosen project is the URL hash.
+// No state library (AGENTS §4): the chosen review and stage are the address (routes.ts, H14-1b).
 import { useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
@@ -11,36 +11,20 @@ import FeedbackButton from "./Feedback";
 import ModelConnectionsButton from "./ModelConnections";
 import type { Session } from "./SignIn";
 import StageView from "./StageView";
+import { linkProps, navigate, useLegacyHashRedirect, useRoute } from "./routes";
 import { positionIn, stagesFor, summary } from "./stages";
-
-function currentSlug(): string {
-  try {
-    return decodeURIComponent(window.location.hash.replace(/^#\/?/, ""));
-  } catch {
-    return ""; // a malformed hash (e.g. "#%") shows the project picker
-  }
-}
-
-function showProject(slug: string) {
-  window.location.hash = encodeURIComponent(slug);
-}
 
 export default function App({ session }: { session?: Session }) {
   const person = session?.account.username ?? "";
-  const [slug, setSlug] = useState(currentSlug);
+  useLegacyHashRedirect(); // an old /#slug link opens /reviews/slug
+  const route = useRoute();
+  const slug = route.name === "review" ? route.slug : "";
+  const viewing = route.name === "review" ? route.stage : null; // null: the stage the review is at
   const [projects, setProjects] = useState<string[] | null>(null);
   const [attemptOf, setAttemptOf] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<Record<string, ProjectStatus | null>>({});
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<{ slug: string; stage: string } | null>(null);
   const [role, setRole] = useState<{ slug: string; role: Role | undefined } | null>(null);
-  const viewing = view?.slug === slug ? view.stage : null; // a new project starts at its current stage
-
-  useEffect(() => {
-    const onHash = () => setSlug(currentSlug());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
 
   useEffect(() => {
     let current = true;
@@ -72,8 +56,7 @@ export default function App({ session }: { session?: Session }) {
   }, [slug]);
 
   function open(next: string) {
-    showProject(next);
-    setSlug(next);
+    navigate(next ? { name: "review", slug: next, stage: null } : { name: "home" });
   }
 
   const title = slug ? (statuses[slug]?.name ?? slug) : null;
@@ -129,14 +112,16 @@ export default function App({ session }: { session?: Session }) {
           {error}
         </p>
       )}
-      {slug ? (
+      {route.name === "not-found" ? (
+        <NotFound path={route.path} />
+      ) : slug ? (
         <div className="workspace">
           <StageView
             key={slug}
             slug={slug}
             person={person}
             view={viewing}
-            onView={(stage) => setView({ slug, stage })}
+            onView={(stage) => navigate({ name: "review", slug, stage })}
             onRole={(found) => setRole((old) => (old?.slug === slug && old.role === found ? old : { slug, role: found }))}
           />
           <CanWrite.Provider value={!(role?.slug === slug && role.role === "read-only")}>
@@ -147,6 +132,20 @@ export default function App({ session }: { session?: Session }) {
         <Home projects={projects} attemptOf={attemptOf} statuses={statuses} person={person} onOpen={open} onCreated={open} />
       )}
     </div>
+  );
+}
+
+function NotFound({ path }: { path: string }) {
+  return (
+    <main className="home">
+      <h1>Page not found</h1>
+      <p className="lead">
+        There is no page at <code>{path}</code>.
+      </p>
+      <p>
+        <a {...linkProps({ name: "home" })}>Go to all reviews</a>
+      </p>
+    </main>
   );
 }
 
