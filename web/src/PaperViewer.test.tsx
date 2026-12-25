@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -312,7 +313,7 @@ describe("PaperViewer: typing in a missing abstract", () => {
 
   it("says the role is read-only before saving, and offers nothing to edit outside the library", async () => {
     stub({ "/projects/demo/papers/p-2": BARE });
-    const { unmount } = render(<PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="" />);
+    const { unmount } = render(<CanWrite.Provider value={false}><PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
     await userEvent.type(screen.getByLabelText("Abstract"), "Text");
     expect(screen.getByRole("button", { name: "Save the abstract" })).toBeDisabled();

@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -191,7 +192,7 @@ describe("DatabaseConnection", () => {
 
   it("tests without a name; changing what is used needs one", async () => {
     stub(CONFIG);
-    render(<DatabaseConnection slug="demo" person="" />);
+    render(<CanWrite.Provider value={false}><DatabaseConnection slug="demo" person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Manage…" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/read-only, so you cannot change which databases are used/)).toBeInTheDocument();

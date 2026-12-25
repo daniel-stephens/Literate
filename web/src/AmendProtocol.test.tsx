@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -128,7 +129,7 @@ describe("AmendProtocol", () => {
 
   it("needs the person's name", () => {
     stub([]);
-    render(<AmendProtocol slug="demo" person=" " text={TEXT} revision={0} onDone={() => {}} />);
+    render(<CanWrite.Provider value={false}><AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={() => {}} /></CanWrite.Provider>);
     expect(screen.getByRole("button", { name: "Amend the protocol" })).toBeDisabled();
   });
 

@@ -234,11 +234,16 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeInTheDocument();
   });
 
-  it("needs a name to say yes, and shows a refusal without losing the buttons", async () => {
+  it("offers a read-only member no yes, and shows a refusal without losing the buttons", async () => {
     server.history = [message("user", "For NIST."), message("agent", "A NIST report. Is that right?")];
     server.pending = true;
-    const { unmount } = render(<ChatPanel slug="demo" person="" />);
-    expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeDisabled();
+    const { unmount } = render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" person="rita" />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByText("A NIST report. Is that right?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
     unmount();
     server.confirm = 409;
     render(<ChatPanel slug="demo" person="dana" />);
@@ -311,12 +316,8 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     expect(buttons[0].closest("li")).toHaveTextContent("A blog post.");
   });
 
-  it("offers no Edit without a name, to a read-only member, or once a draft awaits review", async () => {
+  it("offers no Edit to a read-only member, or once a draft awaits review", async () => {
     server.history = TALKED();
-    const { unmount } = render(<ChatPanel slug="demo" person="" />);
-    await screen.findByText("Main question?");
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-    unmount();
     const readOnly = render(
       <CanWrite.Provider value={false}>
         <ChatPanel slug="demo" person="rita" />

@@ -5,8 +5,9 @@ import ReviewPage from "./ReviewPage";
 import StageView from "./StageView";
 import type { ProjectStatus } from "./api";
 
-function status(state: ProjectStatus["status"]): ProjectStatus {
+function status(state: ProjectStatus["status"], role?: ProjectStatus["role"]): ProjectStatus {
   return {
+    role,
     slug: "demo",
     name: "Demo review",
     review_type: "scoping",
@@ -74,7 +75,7 @@ const ANSWERED = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}) {
+function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}, role?: ProjectStatus["role"]) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -83,7 +84,7 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       const path = url.replace(/^\/api/, "");
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
-      if (method === "GET" && path === "/projects/demo") return json(status(state));
+      if (method === "GET" && path === "/projects/demo") return json(status(state, role));
       if (method === "GET" && path === "/projects/demo/checkpoints/review") return json(draft);
       if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
       const pages = /^\/projects\/demo\/papers\/([^/]+)\/pages$/.exec(path);
@@ -800,9 +801,9 @@ describe("Review page, paper by paper", () => {
     expect(within(answer).getByText("LongBench")).toBeInTheDocument();
   });
 
-  it("changes nothing without a name, and offers no edits once approved", async () => {
-    server("awaiting_review", ANSWERED);
-    const { unmount } = render(<StageView slug="demo" person="" />);
+  it("lets a read-only member change nothing, and offers no edits once approved", async () => {
+    server("awaiting_review", ANSWERED, {}, "read-only");
+    const { unmount } = render(<StageView slug="demo" person="rita" />);
     await screen.findByRole("region", { name: "Answers" });
     const nameless = within(await row("LongBench", /Which benchmark/));
     expect(nameless.getByRole("button", { name: "Accept" })).toBeDisabled();

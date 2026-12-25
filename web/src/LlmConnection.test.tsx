@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -351,7 +352,7 @@ describe("LlmConnection", () => {
 
   it("closes the modal on Escape and needs a name to save", async () => {
     stub(DEFAULT_CONFIG, () => answer());
-    render(<LlmConnection slug="demo" person="" />);
+    render(<CanWrite.Provider value={false}><LlmConnection slug="demo" person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");

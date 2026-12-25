@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -94,7 +95,7 @@ describe("importing a database export (H8-2)", () => {
 
   it("needs the person's name", async () => {
     server();
-    render(<ImportExport slug="demo" person="  " canImport onChanged={() => {}} />);
+    render(<CanWrite.Provider value={false}><ImportExport slug="demo" person="dana" canImport onChanged={() => {}} /></CanWrite.Provider>);
     await fillRequired();
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
     expect(screen.getByText("Your role in this review is read-only, so you cannot import.")).toBeInTheDocument();
