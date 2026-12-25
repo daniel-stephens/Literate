@@ -374,11 +374,15 @@ describe("blind screening at full text (H8-4)", () => {
   it("says Ready when the only report without a blind decision is one the server does not wait for", async () => {
     // review of #774, R1-1: a report of a linked study settled by another report stays in
     // `without_blind`, but neither the server nor the page's own check waits for it
+    // p-b is a second report of p-a's study, which the person included: p-b itself is undecided
+    const other = { paper: "p-b", retrieval: "retrieved" as const, study: "p-a", agent: null, final: null, hidden: false };
     const linked = { ...FULL, without_blind: ["p-b"], disagreements: [] };
-    server({ checkpoint: "filter.fulltext", reports: SHOWN, phases: [PHASE, linked] });
+    server({ checkpoint: "filter.fulltext", reports: [...SHOWN, other], phases: [PHASE, linked] });
     fulltext("awaiting_review");
+    await screen.findByRole("region", { name: "Disagreements" }); // blind screening has been read
     const block = await screen.findByRole("region", { name: "Before you approve" });
     expect(block).toHaveTextContent("Ready to approve");
+    expect(block).not.toHaveTextContent("needs your decision");
     expect(block).not.toHaveTextContent("without your blind decision");
   });
 
