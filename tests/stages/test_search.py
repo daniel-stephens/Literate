@@ -1376,12 +1376,16 @@ def test_a_plain_word_database_takes_no_operators() -> None:
         problem("arxiv", "all:(fault OR defect) AND NOT all:hardware") is None
     )  # it has operators
     for name in PLAIN_WORDS:
-        for query in ("fault OR defect", "fault AND prediction", "(fault defect) prediction"):
+        operators = ("fault OR defect", "fault AND prediction", "fault NOT hardware")
+        for query in (*operators, "(fault defect) prediction"):
             found = problem(name, query)
             assert found is not None, (name, query)
             assert f"the query for {name} holds AND, OR, NOT or a bracket" in found
         # a lower-case word is a word, not an operator
         assert problem(name, "nor and or android") is None
+        # a * there is corrected towards plain words too, not towards an OR list
+        starred = problem(name, "fault predict*")
+        assert starred is not None and "give plain words there" in starred
 
 
 def test_the_agent_is_told_which_databases_read_plain_words() -> None:

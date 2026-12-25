@@ -270,7 +270,11 @@ def truncation_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
             "then": {
                 "not": {
                     "$comment": f"the query for {name} holds a *, which {name} does not take: "
-                    "write the word forms in full there",
+                    + (
+                        "give plain words there, with no AND, OR or brackets"
+                        if name in PLAIN_WORDS
+                        else "write the word forms in full there"
+                    ),
                     "properties": {"query": {"pattern": r"\*"}},
                     "required": ["query"],
                 }
