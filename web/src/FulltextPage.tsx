@@ -194,7 +194,11 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
         (jobId !== null ? (
           <Working text="The agent is reading the full text of each report…" />
         ) : status.status === "awaiting_review" ? (
-          <Blockers blockers={[...fulltextBlockers(rows), ...dualBlockers(phase)]} ready="Every report is decided by you or marked not retrieved." />
+          <Blockers
+            // every report without a blind decision is either listed by fulltextBlockers as
+            // needing one, or settled by its study's link, which the server does not wait for
+            blockers={[...fulltextBlockers(rows), ...dualBlockers(phase, () => true, dualError)]}
+            ready="Every report is decided by you or marked not retrieved." />
         ) : status.status !== "approved" ? (
           <section className="screen-controls" aria-label="Full-text screening">
             <p>

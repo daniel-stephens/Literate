@@ -10,3 +10,7 @@
   .report-files li > .when { grid-area: when; }
   .report-files li > :last-child { grid-area: view; }
 }
+/* at a phone's width one column, as index.css has it for a narrow window */
+@container (max-width: 26rem) {
+  .report-files li { grid-template-columns: 1fr; grid-template-areas: "name" "when" "about" "view"; }
+}

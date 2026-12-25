@@ -164,7 +164,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
         <Controls
           status={status}
           ready={ready}
-          blind={dualBlockers(phase)}
+          blind={dualBlockers(phase, (paper) => ready.undecided.includes(paper), dualError)}
           sample={facts.calibration.sample.length}
           screened={facts.decisions.length + facts.hidden.length}
           papers={rows.length}
