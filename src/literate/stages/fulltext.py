@@ -73,6 +73,16 @@ report is "not_met".
 Set "excluded_by" to the id of the exclusion criterion that excludes the report, to "other" when
 no exclusion criterion applies but an inclusion criterion is "not_met" or "other_reason" is given,
 or to null when nothing excludes it. Never give an inclusion id as the exclusion reason.
+Judge what the study itself does, not what its subject is near. A criterion about what a report
+investigates, evaluates, measures or compares is "met" only when that is among the report's own
+research questions, measured outcomes or reported results. A motivation, a claimed or expected
+benefit, a suggestion for future work or a passing mention does not meet it. Against "The study
+evaluates the effect of an exercise programme on sleep quality", a trial that names better sleep as
+a reason to exercise but measures only fitness is "not_met"; so is a paper that builds an exercise
+app and reports only how accurately it counts steps. An exclusion criterion for reports that only
+mention the subject, without studying it, is "met" for both. When a verdict of "met" on an
+inclusion criterion rests on the report's subject alone, give "not_met" or "unclear" instead: in
+its reason, name the research question, measure or result that meets the criterion.
 Give each verdict a one-sentence reason grounded in the text, naming the page where you can. Do not
 guess: prefer "unclear" to a verdict the text does not support. If the report must be excluded for
 a reason no criterion covers, give it in "other_reason"; otherwise set "other_reason" to null.

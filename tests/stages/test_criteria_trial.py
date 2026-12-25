@@ -135,9 +135,9 @@ def test_no_budget_stops_before_any_call(flow: ProjectFlow) -> None:
 
 
 def test_a_budget_stop_keeps_the_papers_done(flow: ProjectFlow) -> None:
-    # a fake gpt-4o call is estimated at $0.0436 before it runs and costs $0.00075: $0.044 lets
+    # a fake gpt-4o call is estimated at about $0.0442 before it runs, costs $0.00075: $0.0446 lets
     # the first call run and refuses the second
-    tracker = CostTracker(flow.store, budget_usd=0.044)
+    tracker = CostTracker(flow.store, budget_usd=0.0446)
     runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="gpt-4o")
     trial = try_criteria(flow, runtime, tracker)
     assert trial.stopped == "budget"

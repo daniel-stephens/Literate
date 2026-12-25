@@ -655,3 +655,19 @@ def test_max_papers_still_leaves_the_rest_unscreened(fresh: ProjectFlow) -> None
     outcome, _ = _filter_failing(fresh, "p-none", FakeTurn.final(BAD), max_papers=1)
     assert not outcome.ok and outcome.stop_reason == "unscreened" and outcome.missing == ("p-text",)
     assert all(d.criterion != "unscreened" for d in latest_agent_decisions(fresh.store).values())
+
+
+def test_the_prompt_judges_what_the_study_measures_not_its_subject() -> None:
+    # #699: against a published review the agent kept papers that only mention the subject
+    system = " ".join(SYSTEM_PROMPT.split())
+    assert "Judge what the study itself does, not what its subject is near." in system
+    assert (
+        'is "met" only when that is among the paper\'s own research questions, measured '
+        "outcomes or reported results" in system
+    )
+    assert "a passing mention does not meet it" in system
+    assert (
+        "a trial that names better sleep as a reason to exercise but measures only fitness"
+        in system
+    )
+    assert "name the research question, measure or result that meets the criterion" in system

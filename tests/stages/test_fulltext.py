@@ -215,3 +215,19 @@ def test_screening_is_refused_off_the_checkpoint(tmp_path: Path) -> None:
     tracker = CostTracker(flow.store, budget_usd=1.0)
     with pytest.raises(TransitionError):
         run_fulltext(flow, FakeRuntime([], tracker), tracker)
+
+
+def test_the_prompt_judges_what_the_study_measures_not_its_subject() -> None:
+    # #699: against a published review the agent kept papers that only mention the subject
+    system = " ".join(SYSTEM_PROMPT.split())
+    assert "Judge what the study itself does, not what its subject is near." in system
+    assert (
+        'is "met" only when that is among the report\'s own research questions, measured '
+        "outcomes or reported results" in system
+    )
+    assert "a passing mention does not meet it" in system
+    assert (
+        "a trial that names better sleep as a reason to exercise but measures only fitness"
+        in system
+    )
+    assert "name the research question, measure or result that meets the criterion" in system
