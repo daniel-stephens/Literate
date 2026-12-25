@@ -1365,7 +1365,7 @@ def test_going_back_to_the_search_reopens_its_queries(
 # ---- a person's own queries through a redraft (#595) ---------------------------------------------
 
 
-def test_keep_own_queries_skips_what_the_draft_has_and_a_full_database() -> None:
+def test_keep_own_queries_keeps_the_persons_over_the_agents() -> None:
     from literate.core.queryplan import (
         MAX_QUERIES_PER_DATABASE,
         Concept,
@@ -1392,13 +1392,27 @@ def test_keep_own_queries_skips_what_the_draft_has_and_a_full_database() -> None
         ("arxiv", "ti:mine"),
         ("openalex", "old one"),
     ]
-    # the draft already has the person's query (spacing aside): not doubled
-    same = keep_own_queries(plan(PlannedQuery(database="arxiv", query="ti:mine ")), previous)
-    assert [q.query for q in same.queries if q.database == "arxiv"] == ["ti:mine "]
-    # a database already at its limit takes no more
-    full = [PlannedQuery(database="arxiv", query=f"q{n}") for n in range(MAX_QUERIES_PER_DATABASE)]
-    crowded = keep_own_queries(plan(*full), previous)
-    assert [q.query for q in crowded.queries if q.database == "arxiv"] == [q.query for q in full]
+    # the agent repeats the person's query (spacing aside): the person's entry replaces it, so
+    # it stays marked as theirs and is carried over the next time too
+    repeated = plan(PlannedQuery(database="arxiv", query="ti:mine ", rationale="The agent's."))
+    same = keep_own_queries(repeated, previous)
+    arxiv = [q for q in same.queries if q.database == "arxiv"]
+    assert [(q.query, q.by, q.rationale) for q in arxiv] == [("ti:mine", "dana", "Added by dana.")]
+    assert [q.query for q in own_queries(keep_own_queries(repeated, same))] == [
+        "ti:mine",
+        "old one",
+    ]
+    # the person owns all five on a database: theirs fill it and the agent's query is left out
+    five = [
+        PlannedQuery(database="arxiv", query=f"mine {n}", by="dana")
+        for n in range(MAX_QUERIES_PER_DATABASE)
+    ]
+    crowded = keep_own_queries(plan(agent), plan(*five))
+    assert [q.query for q in crowded.queries] == [q.query for q in five]
+    # four of theirs: the agent's one fits before them
+    roomy = keep_own_queries(plan(agent), plan(*five[:4]))
+    assert [q.query for q in roomy.queries] == ["all:x", *[q.query for q in five[:4]]]
+    assert all(q.check is None for q in roomy.queries)
 
 
 def test_a_repeated_database_is_corrected_in_the_run(

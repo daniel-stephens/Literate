@@ -273,21 +273,35 @@ def own_queries(plan: QueryPlan) -> list[PlannedQuery]:
 
 def keep_own_queries(draft: QueryPlan, previous: QueryPlan | None) -> QueryPlan:
     """``draft`` (the agent's new plan) with the person's own queries of ``previous`` kept as
-    they are (#595): each goes after its database's queries unless the draft already has that
-    query (:func:`query_key`) or the database is full (:data:`MAX_QUERIES_PER_DATABASE`). Their
-    checks are dropped: the plan is checked afresh."""
+    they are (#595). On each database the agent's queries come first, then the person's, with
+    these rules:
+
+    * a query of the draft that is one of the person's (:func:`query_key`) is replaced by the
+      person's entry, so it stays marked as theirs and is carried over the next time too;
+    * the person's queries win the room: when theirs and the agent's together pass
+      :data:`MAX_QUERIES_PER_DATABASE`, the agent's are left out, last first;
+    * their checks are dropped: the plan is checked afresh.
+
+    A database only the person searched keeps its place after the draft's databases."""
     if previous is None:
         return draft
-    queries = list(draft.queries)
-    for mine in own_queries(previous):
-        same = [i for i, q in enumerate(queries) if q.database == mine.database]
-        have = {query_key(q.database, q.query) for q in queries}
-        if query_key(mine.database, mine.query) in have:
-            continue
-        if len(same) >= MAX_QUERIES_PER_DATABASE:
-            continue
-        kept = mine.model_copy(update={"check": None})
-        queries.insert(same[-1] + 1 if same else len(queries), kept)
+    mine: dict[str, list[PlannedQuery]] = {}
+    for query in own_queries(previous):
+        mine.setdefault(query.database, []).append(query.model_copy(update={"check": None}))
+    if not mine:
+        return draft
+    order = list(dict.fromkeys([q.database for q in draft.queries] + list(mine)))
+    queries: list[PlannedQuery] = []
+    for database in order:
+        own = mine.get(database, [])
+        theirs = {query_key(q.database, q.query) for q in own}
+        agents = [
+            q
+            for q in draft.queries
+            if q.database == database and query_key(q.database, q.query) not in theirs
+        ]
+        room = max(0, MAX_QUERIES_PER_DATABASE - len(own))
+        queries += [*agents[:room], *own]
     return draft.model_copy(update={"queries": tuple(queries)})
 
 

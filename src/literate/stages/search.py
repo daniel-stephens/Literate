@@ -292,8 +292,8 @@ def repeat_rules() -> list[dict[str, Any]]:
 
 def plan_rules(databases: Sequence[str]) -> dict[str, Any]:
     """The agent's output rules for a plan over the available ``databases``: a query for each
-    (:func:`coverage_rules`) and no ``*`` where the database takes none
-    (:func:`truncation_rules`)."""
+    (:func:`coverage_rules`), at most one on any database (:func:`repeat_rules`) and no ``*``
+    where the database takes none (:func:`truncation_rules`)."""
     rules = coverage_rules(databases) or {"properties": {"queries": {"allOf": []}}}
     rules["properties"]["queries"]["allOf"] += repeat_rules()  # whatever is available (#595)
     per_query = truncation_rules(databases)
@@ -667,7 +667,8 @@ def _latest(store: Store) -> QueryPlan | None:
         return None
     try:
         return plan_from_yaml(latest[1])
-    except QueryPlanError:
+    except QueryPlanError as exc:  # said, not hidden: the person's own queries cannot be kept
+        _log.warning("plan v%s cannot be read, so no query is carried over: %s", latest[0], exc)
         return None
 
 
