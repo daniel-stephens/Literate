@@ -62,7 +62,7 @@ function savedLayout(): Layout {
 export default function ReviewPage({ slug, person, status, revision, onChanged, active = true, onUnsaved }: Props) {
   // what an action or a finished run said (a failure, or what to do next); a failed load is
   // `loaded.error`
-  const [said, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<ReviewChip | null>(null);
   const [open, setOpen] = useState<CellRef | null>(null);
@@ -122,7 +122,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(
+    setSaid(
       message && message.includes("needs_verification")
         ? "The agent answered the calibration papers. Check every answer on the calibration papers (marked Calibration), or give it again where asked, then run the agent again for the rest."
         : message,
@@ -180,7 +180,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
     if (!open) return;
     const done = open;
     setBusy(true);
-    setError(null);
+    setSaid(null);
     setRefused(null);
     try {
       await work();
@@ -323,11 +323,11 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
           busy={busy}
           running={jobId !== null}
           onRun={() => {
-            setError(null);
+            setSaid(null);
             api
               .run(slug, "review")
               .then((job) => setJobId(job.job_id))
-              .catch((err: Error) => setError(err.message));
+              .catch((err: Error) => setSaid(err.message));
           }}
           onSubmit={() => {
             setBusy(true);
@@ -337,7 +337,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
                 setNotice("Submitted. Approve the review below.");
                 onChanged();
               })
-              .catch((err: Error) => setError(err.message))
+              .catch((err: Error) => setSaid(err.message))
               .finally(() => setBusy(false));
           }}
         />

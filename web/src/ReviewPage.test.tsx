@@ -155,7 +155,7 @@ describe("Review page", () => {
         : good(url, init),
     ));
     rerender(show(1));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("the database is away");
     expect(screen.getByRole("region", { name: "Answers" })).toBeInTheDocument();
     vi.stubGlobal("fetch", good);
     rerender(show(2));
