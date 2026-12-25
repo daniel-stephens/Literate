@@ -237,10 +237,69 @@ def _end(
         row.state, row.error, row.result, row.ended = state, error, result, timezone.now()
         row.save(update_fields=["state", "error", "result", "ended"])
 
+    appended = saved = False
     try:
-        _retrying(f"writing the end of {row.job_id}", append)
-    finally:
-        _retrying(f"ending the row of {row.job_id}", save)
+        try:
+            _retrying(f"writing the end of {row.job_id}", append)
+            appended = True
+        finally:
+            _retrying(f"ending the row of {row.job_id}", save)
+            saved = True
+    except Exception:
+        # the database stayed away past every retry: this process still knows how the job ended,
+        # so it keeps trying what is left of the two writes
+        _end_later(row, None if appended else append, None if saved else save)
+        raise
+
+
+LATE_RETRY_SECONDS = 60.0
+"""How long :func:`_end_later` waits between its tries."""
+LATE_RETRIES = 120
+"""How many times it tries (two hours): past that the row is left to :func:`recover`."""
+
+
+def _end_later(
+    row: m.JobRow, append: Callable[[], None] | None, save: Callable[[], None] | None
+) -> threading.Thread | None:
+    """Keep trying to write what :func:`_end` could not (#513): a daemon thread that, every
+    :data:`LATE_RETRY_SECONDS`, writes the end event (``append``) and ends the row (``save``),
+    whichever is still owed, once the database is back. It stops at the first success, after
+    :data:`LATE_RETRIES` tries, or, when the row is owed, as soon as the row is no longer
+    ``running`` (recovery, or this process's next job, ended it as cut off).
+
+    Without it a job that outlived a long outage left its project busy until its pool process
+    took another job, which never comes if that project is the only one at work; and a job whose
+    row ended without its event kept a log with no end for it."""
+    if LATE_RETRIES < 1 or (append is None and save is None):
+        return None
+
+    def work() -> None:
+        try:
+            for _ in range(LATE_RETRIES):
+                time.sleep(LATE_RETRY_SECONDS)
+                try:
+                    running = m.JobRow.objects.filter(pk=row.pk, state=RUNNING).exists()
+                    if save is not None and not running:
+                        return  # ended elsewhere: nothing is written over that
+                    if append is not None:
+                        append()
+                    if save is not None:
+                        save()
+                except Exception:
+                    log.exception("the end of %s still cannot be written", row.job_id)
+                    with contextlib.suppress(Exception):
+                        connections.close_all()
+                else:
+                    log.warning("the end of %s was written late", row.job_id)
+                    return
+            log.error("the end of %s was never written: left to recovery", row.job_id)
+        finally:
+            with contextlib.suppress(Exception):
+                connections.close_all()
+
+    thread = threading.Thread(target=work, name=f"end-{row.job_id}", daemon=True)
+    thread.start()
+    return thread
 
 
 @app.task(name="literate.run_job")  # type: ignore[misc]  # Celery is untyped
@@ -312,9 +371,10 @@ def _cut_off(row: m.JobRow, reason: str) -> bool:
     """End a ``running`` row whose process is gone; whether the job was cut off. The row is
     claimed first (``FOR UPDATE SKIP LOCKED``, then checked still ``running``), so two processes
     never record it twice. If its end event was written before the process stopped, the row
-    ends as that event says (``False``), and a cut-off recorded only in part fails its checkpoint
-    now; otherwise the job is recorded as cut off (:func:`~literate.api.jobs.record_cut_off`)
-    and the row ends ``failed``."""
+    ends as that event says (``False``), and a failure recorded only in part (a cut-off, or a
+    job's own error whose process stopped before the checkpoint was failed) fails its checkpoint
+    now with the event's error; otherwise the job is recorded as cut off
+    (:func:`~literate.api.jobs.record_cut_off`) and the row ends ``failed``."""
     with transaction.atomic():
         claimed = (
             m.JobRow.objects.select_for_update(skip_locked=True)
@@ -328,8 +388,10 @@ def _cut_off(row: m.JobRow, reason: str) -> bool:
         ended = _ending(store, claimed.job_id)
         if ended is not None:
             error = ended.data.get("error")
-            if ended.kind == JOB_FAILED and error == reason:
-                fail_drafting(store, claimed.kind, claimed.stage, reason)
+            if ended.kind == JOB_FAILED and error:
+                # the end was recorded only in part: nothing says its checkpoint was failed, so
+                # it is failed now with the event's own error, whatever that was (#513)
+                fail_drafting(store, claimed.kind, claimed.stage, str(error))
             state = DONE if ended.kind == JOB_DONE else FAILED
             claimed.state, claimed.error, claimed.ended = state, error, timezone.now()
             claimed.save(update_fields=["state", "error", "ended"])
