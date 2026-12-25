@@ -25,6 +25,12 @@ says in the chat what to change, the agent restates the corrected point, updates
 asks its question again, and that repeat does not count as a new question. A turn that checks in,
 offers the draft, or has nothing to restate (an empty ``confirm``) asks at once.
 
+The interview shows what it rests on: a summary line and a restatement may quote the person's own
+words, kept only when they are found in the person's messages (:func:`_found_quote`), so a quote is
+never the agent's paraphrase. A round's first question says why it is asked and gives a sample
+answer. Asked for its view ("anything you recommend?"), the agent is told to give one; that is
+asked in the prompt, not enforced in code (#697).
+
 :func:`open_interview` starts the conversation for the person (H9-1d): before they have said
 anything, it posts a fixed first question (what the review is for), so the chat never opens empty.
 It costs no model call and counts as the interview's first question.
@@ -59,7 +65,9 @@ QUESTION_LIMIT = 10
 """Questions the interview may ask before it must ask whether it has enough to draft."""
 EXTRA_QUESTIONS = 5
 """Further questions allowed once the person has answered that check-in."""
-CHECK_IN_QUESTION = "Do I have enough to draft the protocol now?"
+CHECK_IN_QUESTION = (
+    "Do I have enough to draft the protocol now, or is there anything else worth adding?"
+)
 """The question a turn that must check in asks, whatever the agent wrote, so it cannot ask more."""
 OPENING_MESSAGES: tuple[str, ...] = (
     "Let's pin down what this review should do. I'll ask one question at a time.",
@@ -90,12 +98,17 @@ _UNSET = re.compile(
 )
 """A whole value that only says nothing is known yet; a real answer that starts so is kept."""
 MAX_REPLY = 4000
+MAX_QUOTE = 300
+"""The longest quote of the person's words kept with a summary line or a restatement."""
 
 INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "confirm": {"type": "string", "maxLength": MAX_REPLY},
-        "question": {"type": "string", "minLength": 1, "maxLength": 600, "pattern": r"\S"},
+        "confirm_quote": {"type": "string", "maxLength": MAX_QUOTE},
+        "question": {"type": "string", "minLength": 1, "maxLength": 900, "pattern": r"\S"},
+        "why": {"type": "string", "maxLength": 300},
+        "example": {"type": "string", "maxLength": 300},
         "understanding": {
             "type": "array",
             "maxItems": MAX_ITEMS,
@@ -104,14 +117,23 @@ INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "label": {"type": "string", "minLength": 1, "maxLength": 60},
                     "value": {"type": "string", "minLength": 1, "maxLength": 400},
+                    "quote": {"type": "string", "maxLength": MAX_QUOTE},
                 },
-                "required": ["label", "value"],
+                "required": ["label", "value", "quote"],
                 "additionalProperties": False,
             },
         },
         "ready": {"type": "boolean"},
     },
-    "required": ["confirm", "question", "understanding", "ready"],
+    "required": [
+        "confirm",
+        "confirm_quote",
+        "question",
+        "why",
+        "example",
+        "understanding",
+        "ready",
+    ],
     "additionalProperties": False,
 }
 
@@ -129,10 +151,18 @@ they will accept. Above all, establish:
 Then, as needed: the review's limits (years, languages, populations, settings), the kinds of work
 that count (datasets, benchmarks, empirical studies, surveys) and what to exclude.
 
-Ask exactly one short question per turn: the one that matters most now, built on the person's last
-answer, following "# Method" below. Turn a vague aim into a research question the review can
-answer, and a research question into things that can be found in a paper. Do not ask what the
-person already said or what their documents answer. Never invent a value the person has not given.
+Ask one question per turn: the round of "# Method" below that matters most now, built on the
+person's last answer, with its checklist; or a single follow-up when an answer was vague. Turn a
+vague aim into a research question the review can answer, and a research question into things that
+can be found in a paper. Do not ask what the person already said or what their documents answer.
+Never invent a value the person has not given.
+
+Make every question understandable on its own, by someone who has not reread the conversation:
+plain words, a full sentence, no fragments of earlier wording in quotation marks, no jargon the
+person has not used. When the person is unsure, rejects a wording, or asks you to rewrite
+something, do not ask them to say what is wrong with it: offer two or three complete alternatives,
+each a plain sentence on its own numbered line ("1. …"), and invite them to pick one, combine them,
+or say it in their own words.
 
 You may ask at most {QUESTION_LIMIT} questions. After the {QUESTION_LIMIT}th is answered, ask
 whether you have enough to draft the protocol. If the person says no, you may ask at most
@@ -144,21 +174,38 @@ took from the person's last message so they can say whether you got it right: th
 first, is asked "Is that right?", and sees your question only after they agree. Restate only when
 their message says something new about the review. When it does not (a yes or no, "not really",
 "I'm not sure", a request to rewrite), set "confirm" to "" and your question is shown at once:
-never restate a no, and never ask them to confirm what they just confirmed. If their last message
+never restate a no, and never ask them to confirm what they just confirmed. Talk like a colleague,
+not a form: when the person asks you something (what you recommend, what a term means, which option
+you would pick), answer it in "confirm" in one or two plain sentences with the reason, ending with
+a short question such as "Shall we go with that?"; never answer a question with another list of
+options. What you recommended is your choice until they agree: add it to "understanding" only once
+they have said yes. "confirm_quote" is the words
+from the person's messages your restatement rests on, copied exactly (a short phrase or sentence),
+shown with it so they see what you took it from; "" when there is none. If their last message
 corrects your restatement, or changes anything they said earlier, do not start over: restate the
 corrected point in "confirm", update "understanding", and ask your last question again, word for
-word, unless the correction answers it. "question" is your next question, a single short question
-that moves the interview on; it never asks again whether a restatement is right. When "ready" is
+word, unless the correction answers it. "question" is your next question: one plain sentence,
+followed by the round's checklist ("- …" lines, at most four) or, when you offer alternatives, by
+up to three numbered lines; it moves the interview on and never asks again whether a restatement
+is right. "why" is one plain sentence on why the answer matters for the review, and "example" a
+short sample answer in the person's field showing the kind of detail that helps; give both only
+with the first question of a round, and "" for a follow-up, a list of alternatives, a
+recommendation or a check-in. When "ready" is
 true, it is whether you have enough to draft the protocol now, and it is asked at once. Once the
 person has said yes to that, or you may not ask more, the person is shown an offer to draft
 instead of your question, so do not ask anything in "confirm" either. Do not paste the summary
 into either, as the person sees "understanding" beside the chat.
 
 Keep "understanding" as the full, current summary of what the person has told you so far, as short
-label/value pairs, using the summary labels "# Method" names; leave a label out until the person
-has given it (never "not set" or "unknown"), and revise it as answers come in. Set "ready" to true
-when you know what "# Method" says is enough to draft, or when "# Questions so far" says you must
-check in; then your question is whether to draft now. If the person answers that with no, set
+label/value pairs, using the summary labels "# Method" names, each with "quote": the person's own
+words it rests on, copied exactly from one of their messages (a short phrase or sentence, never
+your wording, never "Yes, that's right."), or "" when it rests on no single message. Leave a label
+out until the person has given it (never "not set" or "unknown"), and revise it as answers come
+in. Set "ready" to true when you know what "# Method" says is enough to draft, or when
+"# Questions so far" says you must check in; then your question is whether to draft now, and
+whether there is anything else worth adding. Before that check-in, unless they have already offered
+more, ask once whether there is other information worth adding, as "# Method" describes. If the
+person answers that with no, set
 "ready" to false and ask what is missing, within the limit. You do not draft here: the person
 starts the draft. Submit with submit_output."""
 
@@ -173,7 +220,9 @@ seen it yet:
 {question}
 If their message agrees with your restatement (a yes), set "confirm" to "" and ask this question,
 word for word. If it corrects you, restate the corrected point in "confirm" and ask this question
-again, word for word, unless the correction answers it."""
+again, word for word, unless the correction answers it. If instead they ask you something (what
+you would recommend, what a term means), answer about the point you restated, which is what they
+are looking at, never about this question, and keep this question as your "question"."""
 """Added to the system prompt when the person writes while a question is held, with the question:
 it is in no chat message, so the agent would otherwise not know what to ask again."""
 _NO_QUESTION = {"pattern": f"^[{_CLOSERS}]*$|[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$"}
@@ -194,6 +243,11 @@ _AFTER_CHECK_IN_RULES: dict[str, Any] = {
 :data:`OFFER_TO_DRAFT`, so ``confirm`` may not carry a question either."""
 
 
+_LEAD_IN = re.compile(r"^(?:for example|for instance|e\.g\.|example|why i ask|why)\s*[:,]\s*", re.I)
+"""A label the agent may put before "why" or "example", which the chat already shows."""
+_QUOTE_MARKS = "\"' \u201c\u201d\u2018\u2019"
+
+
 class UnderstoodItem(BaseModel):
     """One line of the interview's summary."""
 
@@ -201,6 +255,9 @@ class UnderstoodItem(BaseModel):
 
     label: str
     value: str
+    quote: str = ""
+    """The person's own words this line rests on, exactly as they wrote them in the interview;
+    empty when the agent gave none that could be found in their messages."""
 
 
 class InterviewReply(BaseModel):
@@ -271,6 +328,7 @@ def scoping_interview(
     if held is not None and not check_in:
         # the person wrote instead of pressing yes: the agent has not shown this question yet
         system += _HELD_NOTE.format(question=held)
+    last_asked = _last_question(events)
     task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CHECKPOINT,
@@ -315,14 +373,40 @@ def scoping_interview(
             confirm = f"{confirm} {CONFIRM_CHECK}"
         posted = [confirm] if pending else [t for t in (confirm, question) if t]
         # not counted: a check-in, and the last question asked again after a correction
-        asked = not ready and _is_new_question(question, _last_question(events))
+        asked = not ready and _is_new_question(question, last_asked)
+        # a check-in or an offer to draft explains itself
+        why = None if ready else _explained(result.output.get("why"))
+        example = None if ready else _explained(result.output.get("example"))
+        if held is not None and not ready and not _is_new_question(question, held):
+            # the held question, asked now by the model: it keeps the explanation it was held with
+            why = why or events[-1].data.get("pending_why")
+            example = example or events[-1].data.get("pending_example")
+        said = [m.text for m in store.read("chat") if _is_answer(m)]  # this turn's included
         items = tuple(
-            UnderstoodItem(**item)
+            UnderstoodItem(
+                label=item["label"],
+                value=item["value"],
+                quote=_found_quote(str(item.get("quote", "")), said),
+            )
             for item in result.output["understanding"]
             if not _UNSET.match(item["value"])  # a placeholder is not something understood
         )
-        for said in posted:
-            store.append("chat", ChatMessage(role="agent", text=said, stage=CHECKPOINT))
+        confirm_quote = _found_quote(str(result.output.get("confirm_quote", "")), said)
+        if _flat(confirm_quote) == _flat(text):
+            confirm_quote = ""  # the whole of what they just wrote, right above: no echo
+        for n, line in enumerate(posted):
+            restating = bool(confirm) and n == 0  # the restatement, when there is one, is first
+            store.append(
+                "chat",
+                ChatMessage(
+                    role="agent",
+                    text=line,
+                    stage=CHECKPOINT,
+                    quote=(confirm_quote or None) if restating else None,
+                    why=None if restating else why,
+                    example=None if restating else example,
+                ),
+            )
         store.append(
             "events",
             Event(
@@ -335,6 +419,8 @@ def scoping_interview(
                     "asked": asked,
                     "question": question,
                     **({"pending": pending} if pending else {}),
+                    **({"pending_why": why} if pending and why else {}),
+                    **({"pending_example": example} if pending and example else {}),
                 },
             ),
         )
@@ -440,7 +526,17 @@ def confirm_answer(flow: ProjectFlow, by: str) -> str | None:
         return None
     store.append("events", Event(kind=CONFIRMED, stage=CHECKPOINT, by=by))
     store.append("chat", ChatMessage(role="user", text=CONFIRM_REPLY, stage=CHECKPOINT))
-    store.append("chat", ChatMessage(role="agent", text=question, stage=CHECKPOINT))
+    held = _interview_events(store)[-1].data  # the turn that holds the question
+    store.append(
+        "chat",
+        ChatMessage(
+            role="agent",
+            text=question,
+            stage=CHECKPOINT,
+            why=held.get("pending_why"),
+            example=held.get("pending_example"),
+        ),
+    )
     return question
 
 
@@ -599,7 +695,51 @@ def _scoping_chat(store: Store) -> list[ChatMessage]:
 
 
 def _lines(items: tuple[UnderstoodItem, ...]) -> str:
-    return "\n".join(f"- {item.label}: {item.value}" for item in items)
+    return "\n".join(
+        f"- {item.label}: {item.value}"
+        + (f' (the person said: "{item.quote}")' if item.quote else "")
+        for item in items
+    )
+
+
+def _is_answer(message: ChatMessage) -> bool:
+    """One of the person's own messages in the interview (their yes to a restatement aside)."""
+    return message.stage == CHECKPOINT and message.role == "user" and message.text != CONFIRM_REPLY
+
+
+def _explained(value: object) -> str | None:
+    """The agent's "why" or "example" without a label it may have put first; ``None`` if empty."""
+    return _LEAD_IN.sub("", str(value or "").strip()) or None
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split()).casefold().strip(_QUOTE_MARKS + ".")
+
+
+def _found_quote(quote: str, said: list[str]) -> str:
+    """``quote`` as the person wrote it, when it is in one of their messages (spacing, case, the
+    kind of apostrophe or quote mark, and surrounding quote marks aside) as whole words;
+    otherwise "": a quote is never the agent's own wording."""
+    words = quote.strip(_QUOTE_MARKS).split()
+    if len(" ".join(words)) < 3:
+        return ""
+    pattern = re.compile(
+        r"(?<!\w)" + r"\s+".join(_same_marks(word) for word in words) + r"(?!\w)", re.IGNORECASE
+    )
+    for text in said:
+        found = pattern.search(" ".join(text.split()))
+        if found:
+            return found.group(0)  # the person's exact words, not the agent's copy of them
+    return ""
+
+
+def _same_marks(word: str) -> str:
+    """A pattern for ``word`` in which a straight or curly apostrophe, or quote mark, matches
+    either kind."""
+    kinds = ("'\u2018\u2019", '"\u201c\u201d')
+    return "".join(
+        next((f"[{marks}]" for marks in kinds if char in marks), re.escape(char)) for char in word
+    )
 
 
 def _as_message(message: ChatMessage) -> Message:

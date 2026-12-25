@@ -46,8 +46,13 @@ def test_talk_then_draft_then_revise(
         FakeTurn.final(
             {
                 "confirm": "Noted.",
+                "confirm_quote": "Benchmarks",
                 "question": "Which years?",
-                "understanding": [{"label": "Topic", "value": "Multi-party QA"}],
+                "why": "Years bound the search.",
+                "example": "2020 to date.",
+                "understanding": [
+                    {"label": "Topic", "value": "Multi-party QA", "quote": "benchmarks"}
+                ],
                 "ready": False,
             }
         )
@@ -58,7 +63,7 @@ def test_talk_then_draft_then_revise(
     assert talked.json()["pending"] == "Which years?"
     assert talked.json()["questions_asked"] == 1 and talked.json()["question_limit"] == 10
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json() == {
-        "understanding": [{"label": "Topic", "value": "Multi-party QA"}],
+        "understanding": [{"label": "Topic", "value": "Multi-party QA", "quote": "Benchmarks"}],
         "ready": False,
         "pending": True,
         "questions_asked": 1,
@@ -74,6 +79,13 @@ def test_talk_then_draft_then_revise(
         ("user", "Yes, that's right."),
         ("agent", "Which years?"),
     ]
+    # the question explains itself; the restatement's quote is left off here, since it would only
+    # repeat the person's whole message
+    assert (messages[-1]["why"], messages[-1]["example"]) == (
+        "Years bound the search.",
+        "2020 to date.",
+    )
+    assert messages[-3]["text"] == "Noted. Is that right?" and messages[-3]["quote"] is None
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json()["pending"] is False
     events = backend.open("demo").read("events")
     assert [e.by for e in events if e.kind == "scoping.confirmed"] == [TEST_USER]  # the session's

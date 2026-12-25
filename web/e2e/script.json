@@ -36,8 +36,11 @@
     "stage": "scoping",
     "output": {
       "confirm": "A map of how LLMs are evaluated on long documents.",
+      "confirm_quote": "",
       "question": "Which years should the review cover?",
-      "understanding": [{"label": "Topic", "value": "LLM evaluation on long documents"}],
+      "why": "The years bound what is searched and screened.",
+      "example": "2020 to date.",
+      "understanding": [{"label": "Topic", "value": "LLM evaluation on long documents", "quote": "evaluated on long documents"}],
       "ready": false
     }
   },
