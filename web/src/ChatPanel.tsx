@@ -5,7 +5,7 @@
 // answers and may propose a command; it never runs it.
 import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
-import { CanWrite } from "./access";
+import { CanWrite, cannot, READ_ONLY } from "./access";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { stageOf } from "./stages";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "./api";
@@ -324,7 +324,7 @@ export default function ChatPanel({
     event?.preventDefault();
     if (sending || jobId !== null || text.trim() === "") return;
     if (revisable && !named) {
-      setError("Enter your name above to ask for changes to the draft.");
+      setError(cannot("ask for changes to the draft"));
       return;
     }
     const message = text;
@@ -553,7 +553,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 disabled={!named || confirming}
-                title={named ? undefined : "Enter your name above to answer"}
+                title={named ? undefined : cannot("answer")}
                 onClick={() => void confirm()}
               >
                 Yes, that&apos;s right
@@ -657,7 +657,7 @@ export default function ChatPanel({
                   title={
                     named
                       ? "Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
-                      : "Enter your name above to attach documents"
+                      : cannot("attach documents")
                   }
                   onClick={() => picker.current?.click()}
                 >
@@ -695,7 +695,7 @@ export default function ChatPanel({
               type="submit"
               className={scoping && ready ? "secondary" : undefined}
               disabled={sending || jobId !== null || text.trim() === "" || (revisable && !named)}
-              title={revisable && !named ? "Enter your name above to ask for changes" : undefined}
+              title={revisable && !named ? cannot("ask for changes") : undefined}
             >
               {sending
                 ? "Waiting for the reply…"
@@ -756,7 +756,7 @@ function AttachedList({
             className="icon"
             aria-label={`Remove ${a.name}`}
             disabled={!named}
-            title={named ? "The agent stops reading it; a copy is kept in the review's record" : "Enter your name above"}
+            title={named ? "The agent stops reading it; a copy is kept in the review's record" : READ_ONLY}
             onClick={() => onDetach(a.name)}
           >
             ×

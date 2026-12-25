@@ -8,7 +8,7 @@ import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
-import { useCanAct, type Role } from "./access";
+import { useCanAct, type Role, cannot } from "./access";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
@@ -204,12 +204,13 @@ function LlmModal({
   // image and audio models too)
   const listed = local ? (check?.active ? check.models : []) : (info?.models ?? []).map((m) => m.id);
 
-  /** Drop the shown result, and any test still running for the old provider or address. */
+  /** Drop the shown result or failure, and any test still running for the old provider or address. */
   function forget() {
     latest.current += 1;
     asked.current = "";
     setCheck(null);
     setTesting(false);
+    setError(null); // a failed test was of the old provider or address too
   }
 
   /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
@@ -400,7 +401,7 @@ function LlmModal({
           {error}
         </p>
       )}
-      {!named && <p className="error">Enter your name above to change the connection.</p>}
+      {!named && <p className="hint">{cannot("change the connection")}</p>}
       <div className="modal-actions">
         <button type="button" className="secondary" disabled={testing || connection !== null} onClick={() => void test()}>
           {testing ? "Testing…" : "Test connection"}

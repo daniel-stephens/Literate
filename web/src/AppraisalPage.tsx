@@ -8,7 +8,7 @@
 // An item the agent could not judge (H8-10) is a "Needs you" cell that opens straight on the
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
 import "./AppraisalPage.css";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -315,7 +315,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
                 {appraised > 0 && appraised < view.studies.length ? "Resume the appraisal agent" : "Run the appraisal agent"}
               </button>
             </div>
-            {!named && <p className="hint">Enter your name at the top to run the agent.</p>}
+            {!named && <p className="hint">{cannot("run the agent")}</p>}
           </section>
         ) : null)}
       {current && status.status !== "approved" && status.status !== "awaiting_review" && (
@@ -446,7 +446,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
               </tbody>
             </table>
           </div>
-          {editable && !named && <p className="hint">Enter your name at the top to confirm judgements.</p>}
+          {editable && !named && <p className="hint">{cannot("confirm judgements")}</p>}
           <p className="hint keys">
             Open a cell to see its quote in the paper. In the panel: <kbd>j</kbd> <kbd>k</kbd> next / previous judgement that
             needs you · <kbd>c</kbd> confirm · <kbd>Esc</kbd> close
@@ -823,7 +823,7 @@ function JudgementPanel({
                 </div>
               </form>
             )}
-            {!named && editable && <p className="hint">Enter your name at the top to confirm judgements.</p>}
+            {!named && editable && <p className="hint">{cannot("confirm judgements")}</p>}
           </section>
           <PaperSource
             slug={slug}

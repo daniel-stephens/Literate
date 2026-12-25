@@ -3,7 +3,8 @@
 // a search or a citation lookup are records only: the database gave no PDF, so the viewer links to
 // the source and to an open-access copy when the database named one.
 import { useEffect, useRef, useState } from "react";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
+import { onTop, TabEdge, useFocusBack, useTabInside } from "./components/focus";
 import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
 
@@ -27,6 +28,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const [pageText, setPageText] = useState("1");
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   // an abstract being typed: Escape and a click outside do not close the viewer and lose it
   const typing = useRef(false);
   // the abstract being typed lives here, so it survives a look at the PDF or Text tab
@@ -35,12 +37,15 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
     typing.current = draft !== null && draft.trim() !== (paper.abstract?.trim() ?? "");
   }, [draft, paper.abstract]);
 
+  // It is a modal panel: closing gives focus back to what opened it, and Tab stays inside (#762).
+  useFocusBack();
+  useTabInside(panel, close);
   // once, when the viewer opens: a parent's re-render must not take the focus from the abstract box
   useEffect(() => close.current?.focus(), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !typing.current) onClose();
+      if (event.key === "Escape" && !typing.current && onTop(panel.current)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -101,12 +106,15 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   return (
     <div className="viewer-backdrop" onClick={() => !typing.current && onClose()}>
       <aside
+        ref={panel}
         className="viewer"
         role="dialog"
         aria-modal="true"
         aria-label={paper.title}
         onClick={(event) => event.stopPropagation()}
       >
+        {/* the PDF is a frame: Tab out of it is the browser's, and these turn it round (focus.ts) */}
+        <TabEdge box={panel} />
         <header className="viewer-head">
           <div>
             <h2>{paper.title}</h2>
@@ -191,7 +199,12 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             {error}
           </p>
         )}
-        <div className="viewer-body">
+        {/* on the Text and Details tabs the body scrolls and may hold no control: a stop of its own,
+            so the keyboard can reach it and scroll */}
+        <div
+          className="viewer-body"
+          {...(tab === "pdf" ? {} : { tabIndex: 0, role: "region", "aria-label": `${tab === "text" ? "Text" : "Details"} of ${paper.title}` })}
+        >
           {tab === "pdf" && (
             <iframe
               key={page}
@@ -260,6 +273,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             </div>
           )}
         </div>
+        <TabEdge box={panel} end />
       </aside>
     </div>
   );
@@ -327,7 +341,7 @@ function AbstractSection({
         </label>
         <p className="hint">Paste it from the paper or the publisher's page. It is saved with your name.</p>
         <textarea id="abstract-text" rows={9} value={draft} autoFocus onChange={(e) => setDraft(e.target.value)} />
-        {!named && <p className="hint">Enter your name at the top of the page to save.</p>}
+        {!named && <p className="hint">{cannot("save")}</p>}
         {error && (
           <p className="error" role="alert">
             {error}

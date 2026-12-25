@@ -13,7 +13,7 @@ import ReportingDetails from "./ReportingDetails";
 import SynthesisPlanPanel from "./SynthesisPlanPanel";
 import { CostEstimate } from "./CostEstimate";
 import { useJob } from "./useJob";
-import { useCanAct } from "./access";
+import { useCanAct, READ_ONLY } from "./access";
 
 interface Props {
   slug: string;
@@ -107,7 +107,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
                       : "Write a new report"}
             </button>
           </div>
-          {!named && <p className="hint">Enter your name above first.</p>}
+          {!named && <p className="hint">{READ_ONLY}</p>}
           {blocked !== null && !running && (
             <p className="hint" data-testid="synthesis-blocked">
               The report waits for the synthesis plan: {blocked}.
