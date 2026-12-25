@@ -1,7 +1,7 @@
 // A dialog over the page (H14-2c1): the backdrop, the box with its heading, and the keyboard and
 // pointer rules every dialog shares. Escape or a click on the backdrop closes it; Tab stays inside
 // it (the page behind is not reachable while it is open, #593); the cursor starts on the heading
-// unless the caller puts it in a field.
+// unless the caller puts it in a field, and goes back to where it was when the dialog closes.
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
 import "./Dialog.css";
 
@@ -38,7 +38,8 @@ interface Props {
   onClose: () => void;
   /** Given, the dialog is a form and this is its submit handler. */
   onSubmit?: (event: FormEvent) => void;
-  /** The caller puts the cursor in a field of its own; otherwise it starts on the heading. */
+  /** The caller puts the cursor in a field of its own; otherwise, or if that field cannot take
+   * it, it starts on the heading. */
   ownFocus?: boolean;
   children: ReactNode;
 }
@@ -51,8 +52,26 @@ export default function Dialog({ title, wide = false, busy = false, onClose, onS
   const heading = useRef<HTMLHeadingElement>(null);
   const pressedOutside = useRef(false); // a selection dragged out of the dialog must not close it
 
+  // Closing gives focus back to what had it when the dialog opened (the button that opened it),
+  // if that is still on the page. First among the effects, so it sees the opener, not the heading.
   useEffect(() => {
-    if (!ownFocus) heading.current?.focus();
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ownFocus) {
+      heading.current?.focus();
+      return;
+    }
+    // the caller's field may be disabled and refuse the cursor: then the heading takes it, so
+    // focus is never left on the page behind. After this render's effects, the caller's included.
+    const check = setTimeout(() => {
+      if (!box.current?.contains(document.activeElement)) heading.current?.focus();
+    }, 0);
+    return () => clearTimeout(check);
   }, [ownFocus]);
 
   // On the window, not the box: Tab must be caught also when focus has fallen out of the dialog

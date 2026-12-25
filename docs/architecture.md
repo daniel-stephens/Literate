@@ -1148,10 +1148,13 @@ first control or the heading to the last, so the page behind is never reached (#
 the window, so Tab is also caught when focus has fallen out of the dialog (the button just pressed
 was disabled or removed, or plain text was clicked); a radio group counts as one stop, as in a
 browser. Escape or a click on the backdrop closes it; a selection that starts inside and ends on the
-backdrop does not, and nothing closes it while `busy`. With `onSubmit` it is a form. The caller
-returns focus to the button that opened it, and renders it through a portal when it is opened from
-inside the header. Every dialog uses it (Attempts, model connections, Feedback, LLM connection,
-databases, budget: H14-2c1, H14-2c2); a new dialog should too.
+backdrop does not, and nothing closes it while `busy`. With `onSubmit` it is a form. Closing gives
+focus back to what had it when the dialog opened (the button that opened it); if the caller's own
+field cannot take the cursor (it is disabled), the heading takes it. A caller renders the dialog
+through a portal when it is opened from inside the header. Every centred dialog uses it (Attempts,
+model connections, Feedback, LLM connection, databases, budget: H14-2c1, H14-2c2); a new dialog
+should too. The side panels (the paper viewer, the evidence panel, the appraisal judgement panel)
+are dialogs to a screen reader as well and do not yet keep Tab inside (#762).
 
 **Styles (H14-2d0).** A component's styles go in a stylesheet next to it, imported at the top of
 the component: `Thing.css` beside `Thing.tsx`, with `import "./Thing.css";`. A new page should not

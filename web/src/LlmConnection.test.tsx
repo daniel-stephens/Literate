@@ -90,7 +90,7 @@ describe("LlmConnection", () => {
     expect(checks).toHaveLength(2);
   });
 
-  it("keeps Tab inside the LLM connection dialog (H14-2c2)", async () => {
+  it("keeps Tab inside the LLM connection dialog, and gives focus back on Escape (H14-2c2)", async () => {
     stub(DEFAULT_CONFIG, () => answer());
     render(<LlmConnection slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
@@ -103,6 +103,10 @@ describe("LlmConnection", () => {
         expect(dialog).toContainElement(document.activeElement as HTMLElement);
       }
     }
+    // Escape closes it and gives the cursor back to the button that opened it
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change…" })).toHaveFocus();
   });
 
   it("connects a local LLM from the modal: address, test, model from the list, save", async () => {

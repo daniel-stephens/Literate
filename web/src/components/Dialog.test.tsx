@@ -155,6 +155,52 @@ describe("Dialog (H14-2c1)", () => {
     expect(screen.getByRole("button", { name: "Last" })).toHaveFocus();
   });
 
+  it("gives focus back to the button that opened it when it closes", async () => {
+    function Opener() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          {open && (
+            <Dialog title="Settings" onClose={() => setOpen(false)}>
+              <button type="button">Inside</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<Opener />);
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
+  });
+
+  it("puts the cursor on the heading when the caller's own field cannot take it", async () => {
+    function Caller() {
+      const field = React.useRef<HTMLInputElement>(null);
+      React.useEffect(() => {
+        field.current?.focus(); // disabled: refused
+      }, []);
+      return (
+        <Dialog title="Budget" ownFocus onClose={() => {}}>
+          <input ref={field} aria-label="Amount" disabled />
+        </Dialog>
+      );
+    }
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Caller />
+      </>,
+    );
+    await screen.findByRole("dialog", { name: "Budget" });
+    await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Budget" })).toHaveFocus());
+  });
+
   it("closes on Escape and on a click on the backdrop, not on a click inside", async () => {
     const onClose = show();
     await userEvent.click(screen.getByRole("button", { name: "First" }));

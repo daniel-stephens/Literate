@@ -110,7 +110,7 @@ describe("DatabaseConnection", () => {
     );
   });
 
-  it("keeps Tab inside the databases dialog (H14-2c2)", async () => {
+  it("keeps Tab inside the databases dialog, and gives focus back on Escape (H14-2c2)", async () => {
     stub(CONFIG);
     render(<DatabaseConnection slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Manage…" }));
@@ -123,6 +123,10 @@ describe("DatabaseConnection", () => {
         expect(dialog).toContainElement(document.activeElement as HTMLElement);
       }
     }
+    // Escape closes it and gives the cursor back to the button that opened it
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage…" })).toHaveFocus();
   });
 
   it("tests one database from the modal and keeps the others' answers", async () => {
