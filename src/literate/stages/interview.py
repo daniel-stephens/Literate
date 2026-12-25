@@ -163,6 +163,19 @@ check in; then your question is whether to draft now. If the person answers that
 starts the draft. Submit with submit_output."""
 
 _CLOSERS = "\\s)\\]\"'\u201d\u2019"  # space, bracket or closing quote
+_CLOSER_CHARS = " \t\n)]\"'\u201d\u2019"
+"""The same closers as plain characters, for ``str.rstrip``."""
+_HELD_NOTE = """
+
+# The question you are holding
+You restated the person's last answer and held this question until they agreed. They have not
+seen it yet:
+{question}
+If their message agrees with your restatement (a yes), set "confirm" to "" and ask this question,
+word for word. If it corrects you, restate the corrected point in "confirm" and ask this question
+again, word for word, unless the correction answers it."""
+"""Added to the system prompt when the person writes while a question is held, with the question:
+it is in no chat message, so the agent would otherwise not know what to ask again."""
 _NO_QUESTION = {"pattern": f"^[{_CLOSERS}]*$|[^?\uff1f{_CLOSERS}][{_CLOSERS}]*$"}
 """A ``confirm`` that is empty or does not end in a question mark, before any closing bracket or
 quote."""
@@ -245,13 +258,18 @@ def scoping_interview(
     system = INTERVIEW_PROMPT + "\n\n# Method\n" + method_for(store.meta.review_type, "interview")
     if documents:
         system += f"\n\n# The person's own documents\n{documents}"
-    events = _interview_events(store)  # one read for the summary and the count
+    recorded = store.read("events")  # one read: the summary, the count and a held question
+    events = [e for e in recorded if e.kind == UNDERSTOOD]
     summary = _latest_understanding(events)
     if summary:
         system += "\n\n# What you have understood so far\n" + _lines(summary)
     turns = _turns_asked(events)
     check_in = _must_check_in(turns)
     system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
+    held = _held_question(recorded, history)
+    if held is not None and not check_in:
+        # the person wrote instead of pressing yes: the agent has not shown this question yet
+        system += _HELD_NOTE.format(question=held)
     task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CHECKPOINT,
@@ -292,7 +310,7 @@ def scoping_interview(
         # the restatement first, on its own: the question waits for the person's yes. A check-in
         # or an offer to draft asks at once, and so does a turn with nothing to restate.
         pending = question if confirm and not ready else None
-        if pending and not confirm.endswith(("?", "\uff1f")):
+        if pending and not confirm.rstrip(_CLOSER_CHARS).endswith(("?", "\uff1f")):
             confirm = f"{confirm} {CONFIRM_CHECK}"
         posted = [confirm] if pending else [t for t in (confirm, question) if t]
         # not counted: a check-in, and the last question asked again after a correction
@@ -326,7 +344,8 @@ def scoping_interview(
             ready=ready,
             pending=pending,
             questions_asked=sum(turns) + asked,
-            question_limit=_question_limit([*turns, asked]),
+            # a question asked again is neither a new question nor a check-in: it adds no turn
+            question_limit=_question_limit([*turns, asked] if asked or ready else turns),
             stop_reason="completed",
             cost_usd=result.cost_usd,
         )
@@ -370,20 +389,25 @@ def _is_new_question(question: str, last: str | None) -> bool:
 
 
 def _normal(text: str) -> str:
-    return " ".join(text.lower().split()).rstrip("?. ")
+    return " ".join(text.lower().split()).rstrip("?\uff1f. ")
 
 
 def pending_question(store: Store) -> str | None:
     """The question the agent holds until the person confirms its restatement; ``None`` when there
     is none: it was confirmed, the person has written since, or the turn asked at once."""
-    events = store.read("events")
+    return _held_question(store.read("events"), _scoping_chat(store))
+
+
+def _held_question(events: list[Event], chat: list[ChatMessage]) -> str | None:
+    """The question the last interview turn of ``events`` holds, unless a later event confirmed
+    it or the person has written in ``chat`` (the scoping conversation) since."""
     at = next((n for n in range(len(events) - 1, -1, -1) if events[n].kind == UNDERSTOOD), None)
     if at is None or not isinstance(events[at].data.get("pending"), str):
         return None
     held = events[at]
     if any(e.kind == CONFIRMED for e in events[at + 1 :]):
         return None
-    if any(m.role == "user" and m.time > held.time for m in _scoping_chat(store)):
+    if any(m.role == "user" and m.time > held.time for m in chat):
         return None
     return str(held.data["pending"])
 
@@ -451,11 +475,18 @@ def open_interview(flow: ProjectFlow) -> tuple[str, ...] | None:
 
 
 def _turns_asked(events: list[Event]) -> list[bool]:
-    """Per interview turn, oldest first: whether it asked a question (``False``: a check-in)."""
-    return [
-        bool(e.data.get("asked", not e.data.get("ready", False)))  # events before H1-9a
-        for e in events
-    ]
+    """Per interview turn, oldest first: whether it asked a question (``False``: a check-in).
+
+    A turn that asked its last question again after a correction (H9-1d2) is neither, so it is
+    left out: it does not count toward the bound, and it is not taken for a check-in by the rules
+    that follow one."""
+    turns = []
+    for event in events:
+        ready = bool(event.data.get("ready", False))
+        asked = bool(event.data.get("asked", not ready))  # events before H1-9a have no "asked"
+        if asked or ready:
+            turns.append(asked)
+    return turns
 
 
 def questions_asked(store: Store) -> int:

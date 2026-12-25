@@ -687,3 +687,69 @@ def test_a_question_asked_again_after_a_correction_is_not_counted(
     # a different question is a new one
     _talk(flow, tracker, "LLM agents.", _said("Which years?"))
     assert questions_asked(flow.store) == 4
+
+
+def test_the_agent_is_shown_the_question_it_holds(flow: ProjectFlow, tracker: CostTracker) -> None:
+    # review of #673, R1-2: a held question is in no chat message, so the prompt carries it
+    open_interview(flow)
+    _talk(flow, tracker, "A NIST report.", _said("Who will read the report?"))
+    reply, runtime = _talk(flow, tracker, "yes", _turn("", "Who will read the report?"))
+    system = runtime.tasks[0].system
+    assert "# The question you are holding\n" in system
+    assert "They have not\nseen it yet:\nWho will read the report?\n" in system
+    assert "Who will read the report?" not in [m.content for m in runtime.tasks[0].messages]
+    # asked now, at once, and not counted a second time
+    assert reply.reply == "Who will read the report?" and reply.pending is None
+    assert reply.questions_asked == 2 and questions_asked(flow.store) == 2
+    # nothing is held any more, so the next turn is told of none
+    _, later = _talk(flow, tracker, "Policy staff.", _said("Which years?"))
+    assert "The question you are holding" not in later.tasks[0].system
+    confirm_answer(flow, by=HUMAN)
+    _, after_yes = _talk(flow, tracker, "Since 2020.", _said("Which agents?"))
+    assert "The question you are holding" not in after_yes.tasks[0].system
+
+
+def test_a_question_asked_again_is_not_taken_for_a_check_in(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #673, R1-1: repeat, then answer, then ready: the agent's own check-in is asked
+    open_interview(flow)
+    _talk(flow, tracker, "A blog post.", _said("Which agents?"))
+    confirm_answer(flow, by=HUMAN)
+    repeat, _ = _talk(flow, tracker, "No: a NIST report.", _said("Which agents?"))
+    assert (repeat.questions_asked, repeat.question_limit) == (2, 10)
+    reply, runtime = _talk(flow, tracker, "LLM agents.", _said("Shall I draft it?", ready=True))
+    assert reply.reply == "Noted.\n\nShall I draft it?"  # not the offer that follows a check-in
+    assert runtime.tasks[0].output_rules is None  # nor the rules of the turn after one
+    assert questions_asked(flow.store) == 2 and not must_check_in(flow.store)
+
+
+def test_a_held_question_at_the_limit_gives_way_to_the_check_in(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # decisions/660.md: counted when its turn is recorded, so the 10th, if the person writes
+    # instead of agreeing, is followed by the check-in and is not asked
+    _ask(flow, tracker, 10)
+    assert pending_question(flow.store) == "Question 9?" and must_check_in(flow.store)
+    reply, runtime = _talk(flow, tracker, "yes", _said("Enough?", ready=True))
+    assert reply.reply == "Noted.\n\n" + CHECK_IN_QUESTION
+    assert "The question you are holding" not in runtime.tasks[0].system
+    assert "Question 9?" not in [m.text for m in flow.store.read("chat")]
+
+
+@pytest.mark.parametrize(
+    "confirm", ["A NIST report (yes?)", "\u201cA NIST report?\u201d", "NIST\uff1f"]
+)
+def test_a_restatement_that_asks_inside_a_bracket_or_quote_is_left_as_it_is(
+    flow: ProjectFlow, tracker: CostTracker, confirm: str
+) -> None:
+    reply, _ = _talk(flow, tracker, "A report.", _turn(confirm, "Main question?"))
+    assert reply.reply == confirm and reply.pending == "Main question?"
+
+
+def test_a_full_width_question_mark_does_not_make_a_question_new(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _talk(flow, tracker, "A report.", _said("Main question?"))
+    _talk(flow, tracker, "No, a paper.", _said("Main question\uff1f"))
+    assert questions_asked(flow.store) == 1
