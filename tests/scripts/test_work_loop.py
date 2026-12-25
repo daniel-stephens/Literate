@@ -46,9 +46,12 @@ def test_collect_moves_notes_into_the_documents_and_removes_them(tmp_path: Path)
     (root / "decisions" / "30.md").write_text(ROW + "\n")
     earlier = ROW.replace("a decision", "an earlier decision")
     (root / "decisions" / "9.md").write_text(earlier + "\n")
-    assert notes.collect(root) == 4
+    (root / "changes" / "misc.md").write_text("- unnumbered\n")
+    assert notes.collect(root) == 5
     changelog = (root / "CHANGELOG.md").read_text()
-    assert changelog == "# Changelog\n\n## Unreleased\n- thirty\n- twelve\n- old entry\n"
+    assert changelog == (
+        "# Changelog\n\n## Unreleased\n- thirty\n- twelve\n- unnumbered\n- old entry\n"
+    )
     # the changelog reads newest first, the decision log oldest first (#638): 9 before 30
     log = (root / "docs" / "DECISIONS.md").read_text()
     assert log.endswith("|---|---|---|---|\n" + earlier + "\n" + ROW + "\n")

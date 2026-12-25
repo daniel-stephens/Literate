@@ -203,8 +203,9 @@ class GapResult(BaseModel):
     """Each gap as ``"<id> (<kind>): <missing>"``."""
     found: tuple[str, ...]
     """Ids of the planted library's gaps about the left-out topic. A gap is about the topic when
-    its ``missing`` text or its ``why`` has one of the topic's ``match`` terms, so a gap that
-    names the topic only in its rationale counts as found (``decisions/645.md``)."""
+    its ``missing`` text, its ``why`` or its search ``terms`` have one of the topic's ``match``
+    terms, so a gap that names the topic only in its rationale or its terms counts as found
+    (``decisions/645.md``)."""
     gap_found: bool
     in_full: bool
     """Whether the full library's analysis also raised the topic (then finding it says less)."""
