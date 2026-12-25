@@ -11,7 +11,6 @@ failure, writes only ``synthesis_plan.failed`` or ``certainty.failed`` with the 
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -36,7 +35,7 @@ from literate.core.synthesis_plan import (
     to_yaml,
     write_plan,
 )
-from literate.runtime.base import AgentRuntime, Message
+from literate.runtime.base import AgentRuntime, Message, schema_breach
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, data_text, record_agent_run, run_agent
 from literate.tools.registry import shorten
@@ -357,11 +356,12 @@ def _why(result: Any, what: str) -> str:
     """A failed run's reason as a plain sentence: a rejected submission says what was wrong in
     words, not as a raw schema error."""
     error = str(result.error or "")
-    found = re.match(r"output does not match the schema at (\S+): (.*)", error, re.DOTALL)
-    if result.stop_reason == "invalid_output" and found:
+    breach = schema_breach(error)
+    if result.stop_reason == "invalid_output" and breach is not None:
+        path, wrong = breach
         return (
             f"{result.stop_reason}: the agent's {what} was refused and not corrected: "
-            f"{found.group(2)} (at {found.group(1)})"
+            f"{wrong} (at {path})"
         )
     return f"{result.stop_reason}: {error}"
 

@@ -176,3 +176,16 @@ def test_a_pattern_rule_with_a_comment_is_told_in_words_not_as_a_regex() -> None
     )
     assert "[^?]" not in problem
     assert validate_output({"confirm": "Noted."}, said) is None
+
+
+def test_schema_breach_reads_back_what_validate_output_wrote() -> None:
+    # #448: one place for the wording, so a stage's plain sentence cannot drift from it
+    from literate.runtime.base import schema_breach
+
+    problem = validate_output({"questions": []}, SCHEMA)
+    assert problem is not None
+    breach = schema_breach(problem)
+    assert breach is not None and breach[0] == "questions"
+    assert problem == f"output does not match the schema at {breach[0]}: {breach[1]}"
+    assert schema_breach("the API is down") is None
+    assert schema_breach("the output schema itself is invalid: x") is None

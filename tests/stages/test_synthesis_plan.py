@@ -542,8 +542,21 @@ def test_the_plan_uses_only_the_protocols_outcomes(flow: ProjectFlow) -> None:
     """H8-14: the allowed outcomes are in the prompt, and an invented one is corrected with the
     allowed ids named; uncorrected, the reason is a plain sentence."""
     invented = _plan(groups=[{**_plan()["groups"][0], "outcome_ids": ["O1", "O3"]}])
-    outcome, runtime = _agent(flow, run_plan, FakeTurn.final(invented), FakeTurn.final(_plan()))
+    seen: list[str] = []
+
+    def script(messages: list[Any]) -> FakeTurn:
+        """The invented outcome, then the corrected plan once the rejection has come back."""
+        seen.extend(m.tool_result.error or "" for m in messages if m.tool_result is not None)
+        return FakeTurn.final(_plan() if seen else invented)
+
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(script, tracker, model="fake-1")
+    outcome = run_plan(flow.store, runtime, tracker)
     assert outcome.ok
+    # the correction the agent was sent on its second turn names the allowed ids (#448)
+    (correction,) = [text for text in seen if text]
+    assert correction.startswith("rejected: output does not match the schema at groups/0/")
+    assert "the protocol's outcomes are O1, O2; use only these" in correction
     assert "Allowed outcome ids: O1 (Defects), O2 (Effort)." in runtime.tasks[0].system
     schema = plan_schema(adopted_protocol(flow.store))
     assert check_submission(invented, schema, None) == (
