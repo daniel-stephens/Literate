@@ -226,12 +226,17 @@ def _end(
         error = error.replace("\x00", "")  # the store refuses a NUL (decisions/478.md)
     extra = {} if error is None else {"error": error}
 
-    def append() -> None:
+    was = row.state  # ``running``, or ``queued`` for a job that could not be sent to the worker
+
+    def event() -> None:
         store = _open(row)
         if _ending(store, row.job_id) is None:
             store.append("events", job_event(kind, row.job_id, row.name, row.stage, **extra))
+
+    def append() -> None:
+        event()
         if fail_checkpoint and error is not None:
-            fail_drafting(store, row.kind, row.stage, error)
+            fail_drafting(_open(row), row.kind, row.stage, error)
 
     def save() -> None:
         row.state, row.error, row.result, row.ended = state, error, result, timezone.now()
@@ -248,7 +253,10 @@ def _end(
     except Exception:
         # the database stayed away past every retry: this process still knows how the job ended,
         # so it keeps trying what is left of the two writes
-        _end_later(row, None if appended else append, None if saved else save)
+        if not saved:
+            _end_later(row, was, append if not appended else None, save)
+        elif not appended:  # the row ended, so the project is free and may be at work again:
+            _end_later(row, was, event, None)  # only the event, never a checkpoint's failure
         raise
 
 
@@ -259,13 +267,21 @@ LATE_RETRIES = 120
 
 
 def _end_later(
-    row: m.JobRow, append: Callable[[], None] | None, save: Callable[[], None] | None
+    row: m.JobRow,
+    was: str,
+    append: Callable[[], None] | None,
+    save: Callable[[], None] | None,
 ) -> threading.Thread | None:
     """Keep trying to write what :func:`_end` could not (#513): a daemon thread that, every
-    :data:`LATE_RETRY_SECONDS`, writes the end event (``append``) and ends the row (``save``),
-    whichever is still owed, once the database is back. It stops at the first success, after
-    :data:`LATE_RETRIES` tries, or, when the row is owed, as soon as the row is no longer
-    ``running`` (recovery, or this process's next job, ended it as cut off).
+    :data:`LATE_RETRY_SECONDS`, writes what is still owed once the database is back, and stops
+    at the first success or after :data:`LATE_RETRIES` tries.
+
+    When the row is owed (``save``), the project is still busy, so no other run can have
+    started: the row is claimed (``FOR UPDATE SKIP LOCKED``) and checked to be in the state it
+    had (``was``) in one transaction with both writes, as :func:`_cut_off` claims it, so the
+    thread and a recovery never both end it; if the row was ended elsewhere the thread stops and
+    says so. When only the event is owed, the row has ended and the project may be at work
+    again, so ``append`` must write the event alone.
 
     Without it a job that outlived a long outage left its project busy until its pool process
     took another job, which never comes if that project is the only one at work; and a job whose
@@ -273,25 +289,39 @@ def _end_later(
     if LATE_RETRIES < 1 or (append is None and save is None):
         return None
 
+    def write() -> bool:
+        """One try; whether there is nothing left to do."""
+        if save is None:
+            assert append is not None
+            append()
+            log.warning("the end event of %s was written late", row.job_id)
+            return True
+        with transaction.atomic():
+            claimed = m.JobRow.objects.select_for_update(skip_locked=True).filter(
+                pk=row.pk, state=was
+            )
+            if not claimed.exists():
+                if m.JobRow.objects.filter(pk=row.pk, state=was).exists():
+                    return False  # another process holds it now: look again next time
+                log.warning("the end of %s was written elsewhere: nothing owed", row.job_id)
+                return True
+            if append is not None:
+                append()
+            save()
+        log.warning("the end of %s was written late", row.job_id)
+        return True
+
     def work() -> None:
         try:
             for _ in range(LATE_RETRIES):
                 time.sleep(LATE_RETRY_SECONDS)
                 try:
-                    running = m.JobRow.objects.filter(pk=row.pk, state=RUNNING).exists()
-                    if save is not None and not running:
-                        return  # ended elsewhere: nothing is written over that
-                    if append is not None:
-                        append()
-                    if save is not None:
-                        save()
+                    if write():
+                        return
                 except Exception:
                     log.exception("the end of %s still cannot be written", row.job_id)
                     with contextlib.suppress(Exception):
                         connections.close_all()
-                else:
-                    log.warning("the end of %s was written late", row.job_id)
-                    return
             log.error("the end of %s was never written: left to recovery", row.job_id)
         finally:
             with contextlib.suppress(Exception):

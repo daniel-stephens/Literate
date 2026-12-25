@@ -4,6 +4,7 @@ off by a stopped worker recorded as failed, and several web processes that agree
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -14,7 +15,9 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
+from literate.api import jobs as api_jobs
 from literate.api.jobs import CUT_OFF
+from literate.core import jobs as core_jobs
 from literate.core.jobs import JOB_DONE, JOB_FAILED, JOB_QUEUED, JOB_STARTED, JobEnv, job_kind
 from literate.core.machine import StageMachine
 from literate.runtime.fake import FakeTurn
@@ -360,30 +363,324 @@ def test_an_end_that_cannot_be_written_for_long_is_failed_by_the_next_job_of_its
     assert client.get("/projects/other/jobs/job-0001").json()["state"] == "done"
 
 
-@pytest.mark.parametrize("whole_database", [True, False])
-def test_an_end_that_could_not_be_written_is_written_once_the_database_is_back(
+def test_a_job_that_lost_its_database_fails_the_checkpoint_it_drafted(
     backend: ApiBackend,
     client: TestClient,  # noqa: F811
     factory: Factory,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
-    whole_database: bool,
 ) -> None:
-    """#513: a project whose job outlived a long outage is freed by the process that ran it,
-    without waiting for that process to take another job; and when only the event could not be
-    written (the row ended, so the project was free), the log still gets the job's end."""
+    from django.db import OperationalError
+
+    from literate_server import jobs
+
+    sent = _lose_messages(monkeypatch)
+
+    def connection_drops(env: JobEnv, args: dict[str, Any]) -> None:
+        StageMachine(env.store).start_drafting("scoping", by="the agent")
+        raise OperationalError("the connection dropped")  # mid-run, past the stage's own handling
+
+    monkeypatch.setitem(core_jobs._KINDS, api_jobs.SCOPING_RUN, connection_drops)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    jobs.execute(sent[0])
+    error = "OperationalError: the connection dropped"
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["error"] == error
+    machine = StageMachine(backend.open("demo"))
+    assert (machine.status, machine.failure_reason()) == ("failed", error)
+
+
+def test_a_cut_off_recorded_in_part_fails_its_checkpoint_on_the_next_recovery(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from literate_server import jobs
     from literate_server.store import models as m
 
     sent = _lose_messages(monkeypatch)
-    monkeypatch.setattr(jobs, "RETRY_DELAYS", (0,))
-    monkeypatch.setattr(jobs, "LATE_RETRY_SECONDS", 0.05)
+    job_id = _start_and_stop(client, factory, sent, "")
+    # recovery wrote job.failed, then stopped before the checkpoint failed and the row ended
+    store = backend.open("demo")
+    row = m.JobRow.objects.get(job_id=job_id)
+    store.append("events", jobs.job_event(JOB_FAILED, job_id, row.name, row.stage, error=CUT_OFF))
+    assert StageMachine(store).status == "drafting"
+    assert jobs.recover() == []
+    machine = StageMachine(backend.open("demo"))
+    assert (machine.status, machine.failure_reason()) == ("failed", CUT_OFF)
+    assert [kind for kind, _ in _job_events(backend)].count(JOB_FAILED) == 1
+
+
+def test_a_row_another_process_is_recording_is_left_to_it(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.db import connections, transaction
+
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    job_id = _start_and_stop(client, factory, sent, "")
+    holding, release = threading.Event(), threading.Event()
+
+    def other_process() -> None:
+        try:
+            with transaction.atomic():
+                m.JobRow.objects.select_for_update().get(job_id=job_id)
+                holding.set()
+                assert release.wait(10)
+        finally:
+            connections.close_all()
+
+    other = threading.Thread(target=other_process)
+    other.start()
+    assert holding.wait(10)
+    try:
+        assert jobs.recover() == []  # the row is locked: left to the process that has it
+        assert m.JobRow.objects.get(job_id=job_id).state == "running"
+    finally:
+        release.set()
+        other.join()
+    assert [kind for kind, _ in _job_events(backend)].count(JOB_FAILED) == 0
+    assert jobs.recover() == [f"demo/{job_id}"]
+
+
+def test_a_queued_job_is_sent_again_and_runs_once(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+
+    sent = _lose_messages(monkeypatch)
     factory.scripts.append([FakeTurn.final(OUTPUT)])
     job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    assert jobs.recover() == []  # nothing was running; the queued job is sent again
+    assert sent == [sent[0], sent[0]]
+    jobs.execute(sent[0])
+    jobs.execute(sent[0])  # a second message for it: the job is no longer queued
+    assert _wait(client, job_id)["state"] == "done"
+    kinds = [kind for kind, _ in _job_events(backend)]
+    assert kinds == ["job.queued", "job.started", "job.done"]
+
+
+def test_queued_jobs_of_copied_data_are_ended_as_cut_off_jobs_are(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # #532: restore.sh --fail-queued-jobs ends them through the server, not with SQL on the rows
+    import io
+
+    from django.core.management import call_command
+
+    from literate_server import jobs
+
+    sent = _lose_messages(monkeypatch)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    # the job's checkpoint is drafting, as when a run is resumed: it must not stay so
+    StageMachine(backend.open("demo")).start_drafting("scoping", by="scoping-agent")
+    assert backend.open("demo").meta.stage_status == "drafting"
+    out = io.StringIO()
+    call_command("failqueuedjobs", stdout=out)
+    assert out.getvalue().splitlines() == [
+        f"not run: demo/{job_id}",
+        "1 queued job(s) ended as failed.",
+    ]
+    status = client.get(f"/projects/demo/jobs/{job_id}").json()
+    assert status["state"] == "failed" and status["error"] == jobs.NOT_RUN
+    events = _job_events(backend)
+    assert [kind for kind, _ in events] == ["job.queued", "job.failed"]
+    assert events[-1][1]["error"] == jobs.NOT_RUN
+    assert backend.open("demo").meta.stage_status == "failed"  # not left drafting
+    jobs.execute(sent[0])  # a message for it that still arrives runs nothing
+    assert [kind for kind, _ in _job_events(backend)] == ["job.queued", "job.failed"]
+    assert jobs.fail_queued() == ([], [])  # nothing left queued
+    again = client.post("/projects/demo/checkpoints/scoping/run", json={})
+    assert again.status_code == 202  # the project accepts a new run
+    assert len(jobs.fail_queued()[0]) == 1  # ended, so the test leaves no job behind
+
+
+def test_a_queued_job_whose_end_cannot_be_recorded_still_cannot_run(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+
+    from django.core.management import CommandError, call_command
+
+    from literate_server import jobs
+
+    _lose_messages(monkeypatch)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+
+    def broken(*args: Any, **kw: Any) -> None:
+        raise RuntimeError("the event log cannot be written")
+
+    monkeypatch.setattr(jobs, "record_cut_off", broken)
+    out = io.StringIO()
+    call_command("failqueuedjobs", stdout=out)  # the row ended, so the command still succeeds
+    assert out.getvalue().splitlines() == [
+        f"row ended, its end not recorded (check this project): demo/{job_id}",
+        "1 queued job(s) ended as failed.",
+    ]
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "failed"
+    assert [kind for kind, _ in _job_events(backend)] == ["job.queued"]
+
+    # a job that is still queued afterwards stops the restore: the command exits non-zero
+    monkeypatch.undo()
+    _lose_messages(monkeypatch)
+    client.post("/projects/demo/checkpoints/scoping/run", json={})
+    monkeypatch.setattr(jobs, "fail_queued", lambda reason: ([], []))  # nothing could be ended
+    monkeypatch.setattr(
+        "literate_server.store.management.commands.failqueuedjobs.fail_queued",
+        lambda reason: ([], []),
+    )
+    with pytest.raises(CommandError, match="1 job\\(s\\) are still queued and would run"):
+        call_command("failqueuedjobs", stdout=io.StringIO())
+    monkeypatch.undo()
+    assert len(jobs.fail_queued()[0]) == 1  # ended, so the test leaves no job behind
+
+
+def test_a_queued_job_whose_end_is_already_written_gets_no_second_event(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+
+    _lose_messages(monkeypatch)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    store = backend.open("demo")
+    store.append(
+        "events", core_jobs.job_event(JOB_FAILED, job_id, "scoping", "scoping", error="no broker")
+    )
+    StageMachine(backend.open("demo")).start_drafting("scoping", by="scoping-agent")
+    assert jobs.fail_queued() == ([f"demo/{job_id}"], [])
+    assert [kind for kind, _ in _job_events(backend)] == ["job.queued", "job.failed"]
+    status = client.get(f"/projects/demo/jobs/{job_id}").json()
+    assert status["state"] == "failed" and status["error"] == "no broker"  # as the log has it
+    assert backend.open("demo").meta.stage_status == "failed"  # the checkpoint is not left drafting
+
+
+def test_a_job_that_cannot_be_queued_is_failed_and_frees_the_project(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate_server import jobs
+
+    def no_broker(pk: int) -> None:
+        raise ConnectionError("redis is not reachable")
+
+    monkeypatch.setattr(jobs.run, "delay", no_broker)
+    assert client.post("/projects/demo/checkpoints/scoping/run", json={}).status_code == 500
+    error = "the job could not be queued: redis is not reachable"
+    assert _job_events(backend)[-1] == (
+        JOB_FAILED,
+        {"job_id": "job-0001", "name": "run scoping", "error": error},
+    )
+    assert client.get("/projects/demo/jobs/job-0001").json()["state"] == "failed"
+    edited = client.put(
+        "/projects/demo/checkpoints/scoping/protocol", json={"by": HUMAN, "text": "x"}
+    )
+    assert edited.status_code != 409
+
+
+def test_an_unknown_kind_writes_nothing(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from literate_server.jobs import CeleryJobs
+
+    store = backend.open("demo")
+    with pytest.raises(KeyError, match="no job kind"):
+        CeleryJobs(tmp_path).start(store, "bad", "no.such-kind", {}, stage="scoping")
+    assert not [e for e in store.read("events") if e.kind == JOB_QUEUED]
+
+
+def test_the_web_image_runs_several_processes(backend: ApiBackend) -> None:
+    """No request depends on one process now, so the image and the dev stack run two."""
+    compose = (ROOT / "compose.dev.yaml").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    for text in (compose, dockerfile):
+        assert re.search(r"--workers \"?\$\{LITERATE_WEB_WORKERS:-2\}", text), text
+    assert re.search(r"^  worker:\n", compose, re.MULTILINE)
+    assert "celery -A literate_server.celery worker" in compose
+
+
+@job_kind("test.server-args")
+def _echo_args(env: JobEnv, args: dict[str, Any]) -> Any:
+    return args
+
+
+def test_a_started_job_runs_its_kind_with_json_args(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The worker gets the arguments as JSON, as from another process (moved from the FastAPI
+    app's in-process job manager in H10-6b)."""
+    from literate_server.jobs import CeleryJobs
+
+    job_id = CeleryJobs(tmp_path).start(
+        backend.open("demo"), "a test job", "test.server-args", {"pair": (1, 2)}, stage="scoping"
+    )
+    job = _wait(client, job_id)
+    assert (job["state"], job["result"], job["error"]) == ("done", {"pair": [1, 2]}, None)
+
+
+def test_args_that_are_not_json_queue_nothing(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from literate_server.jobs import CeleryJobs
+
+    store = backend.open("demo")
+    with pytest.raises(TypeError):
+        CeleryJobs(tmp_path).start(
+            store, "bad", "test.server-args", {"x": object()}, stage="scoping"
+        )
+    assert not [e for e in store.read("events") if e.kind == JOB_QUEUED]
+    assert (
+        client.put(  # the project is not left busy
+            "/projects/demo/checkpoints/scoping/protocol", json={"by": HUMAN, "text": "x"}
+        ).status_code
+        != 409
+    )
+
+
+# ---- an end that could not be written, and a failure recorded in part (#513) --------------------
+
+
+def _outage(
+    monkeypatch: pytest.MonkeyPatch, whole_database: bool, taken: bool = False
+) -> tuple[Any, list[Any]]:
+    """The database goes away as a job ends: the end event cannot be written, nor (with
+    ``whole_database``) the row; ``taken`` when the job's row was taken before, so every save
+    here is the end's. Returns the event to clear when it is back, and the late-end threads
+    started."""
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    monkeypatch.setattr(jobs, "RETRY_DELAYS", (0,))
+    monkeypatch.setattr(jobs, "LATE_RETRY_SECONDS", 0.05)
     away = threading.Event()
     away.set()
     real_ending, real_save, real_later = jobs._ending, m.JobRow.save, jobs._end_later
-    started: list[threading.Thread] = []
-    taken: list[int] = []
+    started: list[Any] = []
+    saves: list[int] = [1] if taken else []
 
     def ending(*args: Any, **kwargs: Any) -> Any:
         if away.is_set():
@@ -391,9 +688,9 @@ def test_an_end_that_could_not_be_written_is_written_once_the_database_is_back(
         return real_ending(*args, **kwargs)
 
     def save(self: Any, *args: Any, **kwargs: Any) -> None:
-        if taken and away.is_set() and whole_database:  # the first save takes the job
+        if saves and away.is_set() and whole_database:  # the first save takes the job
             raise ConnectionError("the database is restarting")
-        taken.append(1)
+        saves.append(1)
         real_save(self, *args, **kwargs)
 
     def later(*args: Any, **kwargs: Any) -> Any:
@@ -403,6 +700,26 @@ def test_an_end_that_could_not_be_written_is_written_once_the_database_is_back(
     monkeypatch.setattr(jobs, "_ending", ending)
     monkeypatch.setattr(m.JobRow, "save", save)
     monkeypatch.setattr(jobs, "_end_later", later)
+    return away, started
+
+
+@pytest.mark.parametrize("whole_database", [True, False])
+def test_an_end_that_could_not_be_written_is_written_once_the_database_is_back(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    whole_database: bool,
+) -> None:
+    """A project whose job outlived a long outage is freed by the process that ran it, without
+    waiting for that process to take another job; and when only the event could not be written
+    (the row ended, so the project was free), the log still gets the job's end."""
+    from literate_server import jobs
+
+    sent = _lose_messages(monkeypatch)
+    factory.scripts.append([FakeTurn.final(OUTPUT)])
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    away, started = _outage(monkeypatch, whole_database)
     with pytest.raises(ConnectionError):
         jobs.execute(sent[0], worker="host:1:1")
     state = client.get(f"/projects/demo/jobs/{job_id}").json()["state"]
@@ -414,6 +731,40 @@ def test_an_end_that_could_not_be_written_is_written_once_the_database_is_back(
     assert not thread.is_alive()
     assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "done"
     assert [kind for kind, _ in _job_events(backend)] == [JOB_QUEUED, JOB_STARTED, JOB_DONE]
+
+
+def test_a_late_end_event_never_fails_a_checkpoint_that_may_be_at_work_again(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A job that lost its database: its row ended, so the project is free and its checkpoint
+    may already be drafted by a new run when the event is written late. The late write is the
+    event alone."""
+    from django.db import OperationalError
+
+    from literate_server import jobs
+
+    sent = _lose_messages(monkeypatch)
+
+    def connection_drops(env: JobEnv, args: dict[str, Any]) -> None:
+        StageMachine(env.store).start_drafting("scoping", by="the agent")
+        raise OperationalError("the connection dropped")
+
+    monkeypatch.setitem(core_jobs._KINDS, api_jobs.SCOPING_RUN, connection_drops)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    away, started = _outage(monkeypatch, whole_database=False)
+    with pytest.raises(ConnectionError):
+        jobs.execute(sent[0], worker="host:1:1")
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "failed"  # free again
+    assert StageMachine(backend.open("demo")).status == "drafting"  # as a new run would leave it
+    away.clear()
+    (thread,) = started
+    thread.join(timeout=20)
+    kinds = [kind for kind, _ in _job_events(backend)]
+    assert kinds == [JOB_QUEUED, JOB_STARTED, JOB_FAILED]  # the event is written
+    assert StageMachine(backend.open("demo")).status == "drafting"  # and nothing else is touched
 
 
 def test_a_late_end_stops_when_the_row_was_ended_elsewhere_or_the_tries_run_out(
@@ -442,16 +793,68 @@ def test_a_late_end_stops_when_the_row_was_ended_elsewhere_or_the_tries_run_out(
         raise ConnectionError("still away")
 
     monkeypatch.setattr(jobs, "LATE_RETRIES", 0)
-    assert jobs._end_later(row, append, save) is None  # switched off
+    assert jobs._end_later(row, jobs.RUNNING, append, save) is None  # switched off
     monkeypatch.setattr(jobs, "LATE_RETRIES", 3)
-    assert jobs._end_later(row, None, None) is None  # nothing owed
-    thread = jobs._end_later(row, failing, save)
+    assert jobs._end_later(row, jobs.RUNNING, None, None) is None  # nothing owed
+    thread = jobs._end_later(row, jobs.RUNNING, failing, save)
     assert thread is not None
     thread.join(timeout=20)
     assert calls == ["append"] * 3  # it gave up: the row is left to recovery
     assert jobs.recover() == [f"demo/{job_id}"]  # which ends it as cut off
     calls.clear()
-    thread = jobs._end_later(row, append, save)
+    thread = jobs._end_later(row, jobs.RUNNING, append, save)
     assert thread is not None
     thread.join(timeout=20)
     assert calls == []  # no longer running: nothing is written over what recovery recorded
+
+
+def test_a_job_that_could_not_be_sent_gets_its_end_late_too(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The broker was unreachable and the database then went away: the row is still ``queued``
+    when its end is owed, and is ended as the job's own failure once the database is back."""
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    _lose_messages(monkeypatch)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    row = m.JobRow.objects.select_related("project").get(job_id=job_id)
+    assert row.state == jobs.QUEUED
+    away, started = _outage(monkeypatch, whole_database=True, taken=True)
+    with pytest.raises(ConnectionError):
+        jobs._end(row, jobs.FAILED, error="the broker cannot be reached")
+    assert m.JobRow.objects.get(job_id=job_id).state == jobs.QUEUED  # nothing was written
+    away.clear()
+    (thread,) = started
+    thread.join(timeout=20)
+    job = client.get(f"/projects/demo/jobs/{job_id}").json()
+    assert (job["state"], job["error"]) == ("failed", "the broker cannot be reached")
+    assert [kind for kind, _ in _job_events(backend)] == [JOB_QUEUED, JOB_FAILED]
+
+
+def test_a_failure_recorded_in_part_fails_its_checkpoint_with_its_own_error(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """job.failed was written for a database error, then the process stopped before the
+    checkpoint was failed and the row ended; the error is the job's own, not the cut-off's."""
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    job_id = _start_and_stop(client, factory, sent, "")
+    store = backend.open("demo")
+    row = m.JobRow.objects.get(job_id=job_id)
+    own = "OperationalError: the connection dropped"
+    store.append("events", jobs.job_event(JOB_FAILED, job_id, row.name, row.stage, error=own))
+    assert StageMachine(store).status == "drafting"
+    assert jobs.recover() == []
+    machine = StageMachine(backend.open("demo"))
+    assert (machine.status, machine.failure_reason()) == ("failed", own)
+    job = client.get(f"/projects/demo/jobs/{job_id}").json()
+    assert (job["state"], job["error"]) == ("failed", own)
+    assert [kind for kind, _ in _job_events(backend)].count(JOB_FAILED) == 1
