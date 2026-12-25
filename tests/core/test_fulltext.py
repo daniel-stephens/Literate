@@ -281,6 +281,35 @@ def test_a_relink_does_not_replace_the_study_that_kept_the_id(tmp_path: Path) ->
     assert len(store.read("studies")) == 4  # append-only: two links, the move, the new link
 
 
+def test_a_study_moves_first_when_its_own_new_id_is_held_by_another(tmp_path: Path) -> None:
+    """Review of #764, R1-1: the id a moving study would take is itself held by a study its
+    report left. That one moves first, or its reports would be unlinked in the same way."""
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)  # study "inc": pre, conf, inc
+    store = flow.store
+    link_reports(store, ["uns", "inc"], primary="uns", by=HUMAN)  # "inc" keeps pre and conf
+    link_reports(store, ["uns", "exc"], primary="exc", by=HUMAN)  # "uns" keeps only inc
+    included = fulltext_counts(store).included_studies
+    link_reports(store, ["uns", "exc"], primary="uns", by=HUMAN)  # "uns" must move to "inc"
+    after = {sid: sorted(s.report_ids) for sid, s in studies(store).items()}
+    assert after["pre"] == ["conf", "pre"]  # moved out of the way first, still one study
+    assert after["inc"] == ["inc"]  # the study that held "uns", under its own report's id
+    assert after["uns"] == ["exc", "uns"]
+    assert fulltext_counts(store).included_studies == included
+
+
+def test_a_moved_study_is_recorded_by_who_moved_it_and_when(tmp_path: Path) -> None:
+    flow = _three_reports(tmp_path)
+    store = flow.store
+    link_reports(store, ["inc", "uns"], primary="uns", by=HUMAN)
+    before = store.read("studies")
+    link_reports(store, ["inc", "exc"], primary="inc", by="lee")
+    moved = next(s for s in store.read("studies")[len(before) :] if s.study_id == "pre")
+    assert moved.by == "lee"
+    assert moved.time > before[0].time  # not the time of the link it copies
+
+
 def test_a_study_moved_to_a_new_id_keeps_its_design(tmp_path: Path) -> None:
     from literate.core.studies import studies
 

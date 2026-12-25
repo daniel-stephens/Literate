@@ -41,7 +41,7 @@ from literate.core.decisions import (
 )
 from literate.core.gates import approval_check
 from literate.core.machine import StageMachine, TransitionError
-from literate.core.models import Decision, Retrieval, Study
+from literate.core.models import Decision, Retrieval, Study, utcnow
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.screening import (
     SCREENING_OUTPUT_SCHEMA,
@@ -321,7 +321,8 @@ def _rehome(store: Store, study: Study, by: str) -> None:
     holder = studies(store).get(study.primary_report)
     if holder is not None and study.primary_report not in holder.report_ids:
         _rehome(store, holder, by)
-    store.append("studies", study.model_copy(update={"study_id": study.primary_report, "by": by}))
+    moved = {"study_id": study.primary_report, "by": by, "time": utcnow()}  # who moved it, and when
+    store.append("studies", study.model_copy(update=moved))
 
 
 def _included_studies(store: Store, included: list[str]) -> list[Study]:
