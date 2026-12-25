@@ -16,6 +16,10 @@ check-in and the agent is still ready, the turn ends with :data:`OFFER_TO_DRAFT`
 again (#260).
 How to ask, and the framework for the project's review type, come from :mod:`literate.skills`
 (H1-10).
+
+:func:`open_interview` starts the conversation for the person (H9-1d): before they have said
+anything, it posts a fixed first question (what the review is for), so the chat never opens empty.
+It costs no model call and counts as the interview's first question.
 """
 
 from __future__ import annotations
@@ -40,7 +44,7 @@ AGENT_ID = "scoping-agent"
 UNDERSTOOD = "scoping.understood"
 """The event holding the interview's latest summary."""
 HISTORY = 50
-"""How many scoping chat messages the interview and the drafting agent see: room for a full
+"""How many scoping chat messages the interview, the drafting agent and Explore see: room for a full
 interview (15 questions, their answers and the check-ins) with a margin for system messages."""
 QUESTION_LIMIT = 10
 """Questions the interview may ask before it must ask whether it has enough to draft."""
@@ -48,6 +52,18 @@ EXTRA_QUESTIONS = 5
 """Further questions allowed once the person has answered that check-in."""
 CHECK_IN_QUESTION = "Do I have enough to draft the protocol now?"
 """The question a turn that must check in asks, whatever the agent wrote, so it cannot ask more."""
+OPENING_MESSAGES: tuple[str, ...] = (
+    "Let's pin down what this review should do. I'll ask one question at a time.",
+    "First: what will this review feed into, and who will read it?",
+    "For example: a paper or report, a policy decision, a research agenda, or project "
+    "background. Pick one, combine, or say your own.",
+)
+"""The interview's opening, posted by :func:`open_interview` before the person writes: one short
+chat message each, so the person reads them one at a time."""
+OPENING_QUESTION = OPENING_MESSAGES[1]
+"""The opening's question itself."""
+OPENED = "scoping.opened"
+"""The event that records the opening was posted."""
 OFFER_TO_DRAFT = "Press Draft the protocol when you are ready."
 """How a ready turn ends once there is nothing left to ask: the extra questions are used up, or the
 person has answered a check-in and the agent is still ready. Asking again would repeat itself."""
@@ -262,6 +278,7 @@ def scoping_interview(
                     "understanding": [i.model_dump() for i in items],
                     "ready": ready,
                     "asked": not ready,  # a check-in is not one of the questions counted
+                    "question": question,
                 },
             ),
         )
@@ -299,6 +316,42 @@ def interview_ready(store: Store) -> bool:
     """Whether the latest interview turn said it has enough to draft."""
     events = _interview_events(store)
     return bool(events[-1].data.get("ready", False)) if events else False
+
+
+def open_interview(flow: ProjectFlow) -> tuple[str, ...] | None:
+    """Post the opening messages when the scoping interview has not started; return them.
+
+    Posted only at ``scoping`` while nothing is drafted (``not_started``), before the person has
+    written at scoping and before any interview turn, so calling it again does nothing and returns
+    ``None``. It is recorded as the scoping agent's chat messages, an :data:`OPENED` event, and an
+    interview turn that asked a question with nothing understood yet. No model is called.
+    """
+    machine = flow.machine
+    if machine.current_checkpoint != CHECKPOINT or machine.status != "not_started":
+        return None
+    store = flow.store
+    if any(m.role == "user" for m in _scoping_chat(store)):
+        return None
+    if any(e.kind in (UNDERSTOOD, OPENED) for e in store.read("events")):
+        return None
+    for text in OPENING_MESSAGES:
+        store.append("chat", ChatMessage(role="agent", text=text, stage=CHECKPOINT))
+    store.append("events", Event(kind=OPENED, stage=CHECKPOINT, by=AGENT_ID))
+    store.append(
+        "events",
+        Event(
+            kind=UNDERSTOOD,
+            stage=CHECKPOINT,
+            by=AGENT_ID,
+            data={
+                "understanding": [],
+                "ready": False,
+                "asked": True,
+                "question": OPENING_QUESTION,
+            },
+        ),
+    )
+    return OPENING_MESSAGES
 
 
 def _turns_asked(events: list[Event]) -> list[bool]:
@@ -390,8 +443,8 @@ def _count_text(turns: list[bool], check_in: bool) -> str:
 
 
 def conversation_text(store: Store) -> str | None:
-    """The scoping conversation so far and the latest summary, for the drafting agent; ``None``
-    when there has been no conversation."""
+    """The scoping conversation so far and the latest summary, for the drafting agent and for
+    Explore; ``None`` when there has been no conversation."""
     history = _scoping_chat(store)
     summary = latest_understanding(store)
     if not history and not summary:

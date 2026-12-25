@@ -254,6 +254,8 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("PUT", "/projects/{slug}/attachments/{name}"),  # the person's documents (H1-7a)
         ("DELETE", "/projects/{slug}/attachments/{name}"),  # withdrawn, never deleted
         ("POST", "/projects/{slug}/checkpoints/scoping/talk"),  # interview; no stage moves
+        # the interview's opening question, posted once; no stage moves (H9-1d1)
+        ("POST", "/projects/{slug}/checkpoints/scoping/open"),
         ("POST", "/projects/{slug}/checkpoints/scoping/revise"),  # send-back, then a draft
         # a person's new protocol version; may move back to an approved stage, never forward
         ("POST", "/projects/{slug}/protocol/amendments"),

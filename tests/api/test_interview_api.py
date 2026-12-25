@@ -8,6 +8,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from literate.runtime.fake import FakeTurn
+from literate_server import members
 from tests.api.backends import ApiBackend
 from tests.api.test_explore_api import HUMAN, Factory, _wait
 from tests.stages.test_scoping import _output as scoping_output
@@ -88,3 +89,26 @@ def test_revise_refusals(client: TestClient, factory: Factory) -> None:
         client.post("/projects/demo/checkpoints/scoping/talk", json={"text": " "}).status_code
         == 422
     )
+
+
+def test_open_posts_the_opening_question_once(client: TestClient) -> None:
+    first = client.post("/projects/demo/checkpoints/scoping/open")
+    assert first.status_code == 200
+    assert first.json()["opened"] is True
+    assert first.json()["messages"][0].startswith("Let's pin down what this review should do.")
+    assert client.post("/projects/demo/checkpoints/scoping/open").json() == {
+        "opened": False,
+        "messages": [],
+    }
+    messages = client.get("/projects/demo/chat").json()["messages"]
+    assert [m["text"] for m in messages] == first.json()["messages"]
+    assert {m["role"] for m in messages} == {"agent"}
+    understood = client.get("/projects/demo/checkpoints/scoping/understanding").json()
+    assert understood["questions_asked"] == 1 and understood["understanding"] == []
+
+
+def test_a_read_only_member_cannot_open_the_chat(backend: ApiBackend, client: TestClient) -> None:
+    backend.own("demo", "rita", members.READ_ONLY)
+    refused = backend.client(user="rita").post("/projects/demo/checkpoints/scoping/open")
+    assert refused.status_code == 403
+    assert client.get("/projects/demo/chat").json()["messages"] == []
