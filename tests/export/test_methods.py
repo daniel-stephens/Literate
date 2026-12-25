@@ -326,11 +326,14 @@ def test_every_number_equals_the_value_computed_from_the_log(store: ProjectStore
         "filter.blind": "5",
         "filter.two_people": "1",
         "filter.unchecked": "1",
-        # pairs (agent before reveal, person): p-0 i/i, p-1 i/e, p-2 e/e, p-3 u/i, p-6 e/i
-        "filter.pairs": "5",
-        "filter.agreement": "40.0%",
-        "filter.kappa": "0.00",
-        "filter.prevalence": "60.0%",
+        # pairs (agent before reveal, the person's blind decision): p-0 i/i, p-1 i/e, p-2 e/e,
+        # p-3 u/i. p-6 (e/i) was decided after seeing the verdict, so it is no pair (#415: a
+        # two-reviewer review compares blind decisions only, as the Disagreements panel does)
+        "filter.pairs": "4",
+        "filter.agreement": "50.0%",
+        # agent i2 e1 u1, person i2 e2: pe = (2*2 + 1*2 + 1*0) / 16 = 6/16; (8/16 - 6/16) / (10/16)
+        "filter.kappa": "0.20",
+        "filter.prevalence": "50.0%",
         # final includes a person made, with an agent decision: p-0, p-1 (adjudicated), p-3, p-6;
         # p-4, the agent's unchecked include, would count itself and make it 80.0% of 5
         "filter.recall": "75.0%",
@@ -601,3 +604,49 @@ def test_a_model_name_that_moved_is_said_in_models_and_cost(tmp_path: Path) -> N
     store.append("costs", call("gpt-4o-mini-2024-07-18"))
     parsed = _parsed(methods(store)[0])
     assert parsed["model_change.2.calls"] == "3" and parsed["model_change.1.calls"] == "1"
+
+
+def test_a_two_reviewer_reviews_figures_are_the_disagreement_panels(tmp_path: Path) -> None:
+    """#415: in a two-reviewer review methods.md reports phase_report's agreement, kappa,
+    prevalence and recall, and a re-screen after the reveal changes none of them."""
+    from literate.core.decisions import FILTER
+    from literate.core.dual import phase_report
+    from tests.core.test_dual import agent_screens, person_screens, screened
+
+    flow = screened(tmp_path)
+    report = phase_report(flow.store, FILTER)
+
+    def figures() -> dict[str, str]:
+        text, _ = methods(flow.store)
+        keys = ("pairs", "agreement", "kappa", "prevalence", "recall", "final_includes")
+        found = {}
+        for key in keys:
+            mark = f'](../decisions.jsonl "filter.{key}")'
+            assert text.count(mark) == 1, key
+            found[key] = text[: text.index(mark)].rsplit("[", 1)[1]
+        assert "and the person's blind decision on" in text
+        return found
+
+    first = figures()
+    assert first == {
+        "pairs": str(report.pairs),
+        "agreement": "50.0%",
+        "kappa": "0.14",
+        "prevalence": "50.0%",
+        "recall": "66.7%",
+        "final_includes": str(report.final_includes),
+    }
+    assert (report.agreement, report.prevalence) == (0.5, 0.5)
+    assert report.kappa == pytest.approx(1 / 7) and report.recall == pytest.approx(2 / 3)
+    # the agent screens again after the reveal, agreeing with the person everywhere: nothing moves
+    agent_screens(flow, {"p2": "exclude", "p4": "include", "p5": "include"}, tag=" again")
+    assert phase_report(flow.store, FILTER) == report
+    assert figures() == first
+    # the person, having seen the verdict, changes a decision (not blind): the comparison stands,
+    # and the recall follows the final includes exactly as the panel's does (4 now, 3 kept)
+    person_screens(flow, {"p2": "include"})
+    after, panel = figures(), phase_report(flow.store, FILTER)
+    same = ("pairs", "agreement", "kappa", "prevalence")
+    assert {k: after[k] for k in same} == {k: first[k] for k in same}
+    assert (after["final_includes"], after["recall"]) == ("4", "75.0%")
+    assert (panel.final_includes, panel.recall) == (4, 0.75)
