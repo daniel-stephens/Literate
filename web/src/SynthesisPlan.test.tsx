@@ -180,7 +180,7 @@ describe("Synthesis plan (systematic)", () => {
     const calls = server({ view: view({ latest: { version: 1, plan: PLAN } }) });
     render(<Page person="" />);
     expect(await screen.findByRole("button", { name: "Approve plan v1" })).toBeDisabled();
-    expect(screen.getByText(/Enter your name above first. Approving a plan records who/)).toBeInTheDocument();
+    expect(screen.getByText(/read-only\. Approving a plan records who/)).toBeInTheDocument();
     expect(sent(calls, "POST", "/projects/demo/synthesis-plan/approve")).toHaveLength(0);
   });
 

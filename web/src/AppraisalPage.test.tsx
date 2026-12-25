@@ -362,7 +362,7 @@ describe("Appraisal page", () => {
     const panel = await openCell(/^4 for Long study/);
     expect(within(panel).getByRole("button", { name: /Confirm/ })).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Override" })).toBeDisabled();
-    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+    expect(within(panel).getByText(/read-only, so you cannot confirm judgements/)).toBeInTheDocument();
   });
 
   it("takes a quote from another report of a linked study", async () => {

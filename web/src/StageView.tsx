@@ -2,7 +2,7 @@
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CanWrite, type Role } from "./access";
+import { CanWrite, type Role, READ_ONLY } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import AppraisalPage from "./AppraisalPage";
 import { AttemptOf } from "./Attempts";
@@ -597,7 +597,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   type="button"
                   className="secondary"
                   disabled={!named || busy}
-                  title={named ? undefined : "Enter your name above first"}
+                  title={named ? undefined : READ_ONLY}
                   onClick={() => openEditing(openForm(draft, true))}
                 >
                   Write the protocol yourself
@@ -681,16 +681,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
           {showingCurrent && awaiting && (
             <div className="dock" role="group" aria-label="Your decision">
-              {!named && !readOnly && (
-                <p className="error dock-wide">
-                  {checkpoint === "project"
-                    ? "Enter your name above to start the review."
-                    : "Enter your name above to approve or send back."}{" "}
-                  <button type="button" className="link" onClick={() => document.getElementById("person")?.focus()}>
-                    Add your name
-                  </button>
-                </p>
-              )}
               {queriesPending && unsavedQueries && (
                 <p className="hint dock-wide" role="status">
                   {unsavedQueries === "checking"

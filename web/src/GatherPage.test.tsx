@@ -323,14 +323,14 @@ describe("Gather page", () => {
     server({ status: status("project", "not_started"), draft: null });
     render(<StageView slug="demo" person=" " />);
     expect(await screen.findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
-    expect(screen.getByText("Enter your name above to upload")).toBeInTheDocument();
+    expect(screen.getByText("Add PDFs").closest("label")).toHaveAttribute("title", "Your role in this review is read-only.");
     expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
 
   it("asks for a name before uploading", async () => {
     server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
     await openGather(" ");
-    expect(await screen.findByText("Enter your name above to upload")).toBeInTheDocument();
+    expect((await screen.findByText("Add PDFs")).closest("label")).toHaveAttribute("title", "Your role in this review is read-only.");
     expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
 
@@ -1116,7 +1116,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     const dropped = createEvent.drop(region, { dataTransfer: { files: [new File(["%PDF-1"], "new.pdf", { type: "application/pdf" })], types: ["Files"] } });
     fireEvent(region, dropped);
     expect(dropped.defaultPrevented).toBe(true); // the browser does not open the PDF in place of the app
-    expect(await screen.findByText("Enter your name at the top of the page to upload.")).toBeInTheDocument();
+    expect(await screen.findByText("Your role in this review is read-only, so you cannot upload.")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PUT")).toEqual([]);
   });
 

@@ -97,7 +97,7 @@ describe("importing a database export (H8-2)", () => {
     render(<ImportExport slug="demo" person="  " canImport onChanged={() => {}} />);
     await fillRequired();
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
-    expect(screen.getByText("Enter your name at the top to import.")).toBeInTheDocument();
+    expect(screen.getByText("Your role in this review is read-only, so you cannot import.")).toBeInTheDocument();
   });
 
   it("sends the file as base64 with the search details, and says what it did", async () => {

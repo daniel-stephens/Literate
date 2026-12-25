@@ -532,6 +532,6 @@ describe("Filter page", () => {
     await userEvent.click(within(panel).getByRole("radio", { name: /Include/ }));
     await userEvent.type(within(panel).getByLabelText("Reason"), "fits");
     expect(within(panel).getByRole("button", { name: "Save decision" })).toBeDisabled();
-    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+    expect(within(panel).getByText(/read-only, so you cannot record decisions/)).toBeInTheDocument();
   });
 });

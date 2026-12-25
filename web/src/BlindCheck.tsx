@@ -8,7 +8,7 @@ import { api } from "./api";
 import { kappaWords, type BlindCheckFact, type CheckResult } from "./filterView";
 import { useJob } from "./useJob";
 import { Working } from "./PaperUpload";
-import { useCanAct } from "./access";
+import { useCanAct, READ_ONLY } from "./access";
 
 const THRESHOLD = 0.7; // core/holdout.py KAPPA_THRESHOLD
 const MAX_REASON = 1000; // core/holdout.py MAX_REASON
@@ -129,7 +129,7 @@ export default function BlindCheck({ slug, person, check, labelled, titles, onOp
               <button type="button" disabled={!named || busy || reason.trim() === ""} onClick={() => void goAhead()}>
                 Go ahead with this reason
               </button>
-              {!named && <span className="hint"> Enter your name at the top first.</span>}
+              {!named && <span className="hint"> {READ_ONLY}</span>}
             </li>
             <li>
               <strong>Screen the rest yourself.</strong> Decide each paper in the queue, then submit the screening.

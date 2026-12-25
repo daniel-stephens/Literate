@@ -3,7 +3,7 @@
 // a search or a citation lookup are records only: the database gave no PDF, so the viewer links to
 // the source and to an open-access copy when the database named one.
 import { useEffect, useRef, useState } from "react";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
 
@@ -327,7 +327,7 @@ function AbstractSection({
         </label>
         <p className="hint">Paste it from the paper or the publisher's page. It is saved with your name.</p>
         <textarea id="abstract-text" rows={9} value={draft} autoFocus onChange={(e) => setDraft(e.target.value)} />
-        {!named && <p className="hint">Enter your name at the top of the page to save.</p>}
+        {!named && <p className="hint">{cannot("save")}</p>}
         {error && (
           <p className="error" role="alert">
             {error}

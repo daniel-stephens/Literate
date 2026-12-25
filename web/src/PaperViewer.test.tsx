@@ -238,7 +238,7 @@ describe("PaperViewer: typing in a missing abstract", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
     await userEvent.type(screen.getByLabelText("Abstract"), "Text");
     expect(screen.getByRole("button", { name: "Save the abstract" })).toBeDisabled();
-    expect(screen.getByText(/Enter your name at the top of the page/)).toBeInTheDocument();
+    expect(screen.getByText(/read-only, so you cannot save/)).toBeInTheDocument();
     unmount();
     render(<PaperViewer slug="demo" paper={BARE} inLibrary={false} onClose={() => {}} person="dana" />);
     expect(screen.getByText("The database gave no abstract.")).toBeInTheDocument();

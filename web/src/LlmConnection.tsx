@@ -8,7 +8,7 @@ import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
-import { useCanAct, type Role } from "./access";
+import { useCanAct, type Role, cannot } from "./access";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
@@ -400,7 +400,7 @@ function LlmModal({
           {error}
         </p>
       )}
-      {!named && <p className="error">Enter your name above to change the connection.</p>}
+      {!named && <p className="hint">{cannot("change the connection")}</p>}
       <div className="modal-actions">
         <button type="button" className="secondary" disabled={testing || connection !== null} onClick={() => void test()}>
           {testing ? "Testing…" : "Test connection"}

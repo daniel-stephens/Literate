@@ -478,7 +478,7 @@ describe("Review page", () => {
     const panel = await openCell(/^Q1 for Second paper/);
     expect(within(panel).getByRole("button", { name: /Verify/ })).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Correct" })).toBeDisabled();
-    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+    expect(within(panel).getByText(/read-only, so you cannot check answers/)).toBeInTheDocument();
   });
 });
 

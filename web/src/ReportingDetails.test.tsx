@@ -133,6 +133,6 @@ describe("ReportingDetails", () => {
     server(NONE);
     render(<ReportingDetails slug="demo" person=" " />);
     expect(await screen.findByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByText("Enter your name above to record these.")).toBeInTheDocument();
+    expect(screen.getByText("Your role in this review is read-only, so you cannot record these.")).toBeInTheDocument();
   });
 });
