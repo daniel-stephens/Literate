@@ -49,16 +49,36 @@ export function recordLines(records: ProtocolVersionHistory["records"]): string[
 export function standing(version: ProtocolVersionHistory): string[] {
   const counts = version.counts_now;
   if (version.in_force || counts === null) return [];
-  const screening = counts.screening
-    ? "Its screening decisions still count: the criteria are the same in the version in force."
-    : "Its screening decisions no longer count: the criteria changed after it.";
-  const answers =
-    counts.answers === "all"
-      ? "Its answers still count: its questions are the same in the version in force."
-      : counts.answers === "none"
-        ? "Its answers no longer count: every question changed after it."
-        : `Answers to ${counts.questions.join(", ")} still count; its other questions changed after it.`;
-  return [screening, answers];
+  const { screening, fulltext, answers } = version.records;
+  const made = (split: RecordSplit) => split.agent + split.people > 0;
+  const lines: string[] = [];
+  // only about records it has; and no cause is given, since the server also says "no" for a
+  // version whose text it cannot read
+  if (made(screening) || made(fulltext)) {
+    lines.push(
+      counts.screening
+        ? "Its screening decisions still count under the version in force."
+        : "Its screening decisions no longer count under the version in force.",
+    );
+  }
+  if (made(answers)) {
+    lines.push(
+      counts.answers === "all"
+        ? "Its answers still count under the version in force."
+        : counts.answers === "none"
+          ? "Its answers no longer count under the version in force."
+          : `Its answers to ${counts.questions.join(", ")} still count under the version in force; its answers to the other questions no longer do.`,
+    );
+  }
+  return lines;
+}
+
+/** The versions as the page lists them: the one in force first, then the others newest first
+ * (a draft made after a go-back is newer than the version in force, and is not the one to read
+ * first). */
+export function listed(versions: ProtocolVersionHistory[]): ProtocolVersionHistory[] {
+  const newest = [...versions].sort((a, b) => b.version - a.version);
+  return [...newest.filter((v) => v.in_force), ...newest.filter((v) => !v.in_force)];
 }
 
 function When({ act }: { act: ProtocolAct }) {
@@ -68,9 +88,11 @@ function When({ act }: { act: ProtocolAct }) {
 export default function ProtocolPage({ slug }: { slug: string }) {
   const loaded = useLoad(`protocol-versions:${slug}`, () => api.protocolVersions(slug));
   const back = { name: "review", slug, stage: null } as const;
-  const versions = loaded.data ? [...loaded.data.versions].reverse() : null; // newest first
+  const versions = loaded.data ? listed(loaded.data.versions) : null;
   return (
+    // the app's body does not scroll: the page is its own scrolling area, as a stage's is
     <main className="protocol-page">
+      <div className="protocol-column">
       <header className="protocol-page-head">
         <p className="eyebrow">
           <a {...linkProps(back)}>Back to the review</a>
@@ -93,12 +115,13 @@ export default function ProtocolPage({ slug }: { slug: string }) {
           <a {...linkProps({ name: "review", slug, stage: "scoping" })}>Scoping page</a>.
         </p>
       ) : (
-        <ol className="protocol-versions" aria-label="Protocol versions, newest first">
+        <ol className="protocol-versions" aria-label="Protocol versions, the one in force first">
           {versions.map((version) => (
             <Version key={version.version} slug={slug} version={version} />
           ))}
         </ol>
       )}
+      </div>
     </main>
   );
 }

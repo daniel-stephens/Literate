@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ProtocolPage, { changeSummary, recordLines, standing, versionState } from "./ProtocolPage";
+import ProtocolPage, { changeSummary, listed, recordLines, standing, versionState } from "./ProtocolPage";
 import type { ProtocolVersionHistory } from "./api";
 
 const NONE = { agent: 0, people: 0 };
@@ -79,10 +79,10 @@ afterEach(() => vi.unstubAllGlobals());
 const card = (n: number) => screen.findByRole("region", { name: `Version ${n}` });
 
 describe("the protocol page (H13-7b)", () => {
-  it("lists the versions newest first, the one in force marked", async () => {
+  it("lists the version in force first, then the others newest first", async () => {
     mockApi([DRAFT, ADOPTED, AMENDED]);
     render(<ProtocolPage slug="demo" />);
-    const list = await screen.findByRole("list", { name: "Protocol versions, newest first" });
+    const list = await screen.findByRole("list", { name: "Protocol versions, the one in force first" });
     expect(within(list).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Version 3",
       "Version 2",
@@ -92,6 +92,13 @@ describe("the protocol page (H13-7b)", () => {
     expect(within(await card(2)).getByText("Adopted earlier")).toBeInTheDocument();
     expect(within(await card(1)).getByText("Draft, never adopted")).toBeInTheDocument();
     expect(asked).toEqual(["/api/projects/demo/protocol/versions"]);
+  });
+
+  it("keeps the version in force first when a newer draft exists", () => {
+    // review of #731, R1-3: after a go-back to scoping, a redraft is newer than the adopted version
+    const redraft = version({ version: 4, drafted: { by: "scoping-agent", time: "2026-12-06T09:00:00Z" } });
+    expect(listed([DRAFT, ADOPTED, AMENDED, redraft]).map((v) => v.version)).toEqual([3, 4, 2, 1]);
+    expect(listed([DRAFT]).map((v) => v.version)).toEqual([1]); // nothing in force yet
   });
 
   it("says who did what to each version, and when", async () => {
@@ -129,8 +136,10 @@ describe("the protocol page (H13-7b)", () => {
       ]),
     );
     expect(adopted).not.toHaveTextContent("Full-text decisions"); // nothing was recorded there
-    expect(adopted).toHaveTextContent("Its screening decisions still count");
-    expect(adopted).toHaveTextContent("Answers to Q1, Q3 still count; its other questions changed after it.");
+    expect(adopted).toHaveTextContent("Its screening decisions still count under the version in force.");
+    expect(adopted).toHaveTextContent(
+      "Its answers to Q1, Q3 still count under the version in force; its answers to the other questions no longer do.",
+    );
     expect(await card(1)).toHaveTextContent("Nothing was recorded under this version.");
     // the version in force says nothing about still counting: it is the measure
     expect(await card(3)).not.toHaveTextContent("still count");
@@ -139,13 +148,24 @@ describe("the protocol page (H13-7b)", () => {
   it("puts the standing of an earlier version's records in sentences", () => {
     expect(standing(AMENDED)).toEqual([]);
     expect(standing(DRAFT)).toEqual([]);
+    // no cause is given: the server also answers "no" for a version whose text it cannot read
     expect(standing({ ...ADOPTED, counts_now: { screening: false, answers: "none", questions: [] } })).toEqual([
-      "Its screening decisions no longer count: the criteria changed after it.",
-      "Its answers no longer count: every question changed after it.",
+      "Its screening decisions no longer count under the version in force.",
+      "Its answers no longer count under the version in force.",
     ]);
     expect(standing({ ...ADOPTED, counts_now: { screening: true, answers: "all", questions: ["Q1"] } })[1]).toBe(
-      "Its answers still count: its questions are the same in the version in force.",
+      "Its answers still count under the version in force.",
     );
+    // only about records the version has (review of #731, R1-4)
+    const counts = { screening: true, answers: "all" as const, questions: ["Q1"] };
+    const nothing = { searches: 0, screening: NONE, fulltext: NONE, answers: NONE, appraisals: NONE };
+    expect(standing({ ...ADOPTED, records: nothing, counts_now: counts })).toEqual([]);
+    expect(standing({ ...ADOPTED, records: { ...nothing, fulltext: { agent: 0, people: 2 } }, counts_now: counts })).toEqual([
+      "Its screening decisions still count under the version in force.",
+    ]);
+    expect(standing({ ...ADOPTED, records: { ...nothing, answers: { agent: 3, people: 0 } }, counts_now: counts })).toEqual([
+      "Its answers still count under the version in force.",
+    ]);
     expect([versionState(AMENDED), versionState(ADOPTED), versionState(DRAFT)]).toEqual([
       "In force",
       "Adopted earlier",
