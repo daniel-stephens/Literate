@@ -31,6 +31,9 @@ REVIEW_AGENT = "review-agent"
 """The ``by`` on the review agent's answers."""
 MAX_ANSWER = 2000
 MAX_QUOTE = 1000
+MAX_NUMBER = 10**18
+"""The largest size of a number given as a JSON number: beyond it the answer would be stored as a
+very long text that no length rule checked."""
 NOT_REPORTED = "not reported"
 """The answer text of a question the paper does not report."""
 _ERROR_CHARS = 300
@@ -86,7 +89,8 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
     protocol, and for a found answer a non-blank answer, quote and page, with the answer of a
     ``category`` question one of its categories, of a ``yes_no`` question yes or no, of a
     ``number`` question a plain number (a JSON number or its text) and of any other question text.
-    A ``found: false`` entry's answer is not checked and may be left out.
+    A ``found: false`` entry's answer is not checked and may be left out (except that no number
+    anywhere may be NaN or infinite: the runtime refuses those before any rule).
     :func:`answers_from_output` stays the final check.
     """
     found = {"properties": {"found": {"const": True}}, "required": ["found"]}
@@ -141,7 +145,13 @@ def _answer_rule(question: Question) -> dict[str, Any]:
     if question.answer_type == "yes_no":
         return {"type": "string", "pattern": YES_NO_PATTERN}
     if question.answer_type == "number":
-        return {"pattern": NUMBER_PATTERN}  # a JSON number passes; its text is checked later
+        # a JSON number passes within the bound (no ``maxLength`` holds a number, #435); its text
+        # is checked later
+        return {
+            "if": {"type": "number"},
+            "then": {"minimum": -MAX_NUMBER, "maximum": MAX_NUMBER},
+            "else": {"pattern": NUMBER_PATTERN},
+        }
     return {"type": "string"}
 
 
@@ -211,9 +221,11 @@ def _answer_text(question: Question, raw: dict[str, Any]) -> str:
         return answer
     if question.answer_type != "number":
         raise AnswerError(f"{question.id}: a {question.answer_type} answer is text, not {answer!r}")
-    if isinstance(answer, float):
-        return format(Decimal(repr(answer)), "f")  # 1e-05 -> 0.00001, never an exponent
-    return str(answer)
+    # 1e-05 -> 0.00001, never an exponent
+    text = format(Decimal(repr(answer)), "f") if isinstance(answer, float) else str(answer)
+    if len(text) > MAX_ANSWER:  # no ``maxLength`` holds a JSON number (#435)
+        raise AnswerError(f"{question.id}: the number is longer than {MAX_ANSWER} characters")
+    return text
 
 
 def typed_answer(question: Question, answer: str) -> str:

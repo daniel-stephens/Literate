@@ -214,3 +214,44 @@ def test_found_true_still_needs_an_answer() -> None:
     assert problem is not None and "'answer' is a required property" in problem
     with pytest.raises(AnswerError, match="Q1: a found answer needs an answer"):
         answers_from_output(output, PROTOCOL)
+
+
+# ---- numbers that are not finite, or too large to store (#435) -----------------------------------
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_a_number_that_is_not_finite_gets_a_correction_not_a_failed_paper(number: float) -> None:
+    output = _output(Q3={**_found("Q3", "x"), "answer": number})
+    problem = _rules_problem(output)
+    assert problem is not None
+    assert "answers/2/answer: the number is not finite (NaN or Infinity)" in problem
+
+
+@pytest.mark.parametrize("number", [10**18 + 1, -(10**18) - 1, 10**400, 1e300])
+def test_a_json_number_too_large_to_store_is_refused_by_the_rules(number: float) -> None:
+    output = _output(Q3={**_found("Q3", "x"), "answer": number})
+    problem = _rules_problem(output)
+    assert problem is not None and "answers/2/answer" in problem
+
+
+def test_the_final_check_refuses_a_json_number_longer_than_the_stored_length() -> None:
+    # the agent's path only: a person's own answer keeps having no such limit here
+    from literate.core.answers import MAX_ANSWER, typed_answer
+
+    huge = _output(Q3={**_found("Q3", "x"), "answer": 10 ** (MAX_ANSWER + 1)})
+    with pytest.raises(AnswerError, match="Q3: the number is longer than 2000 characters"):
+        answers_from_output(huge, PROTOCOL)
+    number = next(q for q in PROTOCOL.extract_questions if q.answer_type == "number")
+    assert typed_answer(number, "9" * (MAX_ANSWER + 1)) == "9" * (MAX_ANSWER + 1)
+
+
+def test_a_range_breach_does_not_repeat_a_very_long_number() -> None:
+    problem = _rules_problem(_output(Q3={**_found("Q3", "x"), "answer": 10**400}))
+    assert problem is not None and len(problem) < 250
+    assert "is out of range: it must be at most 1000000000000000000" in problem
+
+
+def test_the_largest_json_number_still_passes() -> None:
+    output = _output(Q3={**_found("Q3", "x"), "answer": 10**18})
+    assert _rules_problem(output) is None
+    assert answers_from_output(output, PROTOCOL)[2].answer == str(10**18)
