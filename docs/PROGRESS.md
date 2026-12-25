@@ -3,6 +3,38 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 14 (2026-12-25, early, with three other sessions)
+
+**Merged (6 PRs).** H13-13's evals, all but replication:
+- `make eval-features`: planted instructions, the model check, the cost estimate (#641, #643).
+- `make eval-search`: query help and gap analysis (#646, #648).
+- The unsupported-claims rates in `make eval`, and `make eval-pdfs` for scans, two-column pages and tables (#652).
+
+Also a mypy-breaking dependency pinned (#637). From the UI session: H14-1a, the router (#650).
+
+**Eval findings, for the owner.**
+- 26% of extraction quotes (12 of 46) were not found in their source, against a 10% mark, so the benchmark run stops at review.
+- The review cost estimate is about 3× below the real spend.
+- The query agent did not name a perspective that was left out on purpose.
+- The model-check eval needs a balanced labelled set.
+- The difficult PDFs all read back exactly, with OCR.
+
+**Learned.** A section that can fail should not hide the other sections' results: each eval section now records its own failure. Evals measure what a run reaches, and an unmeasured rate is null, never a pass.
+
+**Open.**
+- H13-13d, the replication eval on SYNERGY reviews (#657), in build.
+- Four sessions now run in parallel lanes:
+  - UI structure: H14-1b on, H14-2, H14-4, H14-3.
+  - Pages: H9-1d in three parts (#655), then H13-3, H13-7, H13-8 after H14-1.
+  - Quality: the unfound quotes, the review estimate, server tech debt.
+  - This one: H13-13, progress, backlog.
+
+**needs-human.**
+- The owner's call on two-person blind screening (#562).
+- The AWS region, domain and SSH address for the Terraform branch.
+
+**Cost.** **$9.47** of the $25 cap ($0.53 this session).
+
 ## Run summary, session 13b (2026-12-24 evening)
 
 **Merged (9 PRs).** H13-6 is done: a person's own model connections are chosen for a review and a new model is checked against the person's decisions before switching, on the server and in the web UI (#619, #620, #623, #626, #627). H13-4 is done: attempts branch a project, keep their own records and leave the original unchanged (#630, #633). From the second session: the measured miss rate (#596, #625).
@@ -437,13 +469,6 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-24 13:41Z | #604 H13-5b | #603 | 1 | The estimate beside the run buttons. | 8.94 |
-| 2026-12-24 13:56Z | #605 H13-2a | #606 | 1 | Second session. An independent gap analysis. | 8.94 |
-| 2026-12-24 14:35Z | #607 H13-2a2 | #611 | 1 | Second session. Gap analysis routes and appendix. | 8.94 |
-| 2026-12-24 14:49Z | #608 H13-6a1 | #610 | 2 | Own model connections, keys encrypted (Fernet). CI caught a test leaving accounts behind. | 8.94 |
-| 2026-12-24 15:03Z | #612 H13-2b | #613 | 1 | Second session. Gap analysis on the Gather page. | 8.94 |
-| 2026-12-24 15:22Z | #609 H13-6a2 | #614 | 2 | A project runs on its owner's connection; local base URL address-checked. | 8.94 |
-| 2026-12-24 16:07Z | #616 H13-6b1 | #619 | 2 | Model check core; split from the routes. Unjudged papers left out of kappa. | 8.94 |
 | 2026-12-24 16:51Z | #618 H13-6b2 | #620 | 1 | Model check job and routes; NUL refused before writing. | 8.94 |
 | 2026-12-24 17:13Z | #594 H13-9a | #596 | 6 | Second session. A measured miss rate. | 8.94 |
 | 2026-12-24 17:41Z | #601 H13-9b | #625 | 2 | Second session. Miss-rate check on the Filter page. | 8.94 |
@@ -452,6 +477,13 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-24 19:00Z | #624 H13-6c2b | #627 | 1 | Check a model from the Filter page. | 8.94 |
 | 2026-12-24 19:52Z | #629 H13-4a | #630 | 1 | Attempts on the server; a reviewer's attempt drops the owner's connection. | 8.94 |
 | 2026-12-24 20:40Z | #632 H13-4b | #633 | 1 | Attempts in the web UI. | 8.94 |
+| 2026-12-24 21:16Z | #636 chore | #637 | 1 | Pin rpds-py: its 2026.12.2 stubs broke mypy on every branch (#639 lifts it). | 8.94 |
+| 2026-12-24 22:54Z | #642 H13-13a1 | #641 | 2 | Eval helpers: planted instructions, a coin-flip weak model, cost-in-range. | 8.94 |
+| 2026-12-24 23:25Z | #640 H13-13a | #643 | 1 | `make eval-features`. Live: planted instructions pass; model check and cost estimate fail narrowly. | 9.07 |
+| 2026-12-25 00:12Z | #647 H13-13b1 | #646 | 1 | `make eval-search`, query half. Live: the left-out perspective was not named. | 9.09 |
+| 2026-12-25 00:48Z | #645 H13-13b2 | #648 | 2 | Gap eval: planted gap found, 0 false gaps, but the full set raises it too. | 9.09 |
+| 2026-12-25 01:27Z | #589 H14-1a | #650 | 1 | UI session. The route table and the router, the H14-1 contract. | 9.09 |
+| 2026-12-25 02:05Z | #651 H13-13c | #652 | 1 | Claims and difficult-PDF evals. Live: 26% of quotes not found (fails 10%); PDFs all 1.0. Review estimate ~3× low. | 9.47 |
 
 ## Lead notes
 

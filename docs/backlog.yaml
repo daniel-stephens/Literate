@@ -324,13 +324,15 @@ items:
     title: "The replication and planted-instructions evals"
     milestone: H13
     depends_on: [H13-1, H13-10]
-    status: todo
+    status: open
+    issue: 657
   - id: H14-1
     title: "Real routes and one fixed layout"
     milestone: H14
     depends_on: [H10-6]
     status: open
     issue: 589
+    pr: 650
   - id: H14-2
     title: "A folder per feature, a data-fetching layer, shared components"
     milestone: H14

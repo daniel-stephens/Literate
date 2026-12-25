@@ -228,3 +228,10 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-23 19:45Z | #592 H13-1c | #597 | 1 | Second session. Keywords and queries on the Gather page. | 8.94 |
 | 2026-12-24 13:08Z | #598 H13-1d | #600 | 1 | Second session. Search on for the server, beside upload. | 8.94 |
 | 2026-12-24 13:41Z | #599 H13-5a | #602 | 2 | Cost estimate and budget warnings; history per agent and per item. | 8.94 |
+| 2026-12-24 13:41Z | #604 H13-5b | #603 | 1 | The estimate beside the run buttons. | 8.94 |
+| 2026-12-24 13:56Z | #605 H13-2a | #606 | 1 | Second session. An independent gap analysis. | 8.94 |
+| 2026-12-24 14:35Z | #607 H13-2a2 | #611 | 1 | Second session. Gap analysis routes and appendix. | 8.94 |
+| 2026-12-24 14:49Z | #608 H13-6a1 | #610 | 2 | Own model connections, keys encrypted (Fernet). CI caught a test leaving accounts behind. | 8.94 |
+| 2026-12-24 15:03Z | #612 H13-2b | #613 | 1 | Second session. Gap analysis on the Gather page. | 8.94 |
+| 2026-12-24 15:22Z | #609 H13-6a2 | #614 | 2 | A project runs on its owner's connection; local base URL address-checked. | 8.94 |
+| 2026-12-24 16:07Z | #616 H13-6b1 | #619 | 2 | Model check core; split from the routes. Unjudged papers left out of kappa. | 8.94 |
