@@ -13,10 +13,14 @@ from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
 from literate.core.models import ChatMessage, Event
+from literate.runtime.base import submission_problem
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.skills import method_for
 from literate.stages.interview import (
+    _ADVICE_RULES,
+    _AFTER_CHECK_IN_RULES,
+    _CHECK_IN_RULES,
     ANSWER_EDITED,
     CHECK_IN_QUESTION,
     CONFIRM_REPLY,
@@ -73,6 +77,7 @@ def _said(question: str, ready: bool = False, **understood: str) -> FakeTurn:
 def _turn(confirm: str, question: str, ready: bool = False, **more: Any) -> FakeTurn:
     """An interview reply with every field of the output; ``more`` replaces any of them."""
     output = {
+        "asked_for_view": False,
         "confirm": confirm,
         "confirm_quote": "",
         "question": question,
@@ -746,7 +751,7 @@ def test_a_question_asked_again_is_not_taken_for_a_check_in(
     assert (repeat.questions_asked, repeat.question_limit) == (2, 10)
     reply, runtime = _talk(flow, tracker, "LLM agents.", _said("Shall I draft it?", ready=True))
     assert reply.reply == "Noted.\n\nShall I draft it?"  # not the offer that follows a check-in
-    assert runtime.tasks[0].output_rules is None  # nor the rules of the turn after one
+    assert runtime.tasks[0].output_rules == _ADVICE_RULES  # not the rules of the turn after one
     assert questions_asked(flow.store) == 2 and not must_check_in(flow.store)
 
 
@@ -956,23 +961,148 @@ def test_a_held_question_asked_by_the_model_keeps_its_explanation(
     assert (other.text, other.why, other.example) == ("Which agents?", None, None)
 
 
-def test_asked_for_its_view_the_agent_is_told_to_give_one(
+def test_an_answer_that_uses_the_words_is_restated_as_an_answer(
     flow: ProjectFlow, tracker: CostTracker
 ) -> None:
-    # guidance in the prompt only; enforcing it in code is #697
+    # the code reads no wording: whether the person asked for a view is the agent's own reading
     open_interview(flow)
-    reply, runtime = _talk(
-        flow, tracker, "It will feed NIST's recommendations to agencies.", _said("Main question?")
-    )
+    for said in (
+        "It will feed NIST's recommendations to agencies.",
+        "Yes, go with your recommendation.",
+        "No, your suggestion is too narrow: include 2015 to 2020.",
+        "The method, the results and any recommendations.",
+    ):
+        reply, runtime = _talk(flow, tracker, said, _said("Main question?"))
+        assert reply.ok and reply.reply == "Noted. Is that right?"  # an ordinary restatement
+        assert len(runtime.tasks) == 1 and runtime.tasks[0].output_rules == _ADVICE_RULES
     words = " ".join(runtime.tasks[0].system.split())
-    assert "never answer a question with another list of options" in words
-    assert "Shall we go with that?" in words
+    assert '"asked_for_view" says which kind of message their last one was' in words
+    assert "yes, go with your recommendation" in words and "any recommendations" in words
     # the agent's choice is not the person's until they agree (review of #687, R3-1)
     assert 'add it to "understanding" only once they have said yes' in words
-    # the same prompt and rules whatever words the answer uses: it is restated as an answer
-    assert runtime.tasks[0].output_rules is None and reply.reply == "Noted. Is that right?"
-    _, asked = _talk(flow, tracker, "what would you recommend?", _said("Main question?"))
-    assert asked.tasks[0].output_rules is None
+
+
+def test_asked_for_its_view_the_agent_must_give_one(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # H9-1d3b (#697): a turn the agent marks as asked for its view needs a recommendation
+    open_interview(flow)
+    _talk(flow, tracker, "Rule-breaking agents.", _said("Which years and languages?"))
+    confirm_answer(flow, by=HUMAN)
+    nothing = _turn("", "Which kinds of agents?", asked_for_view=True)
+    options = _turn("1. Since 2018.\n2. Since 2020.", "Which kinds of agents?", asked_for_view=True)
+    pick = _turn(
+        "I'd use 2020 onward, English only: that is when LLM agents appear.",
+        "Which kinds of agents?",
+        asked_for_view=True,
+    )
+    # an empty reply, then a list of options, are each sent back; the recommendation is posted
+    runtime = FakeRuntime([nothing, options, pick], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "Anything you recommend?")
+    assert reply.ok and len(runtime.tasks) == 1
+    assert flow.store.read("chat")[-1].text == (
+        "I'd use 2020 onward, English only: that is when LLM agents appear. Shall we go with that?"
+    )
+    assert reply.pending == "Which kinds of agents?"
+    assert pending_question(flow.store) == "Which kinds of agents?"
+
+
+@pytest.mark.parametrize(
+    "dodge",
+    [
+        "- Since 2018.\n- Since 2020.",  # a bulleted list
+        "(1) Since 2018. (2) Since 2020.\n(2) Since 2020.",  # a bracketed one
+        "Either:\n2) since 2020",
+        " " * 30,  # nothing but spaces
+        "2020",  # a single word is no recommendation with its reason
+    ],
+)
+def test_a_list_or_an_empty_reply_is_no_recommendation(
+    flow: ProjectFlow, tracker: CostTracker, dodge: str
+) -> None:
+    # review of #734, R1-1 and R1-3: sent back, and told why
+    pick = _turn("Use 2020 onward.", "Which kinds of agents?", asked_for_view=True)  # short is fine
+    dodged = _turn(dodge, "x", asked_for_view=True)
+    runtime = FakeRuntime([dodged, pick], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "Anything you recommend?")
+    assert reply.ok and reply.reply == "Use 2020 onward. Shall we go with that?"
+    # the correction the agent was given says what is missing, not only which rule failed
+    problem = submission_problem(dodged.output, runtime.tasks[0])
+    assert problem is not None and "the person asked for your recommendation" in problem
+
+
+def test_a_recommendation_that_already_asks_is_left_as_it_is(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    pick = _turn(
+        "I'd take 2020 onward, for the reason above. Agreed?", "Which?", asked_for_view=True
+    )
+    reply, _ = _talk(flow, tracker, "up to you", pick)
+    assert reply.reply == "I'd take 2020 onward, for the reason above. Agreed?"
+
+
+def test_a_turn_that_never_gives_its_recommendation_fails(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    empty = _turn("", "Which kinds of agents?", asked_for_view=True)
+    runtime = FakeRuntime([empty] * 9, tracker)
+    reply = scoping_interview(flow, runtime, tracker, "What would you pick?")
+    assert not reply.ok and reply.stop_reason == "invalid_output"
+    assert flow.store.read("chat")[-1].role == "system"  # the reason, in the chat
+
+
+def test_a_recommendation_asked_for_after_a_check_in_keeps_the_interview_open(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # the turn after a check-in has its own rule (no question in confirm while still ready);
+    # both rules hold together
+    _ask(flow, tracker, 2)
+    _check_in(flow, tracker, "answer 2")
+    add = _turn(
+        "I would add the years to cover: they bound the search.",
+        "Which years?",
+        asked_for_view=True,
+    )
+    reply, runtime = _talk(flow, tracker, "anything you would add?", add)
+    assert runtime.tasks[0].output_rules == {"allOf": [_AFTER_CHECK_IN_RULES, _ADVICE_RULES]}
+    assert reply.ok and not reply.ready and reply.pending == "Which years?"
+    assert reply.reply.endswith("Shall we go with that?")
+    # still ready, a recommendation is given with no question, and the offer to draft follows
+    _check_in(flow, tracker, "ok")
+    stay = _turn("I would add nothing more: this is enough.", "x", ready=True, asked_for_view=True)
+    done, _ = _talk(flow, tracker, "anything else you suggest?", stay)
+    assert done.reply == "I would add nothing more: this is enough.\n\n" + OFFER_TO_DRAFT
+
+
+def test_a_recommendation_at_a_forced_check_in_ends_without_a_question(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #734, R1-2: the prompt and the count text say so, and a question there is corrected
+    _ask(flow, tracker, 10)
+    asks = _turn(
+        "I would settle the years first. Shall we go with that?", "x", True, asked_for_view=True
+    )
+    states = _turn("I would settle the years first.", "x", True, asked_for_view=True)
+    runtime = FakeRuntime([asks, states], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "up to you")
+    assert reply.ok and reply.reply == "I would settle the years first.\n\n" + CHECK_IN_QUESTION
+    system = " ".join(runtime.tasks[0].system.split())
+    assert "is given there as a statement" in system
+    assert "give it as a statement with no closing question" in system
+
+
+def test_a_forced_check_in_still_checks_in_when_asked_for_a_view(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    _ask(flow, tracker, 10)
+    pick = _turn(
+        "I would settle the years first, as they bound it.", "x", ready=True, asked_for_view=True
+    )
+    reply, runtime = _talk(flow, tracker, "up to you", pick)
+    assert runtime.tasks[0].output_rules == {"allOf": [_CHECK_IN_RULES, _ADVICE_RULES]}
+    assert (
+        reply.reply == "I would settle the years first, as they bound it.\n\n" + CHECK_IN_QUESTION
+    )
 
 
 # ---- H9-1d4: the person edits a summary line or an earlier answer --------------------------------

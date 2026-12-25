@@ -46,6 +46,7 @@ def test_talk_then_draft_then_revise(
         FakeTurn.final(
             {
                 "confirm": "Noted.",
+                "asked_for_view": False,
                 "confirm_quote": "Benchmarks",
                 "question": "Which years?",
                 "why": "Years bound the search.",
@@ -151,6 +152,7 @@ def _scripted(question: str, **understood: str) -> FakeTurn:
     return FakeTurn.final(
         {
             "confirm": "Noted.",
+            "asked_for_view": False,
             "confirm_quote": "",
             "question": question,
             "why": "",

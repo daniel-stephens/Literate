@@ -28,8 +28,9 @@ offers the draft, or has nothing to restate (an empty ``confirm``) asks at once.
 The interview shows what it rests on: a summary line and a restatement may quote the person's own
 words, kept only when they are found in the person's messages (:func:`_found_quote`), so a quote is
 never the agent's paraphrase. A round's first question says why it is asked and gives a sample
-answer. Asked for its view ("anything you recommend?"), the agent is told to give one; that is
-asked in the prompt, not enforced in code (#697).
+answer. Asked for its view ("anything you recommend?"), the agent must give one: it says in its
+output whether the person asked (``asked_for_view``), and a turn it marks so without a
+recommendation gets a correction turn (:data:`_ADVICE_RULES`, #697).
 
 The person can put right what the interview holds, and nothing recorded is rewritten:
 :func:`edit_understanding` changes a line of the summary (a ``SUMMARY_EDITED`` event; the agent
@@ -92,6 +93,9 @@ CONFIRMED = "scoping.confirmed"
 """The event recording that the person agreed with the agent's restatement of their answer."""
 CONFIRM_REPLY = "Yes, that's right."
 """The person's yes, as it shows in the chat when they confirm the agent's restatement."""
+ADVICE_CHECK = "Shall we go with that?"
+"""Added to the agent's recommendation, when the person asked for one and it does not end with a
+question: a recommendation is agreed to, not confirmed as understood."""
 CONFIRM_CHECK = "Is that right?"
 """Added to the agent's restatement when it does not already end with a question."""
 ANSWER_EDITED = "scoping.answer_edited"
@@ -142,8 +146,10 @@ INTERVIEW_OUTPUT_SCHEMA: dict[str, Any] = {
             },
         },
         "ready": {"type": "boolean"},
+        "asked_for_view": {"type": "boolean"},
     },
     "required": [
+        "asked_for_view",
         "confirm",
         "confirm_quote",
         "question",
@@ -197,9 +203,16 @@ not a form: when the person asks you something (what you recommend, what a term 
 you would pick), answer it in "confirm" in one or two plain sentences with the reason, ending with
 a short question such as "Shall we go with that?"; never answer a question with another list of
 options. What you recommended is your choice until they agree: add it to "understanding" only once
-they have said yes. "confirm_quote" is the words
-from the person's messages your restatement rests on, copied exactly (a short phrase or sentence),
-shown with it so they see what you took it from; "" when there is none. If their last message
+they have said yes. "asked_for_view" says which kind of message their last one was: true only when
+it asks you for your own recommendation, view or choice ("what would you suggest?", "anything you
+recommend?", "up to you"); false when they answer you, accept what you proposed ("yes, go with your
+recommendation"), correct you ("no, your suggestion is too narrow"), or only use such words in an
+answer ("the results and any recommendations"). When it is true, "confirm" must hold your
+recommendation: an empty one, or a list of options, is sent back to you; on a turn that must check
+in, give it as a statement with no closing question, since the check-in question follows it.
+"confirm_quote" is the words from the person's messages your restatement rests on, copied exactly
+(a short phrase or sentence), shown with it so they see what you took it from; "" when there is
+none. If their last message
 corrects your restatement, or changes anything they said earlier, do not start over: restate the
 corrected point in "confirm", update "understanding", and ask your last question again, word for
 word, unless the correction answers it. "question" is your next question: one plain sentence,
@@ -257,6 +270,42 @@ _CHECK_IN_RULES: dict[str, Any] = {
 }
 """``output_rules`` for a turn that must check in: a question instead, whether in ``question`` or
 at the end of ``confirm``, gets a correction turn."""
+_ADVICE_RULES: dict[str, Any] = {
+    "type": "object",
+    "if": {"properties": {"asked_for_view": {"const": True}}, "required": ["asked_for_view"]},
+    # a recommendation in the agent's own words: some words, and not another list of options. Each
+    # rule says what is wrong in its comment, which the correction turn gives the agent
+    "then": {
+        "properties": {
+            "confirm": {
+                "allOf": [
+                    {
+                        "not": {
+                            "pattern": "^\\s*\\S*\\s*$",
+                            "$comment": (
+                                'the person asked for your recommendation: say in "confirm" the'
+                                " one choice you would make and why"
+                            ),
+                        }
+                    },
+                    {
+                        "not": {
+                            "pattern": "(^|\\n)\\s*(?:[-*\u2022]|\\(?\\d+[.)])\\s",
+                            "$comment": (
+                                "the person asked for your recommendation: give one choice with"
+                                " its reason, not a list of options"
+                            ),
+                        }
+                    },
+                ]
+            }
+        }
+    },
+}
+"""``output_rules`` of every turn (H9-1d3b): when the agent says the person asked for its view
+(``asked_for_view``), its ``confirm`` must hold a recommendation, or it gets a correction turn.
+Whether the message is such a request is the agent's reading of it, not a pattern in code: an
+answer, an acceptance or a correction that uses the same words is none (#697)."""
 _AFTER_CHECK_IN_RULES: dict[str, Any] = {
     "type": "object",
     "if": {"properties": {"ready": {"const": True}}},
@@ -430,11 +479,13 @@ def scoping_interview(
         ready = bool(result.output["ready"])
         question = _closing(turns, check_in, ready) or str(result.output["question"]).strip()
         confirm = str(result.output["confirm"]).strip()
+        advice = bool(result.output.get("asked_for_view", False))
         # the restatement first, on its own: the question waits for the person's yes. A check-in
         # or an offer to draft asks at once, and so does a turn with nothing to restate.
         pending = question if confirm and not ready else None
         if pending and not confirm.rstrip(_CLOSER_CHARS).endswith(("?", "\uff1f")):
-            confirm = f"{confirm} {CONFIRM_CHECK}"
+            # a recommendation is agreed to, not confirmed as understood
+            confirm = f"{confirm} {ADVICE_CHECK if advice else CONFIRM_CHECK}"
         posted = [confirm] if pending else [t for t in (confirm, question) if t]
         # not counted: a check-in, and the last question asked again after a correction
         asked = not ready and _is_new_question(question, last_asked)
@@ -791,10 +842,14 @@ def _must_check_in(turns: list[bool]) -> bool:
     return asked >= QUESTION_LIMIT and not _checked_in_after_limit(turns)
 
 
-def _rules(turns: list[bool], check_in: bool) -> dict[str, Any] | None:
+def _rules(turns: list[bool], check_in: bool) -> dict[str, Any]:
+    """The turn's ``output_rules``: what the bound asks of this turn, and always that a turn the
+    agent itself marks as asked for its view gives one (:data:`_ADVICE_RULES`)."""
     if check_in:
-        return _CHECK_IN_RULES
-    return _AFTER_CHECK_IN_RULES if turns and not turns[-1] else None
+        return {"allOf": [_CHECK_IN_RULES, _ADVICE_RULES]}
+    if turns and not turns[-1]:
+        return {"allOf": [_AFTER_CHECK_IN_RULES, _ADVICE_RULES]}
+    return _ADVICE_RULES
 
 
 def _closing(turns: list[bool], check_in: bool, ready: bool) -> str | None:
@@ -824,7 +879,8 @@ def _count_text(turns: list[bool], check_in: bool) -> str:
     if check_in:
         return (
             f"{said} You must now ask whether you have enough to draft the protocol (ready: "
-            "true); do not ask another question this turn."
+            'true); do not ask another question this turn, in "confirm" either: a recommendation'
+            " the person asked for is given there as a statement."
         )
     if limit > QUESTION_LIMIT:
         return (

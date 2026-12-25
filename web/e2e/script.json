@@ -36,6 +36,7 @@
     "stage": "scoping",
     "output": {
       "confirm": "A map of how LLMs are evaluated on long documents.",
+      "asked_for_view": false,
       "confirm_quote": "",
       "question": "Which years should the review cover?",
       "why": "The years bound what is searched and screened.",
