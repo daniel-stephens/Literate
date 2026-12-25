@@ -32,6 +32,7 @@ import jsonschema
 
 from literate.core.appraisal_tools import AppraisalTool, load_tool
 from literate.core.decisions import included_papers, require_person
+from literate.core.fulltext import has_text
 from literate.core.gates import approval_check
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.models import Appraisal, Event, PageText, QuoteCheck, Study, utcnow
@@ -433,15 +434,20 @@ def pages(store: Store, paper_id: str) -> list[PageText]:
 
 
 NO_TEXT_REMEDY = (
-    "Upload the full text of one of its reports, or exclude the study at full text; then run "
-    "the appraisal again."
+    "Upload a report's full text, or go back to full-text screening and mark its report not "
+    "retrieved."
 )
-"""What a person does about an included study with no page text; the gate and the run say it."""
+"""What a person does about an included study with no page text; the gate and the run say it.
+Both steps work from ``appraisal``: an upload gives the agent text to read, and a report marked
+not retrieved is no longer an included paper. Excluding it at full text is not offered: a report
+with no text and no retrieval record is still waiting for its PDF, and a decision on it is
+refused. Kept short: the run's failure is cut to the tools' error length."""
 
 
 def has_page_text(store: Store, study: Study) -> bool:
-    """Whether any report of ``study`` has page text for the appraisal agent to read."""
-    return any(any(p.text.strip() for p in pages(store, r)) for r in study.report_ids)
+    """Whether any report of ``study`` has page text for the appraisal agent to read
+    (:func:`~literate.core.fulltext.has_text`)."""
+    return any(has_text(store, r) for r in study.report_ids)
 
 
 def new_run() -> str:
@@ -775,13 +781,14 @@ def appraisal_gate(store: Store, by: str) -> str | None:
     # a study the agent has nothing to read cannot be appraised by another run: say so, and how
     # a person gets past it (#395)
     textless = [s.study_id for s in unappraised if not has_page_text(store, s)]
+    waiting = [s.study_id for s in unappraised if s.study_id not in textless]
     if textless:
+        also = f" {len(waiting)} more are not appraised yet ({_first(waiting)})." if waiting else ""
         return (
             f"{len(textless)} included studies cannot be appraised: no report of theirs has "
-            f"page text ({_first(textless)}). {NO_TEXT_REMEDY}"
+            f"page text ({_first(textless)}). {NO_TEXT_REMEDY}{also}"
         )
-    if unappraised:
-        waiting = [s.study_id for s in unappraised]
+    if waiting:
         return f"{len(waiting)} included studies are not appraised ({_first(waiting)})"
     stuck = [f"{study}: {latest[study].stuck}" for study in included if latest[study].stuck]
     if stuck:

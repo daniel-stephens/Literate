@@ -2390,7 +2390,10 @@ retry keeps whatever it can, and a study whose output stays unreadable is left w
 when the tool has no categories. The checkpoint's failure names each missing study's real reason.
 An included study none of whose reports has page text cannot be appraised by any run (#395): the
 run's failure and `appraisal_gate`'s refusal name it and say what to do (`NO_TEXT_REMEDY`: upload
-the full text of one of its reports, or exclude the study at full text).
+a report's full text, or go back to full-text screening and mark its report not retrieved, which
+takes it out of the included papers; excluding it there is refused while it waits for its PDF).
+The run's failure says it once, before the other studies' reasons, so the cut to the tools' error
+length keeps it (`unappraised_reason`); the gate also counts the studies simply not run yet.
 `POST …/appraisal/design` (`correct_design`) lets a person correct a study's design with a reason:
 a newer `studies.jsonl` record, which the appraisal and methods exports read.
 
