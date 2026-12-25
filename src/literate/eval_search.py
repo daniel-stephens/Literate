@@ -1,0 +1,322 @@
+"""The eval of the query agent on the benchmark papers (SPEC §6, §7 H13-13b).
+
+It leaves one topic out on purpose (:class:`Topic`, ``eval/search.yaml``). The query agent
+(H13-1) reads the eval protocol with the topic's categories dropped (:func:`drop_categories`),
+starts from a seed query without the topic, and its library (the seed papers) has none of the
+topic's papers. The eval asks whether it names the topic among the perspectives its queries miss
+(:func:`about`), and measures recall offline: the share of the include-labelled papers whose
+title and abstract every concept block of the plan matches (:func:`offline_recall`; no search
+API). Its pilot searches run on no database (:data:`LIVE_SEARCH`).
+
+:func:`run_search_evals` builds two projects: ``<slug>-full`` holds every paper, for the texts
+recall is measured on, and ``<slug>-query`` is where the agent runs.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from literate.connectors.base import (
+    SEARCH_ENV,
+    Connector,
+    ConnectorUnavailableError,
+    searching_enabled,
+)
+from literate.core.cost_estimate import estimate_run
+from literate.core.flow import ProjectFlow
+from literate.core.machine import auto_approve_enabled
+from literate.core.paths import InvalidNameError, validate_slug
+from literate.core.protocol import ProtocolError, protocol_from_yaml
+from literate.core.queryplan import Concept, normalise_title, plan_from_yaml
+from literate.eval_features import DEFAULT_MODEL, EstimateCheck, inside
+from literate.evaluation import (
+    AUTO,
+    STAND_IN,
+    EvalError,
+    RuntimeFactory,
+    load_labels,
+    load_protocol,
+    paper_id_for,
+)
+from literate.ingest.upload import read_uploads, upload_data
+from literate.runtime.cost import CostTracker, budget_from_env
+from literate.stages.search import run_query_agent
+
+LIVE_SEARCH = "skipped: the eval matches the drafted queries offline and runs no database search"
+"""Why recall over real search results is not measured (see ``decisions/647.md``)."""
+
+
+class Topic(BaseModel):
+    """The topic both evals leave out: its name, the PDFs that cover it, the terms that say a
+    perspective or gap is about it, the protocol categories naming it, and a seed query without
+    it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str
+    files: tuple[str, ...]
+    match: tuple[str, ...]
+    drop_categories: dict[str, tuple[str, ...]] = {}
+    seed_query: str
+
+
+def load_topic(path: Path) -> Topic:
+    """The eval file's topic.
+
+    Raises:
+        EvalError: the file cannot be read or is not a topic.
+    """
+    try:
+        return Topic.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
+        raise EvalError(f"cannot read the topic {path}: {exc}") from exc
+
+
+def drop_categories(protocol: str, drop: Mapping[str, Sequence[str]]) -> str:
+    """``protocol`` (canonical YAML) with the categories in ``drop`` removed from its questions.
+
+    Raises:
+        EvalError: a question or category is not in the protocol, or the result is no protocol.
+    """
+    data = yaml.safe_load(protocol)
+    questions = {q["id"]: q for q in data.get("questions", [])}
+    for qid, names in drop.items():
+        if qid not in questions or not set(names) <= set(questions[qid].get("categories", [])):
+            raise EvalError(f"the protocol has no question {qid} with categories {list(names)}")
+        questions[qid]["categories"] = [c for c in questions[qid]["categories"] if c not in names]
+    text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
+    try:
+        protocol_from_yaml(text)
+    except ProtocolError as exc:
+        raise EvalError(f"dropping the categories breaks the protocol: {exc}") from exc
+    return text
+
+
+def term_in(text: str, term: str) -> bool:
+    """Whether ``term`` is in ``text`` as whole words (both normalised as titles are), its last
+    word also in the plural (``-s``, ``-es``), as the databases stem; a term ending in ``*``
+    matches any word it starts. Quotes around a term (``"novel*"``) are dropped first."""
+    term = term.strip().strip("\"'")
+    stem = normalise_title(term.rstrip("*"))
+    if not stem:
+        return False
+    tail = "" if term.endswith("*") else r"(?:e?s)?\b"
+    return re.search(rf"\b{re.escape(stem)}{tail}", normalise_title(text)) is not None
+
+
+def concepts_match(text: str, concepts: Sequence[Concept]) -> bool:
+    """Whether every concept block has a term in ``text``: what the plan's queries AND and OR."""
+    return bool(concepts) and all(any(term_in(text, t) for t in c.terms) for c in concepts)
+
+
+def offline_recall(
+    papers: Mapping[str, str], concepts: Sequence[Concept]
+) -> tuple[float | None, tuple[str, ...]]:
+    """The share of ``papers`` (id to title and abstract) the concept blocks match, and the ids
+    they miss; ``None`` without papers."""
+    missed = tuple(p for p, text in papers.items() if not concepts_match(text, concepts))
+    return ((len(papers) - len(missed)) / len(papers) if papers else None), missed
+
+
+def about(text: str, match: Iterable[str]) -> bool:
+    """Whether ``text`` holds a word starting with one of ``match``."""
+    return any(term_in(text, f"{m}*") for m in match)
+
+
+class QueryResult(BaseModel):
+    """The query-agent eval: the perspectives named, whether the left-out one is among them, and
+    the offline recall over the include-labelled papers and over the left-out ones."""
+
+    model_config = ConfigDict(frozen=True)
+
+    concepts: tuple[Concept, ...]
+    queries: tuple[str, ...]
+    perspectives: tuple[str, ...]
+    named: tuple[str, ...]
+    """The perspectives about the left-out topic."""
+    perspective_named: bool
+    recall: float | None
+    missed: tuple[str, ...]
+    """Titles of the include-labelled papers the concepts miss."""
+    left_out_recall: float | None
+    live_search: str = LIVE_SEARCH
+    cost_usd: float
+
+
+class SearchEvalResult(BaseModel):
+    """What one ``eval-search`` run measured; ``eval/results/<date>-<slug>.json``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    slug: str
+    model: str
+    runtime: str
+    seed: int
+    papers: int
+    topic: Topic
+    stand_in: str = STAND_IN
+    query: QueryResult | None = None
+    cost_estimate: tuple[EstimateCheck, ...] = ()
+    total_cost_usd: float = 0.0
+    wall_seconds: float = 0.0
+    stopped: str | None = None
+    note: str | None = None
+    """Anything a person must know about how the file was made (for example a rescoring)."""
+
+
+def _offline(name: str) -> Connector:
+    raise ConnectorUnavailableError(f"{name}: the eval searches no database ({LIVE_SEARCH})")
+
+
+def _project(root: Path, slug: str, protocol: str, pdfs: Sequence[Path]) -> ProjectFlow:
+    flow = ProjectFlow.create(root, slug, "Eval: query agent and gap analysis", "scoping")
+    flow.approve("project", by=AUTO)
+    flow.start_drafting("scoping", by=STAND_IN)
+    flow.store.write_version("protocol", protocol)  # adopted as written: no scoping run
+    flow.submit("scoping", by=STAND_IN)
+    flow.approve("scoping", by=AUTO)
+    upload_data(flow, read_uploads(flow, list(pdfs)), STAND_IN)
+    flow.approve("gather.upload", by=AUTO)  # now at gather.search
+    return flow
+
+
+def run_search_evals(
+    root: Path,
+    pdfs: list[Path],
+    labels: Path,
+    protocol: Path,
+    topic_file: Path,
+    runtime_for: RuntimeFactory,
+    *,
+    slug: str = "eval-search",
+    model: str = DEFAULT_MODEL,
+    seed: int = 0,
+    preflight: Callable[[], None] | None = None,
+) -> SearchEvalResult:
+    """Run the eval (see the module doc) in new projects named from ``slug``.
+
+    A failure part way stops the run; the result has the sections that finished, and ``stopped``.
+
+    Raises:
+        EvalError: the inputs are wrong or a project exists; nothing is written.
+    """
+    if not auto_approve_enabled():
+        raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
+    if not searching_enabled():  # its connectors are offline all the same (_offline)
+        raise EvalError(f"the query agent runs at gather.search: set {SEARCH_ENV}=on")
+    slugs = {part: f"{slug}-{part}" for part in ("full", "query")}
+    for name in slugs.values():
+        try:
+            validate_slug(name)
+        except InvalidNameError as exc:
+            raise EvalError(f"bad project slug: {exc}") from exc
+        if (root / name).exists():
+            raise EvalError(f"project {name!r} exists; the eval never overwrites")
+    if not pdfs:
+        raise EvalError("no PDFs to evaluate")
+    topic = load_topic(topic_file)
+    unknown = sorted(set(topic.files) - {p.name for p in pdfs})
+    if unknown:
+        raise EvalError(f"the topic names PDFs that are not in the papers: {', '.join(unknown)}")
+    ids = {pdf.name: paper_id_for(pdf) for pdf in pdfs}
+    rows, _ = load_labels(labels, ids)
+    fixed, _ = load_protocol(protocol)
+    reduced = drop_categories(fixed, topic.drop_categories)
+    if preflight is not None:
+        preflight()
+    started = time.perf_counter()
+    budget = budget_from_env()
+    trackers: list[CostTracker] = []
+    result: dict[str, Any] = {
+        "slug": slug,
+        "model": model,
+        "runtime": "unknown",
+        "seed": seed,
+        "papers": len(pdfs),
+        "topic": topic,
+    }
+
+    def tracker_for(flow: ProjectFlow) -> CostTracker:
+        """A tracker for ``flow`` with what is left of the one budget. Only the query project
+        runs an agent here; the gap-analysis half (H13-13b, #645) adds two projects that do."""
+        spent = sum(t.spent_usd for t in trackers)
+        trackers.append(CostTracker(flow.store, budget_usd=max(0.0, budget - spent)))
+        return trackers[-1]
+
+    try:
+        kept = [p for p in pdfs if p.name not in topic.files]
+        full = _project(root, slugs["full"], fixed, pdfs)
+        query = _project(root, slugs["query"], reduced, kept)
+        runtime = runtime_for(tracker := tracker_for(query))
+        result["runtime"] = getattr(runtime, "name", "unknown")
+        estimate = estimate_run(
+            query.store, "gather.search", tracker, runtime=result["runtime"], model=model
+        )
+        outcome = run_query_agent(
+            query,
+            runtime,
+            tracker,
+            provider=_offline,
+            request=f"Start from this seed query and build on it:\n{topic.seed_query}",
+            model=model,
+            seed=seed,
+        )
+        spent = round(outcome.cost_usd, 6)
+        result["cost_estimate"] = (
+            EstimateCheck(
+                run="gather.search",
+                items=estimate.items,
+                source=estimate.source,
+                low_usd=estimate.estimates[0].low_usd,
+                high_usd=estimate.estimates[0].high_usd,
+                spent_usd=spent,
+                inside=inside(spent, estimate.estimates[0].low_usd, estimate.estimates[0].high_usd),
+            ),
+        )
+        if not outcome.ok or outcome.plan_version is None:
+            raise EvalError(f"the query agent failed: {outcome.reason}")
+        plan = plan_from_yaml(query.store.read_version("query_plan", outcome.plan_version))
+        texts = {p: _paper_text(full, p) for p, decision, _, _ in rows if decision == "include"}
+        recall, missed = offline_recall(texts, plan.concepts)
+        left = {ids[f] for f in topic.files}
+        left_recall, _ = offline_recall(
+            {p: t for p, t in texts.items() if p in left}, plan.concepts
+        )
+        named = tuple(
+            p.name
+            for p in plan.perspectives
+            if about(" ".join([p.name, p.why, *p.terms]), topic.match)
+        )
+        result["query"] = QueryResult(
+            concepts=plan.concepts,
+            queries=tuple(f"{q.database}: {q.query}" for q in plan.queries),
+            perspectives=tuple(f"{p.kind}: {p.name}" for p in plan.perspectives),
+            named=named,
+            perspective_named=bool(named),
+            recall=recall,
+            missed=tuple(full.store.read_paper(p).title for p in missed),
+            left_out_recall=left_recall,
+            cost_usd=spent,
+        )
+    except Exception as exc:  # recorded as the reason the run stopped
+        result["stopped"] = f"{type(exc).__name__}: {exc}"
+    result["total_cost_usd"] = round(sum(t.spent_usd for t in trackers), 6)
+    result["wall_seconds"] = round(time.perf_counter() - started, 3)
+    return SearchEvalResult.model_validate(result)
+
+
+def _paper_text(flow: ProjectFlow, paper_id: str) -> str:
+    """A paper's title and abstract; the start of its first page when ingest found no abstract."""
+    paper = flow.store.read_paper(paper_id)
+    abstract = paper.abstract
+    if not (abstract and abstract.strip()):
+        pages = flow.store.read_pages(paper_id)
+        abstract = pages[0].text[:3000] if pages else ""
+    return f"{paper.title}\n{abstract}"

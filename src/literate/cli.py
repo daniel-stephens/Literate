@@ -54,6 +54,7 @@ from literate.core.store import ProjectStore, StoreError
 from literate.core.store_api import Store
 from literate.core.views import View, checkpoint_view, plain
 from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
+from literate.eval_search import run_search_evals
 from literate.evaluation import EvalError, RuntimeFactory, run_eval, write_result
 from literate.export.report import export_all
 from literate.ingest.imports import ImportRefusedError, SearchDetails, import_export
@@ -1106,6 +1107,44 @@ def cmd_eval_features(args: argparse.Namespace, out: Output) -> int:
     return EXIT_FAILED
 
 
+def cmd_eval_search(args: argparse.Namespace, out: Output) -> int:
+    """Run the query-agent eval and write its result as JSON (SPEC §6). Exit 1 when the run
+    stopped or the left-out perspective was not named."""
+    pdfs, runtime_for, preflight = _eval_inputs(args)
+    try:
+        result = run_search_evals(
+            _root(args),
+            pdfs,
+            Path(args.labels),
+            Path(args.protocol),
+            Path(args.topic),
+            runtime_for,
+            slug=args.slug,
+            model=args.model,
+            seed=args.seed,
+            preflight=preflight,
+        )
+    except EvalError as exc:
+        raise CliError(str(exc)) from exc
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    query = result.query
+    out.fact("result", str(target))
+    out.fact("stopped", result.stopped)
+    out.fact("perspective_named", None if query is None else query.perspective_named)
+    out.fact("recall", None if query is None else query.recall)
+    out.fact("left_out_recall", None if query is None else query.left_out_recall)
+    out.fact("total_cost_usd", result.total_cost_usd)
+    if result.stopped is None and query and query.perspective_named:
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    return EXIT_FAILED
+
+
 def cmd_upload(args: argparse.Namespace, out: Output) -> int:
     """Copy PDFs into the project and ingest them; drafts and submits ``gather.upload`` there."""
     flow = ProjectFlow(_open(args))
@@ -1475,6 +1514,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", default=None, help="result file (default eval/results/<date>-features.json)"
     )
     features.set_defaults(func=cmd_eval_features)
+
+    search = sub.add_parser(
+        "eval-search", help="evaluate the query agent on a left-out topic (live)"
+    )
+    search.add_argument("--papers", required=True, help="folder of benchmark PDFs")
+    search.add_argument("--labels", required=True, help="provisional filter labels (YAML)")
+    search.add_argument("--protocol", required=True, help="the protocol the agents read")
+    search.add_argument("--topic", default="eval/search.yaml", help="the topic left out (YAML)")
+    search.add_argument("--slug", default="eval-search", help="prefix of the new projects' slugs")
+    search.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
+    search.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
+    search.add_argument("--seed", type=int, default=0, help="seed of the agents' runs")
+    search.add_argument(
+        "--out", default=None, help="result file (default eval/results/<date>-<slug>.json)"
+    )
+    search.set_defaults(func=cmd_eval_search)
 
     export = sub.add_parser(
         "export",

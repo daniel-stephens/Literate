@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-parity e2e image image-check image-e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-parity e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -82,6 +82,15 @@ eval-features:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-features --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_FEATURES_SLUG)"
+
+## eval-search: the query-agent eval (SPEC §6, H13-13b) on the same papers and
+## protocol, leaving out the topic of eval/search.yaml. Live and budget-capped; not part of `check`.
+## LITERATE_SEARCH=on lets the project reach gather.search; the eval still searches no database.
+EVAL_SEARCH_SLUG ?= eval-search-$(shell date -u +%Y%m%d-%H%M)
+eval-search:
+	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
+		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-search --papers "$(EVAL_PAPERS)" \
+		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SEARCH_SLUG)"
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for

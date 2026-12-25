@@ -1890,6 +1890,33 @@ finished. `literate eval-features --papers DIR --labels FILE --protocol FILE` (m
 exits 1 when the run stopped or a section failed. `make eval-features` runs it as `make eval` runs
 the eval; it is live, capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
 
+## The search evals (`literate.eval_search`, `literate eval-search`, `make eval-search`, H13-13b)
+
+`run_search_evals(root, pdfs, labels, protocol, topic_file, runtime_for, slug=, model=, seed=)`
+evaluates the query agent (H13-1) by leaving one topic out on purpose. The topic is a small YAML
+file (`eval/search.yaml`, a `Topic`): its name, the PDFs that cover it (`files`), the word starts
+that say a perspective is about it (`match`, `about`), the protocol categories that name it
+(`drop_categories`) and a seed query without it. For the benchmark papers it is "emails and
+organisational records" (EnronQA, OrgForge). It refuses as `run_features` does, and also unless
+`LITERATE_SEARCH=on` (the query agent runs at `gather.search`). It sets up two projects as
+`run_features` does (protocol adopted as written, PDFs uploaded), sharing one budget:
+`<slug>-full` with every PDF, the texts recall is measured on, and `<slug>-query` without the
+topic's PDFs (so no seed paper shows it) and with the protocol less the topic's categories.
+
+`run_query_agent` runs there with the seed query as the person's request. Its connectors are all
+unavailable (`_offline`), so no database is searched (`LIVE_SEARCH`). `QueryResult` has the plan's
+concepts, queries and perspectives, the perspectives about the topic (`named`,
+`perspective_named`) and the offline recall (`offline_recall`): the share of the include-labelled
+papers whose title and abstract (the first page when there is none) have a term of every concept
+block (`concepts_match`, `term_in`: whole words or their plural, `*` a prefix), over all of them
+(`recall`, `missed`) and over the topic's (`left_out_recall`). The H13-5 estimate for
+`gather.search` and the real spend are in `cost_estimate`.
+
+`literate eval-search --papers DIR --labels FILE --protocol FILE [--topic FILE]` writes
+`SearchEvalResult` to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped or
+the perspective was not named. `make eval-search` runs it with `LITERATE_SEARCH=on`; it is live,
+capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
+
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
 `checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)

@@ -1,0 +1,22 @@
+# The topic the query-agent eval leaves out on purpose (SPEC §6, H13-13b), written by the Lead for
+# the benchmark papers and eval/protocol.yaml. The agent reads the protocol without
+# `drop_categories`, starts from `seed_query` and sees no paper in `files` as a seed; a perspective
+# it names is about the topic when its text has a word starting with a `match` term.
+name: emails and organisational records
+files:
+  - EnronQA.pdf
+  - Org_Forge.pdf
+match:
+  - email
+  - e-mail
+  - enterprise
+  - corporate
+  - organisational
+  - organizational
+  - workplace
+  - insider
+drop_categories:
+  Q2: [emails or messages]
+seed_query: >-
+  ("large language model" OR LLM) AND ("multi-step reasoning" OR "long document" OR narrative
+  OR story) AND (benchmark OR evaluation)

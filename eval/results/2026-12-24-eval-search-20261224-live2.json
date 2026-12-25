@@ -1,0 +1,118 @@
+{
+  "slug": "eval-search-20261224-live2",
+  "model": "gpt-4.1-mini",
+  "runtime": "openai",
+  "seed": 0,
+  "papers": 9,
+  "topic": {
+    "name": "emails and organisational records",
+    "files": [
+      "EnronQA.pdf",
+      "Org_Forge.pdf"
+    ],
+    "match": [
+      "email",
+      "e-mail",
+      "enterprise",
+      "corporate",
+      "organisational",
+      "organizational",
+      "workplace",
+      "insider"
+    ],
+    "drop_categories": {
+      "Q2": [
+        "emails or messages"
+      ]
+    },
+    "seed_query": "(\"large language model\" OR LLM) AND (\"multi-step reasoning\" OR \"long document\" OR narrative OR story) AND (benchmark OR evaluation)"
+  },
+  "stand_in": "eval-provisional",
+  "query": {
+    "concepts": [
+      {
+        "name": "large language models",
+        "terms": [
+          "\"large language model\"",
+          "LLM",
+          "\"large language models\"",
+          "\"large transformer model\"",
+          "\"large neural language model\""
+        ]
+      },
+      {
+        "name": "multi-step reasoning and long documents",
+        "terms": [
+          "\"multi-step reasoning\"",
+          "\"multi step reasoning\"",
+          "\"long document\"",
+          "\"long documents\"",
+          "narrative",
+          "story",
+          "stories",
+          "\"long narrative\"",
+          "\"long story\"",
+          "\"multi-hop reasoning\"",
+          "\"multi hop reasoning\"",
+          "\"multi-hop retrieval\""
+        ]
+      },
+      {
+        "name": "evaluation",
+        "terms": [
+          "benchmark",
+          "evaluation",
+          "\"evaluation metric\"",
+          "dataset",
+          "datasets",
+          "\"evaluation dataset\"",
+          "\"evaluation benchmark\"",
+          "\"task evaluation\"",
+          "\"performance evaluation\""
+        ]
+      }
+    ],
+    "queries": [
+      "arxiv: ti:(\"large language model\" OR LLM OR \"large language models\" OR \"large transformer model\" OR \"large neural language model\") AND ti:(\"multi-step reasoning\" OR \"multi step reasoning\" OR \"long document\" OR \"long documents\" OR narrative OR story OR stories OR \"long narrative\" OR \"long story\" OR \"multi-hop reasoning\" OR \"multi hop reasoning\" OR \"multi-hop retrieval\") AND ti:(benchmark OR evaluation OR \"evaluation metric\" OR dataset OR datasets OR \"evaluation dataset\" OR \"evaluation benchmark\" OR \"task evaluation\" OR \"performance evaluation\")",
+      "pubmed: ((\"large language model\"[tiab] OR LLM[tiab] OR \"large language models\"[tiab] OR \"large transformer model\"[tiab] OR \"large neural language model\"[tiab]) AND (\"multi-step reasoning\"[tiab] OR \"multi step reasoning\"[tiab] OR \"long document\"[tiab] OR \"long documents\"[tiab] OR narrative[tiab] OR story[tiab] OR stories[tiab] OR \"long narrative\"[tiab] OR \"long story\"[tiab] OR \"multi-hop reasoning\"[tiab] OR \"multi hop reasoning\"[tiab] OR \"multi-hop retrieval\"[tiab]) AND (benchmark[tiab] OR evaluation[tiab] OR \"evaluation metric\"[tiab] OR dataset[tiab] OR datasets[tiab] OR \"evaluation dataset\"[tiab] OR \"evaluation benchmark\"[tiab] OR \"task evaluation\"[tiab] OR \"performance evaluation\"[tiab]))",
+      "openalex: (title.search:(\"large language model\" OR LLM OR \"large language models\" OR \"large transformer model\" OR \"large neural language model\") AND abstract.search:(\"multi-step reasoning\" OR \"multi step reasoning\" OR \"long document\" OR \"long documents\" OR narrative OR story OR stories OR \"long narrative\" OR \"long story\" OR \"multi-hop reasoning\" OR \"multi hop reasoning\" OR \"multi-hop retrieval\") AND abstract.search:(benchmark OR evaluation OR \"evaluation metric\" OR dataset OR datasets OR \"evaluation dataset\" OR \"evaluation benchmark\" OR \"task evaluation\" OR \"performance evaluation\"))",
+      "semantic_scholar: title:(\"large language model\" OR LLM OR \"large language models\" OR \"large transformer model\" OR \"large neural language model\") AND abstract:(\"multi-step reasoning\" OR \"multi step reasoning\" OR \"long document\" OR \"long documents\" OR narrative OR story OR stories OR \"long narrative\" OR \"long story\" OR \"multi-hop reasoning\" OR \"multi hop reasoning\" OR \"multi-hop retrieval\") AND abstract:(benchmark OR evaluation OR \"evaluation metric\" OR dataset OR datasets OR \"evaluation dataset\" OR \"evaluation benchmark\" OR \"task evaluation\" OR \"performance evaluation\")",
+      "crossref: query.title:(\"large language model\" OR LLM OR \"large language models\" OR \"large transformer model\" OR \"large neural language model\") AND query.abstract:(\"multi-step reasoning\" OR \"multi step reasoning\" OR \"long document\" OR \"long documents\" OR narrative OR story OR stories OR \"long narrative\" OR \"long story\" OR \"multi-hop reasoning\" OR \"multi hop reasoning\" OR \"multi-hop retrieval\") AND query.abstract:(benchmark OR evaluation OR \"evaluation metric\" OR dataset OR datasets OR \"evaluation dataset\" OR \"evaluation benchmark\" OR \"task evaluation\" OR \"performance evaluation\")",
+      "ieee: (\"large language model\" OR LLM OR \"large language models\" OR \"large transformer model\" OR \"large neural language model\") AND (\"multi-step reasoning\" OR \"multi step reasoning\" OR \"long document\" OR \"long documents\" OR narrative OR story OR stories OR \"long narrative\" OR \"long story\" OR \"multi-hop reasoning\" OR \"multi hop reasoning\" OR \"multi-hop retrieval\") AND (benchmark OR evaluation OR \"evaluation metric\" OR dataset OR datasets OR \"evaluation dataset\" OR \"evaluation benchmark\" OR \"task evaluation\" OR \"performance evaluation\")",
+      "acm: (\"large language model\" OR LLM OR \"large language models\" OR \"large transformer model\" OR \"large neural language model\") AND (\"multi-step reasoning\" OR \"multi step reasoning\" OR \"long document\" OR \"long documents\" OR narrative OR story OR stories OR \"long narrative\" OR \"long story\" OR \"multi-hop reasoning\" OR \"multi hop reasoning\" OR \"multi-hop retrieval\") AND (benchmark OR evaluation OR \"evaluation metric\" OR dataset OR datasets OR \"evaluation dataset\" OR \"evaluation benchmark\" OR \"task evaluation\" OR \"performance evaluation\")",
+      "scopus: TITLE-ABS-KEY((\"large language model\" OR LLM OR \"large language models\" OR \"large transformer model\" OR \"large neural language model\") AND (\"multi-step reasoning\" OR \"multi step reasoning\" OR \"long document\" OR \"long documents\" OR narrative OR story OR stories OR \"long narrative\" OR \"long story\" OR \"multi-hop reasoning\" OR \"multi hop reasoning\" OR \"multi-hop retrieval\") AND (benchmark OR evaluation OR \"evaluation metric\" OR dataset OR datasets OR \"evaluation dataset\" OR \"evaluation benchmark\" OR \"task evaluation\" OR \"performance evaluation\"))"
+    ],
+    "perspectives": [
+      "field: Information Retrieval / NLP evaluation",
+      "synonyms: Reasoning synonyms",
+      "opposing: Critical or negative evaluation"
+    ],
+    "named": [],
+    "perspective_named": false,
+    "recall": 0.5,
+    "missed": [
+      "EnronQA: Towards Personalized RAG over Private Documents",
+      "MDBench: A Synthetic Multi-Document Reasoning Benchmark Generated with Knowledge Guidance",
+      "OrgForge-IT: A Verifiable Synthetic Benchmark for LLM-Based Insider Threat Detection",
+      "PhantomWiki: On-Demand Datasets for Reasoning and Retrieval Evaluation"
+    ],
+    "left_out_recall": 0.0,
+    "live_search": "skipped: the eval matches the drafted queries offline and runs no database search",
+    "cost_usd": 0.004084
+  },
+  "cost_estimate": [
+    {
+      "run": "gather.search",
+      "items": 1,
+      "source": "defaults",
+      "low_usd": 0.0081,
+      "high_usd": 0.0162,
+      "spent_usd": 0.004084,
+      "inside": false
+    }
+  ],
+  "total_cost_usd": 0.004084,
+  "wall_seconds": 87.471,
+  "stopped": null,
+  "note": "Rescored offline on 2026-12-24, with no model call: recall, left_out_recall and missed were recomputed from the stored plan after plural matching was added to term_in (recall first read 0.375). The live run also ran the gap analysis (H13-13b, #645) for $0.01016; that section and its cost are in the gap branch's own result, so total_cost_usd here is the query project's and wall_seconds covers both halves."
+}
