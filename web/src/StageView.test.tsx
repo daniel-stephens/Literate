@@ -549,6 +549,137 @@ describe("StageView", () => {
     };
   }
 
+  it("shows Scoping's parts as tabs while scoping is in hand: Protocol, Directions, Sources (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started", papers: 3 }) };
+    mockApi(writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]));
+    render(<StageView slug="demo" person="dana" />);
+    const row = await screen.findByRole("tablist", { name: "Scoping" });
+    expect(within(row).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Protocol", "Directions", "Sources 3"]);
+    expect(within(row).getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
+    // each part is in its own panel; the ones not selected are drawn but hidden
+    const protocol = screen.getByRole("tabpanel", { name: "Protocol" });
+    expect(within(protocol).getByRole("button", { name: "Write the protocol yourself" })).toBeInTheDocument();
+    expect(screen.queryByRole("tabpanel", { name: "Directions" })).not.toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("tab", { name: "Directions" }));
+    const directions = screen.getByRole("tabpanel", { name: "Directions" });
+    expect(directions).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Write the protocol yourself" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{ArrowRight}"); // from the Directions tab, which has the cursor
+    const sources = screen.getByRole("tabpanel", { name: /^Sources/ });
+    expect(await within(sources).findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
+  });
+
+  it("keeps what was typed under Protocol across a visit to another tab (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    mockApi(writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]));
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Write the protocol yourself" }));
+    await userEvent.type(screen.getByLabelText("Review question"), "Why so?");
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
+    expect(screen.queryByRole("button", { name: "Save for review" })).not.toBeInTheDocument(); // hidden, still drawn
+    await userEvent.click(screen.getByRole("tab", { name: "Protocol" }));
+    expect(screen.getByLabelText("Review question")).toHaveValue("Why so?");
+  });
+
+  it("has the decision bar under every tab, and Edit protocol there opens the form under Protocol (H14-1d)", async () => {
+    const current = { status: status({ status: "awaiting_review", protocol_version: 0 }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    mockApi(writing(current, shown, () => [500, {}]));
+    render(<StageView slug="demo" person="dana" />);
+    for (const tab of ["Directions", /^Sources/, "Protocol"]) {
+      await userEvent.click(await screen.findByRole("tab", { name: tab }));
+      const bar = screen.getByRole("group", { name: "Your decision" });
+      expect(within(bar).getByRole("button", { name: "Approve scoping" })).toBeVisible();
+    }
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit protocol" }));
+    // the form is under Protocol: that tab is shown, so the form is in sight
+    expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Save as new version" })).toBeVisible();
+  });
+
+  it("shows the Protocol tab when a draft is started from a direction, where the draft will arrive (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    const served = writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]);
+    const direction = {
+      id: "D1",
+      title: "Wellbeing",
+      review_question: "How do chatbots affect wellbeing?",
+      finds: "Effects on wellbeing.",
+      helps: "Counsellors.",
+      scope: "broad",
+      query: "chatbot AND wellbeing",
+      pilot: { database: "openalex", total: null, reason: null, examples: [] },
+    };
+    mockApi((method, path, body) => {
+      if (path.endsWith("/checkpoints/scoping/directions")) return [200, { version: 1, request: null, notes: null, directions: [direction] }];
+      if (method === "POST" && path.endsWith("/directions/D1/draft")) return [202, { job_id: "job-1" }];
+      if (path.endsWith("/jobs/job-1")) return [200, { job_id: "job-1", state: "running" }];
+      return served(method, path, body);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Directions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Draft this" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true"));
+    expect(screen.getByText('Drafting the protocol for "Wellbeing".')).toBeInTheDocument();
+  });
+
+  it("says a refusal on the page when the protocol form is open under a tab that is not shown (H14-1d)", async () => {
+    const current = { status: status({ status: "awaiting_review", protocol_version: 0 }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    const served = writing(current, shown, () => [500, {}]);
+    mockApi((method, path, body) =>
+      method === "POST" && path.endsWith("/send-back") ? [409, { detail: "the draft changed: read it again" }] : served(method, path, body),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit protocol" }));
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ })); // the form is now out of sight
+    await userEvent.type(screen.getByLabelText("Note for the agent"), "Narrow the years");
+    await userEvent.click(screen.getByRole("button", { name: "Send back" }));
+    // the form has its own copy, out of sight under Protocol: the page shows one that can be seen
+    const said = await screen.findAllByText("the draft changed: read it again");
+    const inSight = said.filter((message) => message.closest("[hidden]") === null);
+    expect(inSight).toHaveLength(1);
+    expect(inSight[0]).toHaveAttribute("role", "alert");
+  });
+
+  it("keeps a line half typed in the interview outline across a look at another stage (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    const served = writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]);
+    mockApi((method, path, body) =>
+      path.endsWith("/checkpoints/scoping/understanding")
+        ? [200, { understanding: [{ label: "Years", value: "2020 to date" }], ready: false, pending: false }]
+        : served(method, path, body),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a line" }));
+    await userEvent.type(screen.getByLabelText("What it is about"), "Language");
+    await userEvent.click(screen.getByRole("button", { name: "Project" }));
+    await screen.findByRole("heading", { level: 1, name: "Project settings" });
+    expect(screen.getByLabelText("What it is about")).not.toBeVisible(); // hidden, still drawn
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    expect(screen.getByLabelText("What it is about")).toBeVisible();
+    expect(screen.getByLabelText("What it is about")).toHaveValue("Language");
+  });
+
+  it("has no tab row on the Project page or on Scoping once scoping is over (H14-1d)", async () => {
+    const current = { status: status({ checkpoint: "gather.upload", status: "not_started", protocol_version: 1 }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    const served = writing(current, shown, () => [500, {}]);
+    mockApi((method, path, body) =>
+      path.endsWith("/protocol/amendments") ? [200, { amendments: [] }] : served(method, path, body),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    await screen.findByRole("heading", { level: 1, name: "Gather papers" });
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    await screen.findByRole("heading", { level: 1, name: "Scoping" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Project" }));
+    await screen.findByRole("heading", { level: 1, name: "Project settings" });
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
   it("keeps a notice while the review is where the action took it, and drops it once the review moves on", async () => {
     let now = status({ checkpoint: "project" });
     mockApi((_method, path) => {

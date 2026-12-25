@@ -149,7 +149,7 @@ export function nextStep(status: ProjectStatus): NextStep {
       default:
         return {
           title: "Talk your review through in the chat",
-          body: "Say what it should cover and why. The agent asks what it needs, one or two questions at a time, and keeps what it understood below. When it looks right, press Draft the protocol. Not sure yet? Press Explore for a few directions to choose from.",
+          body: "Say what it should cover and why. The agent asks what it needs, one or two questions at a time, and keeps what it understood below. When it looks right, press Draft the protocol. Not sure yet? Press Explore for a few directions to choose from; they show up under Directions.",
           tone: "you",
         };
     }

@@ -1,7 +1,7 @@
 // Screen 1 (SPEC §3.9): where the project is, its current draft, and the person's decisions.
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CanWrite, type Role } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import AppraisalPage from "./AppraisalPage";
@@ -9,6 +9,7 @@ import { AttemptOf } from "./Attempts";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
 import DatabaseConnection from "./DatabaseConnection";
+import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
 import CriteriaTrial from "./CriteriaTrial";
 import DirectionCards from "./DirectionCards";
 import { FilterSteps } from "./FulltextPage";
@@ -113,6 +114,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [revision, setRevision] = useState(0); // bump to reload after an action
   const [ownView, setOwnView] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
+  const [scopingTab, setScopingTab] = useState("protocol"); // Protocol, Directions or Sources
+  /** Open the protocol form, and show the tab it is under: opened from the decision bar on
+   * another tab it would otherwise open out of sight. */
+  const openEditing = (form: Editing) => {
+    setEditing(form);
+    setScopingTab("protocol");
+  };
   const view = onView ? (shownView ?? null) : ownView;
   const setView = onView ?? setOwnView;
 
@@ -280,6 +288,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   // reloads, or typed into the address) is the stage the review is at
   const viewing = (stray || (view === "done" && checkpoint !== "done") ? null : view) ?? currentStage;
   const showingCurrent = viewing === currentStage;
+  // Directions and Sources exist only while scoping is the stage in hand: then its parts are tabs
+  const tabbed = viewing === "scoping" && currentStage === "scoping";
   // the draft moved on (another tab, the CLI) while the Edit form was open: saving would drop that version
   const editStale =
     editing !== null && !editing.writing && draft?.version != null && editing.version !== draft.version;
@@ -356,7 +366,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             </p>
           )}
           {/* with the protocol form open the error shows by its Save button, which may be far below */}
-          {error && !(editing !== null && showingCurrent) && (
+          {/* the open protocol form shows the error beside its Save; under another tab the form is
+              out of sight, so the page says it */}
+          {error && !(editing !== null && showingCurrent && (!tabbed || scopingTab === "protocol")) && (
             <p className="error" role="alert">
               {error}
             </p>
@@ -491,150 +503,179 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
           {viewing === "synthesis" && <ReportsPanel slug={slug} revision={revision} />}
 
-          {viewing === "scoping" &&
-            currentStage === "scoping" &&
-            draft?.version == null &&
-            status.status !== "drafting" && <Understanding slug={slug} revision={revision} person={person} />}
-
-          {viewing === "scoping" && currentStage === "scoping" && (
-            <DirectionCards
-              slug={slug}
-              person={person}
-              revision={revision}
-              canDraft={status.status !== "awaiting_review" && status.status !== "approved"}
-              folded={draft?.version != null || status.status === "drafting"}
-              onStarted={(message) => setNotice(message)}
-              onError={(message) => setError(message)}
+          {/* Scoping's parts are tabs while it is the stage in hand (H14-1d). The panels stay
+              mounted, so a form left open in one is there on return. */}
+          {tabbed && (
+            <Tabs
+              label="Scoping"
+              prefix="scoping"
+              tabs={[
+                { id: "protocol", label: "Protocol" },
+                { id: "directions", label: "Directions" },
+                { id: "sources", label: "Sources", count: status.papers },
+              ]}
+              selected={scopingTab}
+              onSelect={setScopingTab}
             />
           )}
 
-          {/* kept mounted once read, hidden on another stage: leaving and coming back keeps an open amendment */}
-          {adopted !== null &&
-            typeof adopted.text === "string" &&
-            stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === "scoping") && (
+          <Part tabbed={tabbed} id="protocol" selected={scopingTab}>
+            {/* kept mounted while scoping is the stage in hand, hidden on another stage: a line half
+                typed in the outline is there on return */}
+            {currentStage === "scoping" && draft?.version == null && status.status !== "drafting" && (
               <div hidden={viewing !== "scoping"}>
-                <AmendProtocol
-                  slug={slug}
-                  person={person}
-                  text={adopted.text}
-                  protocol={adopted.protocol}
-                  revision={revision}
-                  onDone={(message) => {
-                    setNotice(message);
-                    setRevision((n) => n + 1);
-                  }}
-                />
+                <Understanding slug={slug} revision={revision} person={person} />
               </div>
             )}
 
-          {OWN_PAGES.has(viewing) ? null : showingCurrent ? (
-            currentStage === "scoping" && status.status === "drafting" ? (
-              <div className="skeleton tall" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-                <span />
-              </div>
-            ) : (
-              <DraftPanel
-                draft={draft}
-                onAddSuggestion={
-                  checkpoint === "scoping" && awaiting && named && !busy && editing === null // the open form's save would drop it
-                    ? (id) =>
-                        void act(
-                          () => api.acceptSuggestion(slug, id, person.trim()),
-                          (saved) => setNotice(`Added. Saved as protocol v${saved.protocol_version}.`),
-                        )
-                    : undefined
-                }
-              />
-            )
-          ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
-            <DraftPanel draft={past.draft} />
-          ) : null}
+            {/* kept mounted once read, hidden on another stage: leaving and coming back keeps an open amendment */}
+            {adopted !== null &&
+              typeof adopted.text === "string" &&
+              stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === "scoping") && (
+                <div hidden={viewing !== "scoping"}>
+                  <AmendProtocol
+                    slug={slug}
+                    person={person}
+                    text={adopted.text}
+                    protocol={adopted.protocol}
+                    revision={revision}
+                    onDone={(message) => {
+                      setNotice(message);
+                      setRevision((n) => n + 1);
+                    }}
+                  />
+                </div>
+              )}
 
-          {viewing === "scoping" && checkpoint === "scoping" && awaiting && draft?.version != null && (
-            <CriteriaTrial
-              slug={slug}
-              papers={status.papers}
-              version={draft.version}
-              criteria={(() => {
-                const parsed = fromDraft(draft.protocol);
-                return parsed ? [...parsed.inclusion, ...parsed.exclusion] : [];
-              })()}
-              revision={revision}
-            />
+            {OWN_PAGES.has(viewing) ? null : showingCurrent ? (
+              currentStage === "scoping" && status.status === "drafting" ? (
+                <div className="skeleton tall" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              ) : (
+                <DraftPanel
+                  draft={draft}
+                  onAddSuggestion={
+                    checkpoint === "scoping" && awaiting && named && !busy && editing === null // the open form's save would drop it
+                      ? (id) =>
+                          void act(
+                            () => api.acceptSuggestion(slug, id, person.trim()),
+                            (saved) => setNotice(`Added. Saved as protocol v${saved.protocol_version}.`),
+                          )
+                      : undefined
+                  }
+                />
+              )
+            ) : past !== null && past.stage === viewing && stageIndex(checkpoint) > STAGES.findIndex((s) => s.id === viewing) ? (
+              <DraftPanel draft={past.draft} />
+            ) : null}
+
+            {viewing === "scoping" && checkpoint === "scoping" && awaiting && draft?.version != null && (
+              <CriteriaTrial
+                slug={slug}
+                papers={status.papers}
+                version={draft.version}
+                criteria={(() => {
+                  const parsed = fromDraft(draft.protocol);
+                  return parsed ? [...parsed.inclusion, ...parsed.exclusion] : [];
+                })()}
+                revision={revision}
+              />
+            )}
+
+            {showingCurrent && canWrite && editing === null && (
+              <section className="write-own" aria-label="Write the protocol yourself">
+                <p>
+                  {status.status === "not_started"
+                    ? "Know your questions and criteria already? Write the protocol yourself instead of drafting it with the agent."
+                    : "You can also write the protocol yourself, starting from the last draft."}
+                </p>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!named || busy}
+                  title={named ? undefined : "Enter your name above first"}
+                  onClick={() => openEditing(openForm(draft, true))}
+                >
+                  Write the protocol yourself
+                </button>
+              </section>
+            )}
+
+            {/* kept mounted while open, hidden on another stage: leaving and coming back keeps the work */}
+            {editing !== null && (
+              <div hidden={!showingCurrent}>
+              <ProtocolForm
+                key={`${editing.writing ? "write" : "edit"}-${editing.version ?? "new"}`}
+                initial={editing.start}
+                initialText={editing.text}
+                startAsText={editing.asText}
+                title={editing.writing ? "Write the protocol" : "Edit the protocol"}
+                saveLabel={editing.writing ? "Save for review" : "Save as new version"}
+                disabled={!named || busy || editStale || !(editing.writing ? canWrite : awaiting)}
+                needsChange={!editing.writing}
+                onSave={(text) =>
+                  void act(
+                    () => api.editProtocol(slug, person.trim(), text),
+                    (saved) => {
+                      setEditing(null);
+                      setNotice(
+                        editing.writing
+                          ? `Saved as protocol v${saved.protocol_version}. Check it, then approve it below.`
+                          : `Saved as protocol v${saved.protocol_version}.`,
+                      );
+                    },
+                  )
+                }
+                onCancel={() => setEditing(null)}
+              >
+                {editStale && (
+                  <p className="error" role="alert">
+                    The draft was saved as v{draft?.version} while you were editing. Start again from it so that save is
+                    not undone; this replaces your edits, so copy anything you want to keep first.{" "}
+                    <button type="button" className="link" onClick={() => openEditing(openForm(draft, false))}>
+                      Start again
+                    </button>
+                  </p>
+                )}
+                {error && showingCurrent && (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                )}
+              </ProtocolForm>
+              </div>
+            )}
+          </Part>
+
+          {tabbed && (
+            <TabPanel prefix="scoping" id="directions" selected={scopingTab}>
+              {viewing === "scoping" && currentStage === "scoping" && (
+                <DirectionCards
+                  slug={slug}
+                  person={person}
+                  revision={revision}
+                  canDraft={status.status !== "awaiting_review" && status.status !== "approved"}
+                  folded={draft?.version != null || status.status === "drafting"}
+                  none="No directions were explored for this review. They are offered before the first draft."
+                  onStarted={(message) => setNotice(message)}
+                  onDrafting={() => setScopingTab("protocol")} // the draft arrives under Protocol
+                  onError={(message) => setError(message)}
+                />
+              )}
+            </TabPanel>
           )}
 
           {viewing === "project" && <ProjectConfig slug={slug} person={person} spent={status.spent_usd} />}
 
-          {(viewing === "project" || viewing === "scoping") && (currentStage === "project" || currentStage === "scoping") && (
-            <PaperUpload slug={slug} person={person} papers={status.papers} onChanged={() => setRevision((n) => n + 1)} />
-          )}
-
-          {showingCurrent && canWrite && editing === null && (
-            <section className="write-own" aria-label="Write the protocol yourself">
-              <p>
-                {status.status === "not_started"
-                  ? "Know your questions and criteria already? Write the protocol yourself instead of drafting it with the agent."
-                  : "You can also write the protocol yourself, starting from the last draft."}
-              </p>
-              <button
-                type="button"
-                className="secondary"
-                disabled={!named || busy}
-                title={named ? undefined : "Enter your name above first"}
-                onClick={() => setEditing(openForm(draft, true))}
-              >
-                Write the protocol yourself
-              </button>
-            </section>
-          )}
-
-          {/* kept mounted while open, hidden on another stage: leaving and coming back keeps the work */}
-          {editing !== null && (
-            <div hidden={!showingCurrent}>
-            <ProtocolForm
-              key={`${editing.writing ? "write" : "edit"}-${editing.version ?? "new"}`}
-              initial={editing.start}
-              initialText={editing.text}
-              startAsText={editing.asText}
-              title={editing.writing ? "Write the protocol" : "Edit the protocol"}
-              saveLabel={editing.writing ? "Save for review" : "Save as new version"}
-              disabled={!named || busy || editStale || !(editing.writing ? canWrite : awaiting)}
-              needsChange={!editing.writing}
-              onSave={(text) =>
-                void act(
-                  () => api.editProtocol(slug, person.trim(), text),
-                  (saved) => {
-                    setEditing(null);
-                    setNotice(
-                      editing.writing
-                        ? `Saved as protocol v${saved.protocol_version}. Check it, then approve it below.`
-                        : `Saved as protocol v${saved.protocol_version}.`,
-                    );
-                  },
-                )
-              }
-              onCancel={() => setEditing(null)}
-            >
-              {editStale && (
-                <p className="error" role="alert">
-                  The draft was saved as v{draft?.version} while you were editing. Start again from it so that save is
-                  not undone; this replaces your edits, so copy anything you want to keep first.{" "}
-                  <button type="button" className="link" onClick={() => setEditing(openForm(draft, false))}>
-                    Start again
-                  </button>
-                </p>
-              )}
-              {error && showingCurrent && (
-                <p className="error" role="alert">
-                  {error}
-                </p>
-              )}
-            </ProtocolForm>
-            </div>
-          )}
+          <Part tabbed={tabbed} id="sources" selected={scopingTab}>
+            {(viewing === "project" || viewing === "scoping") && (currentStage === "project" || currentStage === "scoping") && (
+              <PaperUpload slug={slug} person={person} papers={status.papers} onChanged={() => setRevision((n) => n + 1)} />
+            )}
+          </Part>
 
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
@@ -709,7 +750,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                       type="button"
                       className="secondary"
                       disabled={!canDecide}
-                      onClick={() => setEditing(openForm(draft, false))}
+                      onClick={() => openEditing(openForm(draft, false))}
                     >
                       Edit protocol
                     </button>
@@ -764,6 +805,16 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
 const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis"]);
+
+/** A part of the stage page that is a tab's panel while Scoping is tabbed. It is always the same
+ * element, with or without the panel's role, so what is inside (an open form) is not drawn anew
+ * when the person looks at another stage and comes back. */
+function Part({ tabbed, id, selected, children }: { tabbed: boolean; id: string; selected: string; children: ReactNode }) {
+  const panel = tabbed
+    ? { role: "tabpanel", id: panelId("scoping", id), "aria-labelledby": tabId("scoping", id), hidden: id !== selected }
+    : {};
+  return <div {...panel}>{children}</div>;
+}
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 

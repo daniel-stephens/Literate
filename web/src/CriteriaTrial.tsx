@@ -85,7 +85,7 @@ export default function CriteriaTrial({ slug, papers, version, criteria, revisio
       )}
       {loadError && <p className="hint">The last trial could not be read: {loadError}</p>}
       {papers === 0 ? (
-        <p className="hint">Upload your papers below to try the criteria on them.</p>
+        <p className="hint">Upload your papers under Sources to try the criteria on them.</p>
       ) : jobId !== null ? (
         <Working text={`The filter agent is screening ${tried === 1 ? "your paper" : `${tried} papers`}…`} />
       ) : (

@@ -1157,6 +1157,17 @@ model connections, Feedback, LLM connection, databases, budget: H14-2c1, H14-2c2
 should too. The side panels (the paper viewer, the evidence panel, the appraisal judgement panel)
 are dialogs to a screen reader as well and do not yet keep Tab inside (#762).
 
+`Tabs` (H14-1d) is a row of tabs over parts of one page, with `TabPanel` for each part: `<Tabs label
+prefix tabs selected onSelect>`. Left, Right, Home and End move between the tabs and select; the row
+is one Tab stop; a tab can carry a count. Panels stay mounted while hidden, so a form left open under
+one tab is there on return. The Scoping page uses it while scoping is the stage in hand: **Protocol**
+(the interview outline, the draft, the criteria trial, "Write the protocol yourself" and the edit
+form), **Directions** (the directions card, which says so when none were explored) and **Sources**
+(the person's papers, with their count on the tab). The decision bar stays under every tab. In
+`StageView` the parts' wrapper (`Part`) is always the same element, with or without the panel's
+role, so an open form is not drawn anew when the tab row comes and goes with the stage looked at.
+The Scoping page after scoping is over, and the Project page, have no tab row.
+
 **Styles (H14-2d0).** A component's styles go in a stylesheet next to it, imported at the top of
 the component: `Thing.css` beside `Thing.tsx`, with `import "./Thing.css";`. A new page should not
 append to `index.css`: every PR editing the end of that file is what made parallel PRs conflict.

@@ -99,7 +99,7 @@ describe("CriteriaTrial (H7-2b)", () => {
   it("asks for papers first when the library is empty", async () => {
     const calls = server({ [`GET ${TRIAL_PATH}`]: null });
     const panel = show(0);
-    expect(within(panel).getByText("Upload your papers below to try the criteria on them.")).toBeInTheDocument();
+    expect(within(panel).getByText("Upload your papers under Sources to try the criteria on them.")).toBeInTheDocument();
     expect(within(panel).queryByRole("button")).not.toBeInTheDocument();
     await waitFor(() => expect(calls.length).toBe(1));
   });

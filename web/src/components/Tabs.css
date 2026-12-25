@@ -1,0 +1,26 @@
+/* Tabs over parts of one page (Tabs.tsx): an underline for the selected one, as in the Ink mock-up */
+.tabs { display: flex; gap: 0.25rem; margin: 0 0 1.1rem; border-bottom: 1px solid var(--line); }
+.tabs button[role="tab"] {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  margin-bottom: -1px;
+  padding: 0.45rem 0.8rem;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.tabs button[role="tab"]:hover:not(:disabled) { background: none; color: var(--ink); }
+.tabs button[role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab-count {
+  display: inline-block;
+  min-width: 1.3rem;
+  margin-left: 0.35rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  text-align: center;
+}
