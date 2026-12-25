@@ -26,12 +26,14 @@ from literate.core.decisions import (
 from literate.core.dual import BLIND_NOTE, is_dual
 from literate.core.flow import ProjectFlow
 from literate.core.fulltext import (
+    FulltextCounts,
     exclusion_reason,
     fulltext_counts,
     fulltext_output_rules,
     fulltext_output_schema,
     has_text,
     retrieval_state,
+    retrievals,
 )
 from literate.core.machine import TransitionError
 from literate.core.models import Decision, Event, PaperRecord
@@ -208,7 +210,8 @@ def run_fulltext(
     if flow.machine.status != "drafting":
         flow.start_drafting(CHECKPOINT, by=AGENT_ID)
     candidates = fulltext_candidates(store)
-    states = {p: retrieval_state(store, p) for p in candidates}
+    records = retrievals(store)  # read once for every candidate
+    states = {p: retrieval_state(store, p, records) for p in candidates}
     readable = [p for p in candidates if states[p] != "not_retrieved" and has_text(store, p)]
     done = set(latest_agent_decisions(store, CHECKPOINT))
     screened = attempted = 0
@@ -242,8 +245,8 @@ def run_fulltext(
     if waiting:
         reason = _listed("have no full text yet: add the PDF or mark it not retrieved", waiting)
         return _stop(flow, "waiting", reason, screened, cost)
-    counts = _counts(store)
     tally = fulltext_counts(store)
+    counts = _counts(tally)
     excluded = sum(tally.excluded.values())
     summary = (
         f"filter.fulltext: {tally.sought} reports sought, {tally.not_retrieved} not retrieved; "
@@ -317,13 +320,14 @@ def _hand_over(store: Store, paper_id: str, failure: str) -> None:
     )
 
 
-def _counts(store: Store) -> dict[str, int]:
-    counts = {"include": 0, "exclude": 0, "unsure": 0}
-    final = final_decisions(store, CHECKPOINT)
-    for paper in fulltext_candidates(store):
-        if paper in final and retrieval_state(store, paper) != "not_retrieved":
-            counts[final[paper].decision.decision] += 1
-    return counts
+def _counts(tally: FulltextCounts) -> dict[str, int]:
+    """A run's counts by decision, from :func:`~literate.core.fulltext.fulltext_counts`, so the
+    job's result and the API never differ (#398)."""
+    return {
+        "include": tally.included_reports,
+        "exclude": sum(tally.excluded.values()),
+        "unsure": tally.unsure,
+    }
 
 
 def _listed(what: str, papers: list[str]) -> str:
@@ -342,12 +346,17 @@ def _stop(
     flow.fail(CHECKPOINT, reason, by=AGENT_ID)
     store = flow.store
     final = final_decisions(store, CHECKPOINT)
-    sought = [p for p in fulltext_candidates(store) if retrieval_state(store, p) != "not_retrieved"]
+    records = retrievals(store)
+    sought = [
+        p
+        for p in fulltext_candidates(store)
+        if retrieval_state(store, p, records) != "not_retrieved"
+    ]
     return FilterOutcome(
         ok=False,
         stop_reason=stop_reason,
         screened=screened,
-        counts=_counts(store),
+        counts=_counts(fulltext_counts(store)),
         missing=tuple(p for p in sought if p not in final),
         reason=reason,
         cost_usd=cost,
