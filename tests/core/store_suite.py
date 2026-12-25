@@ -389,6 +389,17 @@ class StoreSuite:
         store.add_attachment("notes.txt", b"new", "new text")  # the name is free again
         assert store.withdraw_attachment("notes.txt") == "002-notes.txt"  # never reused
 
+    def test_replacing_an_attachment_keeps_the_earlier_one_as_withdrawn(self, store: Store) -> None:
+        store.add_attachment("notes.txt", b"raw", "the text")
+        assert store.replace_attachment("notes.txt", b"new", "new text") == "001-notes.txt"
+        assert store.list_attachments() == ["notes.txt"]
+        assert store.read_attachment_text("notes.txt") == "new text"
+        assert store.replace_attachment("notes.txt", b"newer", "newer text") == "002-notes.txt"
+        assert store.read_attachment_text("notes.txt") == "newer text"
+        with pytest.raises(UnknownRecordError):
+            store.replace_attachment("missing.txt", b"x", "x")
+        assert store.list_attachments() == ["notes.txt"]
+
     # ---- report artefacts and the bundle ---------------------------------------------------------
 
     def test_report_artifacts(self, store: Store) -> None:

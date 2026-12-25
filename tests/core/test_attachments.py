@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -184,3 +185,61 @@ def test_a_refused_replacement_keeps_the_listed_attachment(
         add_attachment(store, "notes.md", b"second", by="dana")
     assert store.list_attachments() == ["notes.md"]
     assert store.read_attachment_text("notes.md") == "first"
+
+
+@pytest.mark.parametrize(
+    ("step", "nth"),
+    [
+        ("write", 1),  # the new text cannot be written
+        ("write", 2),  # the new file cannot be written
+        ("rename", 1),  # the earlier text cannot be withdrawn
+        ("rename", 2),  # the earlier file cannot be withdrawn, its text already has been
+        ("replace", 1),  # the new text cannot be put in place
+        ("replace", 2),  # the new file cannot be put in place
+        ("fsync", 1),  # everything is in place and the withdrawn folder cannot be flushed
+        ("fsync", 3),  # ... nor the files folder
+    ],
+)
+def test_a_failed_replacement_leaves_the_earlier_attachment_listed(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch, step: str, nth: int
+) -> None:
+    """#482: a disk failure at any step of a replacement must leave the earlier attachment
+    listed with its text, never neither listed nor one without its text."""
+    from literate.core import store as store_module
+
+    add_attachment(store, "notes.md", b"first", by="dana")
+    events = len(store.read("events"))
+    calls = {"write": 0, "rename": 0, "replace": 0, "fsync": 0}
+    real = {
+        "write": store_module._write_temp,
+        "rename": Path.rename,
+        "replace": store_module.os.replace,
+        "fsync": store_module._fsync_dir,
+    }
+
+    def failing_at(kind: str) -> Any:
+        def call(*args: Any, **kw: Any) -> Any:
+            calls[kind] += 1
+            if kind == step and calls[kind] == nth:  # this once; the rollback's calls go through
+                raise OSError("the disk went away")
+            return real[kind](*args, **kw)
+
+        return call
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store_module, "_write_temp", failing_at("write"))
+        patch.setattr(Path, "rename", failing_at("rename"))
+        patch.setattr(store_module.os, "replace", failing_at("replace"))
+        patch.setattr(store_module, "_fsync_dir", failing_at("fsync"))
+        with pytest.raises(OSError, match="the disk went away"):
+            add_attachment(store, "notes.md", b"second version", by="dana")
+    assert calls[step] >= nth  # the step was reached
+    assert store.list_attachments() == ["notes.md"]
+    assert store.read_attachment_text("notes.md") == "first"  # the earlier one, text and file
+    assert (store.path / "attachments" / "files" / "notes.md").read_bytes() == b"first"
+    assert len(store.read("events")) == events  # no "added" event for what was not added
+    left = [p.name for p in (store.path / "attachments").rglob("*") if p.is_file()]
+    assert sorted(left) == ["notes.md", "notes.md.txt"]  # no temporary or withdrawn copy left
+    add_attachment(store, "notes.md", b"second version", by="dana")  # and it works afterwards
+    assert store.read_attachment_text("notes.md") == "second version"
+    assert (store.path / "attachments" / "withdrawn" / "001-notes.md").read_bytes() == b"first"
