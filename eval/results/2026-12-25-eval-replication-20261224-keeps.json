@@ -85,6 +85,8 @@
       "dropped": [
         "An Empirical Study on Object-Oriented Metrics and Software Evolution in Order to Reduce Testing Costs by Predicting Change-Prone Classes"
       ],
+      "unjudged": [],
+      "screening_stopped": null,
       "cost_estimate": [
         {
           "run": "gather.search",
@@ -110,5 +112,6 @@
   ],
   "total_cost_usd": 0.476953,
   "wall_seconds": 1271.639,
-  "stopped": "Hall_2012: EvalError: the query agent failed: invalid_output: output does not match the schema at queries/7/query: has 1053 characters, needs at most 1000"
+  "stopped": "Hall_2012: EvalError: the query agent failed: invalid_output: output does not match the schema at queries/7/query: has 1053 characters, needs at most 1000",
+  "note": "Rescored offline after #688 R1-1, with no model calls: the screening project eval-replication-20261224-keeps-radjenovic-2013-screen has 198 agent.run events for its 198 papers, every one completed with no error and none retried, so no paper was left unjudged (unjudged is empty) and the shares are unchanged."
 }

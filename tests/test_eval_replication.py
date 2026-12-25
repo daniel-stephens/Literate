@@ -306,3 +306,63 @@ def test_a_second_review_that_fails_keeps_the_first_and_the_command_exits_1(
     assert [r.key for r in result.reviews] == ["Tiny_2020"]
     assert result.reviews[0].shares.keeps == 0.75
     assert (result.stopped or "").startswith("Broken_2021: EvalError: the query agent failed")
+
+
+def _failing_on(papers: set[str] | None) -> Any:
+    """A runtime whose filter agent fails on ``papers`` (``None``: on every paper)."""
+
+    def script(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        if "Paper id: " in first:
+            paper = first.split("Paper id: ", 1)[1].split("\n", 1)[0].strip()
+            if papers is None or paper in papers:
+                return FakeTurn.failure("the API is down")
+        return _script(messages)
+
+    return lambda tracker: FakeRuntime(script, tracker)
+
+
+def test_unjudged_papers_are_recorded_and_left_out_of_the_keeps(
+    tmp_path: Path, folder: Path
+) -> None:
+    """#688 R1-1: B (included) and WX2 (sampled) are not judged. Keeps 3/3 (A, C, D); excluded
+    kept 0/5; found and kept A and C of the three judged; finds still 3/4."""
+    runtime = _failing_on({"WB", "WX2"})
+    result = run_replication(
+        tmp_path / "p", folder, ["Tiny_2020"], runtime, model="fake-1", sample=10
+    )
+    assert result.stopped is None
+    (review,) = result.reviews
+    assert review.shares.model_dump() == {
+        "finds": 0.75,
+        "keeps": 1.0,
+        "excluded_kept": 0.0,
+        "combined": 0.75,
+        "found_and_kept": round(2 / 3, 4),
+    }
+    assert review.unjudged == (INCLUDED["WB"], EXCLUDED["WX2"]) and review.dropped == ()
+
+
+def test_a_screening_that_judges_nothing_stops_the_run(tmp_path: Path, folder: Path) -> None:
+    result = run_replication(
+        tmp_path / "p", folder, ["Tiny_2020"], _failing_on(None), model="fake-1", sample=10
+    )
+    assert result.reviews == ()
+    assert result.stopped == "Tiny_2020: EvalError: the filter agent judged none of the 10 papers"
+
+
+def test_a_budget_stop_in_the_screening_keeps_the_finds(
+    tmp_path: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#688 R1-2: the paid finds stand, the keeps are None, and the stop is recorded."""
+
+    def stop(*args: Any) -> dict[str, str | None]:
+        raise EvalError("the budget stopped the screening at WA")
+
+    monkeypatch.setattr("literate.eval_replication._screen", stop)
+    result = _run(tmp_path, folder, sample=10)
+    (review,) = result.reviews
+    assert review.shares.finds == 0.75 and review.concepts and review.queries
+    assert review.shares.keeps is None and review.shares.combined is None
+    assert review.screening_stopped == "EvalError: the budget stopped the screening at WA"
+    assert result.stopped == "Tiny_2020: EvalError: the budget stopped the screening at WA"

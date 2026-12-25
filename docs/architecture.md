@@ -2029,9 +2029,14 @@ per review:
   `excluded_kept` (the share of the sampled excluded records kept), `combined` (finds x keeps) and
   `found_and_kept` (the exact share both matched and kept); `None` when there is nothing to divide.
 
-Each `ReviewResult` also lists `missed` and `dropped` titles and both estimates beside what was
+A paper the filter agent fails to judge is listed in `unjudged` and left out of the keeps
+denominators; a review where no paper is judged stops the run, and a budget stop during the
+screening keeps the review's finds with keeps `None` (`screening_stopped`). Each `ReviewResult`
+also lists `missed` and `dropped` (judged and not kept) titles and both estimates beside what was
 spent. The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the
-reviews that finished. `literate eval-replication [--reviews K1,K2] [--sample N] [--max-usd X]`
+reviews that finished. The keeps share is approximate: the criteria in the YAML are paraphrased
+from each published review's abstract and stated criteria, and SYNERGY's labels are the authors'
+final, full-text decisions (`decisions/657.md`). `literate eval-replication [--reviews K1,K2] [--sample N] [--max-usd X]`
 writes `ReplicationResult` to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run
 stopped; `--fetch` only fetches.
 

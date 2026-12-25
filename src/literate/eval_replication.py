@@ -236,19 +236,30 @@ def shares(
     included: Sequence[str],
     missed: Iterable[str],
     sampled: Sequence[str],
-    decided: Mapping[str, str | None],
+    decided: Mapping[str, str | None] | None,
 ) -> Shares:
     """The shares of the ``included`` ids, given the ``missed`` ones, the screened excluded ids
-    (``sampled``) and the filter agent's ``decided``."""
+    (``sampled``) and the filter agent's ``decided`` (``None``: the screening did not finish).
+
+    A paper whose decision is missing or ``None`` was not judged: it is left out of the
+    denominators of ``keeps``, ``excluded_kept`` and ``found_and_kept`` (``decisions/657.md``).
+    """
     found = set(included) - set(missed)
-    kept = {p for p in included if decided.get(p) in KEPT}
-    finds, keeps = _share(len(found), len(included)), _share(len(kept), len(included))
+    finds = _share(len(found), len(included))
+    if decided is None:
+        return Shares(
+            finds=finds, keeps=None, excluded_kept=None, combined=None, found_and_kept=None
+        )
+    judged = [p for p in included if decided.get(p) is not None]
+    kept = {p for p in judged if decided.get(p) in KEPT}
+    keeps = _share(len(kept), len(judged))
+    sampled_judged = [p for p in sampled if decided.get(p) is not None]
     return Shares(
         finds=finds,
         keeps=keeps,
-        excluded_kept=_share(sum(decided.get(p) in KEPT for p in sampled), len(sampled)),
+        excluded_kept=_share(sum(decided[p] in KEPT for p in sampled_judged), len(sampled_judged)),
         combined=None if finds is None or keeps is None else round(finds * keeps, 4),
-        found_and_kept=_share(len(found & kept), len(included)),
+        found_and_kept=_share(len(found & kept), len(judged)),
     )
 
 
@@ -269,7 +280,13 @@ class ReviewResult(BaseModel):
     missed: tuple[str, ...]
     """Titles of the included studies the concepts miss."""
     dropped: tuple[str, ...]
-    """Titles of the included studies the filter agent did not keep."""
+    """Titles of the included studies the filter agent judged and did not keep."""
+    unjudged: tuple[str, ...] = ()
+    """Titles of the screened papers (included and sampled) the filter agent failed to judge;
+    they count in no keeps share."""
+    screening_stopped: str | None = None
+    """Why the screening stopped before every paper was judged (the budget); keeps are then
+    ``None`` and the finds stand."""
     cost_estimate: tuple[EstimateCheck, ...]
     """The query agent's run, then the screening's."""
     cost_usd: float
@@ -292,6 +309,8 @@ class ReplicationResult(BaseModel):
     total_cost_usd: float = 0.0
     wall_seconds: float = 0.0
     stopped: str | None = None
+    note: str | None = None
+    """How the file was made, when not by one plain run (a rescore, say)."""
 
 
 def _start(root: Path, slug: str, protocol: str) -> ProjectFlow:
@@ -449,6 +468,9 @@ def run_replication(
     for plan in plans:
         try:
             done.append(_one(root, plan, runtime_for, tracker_for, model, seed))
+            if done[-1].screening_stopped is not None:
+                stopped = f"{plan.review.key}: {done[-1].screening_stopped}"
+                break
         except Exception as exc:  # recorded as the reason the run stopped
             stopped = f"{plan.review.key}: {type(exc).__name__}: {exc}"
             break
@@ -491,9 +513,20 @@ def _one(
     screening = tracker_for(screen)
     adopted = protocol_from_yaml(plan.protocol)
     ids = [r.id for r in plan.papers]
-    decided = _screen(screen, runtime_for(screening), screening, adopted, model, ids, seed)
+    decided: dict[str, str | None] | None
+    try:
+        decided = _screen(screen, runtime_for(screening), screening, adopted, model, ids, seed)
+        halted = None
+    except EvalError as exc:  # the budget: the finds stand, the keeps are unknown
+        decided, halted = None, f"EvalError: {exc}"
+    if decided is not None and all(decided.get(p) is None for p in ids):
+        raise EvalError(f"the filter agent judged none of the {len(ids)} papers")
     spent = (round(tracker.spent_usd, 6), round(screening.spent_usd, 6))
     sampled = [r.id for r in plan.papers if not r.included]
+    unjudged = (
+        () if decided is None else tuple(r.title for r in plan.papers if decided.get(r.id) is None)
+    )
+    judged = decided or {}
     return ReviewResult(
         key=plan.review.key,
         citation=plan.review.citation,
@@ -504,7 +537,9 @@ def _one(
         concepts=tuple(f"{c.name}: {' OR '.join(c.terms)}" for c in drafted.concepts),
         queries=tuple(f"{q.database}: {q.query}" for q in drafted.queries),
         missed=tuple(included[p].title for p in missed),
-        dropped=tuple(r.title for p, r in included.items() if decided.get(p) not in KEPT),
+        dropped=tuple(r.title for p, r in included.items() if judged.get(p) not in (*KEPT, None)),
+        unjudged=unjudged,
+        screening_stopped=halted,
         cost_estimate=tuple(
             e.model_copy(update={"spent_usd": s, "inside": inside(s, e.low_usd, e.high_usd)})
             for e, s in zip(plan.estimates, spent, strict=True)

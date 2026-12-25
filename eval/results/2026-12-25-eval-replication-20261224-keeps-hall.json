@@ -149,6 +149,8 @@
         "Visualization of test information to assist fault localization",
         "An empirical analysis of fault persistence through software releases"
       ],
+      "unjudged": [],
+      "screening_stopped": null,
       "cost_estimate": [
         {
           "run": "gather.search",
@@ -174,5 +176,6 @@
   ],
   "total_cost_usd": 0.642948,
   "wall_seconds": 1489.195,
-  "stopped": null
+  "stopped": null,
+  "note": "Rescored offline after #688 R1-1, with no model calls: the screening project eval-replication-20261224-keeps-hall-hall-2012-screen has 254 agent.run events for its 254 papers, every one completed with no error and none retried, so no paper was left unjudged (unjudged is empty) and the shares are unchanged."
 }
