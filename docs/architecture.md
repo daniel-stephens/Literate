@@ -229,10 +229,11 @@ it (any member may read it). The runs and their defaults (tokens per item, in / 
 | `certainty` | synthesis | 1 | 15,000 | 3,000 |
 | `synthesis` | synthesis | 1 | 30,000 | 6,000 |
 
-The review default is sized from the papers (#666): a review sends a paper's text again with
-every model call (two to six in the first run, and about half the papers get a repair run), so its
-input tokens were 7.1 and 9.5 times the text's in two live benchmark runs, about 98,000 and 131,000
-per paper against the earlier flat 15,000. `_review_tokens` reads the text of at most 50 of the
+The review default is sized from the papers (#666). In two live benchmark runs a review's input
+tokens were 7.1 and 9.5 times the tokens of the text it sends of a paper (taken as a quarter token
+per character): about 98,000 and 131,000 per paper against the earlier flat 15,000. The factor 2.0
+per character is that measured ratio; it covers the paper sent again with each model call of the
+first run (two to six), the prompt and questions, tool results and the repair run's pages. `_review_tokens` reads the text of at most 50 of the
 papers still to review; `source` stays `"defaults"`. `filter.fulltext` and `appraisal` also read
 whole papers and keep their flat defaults until a live run measures them.
 

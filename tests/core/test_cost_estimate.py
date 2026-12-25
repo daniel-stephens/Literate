@@ -250,7 +250,7 @@ def _to_review(tmp_path: Path, chars: tuple[int, ...]) -> Store:
         flow.store.write_paper(PaperRecord(id=paper, title=paper, source="upload"))
         half = size // 2
         pages = [PageText(page=1, text="a" * half), PageText(page=2, text="b" * (size - half))]
-        flow.store.write_pages(paper, pages if size else [PageText(page=1, text="")])
+        flow.store.write_pages(paper, pages if size else [PageText(page=1, text="  \n ")])
     for checkpoint in ("gather.upload", "gather.search", "gather.snowball"):
         flow.machine.start_drafting(checkpoint, by=HUMAN)
         flow.machine.submit(checkpoint, by=HUMAN)
@@ -312,6 +312,17 @@ def test_only_the_papers_still_to_review_size_it_and_history_wins(tmp_path: Path
     history = _review(store)
     assert history.source == "history"
     assert (history.tokens_in_per_item, history.tokens_out_per_item) == (90_000, 2_000)
+
+
+def test_at_most_the_limit_of_papers_is_read_to_size_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core import cost_estimate
+
+    store = _to_review(tmp_path, (10_000, 40_000))
+    monkeypatch.setattr(cost_estimate, "REVIEW_SIZED_PAPERS", 1)
+    estimate = _review(store)
+    assert estimate.items == 2 and estimate.tokens_in_per_item == 20_000  # the first paper only
 
 
 def test_the_review_constant_matches_the_stage() -> None:

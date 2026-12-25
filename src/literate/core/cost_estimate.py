@@ -54,10 +54,12 @@ LEARNING_ROUND = "learning.round"  # literate.core.learning.LEARNING_ROUND
 
 REVIEW_TEXT_CHARS = 60_000  # literate.stages.review.MAX_TEXT_CHARS
 REVIEW_TOKENS_PER_CHAR = 2.0
-"""Input tokens a review spends per character of a paper's text it sends: about a quarter token
-per character, times about eight sends of the paper (each model call of the first run sends it
-again, and about half the papers get a repair run). Measured at 7.1 and 9.5 sends in two live
-benchmark runs (#666)."""
+"""Input tokens a review spends per character of a paper's text it sends. A measured ratio, not
+a count of sends: in two live benchmark runs the input tokens were 7.1 and 9.5 times the text's
+(taken as a quarter token per character), so about eight times, or 2.0 per character. It covers
+the paper sent again with each model call of the first run (two to six), the prompt and
+questions, tool results, the repair run's pages, and the error of the quarter-token guess
+(#666)."""
 REVIEW_TOKENS_OUT = 3_000
 """Output tokens per reviewed paper (2,819 and 3,293 in the same two runs)."""
 REVIEW_SIZED_PAPERS = 50
@@ -108,7 +110,7 @@ def _review_tokens(store: Store) -> tuple[int, int] | None:
             pages = store.read_pages(paper)
         except UnknownRecordError:
             continue
-        chars = sum(len(p.text) for p in pages)
+        chars = sum(len(p.text.strip()) for p in pages)
         if chars:
             sent.append(min(chars, REVIEW_TEXT_CHARS))
     if not sent:
