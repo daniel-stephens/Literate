@@ -5,8 +5,8 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 ## Run summary, session 14b (2026-12-25 morning, four sessions in parallel lanes)
 
-**Merged (12 PRs, 9 from the other sessions).**
-- **H13 is done.** The replication eval runs on two SYNERGY software-engineering reviews (#671, #688).
+**Merged (12 PRs, 10 from the other sessions).**
+- **H13-13 is done** (H13-3, H13-7 and H13-8 remain, in the pages session). The replication eval runs on two SYNERGY software-engineering reviews (#671, #688).
 - **Quality session:**
   - unfound quotes fell from 26% to 6% (#665);
   - the review cost estimate now matches real runs (#670);
@@ -15,8 +15,8 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - **Pages session:** the scoping chat starts itself, and the agent checks it understood before asking on (#662, #673).
 
 **Eval findings, for the owner.**
-- Replication: on the old query prompt, the drafted queries matched only 2% to 17% of the reviews' included studies. Screening kept 98% and 89% of them, with 0 papers unjudged.
-- The recall-first query prompt (#683, in review) finds 70% to 99% across seeds, at the cost of broader plans. The Lead chose recall over narrowness (`decisions/678.md`); the owner can reverse it.
+- Replication: on the old query prompt, the drafted queries matched 17% and 9% of the reviews' included studies (#671), and 2% and 7% in #688's run. Screening kept 98% and 89% of them, with 0 papers unjudged.
+- The recall-first query prompt (#683, in review) finds 70% to 99% across seeds, at the cost of broader plans. The Lead chose recall over narrowness (issue #678, in #683); the owner can reverse it.
 
 **Learned.** Four sessions on one machine overload it: local e2e times out about one run in two, and Docker ran out of network address pools. CI is the clean run, and each session removes only its own unused networks. A failure must never be counted as a decision: unjudged papers are now reported apart from the papers screening dropped.
 
@@ -511,13 +511,13 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-25 03:13Z | #656 quotes | #665 | 3 | Quality session. Unfound quotes 26% → 6% (one-passage quotes, a repair run). | 9.96 |
 | 2026-12-25 03:13Z | #666 estimate | #670 | 1 | Quality session. The review estimate is sized from the papers' text; real runs now fall inside it. | 9.96 |
 | 2026-12-25 03:19Z | #663 H13-13d1 | #671 | 1 | Replication eval, finds: 17% and 9% of the reviews' studies on the old query prompt. | 9.97 |
-| 2026-12-25 03:48Z | #660 H9-1d2 | #673 | 2 | Pages session. The scoping agent checks it understood before asking on. | 9.97 |
 | 2026-12-25 03:26Z | #638 tech debt | #674 | 1 | Quality session. Decision notes collect oldest first; #649 too. | 9.97 |
+| 2026-12-25 03:48Z | #660 H9-1d2 | #673 | 2 | Pages session. The scoping agent checks it understood before asking on. | 9.97 |
 | 2026-12-25 03:53Z | #631 tech debt | #676 | 1 | Quality session. Attempts find every maker in one query. | 9.97 |
 | 2026-12-25 04:11Z | #685 bug | #686 | 1 | Quality session. The flaky scan fixture: fixed PDF dates. | 10.12 |
 | 2026-12-25 04:26Z | #577 tech debt | #684 | 1 | Quality session. Every project keeps an active owner; admin logouts recorded. | 10.12 |
 | 2026-12-25 04:40Z | #667 H14-1c1 | #680 | 2 | UI session. The layout frame: header, facts band, stages down the left. | 10.12 |
-| 2026-12-25 04:43Z | #657 H13-13d2 | #688 | 2 | Replication eval, keeps: 98% and 89% of included studies kept, 0 unjudged. H13 done. | 11.24 |
+| 2026-12-25 04:43Z | #657 H13-13d2 | #688 | 2 | Replication eval, keeps: 98% and 89% of included studies kept, 0 unjudged. H13-13 done. | 11.24 |
 
 ## Lead notes
 
