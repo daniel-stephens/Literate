@@ -235,7 +235,17 @@ describe("Filter page", () => {
   });
 
   it("shows a decision the server refuses, keeps the queue and the paper, and still says so after the page loads again (H14-2b2)", async () => {
-    const calls = server("awaiting_review", SCREENED); // no route for the decision: the server refuses it
+    server("awaiting_review", SCREENED); // no route for the decision: the server refuses it
+    const served = globalThis.fetch;
+    let answered = 0; // loads of the screening whose answer has come back
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const answer = await served(url, init);
+        if (url.endsWith("/checkpoints/filter")) answered += 1;
+        return answer;
+      }),
+    );
     await open();
     const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
     await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
@@ -247,11 +257,12 @@ describe("Filter page", () => {
     expect(screen.getByRole("region", { name: "Papers" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Screening Unsure paper" })).toBeInTheDocument();
     // a load that works afterwards (something recorded elsewhere) does not hide the refusal
-    const loads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo/checkpoints/filter").length;
-    const before = loads();
+    const before = answered;
     act(() => FakeEventSource.emit("agent.run"));
-    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+    await waitFor(() => expect(answered).toBeGreaterThan(before));
+    await act(async () => {}); // the answer is applied to the page
     expect(screen.getByText("unexpected POST /projects/demo/decisions")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Papers" })).toBeInTheDocument();
   });
 
   it("keeps the queue on screen while the page loads again after a decision (H14-2b2)", async () => {
