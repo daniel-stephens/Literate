@@ -1,8 +1,9 @@
 // Who is on a review and in which role (H12-2b, SPEC §3.10). Every member sees the list; an
 // owner adds people from the server's accounts, changes their roles and removes them.
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { Role } from "./access";
-import { api, type Member } from "./api";
+import { api } from "./api";
+import { useLoad } from "./data/useLoad";
 
 const ROLES: { id: Role; label: string }[] = [
   { id: "owner", label: "Owner" },
@@ -20,46 +21,36 @@ interface Props {
 
 /** The members panel: the list and roles for everyone; adding, re-roling and removing for an owner. */
 export default function Members({ slug, onChanged }: Props) {
-  const [members, setMembers] = useState<Member[] | null>(null);
-  const [mine, setMine] = useState<Role | null>(null);
-  const [users, setUsers] = useState<string[]>([]);
   const [adding, setAdding] = useState("");
   const [addRole, setAddRole] = useState<Role>("reviewer");
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null); // a change the server refused
   const [busy, setBusy] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const owner = mine === "owner";
-
-  useEffect(() => {
-    let current = true;
-    api
-      .members(slug)
-      .then(async (found) => {
-        if (!current) return;
-        setMembers(found.members); // shown even if the account list below fails
-        setMine(found.role);
-        if (found.role !== "owner") return;
-        const names = (await api.users()).users;
-        if (current) setUsers(names);
-      })
-      .catch((err: Error) => {
-        if (current) setError(err.message);
-      });
-    return () => {
-      current = false;
-    };
-  }, [slug, revision]);
+  // the list, and for an owner the server's accounts to add from; the list is shown even if the
+  // accounts cannot be read
+  const loaded = useLoad(`members:${slug}`, async () => {
+    const found = await api.members(slug);
+    if (found.role !== "owner") return { ...found, users: [] as string[], usersError: null };
+    try {
+      return { ...found, users: (await api.users()).users, usersError: null };
+    } catch (err) {
+      return { ...found, users: [] as string[], usersError: (err as Error).message };
+    }
+  });
+  const members = loaded.data?.members ?? null;
+  const users = loaded.data?.users ?? [];
+  const owner = loaded.data?.role === "owner";
+  const error = failed ?? loaded.error ?? loaded.data?.usersError ?? null;
 
   async function change(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     try {
       await action();
-      setError(null);
-      setRevision((n) => n + 1);
+      setFailed(null);
+      loaded.reload();
       onChanged?.();
       return true;
     } catch (err) {
-      setError((err as Error).message); // the server's own words, e.g. the last owner
+      setFailed((err as Error).message); // the server's own words, e.g. the last owner
       return false;
     } finally {
       setBusy(false);
@@ -166,7 +157,7 @@ export default function Members({ slug, onChanged }: Props) {
           </button>
         </form>
       ) : (
-        mine !== null && <p className="hint">Only the review's owners can change who is on it.</p>
+        loaded.data !== null && <p className="hint">Only the review's owners can change who is on it.</p>
       )}
     </section>
   );

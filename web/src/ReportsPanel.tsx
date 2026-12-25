@@ -3,8 +3,9 @@
 // the latest synthesis report, each a download. Each written file but the zip also opens on the page
 // (View, H5-18). "Export now" writes the export files from the review as it stands; it never moves a
 // stage.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type ReportFile } from "./api";
+import { useLoad } from "./data/useLoad";
 import FileView from "./FileView";
 import { fileKind } from "./fileFormats";
 
@@ -36,40 +37,28 @@ const ABOUT: Record<string, string> = {
 
 /** A list of the review's report files with a download link each, and an Export now button. */
 export default function ReportsPanel({ slug, revision }: Props) {
-  const [files, setFiles] = useState<ReportFile[] | null>(null);
-  const [version, setVersion] = useState<number | null>(null);
+  // loaded again when the review changes (`revision`) and after an export; the list stays on
+  // screen meanwhile
+  const reports = useLoad(`reports:${slug}`, () => api.reports(slug), { revision });
+  const files = reports.data?.files ?? null;
+  const version = reports.data?.report_version ?? null;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loads, setLoads] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null); // an export that failed
+  const error = failed ?? reports.error;
   /** The file open in the viewer, by name. */
   const [viewing, setViewing] = useState<string | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    api
-      .reports(slug)
-      .then((loaded) => {
-        if (!current) return;
-        setFiles(loaded.files);
-        // a file that is no longer written (or no longer listed) closes, and stays closed if it is
-        // written again
-        setViewing((name) => (loaded.files.some((f) => f.name === name && f.exists) ? name : null));
-        setVersion(loaded.report_version);
-      })
-      .catch((err: Error) => current && setError(err.message));
-    return () => {
-      current = false;
-    };
-  }, [slug, revision, loads]);
+  // a file that is no longer written (or no longer listed) closes, and stays closed if it is
+  // written again
+  if (viewing !== null && files !== null && !files.some((f) => f.name === viewing && f.exists)) setViewing(null);
 
   async function exportNow() {
     setBusy(true);
-    setError(null);
+    setFailed(null);
     try {
       await api.exportAll(slug);
-      setLoads((n) => n + 1);
+      reports.reload();
     } catch (err) {
-      setError((err as Error).message);
+      setFailed((err as Error).message);
     } finally {
       setBusy(false);
     }

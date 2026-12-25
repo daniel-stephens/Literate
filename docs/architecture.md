@@ -1102,6 +1102,19 @@ highlights and "your turn"; failures, warnings in words and exclude decisions us
 an exclude never looks like an include. The logo, "All reviews" and the review cards on the home page are links (`linkProps`), so
 a review opens in a new tab. The web UI loads no font from another host.
 
+### Loading data (`web/src/data/useLoad.ts`, H14-2a)
+
+A component that shows something from the API loads it with `useLoad(key, load, { revision })`
+and gets `{ data, error, loading, reload }`. The key says what is loaded (`"reports:demo"`): a new
+key drops the data and loads again, and a null key loads nothing. A changed `revision` or a call to
+`reload()` loads again and keeps the data on screen until the new answer arrives; a reload that
+fails keeps the data and sets `error` (the API's own message). An answer that arrives after the key
+changed, or after the component is gone, is ignored. `useProjectLoad(slug, name, load, { on })`
+is the same for something of one review, loaded again when the review records an event `on` answers
+true for, on the review's one event stream. There is no cache and no library (`decisions/694.md`).
+`ReportsPanel` and `Members` load this way; the other pages move over in H14-2b, and a new page
+should start with it rather than a hand-written effect.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
