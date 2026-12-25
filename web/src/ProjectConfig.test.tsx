@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import DatabaseConnection from "./DatabaseConnection";
+import LlmConnection from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
 import type { ReviewConfig, ServerConfig } from "./api";
 
@@ -95,6 +97,23 @@ describe("ProjectConfig", () => {
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(2);
     expect(alerts[0]).toHaveTextContent("LITERATE_RUNTIME='x'");
+  });
+
+  it("asks the server for its config once for the whole Project page (#197)", async () => {
+    stub(CONFIG, { runtime: "openai", model: "gpt-4.1", databases: ["arxiv"] });
+    render(
+      <>
+        <LlmConnection slug="demo" person="dana" />
+        <DatabaseConnection slug="demo" person="dana" />
+        <ProjectConfig slug="demo" person="dana" spent={2} />
+      </>,
+    );
+    // each of the three has drawn what it reads from the server's config
+    expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Manage…" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Change…" })).toBeInTheDocument();
+    const asked = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/config");
+    expect(asked).toHaveLength(1);
   });
 
   it("keeps Tab inside the budget dialog, and gives focus back on Escape (H14-2c2)", async () => {
