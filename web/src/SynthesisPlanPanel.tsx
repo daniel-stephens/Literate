@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { api, type Outcome, type PlanGroup, type SynthesisMethod, type SynthesisPlan, type SynthesisPlanView } from "./api";
 import { useJob } from "./useJob";
-import { useCanAct } from "./access";
+import { useCanAct, READ_ONLY } from "./access";
 
 export const METHODS: Record<SynthesisMethod, string> = {
   vote_counting_direction_of_effect: "Vote counting based on direction of effect",
@@ -244,7 +244,7 @@ export default function SynthesisPlanPanel({ slug, person, view, closed, onChang
           )}
         </div>
       )}
-      {!closed && !named && <p className="hint">Enter your name above first. Approving a plan records who approved it.</p>}
+      {!closed && !named && <p className="hint">{READ_ONLY} Approving a plan records who approved it.</p>}
     </section>
   );
 }

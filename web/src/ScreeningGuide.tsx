@@ -6,7 +6,7 @@ import { api, type Guide, type GuideRule, type ScreeningNote } from "./api";
 import { MAX_NOTE, type Criterion } from "./filterView";
 import { Working } from "./PaperUpload";
 import { useJob } from "./useJob";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 
 interface Props {
   slug: string;
@@ -138,7 +138,7 @@ export default function ScreeningGuide({
           >
             Adopt this guide
           </button>
-          {!named && <p className="hint">Enter your name at the top to adopt it.</p>}
+          {!named && <p className="hint">{cannot("adopt it")}</p>}
         </div>
       )}
 

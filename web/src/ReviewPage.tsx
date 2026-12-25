@@ -4,7 +4,7 @@
 // A cell opens the evidence panel: the quote highlighted in the paper's
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectStatus } from "./api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
@@ -393,7 +393,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
           ) : (
             <Grid rows={shown} onOpen={openCellAt} />
           )}
-          {layout === "papers" && editable && !named && <p className="hint">Enter your name at the top to check answers.</p>}
+          {layout === "papers" && editable && !named && <p className="hint">{cannot("check answers")}</p>}
           {layout === "table" && (
             <p className="hint keys">
               Open a cell to see its quote in the paper. In the panel: <kbd>j</kbd> <kbd>k</kbd> next / previous answer that

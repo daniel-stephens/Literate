@@ -180,7 +180,7 @@ describe("Synthesis plan (systematic)", () => {
     const calls = server({ view: view({ latest: { version: 1, plan: PLAN } }) });
     render(<Page person="" />);
     expect(await screen.findByRole("button", { name: "Approve plan v1" })).toBeDisabled();
-    expect(screen.getByText(/Enter your name above first. Approving a plan records who/)).toBeInTheDocument();
+    expect(screen.getByText(/read-only\. Approving a plan records who/)).toBeInTheDocument();
     expect(sent(calls, "POST", "/projects/demo/synthesis-plan/approve")).toHaveLength(0);
   });
 
@@ -274,7 +274,7 @@ describe("Certainty (adapted from GRADE)", () => {
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     const override = within(defects).getByRole("button", { name: "Override" });
     expect(override).toBeDisabled();
-    expect(within(defects).getByText("An override needs your name and a reason.")).toBeInTheDocument();
+    expect(within(defects).getByText("An override needs a reason.")).toBeInTheDocument();
     await userEvent.selectOptions(within(defects).getByLabelText("Certainty for Defects"), "moderate");
     await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "large consistent effect");
     await userEvent.click(override);

@@ -14,6 +14,17 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(library.getByText("3 added", { exact: true })).toBeVisible();
   await expectPlace(page, "Gather papers", "gather.upload · awaiting review", "protocol v1", "3 papers");
   await expect(library.getByRole("row")).toHaveCount(4); // the header and three papers
+  // the paper viewer is a modal panel with a frame in it (#762): Tab goes into the PDF, not past
+  // it, and closing gives focus back to the paper that was opened
+  const opened = library.locator("button.paper-link").first();
+  await opened.click();
+  const viewer = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "PDF" }) });
+  await viewer.getByLabel("Page").focus();
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+  await viewer.getByRole("button", { name: "Close" }).click();
+  await expect(viewer).toHaveCount(0);
+  await expect(opened).toBeFocused();
   // what the library holds (H13-8): the counts, and the papers behind one
   const holds = page.getByRole("region", { name: "What the library holds" });
   await holds.getByRole("button", { name: "Show the counts" }).click();

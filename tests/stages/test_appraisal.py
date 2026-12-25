@@ -418,3 +418,78 @@ def test_a_stop_group_of_two_items_stops_only_when_both_fail() -> None:
     one = problem({"1": "yes", "2": "yes", "3": "no"}) or ""
     assert "has no judgement for item 4, a criterion of the tool" in one
     assert "each by its id exactly as written" in one
+
+
+# ---- MMAT end to end on the fake runtime (#395 R1-2) ---------------------------------------------
+
+
+def test_mmat_end_to_end_a_mixed_study_and_one_screened_out(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project appraised with MMAT 2018: study s1 is mixed methods (with its qualitative and
+    randomized parts), so it is judged on the screening items and three categories' criteria;
+    study c fails screening item S1, so nothing after the screening is judged or expected."""
+    import csv
+    import io
+
+    from literate.core import appraisal as core_appraisal
+    from literate.core.appraisal_tools import load_tool
+
+    mmat = load_tool("mmat-2018")
+    monkeypatch.setattr(core_appraisal, "load_tool", lambda name: mmat)
+    assert project_tool(flow.store).id == "mmat-2018"
+    chosen = ["mixed", "qualitative", "rct"]
+    criteria = [f"{n}.{m}" for n in (1, 2, 5) for m in range(1, 6)]
+
+    def judged(item: str, answer: str, report: str) -> dict[str, Any]:
+        quote = PAGES[report][0].text[:30]
+        return {
+            "item_id": item,
+            "answer": answer,
+            "reason": f"{item} is {answer}",
+            "quote": quote,
+            "paper_id": report,
+            "page": 1,
+        }
+
+    def script(study: str, turn: int) -> dict[str, Any]:
+        if study == "s1":
+            items = [judged("S1", "yes", "a"), judged("S2", "yes", "b")]
+            items += [judged(i, "no" if i == "2.3" else "yes", "a") for i in criteria]
+            return {
+                "design": "mixed methods with a randomized trial",
+                "design_reason": "interviews and a trial are reported",
+                "categories": chosen,
+                "judgements": items,
+            }
+        return {
+            "design": "opinion paper",
+            "design_reason": "no research question is stated",
+            "categories": ["descriptive"],
+            "judgements": [judged("S1", "no", "c"), judged("S2", "yes", "c")],
+        }
+
+    outcome, runtime = _run(flow, script)
+    assert outcome.ok and len(runtime.tasks) == 2  # no repair, no retry
+    turns = [e.data["turns"] for e in flow.store.read("events") if e.kind == AGENT_RUN]
+    assert turns == [1, 1]  # and no correction turn: the rules took both outputs as given
+    now = current(flow.store, mmat)
+    assert list(now["s1"]) == ["S1", "S2", *criteria]
+    assert {i: a.category for i, a in now["s1"].items() if "." in i} == {
+        i: {"1": "qualitative", "2": "rct", "5": "mixed"}[i[0]] for i in criteria
+    }
+    assert now["s1"]["2.3"].judgement == "no" and now["s1"]["S1"].category is None
+    assert list(now["c"]) == ["S1", "S2"]  # stopped at screening: the criteria are not gaps
+    assert needs_person(flow.store, mmat) == {"s1": [], "c": []}
+    rows = list(csv.DictReader(io.StringIO(appraisal_csv(flow.store))))
+    assert [r["item_id"] for r in rows if r["study_id"] == "s1"] == ["S1", "S2", *criteria]
+    assert [r["item_id"] for r in rows if r["study_id"] == "c"] == ["S1", "S2"]
+    assert {r["tool"] for r in rows} == {"mmat-2018 (2018)"}
+    s1 = {r["item_id"]: r for r in rows if r["study_id"] == "s1"}
+    assert (s1["5.1"]["category"], s1["1.1"]["category"], s1["S1"]["category"]) == (
+        "mixed",
+        "qualitative",
+        "",
+    )
+    assert s1["2.3"]["judgement"] == "no" and s1["S1"]["reports"] == "a; b"
+    assert (s1["S1"]["paper_id"], s1["S2"]["paper_id"]) == ("a", "b")  # a quote from each report

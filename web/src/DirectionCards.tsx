@@ -7,7 +7,7 @@ import { api, type Directions, type Paper } from "./api";
 import PaperViewer from "./PaperViewer";
 import { useJob } from "./useJob";
 import { connectorLabel } from "./reviewConfig";
-import { useCanAct } from "./access";
+import { useCanAct, READ_ONLY } from "./access";
 
 interface Props {
   slug: string;
@@ -146,7 +146,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
           <button
             type="button"
             disabled={!canDraft || !named || busy || job !== null}
-            title={!canDraft ? "Send the current draft back first" : !named ? "Enter your name above" : undefined}
+            title={!canDraft ? "Send the current draft back first" : !named ? READ_ONLY : undefined}
             onClick={() => void draft(d.id, d.title)}
           >
             Draft this

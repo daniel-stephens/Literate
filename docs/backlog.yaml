@@ -341,9 +341,9 @@ items:
     title: "Real routes and one fixed layout"
     milestone: H14
     depends_on: [H10-6]
-    status: open
+    status: done
     issue: 589
-    pr: 650
+    pr: 777
   - id: H14-2
     title: "A folder per feature, a data-fetching layer, shared components"
     milestone: H14

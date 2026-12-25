@@ -6,7 +6,7 @@ import { api, type Amendment } from "./api";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft } from "./protocolEdits";
 import { stageLabel } from "./stages";
-import { useCanAct } from "./access";
+import { useCanAct, READ_ONLY } from "./access";
 
 interface Props {
   slug: string;
@@ -109,7 +109,7 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
             type="button"
             className="secondary"
             disabled={!named}
-            title={named ? undefined : "Enter your name above first"}
+            title={named ? undefined : READ_ONLY}
             onClick={open}
           >
             Amend the protocol

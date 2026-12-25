@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type ReportingDetails as Details } from "./api";
 import "./ReportingDetails.css";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 
 interface Props {
   slug: string;
@@ -146,7 +146,7 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
           <textarea value={form.interests} onChange={set("interests")} />
         </label>
         {partial && <p className="hint">A registration needs the registry, its number and the date.</p>}
-        {!named && <p className="hint">Enter your name above to record these.</p>}
+        {!named && <p className="hint">{cannot("record these")}</p>}
         {error && (
           <p className="error" role="alert">
             {error}

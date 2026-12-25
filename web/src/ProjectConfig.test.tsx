@@ -174,7 +174,7 @@ describe("ProjectConfig", () => {
     expect(save).toBeEnabled();
     rerender(<ProjectConfig slug="demo" person="" spent={3} />);
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByText("Enter your name above to change the budget.")).toBeInTheDocument();
+    expect(screen.getByText("Your role in this review is read-only, so you cannot change the budget.")).toBeInTheDocument();
   });
 
   it("goes back to the server's default, and a lowered ceiling wins", async () => {

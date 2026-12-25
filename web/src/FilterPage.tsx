@@ -3,7 +3,7 @@
 // per-criterion checklist and the person's decision. A calibration paper the person has not
 // labelled hides the agent's verdict, so the label is the person's own (rule 5). Approve and
 // Send back stay in the decision dock; this page says what still blocks approval.
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import { useLoad } from "./data/useLoad";
@@ -889,7 +889,7 @@ function Screen({
                 </button>
               )}
             </div>
-            {!named && <p className="hint">Enter your name at the top to record decisions.</p>}
+            {!named && <p className="hint">{cannot("record decisions")}</p>}
           </form>
         )}
       </section>

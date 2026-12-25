@@ -422,7 +422,7 @@ describe("ChatPanel", () => {
     const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person=" " />);
     const button = await screen.findByRole("button", { name: "Attach documents" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Enter your name above to attach documents");
+    expect(button).toHaveAttribute("title", "Your role in this review is read-only, so you cannot attach documents.");
     unmount();
     render(<ChatPanel slug="demo" viewing="gather" person="dana" />);
     await openChat();
@@ -504,10 +504,10 @@ describe("ChatPanel", () => {
     expect(screen.getByRole("button", { name: "Ask for changes" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Ask for changes" })).toHaveAttribute(
       "title",
-      "Enter your name above to ask for changes",
+      "Your role in this review is read-only, so you cannot ask for changes.",
     );
     await userEvent.keyboard("{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter your name above to ask for changes to the draft.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Your role in this review is read-only, so you cannot ask for changes to the draft.");
     expect(revised).toEqual([]);
     unmount();
     render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);

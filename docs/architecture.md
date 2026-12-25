@@ -880,21 +880,22 @@ original's members are copied with their roles, and the caller becomes an owner.
 attempt calls no model and moves no stage; the attempt starts at the original's checkpoint.
 It answers 201 with the attempt's family entry.
 
-`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the
-first project, then every attempt made from it or from one of its attempts, breadth first, each
-`{"slug", "name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`,
-`parent` and `point` are `null` for the first project; `checkpoint` and `status` are the stored
-meta's). Projects of the family the caller is not a member of are left out (`root` is `null` when
-that is the first one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or
-`null`. `GET /api/projects` adds `attempt_of`: for each listed attempt, the slug of the
-project it came from (H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an
-"Attempts" button beside the open review's name opens a dialog with the family, nested by parent,
-each with who made it, when and its stage; choosing one opens it. An owner or reviewer starts an
-attempt there (name and optional note) and lands in it; a read-only member sees no Start button. An
-attempt shows "attempt of <original>, from event N" beside its name in the header, on its stage page
-and on its card, and the project list puts attempts under their original. The folder store of the CLI cannot branch: `ProjectStore.branch` raises
-`AttemptsNotSupportedError` before writing anything. Migration `store/0006_attempts` adds the two
-nullable columns to `projects` and changes no row.
+`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the first
+project, then every attempt made from it or from one of its attempts, breadth first, each `{"slug",
+"name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`, `parent` and
+`point` are `null` for the first project; `checkpoint` and `status` are the stored meta's). Projects
+of the family the caller is not a member of are left out (`root` is `null` when that is the first
+one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or `null`. `GET
+/api/projects` adds `attempt_of`: for each listed attempt, the slug of the project it came from
+(H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an "Attempts" button beside the open review's
+name opens a dialog with the family, nested by parent, each with who made it, when and its stage;
+choosing one opens it. An owner or reviewer starts an attempt there (name and optional note) and
+lands in it; a read-only member sees no Start button. An attempt shows "attempt of <original>, from
+event N" beside its name in the header and on its card (the label's `title` has the words in full,
+for when the header cuts it short), and the project list puts attempts under their original. The
+folder store of the CLI cannot branch: `ProjectStore.branch` raises `AttemptsNotSupportedError`
+before writing anything. Migration `store/0006_attempts` adds the two nullable columns to `projects`
+and changes no row.
 
 ### `by` is the logged-in user (`literate_server.actor`, H12-3)
 
@@ -1122,6 +1123,24 @@ room for a column: there it starts hidden and opens over the page. Opening it fr
 the cursor in the message box; loading a page does not move focus. A storage that cannot be read
 or written means the default, never an error.
 
+### Page code on demand (`web/src/components/onDemand.tsx`, H14-3a)
+
+The Project and Scoping pages come with the app; every other stage's page is a file of its own in
+the build, fetched the first time the page is drawn: `const FilterPage = onDemand(() =>
+import("./FilterPage"))`. `onDemand` wraps `React.lazy` with a `Suspense` of its own, so the loading
+lines show in the page's own place and nothing beside it is blanked; a later visit draws the page
+at once. `StageView.tsx` loads Gather, Filter with Full text, Review, Appraisal, Synthesis and the
+Downloads panel this way, and `App.tsx` the protocol page. Measured on the build (#803): the first
+script went from 588 kB to 368 kB (170 kB to 110 kB compressed); the pages are 5 to 65 kB each. A new
+page that is not where a review starts should be loaded this way too.
+
+A page whose file cannot be fetched (the connection dropped, or the app was deployed again after
+the tab was opened and the old file name is gone) does not take the app down: a boundary inside
+`onDemand` shows "This part of the page could not be loaded" in the page's own place, with **Try
+again** (a new fetch) and **Reload the app**. Everything outside that place stays as it was,
+including anything typed and not saved. Only a failed fetch is caught there; an error thrown by the
+page itself goes on to whatever is above it.
+
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 
 A component that shows something from the API loads it with `useLoad(key, load, { revision })` and
@@ -1159,8 +1178,17 @@ focus back to what had it when the dialog opened (the button that opened it); if
 field cannot take the cursor (it is disabled), the heading takes it. A caller renders the dialog
 through a portal when it is opened from inside the header. Every centred dialog uses it (Attempts,
 model connections, Feedback, LLM connection, databases, budget: H14-2c1, H14-2c2); a new dialog
-should too. The side panels (the paper viewer, the evidence panel, the appraisal judgement panel)
-are dialogs to a screen reader as well and do not yet keep Tab inside (#762).
+should too. The focus rules are in `components/focus.ts`, for a panel with markup of its own:
+`useTabInside(box, fallback)` keeps Tab inside the box while it is mounted, and `useFocusBack()`
+gives focus back, on closing, to what had it when the component was first drawn. Only the box on top
+acts (`onTop(box)`): of the open boxes with no other open box inside them, the one that opened last.
+It keeps Tab and answers Escape, so one key never acts on two layers; the one under it takes over
+again when it closes. A frame is a Tab stop, and because keys pressed inside a frame never reach the
+page, a box that holds one puts a `TabEdge` at each end: focus leaving the frame lands on the edge,
+which sends it round. The paper viewer uses all of these (#762): Tab goes into the PDF, the
+scrolling text of the Text tab is a stop of its own, and `web/e2e/scoping.e2e.ts` checks the move
+into the frame in a browser; the evidence panel and the appraisal judgement panel are dialogs to a
+screen reader as well and do not yet keep Tab inside.
 
 `Tabs` (H14-1d) is a row of tabs over parts of one page, with `TabPanel` for each part: `<Tabs label
 prefix tabs selected onSelect>`. Left, Right, Home and End move between the tabs and select; the row
@@ -2375,6 +2403,12 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `literate.api.appraisal` serves `GET /projects/{slug}/appraisal` and `POST …/appraisal/run`,
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
+The view gives each judgement that is the agent's draft, and each item left for a person, an
+`earlier` fact (#816): the newest judgement a person made on that item before the study's newest
+agent run (`core.appraisal.earlier`), or `null`. Its fields are `judgement`, `reason`, `quote`
+with its report `paper_id`, `page` and `quote_check`, `by`, `at` and `confirmed`. After a
+send-back the new run replaces every item, and this is how a page shows what the person had
+decided.
 
 Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged
 invalidly (no quote for an answer that needs one, an unknown answer) or not at all is a `Gap` with
@@ -2387,6 +2421,12 @@ marks the run's start; `runs` finds each study's newest run from both logs) and
 `appraisal_gate` counts it. An output that keeps no item fails and is retried with the error; the
 retry keeps whatever it can, and a study whose output stays unreadable is left whole to a person
 when the tool has no categories. The checkpoint's failure names each missing study's real reason.
+An included study none of whose reports has page text cannot be appraised by any run (#395): the
+run's failure and `appraisal_gate`'s refusal name it and say what to do (`NO_TEXT_REMEDY`: upload
+a report's full text, or go back to full-text screening and mark its reports not retrieved, which
+takes it out of the included papers; excluding it there is refused while it waits for its PDF).
+The run's failure says it once, before the other studies' reasons, so the cut to the tools' error
+length keeps it (`unappraised_reason`); the gate also counts the studies simply not run yet.
 `POST …/appraisal/design` (`correct_design`) lets a person correct a study's design with a reason:
 a newer `studies.jsonl` record, which the appraisal and methods exports read.
 
@@ -2455,7 +2495,11 @@ compares it with `blind_decisions` (disagreements, agreement, Cohen's kappa from
 `adjudicate` records `Decision(role="adjudicate")` by any named person. The approval checks
 `filter_dual_ready` and `fulltext_dual_ready` (registered in `core/gates.py`) refuse while a candidate
 lacks a blind decision or a disagreement is unsettled; `refuse_confirmation` turns one-click
-confirmation off. The routes are in `literate.api.dual`.
+confirmation off. The routes are in `literate.api.dual`. `screening.csv` carries the record in a
+two-reviewer review: `blind`, `agent_before_reveal`, `adjudication` and `adjudicated_by` for
+title and abstract, then `fulltext_decision` and the same four prefixed `fulltext_` for the
+full-text phase (#415), empty for a paper not screened there or whose report was later marked
+not retrieved.
 
 On the web (H8-4b) `web/src/DualScreening.tsx` reads `GET /dual`: when `dual` is true, the Filter
 page and the Full text step offer no **Agree with the agent**, say "Hidden until you decide" for a
