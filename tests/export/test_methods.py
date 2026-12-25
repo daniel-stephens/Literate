@@ -650,3 +650,31 @@ def test_a_two_reviewer_reviews_figures_are_the_disagreement_panels(tmp_path: Pa
     assert {k: after[k] for k in same} == {k: first[k] for k in same}
     assert (after["final_includes"], after["recall"]) == ("4", "75.0%")
     assert (panel.final_includes, panel.recall) == (4, 0.75)
+
+
+def test_both_phases_figures_equal_the_phase_reports(store: ProjectStore) -> None:
+    """#415: at title and abstract and at full text (whose candidates leave out the reports
+    marked not retrieved), every compared figure is ``phase_report``'s."""
+    from literate.core.dual import is_dual, phase_report
+
+    assert is_dual(store)
+    _, numbers = methods(store)
+
+    def share(value: float | None) -> str | None:
+        return None if value is None else f"{100 * value:.1f}%"
+
+    for stage in ("filter", "filter.fulltext"):
+        report = phase_report(store, stage)
+        assert report.pairs > 0, stage
+        shown = {
+            key: numbers[f"{stage}.{key}"]
+            for key in ("pairs", "agreement", "kappa", "prevalence", "recall", "final_includes")
+        }
+        assert shown == {
+            "pairs": str(report.pairs),
+            "agreement": share(report.agreement),
+            "kappa": "undefined" if report.kappa is None else f"{report.kappa:.2f}",
+            "prevalence": share(report.prevalence),
+            "recall": share(report.recall),
+            "final_includes": str(report.final_includes),
+        }, stage

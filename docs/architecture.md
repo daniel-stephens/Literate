@@ -1960,7 +1960,13 @@ written as `[value](../<source file> "key")` so a test reads every one back and 
 log; a stage not run is said to be not run. When a provider moved a model name to another model
 during the review (H13-12, `core/model_changes.py`), "Models, runtime and cost" lists each move with
 its date and the number of calls the earlier model answered, both linked to `costs.jsonl`. Agreement uses the agent's decision as it stood before a
-`screening.revealed` event; the agent's recall is the share of final includes it did not exclude. The
+`screening.revealed` event; the agent's recall is the share of final includes it did not exclude. In
+a two-reviewer review these figures (pairs, agreement, kappa, prevalence, recall, final includes)
+are `core.dual.phase_report`'s, the Disagreements panel's own: the person's blind decisions only,
+against `agent_before_reveal`, so a re-screen after the reveal moves none of them (#415); a
+one-reviewer review keeps methods' own count over the person's latest screens. A screening run's
+outcome, and so its job's result, carries no counts by decision in a two-reviewer review
+(`stages/filter.py::shown_counts`). The
 AI-use statement follows PRISMA 2020 items 8, 9 and 23c and the 2025 joint position statement
 (Cochrane, Campbell, JBI, CEE). Last, `availability.zip` (PRISMA 2020 item 27): the logs, protocol,
 search and report files laid out as in the project, and `manifest.json` with each file's SHA-256 and

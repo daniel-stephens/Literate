@@ -51,7 +51,7 @@ from literate.core.decisions import (
     is_person,
     latest_agent_decisions,
 )
-from literate.core.dual import hidden_verdicts, is_dual, phase_report
+from literate.core.dual import agent_before_reveal, hidden_verdicts, is_dual, phase_report
 from literate.core.guide import GUIDE_ADOPTED, adopted_guide
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
@@ -309,7 +309,10 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
         for d in store.read("decisions")
         if d.stage == stage and d.protocol_version in versions and d.paper_id in allowed
     ]
-    agent = {p: d for p, d in _before_reveal(store, stage).items() if p in allowed}
+    # two reviewers: the agent's decisions as the person first met them, whatever send-back or
+    # re-screen came since (#415), so "the agent decided" and the overturns do not move either
+    before = agent_before_reveal(store, stage) if is_dual(store) else _before_reveal(store, stage)
+    agent = {p: d for p, d in before.items() if p in allowed}
     screens: dict[str, Decision] = {}
     adjudications: dict[str, Decision] = {}
     screeners: dict[str, set[str]] = defaultdict(set)

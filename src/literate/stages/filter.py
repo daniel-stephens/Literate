@@ -360,7 +360,7 @@ def run_filter(
         return FilterOutcome(
             ok=False,
             stop_reason="needs_labels",
-            counts=_counts(latest_agent_decisions(store)),
+            counts=shown_counts(store, _counts(latest_agent_decisions(store))),
             missing=tuple(unlabelled),
             reason=(
                 f"needs_labels: {len(unlabelled)} of {len(sample)} calibration papers need a "
@@ -375,7 +375,7 @@ def run_filter(
         return FilterOutcome(
             ok=False,
             stop_reason="needs_labels",
-            counts=_counts(latest_agent_decisions(store)),
+            counts=shown_counts(store, _counts(latest_agent_decisions(store))),
             reason=f"needs_labels: {waiting}",
         )
     checking = list(check.papers) if check.status == "pending" else []
@@ -385,7 +385,7 @@ def run_filter(
         return FilterOutcome(
             ok=False,
             stop_reason="needs_labels",
-            counts=_counts(latest_agent_decisions(store)),
+            counts=shown_counts(store, _counts(latest_agent_decisions(store))),
             missing=tuple(blind),
             reason=(
                 f"needs_labels: label the {len(blind)} blind check papers before the agent "
@@ -474,7 +474,11 @@ def run_filter(
         summary = f"filter: {len(papers)} papers screened; {BLIND_NOTE}"
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(
-        ok=True, stop_reason="completed", screened=screened, counts=counts, cost_usd=cost
+        ok=True,
+        stop_reason="completed",
+        screened=screened,
+        counts=shown_counts(store, counts),
+        cost_usd=cost,
     )
 
 
@@ -560,6 +564,13 @@ def _stale_reason(stale: list[str]) -> str:
     )
 
 
+def shown_counts(store: Store, counts: dict[str, int]) -> dict[str, int]:
+    """``counts`` as a run's outcome may carry them: none in a two-reviewer review, where they
+    are the agent's verdicts by decision and two runs of one paper each would give a hidden
+    verdict away through the change (#415). The job's result is this outcome."""
+    return {} if is_dual(store) else counts
+
+
 def _counts(current: dict[str, Decision]) -> dict[str, int]:
     counts = {"include": 0, "exclude": 0, "unsure": 0}
     for decision in current.values():
@@ -577,7 +588,7 @@ def _stop(
         ok=False,
         stop_reason=stop_reason,
         screened=screened,
-        counts=_counts(current),
+        counts=shown_counts(flow.store, _counts(current)),
         missing=tuple(p for p in flow.store.list_papers() if p not in current),
         reason=reason,
         cost_usd=cost,

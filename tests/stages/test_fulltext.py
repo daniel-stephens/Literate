@@ -217,10 +217,17 @@ def test_screening_is_refused_off_the_checkpoint(tmp_path: Path) -> None:
         run_fulltext(flow, FakeRuntime([], tracker), tracker)
 
 
-def test_a_runs_counts_are_the_full_text_counts(flow: ProjectFlow, tracker: CostTracker) -> None:
+def test_a_runs_counts_are_the_full_text_counts(
+    flow: ProjectFlow, tracker: CostTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """#398: the job's counts come from ``fulltext_counts``, as the API's do, in a stopped run
-    and a completed one."""
+    and a completed one. This project has two reviewers, where a run carries no counts (#415),
+    so the review is read as a one-reviewer one for the counts themselves."""
     from literate.core.fulltext import fulltext_counts
+    from literate.stages import filter as filter_stage
+
+    assert filter_stage.is_dual(flow.store)
+    monkeypatch.setattr(filter_stage, "is_dual", lambda store: False)
 
     def expected() -> dict[str, int]:
         tally = fulltext_counts(flow.store)
@@ -263,3 +270,14 @@ def test_retrieval_state_reads_no_records_when_given_them(
     assert "retrievals" not in reads
     assert retrieval_state(flow.store, "nopdf") == "not_retrieved"  # without them, it reads
     assert reads.count("retrievals") == 1
+
+
+def test_a_two_reviewer_run_carries_no_counts(flow: ProjectFlow, tracker: CostTracker) -> None:
+    """#415: the counts are the agent's verdicts by decision; two runs of one paper each would
+    give a hidden verdict away. A stopped run and a completed one both leave them out."""
+    runtime = FakeRuntime([FakeTurn.final(out()), FakeTurn.final(out(e2="met"))], tracker)
+    stopped = run_fulltext(flow, runtime, tracker)  # nopdf still waits for its PDF
+    assert stopped.stop_reason == "waiting" and stopped.screened == 2 and stopped.counts == {}
+    record_retrieval(flow.store, "nopdf", "not_retrieved", "paywalled", HUMAN)
+    done = run_fulltext(flow, runtime, tracker)
+    assert done.ok and done.counts == {} and "include" not in done.model_dump()["counts"]
