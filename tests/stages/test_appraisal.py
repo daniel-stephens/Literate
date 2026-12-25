@@ -470,7 +470,9 @@ def test_mmat_end_to_end_a_mixed_study_and_one_screened_out(
         }
 
     outcome, runtime = _run(flow, script)
-    assert outcome.ok and len(runtime.tasks) == 2  # no correction, no repair
+    assert outcome.ok and len(runtime.tasks) == 2  # no repair, no retry
+    turns = [e.data["turns"] for e in flow.store.read("events") if e.kind == AGENT_RUN]
+    assert turns == [1, 1]  # and no correction turn: the rules took both outputs as given
     now = current(flow.store, mmat)
     assert list(now["s1"]) == ["S1", "S2", *criteria]
     assert {i: a.category for i, a in now["s1"].items() if "." in i} == {
@@ -489,4 +491,5 @@ def test_mmat_end_to_end_a_mixed_study_and_one_screened_out(
         "qualitative",
         "",
     )
-    assert s1["2.3"]["judgement"] == "no" and s1["S2"]["reports"] == s1["S1"]["reports"]
+    assert s1["2.3"]["judgement"] == "no" and s1["S1"]["reports"] == "a; b"
+    assert (s1["S1"]["paper_id"], s1["S2"]["paper_id"]) == ("a", "b")  # a quote from each report
