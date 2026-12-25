@@ -12,11 +12,13 @@ import pytest
 from literate.core.store import ProjectStore
 from literate.runtime.base import (
     MAX_CORRECTIONS,
+    TRANSCRIPT_NOTE,
     AgentTask,
     Message,
     ToolCall,
     ToolResult,
     ToolSpec,
+    transcript,
 )
 from literate.runtime.claude_agent_sdk_adapter import ClaudeAgentSdkRuntime
 from literate.runtime.cost import CostTracker
@@ -143,6 +145,27 @@ def test_a_run_calls_tools_through_the_executor_and_submits(tracker: CostTracker
     ]
     assert options.max_budget_usd == 2.0 and options.max_turns == 6
     assert "submit_output" in options.system_prompt and sdk.prompt == "Answer Q1."
+
+
+def test_a_history_that_starts_with_the_agent_is_sent_labelled(tracker: CostTracker) -> None:
+    # #668 (review of #727, R1-1): the scoping interview opens with the agent's own messages
+    opened = [
+        Message(role="assistant", content="Let's pin down what this review should do."),
+        Message(role="assistant", content="First: what will this review feed into?"),
+        Message(role="user", content="A section of a NIST report."),
+    ]
+
+    async def agent(tools: dict[str, Any]) -> dict[str, Any]:
+        await tools["submit_output"].handler({"answer": "noted"})
+        return _final()
+
+    sdk = FakeSdk(agent)
+    result = ClaudeAgentSdkRuntime(tracker, sdk=sdk).run(_task(messages=opened), Executor())
+    assert result.ok
+    assert sdk.prompt == transcript(opened)
+    assert sdk.prompt.startswith(TRANSCRIPT_NOTE)
+    assert "You: First: what will this review feed into?" in sdk.prompt
+    assert sdk.prompt.endswith("Person: A section of a NIST report.")
 
 
 def test_an_invalid_submission_is_reported_and_can_be_corrected(tracker: CostTracker) -> None:

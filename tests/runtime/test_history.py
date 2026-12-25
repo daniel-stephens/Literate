@@ -7,7 +7,13 @@ history is three assistant messages and then the person's answer.
 from __future__ import annotations
 
 from literate.runtime.anthropic_adapter import _history_to_wire
-from literate.runtime.base import AGENT_FIRST_CUE, AgentTask, Message, transcript
+from literate.runtime.base import (
+    AGENT_FIRST_CUE,
+    TRANSCRIPT_NOTE,
+    AgentTask,
+    Message,
+    transcript,
+)
 from literate.runtime.codex_adapter import SUBMIT_HINT, _prompt
 
 OPENED = [
@@ -40,10 +46,24 @@ def test_a_history_that_starts_with_the_person_is_sent_as_it_is() -> None:
 
 def test_a_single_prompt_says_who_spoke_once_the_agent_has() -> None:
     assert transcript(OPENED) == (
+        f"{TRANSCRIPT_NOTE}\n\n"
         "You: Let's pin down what this review should do.\n\n"
         "You: First: what will this review feed into?\n\n"
         "Person: A section of a NIST report."
     )
+    assert '"You" marks your own earlier messages' in TRANSCRIPT_NOTE
+
+
+def test_the_applications_notes_are_not_given_as_the_persons() -> None:
+    # review of #727, R1-3: a stage marks its own notes "[system] " among the user messages
+    history = [
+        *OPENED,
+        Message(role="user", content="[system] The scoping agent could not answer: timeout"),
+        Message(role="user", content="Shall I say it again?"),
+    ]
+    text = transcript(history)
+    assert "System: The scoping agent could not answer: timeout" in text
+    assert "Person: [system]" not in text and "Person: Shall I say it again?" in text
 
 
 def test_a_single_prompt_of_the_persons_messages_alone_is_unchanged() -> None:

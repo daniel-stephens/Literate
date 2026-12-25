@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from literate.core.attachments import attachments_text
 from literate.core.flow import ProjectFlow
 from literate.core.models import ChatMessage, Event
-from literate.runtime.base import AgentRuntime, Message
+from literate.runtime.base import SYSTEM_PREFIX, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
 
@@ -222,7 +222,7 @@ def chat_turn(
 def _as_message(message: ChatMessage) -> Message:
     if message.role == "agent":
         return Message(role="assistant", content=message.text)
-    prefix = "[system] " if message.role == "system" else ""
+    prefix = SYSTEM_PREFIX if message.role == "system" else ""
     return Message(role="user", content=prefix + message.text)
 
 
