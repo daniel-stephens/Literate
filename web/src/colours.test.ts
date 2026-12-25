@@ -34,6 +34,13 @@ describe("the Ink colours", () => {
     ["bright", "frame-2"],
     ["bright", "frame-here"],
     ["frame", "bright"],
+    ["frame-soft", "frame-here"],
+    ["frame-pill-text", "frame-pill"],
+    ["frame-you-text", "frame-you"],
+    ["frame-ok-text", "frame-ok"],
+    ["frame-busy-text", "frame-busy"],
+    ["frame-bad-text", "frame-bad"],
+    ["white", "frame-done-fill"],
   ])("frame: %s on %s is readable", (text, on) => {
     expect(colours[text], text).toBeDefined();
     expect(colours[on], on).toBeDefined();
@@ -46,6 +53,8 @@ describe("the Ink colours", () => {
     ["ink-soft", "paper"],
     ["ink-soft", "sheet"],
     ["ink-faint", "sheet"],
+    ["ink-faint", "paper"],
+    ["bad", "sheet"],
     ["accent", "sheet"],
     ["accent", "accent-soft"],
     ["ok", "ok-soft"],
