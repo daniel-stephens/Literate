@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, type AttemptEntry, type ProjectStatus } from "./api";
+import { useLoad } from "./data/useLoad";
 import { stageLabel, stageOf, STATUS_WORDS } from "./stages";
 
 /** "attempt of <original>, from event N": said wherever an attempt's name is shown. */
@@ -100,8 +101,10 @@ function FamilyDialog({
   onClose: () => void;
   onOpen: (slug: string) => void;
 }) {
-  const [family, setFamily] = useState<AttemptEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const attempts = useLoad(`attempts:${slug}`, () => api.attempts(slug));
+  const family = attempts.data?.projects ?? null;
+  const [failed, setFailed] = useState<string | null>(null); // an attempt that did not start
+  const error = failed ?? attempts.error;
   const [starting, setStarting] = useState(false);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -111,11 +114,7 @@ function FamilyDialog({
 
   useEffect(() => {
     heading.current?.focus();
-    api.attempts(slug).then(
-      (found) => setFamily(found.projects),
-      (err: Error) => setError(err.message),
-    );
-  }, [slug]);
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) onClose();
@@ -127,12 +126,12 @@ function FamilyDialog({
   async function start(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    setFailed(null);
     try {
       const made = await api.startAttempt(slug, person, name.trim(), note.trim());
       onOpen(made.slug);
     } catch (err) {
-      setError((err as Error).message);
+      setFailed((err as Error).message);
       setBusy(false);
     }
   }

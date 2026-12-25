@@ -162,6 +162,25 @@ describe("Model connections", () => {
     expect(within(dialog).getByLabelText("Server address")).toBeInTheDocument();
   });
 
+  it("shows a delete the server refuses, in its words, and keeps the connection listed (H14-2b)", async () => {
+    serve([LAB]);
+    const served = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        init?.method === "DELETE"
+          ? new Response(JSON.stringify({ detail: "A review is running on this connection" }), { status: 409 })
+          : served(url, init),
+      ),
+    );
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Delete Lab OpenAI" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete Lab OpenAI" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("A review is running on this connection");
+    expect(within(dialog).getByText("Lab OpenAI")).toBeInTheDocument();
+  });
+
   it("deletes a connection after asking, and closes on Escape with focus back on the button", async () => {
     const writes = serve([LAB]);
     render(<ModelConnectionsButton />);
