@@ -84,16 +84,21 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
   const [refused, setRefused] = useState<{ cell: CellRef; message: string } | null>(null);
   // unsaved work in the open evidence panel (#316): what it last said, and what the person was
   // doing when asked whether to leave it
-  const unsaved = useRef(false);
+  const unsaved = useRef({ any: false, note: false });
+  const [panelUnsaved, setPanelUnsaved] = useState(false);
+  const [saves, setSaves] = useState(0); // checks recorded from the panel
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
-  const noteUnsaved = useCallback(
-    (now: boolean) => {
-      unsaved.current = now;
-      if (!now) setLeaving(null);
-      onUnsaved?.(now);
-    },
-    [onUnsaved],
-  );
+  const noteUnsaved = useCallback((any: boolean, note: boolean) => {
+    unsaved.current = { any, note };
+    if (!any) setLeaving(null);
+    setPanelUnsaved(any);
+  }, []);
+  // the stage view keeps this page while work is unsaved in either layout
+  const anyUnsaved = panelUnsaved || editOpen;
+  useEffect(() => {
+    onUnsaved?.(anyUnsaved);
+    return () => onUnsaved?.(false);
+  }, [anyUnsaved, onUnsaved]);
   const [reload, setReload] = useState(0);
 
   const current = status.checkpoint === "review";
@@ -157,13 +162,13 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
     });
   }
 
-  /** Close the evidence; a refusal it showed stays, and is then shown on the page. */
-  // asked again while the question is up (a second Escape, or Close): the person stays
+  /** Close the evidence; a refusal it showed stays, and is then shown on the page. Asked again
+   * while the question is up (a second Escape, or Close), the person stays. */
   const closePanel = () => (leaving ? setLeaving(null) : guarded(() => setOpen(null)));
 
   /** Do what leaves the open evidence, asking first when an answer or a note is not saved (#316). */
   function guarded(leave: () => void) {
-    if (open !== null && unsaved.current) setLeaving(() => leave);
+    if (open !== null && unsaved.current.any) setLeaving(() => leave);
     else leave();
   }
 
@@ -176,7 +181,9 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
     try {
       await work();
       setNotice(message);
-      setOpen(nextCell(rows, done) ?? done); // on to the next answer that needs the person
+      setSaves((n) => n + 1); // the panel's form, if it stays, closes: its answer is recorded
+      // on to the next answer that needs the person, unless a note typed here is not saved yet
+      if (!unsaved.current.note) setOpen(nextCell(rows, done) ?? done);
       setReload((n) => n + 1);
       onChanged();
     } catch (err) {
@@ -405,11 +412,12 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
           person={person}
           error={panelRefusal}
           onUnsaved={noteUnsaved}
+          saved={saves}
           leaving={
             leaving && {
               leave: () => {
                 setLeaving(null);
-                unsaved.current = false; // the panel it described is going
+                unsaved.current = { any: false, note: false }; // the panel it described is going
                 leaving();
               },
               stay: () => setLeaving(null),

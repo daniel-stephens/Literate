@@ -28,13 +28,14 @@ export default function PaperReview({
   // pinned once: a save must not move the person to whichever paper needs them next
   const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place
+  const [noteHeld, setNoteHeld] = useState(false); // and so does a note typed and not saved (#316)
   useEffect(() => {
-    onEditing?.(locked);
-  }, [locked, onEditing]);
+    onEditing?.(locked || noteHeld);
+  }, [locked, noteHeld, onEditing]);
   const row = rows.find((r) => r.paper.id === chosen) ?? rows[0]; // a paper no longer included
   if (!row) return null;
   const index = rows.indexOf(row);
-  const held = locked || actions.busy; // a refused save must find its answer still on screen
+  const held = locked || noteHeld || actions.busy; // a refused save must find its answer still on screen
   const go = (next: number) => setChosen(rows[next].paper.id);
   return (
     <div className="paper-workspace">
@@ -59,9 +60,13 @@ export default function PaperReview({
         <button type="button" className="secondary small" disabled={held || index === rows.length - 1} onClick={() => go(index + 1)}>
           Next →
         </button>
-        {locked && <span className="hint">Save or cancel your edit to change paper.</span>}
+        {locked ? (
+          <span className="hint">Save or cancel your edit to change paper.</span>
+        ) : (
+          noteHeld && <span className="hint">Save your note, or undo your changes to it, to change paper.</span>
+        )}
       </nav>
-      <PaperPanes key={row.paper.id} row={row} onEditing={setLocked} {...actions} />
+      <PaperPanes key={row.paper.id} row={row} onEditing={setLocked} onNote={setNoteHeld} {...actions} />
     </div>
   );
 }
@@ -71,7 +76,12 @@ interface Editing {
   input: AnswerInput;
 }
 
-function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing: (open: boolean) => void } & Actions) {
+function PaperPanes({
+  row,
+  onEditing,
+  onNote,
+  ...actions
+}: { row: ReviewRow; onEditing: (open: boolean) => void; onNote: (unsaved: boolean) => void } & Actions) {
   const { slug, person, editable, named } = actions;
   const { paper, cells } = row;
   const [focus, setFocus] = useState<string>(cells[0]?.question.id ?? "");
@@ -88,6 +98,7 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
     onEditing(open);
     return () => onEditing(false); // an edit does not outlive its paper
   }, [open, onEditing]);
+  useEffect(() => () => onNote(false), [onNote]);
   /** What may be shown of an answer: nothing of a hidden one, not even to start an edit. */
   const shownAnswer = (cell: Cell) => (cell.blind && !revealed.has(cell.question.id) ? null : cell.answer);
   const focused = cells.find((c) => c.question.id === focus) ?? null;
@@ -145,7 +156,7 @@ function PaperPanes({ row, onEditing, ...actions }: { row: ReviewRow; onEditing:
           ))}
         </ol>
         {/* a note can be written at any checkpoint (ProjectFlow.write_note), also after approval */}
-        <Note slug={slug} paper={paper.id} person={person} editable={named} />
+        <Note slug={slug} paper={paper.id} person={person} editable={named} onUnsaved={onNote} />
       </section>
     </div>
   );

@@ -32,8 +32,11 @@ interface Props {
   person: string;
   /** Why the last check made from this panel was refused: shown here, where it can be seen. */
   error?: string | null;
-  /** Told whether an answer being typed or a note is open and not saved (#316). */
-  onUnsaved?: (unsaved: boolean) => void;
+  /** Told whether an answer being typed or a note is open and not saved, and whether the note
+   * is part of it (#316). */
+  onUnsaved?: (unsaved: boolean, note: boolean) => void;
+  /** Counts the checks recorded from this panel: an answer the server took is no longer typed. */
+  saved?: number;
   /** Set while the person is asked whether to leave unsaved work: leave, or stay. */
   leaving?: { leave: () => void; stay: () => void } | null;
   onClose: () => void;
@@ -43,18 +46,24 @@ interface Props {
 }
 
 export default function EvidencePanel(props: Props) {
-  const { slug, paper, question, answer: given, needsYou, inSample, blind, again = false, editable, named, busy, error = null, onUnsaved, leaving = null, onClose, onVerify, onAnswer, onStep } = props;
+  const { slug, paper, question, answer: given, needsYou, inSample, blind, again = false, editable, named, busy, error = null, onUnsaved, saved = 0, leaving = null, onClose, onVerify, onAnswer, onStep } = props;
   const [revealed, setRevealed] = useState(false);
   const hidden = blind && !revealed;
   const answer = hidden ? null : given; // nothing of a hidden answer is used: not its text, quote or page
   const [shownPage, setShownPage] = useState(1);
   const [editing, setEditing] = useState<AnswerInput | null>(null);
   const [noteUnsaved, setNoteUnsaved] = useState(false);
+  // an answer the server has recorded, or one in a stage approved meanwhile, is not being typed
+  const [was, setWas] = useState({ saved, editable });
+  if (was.saved !== saved || was.editable !== editable) {
+    setWas({ saved, editable });
+    if (was.saved !== saved || !editable) setEditing(null);
+  }
   const unsaved = editing !== null || noteUnsaved;
   useEffect(() => {
-    onUnsaved?.(unsaved);
-  }, [unsaved, onUnsaved]);
-  useEffect(() => () => onUnsaved?.(false), [onUnsaved]); // gone with the panel
+    onUnsaved?.(unsaved, noteUnsaved);
+  }, [unsaved, noteUnsaved, onUnsaved]);
+  useEffect(() => () => onUnsaved?.(false, false), [onUnsaved]); // gone with the panel
   const close = useRef<HTMLButtonElement>(null);
   const pressedOutside = useRef(false); // a selection dragged out of the panel must not close it
 
@@ -196,7 +205,7 @@ export default function EvidencePanel(props: Props) {
                 </button>
               </div>
             )}
-            {editing !== null && (
+            {editable && editing !== null && (
               <Correction
                 question={question}
                 value={editing}
@@ -378,6 +387,11 @@ export function Note({
         >
           Save note
         </button>
+        {editable && differs && (
+          <button type="button" className="link" onClick={() => setText(saved)}>
+            Undo changes
+          </button>
+        )}
         {state && <span className="hint">{state}</span>}
       </div>
     </details>
