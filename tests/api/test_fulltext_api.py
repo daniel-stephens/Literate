@@ -71,6 +71,34 @@ def test_run_decide_retrieve_link_and_read_the_counts(
     assert counts["undecided"] == 0 and "waiting" not in counts
 
 
+def test_a_studys_primary_report_is_given_after_it_moves(
+    client: TestClient,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """#414: a study keeps its id when its primary report is relinked to another study, so each
+    report also says which report is the study's primary one now."""
+    to_fulltext(tmp_path)
+
+    def link(reports: list[str], primary: str) -> None:
+        body = {"by": HUMAN, "reports": reports, "primary": primary}
+        assert client.post("/projects/sys/fulltext/studies", json=body).status_code == 200
+
+    def rows() -> dict[str, tuple[str, str]]:
+        reports = client.get("/projects/sys/fulltext").json()["reports"]
+        return {r["paper"]: (r["study"], r["primary_report"]) for r in reports}
+
+    assert rows() == {"inc": ("inc", "inc"), "nopdf": ("nopdf", "nopdf"), "uns": ("uns", "uns")}
+    link(["inc", "uns", "nopdf"], "inc")
+    assert rows() == {"inc": ("inc", "inc"), "nopdf": ("inc", "inc"), "uns": ("inc", "inc")}
+    # the primary report leaves for another study: study "inc" keeps its id and the other two
+    link(["inc", "exc"], "exc")
+    after = rows()
+    assert after["inc"] == ("exc", "exc")
+    assert after["uns"][0] == after["nopdf"][0] == "inc"  # the id stays
+    moved = after["uns"][1]
+    assert moved in ("uns", "nopdf") and after["nopdf"][1] == moved  # and names a report it holds
+
+
 def test_a_hidden_title_and_abstract_verdict_is_in_no_count(
     client: TestClient,  # noqa: F811
     tmp_path: Path,

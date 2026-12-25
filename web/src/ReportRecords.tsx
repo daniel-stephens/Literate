@@ -91,14 +91,14 @@ export function StudyLink({
 }: Common & { rows: FulltextRow[]; onLink: (reports: string[], primary: string) => void }) {
   const [linking, setLinking] = useState(false);
   const [others, setOthers] = useState<string[]>(row.linked);
-  const [primary, setPrimary] = useState(row.study);
+  const [primary, setPrimary] = useState(row.primaryReport);
   const title = (id: string) => rows.find((r) => r.paper.id === id)?.paper.title ?? id;
   const chosen = [row.paper.id, ...others];
   // the primary report the form will send: the one chosen, or this report once that is unticked
   const lead = chosen.includes(primary) ? primary : row.paper.id;
   // the link as it stands already: saving it again would change nothing
   const same =
-    lead === row.study && others.length === row.linked.length && others.every((id) => row.linked.includes(id));
+    lead === row.primaryReport && others.length === row.linked.length && others.every((id) => row.linked.includes(id));
   const canLink = named && !busy && others.length > 0 && !same;
   return (
     <section className="study" aria-label="Study">
@@ -108,8 +108,8 @@ export function StudyLink({
       ) : (
         <p>
           One of {row.linked.length + 1} reports of one study, counted once. Primary report:{" "}
-          {row.primary ? "this one" : title(row.study)}. Other reports:{" "}
-          {row.linked.filter((id) => id !== row.study).map(title).join("; ") || "none besides the primary"}.
+          {row.primary ? "this one" : title(row.primaryReport)}. Other reports:{" "}
+          {row.linked.filter((id) => id !== row.primaryReport).map(title).join("; ") || "none besides the primary"}.
         </p>
       )}
       {editable && !linking && rows.length > 1 && (

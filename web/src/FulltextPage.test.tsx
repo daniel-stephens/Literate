@@ -336,6 +336,39 @@ describe("the Full text step (H8-3)", () => {
     expect(screen.queryByRole("textbox", { name: /retrieved/ })).not.toBeInTheDocument();
   });
 
+  it("shows a study's current primary report after the first one was relinked away (#414)", async () => {
+    // study "p-a" held p-a, p-c and p-d; p-a was then linked into another study ("p-z"), so the
+    // study keeps the id "p-a" with p-c as its primary report now
+    const moved = REPORTS.map((r) =>
+      r.paper === "p-c" || r.paper === "p-d"
+        ? { ...r, study: "p-a", primary_report: "p-c" }
+        : r.paper === "p-a"
+          ? { ...r, study: "p-z", primary_report: "p-z" }
+          : r,
+    );
+    server(moved);
+    page();
+    const lead = await screen.findByRole("button", { name: /Preprint version/ });
+    const follower = screen.getByRole("button", { name: /Journal version/ });
+    // exactly the report the server names is flagged as the study's primary one
+    expect(lead).toHaveTextContent("Primary report");
+    expect(follower).toHaveTextContent("Linked report");
+    expect(follower).not.toHaveTextContent("Primary report");
+    await userEvent.click(follower);
+    const study = await screen.findByRole("region", { name: "Study" });
+    expect(study).toHaveTextContent("One of 2 reports");
+    expect(study).toHaveTextContent("Primary report: Preprint version.");
+    expect(study).not.toHaveTextContent("Agent excluded"); // p-a is no longer of this study
+  });
+
+  it("reads a server that does not send the primary report as before", async () => {
+    const linked = REPORTS.map((r) => (r.paper === "p-c" || r.paper === "p-d" ? { ...r, study: "p-d" } : r));
+    server(linked);
+    page();
+    expect(await screen.findByRole("button", { name: /Journal version/ })).toHaveTextContent("Primary report");
+    expect(screen.getByRole("button", { name: /Preprint version/ })).toHaveTextContent("Linked report");
+  });
+
   it("closes the link form once the reports are linked", async () => {
     const linked = REPORTS.map((r) => (r.paper === "p-c" || r.paper === "p-d" ? { ...r, study: "p-d" } : r));
     server(REPORTS, COUNTS, undefined, linked);
