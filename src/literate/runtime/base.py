@@ -287,6 +287,18 @@ def _schema_message(exc: jsonschema.ValidationError) -> str:
     return str(exc.message)
 
 
+_BREACH = "output does not match the schema at "
+_BREACH_PARTS = re.compile(re.escape(_BREACH) + r"(\S+): (.*)", re.DOTALL)
+
+
+def schema_breach(error: str) -> tuple[str, str] | None:
+    """``(path, what was wrong)`` of an error :func:`validate_output` gave for an output that
+    breaks its schema or rules, or ``None`` for any other text. The wording lives here only, so a
+    stage that turns the error into a plain sentence cannot drift from it (#448)."""
+    found = _BREACH_PARTS.match(error)
+    return (found.group(1), found.group(2)) if found else None
+
+
 def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
     """Check ``output`` against a JSON ``schema``: ``None`` if valid, else the error message."""
     if schema is None:
@@ -295,7 +307,7 @@ def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
         jsonschema.validate(output, schema)
     except jsonschema.ValidationError as exc:
         path = "/".join(str(p) for p in exc.absolute_path) or "<root>"
-        return f"output does not match the schema at {path}: {_schema_message(exc)}"
+        return f"{_BREACH}{path}: {_schema_message(exc)}"
     except jsonschema.SchemaError as exc:
         return f"the output schema itself is invalid: {exc.message}"
     return None
