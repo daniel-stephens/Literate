@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { answerLabel, readProtocol, type ProtocolView, type QuestionView } from "./protocolView";
 
 export default function ProtocolDocument({
@@ -5,23 +6,29 @@ export default function ProtocolDocument({
   version,
   text,
   note,
+  actions,
   onAddSuggestion,
 }: {
   title: string;
   version: number;
   text: string;
   note?: string;
+  /** Buttons drawn at the end of the head, beside the title. */
+  actions?: ReactNode;
   /** Given while the draft awaits review: adds one suggestion as the person's new version. */
   onAddSuggestion?: (id: string) => void;
 }) {
   const protocol = title === "Protocol" ? readProtocol(text) : null;
   return (
     <article className="document">
-      <header className="doc-head">
-        <h2>
-          {title} v{version}
-        </h2>
-        {note && <p className="doc-note">{note}</p>}
+      <header className={actions ? "doc-head with-actions" : "doc-head"}>
+        <div>
+          <h2>
+            {title} v{version}
+          </h2>
+          {note && <p className="doc-note">{note}</p>}
+        </div>
+        {actions && <div className="doc-actions">{actions}</div>}
       </header>
       {protocol ? <Readable protocol={protocol} onAddSuggestion={onAddSuggestion} /> : <div className="prose">{text}</div>}
       <details className="source">

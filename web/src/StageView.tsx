@@ -1,6 +1,7 @@
 // Screen 1 (SPEC §3.9): where the project is, its current draft, and the person's decisions.
 // Approve and Send back exist only while the checkpoint awaits review, and always carry the
 // person's id; the API (and behind it the stage machine) still decides.
+import "./StageView.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CanWrite, type Role, READ_ONLY } from "./access";
 import AmendProtocol from "./AmendProtocol";
@@ -119,8 +120,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [ownView, setOwnView] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [scopingTab, setScopingTab] = useState("protocol"); // Protocol, Directions or Sources
-  /** Open the protocol form, and show the tab it is under: opened from the decision bar on
-   * another tab it would otherwise open out of sight. */
+  /** Open the protocol form, and show the tab it is under, so it never opens out of sight. */
   const openEditing = (form: Editing) => {
     setEditing(form);
     setScopingTab("protocol");
@@ -298,6 +298,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const editStale =
     editing !== null && !editing.writing && draft?.version != null && editing.version !== draft.version;
   const step = nextStep(status);
+  // a drafted protocol waiting for the person's check: the state the Ink mock-up was signed off in
+  const checking = tabbed && showingCurrent && awaiting && checkpoint === "scoping";
   // gather.search is reviewed twice: first its queries (approve-queries), then their results
   const queriesPending =
     checkpoint === "gather.search" && awaiting && draft?.checkpoint === checkpoint && !draft.queries_approved_by;
@@ -386,7 +388,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             </div>
           )}
 
-          {showingCurrent ? (
+          {checking ? (
+            <CheckTheDraft what={step.body} />
+          ) : showingCurrent ? (
             <NextStepNote step={step} />
           ) : (
             <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
@@ -563,6 +567,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               ) : (
                 <DraftPanel
                   draft={draft}
+                  actions={
+                    checking && editing === null ? (
+                      <button type="button" className="secondary small" disabled={!canDecide} onClick={() => openEditing(openForm(draft, false))}>
+                        Edit protocol
+                      </button>
+                    ) : undefined
+                  }
                   onAddSuggestion={
                     checkpoint === "scoping" && awaiting && named && !busy && editing === null // the open form's save would drop it
                       ? (id) =>
@@ -685,7 +696,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
           {showingCurrent && awaiting && (
-            <div className="dock" role="group" aria-label="Your decision">
+            <div className={checking ? "dock slim" : "dock"} role="group" aria-label="Your decision">
               {queriesPending && unsavedQueries && (
                 <p className="hint dock-wide" role="status">
                   {unsavedQueries === "checking"
@@ -740,16 +751,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                       {checkpoint === "project" ? "Start scoping" : approveLabel(checkpoint)}
                     </button>
                   )}
-                  {checkpoint === "scoping" && editing === null && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!canDecide}
-                      onClick={() => openEditing(openForm(draft, false))}
-                    >
-                      Edit protocol
-                    </button>
-                  )}
                 </div>
                 <p className="hint dock-note">
                   {checkpoint === "project"
@@ -763,10 +764,10 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               {checkpoint !== "project" && (
                 <div className="return">
                   <label className="send-back">
-                    Note for the agent
+                    <span className={checking ? "visually-hidden" : undefined}>Note for the agent</span>
                     <input
                       aria-label="Note for the agent"
-                      placeholder="Not quite right? Say what should change"
+                      placeholder={checking ? "Not right yet? Write a note for the agent" : "Not quite right? Say what should change"}
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
                     />
@@ -812,6 +813,36 @@ function Part({ tabbed, id, selected, children }: { tabbed: boolean; id: string;
 }
 
 const PAST_DOCS = new Set(["project", "scoping"]);
+
+/** Scoping with a draft to check: one line on what to do and where this is in scoping's three
+ * steps, in place of the next-step box (the Ink mock-up's "Draft to check"). */
+function CheckTheDraft({ what }: { what: string }) {
+  return (
+    <section className="check-draft" aria-label="Next step">
+      <p className="lede">{what}</p>
+      <ol className="trail" aria-label="Scoping, step by step">
+        <li className="done">
+          <span className="trail-n" aria-hidden="true">
+            ✓
+          </span>
+          Talk it through<span className="visually-hidden"> (done)</span>
+        </li>
+        <li aria-current="step">
+          <span className="trail-n" aria-hidden="true">
+            2
+          </span>
+          Check the draft
+        </li>
+        <li>
+          <span className="trail-n" aria-hidden="true">
+            3
+          </span>
+          Approve
+        </li>
+      </ol>
+    </section>
+  );
+}
 
 function NextStepNote({ step }: { step: NextStep }) {
   return (
@@ -912,7 +943,16 @@ function settingValue(key: string, value: unknown): string {
   return String(value).replaceAll("_", " ");
 }
 
-function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSuggestion?: (id: string) => void }) {
+function DraftPanel({
+  draft,
+  actions,
+  onAddSuggestion,
+}: {
+  draft: Draft | null;
+  /** Buttons for the document's head. */
+  actions?: ReactNode;
+  onAddSuggestion?: (id: string) => void;
+}) {
   if (draft === null) return null;
   if (draft.settings) {
     return (
@@ -944,6 +984,7 @@ function DraftPanel({ draft, onAddSuggestion }: { draft: Draft | null; onAddSugg
         version={draft.version}
         text={draft.text}
         note={draft.note}
+        actions={actions}
         onAddSuggestion={onAddSuggestion}
       />
     );

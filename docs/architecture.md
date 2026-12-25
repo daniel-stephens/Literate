@@ -1209,8 +1209,19 @@ append to `index.css`: every PR editing the end of that file is what made parall
 stylesheet the page-wide rules come first and a component's rule wins over a page-wide one of the
 same weight. Class names are global, so a component's classes carry its own name
 (`.protocol-page` in `ProtocolPage.css`; the dialog's `.modal` names are kept from before the
-component). `ProtocolPage.css` (H13-7b) and `components/Dialog.css` are the two so far; the
+component). `ProtocolPage.css` (H13-7b), `components/Dialog.css` and `StageView.css` are the ones so far; the
 existing rules leave `index.css` feature by feature with the folder moves.
+
+### Scoping with a draft to check (H14-1e, #834)
+
+While Scoping is the stage in hand and its drafted protocol awaits the person's check
+(`checking` in `StageView.tsx`), the page follows the Ink mock-up's "Draft to check": the
+next-step box gives way to one line on what to do and a trail of scoping's three steps (Talk it
+through, Check the draft, Approve); **Edit protocol** is in the head of the protocol it edits
+(`ProtocolDocument`'s `actions` slot); and the decision bar is one line, `.dock.slim`: Approve
+scoping, the note for the agent, Send back, with "Your approval is recorded with your name." under
+it. Every other state and stage keeps the next-step box and the two-row bar. The styles are in
+`StageView.css`.
 
 ### Chat panel, run button and live updates (H1-5b)
 

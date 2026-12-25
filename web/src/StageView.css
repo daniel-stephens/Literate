@@ -1,0 +1,23 @@
+/* The stage view (web/src/StageView.tsx): Scoping with a draft to check, as in the Ink mock-up. */
+
+/* what to do, and where this is in scoping's three steps */
+.check-draft { display: flex; flex-direction: column; gap: 0.7rem; margin-bottom: 1rem; }
+.check-draft .lede { margin: 0; color: var(--ink-soft); }
+.trail { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0; font-size: 0.875rem; font-weight: 600; color: var(--ink-soft); }
+.trail li { display: flex; align-items: center; gap: 0.45rem; }
+.trail li + li::before { content: ""; width: 1.75rem; height: 1px; margin-inline: 0.6rem; background: var(--line-strong); }
+.trail-n { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 0.75rem; }
+.trail li.done { color: var(--ok); }
+.trail li.done .trail-n { background: var(--ok); border-color: var(--ok); color: var(--white); }
+.trail li[aria-current] { color: var(--ink); }
+.trail li[aria-current] .trail-n { background: var(--accent); border-color: var(--accent); color: var(--white); }
+
+/* the document's head with its buttons at the end */
+.doc-head.with-actions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.5rem 1rem; }
+.doc-actions { display: flex; gap: 0.5rem; }
+
+/* the decision bar on one line: Approve, the note, Send back; what approving records under it */
+.dock.slim { align-items: center; gap: 0.35rem 0.9rem; padding-block: 0.7rem 0.6rem; }
+.dock.slim .decide-col { display: contents; }
+.dock.slim .dock-note { order: 3; flex-basis: 100%; }
+.dock.slim .return { flex: 1 1 16rem; min-width: min(16rem, 100%); max-width: none; align-items: center; }
