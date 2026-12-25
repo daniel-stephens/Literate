@@ -234,6 +234,91 @@ describe("Filter page", () => {
     expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("shows a decision the server refuses, keeps the queue and the paper, and still says so after the page loads again (H14-2b2)", async () => {
+    server("awaiting_review", SCREENED); // no route for the decision: the server refuses it
+    const served = globalThis.fetch;
+    let answered = 0; // loads of the screening whose answer has come back
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const answer = await served(url, init);
+        if (url.endsWith("/checkpoints/filter")) answered += 1;
+        return answer;
+      }),
+    );
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
+    await userEvent.click(within(panel).getByRole("checkbox", { name: /E1 Not in English/ }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
+    const refused = await screen.findByText("unexpected POST /projects/demo/decisions");
+    expect(refused).toHaveAttribute("role", "alert");
+    // nothing was saved and nothing moved: the queue and the same paper are still there
+    expect(screen.getByRole("region", { name: "Papers" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Screening Unsure paper" })).toBeInTheDocument();
+    // a load that works afterwards (something recorded elsewhere) does not hide the refusal
+    const before = answered;
+    act(() => FakeEventSource.emit("agent.run"));
+    await waitFor(() => expect(answered).toBeGreaterThan(before));
+    await act(async () => {}); // the answer is applied to the page
+    expect(screen.getByText("unexpected POST /projects/demo/decisions")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Papers" })).toBeInTheDocument();
+  });
+
+  it("keeps the queue on screen while the page loads again after a decision (H14-2b2)", async () => {
+    server("awaiting_review", SCREENED, { "POST /projects/demo/decisions": { recorded: [] } });
+    const served = globalThis.fetch;
+    let hold = false;
+    let waiting = false; // the held load has been asked for
+    let release: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const answer = await served(url, init);
+        if (hold && url.endsWith("/checkpoints/filter")) {
+          waiting = true;
+          await new Promise<void>((resolve) => (release = resolve));
+        }
+        return answer;
+      }),
+    );
+    await open();
+    const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    await userEvent.click(within(panel).getByRole("radio", { name: /Exclude/ }));
+    await userEvent.click(within(panel).getByRole("checkbox", { name: /E1 Not in English/ }));
+    hold = true; // the load after the save stays open
+    await userEvent.click(within(panel).getByRole("button", { name: "Save decision" }));
+    await waitFor(() => expect(waiting).toBe(true));
+    expect(screen.getByRole("region", { name: "Papers" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading the screening…")).not.toBeInTheDocument();
+    release();
+  });
+
+  it("shows Loading while the next paper's record loads, never the last paper's abstract", async () => {
+    server("awaiting_review", SCREENED);
+    const served = globalThis.fetch;
+    let hold = false;
+    let release: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const answer = await served(url, init);
+        if (hold && /\/papers\/[^/?]+$/.test(url)) await new Promise<void>((resolve) => (release = resolve));
+        return answer;
+      }),
+    );
+    await open();
+    const first = await screen.findByRole("region", { name: "Screening Unsure paper" });
+    expect(await within(first).findByText(/^Abstract of /)).toBeInTheDocument();
+    hold = true;
+    await userEvent.keyboard("j");
+    const panel = await screen.findByRole("region", { name: "Screening Calibration paper" });
+    expect(within(panel).getByText("Loading…")).toBeInTheDocument();
+    expect(within(panel).queryByText(/^Abstract of /)).not.toBeInTheDocument();
+    release();
+    expect(await within(panel).findByText(/^Abstract of /)).toBeInTheDocument();
+  });
+
   it("moves with j and k, and chooses a decision with i", async () => {
     server("awaiting_review", SCREENED);
     await open();

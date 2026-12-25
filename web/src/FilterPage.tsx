@@ -6,6 +6,7 @@
 import { useCanAct } from "./access";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
+import { useLoad } from "./data/useLoad";
 import PaperViewer from "./PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import BlindCheck from "./BlindCheck";
@@ -52,9 +53,7 @@ interface Props {
 }
 
 export default function FilterPage({ slug, person, status, revision, onChanged, refusal = null }: Props) {
-  const [facts, setFacts] = useState<FilterFacts | null>(null);
-  const [papers, setPapers] = useState<Paper[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null); // a run or a decision that failed
   const [notice, setNotice] = useState<string | null>(null);
   const [chip, setChip] = useState<Chip | null>(null); // null: "Needs you" while anything does
   const [selected, setSelected] = useState<string | null>(null);
@@ -70,25 +69,23 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
   const blindAll = dual?.dual === true; // a two-reviewer review: every paper decided blind (H8-4)
   const phase = dualPhase(dual, "filter");
 
-  useEffect(() => {
-    let live = true;
-    Promise.all([api.draft(slug, "filter"), api.papers(slug)])
-      .then(([draft, library]) => {
-        if (!live) return;
-        setFacts(filterFacts(draft));
-        setPapers(Array.isArray(library?.papers) ? library.papers : []);
-      })
-      .catch((err: Error) => {
-        if (live) setError(err.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [slug, revision, reload]);
+  // the screening and the library, loaded again when the review changes and after each action;
+  // the queue stays on screen meanwhile
+  const screening = useLoad(
+    `filter:${slug}`,
+    async () => {
+      const [draft, library] = await Promise.all([api.draft(slug, "filter"), api.papers(slug)]);
+      return { facts: filterFacts(draft), papers: Array.isArray(library?.papers) ? library.papers : [] };
+    },
+    { revision: revision + reload },
+  );
+  const facts = screening.data?.facts ?? null;
+  const papers = screening.data?.papers ?? null;
+  const error = failed ?? screening.error;
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
-    setError(
+    setFailed(
       message && message.includes("needs_labels")
         ? `First label the calibration papers (shown under Calibration): ${message.replace(/^.*needs_labels: /, "")}`
         : message,
@@ -112,7 +109,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
 
   async function act(work: () => Promise<unknown>, message: string, after?: () => void) {
     setBusy(true);
-    setError(null);
+    setFailed(null);
     try {
       await work();
       setNotice(message);
@@ -120,7 +117,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
       setReload((n) => n + 1);
       onChanged();
     } catch (err) {
-      setError((err as Error).message);
+      setFailed((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -174,11 +171,11 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
           busy={busy}
           running={jobId !== null}
           onRun={() => {
-            setError(null);
+            setFailed(null);
             api
               .run(slug, "filter")
               .then((job) => setJobId(job.job_id))
-              .catch((err: Error) => setError(err.message));
+              .catch((err: Error) => setFailed(err.message));
           }}
           onSubmit={() => void act(() => api.submit(slug, "filter", person.trim()), "Submitted. Approve the screening below.")}
           onShowCalibration={() => setChip("calibration")}
@@ -631,7 +628,9 @@ function Screen({
   onDecide: (decision: DecisionValue, ids: string[], reason: string, note: string) => void;
   onAgree: () => void;
 }) {
-  const [details, setDetails] = useState<Paper | null>(null);
+  // the paper's full record (its abstract); the title and year from the list show until it
+  // arrives, and a failure only means the abstract is missing
+  const details = useLoad(`paper:${slug}:${row.paper.id}`, () => api.paper(slug, row.paper.id)).data;
   const [revealed, setRevealed] = useState(false);
   const [changing, setChanging] = useState(false);
   const [decision, setDecision] = useState<DecisionValue | null>(null);
@@ -644,19 +643,6 @@ function Screen({
   // a paper the agent could not screen (criterion "unscreened", H7-1) has nothing to agree with
   const canAgree =
     editable && !blindAll && row.agent !== null && row.agent.criterion !== "unscreened" && !hidden && row.person === null;
-
-  useEffect(() => {
-    let live = true;
-    api
-      .paper(slug, row.paper.id)
-      .then((loaded) => {
-        if (live) setDetails(loaded);
-      })
-      .catch(() => {}); // the title and year from the list still show; the abstract is extra
-    return () => {
-      live = false;
-    };
-  }, [slug, row.paper.id]);
 
   const text = (id: string) => criteria.find((c) => c.id === id)?.text ?? null;
 
