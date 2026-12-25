@@ -55,6 +55,16 @@ export interface AttemptEntry {
   status: Status | null;
 }
 
+/** How far a checkpoint's per-paper work has got, counted from the log by the server (H13-3). */
+export interface StageProgressFact {
+  checkpoint: string;
+  unit: "papers" | "studies";
+  done: number;
+  total: number;
+  /** What "done" means here, to show with the numbers: "screened", "answered"… */
+  what: string;
+}
+
 /** A model name that the provider moved to another model between two calls (H13-12). */
 export interface ModelChange {
   runtime: string;
@@ -1035,6 +1045,9 @@ export const api = {
   users: () => call<{ users: string[] }>("GET", "/users"),
   draft: (slug: string, checkpoint: string) =>
     call<Draft>("GET", `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}`),
+  /** Papers done and papers there are at a checkpoint; `null` when it has no per-paper work. */
+  progress: (slug: string, checkpoint: string) =>
+    call<{ progress: StageProgressFact | null }>("GET", `/projects/${enc(slug)}/progress/${enc(checkpoint)}`),
   approve: (slug: string, checkpoint: string, by: string) =>
     call<Approved>("POST", `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/approve`, { by }),
   sendBack: (slug: string, checkpoint: string, by: string, note: string) =>

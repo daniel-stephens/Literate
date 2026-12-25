@@ -1521,3 +1521,10 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .attempt-form { display: flex; flex-direction: column; gap: 0.6rem; }
 .attempt-form label { display: flex; flex-direction: column; gap: 0.25rem; }
 .attempt-card .project-card { border-left: 3px solid var(--line); }
+
+/* The progress bar at the top of a stage page (H13-3): papers done and papers left. */
+.stage-progress { display: flex; flex-direction: column; gap: 0.3rem; }
+.stage-progress-line { margin: 0; font-size: 0.875rem; color: var(--ink-soft, inherit); font-variant-numeric: tabular-nums; }
+.stage-progress-bar { display: block; height: 0.5rem; border-radius: 999px; background: var(--paper); overflow: hidden; }
+.stage-progress-bar > span { display: block; height: 100%; background: var(--ok); border-radius: inherit; transition: width 0.3s ease; }
+@media (prefers-reduced-motion: reduce) { .stage-progress-bar > span { transition: none; } }
