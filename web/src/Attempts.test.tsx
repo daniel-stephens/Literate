@@ -171,6 +171,29 @@ describe("Attempts", () => {
       .map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual(["Other review", "Demo review", "Wider queries", "Narrower criteria"]);
     expect(within(list).getByText("attempt of Wider queries, from event 9")).toBeInTheDocument();
+    // each level is a step in, by one class and no inline style (#634)
+    const item = (name: string) => within(list).getByRole("link", { name }).closest("li")!;
+    expect(item("Demo review")).not.toHaveClass("attempt-card");
+    expect(item("Wider queries")).toHaveClass("attempt-card", "depth-1");
+    expect(item("Narrower criteria")).toHaveClass("attempt-card", "depth-2");
+    expect(item("Narrower criteria")).not.toHaveAttribute("style");
+  });
+
+  it("names an attempt's original once, in the header by its name, not on the stage page by its id (#634)", async () => {
+    window.history.replaceState(null, "", "/reviews/demo-attempt-1");
+    serve("owner");
+    const served = globalThis.fetch; // the stage page also needs its draft, to draw its heading
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        url.includes("/checkpoints/") ? new Response(JSON.stringify({ slug: "demo-attempt-1" }), { status: 200 }) : served(url, init),
+      ),
+    );
+    render(<App session={SESSION} />);
+    expect(await screen.findByText("attempt of Demo review, from event 7", { selector: "nav *" })).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getAllByText(/^attempt of /)).toHaveLength(1);
+    expect(screen.queryByText(/attempt of demo,/)).not.toBeInTheDocument();
   });
 });
 
