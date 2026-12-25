@@ -95,6 +95,26 @@ describe("ReportDocument", () => {
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   });
 
+  it("brings the citation that was pressed into view once its evidence is open (#726)", async () => {
+    server();
+    const scrolled: { element: Element; options: unknown }[] = [];
+    Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+      scrolled.push({ element: this, options });
+    };
+    try {
+      show();
+      const pressed = screen.getAllByRole("button", { name: "Smith, 2024" })[1]; // not the first of its key
+      await userEvent.click(pressed);
+      expect(screen.getByRole("complementary", { name: "Evidence from Smith, 2024" })).toBeInTheDocument();
+      // "nearest": no movement when it is already clear; the stacked layout's scroll margin does the rest
+      expect(scrolled).toEqual([{ element: pressed, options: { block: "nearest" } }]);
+      await userEvent.keyboard("{Escape}");
+      expect(scrolled).toHaveLength(1); // closing moves nothing
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it("says when the report lists no answers for a cited paper, and closes with Close", async () => {
     server();
     show();
