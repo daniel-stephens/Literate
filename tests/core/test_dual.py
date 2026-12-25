@@ -383,8 +383,17 @@ def test_a_rerun_after_a_send_back_voided_an_unseen_verdict_logs_the_showing(
     _send_back(flow)  # the verdict is void, and was never seen
     person_screens(flow, {"p1": "exclude"})
     assert flow.store.read("decisions")[-1].blind and _revealed(flow) == []
-    record_verdict(flow.store, _verdict(flow, "p1", "exclude"))  # the re-run
+    before = phase_report(flow.store, FILTER)
+    assert agent_before_reveal(flow.store, FILTER)["p1"].decision == "include"
+    assert [d.paper_id for d in before.disagreements] == ["p1"]
+    record_verdict(flow.store, _verdict(flow, "p1", "exclude"))  # the re-run agrees with them
     assert _revealed(flow) == [("p1", FILTER_AGENT, True)]
+    # the event does not move the comparison: still the agent's own first view, a disagreement
+    assert agent_before_reveal(flow.store, FILTER)["p1"].decision == "include"
+    assert phase_report(flow.store, FILTER) == before
+    # and the person's next decision on it is not blind: the verdict has been shown
+    person_screens(flow, {"p1": "include"})
+    assert flow.store.read("decisions")[-1].blind is False
 
 
 def test_one_reviewer_logs_no_showing_for_a_verdict(tmp_path: Path) -> None:

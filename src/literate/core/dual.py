@@ -23,7 +23,8 @@ The rules, one mechanism for every read path:
   paper and checkpoint, under the criteria in force, was shown to them. Labels from calibration,
   the learning rounds and the blind check are blind by this rule. When a blind decision makes an
   existing verdict visible, a ``screening.revealed`` event is logged, once per paper and
-  checkpoint.
+  checkpoint; so is a verdict the agent writes on a paper already decided blind
+  (:func:`record_verdict`, marked ``after_blind_decision``), which shows at once.
 * Agreement compares the person's blind decision with the agent's decision **as it stood before
   the reveal** (:func:`agent_before_reveal`), so a re-screen after the reveal changes nothing.
 * A disagreement is a blind decision and that agent decision that differ; ``unsure`` disagrees
@@ -140,10 +141,13 @@ def shown_final_decisions(store: Store, stage: str = FILTER) -> dict[str, FinalD
     return {p: f for p, f in final_decisions(store, stage).items() if p not in hidden}
 
 
-def reveals(store: Store, stage: str = FILTER) -> dict[str, datetime]:
+def reveals(store: Store, stage: str = FILTER, *, after_blind: bool = True) -> dict[str, datetime]:
     """When the agent's verdict on each paper was first shown at ``stage`` (the first
     ``screening.revealed``) under the criteria in force: a reveal under criteria since changed
-    does not count, as the person's decisions under them no longer do."""
+    does not count, as the person's decisions under them no longer do. ``after_blind=False``
+    leaves out the showing of a verdict written after the blind decision
+    (:func:`record_verdict`): that one says when a verdict became visible, not what the agent
+    had said before the person decided."""
     versions = screening_versions(store)
     first: dict[str, datetime] = {}
     for event in store.read("events"):
@@ -154,6 +158,7 @@ def reveals(store: Store, stage: str = FILTER) -> dict[str, datetime]:
             and event.stage == stage
             and isinstance(paper, str)
             and (version is None or version in versions)
+            and (after_blind or not event.data.get("after_blind_decision"))
         ):
             first.setdefault(paper, event.time)
     return first
@@ -180,11 +185,14 @@ def agent_before_reveal(store: Store, stage: str = FILTER) -> dict[str, Decision
     after the person decided, the first one. A re-screen after the reveal, including the re-run
     after a send-back, therefore never changes the comparison.
 
-    A first verdict given after the blind decision (:func:`record_verdict` logs its showing) may
-    already reflect the person's view: for example in a re-run after a send-back whose note names
-    the paper. It is still the one compared: the agent gave no verdict before it.
+    The showing of a verdict written after the blind decision (:func:`record_verdict`) is not a
+    cut-off here: such a paper is compared by the agent's first verdict, as before that event
+    existed. After a send-back voided a verdict unseen, that is the voided one, the agent's
+    independent view, and not the re-run's, which may already reflect the person's (a send-back
+    note can name the paper). Where the agent had not reached the paper, its first verdict is
+    the only one there is, and it may reflect the person's view in the same way.
     """
-    shown = reveals(store, stage)
+    shown = reveals(store, stage, after_blind=False)
     chosen: dict[str, Decision] = {}
     for d in _agent_record(store, stage):
         at = shown.get(d.paper_id)

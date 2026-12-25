@@ -281,3 +281,27 @@ def test_a_two_reviewer_run_carries_no_counts(flow: ProjectFlow, tracker: CostTr
     record_retrieval(flow.store, "nopdf", "not_retrieved", "paywalled", HUMAN)
     done = run_fulltext(flow, runtime, tracker)
     assert done.ok and done.counts == {} and "include" not in done.model_dump()["counts"]
+
+
+def test_the_full_text_stage_logs_the_showing_of_a_verdict_it_writes(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    """#415: a report the person decided blind before the agent reached it; the agent's verdict
+    and its hand-over of a report it could not screen both log the showing."""
+    from literate.core.fulltext import decide_fulltext
+    from literate.stages.fulltext import _hand_over
+
+    def shown() -> list[tuple[str, str, bool]]:
+        return [
+            (e.data["paper_id"], e.by, bool(e.data.get("after_blind_decision")))
+            for e in flow.store.read("events")
+            if e.kind == "screening.revealed" and e.stage == FULLTEXT
+        ]
+
+    for paper in ("inc", "uns"):
+        assert decide_fulltext(flow.store, paper, "include", "I1", "read in full", HUMAN).blind
+    assert shown() == []
+    assert _screen(flow, FakeRuntime([FakeTurn.final(out())], tracker), tracker, "inc").ok
+    assert shown() == [("inc", AGENT_ID, True)]
+    _hand_over(flow.store, "uns", "HTTP 500")
+    assert shown()[-1] == ("uns", AGENT_ID, True) and len(shown()) == 2
