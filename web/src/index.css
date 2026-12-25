@@ -183,7 +183,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .sign-in-form label { display: grid; gap: 0.3rem; font-weight: 600; }
 .sign-in-form .error, .sign-in-form .hint { margin: 0; }
 
-.crumbs { flex: 1 1 14rem; display: flex; align-items: center; gap: 1.25rem; min-width: 0; }
+/* the basis covers the logo, the name's least width and Attempts, so the header wraps before they collide */
+.crumbs { flex: 1 1 24rem; display: flex; align-items: center; gap: 1.25rem; min-width: 0; }
 .app > header .brand { display: flex; align-items: center; gap: 0.5rem; font-size: 1.05rem; font-weight: 700; color: var(--frame-text); text-decoration: none; }
 .logo {
   width: 1.6rem;
