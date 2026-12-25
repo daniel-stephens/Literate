@@ -1,6 +1,7 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { missingPlans } from "./GatherPage";
 import StageView from "./StageView";
 import type { ProjectStatus, QueryPlan, SnowballDraft } from "./api";
 
@@ -628,7 +629,7 @@ describe("Gather page", () => {
             { run_id: "s-3", database: "openalex", status: "ok", hits: 25, total: 5321, reason: null },
             { run_id: "s-4", database: "arxiv", status: "skipped", hits: 0, total: null, reason: "turned off for this review" },
           ],
-          identification: { records_from_databases: 25, records_from_uploads: 1, duplicates_removed: 2, records_after_duplicates_removed: 24, records_from_citation_searching: 0 },
+          identification: { records_from_databases: 25, records_from_uploads: 1, duplicates_removed: 2, records_after_duplicates_removed: 24, records_from_citation_searching: 0, missing_plans: [3] },
         },
       },
       { "POST /projects/demo/checkpoints/gather.search/approve": { approved: "gather.search", checkpoint: "gather.snowball", status: "not_started", done: false, brief_version: null } },
@@ -638,6 +639,7 @@ describe("Gather page", () => {
     expect(within(table).getByText("skipped: turned off for this review")).toBeInTheDocument();
     expect(within(table).getByText("5,321")).toBeInTheDocument();
     expect(screen.getByTestId("identification")).toHaveTextContent("2 duplicates removed; 24 left");
+    expect(screen.getByTestId("identification")).toHaveTextContent("The file of query plan v3 is missing");
     await userEvent.click(screen.getByRole("button", { name: "Approve the search results" }));
     await waitFor(() => expect(calls.some((c) => c.path.endsWith("/gather.search/approve"))).toBe(true));
   });
@@ -694,6 +696,28 @@ describe("Gather page", () => {
     expect(await screen.findByRole("button", { name: "Resume the searches" })).toBeEnabled();
   });
 
+  it("resumes the stopped searches with the approved queries (#182 R2-1)", async () => {
+    const calls = server(
+      {
+        status: status("gather.search", "drafting"),
+        draft: {
+          slug: "demo",
+          checkpoint: "gather.search",
+          version: 1,
+          queries_approved_by: "dana",
+          plan: PLAN,
+          runs: [{ run_id: "s-3", database: "openalex", status: "ok", hits: 25, total: 5321, reason: null }],
+        },
+      },
+      { "POST /projects/demo/checkpoints/gather.search/run": { job_id: "job-9" } },
+    );
+    await openGather();
+    await userEvent.click(await screen.findByRole("button", { name: "Resume the searches" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/gather.search/run")?.body).toEqual({}),
+    );
+  });
+
   it("offers to resume a snowball run that left the step drafting", async () => {
     server({ status: status("gather.snowball", "drafting"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } });
     await openGather();
@@ -744,6 +768,27 @@ describe("Gather page", () => {
     await openGather();
     expect(await screen.findByTestId("raw-draft")).toHaveTextContent("candidates: [broken");
     expect(screen.queryByRole("button", { name: "Look up citations" })).not.toBeInTheDocument();
+  });
+
+  it("shows the text of a query plan the server could not read (#182 R2-2)", async () => {
+    // awaiting review with no structured `plan`: the page falls back to the text as written
+    server({
+      status: status("gather.search", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 2, text: "queries: [broken" },
+    });
+    await openGather();
+    expect(await screen.findByTestId("raw-draft")).toHaveTextContent("queries: [broken");
+  });
+
+  it("names a query plan whose file is missing beside the counts (#308 R2-2)", () => {
+    expect(missingPlans({ missing_plans: [2] })).toBe(
+      " The file of query plan v2 is missing: its records are counted, but its queries cannot be shown.",
+    );
+    expect(missingPlans({ missing_plans: [2, 5] })).toContain("query plans v2, v5 are missing");
+    // read defensively: an older server, or a broken value, adds nothing
+    expect(missingPlans({})).toBe("");
+    expect(missingPlans({ missing_plans: [] })).toBe("");
+    expect(missingPlans({ missing_plans: "2" })).toBe("");
   });
 
   it("lists the papers a search run returned and opens one in the viewer", async () => {

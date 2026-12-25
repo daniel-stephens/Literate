@@ -826,10 +826,22 @@ function RunsTable({
         <p className="hint" data-testid="identification">
           {counts.records_from_databases} records from databases and {counts.records_from_uploads} uploaded;{" "}
           {counts.duplicates_removed} duplicates removed; {counts.records_after_duplicates_removed} left.
+          {missingPlans(counts)}
         </p>
       )}
     </>
   );
+}
+
+/** A clause naming the merged query plans whose file is missing (their records are counted from
+ * the log, but the queries cannot be shown); empty when none is, or on an older server (#308). */
+export function missingPlans(counts: { missing_plans?: unknown }): string {
+  const missing = Array.isArray(counts.missing_plans) ? counts.missing_plans.filter((v) => typeof v === "number") : [];
+  if (missing.length === 0) return "";
+  const versions = missing.map((v) => `v${v}`).join(", ");
+  return missing.length === 1
+    ? ` The file of query plan ${versions} is missing: its records are counted, but its queries cannot be shown.`
+    : ` The files of query plans ${versions} are missing: their records are counted, but their queries cannot be shown.`;
 }
 
 /** The records one search run returned, as the database gave them (before they are merged). */
