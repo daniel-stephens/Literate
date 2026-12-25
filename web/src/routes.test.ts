@@ -20,6 +20,15 @@ describe("the route table (H14-1a)", () => {
     expect(parseRoute("/data-use")).toEqual({ name: "data-use" });
   });
 
+  it("reads a review's protocol page, which is not a stage (H13-7b)", () => {
+    expect(parseRoute("/reviews/demo/protocol")).toEqual({ name: "protocol", slug: "demo" });
+    expect(parseRoute("/reviews/demo/protocol/")).toEqual({ name: "protocol", slug: "demo" });
+    expect(routePath({ name: "protocol", slug: "a b" })).toBe("/reviews/a%20b/protocol");
+    // a page below it, and a review that happens to be called "protocol"
+    expect(parseRoute("/reviews/demo/protocol/2")).toEqual({ name: "not-found", path: "/reviews/demo/protocol/2" });
+    expect(parseRoute("/reviews/protocol")).toEqual({ name: "review", slug: "protocol", stage: null });
+  });
+
   it("reads a path the same with or without a trailing slash", () => {
     expect(parseRoute("")).toEqual({ name: "home" });
     expect(parseRoute("/reviews/demo/")).toEqual({ name: "review", slug: "demo", stage: null });
@@ -54,6 +63,8 @@ describe("the route table (H14-1a)", () => {
     { name: "review", slug: "demo", stage: null },
     { name: "review", slug: "demo", stage: "synthesis" },
     { name: "review", slug: "a b/c?d#e%", stage: "review" },
+    { name: "protocol", slug: "demo" },
+    { name: "protocol", slug: "a b/c?d#e%" },
     { name: "not-found", path: "/reviews/demo/nowhere" },
   ])("gives the route back from its own path: %o", (route) => {
     expect(parseRoute(routePath(route))).toEqual(route);

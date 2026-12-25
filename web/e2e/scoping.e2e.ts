@@ -68,6 +68,16 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
 
   // Review: the agent answers, the person checks every answer, approve
   await expectPlace(page, "Review papers", "review · not started", "protocol v1", "3 papers");
+  // the protocol page (H13-7b): the version in force and what was recorded under it
+  await page.getByRole("link", { name: "protocol v1" }).click();
+  await expect(page.getByRole("heading", { name: "Protocol", level: 1 })).toBeVisible();
+  const inForce = page.getByRole("region", { name: "Version 1" });
+  await expect(inForce).toContainText("In force");
+  await expect(inForce).toContainText("Title and abstract decisions: 3 by the agent, 3 by people");
+  await inForce.getByRole("button", { name: "Read this version" }).click();
+  await expect(inForce.getByRole("article")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the review" }).click();
+  await expectPlace(page, "Review papers", "review · not started", "protocol v1", "3 papers");
   await expect(stage(page, "Filter")).toContainText("Done");
   const progress = page.getByRole("region", { name: "Review progress" });
   await expect(progress).toContainText("0 of 2 included papers answered");

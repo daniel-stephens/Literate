@@ -90,6 +90,20 @@ describe("StageView", () => {
     expect(screen.getByText("add a cost question")).toBeInTheDocument();
   });
 
+  it("links the protocol version to the protocol page once a protocol is adopted (H13-7b)", async () => {
+    const current = { status: status({ protocol_version: 0 }) };
+    mockApi(scopingAwaitingReview(current));
+    const { unmount } = render(<StageView slug="demo" person="dana" />);
+    const facts = await screen.findByRole("group", { name: "About this review" });
+    expect(within(facts).getByText("protocol v0")).toBeInTheDocument();
+    expect(within(facts).queryByRole("link", { name: "protocol v0" })).not.toBeInTheDocument(); // none yet
+    unmount();
+    current.status = status({ protocol_version: 2 });
+    render(<StageView slug="demo" person="dana" />);
+    const link = await screen.findByRole("link", { name: "protocol v2" });
+    expect(link).toHaveAttribute("href", "/reviews/demo/protocol");
+  });
+
   it("warns when the model behind a name changed, and says nothing when it did not (H13-12)", async () => {
     const change = {
       runtime: "openai",

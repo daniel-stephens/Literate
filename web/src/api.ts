@@ -141,6 +141,43 @@ export interface Amendment {
   went_back_to: string | null;
 }
 
+/** Who did something to a protocol version, and when (H13-7). */
+export interface ProtocolAct {
+  by: string | null;
+  time: string;
+}
+
+/** Records made under a protocol version at one stage, the agent's and people's apart. */
+export interface RecordSplit {
+  agent: number;
+  people: number;
+}
+
+/** One protocol version: how it came about and what each stage recorded under it (H13-7). */
+export interface ProtocolVersionHistory {
+  version: number;
+  time: string | null;
+  in_force: boolean;
+  /** It is, or once was, the protocol the review ran under. */
+  adopted: boolean;
+  drafted: ProtocolAct | null;
+  edited: ProtocolAct | null;
+  /** The person wrote it with no agent draft before it. */
+  written: boolean;
+  adopted_by: ProtocolAct | null;
+  amendment: Amendment | null;
+  amended: ProtocolAct | null;
+  records: {
+    searches: number;
+    screening: RecordSplit;
+    fulltext: RecordSplit;
+    answers: RecordSplit;
+    appraisals: RecordSplit;
+  };
+  /** Whether its records still count under the version in force; `null` if never adopted. */
+  counts_now: { screening: boolean; answers: "all" | "some" | "none"; questions: string[] } | null;
+}
+
 /** One rule of a screening guide: a criterion id or "general", the rule, and the papers it came from. */
 export interface GuideRule {
   id: string;
@@ -1034,6 +1071,12 @@ export const api = {
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),
   status: (slug: string) => call<ProjectStatus>("GET", `/projects/${enc(slug)}`),
+  /** Every protocol version, oldest first, with its history and its records (H13-7). */
+  protocolVersions: (slug: string) =>
+    call<{ in_force: number; versions: ProtocolVersionHistory[] }>("GET", `/projects/${enc(slug)}/protocol/versions`),
+  /** One protocol version's text (YAML). */
+  protocolVersion: (slug: string, version: number) =>
+    call<{ version: number; text: string }>("GET", `/projects/${enc(slug)}/protocol/versions/${version}`),
   /** The project's members and the caller's own role; any member may read it. */
   members: (slug: string) => call<{ members: Member[]; role: Role }>("GET", `/projects/${enc(slug)}/members`),
   /** Add a person to the project or change their role (owners only). */
