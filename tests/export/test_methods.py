@@ -627,7 +627,14 @@ def test_a_two_reviewer_reviews_figures_are_the_disagreement_panels(tmp_path: Pa
         assert "and the person's blind decision on" in text
         return found
 
-    first = figures()
+    def agent_figures() -> tuple[str, str]:
+        """What the agent decided and how often it was overturned: its decisions before the
+        reveal too, so neither moves with a send-back or a re-screen."""
+        _, numbers = methods(flow.store)
+        return numbers["filter.agent"], numbers["filter.overturns"]
+
+    first, agent_first = figures(), agent_figures()
+    assert agent_first == ("6", "0")
     assert first == {
         "pairs": str(report.pairs),
         "agreement": "50.0%",
@@ -641,7 +648,7 @@ def test_a_two_reviewer_reviews_figures_are_the_disagreement_panels(tmp_path: Pa
     # the agent screens again after the reveal, agreeing with the person everywhere: nothing moves
     agent_screens(flow, {"p2": "exclude", "p4": "include", "p5": "include"}, tag=" again")
     assert phase_report(flow.store, FILTER) == report
-    assert figures() == first
+    assert figures() == first and agent_figures() == agent_first
     # the person, having seen the verdict, changes a decision (not blind): the comparison stands,
     # and the recall follows the final includes exactly as the panel's does (4 now, 3 kept)
     person_screens(flow, {"p2": "include"})
@@ -678,3 +685,23 @@ def test_both_phases_figures_equal_the_phase_reports(store: ProjectStore) -> Non
             "recall": share(report.recall),
             "final_includes": str(report.final_includes),
         }, stage
+
+
+def test_a_send_back_leaves_the_agents_own_figures_as_they_were(tmp_path: Path) -> None:
+    """#415: a send-back voids the agent's current verdicts, and its re-run writes new ones; in a
+    two-reviewer review "the agent decided" and the overturns still count what the person first
+    met, before the re-run and after it."""
+    from tests.core.test_dual import _send_back, agent_screens, screened
+
+    flow = screened(tmp_path)
+
+    def agent_figures() -> tuple[str, str, str]:
+        _, numbers = methods(flow.store)
+        return numbers["filter.agent"], numbers["filter.overturns"], numbers["filter.pairs"]
+
+    first = agent_figures()
+    assert first == ("6", "0", "6")
+    _send_back(flow)
+    assert agent_figures() == first  # not "0 decided" beside six compared pairs
+    agent_screens(flow, {"p2": "exclude", "p4": "include", "p5": "include"}, tag=" again")
+    assert agent_figures() == first

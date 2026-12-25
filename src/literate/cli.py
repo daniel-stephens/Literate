@@ -408,7 +408,11 @@ def _run_filter(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
     out.fact(
         "counts",
         outcome.counts,
-        "counts: " + ", ".join(f"{n} {k}" for k, n in outcome.counts.items()),
+        "counts: "
+        + (
+            ", ".join(f"{n} {k}" for k, n in outcome.counts.items())
+            or "not shown in a two-reviewer review"
+        ),
     )
     out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
     if outcome.ok:

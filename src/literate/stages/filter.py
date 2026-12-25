@@ -105,7 +105,8 @@ class FilterOutcome(BaseModel):
     counts: dict[str, int] = {}
     """Current decisions by value (``include``, ``exclude``, ``unsure``) after the run. A
     full-text run takes them from :func:`~literate.core.fulltext.fulltext_counts`, so ``include``
-    counts the reports of included studies, one the agent excluded but its study keeps too."""
+    counts the reports of included studies, one the agent excluded but its study keeps too.
+    Empty in a two-reviewer review (:func:`shown_counts`): they would give hidden verdicts away."""
     missing: tuple[str, ...] = ()
     """Papers left without a current decision; for ``needs_labels``, the sample papers to label."""
     reason: str | None = None
