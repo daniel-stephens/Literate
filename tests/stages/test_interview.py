@@ -811,7 +811,33 @@ def test_a_quote_too_short_to_place_is_dropped(flow: ProjectFlow, tracker: CostT
     understood = [{"label": "Years", "value": "2020 on", "quote": "20"}]
     _talk(flow, tracker, "Since 2020.", _turn("Noted.", "Which?", understanding=understood))
     assert [i.quote for i in latest_understanding(flow.store)] == [""]
-    assert MAX_QUOTE == 300
+
+
+def test_an_over_long_quote_is_sent_back(flow: ProjectFlow, tracker: CostTracker) -> None:
+    long = [{"label": "Years", "value": "2020 on", "quote": "x" * (MAX_QUOTE + 1)}]
+    runtime = FakeRuntime(
+        [_turn("Noted.", "Which?", understanding=long), _said("Which?", years="2020 on")], tracker
+    )
+    reply = scoping_interview(flow, runtime, tracker, "Since 2020.")
+    assert reply.ok and [i.quote for i in reply.understanding] == [""]  # the corrected output
+
+
+@pytest.mark.parametrize(
+    ("said", "quote", "kept"),
+    [
+        # review of #687, R1-3: the words that matched, though an earlier character folds longer
+        ("Stra\u00dfe studies, then NIST reports.", "nist reports", "NIST reports"),
+        ("We start with agents.", "art", ""),  # inside a word: not their words
+        ("It\u2019s for the committee.", "It's for the committee", "It\u2019s for the committee"),
+        ("Call it \u201crule breaking\u201d.", '"rule breaking"', "rule breaking"),
+    ],
+)
+def test_a_quote_is_matched_as_whole_words_in_the_persons_own_characters(
+    flow: ProjectFlow, tracker: CostTracker, said: str, quote: str, kept: str
+) -> None:
+    understood = [{"label": "Point", "value": "x", "quote": quote}]
+    _talk(flow, tracker, said, _turn("Noted.", "Which?", understanding=understood))
+    assert [i.quote for i in latest_understanding(flow.store)] == [kept]
 
 
 def test_the_restatement_carries_the_persons_words(flow: ProjectFlow, tracker: CostTracker) -> None:
@@ -885,8 +911,18 @@ def test_a_check_in_carries_no_explanation(flow: ProjectFlow, tracker: CostTrack
         ("Anything you recommend", True),
         ("What would you suggest?", True),
         ("up to you", True),
+        ("what do you think?", True),
+        ("Which would you pick", True),
+        ("Any suggestions?", True),
+        ("What\u2019s your recommendation", True),
         ("I recommend English only", False),
+        ("I\u2019d recommend English only", False),
         ("Since 2020, English only", False),
+        # review of #687, R1-1: ordinary answers that use the words
+        ("It will feed NIST's recommendations to agencies", False),
+        ("Recommender systems in education", False),
+        ("How LLMs give medical advice", False),
+        ("Papers that suggest a mechanism", False),
     ],
 )
 def test_a_request_for_advice_is_recognised(text: str, asks: bool) -> None:
@@ -940,3 +976,75 @@ def test_the_method_plans_six_rounds_and_asks_for_anything_else(
     _, runtime = _talk(flow, tracker, "Benchmarks.", _said("What is it for?"))
     words = " ".join(runtime.tasks[0].system.split())
     assert "numbered line" in words and "copied exactly" in words
+
+
+def test_an_answer_that_uses_the_word_is_restated_not_replaced(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #687, R1-1: no advice note, no advice rules, the ordinary restatement
+    open_interview(flow)
+    reply, runtime = _talk(
+        flow, tracker, "It will feed NIST's recommendations to agencies.", _said("Main question?")
+    )
+    assert "asked for your recommendation" not in runtime.tasks[0].system
+    assert runtime.tasks[0].output_rules is None
+    assert reply.reply == "Noted. Is that right?"
+
+
+def test_advice_asked_while_a_question_is_held_is_about_what_the_person_sees(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #687, R1-2: the held question is not the one to recommend an answer to
+    open_interview(flow)
+    _talk(flow, tracker, "Agents.", _said("Which languages?"))
+    confirm_answer(flow, by=HUMAN)
+    _talk(flow, tracker, "English, I think.", _turn("English only.", "Which study designs?"))
+    pick = _turn("I'd keep English only: most agent work is in English.", "Which study designs?")
+    reply, runtime = _talk(flow, tracker, "what would you recommend?", pick)
+    system = runtime.tasks[0].system
+    assert "# The person asked for your recommendation" in system
+    # the question to answer is the one the person answered, which the restatement is about
+    assert "the one to answer, was:\nWhich languages?\n" in system
+    assert "It is not the one to answer" in system
+    assert "once they agree with your recommendation:\nWhich study designs?" in system
+    assert "# The question you are holding" not in system  # one set of instructions, not two
+    assert reply.reply.endswith("Shall we go with that?")
+    assert reply.pending == "Which study designs?" and reply.questions_asked == 3
+
+
+def test_advice_asked_after_a_check_in_is_about_what_to_add(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #687, R1-5: its own wording and rules; "ready" stays false
+    _ask(flow, tracker, 2)
+    _check_in(flow, tracker, "answer 2")
+    still_ready = _turn("I would add the years to cover.", "Which years?", ready=True)
+    add = _turn("I would add the years to cover: they bound the search.", "Which years?")
+    runtime = FakeRuntime([still_ready, add], tracker)
+    reply = scoping_interview(flow, runtime, tracker, "anything you recommend?")
+    system = runtime.tasks[0].system
+    assert "# The person asked what you would add" in system
+    assert "the one to answer, was:" not in system  # the check-in is not a question to answer
+    assert "# The person asked for your recommendation" not in system
+    assert reply.ok and not reply.ready and reply.pending == "Which years?"
+    assert reply.reply.endswith("Shall we go with that?")
+
+
+def test_a_held_question_asked_by_the_model_keeps_its_explanation(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # review of #687, R1-4: the person typed their yes, so the model asks the held question
+    held = _turn("A NIST report.", "Main question?", why="It sets the scope.", example="How X?")
+    _talk(flow, tracker, "A NIST report.", held)
+    _talk(flow, tracker, "yes", _turn("", "Main question?"))  # the model gives no why or example
+    asked = flow.store.read("chat")[-1]
+    assert (asked.text, asked.why, asked.example) == (
+        "Main question?",
+        "It sets the scope.",
+        "How X?",
+    )
+    # a different question gets only what the model gave
+    _talk(flow, tracker, "A NIST report.", held)
+    _talk(flow, tracker, "yes, and since 2020", _turn("", "Which agents?"))
+    other = flow.store.read("chat")[-1]
+    assert (other.text, other.why, other.example) == ("Which agents?", None, None)

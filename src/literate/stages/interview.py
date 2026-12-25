@@ -244,13 +244,22 @@ _AFTER_CHECK_IN_RULES: dict[str, Any] = {
 
 
 _ASKS_FOR_ADVICE = re.compile(
-    r"\b(recommend\w*|suggest\w*|advise|advice|your (?:call|choice|pick|view|opinion)"
-    r"|you (?:pick|choose|decide)|up to you|what would you|which would you|what do you think"
-    r"|whatever you think|you tell me|your best guess)\b",
+    r"\b(?:"
+    # "what would you recommend", "anything you suggest", "which would you pick"
+    r"(?:what|which|anything|something|whatever|how|do|would|could|can)\b[^.!?\n]{0,40}?"
+    r"\byou(?:['\u2019]d)?\s+(?:recommend|suggest|advise|pick|choose|go\s+with|think)"
+    r"|your\s+(?:recommendations?|suggestions?|advice|call|choice|pick|view|opinion|best\s+guess)"
+    r"|any\s+(?:advice|suggestions?|recommendations?)"
+    r"|up\s+to\s+you|you\s+(?:pick|choose|decide|tell\s+me)"
+    r")\b",
     re.IGNORECASE,
 )
-"""A message that asks the agent for its recommendation rather than answering it."""
-_OWN_ADVICE = re.compile(r"^\s*(?:i|we)(?:'d| would)?\s+(?:recommend|suggest)", re.IGNORECASE)
+"""A message that asks the agent for its recommendation rather than answering it: a request form
+("what would you suggest", "any advice", "up to you"), never the bare words, which ordinary
+answers use ("NIST's recommendations", "papers that suggest a mechanism")."""
+_OWN_ADVICE = re.compile(
+    r"^\s*(?:i|we)(?:['\u2019]d| would)?\s+(?:recommend|suggest)", re.IGNORECASE
+)
 """The person giving their own recommendation ("I recommend English only"): an answer."""
 _ADVICE_RULES: dict[str, Any] = {
     "type": "object",
@@ -277,6 +286,30 @@ Recommend an answer to exactly that question (one of its options, or your own), 
 summary already holds a value for it: that may be your own guess, and the person is asking you to
 choose."""
 """Added to :data:`_ADVICE_NOTE` with the agent's last question."""
+_ADVICE_HELD = """
+You restated the person's answer and they have not agreed to it yet; your recommendation is about
+that question and what you restated, not about the question you are holding. You hold this
+question, which they have not seen. It is not the one to answer: make it your "question", to ask
+once they agree with your recommendation:
+{question}"""
+"""Added to :data:`_ADVICE_NOTE`, in place of :data:`_HELD_NOTE`, when the person asks for a
+recommendation while a question is held."""
+_ADVICE_AFTER_CHECK_IN = """
+
+# The person asked what you would add
+You asked whether you have enough to draft, and their reply asks for your recommendation. In
+"confirm", recommend the one thing you would still settle or add before drafting, and why, in one
+or two plain sentences, ending by asking whether to go with it (for example "Shall we go with
+that?"). Set "ready" to false, and make your "question" the next thing you would ask once they
+agree. If you would add nothing, say so in "confirm" and still set "ready" to false: the person
+decides when to draft."""
+"""The advice note for the turn after a check-in: the question to answer is the check-in itself,
+so the agent recommends what to add, not an answer to "do I have enough"."""
+_ADVICE_AFTER_CHECK_IN_RULES: dict[str, Any] = {
+    "type": "object",
+    "properties": {"ready": {"const": False}, "confirm": {"minLength": 20}},
+}
+"""``output_rules`` for that turn: a recommendation, with the interview still open."""
 _LEAD_IN = re.compile(r"^(?:for example|for instance|e\.g\.|example|why i ask|why)\s*[:,]\s*", re.I)
 """A label the agent may put before "why" or "example", which the chat already shows."""
 _QUOTE_MARKS = "\"' \u201c\u201d\u2018\u2019"
@@ -359,16 +392,23 @@ def scoping_interview(
     system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
     # whatever the person has written since: a turn that failed leaves the question held
     held = _held_question(recorded, None)
-    if held is not None and not check_in:
-        # the person wrote instead of pressing yes: the agent has not shown this question yet
-        system += _HELD_NOTE.format(question=held)
     last_asked = _last_question(events)
     # asked for its view, the agent must give one; a turn that must check in checks in instead
     advice = not check_in and _asks_for_advice(text)
-    if advice:
-        system += _ADVICE_NOTE
-        if last_asked:
-            system += _ANSWER_THIS.format(question=last_asked)
+    after_check_in = bool(turns) and not turns[-1]
+    if advice and after_check_in:
+        system += _ADVICE_AFTER_CHECK_IN
+    elif advice and held is not None:
+        # the person is looking at the restatement of their answer to the question before the
+        # held one: that is what the recommendation is about
+        seen = _last_question(events[:-1])
+        system += _ADVICE_NOTE + (_ANSWER_THIS.format(question=seen) if seen else "")
+        system += _ADVICE_HELD.format(question=held)
+    elif advice:
+        system += _ADVICE_NOTE + (_ANSWER_THIS.format(question=last_asked) if last_asked else "")
+    elif held is not None and not check_in:
+        # the person wrote instead of pressing yes: the agent has not shown this question yet
+        system += _HELD_NOTE.format(question=held)
     task, tools = build_task(  # before anything is written: no brief means no turn at all
         store,
         CHECKPOINT,
@@ -417,6 +457,10 @@ def scoping_interview(
         # a check-in or an offer to draft explains itself
         why = None if ready else _explained(result.output.get("why"))
         example = None if ready else _explained(result.output.get("example"))
+        if held is not None and not ready and not _is_new_question(question, held):
+            # the held question, asked now by the model: it keeps the explanation it was held with
+            why = why or events[-1].data.get("pending_why")
+            example = example or events[-1].data.get("pending_example")
         said = [m.text for m in store.read("chat") if _is_answer(m)]  # this turn's included
         items = tuple(
             UnderstoodItem(
@@ -669,12 +713,9 @@ def _rules(turns: list[bool], check_in: bool, advice: bool = False) -> dict[str,
     person asked for a recommendation, that it gives one."""
     if check_in:
         return _CHECK_IN_RULES
-    rules = [_AFTER_CHECK_IN_RULES] if turns and not turns[-1] else []
-    if advice:
-        rules.append(_ADVICE_RULES)
-    if not rules:
-        return None
-    return rules[0] if len(rules) == 1 else {"allOf": rules}
+    if turns and not turns[-1]:  # the turn after a check-in
+        return _ADVICE_AFTER_CHECK_IN_RULES if advice else _AFTER_CHECK_IN_RULES
+    return _ADVICE_RULES if advice else None
 
 
 def _asks_for_advice(text: str) -> bool:
@@ -765,17 +806,29 @@ def _flat(text: str) -> str:
 
 
 def _found_quote(quote: str, said: list[str]) -> str:
-    """``quote`` as the person wrote it, when it is in one of their messages (spacing, case and
-    surrounding quote marks aside); otherwise "": a quote is never the agent's own wording."""
-    wanted = " ".join(quote.strip(_QUOTE_MARKS).split())
-    if len(wanted) < 3:
+    """``quote`` as the person wrote it, when it is in one of their messages (spacing, case, the
+    kind of apostrophe or quote mark, and surrounding quote marks aside) as whole words;
+    otherwise "": a quote is never the agent's own wording."""
+    words = quote.strip(_QUOTE_MARKS).split()
+    if len(" ".join(words)) < 3:
         return ""
+    pattern = re.compile(
+        r"(?<!\w)" + r"\s+".join(_same_marks(word) for word in words) + r"(?!\w)", re.IGNORECASE
+    )
     for text in said:
-        flat = " ".join(text.split())
-        at = flat.casefold().find(wanted.casefold())
-        if at >= 0:
-            return flat[at : at + len(wanted)]  # the person's exact words, not the agent's copy
+        found = pattern.search(" ".join(text.split()))
+        if found:
+            return found.group(0)  # the person's exact words, not the agent's copy of them
     return ""
+
+
+def _same_marks(word: str) -> str:
+    """A pattern for ``word`` in which a straight or curly apostrophe, or quote mark, matches
+    either kind."""
+    kinds = ("'\u2018\u2019", '"\u201c\u201d')
+    return "".join(
+        next((f"[{marks}]" for marks in kinds if char in marks), re.escape(char)) for char in word
+    )
 
 
 def _as_message(message: ChatMessage) -> Message:
