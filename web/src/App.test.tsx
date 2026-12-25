@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -119,7 +119,7 @@ describe("Projects", () => {
   it("keeps the review list in its own column, under its heading, beside the New review panel", async () => {
     stubFetch((_method, path) => (path === "/projects" ? [200, { projects: ["a", "b", "c"] }] : [404, {}]));
     render(<App />);
-    const card = await screen.findByRole("button", { name: "c" });
+    const card = await screen.findByRole("link", { name: "c" });
     // the list is the part that scrolls (index.css); the heading and the panel sit outside it
     const list = card.closest("ul.project-list");
     const column = list?.parentElement;
@@ -174,16 +174,16 @@ describe("Projects", () => {
       return [200, { slug: "demo", checkpoint: "project", settings: { title: "Demo" } }];
     });
     render(<App />);
-    expect(await screen.findByRole("button", { name: "ui-preview" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "ui-preview" })).toBeInTheDocument();
     expect(await screen.findByText("Waiting for you to approve the settings")).toBeInTheDocument();
     expect(screen.getByText("1 review is waiting for you.")).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "Demo" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Demo" }));
     await waitFor(() => expect(window.location.pathname).toBe("/reviews/demo"));
     expect(await screen.findByText("Check the setup, then start")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
+    await userEvent.click(screen.getByRole("link", { name: "All reviews" }));
     expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/");
-    expect(screen.getByRole("button", { name: "ui-preview" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ui-preview" })).toBeInTheDocument();
   });
 });
 
@@ -216,6 +216,70 @@ async function travel(step: () => void, path: string) {
   await waitFor(() => expect(window.location.pathname).toBe(path));
 }
 
+describe("the frame (H14-1c1)", () => {
+  it("shows the review's name in the header with links to all reviews, and leaves the stage as the one h1", async () => {
+    stubReview();
+    window.history.replaceState(null, "", "/reviews/demo/scoping");
+    render(<App />);
+    const where = screen.getByRole("navigation", { name: "Where you are" });
+    expect(await within(where).findByText("Demo review")).toHaveAttribute("aria-current", "page");
+    expect(within(where).getByRole("link", { name: "All reviews" })).toHaveAttribute("href", "/");
+    expect(within(where).getByRole("link", { name: "Literate" })).toHaveAttribute("href", "/");
+    await stageHeading("Scoping");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    await userEvent.click(within(where).getByRole("link", { name: "All reviews" }));
+    expect(window.location.pathname).toBe("/");
+    expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
+  });
+
+  it("makes a review's card a link to its address, left to the browser for a new tab", async () => {
+    stubReview();
+    render(<App />);
+    const card = await screen.findByRole("link", { name: "Demo review" });
+    expect(card).toHaveAttribute("href", "/reviews/demo");
+    // with a modifier key the click is the browser's (a new tab): the app does not navigate
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    // jsdom cannot open a tab; this runs after the link's own handler, which must leave the click alone
+    window.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    card.dispatchEvent(click);
+    expect(window.location.pathname).toBe("/");
+    await userEvent.click(card);
+    expect(window.location.pathname).toBe("/reviews/demo");
+  });
+
+  it("shows the line of facts once, in its own band, on every stage", async () => {
+    stubReview();
+    window.history.replaceState(null, "", "/reviews/demo");
+    render(<App />);
+    const facts = await screen.findByRole("group", { name: "About this review" });
+    expect(facts).toHaveTextContent("gather.upload · not started");
+    expect(facts).toHaveTextContent("protocol v1");
+    expect(facts).toHaveTextContent("0 papers");
+    expect(facts).toHaveTextContent("$0.0000 spent");
+    expect(within(facts).getByRole("button", { name: /^Members/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    await stageHeading("Scoping");
+    expect(screen.getAllByRole("group", { name: "About this review" })).toHaveLength(1);
+    expect(screen.getByRole("group", { name: "About this review" })).toHaveTextContent("gather.upload · not started");
+    expect(screen.getAllByTestId("position")).toHaveLength(1);
+  });
+
+  it("lists the stages in order with their states, and the current one marked", async () => {
+    stubReview();
+    window.history.replaceState(null, "", "/reviews/demo");
+    render(<App />);
+    await stageHeading("Gather papers");
+    const stages = within(screen.getByRole("navigation", { name: "Review stages" })).getAllByRole("button");
+    expect(stages.map((stage) => stage.getAttribute("aria-label"))).toEqual([
+      "Project", "Scoping", "Gather", "Filter", "Review", "Synthesis",
+    ]);
+    expect(stages[1]).toHaveTextContent("Done");
+    expect(stages[2]).toHaveAttribute("aria-current", "step");
+    expect(stages[2]).toHaveTextContent("Upload");
+    expect(stages[3]).not.toHaveAttribute("aria-current");
+  });
+});
+
 describe("addresses (H14-1b)", () => {
   it("shows the stage a review's address names, and the stage the review is at without one", async () => {
     stubReview();
@@ -232,13 +296,13 @@ describe("addresses (H14-1b)", () => {
   it("puts a chosen stage in the address, and Back and Forward move between stages, reviews and home", async () => {
     stubReview();
     render(<App />);
-    await userEvent.click(await screen.findByRole("button", { name: "Demo review" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Demo review" }));
     expect(await stageHeading("Gather papers")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/reviews/demo");
     await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
     expect(window.location.pathname).toBe("/reviews/demo/scoping");
     expect(await stageHeading("Scoping")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Literate" }));
+    await userEvent.click(screen.getByRole("link", { name: "Literate" }));
     expect(window.location.pathname).toBe("/");
     expect(await screen.findByRole("heading", { name: "New review" })).toBeInTheDocument();
 
@@ -322,8 +386,8 @@ describe("addresses (H14-1b)", () => {
       "/api/projects/demo/checkpoints/scoping/approve",
       expect.objectContaining({ method: "POST" }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "All reviews" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Other review" }));
+    await userEvent.click(screen.getByRole("link", { name: "All reviews" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Other review" }));
     expect(window.location.pathname).toBe("/reviews/other");
     const entries = window.history.length;
     answer(

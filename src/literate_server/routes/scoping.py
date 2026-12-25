@@ -74,6 +74,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         """Post the interview's opening messages if the scoping chat has not started."""
         return routes.open_chat(ctx, slug)
 
+    @api.post("/projects/{slug}/checkpoints/scoping/confirm")
+    def confirm(request: HttpRequest, slug: str, body: HumanAction) -> dict[str, Any]:
+        """The person agrees with the agent's restatement: the held question is posted."""
+        return routes.confirm(ctx, slug, body)
+
     @api.get("/projects/{slug}/checkpoints/scoping/understanding")
     def understanding(request: HttpRequest, slug: str) -> dict[str, Any]:
         """What the scoping agent has understood in the interview, and whether it can draft."""

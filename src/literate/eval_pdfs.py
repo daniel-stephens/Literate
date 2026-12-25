@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -97,6 +98,10 @@ def text_pdf(lines: list[tuple[float, float, str]]) -> bytes:
     return bytes(out)
 
 
+FIXTURE_DATE = time.gmtime(0)
+"""The creation and modification date written into the scan fixture, so its bytes never change."""
+
+
 def scanned_pdf(lines: list[str], resolution: int = 150) -> bytes:
     """A one-page Letter PDF that is only a picture of ``lines``, black and white and turned by
     0.6 degrees as a scanner leaves it, with no text layer."""
@@ -110,7 +115,14 @@ def scanned_pdf(lines: list[str], resolution: int = 150) -> bytes:
         draw.text((resolution, resolution + n * resolution // 3), line, fill=0, font=font)
     image = image.rotate(0.6, fillcolor=255).convert("1")
     buffer = io.BytesIO()
-    image.save(buffer, format="PDF", resolution=float(resolution))
+    # fixed dates: Pillow writes the time of the build otherwise, so the bytes changed (#685)
+    image.save(
+        buffer,
+        format="PDF",
+        resolution=float(resolution),
+        creationDate=FIXTURE_DATE,
+        modDate=FIXTURE_DATE,
+    )
     return buffer.getvalue()
 
 

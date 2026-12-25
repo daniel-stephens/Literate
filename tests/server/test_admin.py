@@ -172,6 +172,52 @@ def test_the_last_active_owner_is_neither_demoted_nor_removed(
     assert Membership.objects.get(pk=owner.pk).role == "reviewer"
 
 
+def test_the_only_active_owners_account_is_neither_deleted_nor_deactivated(
+    users: None, backend: ApiBackend
+) -> None:
+    # #577: deleting the account takes its memberships with it, and an inactive owner is no owner
+    assert backend.client().post("projects", json=NEW).status_code == 201
+    model = get_user_model()
+    owner = model.objects.get(username=TEST_USER)
+    admin = _admin()
+    page = f"/admin/auth/user/{owner.pk}/"
+    refusal = b"Without this account, demo would have no active owner"
+    deleted = admin.post(page + "delete/", {"post": "yes"}, follow=True)
+    assert refusal in deleted.content and model.objects.filter(pk=owner.pk).exists()
+    fields = {"username": TEST_USER, "date_joined_0": "2026-12-23", "date_joined_1": "09:00:00"}
+    off = admin.post(page + "change/", fields)  # no "is_active": the box is unticked
+    assert off.status_code == 200 and refusal in off.content
+    assert model.objects.get(pk=owner.pk).is_active
+    assert admin.post(page + "change/", {**fields, "is_active": "on"}).status_code == 302
+    listed = admin.get("/admin/auth/user/")
+    assert b"delete_selected" not in listed.content  # no bulk delete around the check
+    assert admin.get("/admin/auth/user/abc/delete/").status_code == 302  # no such row
+
+    # with a second active owner, both are allowed
+    sam = model.objects.get(username="sam")
+    Membership.objects.create(
+        project=Membership.objects.get(user=owner).project, user=sam, role="owner"
+    )
+    assert admin.post(page + "change/", fields).status_code == 302
+    assert not model.objects.get(pk=owner.pk).is_active
+    # sam is now the only active owner; an account that is already inactive may be deleted
+    refused = admin.post(f"/admin/auth/user/{sam.pk}/delete/", {"post": "yes"}, follow=True)
+    assert refusal in refused.content
+    assert admin.post(page + "delete/", {"post": "yes"}).status_code == 302
+    assert not model.objects.filter(pk=owner.pk).exists()
+
+
+def test_logging_out_of_the_admin_is_recorded(users: None) -> None:
+    admin = _admin()
+    assert admin.get("/admin/logout/").status_code == 405  # Django logs out on POST only
+    assert _kinds("/admin/logout/") == []
+    assert admin.post("/admin/logout/").status_code == 200
+    assert _kinds("/admin/logout/") == [("root", "logout", 200)]
+    assert admin.get("/admin/").status_code == 302  # logged out
+    Client().post("/admin/logout/")  # nobody to log out: nothing recorded
+    assert _kinds("/admin/logout/") == [("root", "logout", 200)]
+
+
 def test_an_admin_write_is_recorded_without_its_values(users: None) -> None:
     admin = _admin()
     secret = "Zebulon-Quartz"

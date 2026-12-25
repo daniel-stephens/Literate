@@ -5,10 +5,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
 
-/** The page's heading and the line beside it: "checkpoint · status", "protocol vN", "N papers". */
+/** The page's heading, and the line of facts under the header: "checkpoint · status",
+ * "protocol vN", "N papers". */
 export async function expectPlace(page: Page, heading: string, ...line: string[]): Promise<void> {
-  const head = page.getByRole("banner").filter({ has: page.getByRole("heading", { name: heading, level: 1 }) });
-  for (const part of line) await expect(head.getByText(part, { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+  const facts = page.getByRole("group", { name: "About this review" });
+  for (const part of line) await expect(facts.getByText(part, { exact: true })).toBeVisible();
 }
 
 /** The stage's button in the navigation, whose text carries "Done" or "Now". */
@@ -50,7 +52,11 @@ export async function approveProtocol(page: Page): Promise<void> {
   await expect(chat.getByText("Tell the agent about your review.")).toBeVisible();
   await chat.getByRole("textbox", { name: "Message" }).fill("How are LLMs evaluated on long documents?");
   await chat.getByRole("button", { name: "Send" }).click();
-  await expect(chat.getByText("Which years should the review cover?")).toBeVisible();
+  // the agent restates the answer and holds its question for the person's yes (H9-1d2); the page
+  // has no button for the yes until H9-1d's page half, and the draft does not need it
+  await expect(
+    chat.getByText("A map of how LLMs are evaluated on long documents. Is that right?"),
+  ).toBeVisible();
   await chat.getByRole("button", { name: "Draft the protocol" }).click();
   await expectPlace(page, "Scoping", "scoping · awaiting review");
   const protocol = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Protocol v1" }) });

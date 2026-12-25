@@ -57,6 +57,7 @@ from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
 from literate.eval_pdfs import run_pdf_eval
 from literate.eval_replication import (
     DEFAULT_MAX_USD,
+    DEFAULT_SAMPLE,
     REVIEWS,
     fetch_review,
     run_replication,
@@ -1211,7 +1212,7 @@ def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
         runtime_for, preflight = _runtimes(args)
         result = run_replication(
             _root(args), folder, keys, runtime_for, slug=args.slug, model=args.model,
-            seed=args.seed, max_usd=args.max_usd, preflight=preflight,
+            seed=args.seed, sample=args.sample, max_usd=args.max_usd, preflight=preflight,
         )  # fmt: skip
     except EvalError as exc:
         raise CliError(str(exc)) from exc
@@ -1224,7 +1225,7 @@ def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
     out.fact("result", str(target))
     out.fact("stopped", result.stopped)
     for review in result.reviews:
-        out.fact(f"{review.key}_finds", review.finds)
+        out.fact(review.key, review.shares.model_dump())
         out.fact(f"{review.key}_matched", review.matched)
     out.fact("estimate_high_usd", result.estimate_high_usd)
     out.fact("total_cost_usd", result.total_cost_usd)
@@ -1638,7 +1639,8 @@ def build_parser() -> argparse.ArgumentParser:
     rep.add_argument("--slug", default="eval-replication", help="prefix of the new projects")
     rep.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
     rep.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
-    rep.add_argument("--seed", type=int, default=0, help="seed of the query agent's run")
+    rep.add_argument("--seed", type=int, default=0, help="seed of the sample and the agents")
+    rep.add_argument("--sample", type=int, default=DEFAULT_SAMPLE, help="excluded records screened")
     rep.add_argument("--max-usd", type=float, default=DEFAULT_MAX_USD, help="refuse above this")
     rep.add_argument("--out", default=None, help="result file (default eval/results/…)")
     rep.set_defaults(func=cmd_eval_replication)

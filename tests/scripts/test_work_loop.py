@@ -44,10 +44,17 @@ def test_collect_moves_notes_into_the_documents_and_removes_them(tmp_path: Path)
     (root / "changes" / "12.md").write_text("- twelve\n")
     (root / "changes" / "30.md").write_text("- thirty\n")
     (root / "decisions" / "30.md").write_text(ROW + "\n")
-    assert notes.collect(root) == 3
+    earlier = ROW.replace("a decision", "an earlier decision")
+    (root / "decisions" / "9.md").write_text(earlier + "\n")
+    (root / "changes" / "misc.md").write_text("- unnumbered\n")
+    assert notes.collect(root) == 5
     changelog = (root / "CHANGELOG.md").read_text()
-    assert changelog == "# Changelog\n\n## Unreleased\n- thirty\n- twelve\n- old entry\n"
-    assert (root / "docs" / "DECISIONS.md").read_text().endswith("|---|---|---|---|\n" + ROW + "\n")
+    assert changelog == (
+        "# Changelog\n\n## Unreleased\n- thirty\n- twelve\n- unnumbered\n- old entry\n"
+    )
+    # the changelog reads newest first, the decision log oldest first (#638): 9 before 30
+    log = (root / "docs" / "DECISIONS.md").read_text()
+    assert log.endswith("|---|---|---|---|\n" + earlier + "\n" + ROW + "\n")
     assert sorted(p.name for p in (root / "changes").iterdir()) == ["README.md"]
     assert list((root / "decisions").iterdir()) == []
     assert notes.collect(root) == 0  # nothing left: the documents are untouched

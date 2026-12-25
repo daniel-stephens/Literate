@@ -787,7 +787,10 @@ superuser only. Its log-in form, `LimitedLoginForm`, runs `ratelimit.retry_after
 and `clear` as `POST /api/auth/login` does (a right password for a non-admin is refused but not
 counted); the site's `login` turns a refusal into 429 with `Retry-After` and records `login`,
 `login-failed` or `login-refused` with route `/admin/login/` (`RecordWrites` covers `/api` only).
-Registered: users (Django's `UserAdmin` with forms that refuse reserved names), `Membership` (a form
+The site's `logout` records a `logout` row with route `/admin/logout/` for a POST that logs
+someone out. Registered: users (Django's `UserAdmin` with forms that refuse reserved names; its
+change form and `delete_view` refuse to deactivate or delete the only active owner of a project,
+`members.only_owner_of`, and it has no bulk delete, #577), `Membership` (a form
 and `delete_view` that call `members.leaves_no_owner`, the check behind the API's 409; no bulk
 delete), `Activity` (no add, change or delete permission) and `LoginFailure` (list and delete).
 Every `ModelAdmin` but the activity's logs its adds, changes and deletes through `Recorded`, which
@@ -1081,6 +1084,23 @@ the app is open. `StageView` decides what an address's stage means for this revi
 review's type does not use calls `onStray`, and `App` replaces the address with the review's own and
 a note says so; `done` before the review is complete shows the stage the review is at and keeps the
 address, because the last approval asks for `done` before the status has reloaded.
+
+### The frame (H14-1c1)
+
+Every stage of a review is shown in one frame, in the Ink look the owner chose (a dark navy frame
+around a light work area, teal accents, one sans-serif face; the colours are the variables at the top
+of `index.css`, and `colours.test.ts` checks their contrast against WCAG 2.1 AA). The header
+(`App.tsx`) has the logo, an "All reviews" link and the review's name; the name is styled as the
+title but is not a heading, so the stage's title stays the page's one `h1` (`decisions/667.md`). Under
+it `StageView` renders the line of facts (`.facts`, a group named "About this review": checkpoint and
+status, protocol version, papers, spent, the LLM pill, Members), the stages as a list down the left
+(`.rail`) and the work area (`.stage-column`). They are grid items of `.workspace` because `.stage` is
+`display: contents`, so the state stays in `StageView`. Under 880px the stages are a row above the
+work area, and at any width the header wraps (the account group goes under the name) instead of
+running over; `web/e2e/narrow.e2e.ts` checks both in an 860px window. The accent (teal) marks
+highlights and "your turn"; failures, warnings in words and exclude decisions use `--bad` (red), so
+an exclude never looks like an include. The logo, "All reviews" and the review cards on the home page are links (`linkProps`), so
+a review opens in a new tab. The web UI loads no font from another host.
 
 ### Chat panel, run button and live updates (H1-5b)
 
@@ -1995,30 +2015,50 @@ are still scored. `literate eval-pdfs [--out FILE]` (`make eval-pdfs`) writes `P
 `eval/results/<UTC date>-pdfs.json` and exits 1 when a file that was read fails;
 `scripts/make_eval_pdfs.py [folder]` writes the fixtures and their truth to look at.
 
-## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d1)
+## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d)
 
-`run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, max_usd=)` measures, on
-published systematic reviews, the share of their included studies the app *finds*. A review is a
-SYNERGY v1.0 dataset (CC-BY 4.0): `eval/replication/<key>.yaml` (a `Review`: key, citation, data
-source and a protocol paraphrased from the paper, `load_review`) and `eval/replication/<key>.jsonl`
-(`Record`s: OpenAlex id, DOI, title, abstract, year, included). `fetch_review(key, folder)` writes
-the records from the Dataverse API (`labels.csv` and the OpenAlex works in `works_*.zip`, parsed by
-`parse_synergy`, which rebuilds each abstract from its inverted index); the files are git-ignored,
-and the fetch makes no request once the file is there. The defaults are `REVIEWS`
-(`Radjenovic_2013`, `Hall_2012`).
+`run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, sample=, max_usd=)`
+measures, on published systematic reviews, the share of their included studies the app *finds*,
+*keeps*, and both. A review is a SYNERGY v1.0 dataset (CC-BY 4.0): `eval/replication/<key>.yaml`
+(a `Review`: key, citation, data source and a protocol paraphrased from the paper, `load_review`)
+and `eval/replication/<key>.jsonl` (`Record`s: OpenAlex id, DOI, title, abstract, year,
+included). `fetch_review(key, folder)` writes the records from the Dataverse API (`labels.csv` and
+the OpenAlex works in `works_*.zip`, parsed by `parse_synergy`, which rebuilds each abstract from
+its inverted index); the files are git-ignored, and the fetch makes no request once the file is
+there. The defaults are `REVIEWS` (`Radjenovic_2013`, `Hall_2012`).
+
+The papers screened for a review are every included study plus `sample_excluded(records, sample,
+seed, key)`: `min(sample, MAX_SAMPLE)` excluded records (default `DEFAULT_SAMPLE`, 150; cap 500)
+drawn by a `random.Random` seeded with the seed and the key, from the excluded records sorted by
+id, so the same arguments draw the same sample whatever the file's order.
 
 The run refuses as `run_search_evals` does (auto-approve and `LITERATE_SEARCH=on`), and also when a
-review's records are missing or a project `<slug>-<key>` exists. It first builds each review's
-project in a temporary folder and records the H13-5 estimate of its `gather.search` run; when the
-high end of the total is above `max_usd` (default `DEFAULT_MAX_USD`, $1.00) it refuses with nothing
-written. Then, per review, a project with the protocol adopted as written and an empty library (no
-included study is a seed) runs `run_query_agent` with offline connectors (`eval_search._offline`),
-and `offline_recall` over the included studies' titles and abstracts gives `finds` and `missed`.
-The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the reviews that
-finished. `literate eval-replication [--reviews K1,K2] [--max-usd X]` writes `ReplicationResult`
-to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped; `--fetch` only fetches.
-The keeps and combined shares (screening the included studies and a sample of the excluded ones)
-are #657.
+review is named twice, its records are missing, or one of its projects `<slug>-<key>-query` and
+`<slug>-<key>-screen` exists. It first builds each review's two projects in a temporary folder and
+records the H13-5 estimates of the `gather.search` run and the `filter` run over the screened
+papers; when the high end of the total is above `max_usd` (default `DEFAULT_MAX_USD`, $1.00;
+`make eval-replication` passes `REPLICATION_MAX_USD`, $1.50) it refuses with nothing written. Then,
+per review:
+
+- *finds*: in `-query`, with the protocol adopted as written and an empty library (no included
+  study is a seed), `run_query_agent` runs with offline connectors (`eval_search._offline`), and
+  `offline_recall` over the included studies' titles and abstracts gives `finds` and `missed`;
+- *keeps*: in `-screen`, whose library is the screened papers, the filter agent judges each one
+  through `trial_screen` (`eval_features._screen`); `include` and `unsure` (`KEPT`) count as kept;
+- `shares(included, missed, sampled, decided)` gives a `Shares`: `finds`, `keeps`,
+  `excluded_kept` (the share of the sampled excluded records kept), `combined` (finds x keeps) and
+  `found_and_kept` (the exact share both matched and kept); `None` when there is nothing to divide.
+
+A paper the filter agent fails to judge is listed in `unjudged` and left out of the keeps
+denominators; a review where no paper is judged stops the run, and a budget stop during the
+screening keeps the review's finds with keeps `None` (`screening_stopped`). Each `ReviewResult`
+also lists `missed` and `dropped` (judged and not kept) titles and both estimates beside what was
+spent. The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the
+reviews that finished. The keeps share is approximate: the criteria in the YAML are paraphrased
+from each published review's abstract and stated criteria, and SYNERGY's labels are the authors'
+final, full-text decisions (`decisions/657.md`). `literate eval-replication [--reviews K1,K2] [--sample N] [--max-usd X]`
+writes `ReplicationResult` to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run
+stopped; `--fetch` only fetches.
 
 The first live run (2026-12-25) found 0.17 and 0.09 of the two reviews' included studies: the
 query agent made a required concept block of every facet of the question and used narrow phrases.
@@ -2071,7 +2111,7 @@ lock (refused with 409 while a run job holds the project):
 |---|---|
 | `PUT /projects/{slug}/files/{name}?by=` (the PDF is the raw body, at most 50 MB) | `upload` |
 | `PUT /projects/{slug}/attachments/{name}?by=` (PDF, .docx, .txt or .md as the raw body, at most 20 MB; text extracted, never a paper), `GET /projects/{slug}/attachments`, `DELETE /projects/{slug}/attachments/{name}?by=` (withdrawn to `attachments/withdrawn/`, never deleted) | (web only) |
-| `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves), `POST …/scoping/open` (posts the interview's opening question once, before the person has written; no model call; `{opened, messages}`), `GET …/scoping/understanding` (the summary, `ready`, `questions_asked`, `question_limit`), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
+| `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves; the reply is the agent's restatement and `pending` the question it holds, or the question at once when there is nothing to restate), `POST …/scoping/open` (posts the interview's opening question once, before the person has written; no model call; `{opened, messages}`), `POST …/scoping/confirm` `{by}` (the person agrees with the agent's restatement of their answer: their yes and the held question join the chat, no model call; `{question}`, `null` when none was held), `GET …/scoping/understanding` (the summary, `ready`, `pending`: a question waits for the person's yes, `questions_asked`, `question_limit`), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
 | `POST /projects/{slug}/go-back` `{by, to, note}` (a person returns the review to an earlier checkpoint, at awaiting review) | `go-back` |
 | `POST /projects/{slug}/protocol/amendments` `{by, text, reason}` (after scoping is approved: the edited protocol becomes the adopted next version; a change to an approved stage's criteria or questions returns the review there), `GET /projects/{slug}/protocol/amendments` | `amend` |
 | `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query, was?, add?}], remove: [{database, query}], concepts?: [{name, terms}]}` (a job: puts the edit in, re-checks the queries when one changed, writes a new plan version; the plan stays awaiting review. `was` names the query replaced, `add` adds one beside the database's others; with neither, the database's one query is replaced) | (web only) |

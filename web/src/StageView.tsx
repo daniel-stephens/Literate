@@ -210,6 +210,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     return (
       <CanWrite.Provider value={true}>
         <div className="stage">
+          <div className="facts" aria-hidden="true" />
           <StageRail checkpoint="" viewing="" onSelect={() => {}} />
           <div className="stage-column">
             <div className="stage-scroll stage-loading">
@@ -253,6 +254,27 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
   const page = (
     <div className="stage">
+      {/* the line of facts: a band under the header, on every stage (H14-1c1) */}
+      <div className="facts" role="group" aria-label="About this review">
+        <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position">
+          {checkpoint} · {status.status.replaceAll("_", " ")}
+        </span>
+        <span>protocol v{status.protocol_version}</span>
+        <span>
+          {status.papers} {status.papers === 1 ? "paper" : "papers"}
+        </span>
+        <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
+        <LlmPill slug={slug} onOpen={() => setView("project")} />
+        <button
+          type="button"
+          className="link"
+          aria-expanded={showMembers}
+          aria-controls={showMembers ? "members-panel" : undefined}
+          onClick={() => setShowMembers((open) => !open)}
+        >
+          Members{readOnly ? " (you can read only)" : ""}
+        </button>
+      </div>
       <StageRail
         checkpoint={checkpoint}
         checkpoints={status.checkpoints}
@@ -265,26 +287,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             <p className="eyebrow">{status.name}{status.attempt_of && <> · <AttemptOf of={status.attempt_of} /></>}</p>
             <h1>{stageTitle(viewing)}</h1>
           </div>
-          <p className="meta">
-            <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position">
-              {checkpoint} · {status.status.replaceAll("_", " ")}
-            </span>
-            <span>protocol v{status.protocol_version}</span>
-            <span>
-              {status.papers} {status.papers === 1 ? "paper" : "papers"}
-            </span>
-            <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
-            <LlmPill slug={slug} onOpen={() => setView("project")} />
-            <button
-              type="button"
-              className="link"
-              aria-expanded={showMembers}
-              aria-controls={showMembers ? "members-panel" : undefined}
-              onClick={() => setShowMembers((open) => !open)}
-            >
-              Members{readOnly ? " (you can read only)" : ""}
-            </button>
-          </p>
         </header>
         <div className="stage-scroll">
           {showMembers && <Members slug={slug} onChanged={() => setRevision((n) => n + 1)} />}
