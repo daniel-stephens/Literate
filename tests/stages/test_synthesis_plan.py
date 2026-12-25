@@ -187,12 +187,13 @@ def test_a_scoping_project_is_byte_for_byte_unchanged(tmp_path: Path) -> None:
     assert "4 checked; 4 found word for word" in text[start:end]
     report = (text[:start] + text[end:]).encode()
     message = runtime.tasks[0].messages[0].content.encode()
-    # hashes of the report and the agent's message from the code before H8-6
+    # hashes of the report from the code before H8-6, and of the agent's message since #712 (the
+    # tally lines of the yes/no and category questions are the one change to it)
     assert hashlib.sha256(report).hexdigest() == (
         "1baba5b27f52359205492b947c57a8e4848863fcc3abc9fc6c82eac23f2e3cd6"
     )
     assert hashlib.sha256(message).hexdigest() == (
-        "a13adfc0a958a04f5343fe3344cbdc21ac065d31bc20709de3c922dda4511458"
+        "eb8d9f1162605913a0cc2ae77752121df676e6a1f83fef6d9730a923e8ff6b8d"
     )
     assert blocking_reason(flow.store, "synthesis", HUMAN) is None
     with pytest.raises(TransitionError, match="no synthesis plan"):
