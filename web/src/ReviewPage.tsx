@@ -5,7 +5,7 @@
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
 import { useCanAct } from "./access";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
 import { Working } from "./PaperUpload";
@@ -34,6 +34,10 @@ interface Props {
   /** Bumped by the stage view whenever something changed on the server. */
   revision: number;
   onChanged: () => void;
+  /** False while the page is kept mounted but hidden behind another stage: its keys are off. */
+  active?: boolean;
+  /** Told whether an answer or a note is being typed and not saved, so the page is kept (#316). */
+  onUnsaved?: (unsaved: boolean) => void;
 }
 
 /** The cell before ``current`` that needs the person: ``nextCell`` on the grid read backwards. */
@@ -54,7 +58,7 @@ function savedLayout(): Layout {
   }
 }
 
-export default function ReviewPage({ slug, person, status, revision, onChanged }: Props) {
+export default function ReviewPage({ slug, person, status, revision, onChanged, active = true, onUnsaved }: Props) {
   const [facts, setFacts] = useState<ReviewFacts | null>(null);
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +82,23 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const [busy, setBusy] = useState(false);
   // a check the server refused, with the cell it was made on (#738)
   const [refused, setRefused] = useState<{ cell: CellRef; message: string } | null>(null);
+  // unsaved work in the open evidence panel (#316): what it last said, and what the person was
+  // doing when asked whether to leave it
+  const unsaved = useRef({ any: false, note: false });
+  const [panelUnsaved, setPanelUnsaved] = useState(false);
+  const [saves, setSaves] = useState(0); // checks recorded from the panel
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const noteUnsaved = useCallback((any: boolean, note: boolean) => {
+    unsaved.current = { any, note };
+    if (!any) setLeaving(null);
+    setPanelUnsaved(any);
+  }, []);
+  // the stage view keeps this page while work is unsaved in either layout
+  const anyUnsaved = panelUnsaved || editOpen;
+  useEffect(() => {
+    onUnsaved?.(anyUnsaved);
+    return () => onUnsaved?.(false);
+  }, [anyUnsaved, onUnsaved]);
   const [reload, setReload] = useState(0);
 
   const current = status.checkpoint === "review";
@@ -135,9 +156,26 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
 
   /** Open a cell's evidence; a refusal shown for the cell before it is not this cell's. */
   function openCellAt(cell: CellRef) {
-    setRefused(null);
-    setOpen(cell);
+    guarded(() => {
+      setRefused(null);
+      setOpen(cell);
+    });
   }
+
+  /** Close the evidence; a refusal it showed stays, and is then shown on the page. Asked again
+   * while the question is up (a second Escape, or Close), the person stays. */
+  const closePanel = () => (leaving ? setLeaving(null) : guarded(() => setOpen(null)));
+
+  /** Do what leaves the open evidence, asking first when an answer or a note is not saved (#316). */
+  function guarded(leave: () => void) {
+    if (open !== null && unsaved.current.any) setLeaving(() => leave);
+    else leave();
+  }
+
+  const openNow = useRef(open); // the cell whose panel is up, for a check that finishes later
+  useEffect(() => {
+    openNow.current = open;
+  });
 
   async function act(work: () => Promise<unknown>, message: string) {
     if (!open) return;
@@ -148,7 +186,12 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
     try {
       await work();
       setNotice(message);
-      setOpen(nextCell(rows, done) ?? done); // on to the next answer that needs the person
+      // the person may have moved to another answer while this one was being recorded: that
+      // panel, and what is typed in it, is left alone
+      const still = openNow.current?.paper === done.paper && openNow.current?.question === done.question;
+      if (still) setSaves((n) => n + 1); // the panel's form, if it stays, closes: its answer is recorded
+      // on to the next answer that needs the person, unless a note typed here is not saved yet
+      if (still && !unsaved.current.note) setOpen(nextCell(rows, done) ?? done);
       setReload((n) => n + 1);
       onChanged();
     } catch (err) {
@@ -200,17 +243,17 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   }
 
   // keyboard while the panel is open: j/k next / previous answer that needs you, v verify, Esc close
-  const keys = useRef({ step, verify, close: () => setOpen(null), canVerify: false });
+  const keys = useRef({ step, verify, close: closePanel, canVerify: false });
   useEffect(() => {
     keys.current = {
       step,
       verify,
-      close: () => setOpen(null),
+      close: closePanel,
       canVerify: editable && named && !busy && openCell?.answer?.source === "agent" && !openCell.blind,
     };
   });
   useEffect(() => {
-    if (open === null) return;
+    if (open === null || !active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && typing(event)) {
         (event.target as HTMLElement).blur(); // leave the field; a second Esc closes the panel
@@ -225,7 +268,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, active]);
 
   if (facts === null || papers === null) {
     return error ? (
@@ -376,7 +419,19 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           busy={busy}
           person={person}
           error={panelRefusal}
-          onClose={() => setOpen(null)}
+          onUnsaved={noteUnsaved}
+          saved={saves}
+          leaving={
+            leaving && {
+              leave: () => {
+                setLeaving(null);
+                unsaved.current = { any: false, note: false }; // the panel it described is going
+                leaving();
+              },
+              stay: () => setLeaving(null),
+            }
+          }
+          onClose={closePanel}
           onVerify={verify}
           onAnswer={save}
           onStep={step}

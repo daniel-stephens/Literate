@@ -298,7 +298,107 @@ describe("Review page", () => {
     await userEvent.keyboard("{Escape}"); // in the note: leaves the field, keeps the panel and the text
     expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
     expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3v j");
+    // the note is not saved: Escape asks first (#316), and a second Escape stays
     await userEvent.keyboard("{Escape}");
+    const asked = await within(panel).findByRole("alertdialog", { name: "Unsaved work" });
+    expect(asked).toHaveTextContent("Your note is not saved.");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(within(panel).queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3v j");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await within(panel).findByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("asks before Next drops a typed note or an answer being written (#316)", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.type(await within(panel).findByLabelText("Note on this paper"), " again");
+    await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    // still on this answer, with the text, until the person says
+    expect(await within(panel).findByRole("alertdialog")).toHaveTextContent("Your note is not saved.");
+    await userEvent.click(within(panel).getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3 again");
+    // an open correction is named too
+    await userEvent.click(within(panel).getByRole("button", { name: /Correct|Answer it yourself/ }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    expect(await within(panel).findByRole("alertdialog")).toHaveTextContent("Your answer and your note are not saved.");
+    await userEvent.click(within(panel).getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument());
+  });
+
+  it("moves on without asking when nothing is unsaved", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await within(panel).findByLabelText("Note on this paper");
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps a typed note when the person looks at another stage and comes back (#316)", async () => {
+    const calls = server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.type(await within(panel).findByLabelText("Note on this paper"), " again");
+    const rail = screen.getByRole("navigation", { name: "Review stages" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Gather" })); // the panel covers the rail
+    // the page is kept, hidden, and its keys are off: "v" verifies nothing from another stage
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.keyDown(document.body, { key: "v" }); // on the page, as a browser sends it once the field is hidden
+    expect(calls.some((c) => c.path.endsWith("/answers/verify"))).toBe(false);
+    fireEvent.click(within(rail).getByRole("button", { name: "Review" }));
+    const back = await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ });
+    expect(within(back).getByLabelText("Note on this paper")).toHaveValue("Check table 3 again");
+  });
+
+  it("keeps an answer being written when the person looks at another stage and comes back (#316)", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Correct" }));
+    await userEvent.selectOptions(within(panel).getByLabelText("Answer"), "Other");
+    const rail = screen.getByRole("navigation", { name: "Review stages" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Gather" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(within(rail).getByRole("button", { name: "Review" }));
+    const back = await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ });
+    expect(within(back).getByLabelText("Answer")).toHaveValue("Other");
+    expect(within(back).getByLabelText("Quote")).toHaveValue("Tasks include QA");
+  });
+
+  it("does not call a saved answer unsaved when it was the last one to check", async () => {
+    // review of #754, R1-2: nothing else needs the person, so the panel stays on this answer
+    server("awaiting_review", { ...ANSWERED, checks_due: ["p-long Q2"] }, { "POST /projects/demo/answers": { recorded: [{ quote_check: "exact" }] } });
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Correct" }));
+    await userEvent.selectOptions(within(panel).getByLabelText("Answer"), "Other");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save my answer" }));
+    await waitFor(() => expect(within(panel).queryByRole("form", { name: "Your answer" })).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("stays on the answer after a check while a note typed there is not saved", async () => {
+    // review of #754, R1-3: moving on would drop the note with the panel
+    const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers/verify": { recorded: {} } });
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.type(await within(panel).findByLabelText("Note on this paper"), " again");
+    await userEvent.click(within(panel).getByRole("button", { name: /^Verify/ }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/answers/verify"))).toBe(true));
+    await waitFor(() => expect(within(panel).getByRole("button", { name: /^Verify/ })).toBeEnabled()); // the check is done
+    expect(screen.getByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Note on this paper")).toHaveValue("Check table 3 again");
+    // undoing the note frees the panel: nothing is asked on Close
+    await userEvent.click(within(panel).getByRole("button", { name: "Undo changes" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -428,6 +528,8 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
     expect(within(panel).getByRole("form", { name: "Your answer" })).toBeInTheDocument(); // the form is still open
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    // the answer in the form is not saved, so the panel asks first (#316)
+    await userEvent.click(await within(panel).findByRole("button", { name: "Leave without saving" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -578,6 +680,53 @@ describe("Review page, paper by paper", () => {
     expect(screen.getByRole("button", { name: "Next →" })).toBeDisabled();
     await userEvent.click(within(answer).getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("combobox", { name: "Paper" })).toBeEnabled();
+  });
+
+  it("holds the paper and the view while a note is typed and not saved (#316)", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    await row("LongBench", /Which benchmark/);
+    const note = await screen.findByLabelText("Note on this paper");
+    await userEvent.type(note, " again");
+    expect(screen.getByRole("combobox", { name: "Paper" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next →" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Summary table" })).toBeDisabled();
+    expect(screen.getByText("Save your note, or undo your changes to it, to change paper.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Undo changes" }));
+    expect(note).toHaveValue("Check table 3");
+    expect(screen.getByRole("combobox", { name: "Paper" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Summary table" })).toBeEnabled();
+  });
+
+  it("holds the approval while an answer is being written, and says why (#316)", async () => {
+    // review of #754, R2-1: the approval would close the edit unsaved, and it could not be saved after
+    const calls = server("awaiting_review", ANSWERED);
+    await open();
+    const approve = screen.getByRole("button", { name: /^Approve/ });
+    expect(approve).toBeEnabled();
+    const answer = await row("LongBench", /Which task family/);
+    await userEvent.click(within(answer).getByRole("button", { name: "Edit" }));
+    expect(approve).toBeDisabled();
+    expect(screen.getByText(/Save or cancel the answer or note you are writing before approving/)).toBeInTheDocument();
+    await userEvent.click(approve);
+    expect(calls.some((c) => c.path.endsWith("/approve"))).toBe(false);
+    await userEvent.click(within(answer).getByRole("button", { name: "Cancel" }));
+    expect(approve).toBeEnabled();
+    expect(screen.queryByText(/before approving/)).not.toBeInTheDocument();
+  });
+
+  it("keeps an open edit when the person looks at another stage and comes back (#316)", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const answer = await row("LongBench", /Which task family/);
+    await userEvent.click(within(answer).getByRole("button", { name: "Edit" }));
+    await userEvent.selectOptions(within(answer).getByRole("combobox", { name: "Answer" }), "Other");
+    const rail = screen.getByRole("navigation", { name: "Review stages" });
+    await userEvent.click(within(rail).getByRole("button", { name: "Gather" }));
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Answer" })).not.toBeInTheDocument());
+    await userEvent.click(within(rail).getByRole("button", { name: "Review" }));
+    expect(await screen.findByRole("combobox", { name: "Answer" })).toHaveValue("Other");
+    expect(screen.getByRole("textbox", { name: "Quote" })).toHaveValue("Tasks include QA");
   });
 
   it("shows a failed save beside the answer and keeps the edit", async () => {
