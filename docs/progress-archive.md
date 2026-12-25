@@ -262,6 +262,9 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-25 04:26Z | #577 tech debt | #684 | 1 | Quality session. Every project keeps an active owner; admin logouts recorded. | 10.12 |
 | 2026-12-25 04:40Z | #667 H14-1c1 | #680 | 2 | UI session. The layout frame: header, facts band, stages down the left. | 10.12 |
 | 2026-12-25 04:43Z | #657 H13-13d2 | #688 | 2 | Replication eval, keeps: 98% and 89% of included studies kept, 0 unjudged. H13-13 done. | 11.24 |
+| 2026-12-25 04:59Z | #677 H13-3a | #682 | 4 | Pages session. Papers done and left for a stage, from the log (server). | 11.24 |
+| 2026-12-25 05:04Z | #507 tech debt | #698 | 1 | Quality session. One streaming response, one chunk reader, one NUL check. | 11.24 |
+| 2026-12-25 05:14Z | #558 tech debt | #690 | 1 | Quality session. Owner concurrency test, stacked PRs in review.sh, activity command errors. | 11.24 |
 | 2026-12-25 05:32Z | #678 query agent | #683 | 2 | Quality session. Core concepts and stems, so the search finds the included studies. | 21.30 |
 | 2026-12-25 07:12Z | #546 tech debt | #705 | 1 | Quality session. One prefix for the log-in settings; a lighter oversize-upload test (part of #546). | 21.30 |
 | 2026-12-25 07:12Z | #471 tech debt | #700 | 2 | Quality session. A generic health 503 outside dev; tests of dev-db.sh. | 21.30 |

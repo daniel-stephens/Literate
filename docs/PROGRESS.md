@@ -5,7 +5,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 ## Run summary, session 14c (2026-12-25 day, four lanes in parallel)
 
-**Merged (39 PRs).**
+**Merged (42 PRs; #682, #690 and #698 also merged after session 14b).**
 - **H13 is done**, every item:
   - the progress bar (#682, #706);
   - the protocol page (#702, #731);
@@ -22,7 +22,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - **Quality:**
   - the recall-first query agent finds 70% to 99% of a published review's studies, against 9% to 17% before (#683);
   - queries keep to the database's syntax and length (#708, #748);
-  - 13 tech-debt items.
+  - 12 tech-debt items (the pages and UI sessions closed 8 more).
 - **Head-to-head session:** synthesis findings with counts (#713).
 
 **Learned.** Shared tables and files are where parallel PRs collide (the routes table in `docs/architecture.md`, the end of `index.css`). A new row goes beside the related row, and a component's CSS goes beside the component. A decision relayed between sessions is not the owner's answer: a security trade-off (#709) waits for the owner.
@@ -41,7 +41,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - Two-person blind screening (#562).
 - The AWS region, domain and SSH address.
 
-**Cost.** About **$21.50** of the $25 cap: the head-to-head session's $21.30, plus about $0.20 for the quality session's query-agent runs. Every lane is told to make no live call without asking.
+**Cost.** About **$21.50** of the $25 cap: the head-to-head session's $21.30, plus about $0.20 for the quality session's query-agent runs. Every lane is told to make no live call without asking. **The next row starts from $21.50**; the rows before #748 keep $21.30 because the quality session's runs were not split by PR.
 
 ## Run summary, head-to-head session (2026-12-25, with the owner, beside the four lanes)
 
@@ -599,7 +599,7 @@ Older rows: `docs/progress-archive.md`.
 | 2026-12-25 13:42Z | #726 tech debt | #751 | 1 | UI session. The citation pressed stays clear of the stacked evidence panel. | 21.30 |
 | 2026-12-25 13:45Z | #414 tech debt | #753 | 1 | Pages session. A linked study's current primary report after a relink. | 21.30 |
 | 2026-12-25 13:54Z | #444 tech debt | #755 | 1 | Pages session. The screeners sentence, reporting-bias items and the certainty refusal say what is recorded. | 21.30 |
-| 2026-12-25 13:57Z | #704 query agent | #748 | 2 | Quality session. Semantic Scholar and Crossref queries are plain words. | 21.30 |
+| 2026-12-25 13:57Z | #704 query agent | #748 | 2 | Quality session. Semantic Scholar and Crossref queries are plain words. | 21.50 |
 
 ## Lead notes
 

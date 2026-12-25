@@ -141,7 +141,12 @@ def test_check_rejects_a_broken_backlog(items: list[Any], message: str) -> None:
 def test_the_repository_backlog_is_valid_and_has_work_to_start() -> None:
     items = backlog.load(ROOT / "docs" / "backlog.yaml")
     assert {i["milestone"] for i in items} == {"H9", "H10", "H11", "H12", "H13", "H14"}
-    assert backlog.ready(items) or all(i["status"] != "todo" for i in items)
+    # work to start, or every todo item waits on one in progress (open): none is stuck
+    in_progress = {i["id"] for i in items if i["status"] == "open"}
+    waiting = [i for i in items if i["status"] == "todo"]
+    assert backlog.ready(items) or all(
+        any(d in in_progress for d in i.get("depends_on", [])) for i in waiting
+    )
 
 
 def test_set_changes_one_item_and_keeps_the_file_valid(tmp_path: Path) -> None:
