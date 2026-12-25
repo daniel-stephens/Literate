@@ -68,6 +68,12 @@ def test_items_are_computed_from_the_store(two_phase: ProjectFlow) -> None:  # n
     assert items["10b"][0] == "reported" and "Q1: Which benchmark?" in items["10b"][1]
     assert items["11"][0] == "partly"  # a tool is set; nothing appraised yet
     assert items["13d"][0] == "not reported" and items["15"][0] == "not reported"
+    assert items["14"][0] == "not reported" and "no synthesis plan is recorded" in items["14"][1]
+    assert items["21"] == (
+        "not reported",
+        "Not recorded by the project: no assessment of reporting bias is recorded.",
+        (),
+    )
     assert items["16a"][0] == "partly" and "studies included: 2 in 3 reports" in items["16a"][1]
     assert items["16a"][2] == ("prisma.json", "prisma.md")
     assert "E1 1, other 1" in items["16b"][1]
@@ -161,6 +167,43 @@ TWO_PEOPLE = re.compile(r"\b(2|two) (human )?reviewers?\b|reviewer\(s\)", re.IGN
 """What no export may say: one person screened, blind against the agent (#430)."""
 
 
+def test_reporting_bias_items_point_at_the_plan_and_the_certainty(
+    two_phase: ProjectFlow,  # noqa: F811
+) -> None:
+    """#444: items 14 and 21 said nothing was recorded while the plan and the certainty
+    assessment both hold a reporting-bias entry."""
+    store = two_phase.store
+    store.write_version("synthesis_plan", "plan: a plan\n")
+    assert _by_item(two_phase)["14"] == (
+        "partly",
+        "The synthesis plan v1 holds how reporting bias is considered.",
+        ("synthesis-plan.v001.yaml",),
+    )
+    assert _by_item(two_phase)["21"][0] == "not reported"  # planned, not yet assessed
+    store.write_version("certainty", "rows: some rows\n")
+    assert _by_item(two_phase)["21"] == (
+        "partly",
+        "Certainty assessment v1 rates reporting bias for each outcome.",
+        ("certainty.v001.yaml",),
+    )
+
+
+def test_item_8_says_the_agent_learned_only_once_a_guide_was_adopted(
+    two_phase: ProjectFlow,  # noqa: F811
+) -> None:
+    from literate.core.guide import GUIDE_ADOPTED
+    from literate.core.models import Event
+
+    event = Event(kind=GUIDE_ADOPTED, stage="filter", by=HUMAN, data={"version": 1})
+    two_phase.store.append("events", event)
+    recorded = _by_item(two_phase)["8"][1]
+    assert (
+        "This is not two independent people: the agent's screening guide learns from the same "
+        "person's labels. The counts say what was done." in recorded
+    )
+    assert "no screening guide" not in recorded
+
+
 def test_item_8_says_who_screened(two_phase: ProjectFlow) -> None:  # noqa: F811
     recorded = _by_item(two_phase)["8"][1]
     assert recorded.startswith(
@@ -169,6 +212,9 @@ def test_item_8_says_who_screened(two_phase: ProjectFlow) -> None:  # noqa: F811
         "disagreement. This is not two independent people"
     )
     assert "The counts say what was done. Title and abstract:" in recorded
+    # no guide was adopted in this review, so nothing says the agent learned from one (#444)
+    assert "no screening guide written from the person's labels was adopted" in recorded
+    assert "learns from" not in recorded
     assert not TWO_PEOPLE.search(recorded)
     files, _ = export_all(two_phase.store)
     for name in files:

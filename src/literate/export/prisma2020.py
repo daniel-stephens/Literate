@@ -22,6 +22,7 @@ from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
 from literate.core.decisions import FILTER, FULLTEXT, final_decisions, is_person
 from literate.core.dual import screeners_text
+from literate.core.guide import guide_was_adopted
 from literate.core.models import Appraisal, ProjectMeta, SearchRun
 from literate.core.prisma import Prisma2020, prisma_2020
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -116,6 +117,8 @@ class _Facts(BaseModel):
 
     meta: ProjectMeta
     settings: ReviewSettings
+    guide_adopted: bool = False
+    """A screening guide was adopted at some point (#444)."""
     protocol: Protocol | None
     amendments: tuple[Amendment, ...]
     imports: tuple[SearchRun, ...]
@@ -176,6 +179,7 @@ def _facts(store: Store) -> _Facts:
     return _Facts(
         meta=store.meta,
         settings=store.settings,
+        guide_adopted=guide_was_adopted(store),
         protocol=protocol,
         amendments=tuple(amendments(store)),
         imports=tuple(r for r in runs if r.kind == "import"),
@@ -281,7 +285,7 @@ def _selection(f: _Facts) -> _Filled:
             )
     if not parts:
         return _yours("no paper has been screened yet.")
-    text = screeners_text(f.settings.reviewers) + " " + " ".join(parts)
+    text = screeners_text(f.settings.reviewers, f.guide_adopted) + " " + " ".join(parts)
     if f.unsure_went_on:
         text += (
             f" {f.unsure_went_on} records with a final 'unsure' on title and abstract went on to "
@@ -339,6 +343,15 @@ def _certainty(f: _Facts) -> _Filled:
         return _yours("no certainty assessment is recorded.")
     name = f"certainty.v{f.certainty:03d}.yaml"
     return "partly", f"Certainty assessment v{f.certainty} rates each outcome.", [name]
+
+
+def _reporting_bias(f: _Facts) -> _Filled:
+    """Item 21: the certainty assessment rates reporting bias for each outcome (#444)."""
+    if f.certainty is None:
+        return _yours("no assessment of reporting bias is recorded.")
+    name = f"certainty.v{f.certainty:03d}.yaml"
+    text = f"Certainty assessment v{f.certainty} rates reporting bias for each outcome."
+    return "partly", text, [name]
 
 
 def _flow(f: _Facts) -> _Filled:
@@ -475,7 +488,7 @@ _FILL: dict[str, Callable[[_Facts], _Filled]] = {
     "13d": _plan("the synthesis methods"),
     "13e": _plan("how heterogeneity is explored"),
     "13f": _plan("any sensitivity analyses"),
-    "14": _authors("no assessment of reporting bias is recorded."),
+    "14": _plan("how reporting bias is considered"),
     "15": _certainty,
     "16a": _flow,
     "16b": _near_misses,
@@ -486,7 +499,7 @@ _FILL: dict[str, Callable[[_Facts], _Filled]] = {
     "20b": _report("the result of each synthesis"),
     "20c": _report("any heterogeneity found"),
     "20d": _report("any sensitivity analyses"),
-    "21": _authors("no assessment of reporting bias is recorded."),
+    "21": _reporting_bias,
     "22": _certainty,
     "23a": _authors("the interpretation is the authors' to write."),
     "23b": _authors("the limitations of the evidence are the authors' to write."),

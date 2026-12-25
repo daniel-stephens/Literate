@@ -205,8 +205,10 @@ def approved_plan(store: Store) -> ApprovedPlan | None:
     return None
 
 
-def require_plan(store: Store) -> ApprovedPlan | None:
+def require_plan(store: Store, before: str = "synthesis is drafted") -> ApprovedPlan | None:
     """The approved plan of a review type with ``quality_scoring``; ``None`` for other types.
+
+    ``before`` names what is waiting for the plan, for the refusal (#444).
 
     Raises:
         TransitionError: the review needs a plan and none is approved.
@@ -215,7 +217,7 @@ def require_plan(store: Store) -> ApprovedPlan | None:
         return None
     approved = approved_plan(store)
     if approved is None:
-        raise TransitionError("approve a synthesis plan before synthesis is drafted")
+        raise TransitionError(f"approve a synthesis plan before {before}")
     if reason := _stale(store, approved):
         raise TransitionError(reason)
     return approved

@@ -302,8 +302,9 @@ def _search(f: _Facts) -> _Filled:
 
 def _selection(f: _Facts) -> _Filled:
     s, screen = f.settings, f.counts.screening
+    who = screeners_text(s.reviewers)  # PRISMA-ScR reviews have one reviewer: no guide claim
     text = (
-        f"{screeners_text(s.reviewers)} Settings: the agent screens against the criteria but "
+        f"{who} Settings: the agent screens against the criteria but "
         f"{'may' if s.agent_may_exclude_alone else 'may not'} exclude a paper alone; people must "
         f"check {_checked(s)}."
     )

@@ -94,7 +94,7 @@ def _start(ctx: ApiContext, slug: str, name: str, kind: str, body: RunAgent) -> 
         adopted_protocol(store)
         not_closed(store)
         if kind == jobs.CERTAINTY_RUN:
-            require_plan(store)
+            require_plan(store, before="rating certainty")
         ctx.runtime_for(store, body.runtime, body.model)  # 422 before the job
         args = jobs.choice(body.runtime, body.model, request=body.request)
         return start_job(ctx, store, name, kind, args, stage=CHECKPOINT)
