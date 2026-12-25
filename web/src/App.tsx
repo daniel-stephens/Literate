@@ -27,9 +27,11 @@ function showing(slug: string): boolean {
   return now.name === "review" && now.slug === slug;
 }
 
+const HOME: Route = { name: "home" };
+
 /** Go to a review, or with no slug to the home page. */
 function open(slug: string) {
-  navigate(slug ? { name: "review", slug, stage: null } : { name: "home" });
+  navigate(slug ? { name: "review", slug, stage: null } : HOME);
 }
 
 export default function App({ session }: { session?: Session }) {
@@ -99,28 +101,23 @@ export default function App({ session }: { session?: Session }) {
     <div className="app">
       <header>
         <nav className="crumbs" aria-label="Where you are">
-          <button type="button" className="brand" onClick={() => open("")}>
+          <a className="brand" {...linkProps(HOME)}>
             <span className="logo" aria-hidden="true">
               L
             </span>
             Literate
-          </button>
+          </a>
           {slug && (
-            <>
-              <span className="sep" aria-hidden="true">
-                /
-              </span>
-              <button type="button" className="crumb" onClick={() => open("")}>
+            <div className="review-name">
+              <a className="back" {...linkProps(HOME)}>
                 All reviews
-              </button>
-              <span className="sep" aria-hidden="true">
-                /
+              </a>
+              {/* styled as the title; the stage's title is the page's h1 (decisions/667.md) */}
+              <span className="name">
+                <span aria-current="page">{title}</span>
+                <Attempts slug={slug} person={person} statuses={statuses} role={role?.slug === slug ? role.role : undefined} onOpen={open} />
               </span>
-              <span className="crumb here" aria-current="page">
-                {title}
-              </span>
-              <Attempts slug={slug} person={person} statuses={statuses} role={role?.slug === slug ? role.role : undefined} onOpen={open} />
-            </>
+            </div>
           )}
         </nav>
         <DataUseLink project={slug} />
@@ -153,7 +150,7 @@ export default function App({ session }: { session?: Session }) {
             There is no page at <code>{route.path}</code>. The address may be mistyped, or the page may have moved.
           </p>
           <p>
-            <a {...linkProps({ name: "home" })}>All reviews</a>
+            <a {...linkProps(HOME)}>All reviews</a>
           </p>
         </main>
       ) : slug ? (
@@ -172,7 +169,7 @@ export default function App({ session }: { session?: Session }) {
           </CanWrite.Provider>
         </div>
       ) : (
-        <Home projects={projects} attemptOf={attemptOf} statuses={statuses} person={person} onOpen={open} onCreated={open} />
+        <Home projects={projects} attemptOf={attemptOf} statuses={statuses} person={person} onCreated={open} />
       )}
     </div>
   );
@@ -193,14 +190,12 @@ function Home({
   attemptOf,
   statuses,
   person,
-  onOpen,
   onCreated,
 }: {
   projects: string[] | null;
   attemptOf: Record<string, string>;
   statuses: Record<string, ProjectStatus | null>;
   person: string;
-  onOpen: (slug: string) => void;
   onCreated: (slug: string) => void;
 }) {
   const waiting = (projects ?? []).filter((p) => statuses[p]?.status === "awaiting_review").length;
@@ -240,7 +235,7 @@ function Home({
         ) : (
           <ul className="project-list">
             {familyOrder(projects ?? [], attemptOf).map(({ slug: project, depth }) => (
-              <ProjectCard key={project} slug={project} depth={depth} statuses={statuses} onOpen={onOpen} />
+              <ProjectCard key={project} slug={project} depth={depth} statuses={statuses} />
             ))}
           </ul>
         )}
@@ -254,12 +249,10 @@ function ProjectCard({
   slug,
   depth,
   statuses,
-  onOpen,
 }: {
   slug: string;
   depth: number;
   statuses: Record<string, ProjectStatus | null>;
-  onOpen: (slug: string) => void;
 }) {
   const status = statuses[slug] ?? null;
   const of = status?.attempt_of ?? null;
@@ -269,12 +262,12 @@ function ProjectCard({
   const waiting = status?.status === "awaiting_review";
   return (
     <li className={depth > 0 ? "attempt-card" : undefined} style={depth > 0 ? { marginLeft: `${Math.min(depth, 3) * 1.5}rem` } : undefined}>
-      <button
-        type="button"
+      {/* a link, so a review opens in a new tab too */}
+      <a
         className={`project-card${waiting ? " waiting" : ""}`}
         aria-label={title}
         aria-describedby={`about-${slug}`}
-        onClick={() => onOpen(slug)}
+        {...linkProps({ name: "review", slug, stage: null })}
       >
         <span className="card-top">
           <span className="card-title">{title}</span>
@@ -307,7 +300,7 @@ function ProjectCard({
             <span>${status.spent_usd.toFixed(2)} spent</span>
           </span>
         )}
-      </button>
+      </a>
     </li>
   );
 }

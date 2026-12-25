@@ -1085,6 +1085,23 @@ review's type does not use calls `onStray`, and `App` replaces the address with 
 a note says so; `done` before the review is complete shows the stage the review is at and keeps the
 address, because the last approval asks for `done` before the status has reloaded.
 
+### The frame (H14-1c1)
+
+Every stage of a review is shown in one frame, in the Ink look the owner chose (a dark navy frame
+around a light work area, teal accents, one sans-serif face; the colours are the variables at the top
+of `index.css`, and `colours.test.ts` checks their contrast against WCAG 2.1 AA). The header
+(`App.tsx`) has the logo, an "All reviews" link and the review's name; the name is styled as the
+title but is not a heading, so the stage's title stays the page's one `h1` (`decisions/667.md`). Under
+it `StageView` renders the line of facts (`.facts`, a group named "About this review": checkpoint and
+status, protocol version, papers, spent, the LLM pill, Members), the stages as a list down the left
+(`.rail`) and the work area (`.stage-column`). They are grid items of `.workspace` because `.stage` is
+`display: contents`, so the state stays in `StageView`. Under 880px the stages are a row above the
+work area, and at any width the header wraps (the account group goes under the name) instead of
+running over; `web/e2e/narrow.e2e.ts` checks both in an 860px window. The accent (teal) marks
+highlights and "your turn"; failures, warnings in words and exclude decisions use `--bad` (red), so
+an exclude never looks like an include. The logo, "All reviews" and the review cards on the home page are links (`linkProps`), so
+a review opens in a new tab. The web UI loads no font from another host.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's

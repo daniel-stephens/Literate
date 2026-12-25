@@ -167,7 +167,7 @@ describe("Attempts", () => {
     const list = await screen.findByRole("list");
     await within(list).findByText("attempt of Demo review, from event 7");
     const names = within(list)
-      .getAllByRole("button")
+      .getAllByRole("link")
       .map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual(["Other review", "Demo review", "Wider queries", "Narrower criteria"]);
     expect(within(list).getByText("attempt of Wider queries, from event 9")).toBeInTheDocument();
