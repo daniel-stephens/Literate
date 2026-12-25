@@ -1,11 +1,18 @@
-"""Log-in limits (H12-4a, SPEC §7 H12-4): wrong passwords are counted per username and per client
-address, and over either limit ``POST /api/auth/login`` answers 429 with ``Retry-After``, even for
-the right password, until the window has passed.
+"""Log-in limits (H12-4a, SPEC §7 H12-4): wrong passwords are counted three ways, and over any
+limit ``POST /api/auth/login`` answers 429 with ``Retry-After``, even for the right password,
+until the window has passed:
+
+- per **username and client address** (``LITERATE_LOGIN_MAX_FAILURES``, 5): the everyday limit.
+  Guesses from one address do not lock the person out at another (#546);
+- per **username** across every address (``LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME``, 20): many
+  addresses cannot each take their five tries at one account without limit;
+- per **client address**, any username (``LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS``, 20).
 
 The count is rows of :class:`~literate_server.accounts.models.LoginFailure` in Postgres, so every
-web process sees the same count. A successful log-in clears its username's failures (not its
-address's). The limits come from the settings (``LITERATE_LOGIN_*``, :mod:`literate_server.config`).
-An account is never locked: a refused attempt is not counted, so the window ends on its own.
+web process sees the same count. A successful log-in clears the failures of its username at its
+address, not the username's total nor the address's, which run out with the window. The limits
+come from the settings (``LITERATE_LOGIN_*``, :mod:`literate_server.config`). An account is never
+locked: a refused attempt is not counted, so the window ends on its own.
 """
 
 from __future__ import annotations
@@ -41,12 +48,25 @@ def client_address(request: HttpRequest) -> str:
         return remote
 
 
+ADDRESS_CHARS = 40
+"""How much of an address a username-and-address key keeps (an IPv6 address has 39 characters),
+so the key fits the column."""
+
+
+def _pair(username: str, address: str) -> str:
+    return f"pair:{username.casefold()[:KEY_CHARS]}@{address[:ADDRESS_CHARS]}"
+
+
 def _keys(username: str, address: str) -> list[tuple[str, int]]:
+    """Each key a failure of ``username`` at ``address`` counts under, with its limit."""
     keys = [(f"addr:{address[:KEY_CHARS]}", settings.LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS)]
     if username:  # a blank username counts against the address only (no empty `user:` row)
-        keys.insert(
-            0, (f"user:{username.casefold()[:KEY_CHARS]}", settings.LITERATE_LOGIN_MAX_FAILURES)
-        )
+        user = f"user:{username.casefold()[:KEY_CHARS]}"
+        keys = [
+            (_pair(username, address), settings.LITERATE_LOGIN_MAX_FAILURES),
+            (user, settings.LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME),
+            *keys,
+        ]
     return keys
 
 
@@ -55,8 +75,8 @@ def _window() -> timedelta:
 
 
 def retry_after(username: str, address: str) -> int | None:
-    """Seconds until this username and address may try again, or ``None`` when neither is over
-    its limit."""
+    """Seconds until this username may try again from this address, or ``None`` when none of
+    its three counts is over its limit."""
     now = clock()
     waits = []
     for key, limit in _keys(username, address):
@@ -72,8 +92,8 @@ def retry_after(username: str, address: str) -> int | None:
 
 
 def record_failure(username: str, address: str) -> None:
-    """Count one wrong password against the username and the address; delete rows past the
-    window."""
+    """Count one wrong password against the username at the address, the username and the
+    address; delete rows past the window."""
     now = clock()
     LoginFailure.objects.filter(at__lte=now - _window()).delete()
     LoginFailure.objects.bulk_create(
@@ -81,12 +101,13 @@ def record_failure(username: str, address: str) -> None:
     )
 
 
-def clear(username: str) -> None:
-    """Forget the username's failures (it logged in); a blank username has none to forget."""
+def clear(username: str, address: str) -> None:
+    """Forget the username's failures at this address (it logged in from there); a blank username
+    has none to forget. Its total across addresses stays, or each log-in of the person would give
+    someone guessing from elsewhere a fresh count."""
     if not username:
         return
-    key, _ = _keys(username, "")[0]  # with a username, its key comes first
-    LoginFailure.objects.filter(key=key).delete()
+    LoginFailure.objects.filter(key=_pair(username, address)).delete()
 
 
 def too_many(seconds: int) -> str:

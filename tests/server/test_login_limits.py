@@ -138,6 +138,7 @@ def test_old_failures_are_deleted_when_one_is_written(
     _try(client, WRONG, username="ben")
     assert sorted(LoginFailure.objects.values_list("key", flat=True)) == [
         "addr:testclient",
+        "pair:ben@testclient",
         "user:ben",
     ]
 
@@ -175,3 +176,72 @@ def test_a_blank_username_counts_against_the_address_only(backend: ApiBackend) -
     LoginFailure.objects.all().delete()
     ratelimit.record_failure("", "203.0.113.9")
     assert sorted(LoginFailure.objects.values_list("key", flat=True)) == ["addr:203.0.113.9"]
+
+
+# ---- per username and address, with a bounded total per username (#546) ---------------------
+
+
+def _fail(username: str, address: str, times: int) -> None:
+    for _ in range(times):
+        ratelimit.record_failure(username, address)
+
+
+def test_guesses_from_one_address_do_not_lock_the_username_at_another(
+    backend: ApiBackend, clock: FakeClock
+) -> None:
+    backend.database()
+    _fail("dana", "203.0.113.5", 5)
+    assert ratelimit.retry_after("dana", "203.0.113.5") == 15 * 60  # that address is refused
+    assert ratelimit.retry_after("dana", "198.51.100.7") is None  # dana, at home, is not
+    assert ratelimit.retry_after("DANA", "203.0.113.5") == 15 * 60  # whatever the case
+
+
+def test_many_addresses_cannot_each_take_five_tries_without_limit(
+    backend: ApiBackend, clock: FakeClock
+) -> None:
+    backend.database()
+    for n in range(5):  # four tries each from five addresses: no pair is over its limit of 5
+        _fail("dana", f"203.0.113.{n}", 4)
+        assert ratelimit.retry_after("dana", f"203.0.113.{n}") == (None if n < 4 else 15 * 60)
+    # 20 in the window: the username is refused from an address that never failed
+    assert ratelimit.retry_after("dana", "198.51.100.7") == 15 * 60
+    assert ratelimit.retry_after("ben", "198.51.100.7") is None  # another username is not
+    clock.advance(15 * 60)
+    assert ratelimit.retry_after("dana", "198.51.100.7") is None  # and it runs out on its own
+    with override_settings(LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME=2):
+        _fail("ben", "203.0.113.1", 1)
+        _fail("ben", "203.0.113.2", 1)
+        assert ratelimit.retry_after("ben", "198.51.100.7") == 15 * 60
+
+
+def test_a_log_in_clears_only_the_usernames_failures_at_its_own_address(
+    backend: ApiBackend, clock: FakeClock
+) -> None:
+    from literate_server.accounts.models import LoginFailure
+
+    backend.database()
+    _fail("dana", "198.51.100.7", 4)
+    _fail("dana", "203.0.113.5", 5)
+    ratelimit.clear("dana", "198.51.100.7")  # dana logs in at home
+    keys = sorted(LoginFailure.objects.values_list("key", flat=True).distinct())
+    assert keys == [
+        "addr:198.51.100.7",
+        "addr:203.0.113.5",
+        "pair:dana@203.0.113.5",
+        "user:dana",
+    ]
+    assert LoginFailure.objects.filter(key="user:dana").count() == 9  # the total is not reset
+    assert ratelimit.retry_after("dana", "203.0.113.5") == 15 * 60  # the guesser stays refused
+    assert ratelimit.retry_after("dana", "198.51.100.7") is None
+    ratelimit.clear("", "198.51.100.7")  # a blank username has nothing to clear
+    assert LoginFailure.objects.filter(key__startswith="addr:").count() == 9
+
+
+def test_the_longest_username_and_address_fit_the_key(backend: ApiBackend) -> None:
+    from literate_server.accounts.models import LoginFailure
+
+    backend.database()
+    address = "2001:0db8:85a3:0000:0000:8a2e:0370:7334"  # 39 characters
+    ratelimit.record_failure("N" * 150, address)
+    longest = max(LoginFailure.objects.values_list("key", flat=True), key=len)
+    assert longest == f"pair:{'n' * 150}@{address}" and len(longest) <= 200

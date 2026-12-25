@@ -9,7 +9,8 @@ from django.db import models
 
 
 class LoginFailure(models.Model):
-    """One failed log-in, kept twice: under ``user:<username>`` and under ``addr:<address>``.
+    """One failed log-in, kept three times: under ``pair:<username>@<address>``, under
+    ``user:<username>`` (the username's total) and under ``addr:<address>``.
 
     Rows older than the window are deleted whenever one is written, so the table stays small."""
 

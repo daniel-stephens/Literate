@@ -185,23 +185,32 @@ chmod 600 .env.prod .env.staging deploy/caddy/.env
 
 ### Log-in limits
 
-Wrong passwords are counted per username and per client address (`literate_server.ratelimit`, in
-the `login_failures` table, so both web processes share the count). Over either limit,
-`POST /api/auth/login` answers 429 with `Retry-After` and "Too many failed log-ins: try again in N
-minutes", even for the right password, until the oldest counted failure is out of the window. A
-refused attempt is not counted, and a successful log-in clears its username's failures, so no
-account stays locked once the guessing stops. Someone who keeps guessing one username keeps it
-refused; to let the person in sooner, an admin deletes that username's rows in the admin page
-(see "The admin page" below): **Login failures**, search `user:<name in lower case>`, tick the rows,
-action "Delete selected". Without a browser, the same from the shell:
-`docker compose -f compose.prod.yaml --env-file .env.prod exec db psql -U literate -c "DELETE FROM login_failures WHERE key = 'user:<name in lower case>'"`.
+Wrong passwords are counted three ways (`literate_server.ratelimit`, in the `login_failures`
+table, so both web processes share the count): per username from one client address (5), per
+username from all addresses together (20) and per client address whatever the username (20). Over
+any of them, `POST /api/auth/login` answers 429 with `Retry-After` and "Too many failed log-ins:
+try again in N minutes", even for the right password, until the oldest counted failure is out of
+the window. A refused attempt is not counted, and a successful log-in clears the username's
+failures at that address, so no account stays locked once the guessing stops. Someone guessing a
+username from one address is refused there after 5 tries and does not lock the person out
+elsewhere; guesses from many addresses refuse the username everywhere once they reach 20 in the
+window. These defaults are a balance between the two and can be tightened: lower
+`LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME` to make guessing from many addresses harder, at the
+price of making it easier to keep a known username refused. To let a person in sooner, an admin
+deletes that username's rows in the admin page
+(see "The admin page" below): **Login failures**, search the name in lower case, tick its
+`user:<name>` rows (the total) and its `pair:<name>@<address>` rows (its count at each address),
+action "Delete selected". Searching `user:<name>` alone is not enough: someone who mistyped five
+times is refused by the `pair:` rows. Without a browser, the same from the shell:
+`docker compose -f compose.prod.yaml --env-file .env.prod exec db psql -U literate -c "DELETE FROM login_failures WHERE key = 'user:<name in lower case>' OR starts_with(key, 'pair:<name in lower case>@')"`.
 The admin page's own log-in form is under the same limits and counts in the same rows.
 Everyone behind one network address (an office NAT) shares the per-address count: if that refuses
 people too often, raise `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`. Set these in the `.env` file only to change the defaults:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LITERATE_LOGIN_MAX_FAILURES` | 5 | wrong passwords per username within the window |
+| `LITERATE_LOGIN_MAX_FAILURES` | 5 | wrong passwords per username from one client address within the window |
+| `LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME` | 20 | wrong passwords per username from all addresses together |
 | `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS` | 20 | wrong passwords per client address, any username |
 | `LITERATE_LOGIN_WINDOW_SECONDS` | 900 | the window, in seconds |
 | `LITERATE_TRUSTED_PROXY` | 0 | 1: the client address is the first hop of `X-Forwarded-For` |
@@ -342,7 +351,8 @@ form). It lists and manages:
   role, remove. A project's last active owner can be neither demoted nor removed.
 - **Activity**: the who-did-what record below, searchable by username and filterable by kind and
   date; read-only, even for admins.
-- **Login failures**: the counted wrong passwords; delete a `user:<name>` row to unlock that account.
+- **Login failures**: the counted wrong passwords; delete a name's `user:<name>` and
+  `pair:<name>@<address>` rows to unlock that account (see "Log-in limits" above).
 - **Feedback**: the comments people send with the Feedback button in the web UI's header (H12-5b),
   newest first, with who sent it, its kind (problem, idea, other), the project and page they were
   on, and the start of the text; filter by status, kind and project, search the text and username.
