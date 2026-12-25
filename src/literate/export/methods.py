@@ -51,7 +51,7 @@ from literate.core.decisions import (
     is_person,
     latest_agent_decisions,
 )
-from literate.core.dual import hidden_verdicts, is_dual
+from literate.core.dual import agent_before_reveal, hidden_verdicts, is_dual, phase_report
 from literate.core.guide import GUIDE_ADOPTED, adopted_guide
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
@@ -311,7 +311,10 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
         for d in store.read("decisions")
         if d.stage == stage and d.protocol_version in versions and d.paper_id in allowed
     ]
-    agent = {p: d for p, d in _before_reveal(store, stage).items() if p in allowed}
+    # two reviewers: the agent's decisions as the person first met them, whatever send-back or
+    # re-screen came since (#415), so "the agent decided" and the overturns do not move either
+    before = agent_before_reveal(store, stage) if is_dual(store) else _before_reveal(store, stage)
+    agent = {p: d for p, d in before.items() if p in allowed}
     screens: dict[str, Decision] = {}
     adjudications: dict[str, Decision] = {}
     screeners: dict[str, set[str]] = defaultdict(set)
@@ -344,16 +347,13 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
         f"a person: {num(unchecked, 'unchecked')}.",
         "",
     )
+    # In a two-reviewer review the figures are the Disagreements panel's own (phase_report): the
+    # person's blind decision against the agent's before the reveal, so a re-screen after the
+    # reveal changes nothing published and GET /dual and this file never differ (#415).
+    dual = phase_report(store, stage) if is_dual(store) else None
     pairs = [(agent[p].decision, d.decision) for p, d in screens.items() if p in agent]
     agree = sum(a == h for a, h in pairs)
     prevalence = sum(h == "include" for _, h in pairs)
-    doc.add(
-        f"Agreement between the agent (before any verdict was shown) and the person on "
-        f"{num(len(pairs), 'pairs')} papers: {num(_pct(agree, len(pairs)), 'agreement')}"
-        f", Cohen's kappa {num(cohen_kappa(pairs), 'kappa')} at a prevalence of includes "
-        f"(by the person) of {num(_pct(prevalence, len(pairs)), 'prevalence')}.",
-        "",
-    )
     # against decisions a person made: an agent's own unchecked include would count itself
     included = [
         p
@@ -361,6 +361,20 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
         if f.decision.decision == "include" and f.source == "person" and p in agent
     ]
     kept = sum(1 for p in included if agent[p].decision != "exclude")
+    n_pairs = dual.pairs if dual else len(pairs)
+    agreement = _share(dual.agreement) if dual else _pct(agree, len(pairs))
+    kappa = dual.kappa if dual else cohen_kappa(pairs)
+    includes = _share(dual.prevalence) if dual else _pct(prevalence, len(pairs))
+    recall = _share(dual.recall) if dual else _pct(kept, len(included))
+    final_includes = dual.final_includes if dual else len(included)
+    whose = "the person's blind decision" if dual else "the person"
+    doc.add(
+        f"Agreement between the agent (before any verdict was shown) and {whose} on "
+        f"{num(n_pairs, 'pairs')} papers: {num(agreement, 'agreement')}"
+        f", Cohen's kappa {num(kappa, 'kappa')} at a prevalence of includes "
+        f"(by the person) of {num(includes, 'prevalence')}.",
+        "",
+    )
     overturned = sum(
         1
         for p, d in screens.items()
@@ -370,8 +384,8 @@ def _screening(doc: _Doc, store: Store, stage: str) -> dict[str, int]:
     doc.add(
         "The agent's recall on the final includes a person made or checked (the share the "
         f"agent did not exclude): "
-        f"{num(_pct(kept, len(included)), 'recall')} of "
-        f"{num(len(included), 'final_includes')}. Overturns of the agent's decision by a "
+        f"{num(recall, 'recall')} of "
+        f"{num(final_includes, 'final_includes')}. Overturns of the agent's decision by a "
         f"person who saw it: {num(overturned, 'overturns')}. Adjudications: "
         f"{num(len(adjudications), 'adjudications')}" + (f", by {', '.join(by)}." if by else "."),
         "",

@@ -49,6 +49,7 @@ from literate.stages.filter import (
     FilterOutcome,
     ScreeningOutcome,
     criteria_text,
+    shown_counts,
 )
 from literate.tools.registry import shorten
 
@@ -257,7 +258,11 @@ def run_fulltext(
         summary = f"filter.fulltext: {tally.sought} reports sought; {BLIND_NOTE}"
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(
-        ok=True, stop_reason="completed", screened=screened, counts=counts, cost_usd=cost
+        ok=True,
+        stop_reason="completed",
+        screened=screened,
+        counts=shown_counts(store, counts),
+        cost_usd=cost,
     )
 
 
@@ -356,7 +361,7 @@ def _stop(
         ok=False,
         stop_reason=stop_reason,
         screened=screened,
-        counts=_counts(fulltext_counts(store)),
+        counts=shown_counts(store, _counts(fulltext_counts(store))),
         missing=tuple(p for p in sought if p not in final),
         reason=reason,
         cost_usd=cost,
