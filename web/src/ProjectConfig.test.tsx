@@ -108,7 +108,8 @@ describe("ProjectConfig", () => {
         <ProjectConfig slug="demo" person="dana" spent={2} />
       </>,
     );
-    // each of the three has drawn what it reads from the server's config
+    // the Configuration panel and the databases bar have drawn from the server's config; the LLM
+    // bar's button is there whatever it says, so it only shows that bar is on the page
     expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Manage…" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Change…" })).toBeInTheDocument();

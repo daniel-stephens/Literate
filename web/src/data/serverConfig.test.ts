@@ -32,6 +32,26 @@ describe("loadServerConfig (#197)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("does not keep an answer that names problems in the server's settings, or one it cannot read", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...CONFIG, problems: ["LITERATE_BUDGET_USD is not a number"] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [] }), { status: 200 })) // an older server's shape
+      .mockResolvedValue(new Response(JSON.stringify(CONFIG), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    // whoever is waiting still gets the answer, problems and all
+    const [a, b] = await Promise.all([loadServerConfig(), loadServerConfig()]);
+    expect(a.problems).toEqual(["LITERATE_BUDGET_USD is not a number"]);
+    expect(b).toBe(a);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await loadServerConfig(); // the next visit asks again: the unreadable answer
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(loadServerConfig()).resolves.toEqual(CONFIG); // and again: now a good one
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await loadServerConfig(); // a good answer is kept
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("asks again after forgetServerConfig", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(CONFIG), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
