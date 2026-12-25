@@ -7,8 +7,9 @@ server's owner, to manage accounts from a browser instead of the command line.
   are recorded in the activity record as ``login``, ``login-failed`` or ``login-refused``.
 - Users (add, deactivate, set a password; a name kept for the agents is refused; the only active
   owner of a project is neither deleted nor deactivated), project members (a project keeps an
-  active owner, as the API's 409), the activity record (read-only, for
-  superusers too) and log-in failures (deleting a ``user:<name>`` row unlocks that account).
+  active owner, as the API's 409), the activity record (read-only, for superusers too) and
+  log-in failures (deleting a name's ``user:<name>`` and ``pair:<name>@<address>`` rows unlocks
+  that account).
 - Feedback sent with the web UI's Feedback button (H12-5b): listed newest first, filtered and
   searched; only its status can be changed, nothing added; a superuser may delete it.
 - Every add, change and delete made here is recorded as an ``admin`` row: the model and the
