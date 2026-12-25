@@ -22,7 +22,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - **Quality:**
   - the recall-first query agent finds 70% to 99% of a published review's studies, against 9% to 17% before (#683);
   - queries keep to the database's syntax and length (#708, #748);
-  - 12 tech-debt items (the pages and UI sessions closed 8 more).
+  - 14 tech-debt items (the pages and UI sessions closed 8 more).
 - **Head-to-head session:** synthesis findings with counts (#713).
 
 **Learned.** Shared tables and files are where parallel PRs collide (the routes table in `docs/architecture.md`, the end of `index.css`). A new row goes beside the related row, and a component's CSS goes beside the component. A decision relayed between sessions is not the owner's answer: a security trade-off (#709) waits for the owner.
