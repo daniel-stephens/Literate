@@ -23,6 +23,7 @@ from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.model_changes import model_change_facts
 from literate.core.models import Event
 from literate.core.paths import InvalidNameError, validate_slug
+from literate.core.progress import stage_progress
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store_api import Store
 from literate.core.synthesis_plan import require_plan
@@ -156,6 +157,14 @@ def status(ctx: ApiContext, slug: str) -> dict[str, Any]:
 def show(ctx: ApiContext, slug: str, checkpoint: str) -> dict[str, Any]:
     """``GET /projects/{slug}/checkpoints/{checkpoint}``: the checkpoint's latest draft."""
     return draft_view(ctx.store(slug), checkpoint_name(checkpoint))
+
+
+def progress(ctx: ApiContext, slug: str, checkpoint: str) -> dict[str, Any]:
+    """``GET /projects/{slug}/progress/{checkpoint}``: papers done and papers there are at the
+    checkpoint, counted from the log (H13-3); ``progress`` is ``None`` for a checkpoint with no
+    per-paper work or one the review's type does not use."""
+    found = stage_progress(ctx.store(slug), checkpoint_name(checkpoint))
+    return {"progress": None if found is None else found.model_dump()}
 
 
 def approve(ctx: ApiContext, slug: str, checkpoint: str, body: HumanAction) -> dict[str, Any]:

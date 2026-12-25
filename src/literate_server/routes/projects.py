@@ -75,6 +75,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         came_from = attempts.attempt_of(Project.objects.get(slug=slug))
         return {**found, "role": request.role, "attempt_of": came_from}  # type: ignore[attr-defined]
 
+    @api.get("/projects/{slug}/progress/{checkpoint}")
+    def progress(request: HttpRequest, slug: str, checkpoint: str) -> dict[str, Any]:
+        """Papers done and papers there are at a checkpoint, counted from the log (H13-3)."""
+        return routes.progress(ctx, slug, checkpoint)
+
     @api.get("/projects/{slug}/checkpoints/{checkpoint}")
     def show(request: HttpRequest, slug: str, checkpoint: str) -> dict[str, Any]:
         """The latest draft of a checkpoint (like ``show --json``)."""
