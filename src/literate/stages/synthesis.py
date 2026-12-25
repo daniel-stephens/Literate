@@ -172,7 +172,9 @@ def run_synthesis(
             flow, runtime, tracker, protocol, included, model=model, max_turns=max_turns, seed=seed
         )
         if stopped is not None:
-            return _fail(flow, stopped.stop_reason, f"{stopped.stop_reason}: {stopped.error}", stopped)
+            return _fail(
+                flow, stopped.stop_reason, f"{stopped.stop_reason}: {stopped.error}", stopped
+            )
     content = synthesis_message(store, protocol, request)
     if detailed:
         content += "\n\n" + _detailed_block(detailed)
