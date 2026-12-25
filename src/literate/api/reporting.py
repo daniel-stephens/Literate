@@ -1,7 +1,7 @@
 """The review's registration, funding and competing interests (H8-13, PRISMA 2020 items 24a,
 25 and 26).
 
-``GET /projects/{slug}/reporting`` gives the three details as ``project.yaml`` holds them;
+``GET /projects/{slug}/reporting`` gives the details as ``project.yaml`` holds them;
 ``PUT /projects/{slug}/reporting`` replaces them (``null`` or blank text clears one) for a named
 person, under the project's write lock. A refusal is 422.
 
@@ -22,7 +22,7 @@ from literate.core.reporting import ReportingError, record_reporting, reporting_
 
 
 class ReportingIn(BaseModel):
-    """Body of ``PUT /reporting``: the three details, each ``null`` when there is none."""
+    """Body of ``PUT /reporting``: the details, each ``null`` (or ``false``) when there is none."""
 
     by: str
     registration: Registration | None = None
@@ -39,7 +39,7 @@ def get_reporting(ctx: ApiContext, slug: str) -> dict[str, Any]:
 
 
 def put_reporting(ctx: ApiContext, slug: str, body: ReportingIn) -> dict[str, Any]:
-    """``PUT /reporting``: record the three details for the person ``by``."""
+    """``PUT /reporting``: record the details for the person ``by``."""
     with ctx.writing(slug):
         try:
             meta = record_reporting(
