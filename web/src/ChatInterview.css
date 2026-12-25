@@ -1,0 +1,9 @@
+/* The scoping interview in the chat (H9-1d): the person's words under a restatement, why a
+   question is asked and a sample answer, and the yes / not quite buttons. In its own file beside the chat, so page
+   PRs do not all append to index.css; each rule is more specific than the index.css rule it sits
+   over, so the order the two files load in does not matter. */
+/* as specific as `.message.agent p`, or these would be drawn as agent bubbles of their own */
+.message.agent .message-quote, .message.agent .message-aside { margin: 0.3rem 0 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink-soft); font-size: 0.875rem; }
+.message.agent .message-quote { padding-left: 0.6rem; border-left: 2px solid var(--line); }
+.message.confirm { display: flex; flex-direction: column; gap: 0.35rem; background: none; border: 0; padding: 0; }
+.confirm-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }

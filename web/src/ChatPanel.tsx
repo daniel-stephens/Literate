@@ -4,6 +4,7 @@
 // run: the agent drafts the protocol, which the stage view then shows for approval. Elsewhere it
 // answers and may propose a command; it never runs it.
 import { useContext, useEffect, useRef, useState } from "react";
+import "./ChatInterview.css";
 import { CanWrite } from "./access";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { stageOf } from "./stages";
