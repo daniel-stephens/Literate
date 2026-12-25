@@ -242,6 +242,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const named = person.trim() !== "" && !readOnly;
   const canDecide = awaiting && named && !busy;
   const checkpoint = status.checkpoint;
+  // an approval would close the Review page's open answer unsaved, for good (#316)
+  const reviewHeld = checkpoint === "review" && reviewUnsaved;
   // before any draft, or after a send back or a failure, the person may write the protocol (H1-12a)
   const canWrite = checkpoint === "scoping" && (WRITABLE as readonly string[]).includes(status.status);
   const currentStage = stageOf(checkpoint);
@@ -622,6 +624,12 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                     : "Save or cancel your changes to the queries before approving them."}
                 </p>
               )}
+              {reviewHeld && (
+                <p className="hint dock-wide" role="status">
+                  Save or cancel the answer or note you are writing before approving: after the approval it can no
+                  longer be saved.
+                </p>
+              )}
               <div className="decide-col">
                 <div className="decide">
                   {queriesPending ? (
@@ -644,7 +652,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                     <button
                       type="button"
                       className="approve"
-                      disabled={!canDecide}
+                      disabled={!canDecide || reviewHeld}
                       onClick={() =>
                         void act(
                           () => api.approve(slug, checkpoint, person.trim()),

@@ -172,6 +172,11 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
     else leave();
   }
 
+  const openNow = useRef(open); // the cell whose panel is up, for a check that finishes later
+  useEffect(() => {
+    openNow.current = open;
+  });
+
   async function act(work: () => Promise<unknown>, message: string) {
     if (!open) return;
     const done = open;
@@ -181,9 +186,12 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
     try {
       await work();
       setNotice(message);
-      setSaves((n) => n + 1); // the panel's form, if it stays, closes: its answer is recorded
+      // the person may have moved to another answer while this one was being recorded: that
+      // panel, and what is typed in it, is left alone
+      const still = openNow.current?.paper === done.paper && openNow.current?.question === done.question;
+      if (still) setSaves((n) => n + 1); // the panel's form, if it stays, closes: its answer is recorded
       // on to the next answer that needs the person, unless a note typed here is not saved yet
-      if (!unsaved.current.note) setOpen(nextCell(rows, done) ?? done);
+      if (still && !unsaved.current.note) setOpen(nextCell(rows, done) ?? done);
       setReload((n) => n + 1);
       onChanged();
     } catch (err) {

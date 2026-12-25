@@ -698,6 +698,23 @@ describe("Review page, paper by paper", () => {
     expect(screen.getByRole("button", { name: "Summary table" })).toBeEnabled();
   });
 
+  it("holds the approval while an answer is being written, and says why (#316)", async () => {
+    // review of #754, R2-1: the approval would close the edit unsaved, and it could not be saved after
+    const calls = server("awaiting_review", ANSWERED);
+    await open();
+    const approve = screen.getByRole("button", { name: /^Approve/ });
+    expect(approve).toBeEnabled();
+    const answer = await row("LongBench", /Which task family/);
+    await userEvent.click(within(answer).getByRole("button", { name: "Edit" }));
+    expect(approve).toBeDisabled();
+    expect(screen.getByText(/Save or cancel the answer or note you are writing before approving/)).toBeInTheDocument();
+    await userEvent.click(approve);
+    expect(calls.some((c) => c.path.endsWith("/approve"))).toBe(false);
+    await userEvent.click(within(answer).getByRole("button", { name: "Cancel" }));
+    expect(approve).toBeEnabled();
+    expect(screen.queryByText(/before approving/)).not.toBeInTheDocument();
+  });
+
   it("keeps an open edit when the person looks at another stage and comes back (#316)", async () => {
     server("awaiting_review", ANSWERED);
     await open();
