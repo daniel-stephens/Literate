@@ -25,21 +25,14 @@ export default function Members({ slug, onChanged }: Props) {
   const [addRole, setAddRole] = useState<Role>("reviewer");
   const [failed, setFailed] = useState<string | null>(null); // a change the server refused
   const [busy, setBusy] = useState(false);
-  // the list, and for an owner the server's accounts to add from; the list is shown even if the
-  // accounts cannot be read
-  const loaded = useLoad(`members:${slug}`, async () => {
-    const found = await api.members(slug);
-    if (found.role !== "owner") return { ...found, users: [] as string[], usersError: null };
-    try {
-      return { ...found, users: (await api.users()).users, usersError: null };
-    } catch (err) {
-      return { ...found, users: [] as string[], usersError: (err as Error).message };
-    }
-  });
+  // the list is shown as soon as it answers; the server's accounts to add from are an owner's,
+  // loaded on their own so a slow or failed answer never holds the list back
+  const loaded = useLoad(`members:${slug}`, () => api.members(slug));
   const members = loaded.data?.members ?? null;
-  const users = loaded.data?.users ?? [];
   const owner = loaded.data?.role === "owner";
-  const error = failed ?? loaded.error ?? loaded.data?.usersError ?? null;
+  const accounts = useLoad(owner ? `users:${slug}` : null, () => api.users());
+  const users = accounts.data?.users ?? [];
+  const error = failed ?? loaded.error ?? accounts.error;
 
   async function change(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
@@ -47,6 +40,7 @@ export default function Members({ slug, onChanged }: Props) {
       await action();
       setFailed(null);
       loaded.reload();
+      accounts.reload();
       onChanged?.();
       return true;
     } catch (err) {

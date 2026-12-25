@@ -18,7 +18,7 @@ export interface Loaded<T> {
 
 interface Answer<T> {
   key: string | null;
-  revision: unknown;
+  revision: number | string | undefined;
   tick: number;
   data: T | null;
   error: string | null;
@@ -27,12 +27,16 @@ interface Answer<T> {
 /**
  * Load with `load` and keep the answer. `key` says what is loaded (`"reports:demo"`): a new key
  * drops the data at once and loads again; a null key loads nothing. A changed `options.revision`
- * or a call to `reload` loads again and keeps the data on screen until the new answer arrives; a
+ * (a number or a string, compared by value) or a call to `reload` loads again and keeps the data on screen until the new answer arrives; a
  * reload that fails keeps the data and sets `error`. An answer that arrives after the key changed,
  * or after the component is gone, is ignored. `load` may be a new function on every render: the
  * one of the latest render is called when a load starts.
  */
-export function useLoad<T>(key: string | null, load: () => Promise<T>, options: { revision?: unknown } = {}): Loaded<T> {
+export function useLoad<T>(
+  key: string | null,
+  load: () => Promise<T>,
+  options: { revision?: number | string } = {},
+): Loaded<T> {
   const { revision } = options;
   const [tick, setTick] = useState(0);
   const [answer, setAnswer] = useState<Answer<T>>({ key: null, revision, tick, data: null, error: null });
@@ -61,7 +65,7 @@ export function useLoad<T>(key: string | null, load: () => Promise<T>, options: 
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
   const mine = key !== null && answer.key === key; // the answer on hand is for this key
-  const answered = mine && Object.is(answer.revision, revision) && answer.tick === tick;
+  const answered = mine && answer.revision === revision && answer.tick === tick;
   return {
     data: mine ? answer.data : null,
     error: mine ? answer.error : null,
@@ -73,14 +77,15 @@ export function useLoad<T>(key: string | null, load: () => Promise<T>, options: 
 /**
  * `useLoad` for something of one review (`name` says what, e.g. `"reports"`), loaded again when
  * the review records an event `options.on` answers true for: one of the kinds in `WATCHED`
- * (`events.ts`), such as `"agent.run"` or `"stage.approve"`, or `"open"` when the stream (re)connects. It listens on the review's one
+ * (`events.ts`), such as `"agent.run"` or `"stage.approve"`, or `"open"` when the stream
+ * (re)connects. It listens on the review's one
  * shared stream (`events.ts`).
  */
 export function useProjectLoad<T>(
   slug: string,
   name: string,
   load: () => Promise<T>,
-  options: { revision?: unknown; on?: (kind: string) => boolean } = {},
+  options: { revision?: number | string; on?: (kind: string) => boolean } = {},
 ): Loaded<T> {
   const loaded = useLoad(`${name}:${slug}`, load, options);
   const { on } = options;

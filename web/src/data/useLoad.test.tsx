@@ -46,6 +46,27 @@ describe("useLoad (H14-2a)", () => {
     expect(result.current).toMatchObject({ data: "for b", loading: false });
   });
 
+  it("ignores the old key's answer when it arrives after the new key has answered", async () => {
+    const { load, waiting } = held<string>();
+    const { result, rerender } = renderHook(({ key }) => useLoad(key, load), { initialProps: { key: "a" } });
+    rerender({ key: "b" });
+    await act(async () => waiting[1].resolve("for b"));
+    await act(async () => waiting[0].resolve("late, for a"));
+    expect(result.current).toMatchObject({ data: "for b", error: null, loading: false });
+  });
+
+  it("ignores the first of two reloads when it answers after the second", async () => {
+    const { load, waiting } = held<string>();
+    const { result } = renderHook(() => useLoad("a", load));
+    await act(async () => waiting[0].resolve("one"));
+    act(() => result.current.reload());
+    act(() => result.current.reload());
+    await act(async () => waiting[2].resolve("newest"));
+    expect(result.current).toMatchObject({ data: "newest", loading: false });
+    await act(async () => waiting[1].resolve("older"));
+    expect(result.current).toMatchObject({ data: "newest", error: null, loading: false });
+  });
+
   it("ignores an answer that arrives after the component is gone", async () => {
     const { load, waiting } = held<string>();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
