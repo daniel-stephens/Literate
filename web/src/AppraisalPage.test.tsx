@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import AppraisalPage from "./AppraisalPage";
 import StageView from "./StageView";
 import type { ProjectStatus } from "./api";
 
@@ -190,6 +191,29 @@ describe("Appraisal page", () => {
     // a criterion the study was not judged on (another category) is an empty cell, not a button
     expect(within(grid).queryByRole("button", { name: /^5 for Done study/ })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Before you approve" })).toHaveTextContent("5 judgements not confirmed or overridden by you");
+  });
+
+  it("keeps the grid on screen when a reload fails, says why, and clears it on the next one", async () => {
+    // the page loads with useLoad: a failed reload keeps what is shown
+    server("awaiting_review");
+    const show = (revision: number) => (
+      <AppraisalPage slug="demo" person="dana" status={status("awaiting_review")} revision={revision} onChanged={() => {}} />
+    );
+    const { rerender } = render(show(0));
+    await screen.findByRole("region", { name: "Judgements by study" });
+    const good = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+      String(url).endsWith("/projects/demo/appraisal")
+        ? new Response(JSON.stringify({ detail: "the database is away" }), { status: 503 })
+        : good(url, init),
+    ));
+    rerender(show(1));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the database is away");
+    expect(screen.getByRole("region", { name: "Judgements by study" })).toBeInTheDocument();
+    vi.stubGlobal("fetch", good);
+    rerender(show(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "Judgements by study" })).toBeInTheDocument();
   });
 
   it("opens a cell at the cited page with the quote highlighted", async () => {

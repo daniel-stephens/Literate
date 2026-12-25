@@ -16,7 +16,6 @@ import {
   type AppraisalRecord,
   type AppraisalStudy,
   type AppraisalTool,
-  type AppraisalView,
   type Paper,
   type ProjectStatus,
 } from "./api";
@@ -24,6 +23,7 @@ import PaperSource from "./PaperSource";
 import { Working } from "./PaperUpload";
 import { CHECK_HELP, CHECK_WORDS, type AnswerFact } from "./reviewView";
 import { CostEstimate } from "./CostEstimate";
+import { useLoad } from "./data/useLoad";
 import { useJob } from "./useJob";
 import { Blockers, Steps, count, typing } from "./Workbench";
 
@@ -88,9 +88,8 @@ interface Ref {
 }
 
 export default function AppraisalPage({ slug, person, status, revision, onChanged }: Props) {
-  const [view, setView] = useState<AppraisalView | null>(null);
-  const [papers, setPapers] = useState<Map<string, Paper>>(new Map());
-  const [error, setError] = useState<string | null>(null);
+  // what an action or a finished run said went wrong; a failed load is `loaded.error`
+  const [refusal, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [open, setOpen] = useState<Ref | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -101,21 +100,19 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const named = useCanAct(person);
   const editable = current && jobId === null;
 
-  useEffect(() => {
-    let live = true;
-    Promise.all([api.appraisal(slug), api.papers(slug)])
-      .then(([loaded, library]) => {
-        if (!live) return;
-        setView(loaded);
-        setPapers(new Map(library.papers.map((p) => [p.id, p])));
-      })
-      .catch((err: Error) => {
-        if (live) setError(err.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [slug, revision]);
+  // the judgements and the library, read together (H14-2a's loader): a reload keeps what is on
+  // screen until the new answer arrives, and a failed one keeps it and says why
+  const loaded = useLoad(
+    `appraisal:${slug}`,
+    async () => {
+      const [view, library] = await Promise.all([api.appraisal(slug), api.papers(slug)]);
+      return { view, papers: new Map(library.papers.map((p) => [p.id, p])) };
+    },
+    { revision },
+  );
+  const view = loaded.data?.view ?? null;
+  const papers = useMemo(() => loaded.data?.papers ?? new Map<string, Paper>(), [loaded.data]);
+  const error = refusal ?? loaded.error;
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
