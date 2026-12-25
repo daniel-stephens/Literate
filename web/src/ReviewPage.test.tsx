@@ -348,8 +348,7 @@ describe("Review page", () => {
     fireEvent.click(within(rail).getByRole("button", { name: "Gather" })); // the panel covers the rail
     // the page is kept, hidden, and its keys are off: "v" verifies nothing from another stage
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    (document.activeElement as HTMLElement).blur(); // a browser takes focus from a hidden field; jsdom does not
-    await userEvent.keyboard("v");
+    fireEvent.keyDown(document.body, { key: "v" }); // on the page, as a browser sends it once the field is hidden
     expect(calls.some((c) => c.path.endsWith("/answers/verify"))).toBe(false);
     fireEvent.click(within(rail).getByRole("button", { name: "Review" }));
     const back = await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ });
