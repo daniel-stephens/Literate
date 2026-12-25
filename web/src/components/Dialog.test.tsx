@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import React from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Dialog from "./Dialog";
@@ -66,6 +67,92 @@ describe("Dialog (H14-2c1)", () => {
     );
     await userEvent.tab();
     expect(screen.getByRole("heading", { name: "Notice" })).toHaveFocus();
+  });
+
+  it("counts a radio group as one stop: Shift+Tab from a later radio goes to the last control", async () => {
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Dialog title="Kind" onClose={() => {}}>
+          {["Problem", "Idea", "Other"].map((kind, i) => (
+            <label key={kind}>
+              <input type="radio" name="kind" defaultChecked={i === 0} /> {kind}
+            </label>
+          ))}
+          <input aria-label="Text" />
+          <button type="button">Send</button>
+        </Dialog>
+      </>,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Idea" })); // the group's stop is now this one
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Send" })).toHaveFocus();
+    await userEvent.tab(); // from the last control: to the group's checked radio, not its first
+    expect(screen.getByRole("radio", { name: "Idea" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Behind" })).not.toHaveFocus();
+  });
+
+  it("goes round from a radio group that comes last", async () => {
+    render(
+      <Dialog title="Kind" onClose={() => {}}>
+        <button type="button">First</button>
+        <label>
+          <input type="radio" name="kind" defaultChecked /> Problem
+        </label>
+        <label>
+          <input type="radio" name="kind" /> Idea
+        </label>
+      </Dialog>,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Idea" }));
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "First" })).toHaveFocus();
+  });
+
+  it("brings focus back in when the control that had it is removed, for Tab and for Shift+Tab", async () => {
+    function Vanishing() {
+      const [shown, setShown] = React.useState(true);
+      return (
+        <Dialog title="Steps" onClose={() => {}}>
+          <button type="button">First</button>
+          {shown && (
+            <button type="button" onClick={() => setShown(false)}>
+              Go
+            </button>
+          )}
+          <button type="button">Last</button>
+        </Dialog>
+      );
+    }
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Vanishing />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Go" })); // the pressed button is gone
+    expect(document.body).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "First" })).toHaveFocus();
+    act(() => (document.activeElement as HTMLElement).blur());
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Last" })).toHaveFocus();
+  });
+
+  it("goes to the last control on Shift+Tab after a click on the dialog's plain text", async () => {
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Dialog title="Read" onClose={() => {}}>
+          <p>Some words to read.</p>
+          <button type="button">First</button>
+          <button type="button">Last</button>
+        </Dialog>
+      </>,
+    );
+    await userEvent.click(screen.getByText("Some words to read."));
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Last" })).toHaveFocus();
   });
 
   it("closes on Escape and on a click on the backdrop, not on a click inside", async () => {

@@ -91,61 +91,61 @@ function FeedbackDialog({
         if (trimmed > 0 && trimmed <= MAX_FEEDBACK && !sending) void send();
       }}
     >
-        <p className="hint">
-          The people who run this server read it, with your name and the page
-          you are on.
+      <p className="hint">
+        The people who run this server read it, with your name and the page
+        you are on.
+      </p>
+      <fieldset className="feedback-kinds">
+        <legend>What is it about?</legend>
+        {KINDS.map((k) => (
+          <label key={k.value}>
+            <input
+              type="radio"
+              name="feedback-kind"
+              value={k.value}
+              checked={kind === k.value}
+              onChange={() => setKind(k.value)}
+            />{" "}
+            {k.label}
+          </label>
+        ))}
+      </fieldset>
+      <label className="feedback-text">
+        <span>Your comment</span>
+        <textarea
+          ref={box}
+          rows={6}
+          maxLength={MAX_FEEDBACK}
+          value={text}
+          readOnly={sending} // what is typed during a send would be cleared unsent
+          aria-describedby="feedback-count"
+          onChange={(event) => {
+            setText(event.target.value);
+            setSent(false);
+          }}
+        />
+      </label>
+      <p id="feedback-count" className="hint">
+        {text.length} of {MAX_FEEDBACK} characters
+      </p>
+      {sent && <p role="status">Thanks, sent</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
         </p>
-        <fieldset className="feedback-kinds">
-          <legend>What is it about?</legend>
-          {KINDS.map((k) => (
-            <label key={k.value}>
-              <input
-                type="radio"
-                name="feedback-kind"
-                value={k.value}
-                checked={kind === k.value}
-                onChange={() => setKind(k.value)}
-              />{" "}
-              {k.label}
-            </label>
-          ))}
-        </fieldset>
-        <label className="feedback-text">
-          <span>Your comment</span>
-          <textarea
-            ref={box}
-            rows={6}
-            maxLength={MAX_FEEDBACK}
-            value={text}
-            readOnly={sending} // what is typed during a send would be cleared unsent
-            aria-describedby="feedback-count"
-            onChange={(event) => {
-              setText(event.target.value);
-              setSent(false);
-            }}
-          />
-        </label>
-        <p id="feedback-count" className="hint">
-          {text.length} of {MAX_FEEDBACK} characters
-        </p>
-        {sent && <p role="status">Thanks, sent</p>}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="modal-actions">
-          <span className="spacer" />
-          <button type="button" className="secondary" onClick={onClose} disabled={sending}>
-            {sent ? "Close" : "Cancel"}
-          </button>
-          <button
-            type="submit"
-            disabled={sending || trimmed === 0 || trimmed > MAX_FEEDBACK}
-          >
-            {sending ? "Sending…" : "Send"}
-          </button>
-        </div>
+      )}
+      <div className="modal-actions">
+        <span className="spacer" />
+        <button type="button" className="secondary" onClick={onClose} disabled={sending}>
+          {sent ? "Close" : "Cancel"}
+        </button>
+        <button
+          type="submit"
+          disabled={sending || trimmed === 0 || trimmed > MAX_FEEDBACK}
+        >
+          {sending ? "Sending…" : "Send"}
+        </button>
+      </div>
     </Dialog>
   );
 }

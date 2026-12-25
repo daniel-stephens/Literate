@@ -2,10 +2,29 @@
 // pointer rules every dialog shares. Escape or a click on the backdrop closes it; Tab stays inside
 // it (the page behind is not reachable while it is open, #593); the cursor starts on the heading
 // unless the caller puts it in a field.
-import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** The radio buttons of `radio`'s group among `all`, or null when it is not a grouped radio. */
+function groupOf(radio: Element | null, all: HTMLElement[]): HTMLInputElement[] | null {
+  if (!(radio instanceof HTMLInputElement) || radio.type !== "radio" || radio.name === "") return null;
+  return all.filter(
+    (other): other is HTMLInputElement =>
+      other instanceof HTMLInputElement && other.type === "radio" && other.name === radio.name && other.form === radio.form,
+  );
+}
+
+/** The places Tab stops at inside `box`, in order. A radio group is one stop, as in a browser:
+ * its checked radio, or its first when none is checked. */
+function tabStops(box: HTMLElement): HTMLElement[] {
+  const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  return all.filter((el) => {
+    const group = groupOf(el, all);
+    return group === null || el === (group.find((radio) => radio.checked) ?? group[0]);
+  });
+}
 
 interface Props {
   /** The heading, which also names the dialog for a screen reader. */
@@ -35,31 +54,47 @@ export default function Dialog({ title, wide = false, busy = false, onClose, onS
     if (!ownFocus) heading.current?.focus();
   }, [ownFocus]);
 
+  // On the window, not the box: Tab must be caught also when focus has fallen out of the dialog
+  // (the button just pressed was disabled or removed, or plain text was clicked).
   useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (!busy) onClose();
+        return;
+      }
+      if (event.key !== "Tab" || box.current === null) return;
+      const stops = tabStops(box.current);
+      const at = document.activeElement;
+      const inside = at instanceof HTMLElement && box.current.contains(at);
+      if (stops.length === 0) {
+        event.preventDefault(); // nothing to move to: the heading
+        heading.current?.focus();
+        return;
+      }
+      const [first, last] = [stops[0], stops[stops.length - 1]];
+      // a focused radio counts as its group's stop, whichever radio of the group it is
+      const group = inside ? groupOf(at, [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)]) : null;
+      const onFirst = at === first || (group?.includes(first as HTMLInputElement) ?? false);
+      const onLast = at === last || (group?.includes(last as HTMLInputElement) ?? false);
+      const onStop = inside && (stops.includes(at) || group !== null);
+      let to: HTMLElement | null = null;
+      if (!inside) {
+        to = event.shiftKey ? last : first; // from outside the dialog, back into it
+      } else if (!onStop) {
+        // on the heading, or on a control that was disabled while it had focus: the stop after
+        // it (before it for Shift+Tab), going round at the ends
+        const after = (stop: HTMLElement) => (at.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+        to = event.shiftKey ? ([...stops].reverse().find((stop) => !after(stop)) ?? last) : (stops.find(after) ?? first);
+      } else if (event.shiftKey ? onFirst : onLast) {
+        to = event.shiftKey ? last : first; // round the ends: focus never reaches the page behind
+      }
+      if (to === null) return;
+      event.preventDefault();
+      to.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, busy]);
-
-  /** Tab from the last control goes to the first, and Shift+Tab from the first (or the heading)
-   * to the last, so focus never reaches the page behind. */
-  function keepInside(event: KeyboardEvent) {
-    if (event.key !== "Tab" || box.current === null) return;
-    const stops = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    if (stops.length === 0) {
-      event.preventDefault(); // nothing to move to: stay on the heading
-      return;
-    }
-    const [first, last] = [stops[0], stops[stops.length - 1]];
-    const at = document.activeElement;
-    const inside = at instanceof HTMLElement && stops.includes(at);
-    if (event.shiftKey ? at === first || !inside : at === last) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus();
-    }
-  }
 
   const Box = onSubmit ? "form" : "div";
   return (
@@ -80,7 +115,6 @@ export default function Dialog({ title, wide = false, busy = false, onClose, onS
         data-keys="own"
         aria-labelledby={titleId}
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={keepInside}
         onSubmit={onSubmit}
       >
         <h2 id={titleId} ref={heading} tabIndex={-1}>

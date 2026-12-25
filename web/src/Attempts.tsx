@@ -111,7 +111,6 @@ function FamilyDialog({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
-
   async function start(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -162,56 +161,56 @@ function FamilyDialog({
 
   return (
     <Dialog title="Attempts" wide busy={busy} onClose={onClose}>
-        <p className="hint">
-          An attempt is a copy of the review as it stands, to try other queries, criteria or questions. Nothing done in an
-          attempt changes the review it came from.
+      <p className="hint">
+        An attempt is a copy of the review as it stands, to try other queries, criteria or questions. Nothing done in an
+        attempt changes the review it came from.
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
         </p>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {family === null ? !error && <p className="quiet">Loading the attempts…</p> : branch(tops)}
-        {canStart &&
-          (starting ? (
-            <form className="attempt-form" aria-label="Start an attempt" onSubmit={(event) => void start(event)}>
-              <label>
-                Name
-                <input aria-label="Attempt name" value={name} required maxLength={200} onChange={(e) => setName(e.target.value)} />
-              </label>
-              <label>
-                What will you try? (optional)
-                <textarea aria-label="Note" value={note} maxLength={4000} onChange={(e) => setNote(e.target.value)} />
-              </label>
-              <div className="modal-actions">
-                <span className="spacer" />
-                <button type="button" className="secondary" disabled={busy} onClick={() => setStarting(false)}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={busy || !name.trim()}>
-                  {busy ? "Starting…" : "Start"}
-                </button>
-              </div>
-            </form>
-          ) : (
+      )}
+      {family === null ? !error && <p className="quiet">Loading the attempts…</p> : branch(tops)}
+      {canStart &&
+        (starting ? (
+          <form className="attempt-form" aria-label="Start an attempt" onSubmit={(event) => void start(event)}>
+            <label>
+              Name
+              <input aria-label="Attempt name" value={name} required maxLength={200} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              What will you try? (optional)
+              <textarea aria-label="Note" value={note} maxLength={4000} onChange={(e) => setNote(e.target.value)} />
+            </label>
             <div className="modal-actions">
-              <button type="button" onClick={() => setStarting(true)}>
-                Start an attempt
-              </button>
               <span className="spacer" />
-              <button type="button" className="secondary" onClick={onClose}>
-                Close
+              <button type="button" className="secondary" disabled={busy} onClick={() => setStarting(false)}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy || !name.trim()}>
+                {busy ? "Starting…" : "Start"}
               </button>
             </div>
-          ))}
-        {!canStart && (
+          </form>
+        ) : (
           <div className="modal-actions">
+            <button type="button" onClick={() => setStarting(true)}>
+              Start an attempt
+            </button>
             <span className="spacer" />
             <button type="button" className="secondary" onClick={onClose}>
               Close
             </button>
           </div>
-        )}
+        ))}
+      {!canStart && (
+        <div className="modal-actions">
+          <span className="spacer" />
+          <button type="button" className="secondary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      )}
     </Dialog>
   );
 }

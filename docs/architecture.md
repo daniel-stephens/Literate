@@ -1124,7 +1124,10 @@ hidden by a load that worked, and a load's error goes with the next load that wo
 onSubmit>`. It draws the backdrop and the `.modal` box, names the dialog by its heading, and holds
 the rules every dialog shares. The cursor starts on the heading unless the caller places it in a
 field (`ownFocus`). Tab stays inside: from the last control to the first, and Shift+Tab from the
-first control or the heading to the last, so the page behind is never reached (#593). Escape or a
+first control or the heading to the last, so the page behind is never reached (#593). It listens on
+the window, so Tab is also caught when focus has fallen out of the dialog (the button just pressed
+was disabled or removed, or plain text was clicked); a radio group counts as one stop, as in a
+browser. Escape or a
 click on the backdrop closes it; a selection that starts inside and ends on the backdrop does not,
 and nothing closes it while `busy`. With `onSubmit` it is a form. The caller returns focus to the
 button that opened it, and renders it through a portal when it is opened from inside the header.
