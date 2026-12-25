@@ -129,6 +129,18 @@ def leaves_no_owner(slug: str, username: str) -> bool:
     )
 
 
+def only_owner_of(username: str) -> list[str]:
+    """The projects ``username`` is the last active owner of, by slug: deleting or deactivating
+    the account would leave each with no owner who can log in (#577). Locks the owners' rows
+    (call it in a transaction), as :func:`leaves_no_owner` does."""
+    owned = (
+        Membership.objects.filter(user__username=username, role=OWNER)
+        .order_by("project__slug")
+        .values_list("project__slug", flat=True)
+    )
+    return [slug for slug in owned if leaves_no_owner(slug, username)]
+
+
 def route_of(request: HttpRequest) -> str:
     """The route's path as the API declares it (``/projects/{slug}/…``), from Django's match."""
     match = request.resolver_match
