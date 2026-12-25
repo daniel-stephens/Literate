@@ -233,13 +233,27 @@ def test_two_owners_stepping_down_at_once_cannot_both_pass(backend: ApiBackend) 
     refused: dict[str, bool] = {}
     checked = threading.Event()
 
+    blocked: list[bool] = []
+
+    def waiting() -> bool:
+        """Whether some connection of this database is waiting for a row lock."""
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE wait_event_type = 'Lock' AND datname = current_database()"
+            )
+            return bool(cursor.fetchone()[0])
+
     def step_down(name: str, hold: bool) -> None:
         try:
             with transaction.atomic():
                 last = members.leaves_no_owner("demo", name)
-                if hold:  # the first keeps its transaction open while the second arrives
+                if hold:  # the first keeps its transaction open until the second is waiting
                     checked.set()
-                    time.sleep(0.5)
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline and not waiting():
+                        time.sleep(0.05)
+                    blocked.append(waiting())
                 if not last:
                     Membership.objects.filter(project__slug="demo", user__username=name).update(
                         role=members.REVIEWER
@@ -255,6 +269,7 @@ def test_two_owners_stepping_down_at_once_cannot_both_pass(backend: ApiBackend) 
     second.start()
     first.join(20)
     second.join(20)
+    assert blocked == [True]  # the second really waited on the first's lock
     assert refused == {TEST_USER: False, "ana": True}
     owners = Membership.objects.filter(project__slug="demo", role=members.OWNER)
     assert [m.user.username for m in owners] == ["ana"]
