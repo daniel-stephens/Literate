@@ -188,6 +188,7 @@ def test_the_agent_sees_protocol_databases_and_seeds(
     assert "Databases available: arxiv, openalex" in first
     assert "Truncation in each:\n- arxiv: takes a trailing * (predict*)\n" in first
     assert "- openalex: no *: a query with one is refused." in first
+    assert "Each query: at most 1000 characters." in first
     assert "- scopus: SCOPUS_API_KEY is not set" in first
     assert "PERK - long-context reasoning as test-time learning!" in first
     assert "(doi 10.48550/ARXIV.2501.15089)" in first
@@ -1134,6 +1135,8 @@ def test_the_agent_is_told_to_use_the_questions_and_name_missed_perspectives() -
     assert "replace each stem in that one query with its two or three commonest forms" in prompt
     assert "always write them with stems, whatever the databases" in prompt
     assert "prefer the query that finds too much" in prompt
+    assert "A query may be at most 1000 characters, and a longer one is sent back" in prompt
+    assert "leave out its least useful terms; do not abbreviate words or drop a concept" in prompt
     assert "Name the perspectives your queries leave out, in `perspectives`" in prompt
     for kind in PERSPECTIVE_KINDS:  # each kind the schema takes is explained
         assert f"(`{kind}`)" in prompt or f"use `{kind}`" in prompt
@@ -1177,6 +1180,47 @@ def test_a_plan_of_stemmed_core_concepts_is_stored_and_approved(
     by_database = {q.database: q.query for q in stored.queries}
     assert by_database == {"openalex": full, "arxiv": stemmed}  # the corrected plan, stems kept
     assert flow.approve_queries(by=HUMAN) == 1
+
+
+def _long_plan(length: int) -> dict[str, Any]:
+    """A plan whose OpenAlex query has ``length`` characters."""
+    words = " OR ".join(f"term{n:03d}" for n in range(200))[:length]
+    queries = [
+        {"database": "openalex", "query": words, "rationale": "Every word form."},
+        {"database": "arxiv", "query": "all:reasoning", "rationale": "Preprints."},
+    ]
+    return _output(queries=queries)
+
+
+def test_an_over_long_query_is_sent_back_and_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # #707: 1,053 characters ended a live run; the agent is told the limit and can correct it
+    from literate.core.queryplan import MAX_QUERY, QUERY_AGENT_OUTPUT_SCHEMA, plan_from_yaml
+    from literate.runtime.base import validate_output
+
+    assert MAX_QUERY == 1000
+    problem = validate_output(_long_plan(1053), QUERY_AGENT_OUTPUT_SCHEMA)
+    assert problem is not None
+    assert "queries/0/query: has 1053 characters, needs at most 1000" in problem
+    outcome, runtime, _ = _run(
+        flow, tracker, FakeTurn.final(_long_plan(1053)), FakeTurn.final(_long_plan(1000))
+    )
+    assert outcome.ok and len(runtime.tasks) == 1 and flow.machine.status == "awaiting_review"
+    latest = flow.store.read_latest("query_plan")
+    assert latest is not None
+    assert len(plan_from_yaml(latest[1]).queries[0].query) == 1000
+
+
+def test_a_query_never_shortened_fails_the_checkpoint_with_its_length(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    turns = [FakeTurn.final(_long_plan(1053)) for _ in range(4)]  # more than the corrections
+    outcome, _, _ = _run(flow, tracker, *turns)
+    assert not outcome.ok and outcome.stop_reason == "invalid_output"
+    assert outcome.reason is not None
+    assert "queries/0/query: has 1053 characters, needs at most 1000" in outcome.reason
+    assert flow.machine.status == "failed" and flow.store.read_latest("query_plan") is None
 
 
 def test_the_truncation_rules_name_the_database_and_cover_every_one() -> None:

@@ -30,6 +30,7 @@ from literate.core.flow import (
 from literate.core.machine import TransitionError, require_human
 from literate.core.models import Event, PaperRecord, SearchRun
 from literate.core.queryplan import (
+    MAX_QUERY,
     QUERY_AGENT_OUTPUT_SCHEMA,
     Concept,
     PilotCheck,
@@ -100,6 +101,8 @@ cannot approve anything.
    one query with its two or three commonest forms (predict OR prediction OR predicting), not
    every form; there a * is refused or read as a letter. Do the same for a stem shorter than a
    database's least length (PubMed wants four letters before the *: bug OR bugs, not bug*).
+   A query may be at most {max_query} characters, and a longer one is sent back: when one would
+   pass that, leave out its least useful terms; do not abbreviate words or drop a concept.
    A systematic search must not miss relevant papers: when in doubt, prefer the query that finds
    too much, since screening removes the rest. Give a short rationale for each query; the person
    edits them before approving.
@@ -116,7 +119,7 @@ cannot approve anything.
    queries; if you find none, leave the list empty and say so in the notes.
 
 If notes from the reviewer are present, the previous plan was sent back: address every note.
-Submit the plan with submit_output."""
+Submit the plan with submit_output.""".replace("{max_query}", str(MAX_QUERY))
 
 
 class SearchOutcome(BaseModel):
@@ -600,6 +603,7 @@ def _first_message(
     if ready:
         notes = [f"- {name}: {TRUNCATION[name]}" for name in ready if name in TRUNCATION]
         parts.append("Truncation in each:\n" + "\n".join(notes))
+        parts.append(f"Each query: at most {MAX_QUERY} characters.")
     if skipped:
         parts.append("Databases that cannot run here:\n" + "\n".join(skipped))
     if seeds:

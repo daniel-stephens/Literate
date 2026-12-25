@@ -2078,7 +2078,10 @@ Not every database takes a `*`. `TRUNCATION` (`stages/search.py`) says for each 
 search does; the agent's first message lists it under "Truncation in each" for the available
 databases, and `truncation_rules` (part of `plan_rules`, the run's output rules) sends back a
 plan whose query for OpenAlex, Semantic Scholar or Crossref holds a `*`, asking for the word forms
-in full. The concepts' terms keep their stems. The replication eval runs with no database
+in full. The concepts' terms keep their stems. The same message and the prompt state the query
+length limit (`MAX_QUERY`, 1,000 characters; #707): a longer query was always sent back as a schema
+breach, but the agent was not told the limit before it wrote and could use up its corrections
+(`MAX_CORRECTIONS`) on it. The replication eval runs with no database
 available, so it does not exercise this rule; the fake-runtime tests do.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
