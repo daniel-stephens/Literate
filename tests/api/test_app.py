@@ -18,7 +18,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.models import ChatMessage, Event, PageText, PaperRecord
 from literate.core.store import ProjectStore
-from tests.api.backends import ApiBackend
+from tests.api.backends import TEST_USER, ApiBackend
 
 HUMAN = "dana"
 PROTOCOL = "review_question: Why\nquestions:\n- {id: Q1, text: How}\n"
@@ -713,3 +713,41 @@ def test_progress_of_a_checkpoint(backend: ApiBackend, client: TestClient) -> No
     # a read: a read-only member may ask
     backend.own("demo", "rita", "read-only")
     assert backend.client(user="rita").get("/projects/demo/progress/filter").status_code == 200
+
+
+def test_the_protocols_versions_and_one_versions_text(
+    backend: ApiBackend, client: TestClient
+) -> None:
+    _new(client)
+    assert client.get("/projects/demo/protocol/versions").json() == {"in_force": 0, "versions": []}
+    assert client.get("/projects/demo/protocol/versions/1").status_code == 404
+    client.post("/projects/demo/checkpoints/project/approve", json={"by": HUMAN})
+    url = "/projects/demo/checkpoints/scoping/protocol"
+    assert client.put(url, json={"by": HUMAN, "text": PROTOCOL}).status_code == 200
+    client.post("/projects/demo/checkpoints/scoping/approve", json={"by": HUMAN})
+    listed = client.get("/projects/demo/protocol/versions").json()
+    assert listed["in_force"] == 1 and [v["version"] for v in listed["versions"]] == [1]
+    (version,) = listed["versions"]
+    assert version["in_force"] and version["adopted"] and version["written"]
+    assert version["edited"]["by"] == TEST_USER and version["adopted_by"]["by"] == TEST_USER
+    assert version["counts_now"] == {"screening": True, "answers": "all", "questions": ["Q1"]}
+    assert version["records"]["screening"] == {"agent": 0, "people": 0}
+    one = client.get("/projects/demo/protocol/versions/1").json()
+    assert one["version"] == 1 and one["text"].startswith("review_question: Why\n")
+    assert one["text"] == backend.open("demo").read_version("protocol", 1)
+    assert one["protocol"]["review_question"] == "Why"
+    # a version whose text cannot be read as a protocol still gives its text
+    backend.open("demo").write_version("protocol", "not: [a protocol")
+    broken = client.get("/projects/demo/protocol/versions/2")
+    assert broken.status_code == 200 and broken.json()["protocol"] is None
+    assert broken.json()["text"] == "not: [a protocol"
+    assert [
+        v["version"] for v in client.get("/projects/demo/protocol/versions").json()["versions"]
+    ] == [1, 2]
+    # unknown versions, and reads for a read-only member
+    assert client.get("/projects/demo/protocol/versions/9").status_code == 404
+    assert client.get("/projects/demo/protocol/versions/x").status_code == 422
+    backend.own("demo", "rita", "read-only")
+    reader = backend.client(user="rita")
+    assert reader.get("/projects/demo/protocol/versions").status_code == 200
+    assert reader.get("/projects/demo/protocol/versions/1").status_code == 200
