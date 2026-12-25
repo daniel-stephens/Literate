@@ -415,6 +415,31 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
     expect(card).not.toContainElement(screen.getByRole("alert"));
   });
 
+  it("shows a refused correction beside its open form, and Next leaves it behind", async () => {
+    // review of #746, R1-3: no route for the save, so the server refuses it
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q2 for LongBench paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Correct" }));
+    const form = within(panel).getByRole("form", { name: "Your answer" });
+    await userEvent.selectOptions(within(form).getByLabelText("Answer"), "Other");
+    await userEvent.click(within(form).getByRole("button", { name: "Save my answer" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(/unexpected/);
+    expect(within(panel).getByRole("form", { name: "Your answer" })).toBeInTheDocument(); // the form is still open
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a refused Not reported in the panel", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const panel = await openCell(/^Q1 for Second paper/);
+    await userEvent.click(within(panel).getByRole("button", { name: "Not reported" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(/unexpected/);
+  });
+
   it("does not carry a refusal over to another answer's evidence", async () => {
     server("awaiting_review", ANSWERED);
     const grid = await open();
