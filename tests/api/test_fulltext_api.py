@@ -94,9 +94,8 @@ def test_a_studys_primary_report_is_given_after_it_moves(
     link(["inc", "exc"], "exc")
     after = rows()
     assert after["inc"] == ("exc", "exc")
-    assert after["uns"][0] == after["nopdf"][0] == "inc"  # the id stays
-    moved = after["uns"][1]
-    assert moved in ("uns", "nopdf") and after["nopdf"][1] == moved  # and names a report it holds
+    # the id stays, and the first remaining report in link order is the primary one now
+    assert after["uns"] == after["nopdf"] == ("inc", "uns")
 
 
 def test_a_hidden_title_and_abstract_verdict_is_in_no_count(

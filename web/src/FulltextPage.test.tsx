@@ -359,6 +359,10 @@ describe("the Full text step (H8-3)", () => {
     expect(study).toHaveTextContent("One of 2 reports");
     expect(study).toHaveTextContent("Primary report: Preprint version.");
     expect(study).not.toHaveTextContent("Agent excluded"); // p-a is no longer of this study
+    // the link form starts from the study as it is: its current primary chosen, nothing to save
+    await userEvent.click(within(study).getByRole("button", { name: "Link to study" }));
+    expect(screen.getByRole("radio", { name: "Preprint version" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Link the reports" })).toBeDisabled();
   });
 
   it("reads a server that does not send the primary report as before", async () => {
