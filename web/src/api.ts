@@ -714,7 +714,12 @@ export interface AppraisalEarlier {
   judgement: string;
   reason: string;
   quote: string | null;
+  /** The report the quote and page belong to: a study can have several, and it may not be the
+   * one the new draft cites. */
+  paper_id: string | null;
   page: number | null;
+  /** How the earlier quote checked against that report. */
+  quote_check: "exact" | "fuzzy" | "wrong_page" | "not_found" | null;
   by: string;
   /** ISO time it was made. */
   at: string;

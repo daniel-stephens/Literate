@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CHECK_WORDS } from "./reviewView";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AppraisalPage from "./AppraisalPage";
 import StageView from "./StageView";
@@ -430,7 +431,7 @@ describe("Appraisal page", () => {
   });
 
   it("shows a person's judgement from before a send-back beside the agent's new draft, to start from (#395)", async () => {
-    const before = { judgement: "no", reason: "No control group is described.", quote: null, page: null, by: "lee", at: "2026-12-20T10:00:00Z", confirmed: false };
+    const before = { judgement: "no", reason: "No control group is described.", quote: null, paper_id: null, page: null, quote_check: null, by: "lee", at: "2026-12-20T10:00:00Z", confirmed: false };
     const redone = {
       tool: TOOL,
       studies: [
@@ -472,7 +473,7 @@ describe("Appraisal page", () => {
   });
 
   it("shows the earlier judgement of an item the agent could not judge this time, and one the person had confirmed (#395)", async () => {
-    const agreed = { judgement: "yes", reason: "The paper says so.", quote: "We ran a controlled experiment", page: 1, by: "lee", at: "2026-12-20T10:00:00Z", confirmed: true };
+    const agreed = { judgement: "yes", reason: "The paper says so.", quote: "We ran a controlled experiment", paper_id: "p-long", page: 1, quote_check: "exact", by: "lee", at: "2026-12-20T10:00:00Z", confirmed: true };
     const redone = {
       tool: TOOL,
       studies: [
@@ -496,6 +497,24 @@ describe("Appraisal page", () => {
     const form = within(panel).getByRole("form", { name: "Your judgement" });
     expect(within(form).getByLabelText("Judgement")).toHaveValue("yes");
     expect(within(form).getByLabelText(/Quote/)).toHaveValue("We ran a controlled experiment");
+  });
+
+  it("cites the report an earlier quote came from, and says when that quote was not found (#395)", async () => {
+    const other = { judgement: "yes", reason: "The companion paper says so.", quote: "a claim nobody can find", paper_id: "p-two", page: 2, quote_check: "not_found", by: "lee", at: "2026-12-20T10:00:00Z", confirmed: false };
+    const redone = { tool: TOOL, studies: [study("p-long", [judgement("p-long", "4", { earlier: other })], { report_ids: ["p-long", "p-two"] })] };
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, redone);
+    await open();
+    const panel = await openCell(/^4 for Long study/);
+    const was = within(panel).getByRole("region", { name: "The judgement before this draft" });
+    expect(within(was).getByText(/a claim nobody can find/)).toHaveTextContent("p. 2, Second study"); // not the draft's report
+    expect(was).toHaveTextContent(`${CHECK_WORDS.not_found} when it was checked against that report.`);
+    await userEvent.click(within(was).getByRole("button", { name: "Start from it" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Save my judgement" }));
+    await waitFor(() =>
+      expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([
+        { by: "dana", study: "p-long", item: "4", judgement: "yes", reason: "The companion paper says so.", quote: "a claim nobody can find", paper: "p-two", page: 2 },
+      ]),
+    );
   });
 
   it("corrects a study's design with a reason", async () => {

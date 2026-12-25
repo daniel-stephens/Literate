@@ -2403,8 +2403,8 @@ judgement (`…/override`); **Correct design** on a row posts `…/appraisal/des
 After a send-back the agent's new run replaces every item, so a person's earlier judgement is no
 longer current. Where the view gives one (`earlier` on a judgement or a `needs_person` item, #395),
 the panel shows it beside the agent's draft under "Before this draft": the answer, who made it and
-when, whether it was their own or a confirmation, its reason and quote, and whether the new draft
-agrees. **Start from it** fills the person's own form with it; nothing is recorded until they save.
+when, whether it was their own or a confirmation, its reason and quote (with the report it came
+from when that is not the draft's, and how the quote checked), and whether the new draft agrees. **Start from it** fills the person's own form with it; nothing is recorded until they save.
 It is shown only beside an agent's draft, and not at all when an older server sends no `earlier`.
 
 ## Full-text screening (`literate.core.fulltext`, `literate.stages.fulltext`, H8-3a)

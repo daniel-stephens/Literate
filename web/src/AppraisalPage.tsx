@@ -575,6 +575,7 @@ function JudgementPanel({
   // what a person had decided before the send-back, shown only beside the agent's new draft (#395)
   const earlier = isOpen(record) ? (record.earlier ?? null) : null;
   const earlierLabel = earlier ? (tool.answers.find((a) => a.id === earlier.judgement)?.label ?? earlier.judgement) : "";
+  const earlierReport = earlier?.paper_id ?? null;
   const sameAnswer = earlier !== null && !gap && earlier.judgement === record.judgement;
   const needsQuote = editing ? tool.answers.find((a) => a.id === editing.judgement)?.needs_quote ?? false : false;
   const ready =
@@ -684,8 +685,19 @@ function JudgementPanel({
                 <p>{earlier.reason}</p>
                 {earlier.quote !== null && (
                   <blockquote className="quote">
-                    “{earlier.quote}”<span className="hint"> p. {earlier.page}</span>
+                    “{earlier.quote}”
+                    <span className="hint">
+                      {" "}
+                      p. {earlier.page}
+                      {earlierReport !== null && earlierReport !== record.paper_id ? `, ${papers.get(earlierReport)?.title ?? earlierReport}` : ""}
+                    </span>
                   </blockquote>
+                )}
+                {earlier.quote !== null && earlier.quote_check && (
+                  <p className={`check-line ${earlier.quote_check}`}>
+                    <span className={`qc ${earlier.quote_check}`}>{CHECK_WORDS[earlier.quote_check]}</span> when it was checked
+                    against that report.
+                  </p>
                 )}
                 {editable && (
                   <button
@@ -694,6 +706,8 @@ function JudgementPanel({
                     disabled={!named || busy}
                     onClick={() => {
                       setRefused(null);
+                      // the quote belongs to the report it was taken from, which the save cites
+                      if (earlier.quote !== null && earlierReport !== null) setReport(earlierReport);
                       setEditing({ judgement: earlier.judgement, reason: earlier.reason, quote: earlier.quote ?? "", page: earlier.page ?? shownPage });
                     }}
                   >
