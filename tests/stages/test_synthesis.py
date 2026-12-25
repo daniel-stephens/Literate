@@ -335,3 +335,103 @@ def test_the_approval_check_reads_the_rendered_citations(flow: ProjectFlow) -> N
     report = render_report(synthesis, flow.store, PROTOCOL)
     assert report_cited(flow.store, report) == cited_papers(synthesis, ["p-long", "p-two"])
     assert report_cited(flow.store, report) == ["p-long", "p-two"]
+
+
+def _single(qid: str, name: str | None) -> dict[str, Any]:
+    """A per-question call's output: one question, with one theme named ``name`` (or none)."""
+    themes = [{"name": name, "description": f"{name} in detail.", "papers": ["p-long", "p-two"]}]
+    question = {
+        "question_id": qid,
+        "summary": f"{qid} at length.",
+        "themes": themes if name else [],
+    }
+    return {"overview": "One question.", "questions": [question]}
+
+
+def _script(**names: str | None) -> Any:
+    """A fake script that answers by what the call asks: a per-question call (one question in the
+    message) gets that question's own output, the whole-review call gets ``_output()``. ``names``
+    overrides a question's theme name; ``None`` gives no theme, ``"fail"`` an API failure."""
+
+    def turn(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        asked = [q for q in ("Q1", "Q2", "Q3") if f"\n{q} [" in first]
+        if len(asked) != 1:
+            return FakeTurn.final(_output())
+        name = names.get(asked[0], f"Detailed {asked[0]}")
+        return (
+            FakeTurn.failure("HTTP 500")
+            if name == "fail"
+            else FakeTurn.final(_single(asked[0], name))
+        )
+
+    return turn
+
+
+def _run_script(flow: ProjectFlow, script: Any, **kw: Any) -> Any:
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime(script, tracker, model="fake-1")
+    return run_synthesis(flow, runtime, tracker, **kw), runtime
+
+
+def test_per_question_synthesis_puts_each_questions_own_synthesis_in_the_report(
+    flow: ProjectFlow,
+) -> None:
+    outcome, runtime = _run_script(flow, _script(), per_question=True)
+    assert outcome.ok and (outcome.questions, outcome.themes) == (3, 3)
+    assert len(runtime.tasks) == 4 and len(_events(flow, AGENT_RUN)) == 4
+    for n, qid in enumerate(("Q1", "Q2", "Q3")):  # each call sees its own question only
+        asked = runtime.tasks[n].messages[0].content
+        assert f"\n{qid} [" in asked and sum(f"\nQ{k} [" in asked for k in (1, 2, 3)) == 1
+    last = runtime.tasks[3].messages[0].content
+    assert "<written>" in last and "- Detailed Q2: Detailed Q2 in detail." in last
+    assert all(f"\nQ{k} [" in last for k in (1, 2, 3))  # the whole-review call sees every answer
+    report = flow.store.read_version("report", 1)
+    assert all(f"Detailed Q{k}" in report for k in (1, 2, 3))
+    assert "Shared benchmark" not in report  # the whole-review call's Q1 entry is replaced
+    assert "Two papers, one benchmark." in report  # its overview is kept
+    spent = sum(e.data["cost_usd"] for e in _events(flow, AGENT_RUN))
+    assert outcome.cost_usd == pytest.approx(spent)
+
+
+def test_a_failed_question_call_is_recorded_and_the_whole_review_entry_stands(
+    flow: ProjectFlow,
+) -> None:
+    outcome, _ = _run_script(flow, _script(Q2=None), per_question=True)  # Q2 cites no paper
+    assert outcome.ok
+    (failed,) = _events(flow, "synthesis.question_failed")
+    assert failed.data["question_id"] == "Q2" and "cites none" in failed.data["reason"]
+    report = flow.store.read_version("report", 1)
+    assert "Detailed Q1" in report and "Detailed Q3" in report and "Code is released." in report
+
+
+def test_a_runtime_error_in_a_question_call_fails_the_checkpoint(flow: ProjectFlow) -> None:
+    outcome, runtime = _run_script(flow, _script(Q2="fail"), per_question=True)
+    assert not outcome.ok and outcome.stop_reason == "error" and "HTTP 500" in outcome.reason
+    assert flow.machine.status == "failed" and flow.store.read_latest("report") is None
+    assert len(runtime.tasks) == 2  # Q1, then Q2 stops the run before the whole-review call
+
+
+def test_the_switch_turns_per_question_synthesis_on(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outcome, runtime = _run_script(flow, _script())
+    assert outcome.ok and len(runtime.tasks) == 1  # off by default
+    flow.send_back("synthesis", "again", by=HUMAN)
+    monkeypatch.setenv("LITERATE_SYNTHESIS_PER_QUESTION", "1")
+    outcome, runtime = _run_script(flow, _script())
+    assert outcome.ok and len(runtime.tasks) == 4
+
+
+def test_category_and_yes_no_questions_come_with_a_tally(flow: ProjectFlow) -> None:
+    _, runtime = _run(flow, FakeTurn.final(_output()))
+    first = runtime.tasks[0].messages[0].content
+    assert (
+        "Q2 [yes_no]: Is the code released?\nTally: yes: 1; not reported or no answer: 1" in first
+    )
+    assert "Q3 [category]: Which task family?\nTally: QA: 1; not reported or no answer: 1" in first
+    assert "Q1 [text]: Which benchmark is used?\n- " in first  # a text question has no tally
+    system = " ".join(runtime.tasks[0].system.split())
+    assert "Synthesise; do not list." in system
+    assert "A theme is a finding, not a topic heading" in system
+    assert "Put a paper's id right after the statement it supports" in system

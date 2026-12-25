@@ -16,13 +16,16 @@ written: the reason then names the version left behind. The person signs off by 
 from __future__ import annotations
 
 import logging
+import os
+from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.core.answers import final_answers
+from literate.core.answers import FinalAnswer, final_answers
 from literate.core.decisions import included_papers
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
+from literate.core.models import Event
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.store_api import Store
 from literate.core.synthesis import (
@@ -49,6 +52,10 @@ MAX_INPUT_CHARS = 80_000
 """Characters of answers and notes put in the agent's first message."""
 MAX_REPORT_CHARS = 20_000
 """Characters of the latest report shown after a send-back."""
+PER_QUESTION_ENV = "LITERATE_SYNTHESIS_PER_QUESTION"
+"""Set to ``1`` to synthesise each extract question in a call of its own (#712)."""
+QUESTION_FAILED = "synthesis.question_failed"
+"""The event a per-question synthesis call leaves when its output cannot be used."""
 
 _log = logging.getLogger(__name__)
 
@@ -60,8 +67,19 @@ You cannot approve anything.
 Write a short overview, then for every question listed below, by its id: a summary of what the
 papers say; themes (patterns shared by papers, each naming the papers by id); gaps (what the papers
 do not address); and contradictions (where papers disagree, each naming at least two papers). Every
-question that papers answer needs at least one theme. Whenever you mention a paper in any text,
-write its id (for example "(p-1a2b3c4d5e6f)"); the report turns ids into citations. A
+question that papers answer needs at least one theme.
+Synthesise; do not list. A summary says how many of the papers give each kind of answer and what
+the weight of the evidence is; where a "Tally" line is given under a question, use its counts. A
+theme is a finding, not a topic heading: say what the papers found, how many papers support it, and
+give the concrete details the answers and quotes hold (the measures and instruments used, sample
+sizes, figures, the direction of an effect). Put a paper's id right after the statement it
+supports, not in one list at the end of the theme. Prefer several precise themes to a few broad
+ones; a theme that fits almost any set of papers on the subject is too broad. For a contradiction,
+say what differs between the papers that may explain it (design, population, task, measure) when
+the answers show it. A gap is something the answers show to be missing or rare, such as a kind of
+answer that no paper or only one paper gives, not a general wish for more research.
+Whenever you mention a paper in any text, write its id (for example "(p-1a2b3c4d5e6f)"); the
+report turns ids into citations. A
 gap question has no per-paper answers: answer it by looking across all the papers' answers (what
 is missing, understudied or disputed). If research questions are listed, answer each one by its
 id in research_questions, drawing on the findings of the questions that serve it. Base every
@@ -104,8 +122,14 @@ def run_synthesis(
     model: str | None = None,
     max_turns: int = 6,
     seed: int | None = None,
+    per_question: bool | None = None,
 ) -> SynthesisOutcome:
     """Have the agent synthesise the final answers, write the report and submit ``synthesis``.
+
+    ``per_question`` (``None``: on when :data:`PER_QUESTION_ENV` is ``1``) first synthesises each
+    extract question in a call of its own (:func:`question_syntheses`), then makes the usual call
+    for the overview, the gap questions and the research questions with those syntheses shown, and
+    puts the detailed ones in the report. It needs a protocol with at least two extract questions.
 
     Raises:
         TransitionError: the project is not at ``synthesis``, ``synthesis`` awaits review or is
@@ -139,12 +163,25 @@ def run_synthesis(
             ),
         )
         return _write_and_submit(flow, protocol, empty, "no_papers", None, version)
+    if per_question is None:
+        per_question = os.environ.get(PER_QUESTION_ENV) == "1"
+    detailed: dict[str, QuestionSynthesis] = {}
+    spent = 0.0
+    if per_question and len(protocol.extract_questions) > 1:
+        detailed, spent, stopped = question_syntheses(
+            flow, runtime, tracker, protocol, included, model=model, max_turns=max_turns, seed=seed
+        )
+        if stopped is not None:
+            return _fail(flow, stopped.stop_reason, f"{stopped.stop_reason}: {stopped.error}", stopped)
+    content = synthesis_message(store, protocol, request)
+    if detailed:
+        content += "\n\n" + _detailed_block(detailed)
     task, tools = build_task(
         store,
         CHECKPOINT,
         SYSTEM_PROMPT,
         tracker,
-        messages=[Message(role="user", content=synthesis_message(store, protocol, request))],
+        messages=[Message(role="user", content=content)],
         output_schema=synthesis_output_schema(protocol),
         output_rules=synthesis_output_rules(protocol, included),
         model=model,
@@ -167,7 +204,95 @@ def run_synthesis(
         synthesis = synthesis_from_output(result.output, protocol, set(included))
     except SynthesisError as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
-    return _write_and_submit(flow, protocol, synthesis, result.stop_reason, result, version)
+    if detailed:  # the report carries each question's own, more detailed synthesis
+        synthesis = synthesis.model_copy(
+            update={"questions": tuple(detailed.get(q.question_id, q) for q in synthesis.questions)}
+        )
+    outcome = _write_and_submit(flow, protocol, synthesis, result.stop_reason, result, version)
+    return outcome.model_copy(update={"cost_usd": outcome.cost_usd + spent})
+
+
+def question_syntheses(
+    flow: ProjectFlow,
+    runtime: AgentRuntime,
+    tracker: CostTracker,
+    protocol: Protocol,
+    included: Sequence[str],
+    *,
+    model: str | None = None,
+    max_turns: int = 6,
+    seed: int | None = None,
+) -> tuple[dict[str, QuestionSynthesis], float, AgentResult | None]:
+    """Synthesise each extract question of ``protocol`` in an agent call of its own.
+
+    One call for every question leaves each little room: asked one question at a time, the agent
+    writes more themes and more of the detail the answers hold. A question whose call fails on its
+    output is left out and recorded (``synthesis.question_failed``): the report then carries the
+    whole-review call's entry for it. A runtime error or a spent budget stops the run.
+
+    Returns:
+        The syntheses by question id, what the calls cost, and the result that stopped the run
+        (``None`` when none did).
+    """
+    store = flow.store
+    done: dict[str, QuestionSynthesis] = {}
+    cost = 0.0
+    for question in protocol.extract_questions:
+        single = protocol.model_copy(update={"questions": (question,), "research_questions": ()})
+        task, tools = build_task(
+            store,
+            CHECKPOINT,
+            SYSTEM_PROMPT,
+            tracker,
+            messages=[Message(role="user", content=synthesis_message(store, single))],
+            output_schema=synthesis_output_schema(single),
+            output_rules=synthesis_output_rules(single, included),
+            model=model,
+            max_turns=max_turns,
+            max_output_tokens=8192,
+            seed=seed,
+            by=AGENT_ID,
+        )
+        result, usage_known = run_agent(runtime, task, tools, tracker)
+        record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
+        cost += result.cost_usd
+        reason: str | None = None
+        if not result.ok:
+            if result.stop_reason not in ("invalid_output", "max_turns"):
+                return done, cost, result
+            reason = f"{result.stop_reason}: {result.error}"
+        else:
+            try:
+                done[question.id] = synthesis_from_output(
+                    result.output, single, set(included)
+                ).questions[0]
+            except SynthesisError as exc:
+                reason = f"invalid_output: {exc}"
+        if reason is not None:
+            store.append(
+                "events",
+                Event(
+                    kind=QUESTION_FAILED,
+                    stage=CHECKPOINT,
+                    by=AGENT_ID,
+                    data={"question_id": question.id, "reason": shorten(reason)},
+                ),
+            )
+    return done, cost, None
+
+
+def _detailed_block(detailed: dict[str, QuestionSynthesis]) -> str:
+    """The per-question syntheses already written, for the whole-review call to build on."""
+    lines = [
+        "A synthesis of each of these questions is already written and goes into the report as it "
+        "is. Base the overview, the gap questions and the research questions on them, and keep "
+        "your own entry for each of these questions to a short summary and one theme:"
+    ]
+    for qid, one in detailed.items():
+        lines.append(f"{qid}: {one.summary}")
+        lines.extend(f"- {theme.name}: {theme.description}" for theme in one.themes)
+        lines.extend(f"- contradiction: {c.description}" for c in one.contradictions)
+    return f"<written>\n{data_text(chr(10).join(lines))}\n</written>"
 
 
 def synthesis_message(store: Store, protocol: Protocol, request: str = "") -> str:
@@ -216,6 +341,9 @@ def synthesis_message(store: Store, protocol: Protocol, request: str = "") -> st
             else:
                 lines.append(head + "not reported")
         title = f"{question.id} [{question.answer_type}]: {question.text}"
+        tally = _tally([answers.get(p, {}).get(question.id) for p in papers])
+        if question.answer_type in ("category", "yes_no") and tally:
+            title += f"\nTally: {tally}"
         blocks.append(_capped(title, lines, share, "papers"))
     if notes:
         blocks.append(_capped("Notes on papers (from the person):", notes, share, "notes"))
@@ -240,6 +368,23 @@ def synthesis_message(store: Store, protocol: Protocol, request: str = "") -> st
             f"<report>\n{data_text(previous.rstrip())}{cut}\n</report>"
         )
     return "\n\n".join(parts)
+
+
+def _tally(finals: Sequence[FinalAnswer | None]) -> str:
+    """How many papers give each answer, most frequent first, then those not reported or with no
+    answer: counted here so the agent states the distribution instead of estimating it."""
+    counts: dict[str, int] = {}
+    missing = 0
+    for final in finals:
+        if final is None or not final.answer.found:
+            missing += 1
+        else:
+            value = " ".join(final.answer.answer.split())
+            counts[value] = counts.get(value, 0) + 1
+    parts = [f"{value}: {n}" for value, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    if parts and missing:
+        parts.append(f"not reported or no answer: {missing}")
+    return "; ".join(parts)
 
 
 def _capped(title: str, lines: list[str], share: int, what: str) -> str:

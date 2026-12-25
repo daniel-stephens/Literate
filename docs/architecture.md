@@ -1789,7 +1789,19 @@ none (H6-19). The task's `output_rules` (`synthesis_output_rules(protocol, inclu
 exactly one entry per question and per research question, by id, and citations of included papers
 only, so a breach gets a correction turn with the reason; the run has 6 turns.
 `synthesis_from_output` stays the final check. The prompt asks for a theme for every question
-that papers answer and for a paper's id wherever a paper is named. A valid synthesis is rendered with
+that papers answer and for a paper's id wherever a paper is named. It also asks for findings, not
+topic headings: how many papers support a theme, the concrete details the answers hold, each paper's
+id right after the statement it supports, what may explain a contradiction, and gaps the answers
+show. A category or yes/no question carries a `Tally` line counted by code (#712).
+
+With `per_question=True`, or `LITERATE_SYNTHESIS_PER_QUESTION=1` in the environment (off by
+default), a protocol with two or more extract questions is synthesised in a call per extract
+question first (`question_syntheses`, each on a copy of the protocol holding that one question),
+then in the usual whole-review call, whose message also holds those syntheses inside `<written>`
+tags. The report carries each question's own synthesis and the whole-review call's overview, gap
+questions and research questions. A per-question call whose output cannot be used leaves a
+`synthesis.question_failed` event and the whole-review call's entry stands; a runtime error or a
+spent budget fails the checkpoint (#712). A valid synthesis is rendered with
 `render_report` (which turns each included paper's id written in the prose, overview, summaries,
 gaps, theme and contradiction descriptions and research question answers, into its `[key]`, a
 list of ids in parentheses or brackets into one `[k1; k2]`, and lists those papers in Evidence and
