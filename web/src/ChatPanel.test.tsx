@@ -201,7 +201,13 @@ describe("ChatPanel", () => {
     });
     expect(await screen.findByText("Should multimodal documents count?")).toBeInTheDocument();
     expect(screen.queryByTestId("running")).not.toBeInTheDocument();
-    expect(screen.getByText(/Ask for changes and the agent revises the draft/)).toBeInTheDocument();
+    // with a draft to check the panel names the agent, and says at its foot where the decision is
+    expect(screen.getByRole("heading", { name: "Scoping agent" })).toBeInTheDocument();
+    expect(screen.getByText("Revises the draft when you ask")).toBeInTheDocument();
+    expect(screen.getByText("The draft is ready. Approve it or send it back on the left.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Chat" })).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("checking");
+    expect(screen.getByRole("button", { name: "Explore" })).toBeInTheDocument(); // still offered
     vi.useRealTimers();
   });
 
