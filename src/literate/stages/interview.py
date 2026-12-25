@@ -98,8 +98,10 @@ ANSWER_EDITED = "scoping.answer_edited"
 """The event recording that the person changed one of their earlier answers in the chat:
 ``data.time`` names the answer, ``data.previous`` and ``data.text`` its old and new wording. The
 conversation is not rewound: a note at the end says what changed, and the agent replies to it."""
-EDIT_NOTE = "I changed an earlier answer to: "
-"""How the note about an edited answer begins in the chat."""
+EDIT_NOTE = "I changed my earlier answer "
+"""How the note about an edited answer begins in the chat. The note gives the old and the new
+wording (:func:`_edit_note`), so every later reader of the conversation (the next turns, the
+drafting agent, Explore) can tell which answer changed."""
 SUMMARY_EDITED = "scoping.summary_edited"
 """The event recording that the person changed a line of the summary: ``data`` has the whole new
 summary, the line's label, its previous value and its new value (``None``: removed)."""
@@ -352,15 +354,14 @@ def scoping_interview(
         target = next((m for m in shown if m.time == edit and _is_editable(m)), None)
         if target is None:
             raise EditError("there is no answer of yours at that time to change")
-        posted_text = f"{EDIT_NOTE}\u201c{text}\u201d"
-        said_to_agent = (
-            f"I changed my earlier answer \u201c{target.text}\u201d to: \u201c{text}\u201d"
-        )
+        posted_text = said_to_agent = _edit_note(target.text, text)
         edited = Event(
             kind=ANSWER_EDITED,
             stage=CHECKPOINT,
             by=by,
-            data={"time": edit.isoformat(), "previous": target.text, "text": text},
+            # the answer's own time as stored, so the chat as shown finds it whatever offset
+            # the request wrote the same instant in
+            data={"time": target.time.isoformat(), "previous": target.text, "text": text},
         )
     history = _scoping_chat(store)
     documents = attachments_text(store)
@@ -372,6 +373,9 @@ def scoping_interview(
     summary = _latest_understanding(log)
     if summary:
         system += "\n\n# What you have understood so far\n" + _lines(summary)
+    removed = _removed_labels(log)
+    if removed:
+        system += "\n\n# Lines the person removed from your summary\n" + _removed_text(removed)
     turns = _turns_asked(events)
     check_in = _must_check_in(turns)
     system += "\n\n# Questions so far\n" + _count_text(turns, check_in)
@@ -440,7 +444,7 @@ def scoping_interview(
             example = example or events[-1].data.get("pending_example")
         # the person's answers as they now read, this turn's included
         changes = [*recorded, edited] if edited is not None else recorded
-        said = [m.text for m in _shown(store.read("chat"), changes) if _is_answer(m)]
+        said = [m.text for m in _shown(store.read("chat"), changes) if _is_editable(m)]
         # a line the person wrote themselves stays marked as theirs while the agent keeps it
         theirs = {(i.label, i.value) for i in summary if i.edited}
         items = tuple(
@@ -544,10 +548,15 @@ def edit_understanding(
     if not label:
         raise ValueError("say which line of the summary to change")
     current = latest_understanding(flow.store)
-    previous = next((i for i in current if i.label == label), None)
+    # the agent's label may be spaced otherwise: it is the same line
+    previous = next((i for i in current if " ".join(i.label.split()) == label), None)
     if previous is None and not value:
         raise ValueError(f"the summary has no line {label!r} to remove")
-    mine = UnderstoodItem(label=label, value=value, edited=True)
+    if previous is None and len(current) >= MAX_ITEMS:
+        raise ValueError(
+            f"the summary holds at most {MAX_ITEMS} lines: change or remove one to add another"
+        )
+    mine = UnderstoodItem(label=previous.label if previous else label, value=value, edited=True)
     if previous is None:
         items = (*current, mine)
     else:
@@ -567,6 +576,38 @@ def edit_understanding(
         ),
     )
     return items
+
+
+def _removed_labels(log: list[Event]) -> list[str]:
+    """The labels the person removed from the summary and that have not come back, oldest first,
+    from the interview's turns and summary edits (``log``). A line is back once the person adds
+    it again or a later turn's summary holds it (the person brought it up in the chat)."""
+    removed: list[str] = []
+    for event in log:
+        if event.kind == SUMMARY_EDITED:
+            label = str(event.data.get("label", ""))
+            removed = [r for r in removed if r != label]
+            if event.data.get("value") is None and label:
+                removed.append(label)
+        else:
+            held = {
+                " ".join(str(i.get("label", "")).split())
+                for i in event.data.get("understanding", [])
+            }
+            removed = [r for r in removed if r not in held]
+    return removed
+
+
+def _removed_text(labels: list[str]) -> str:
+    return (
+        "\n".join(f"- {label}" for label in labels)
+        + "\nRemoved by the person: leave these out unless they bring them up again."
+    )
+
+
+def _edit_note(previous: str, text: str) -> str:
+    """What the chat says when the person changes an earlier answer: the old and new wording."""
+    return f"{EDIT_NOTE}\u201c{previous}\u201d to: \u201c{text}\u201d"
 
 
 def _latest_understanding(events: list[Event]) -> tuple[UnderstoodItem, ...]:
@@ -794,7 +835,8 @@ def conversation_text(store: Store) -> str | None:
     """The scoping conversation so far and the latest summary, for the drafting agent and for
     Explore; ``None`` when there has been no conversation."""
     history = _scoping_chat(store)
-    summary = latest_understanding(store)
+    log = _summary_events(store)
+    summary = _latest_understanding(log)
     if not history and not summary:
         return None
     parts = []
@@ -806,6 +848,9 @@ def conversation_text(store: Store) -> str | None:
         )
     if summary:
         parts.append("What you understood in the interview:\n" + _lines(summary))
+    removed = _removed_labels(log)
+    if removed:
+        parts.append("Lines the person removed from that summary:\n" + _removed_text(removed))
     return "\n\n".join(parts)
 
 

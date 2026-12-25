@@ -198,7 +198,9 @@ def test_talk_can_change_an_earlier_answer(
     assert changed.status_code == 200 and changed.json()["ok"] is True
     messages = client.get("/projects/demo/chat").json()["messages"]
     assert (messages[0]["text"], messages[0]["edited_from"]) == ("A NIST report.", "A blog post.")
-    assert messages[-2]["text"] == "I changed an earlier answer to: \u201cA NIST report.\u201d"
+    assert messages[-2]["text"] == (
+        "I changed my earlier answer \u201cA blog post.\u201d to: \u201cA NIST report.\u201d"
+    )
     events = [e for e in backend.open("demo").read("events") if e.kind == "scoping.answer_edited"]
     assert [(e.by, e.data["previous"]) for e in events] == [(TEST_USER, "A blog post.")]
     # the agent's message, or no message at that time, is not an answer to change
