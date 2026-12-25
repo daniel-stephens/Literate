@@ -5,6 +5,12 @@ there are. The counts reuse what each stage's own page and gate count (the curre
 the final answers, the appraisal runs), so a progress bar cannot disagree with them. A checkpoint
 with no per-paper work (the settings, scoping, synthesis) has none.
 
+No count gives away a verdict the person may not see yet (blind screening, H8-4, H8-15, #447). A
+paper screened at a checkpoint counts as done there whatever the verdict. But which papers go on
+to a later checkpoint is the verdict, so a paper whose title/abstract verdict is hidden is not a
+full-text candidate here, as on the full-text page, and review and appraisal have no progress
+until no screening verdict is hidden.
+
 Each count reads its logs whole, so a caller asks for one checkpoint: the one its page shows.
 """
 
@@ -21,9 +27,9 @@ from literate.core.decisions import (
     fulltext_candidates,
     latest_agent_decisions,
     latest_human_decisions,
-    not_retrieved,
 )
-from literate.core.fulltext import review_papers
+from literate.core.dual import hidden_verdicts, shown_final_decisions
+from literate.core.fulltext import report_states, review_papers
 from literate.core.stages import APPRAISAL, FULLTEXT, stage_of
 from literate.core.store_api import Store
 
@@ -52,10 +58,15 @@ def stage_progress(store: Store, checkpoint: str) -> Progress | None:
     - ``filter``: papers with a current decision by the agent or a person, of the library. A
       verdict withheld in blind screening counts (the paper was screened); the verdict is not
       given;
-    - ``filter.fulltext``: reports with a current decision, of the reports sought less those not
-      retrieved;
+    - ``filter.fulltext``: reports assessed, of the reports sought less those not retrieved, as
+      :func:`~literate.core.fulltext.report_states` works them out (a report of an included study
+      is assessed), plus the reports whose verdict is withheld. A paper whose title/abstract
+      verdict is hidden is not among the reports sought;
     - ``review``: papers with every question answered, of the papers the review reads;
     - ``appraisal``: studies with a current appraisal, of the included studies.
+
+    ``review`` and ``appraisal`` also give ``None`` while a screening verdict is hidden: their
+    totals are the papers included, which would give the hidden verdicts away.
     """
     if checkpoint not in store.settings.checkpoints:
         return None
@@ -66,8 +77,9 @@ def stage_progress(store: Store, checkpoint: str) -> Progress | None:
     if checkpoint == FILTER:
         return _screened(store, FILTER, store.list_papers())
     if checkpoint == FULLTEXT:
-        gone = not_retrieved(store)
-        return _screened(store, FULLTEXT, [p for p in fulltext_candidates(store) if p not in gone])
+        return _assessed(store)
+    if checkpoint in (REVIEW, APPRAISAL) and _verdicts_hidden(store):
+        return None
     if checkpoint == REVIEW:
         papers = review_papers(store)
         questions = set(adopted_questions(store))
@@ -83,10 +95,31 @@ def stage_progress(store: Store, checkpoint: str) -> Progress | None:
 
 
 def _screened(store: Store, stage: str, papers: list[str]) -> Progress:
-    """Of ``papers``, those the agent or a person has decided at screening checkpoint ``stage``."""
+    """Of ``papers``, those the agent or a person has decided at title and abstract."""
     decided = latest_agent_decisions(store, stage).keys() | latest_human_decisions(store, stage)
     done = sum(1 for paper in papers if paper in decided)
-    return _progress(stage, done, len(papers), "screened" if stage == FILTER else "assessed")
+    return _progress(stage, done, len(papers), "screened")
+
+
+def _assessed(store: Store) -> Progress:
+    """The full-text reports assessed, of those sought and not marked not retrieved.
+
+    The states are the full-text page's own (:func:`~literate.core.fulltext.report_states` over
+    the decisions the person may see), so the bar agrees with its counts; a report whose verdict
+    is withheld is assessed too, whatever the verdict."""
+    unseen = hidden_verdicts(store, FILTER)  # being a candidate would show the verdict (#447)
+    listed = [p for p in fulltext_candidates(store) if p not in unseen]
+    _, state, _ = report_states(store, shown_final_decisions(store, FULLTEXT), listed)
+    withheld = hidden_verdicts(store, FULLTEXT)
+    sought = [p for p in listed if state[p] != "not_retrieved"]
+    done = sum(1 for p in sought if state[p] != "undecided" or p in withheld)
+    return _progress(FULLTEXT, done, len(sought), "assessed")
+
+
+def _verdicts_hidden(store: Store) -> bool:
+    """Whether any screening verdict is still hidden from the person."""
+    stages = [stage for stage in (FILTER, FULLTEXT) if stage in store.settings.checkpoints]
+    return any(hidden_verdicts(store, stage) for stage in stages)
 
 
 def _progress(

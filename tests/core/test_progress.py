@@ -6,8 +6,14 @@ from pathlib import Path
 
 import pytest
 
+from literate.core.dual import hidden_verdicts
 from literate.core.flow import ProjectFlow
-from literate.core.fulltext import decide_fulltext, record_retrieval
+from literate.core.fulltext import (
+    decide_fulltext,
+    fulltext_counts,
+    link_reports,
+    record_retrieval,
+)
 from literate.core.models import Event, PageText, PaperRecord
 from literate.core.progress import Progress, stage_progress
 from literate.core.stages import CHECKPOINTS
@@ -60,8 +66,32 @@ def test_filter_counts_each_paper_the_agent_or_a_person_decided(library: Project
     assert _counts(library, "filter") == (2, 4)
     found = stage_progress(library, "filter")
     assert found is not None and (found.what, found.unit) == ("screened", "papers")
-    # the numbers only: no verdict, withheld or not, is in what the bar is given
     assert set(found.model_dump()) == {"checkpoint", "unit", "done", "total", "what"}
+
+
+@pytest.mark.parametrize("verdict", ["include", "unsure", "exclude"])
+def test_a_withheld_verdict_counts_as_screened_and_moves_no_later_count(
+    library: ProjectStore, verdict: str
+) -> None:
+    # review of #682, R1-1 and R1-3: two reviewers, so the agent's verdict is hidden until the
+    # person decides the paper blind
+    library.append("decisions", _decision("b", "filter", "include", HUMAN))
+    later = ("filter.fulltext", "review", "appraisal")
+    before = {checkpoint: stage_progress(library, checkpoint) for checkpoint in later}
+    assert before["filter.fulltext"] is not None and before["review"] is not None
+    library.append("decisions", _decision("a", "filter", verdict, "filter-agent"))
+    assert "a" in hidden_verdicts(library, "filter")
+    assert _counts(library, "filter") == (2, 4)  # screened, whatever the verdict
+    # the reports sought are the same whatever the verdict, and the stages after screening say
+    # nothing while it is hidden: their totals are the papers included
+    assert stage_progress(library, "filter.fulltext") == before["filter.fulltext"]
+    assert stage_progress(library, "review") is None
+    assert stage_progress(library, "appraisal") is None
+    # once the person has decided the paper, nothing is hidden and the counts are back
+    library.append("decisions", _decision("a", "filter", "include", HUMAN))
+    assert hidden_verdicts(library, "filter") == set()
+    assert _counts(library, "filter.fulltext") == (0, 2)
+    assert stage_progress(library, "review") is not None
 
 
 def test_a_send_back_voids_the_agents_decisions_not_the_persons(library: ProjectStore) -> None:
@@ -84,6 +114,29 @@ def test_full_text_counts_reports_decided_of_those_retrieved(tmp_path: Path) -> 
     found = stage_progress(store, "filter.fulltext")
     assert found is not None and found.what == "assessed"
     assert _counts(store, "filter") == (4, 4)  # the title/abstract step is unchanged by it
+
+
+def test_full_text_agrees_with_the_pages_count_for_linked_reports(tmp_path: Path) -> None:
+    # review of #682, R1-2: a report of an included study is assessed without its own decision
+    flow = to_fulltext(tmp_path)
+    store = flow.store
+    link_reports(store, ["inc", "uns"], "inc", HUMAN)
+    decide_fulltext(store, "inc", "include", "I1", "read in full", HUMAN)
+    counts = fulltext_counts(store)
+    assert (counts.assessed, counts.undecided) == (2, 1)  # uns with inc; nopdf still open
+    assert _counts(store, "filter.fulltext") == (counts.assessed, counts.sought)
+
+
+def test_a_withheld_full_text_verdict_counts_as_assessed(tmp_path: Path) -> None:
+    flow = to_fulltext(tmp_path)
+    store = flow.store
+    for verdict, paper in (("include", "inc"), ("exclude", "uns")):
+        agents = _decision(paper, "filter.fulltext", verdict, "fulltext-agent")
+        version = store.meta.protocol_version
+        store.append("decisions", agents.model_copy(update={"protocol_version": version}))
+    assert hidden_verdicts(store, "filter.fulltext") == {"inc", "uns"}
+    assert _counts(store, "filter.fulltext") == (2, 3)  # whatever the verdicts
+    assert stage_progress(store, "review") is None  # the papers included are not to be shown
 
 
 def test_review_counts_the_papers_with_every_question_answered(tmp_path: Path) -> None:
