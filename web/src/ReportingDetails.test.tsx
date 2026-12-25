@@ -44,6 +44,14 @@ describe("ReportingDetails", () => {
     expect(screen.getByLabelText("Funding")).toBeVisible();
   });
 
+  it("does not fold a recorded statement that the review is not registered", async () => {
+    // the statement is a recorded detail like the others (#747 met the fold of #779's lane)
+    server({ ...NONE, not_registered: true });
+    render(<ReportingDetails slug="demo" person="dana" folded />);
+    expect(await screen.findByRole("checkbox", { name: /This review is not registered/ })).toBeChecked();
+    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
+  });
+
   it("does not fold what is already on record, and does not fold before sign-off", async () => {
     server({ registration: null, funding: "A grant", competing_interests: null });
     const first = render(<ReportingDetails slug="demo" person="dana" folded />);
