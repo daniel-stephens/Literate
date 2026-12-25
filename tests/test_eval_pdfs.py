@@ -79,7 +79,11 @@ def test_a_bad_reading_fails_and_an_unreadable_scan_scores_zero() -> None:
     assert none.files[0].error is not None and "NoTextError" in none.files[0].error
 
 
-@pytest.mark.parametrize(("reader", "code"), [(_truth_reader, 0), (None, 0), (str.upper, 1)])
+def _wrong_reader(image: Any) -> str:
+    return "nothing like the page"
+
+
+@pytest.mark.parametrize(("reader", "code"), [(_truth_reader, 0), (None, 0), (_wrong_reader, 1)])
 def test_literate_eval_pdfs_writes_the_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader: Any, code: int
 ) -> None:

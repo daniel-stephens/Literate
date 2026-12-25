@@ -90,7 +90,9 @@ class EvalError(ValueError):
 
 class ClaimRates(BaseModel):
     """The unsupported-claims section (SPEC §6, H13-13c), with each rate measured as far as the
-    run got. ``unfound_quote_rate``: the share of the extraction answers' quotes (found agent
+    run got. Its denominator is the quotes that were checked (the four check buckets); the eval's
+    ``quote_check_rate`` divides by every found answer, so an answer with no check counts there
+    and not here. ``unfound_quote_rate``: the share of the extraction answers' quotes (found agent
     answers of included papers) whose quote check found them nowhere in the paper (``not_found``;
     a quote on another page is in its source); measured once extraction ran, even if the run then
     stopped at review. ``unquoted_claim_rate``: the share of the report's claims (theme,

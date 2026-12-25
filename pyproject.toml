@@ -13,6 +13,7 @@ dependencies = [
     "pydantic==2.11.7",
     "pyyaml==6.0.2",
     "jsonschema==4.26.0",
+    "pillow==13.0.0",  # eval-pdfs draws its scan with ImageFont.load_default(size=), Pillow >= 10.1
     # jsonschema's rpds-py, pinned: 2026.12.2 ships stubs with Python 3.12 syntax, which mypy
     # (python_version 3.11) cannot read; lift with #639
     "rpds-py==2026.9.1",
