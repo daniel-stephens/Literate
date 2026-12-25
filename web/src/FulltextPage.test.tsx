@@ -373,6 +373,29 @@ describe("the Full text step (H8-3)", () => {
     expect(screen.getByRole("button", { name: /Preprint version/ })).toHaveTextContent("Linked report");
   });
 
+  it("keeps the reports on screen when a reload fails, says why, and clears it on the next one", async () => {
+    // the page loads with useLoad: a failed reload keeps what is shown
+    server();
+    const { rerender } = page();
+    const rows = () => screen.getAllByRole("button", { name: /Preprint version|Journal version/ });
+    await screen.findByRole("button", { name: /Preprint version/ });
+    const good = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+      String(url).endsWith("/projects/demo/fulltext")
+        ? new Response(JSON.stringify({ detail: "the database is away" }), { status: 503 })
+        : good(url, init),
+    ));
+    const again = (revision: number) =>
+      rerender(<FilterSteps slug="demo" person="dana" status={status("filter.fulltext", "drafting")} revision={revision} onChanged={() => {}} />);
+    again(1);
+    expect(await screen.findByRole("alert")).toHaveTextContent("the database is away");
+    expect(rows().length).toBeGreaterThan(0); // still there
+    vi.stubGlobal("fetch", good);
+    again(2);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(rows().length).toBeGreaterThan(0);
+  });
+
   it("closes the link form once the reports are linked", async () => {
     const linked = REPORTS.map((r) => (r.paper === "p-c" || r.paper === "p-d" ? { ...r, study: "p-d" } : r));
     server(REPORTS, COUNTS, undefined, linked);
