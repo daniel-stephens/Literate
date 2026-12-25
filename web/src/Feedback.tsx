@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, type FeedbackIn } from "./api";
+import Dialog from "./components/Dialog";
 
 /** The longest comment the server takes (after trimming). */
 export const MAX_FEEDBACK = 5000;
@@ -53,20 +54,11 @@ function FeedbackDialog({
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const pressedOutside = useRef(false); // a selection dragged out of the dialog must not close it
   const trimmed = text.trim().length;
 
   useEffect(() => {
     box.current?.focus();
   }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // no closing while a send is in progress: its answer (an error) must be seen
-      if (event.key === "Escape" && !sending) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, sending]);
 
   async function send() {
     setSending(true);
@@ -88,28 +80,17 @@ function FeedbackDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        pressedOutside.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (pressedOutside.current && event.target === event.currentTarget && !sending) onClose();
+    // no closing while a send is in progress: its answer (an error) must be seen
+    <Dialog
+      title="Feedback"
+      busy={sending}
+      ownFocus
+      onClose={onClose}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (trimmed > 0 && trimmed <= MAX_FEEDBACK && !sending) void send();
       }}
     >
-      <form
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        data-keys="own"
-        aria-labelledby="feedback-title"
-        onClick={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (trimmed > 0 && trimmed <= MAX_FEEDBACK && !sending) void send();
-        }}
-      >
-        <h2 id="feedback-title">Feedback</h2>
         <p className="hint">
           The people who run this server read it, with your name and the page
           you are on.
@@ -165,7 +146,6 @@ function FeedbackDialog({
             {sending ? "Sending…" : "Send"}
           </button>
         </div>
-      </form>
-    </div>
+    </Dialog>
   );
 }

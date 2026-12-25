@@ -4,9 +4,10 @@
 // The "Attempts" button sits beside the review's name in the header and opens a dialog. A read-only
 // member sees the family but cannot start one (the server refuses it anyway, 403).
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, type AttemptEntry, type ProjectStatus } from "./api";
+import Dialog from "./components/Dialog";
 import { useLoad } from "./data/useLoad";
 import { stageLabel, stageOf, STATUS_WORDS } from "./stages";
 
@@ -109,19 +110,7 @@ function FamilyDialog({
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const pressedOutside = useRef(false);
 
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
 
   async function start(event: FormEvent) {
     event.preventDefault();
@@ -172,26 +161,7 @@ function FamilyDialog({
   );
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        pressedOutside.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (pressedOutside.current && event.target === event.currentTarget && !busy) onClose();
-      }}
-    >
-      <div
-        className="modal wide"
-        role="dialog"
-        aria-modal="true"
-        data-keys="own"
-        aria-labelledby="attempts-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id="attempts-title" ref={heading} tabIndex={-1}>
-          Attempts
-        </h2>
+    <Dialog title="Attempts" wide busy={busy} onClose={onClose}>
         <p className="hint">
           An attempt is a copy of the review as it stands, to try other queries, criteria or questions. Nothing done in an
           attempt changes the review it came from.
@@ -242,7 +212,6 @@ function FamilyDialog({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

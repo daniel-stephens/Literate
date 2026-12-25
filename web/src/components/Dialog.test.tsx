@@ -1,0 +1,107 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import Dialog from "./Dialog";
+
+function show(props: Partial<Parameters<typeof Dialog>[0]> = {}) {
+  const onClose = vi.fn();
+  render(
+    <>
+      <button type="button">Behind</button>
+      <Dialog title="Settings" onClose={onClose} {...props}>
+        <button type="button">First</button>
+        <input aria-label="Name" />
+        <button type="button">Last</button>
+      </Dialog>
+    </>,
+  );
+  return onClose;
+}
+
+describe("Dialog (H14-2c1)", () => {
+  it("is a modal dialog named by its heading, with the cursor on the heading", () => {
+    show();
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAttribute("data-keys", "own"); // the page's own shortcuts stay off
+    expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus();
+    expect(dialog).not.toHaveClass("wide");
+  });
+
+  it("is wide when asked, and leaves the cursor to a caller that places it", () => {
+    show({ wide: true, ownFocus: true });
+    expect(screen.getByRole("dialog", { name: "Settings" })).toHaveClass("modal", "wide");
+    expect(screen.getByRole("heading", { name: "Settings" })).not.toHaveFocus();
+  });
+
+  it("keeps Tab inside: from the last control to the first, and Shift+Tab back to the last (#593)", async () => {
+    show();
+    await userEvent.tab(); // from the heading
+    expect(screen.getByRole("button", { name: "First" })).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Last" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "First" })).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Last" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Behind" })).not.toHaveFocus();
+  });
+
+  it("goes to the last control on Shift+Tab from the heading, never to the page behind", async () => {
+    show();
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Last" })).toHaveFocus();
+  });
+
+  it("stays on the heading when it has nothing to move to", async () => {
+    const onClose = vi.fn();
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Dialog title="Notice" onClose={onClose}>
+          <p>Nothing to press.</p>
+        </Dialog>
+      </>,
+    );
+    await userEvent.tab();
+    expect(screen.getByRole("heading", { name: "Notice" })).toHaveFocus();
+  });
+
+  it("closes on Escape and on a click on the backdrop, not on a click inside", async () => {
+    const onClose = show();
+    await userEvent.click(screen.getByRole("button", { name: "First" }));
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("dialog").parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not close when a selection starts inside and ends on the backdrop", () => {
+    const onClose = show();
+    const backdrop = screen.getByRole("dialog").parentElement!;
+    fireEvent.mouseDown(screen.getByLabelText("Name"));
+    fireEvent.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not close while busy, by Escape or by the backdrop", async () => {
+    const onClose = show({ busy: true });
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("dialog").parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("is a form when given a submit handler", async () => {
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <Dialog title="Send" onClose={() => {}} onSubmit={onSubmit}>
+        <button type="submit">Send it</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("dialog", { name: "Send" }).tagName).toBe("FORM");
+    await userEvent.click(screen.getByRole("button", { name: "Send it" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});

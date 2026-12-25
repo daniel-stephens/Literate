@@ -3,9 +3,10 @@
 // field is write-only: the server answers only whether a key is set and, for a long key, its last
 // four characters, and the field is emptied after each save. A refusal is shown in the server's words.
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, type ModelConnection, type ModelConnectionIn } from "./api";
+import Dialog from "./components/Dialog";
 import { useLoad } from "./data/useLoad";
 
 export const KIND_NAMES: Record<ModelConnection["kind"], string> = {
@@ -58,19 +59,7 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [editing, setEditing] = useState<ModelConnection | "new" | null>(null);
   const [deleting, setDeleting] = useState<ModelConnection | null>(null);
   const [busy, setBusy] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const pressedOutside = useRef(false);
 
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
 
   async function remove(c: ModelConnection) {
     setBusy(true);
@@ -87,26 +76,7 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        pressedOutside.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (pressedOutside.current && event.target === event.currentTarget && !busy) onClose();
-      }}
-    >
-      <div
-        className="modal wide"
-        role="dialog"
-        aria-modal="true"
-        data-keys="own"
-        aria-labelledby="connections-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id="connections-title" ref={heading} tabIndex={-1}>
-          Model connections
-        </h2>
+    <Dialog title="Model connections" wide busy={busy} onClose={onClose}>
         <p className="hint">
           Your own connections to a model, with your own key. An owner of a review can run it on one of theirs, or check one
           against their screening first. Your key is kept encrypted and never shown again.
@@ -174,8 +144,7 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
