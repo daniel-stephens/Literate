@@ -880,21 +880,22 @@ original's members are copied with their roles, and the caller becomes an owner.
 attempt calls no model and moves no stage; the attempt starts at the original's checkpoint.
 It answers 201 with the attempt's family entry.
 
-`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the
-first project, then every attempt made from it or from one of its attempts, breadth first, each
-`{"slug", "name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`,
-`parent` and `point` are `null` for the first project; `checkpoint` and `status` are the stored
-meta's). Projects of the family the caller is not a member of are left out (`root` is `null` when
-that is the first one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or
-`null`. `GET /api/projects` adds `attempt_of`: for each listed attempt, the slug of the
-project it came from (H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an
-"Attempts" button beside the open review's name opens a dialog with the family, nested by parent,
-each with who made it, when and its stage; choosing one opens it. An owner or reviewer starts an
-attempt there (name and optional note) and lands in it; a read-only member sees no Start button. An
-attempt shows "attempt of <original>, from event N" beside its name in the header, on its stage page
-and on its card, and the project list puts attempts under their original. The folder store of the CLI cannot branch: `ProjectStore.branch` raises
-`AttemptsNotSupportedError` before writing anything. Migration `store/0006_attempts` adds the two
-nullable columns to `projects` and changes no row.
+`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the first
+project, then every attempt made from it or from one of its attempts, breadth first, each `{"slug",
+"name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`, `parent` and
+`point` are `null` for the first project; `checkpoint` and `status` are the stored meta's). Projects
+of the family the caller is not a member of are left out (`root` is `null` when that is the first
+one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or `null`. `GET
+/api/projects` adds `attempt_of`: for each listed attempt, the slug of the project it came from
+(H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an "Attempts" button beside the open review's
+name opens a dialog with the family, nested by parent, each with who made it, when and its stage;
+choosing one opens it. An owner or reviewer starts an attempt there (name and optional note) and
+lands in it; a read-only member sees no Start button. An attempt shows "attempt of <original>, from
+event N" beside its name in the header and on its card (the label's `title` has the words in full,
+for when the header cuts it short), and the project list puts attempts under their original. The
+folder store of the CLI cannot branch: `ProjectStore.branch` raises `AttemptsNotSupportedError`
+before writing anything. Migration `store/0006_attempts` adds the two nullable columns to `projects`
+and changes no row.
 
 ### `by` is the logged-in user (`literate_server.actor`, H12-3)
 

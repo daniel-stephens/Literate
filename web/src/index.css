@@ -1523,6 +1523,10 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .attempt-form { display: flex; flex-direction: column; gap: 0.6rem; }
 .attempt-form label { display: flex; flex-direction: column; gap: 0.25rem; }
 .attempt-card .project-card { border-left: 3px solid var(--line); }
+/* an attempt sits under what it came from, a step in for each level, up to three */
+.attempt-card.depth-1 { margin-left: 1.5rem; }
+.attempt-card.depth-2 { margin-left: 3rem; }
+.attempt-card.depth-3 { margin-left: 4.5rem; }
 
 /* The progress bar at the top of a stage page (H13-3): papers done and papers left. */
 .stage-progress { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; }
