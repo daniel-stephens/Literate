@@ -1153,6 +1153,16 @@ returns focus to the button that opened it, and renders it through a portal when
 inside the header. The Attempts, model connections and Feedback dialogs use it; a new dialog should
 too.
 
+**Styles (H14-2d0).** A component's styles go in a stylesheet next to it, imported at the top of
+the component: `Thing.css` beside `Thing.tsx`, with `import "./Thing.css";`. A new page should not
+append to `index.css`: every PR editing the end of that file is what made parallel PRs conflict.
+`index.css` keeps the colour variables, the base rules for elements and what several pages share.
+`main.tsx` imports `index.css` before anything else (`main.test.ts` holds that), so in the built
+stylesheet the page-wide rules come first and a component's rule wins over a page-wide one of the
+same weight. Class names are global, so a component's classes carry its own name
+(`.modal-backdrop`, not `.backdrop`). `components/Dialog.css` is the first one; the existing rules
+leave `index.css` feature by feature with the folder moves.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
