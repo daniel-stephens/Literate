@@ -55,7 +55,9 @@ export default function Dialog({ title, wide = false, busy = false, onClose, onS
   // Closing gives focus back to what had it when the dialog opened (the button that opened it),
   // if that is still on the page. First among the effects, so it sees the opener, not the heading.
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const had = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // a field inside the dialog that took focus first (autoFocus) is not what opened it
+    const opener = had !== null && !box.current?.contains(had) ? had : null;
     return () => {
       if (opener?.isConnected) opener.focus();
     };
