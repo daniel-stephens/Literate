@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DualPhase, FulltextReport, ProjectStatus } from "./api";
+import { dualBlockers } from "./DualScreening";
 import { FilterSteps } from "./FulltextPage";
 import StageView from "./StageView";
 
@@ -172,6 +173,15 @@ async function openFilter(person = "dana") {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("what blind screening still asks for before approval", () => {
+  it("names the papers without a blind decision and the open disagreements, and nothing once settled", () => {
+    // the page's "Before you can approve" must not say Ready while approval waits for these
+    expect(dualBlockers(PHASE)).toEqual(["1 paper without your blind decision", "1 disagreement to settle (below)"]);
+    expect(dualBlockers(SETTLED)).toEqual([]);
+    expect(dualBlockers(null)).toEqual([]); // a review that screens alone
+  });
+});
 
 describe("blind screening at title and abstract (H8-4)", () => {
   it("says the withheld verdict is hidden until you decide, and offers no agreement", async () => {

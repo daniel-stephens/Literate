@@ -2,6 +2,7 @@
 // reason, the default level is computed on the server, and a person may override it with a reason.
 import { useState } from "react";
 import { api, type CertaintyDomain, type CertaintyLevel, type CertaintyRow, type SynthesisPlanView } from "./api";
+import { useLoad } from "./data/useLoad";
 import { outcomesOf } from "./SynthesisPlanPanel";
 import { useJob } from "./useJob";
 import { useCanAct } from "./access";
@@ -32,6 +33,9 @@ export default function CertaintyPanel({ slug, person, view, closed, onChanged }
   const certainty = view.certainty;
   const outcomes = outcomesOf(view, view.approved?.plan);
   const name = (id: string) => outcomes.find((o) => o.id === id)?.name ?? id;
+  // a study is named by its paper's title, not its id; the id stands in until the library is read
+  const library = useLoad(`certainty-papers:${slug}`, () => api.papers(slug));
+  const title = (id: string) => library.data?.papers.find((p) => p.id === id)?.title ?? id;
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
@@ -75,6 +79,7 @@ export default function CertaintyPanel({ slug, person, view, closed, onChanged }
           person={person}
           row={row}
           name={name(row.outcome_id)}
+          studies={row.study_ids.map(title)}
           closed={closed}
           onChanged={onChanged}
         />
@@ -95,11 +100,13 @@ interface RowProps {
   person: string;
   row: CertaintyRow;
   name: string;
+  /** The studies the rating rests on, by their papers' titles. */
+  studies: string[];
   closed: boolean;
   onChanged: () => void;
 }
 
-function CertaintyOutcome({ slug, person, row, name, closed, onChanged }: RowProps) {
+function CertaintyOutcome({ slug, person, row, name, studies, closed, onChanged }: RowProps) {
   const [level, setLevel] = useState<CertaintyLevel>(row.override?.level ?? row.default);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -127,7 +134,7 @@ function CertaintyOutcome({ slug, person, row, name, closed, onChanged }: RowPro
         {row.outcome_id}: {name} <span className="pill">{LEVELS[shown]}</span>
       </h4>
       <p>{row.finding}</p>
-      <p className="hint">Studies: {row.study_ids.join(", ")}</p>
+      <p className="hint">Studies: {studies.join("; ")}</p>
       <table className="data">
         <caption className="visually-hidden">Domains for {name}</caption>
         <thead>

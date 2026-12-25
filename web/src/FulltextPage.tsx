@@ -8,7 +8,7 @@ import { useCanAct } from "./access";
 import { useMemo, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import { useLoad } from "./data/useLoad";
-import { Disagreements, dualPhase, useDual } from "./DualScreening";
+import { Disagreements, dualBlockers, dualPhase, useDual } from "./DualScreening";
 import FilterPage, { Queue } from "./FilterPage";
 import { DECISION_WORDS, filterFacts } from "./filterView";
 import FulltextReport from "./FulltextReport";
@@ -194,7 +194,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
         (jobId !== null ? (
           <Working text="The agent is reading the full text of each report…" />
         ) : status.status === "awaiting_review" ? (
-          <Blockers blockers={fulltextBlockers(rows)} ready="Every report is decided by you or marked not retrieved." />
+          <Blockers blockers={[...fulltextBlockers(rows), ...dualBlockers(phase)]} ready="Every report is decided by you or marked not retrieved." />
         ) : status.status !== "approved" ? (
           <section className="screen-controls" aria-label="Full-text screening">
             <p>

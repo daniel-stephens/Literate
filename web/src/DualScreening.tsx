@@ -49,6 +49,18 @@ export function dualPhase(state: DualState | null, stage: string): DualPhase | n
   return state.phases.find((p) => p.stage === stage) ?? null;
 }
 
+/** What blind screening still asks for before approval, one line each: the page's "Before you
+ * can approve" must not say "Ready" while the panel below says approval waits. */
+export function dualBlockers(phase: DualPhase | null): string[] {
+  if (!phase) return [];
+  const open = phase.disagreements.filter((d) => !d.settled).length;
+  const missing = phase.without_blind.length;
+  return [
+    missing > 0 && `${count(missing, "paper")} without your blind decision`,
+    open > 0 && `${count(open, "disagreement")} to settle (below)`,
+  ].filter(Boolean) as string[];
+}
+
 const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)}%`);
 
 /** What the agent's panel says while the server withholds its verdict. */

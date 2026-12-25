@@ -15,3 +15,6 @@
 .protocol-acts, .protocol-records { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.25rem; }
 .protocol-reason { display: block; color: var(--ink-soft); }
 .protocol-standing { margin: 0; color: var(--ink-soft); }
+/* the way back reads as the app's own link, not the browser's blue */
+.protocol-page-head .eyebrow a { color: var(--ink-soft); text-underline-offset: 2px; }
+.protocol-page-head .eyebrow a:hover { color: var(--ink); }
