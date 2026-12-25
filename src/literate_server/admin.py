@@ -74,7 +74,7 @@ class LimitedLoginForm(AdminAuthenticationForm):
         if self.user_cache is None or self.errors:  # e.g. a blank password: nothing was checked
             ratelimit.record_failure(username, address)
             return cleaned
-        ratelimit.clear(username)
+        ratelimit.clear(username, address)
         self.outcome = "login"
         return cleaned
 

@@ -124,6 +124,7 @@ def test_a_malformed_csrf_trusted_origin_stops_the_start(origin: str) -> None:
 def test_the_log_in_limits_have_defaults_and_read_the_environment() -> None:
     default = load({"DATABASE_URL": DB})
     assert (default.login_max_failures, default.login_max_failures_per_address) == (5, 20)
+    assert default.login_max_failures_per_username == 20
     assert (default.login_window_seconds, default.trusted_proxy) == (900, False)
     config = load(
         {

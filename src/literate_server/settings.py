@@ -92,6 +92,7 @@ CSRF_TRUSTED_ORIGINS = list(CONFIG.csrf_trusted_origins)
 # Log-in limits (H12-4a, literate_server.ratelimit): failures per username and per client address
 # within a window, counted in Postgres so every web process sees them.
 LITERATE_LOGIN_MAX_FAILURES = CONFIG.login_max_failures
+LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME = CONFIG.login_max_failures_per_username
 LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS = CONFIG.login_max_failures_per_address
 LITERATE_LOGIN_WINDOW_SECONDS = CONFIG.login_window_seconds
 LITERATE_TRUSTED_PROXY = CONFIG.trusted_proxy

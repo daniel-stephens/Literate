@@ -91,7 +91,11 @@ def test_the_admin_login_is_limited_counted_recorded_and_unlocked_by_deleting_th
     get_user_model().objects.filter(username="sam").update(is_superuser=True)
     listed = other.get("/admin/accounts/loginfailure/")
     assert listed.status_code == 200 and b"user:root" in listed.content
-    for row in LoginFailure.objects.filter(key="user:root"):
+    assert LoginFailure.objects.filter(key__startswith="pair:root@").count() == 5
+    mine = LoginFailure.objects.filter(key="user:root") | LoginFailure.objects.filter(
+        key__startswith="pair:root@"
+    )
+    for row in mine:  # the username's rows and its rows at each address
         page = f"/admin/accounts/loginfailure/{row.pk}/delete/"
         assert other.post(page, {"post": "yes"}).status_code == 302
     logged_in = _log_in(client, PASSWORD)
