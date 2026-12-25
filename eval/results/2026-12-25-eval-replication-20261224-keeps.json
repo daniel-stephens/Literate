@@ -1,0 +1,114 @@
+{
+  "slug": "eval-replication-20261224-keeps",
+  "model": "gpt-4.1-mini",
+  "runtime": "openai",
+  "seed": 0,
+  "sample": 150,
+  "max_usd": 1.5,
+  "estimate_low_usd": 0.6942,
+  "estimate_high_usd": 1.3884,
+  "reviews": [
+    {
+      "key": "Radjenovic_2013",
+      "citation": "Radjenović, D., Heričko, M., Torkar, R. and Živkovič, A. (2013). Software fault prediction metrics: A systematic literature review. Information and Software Technology 55(8), 1397-1418. doi:10.1016/j.infsof.2013.02.009",
+      "records": 5935,
+      "included": 48,
+      "sampled": 150,
+      "shares": {
+        "finds": 0.0208,
+        "keeps": 0.9792,
+        "excluded_kept": 0.0667,
+        "combined": 0.0204,
+        "found_and_kept": 0.0208
+      },
+      "concepts": [
+        "Software Metrics: software metric OR software metrics OR object-oriented metrics OR object oriented metrics OR traditional metrics OR source code metrics OR process metrics OR code metrics",
+        "Fault Prediction: fault prediction OR fault-proneness prediction OR faultiness prediction OR bug prediction OR defect prediction OR fault detection OR software fault OR fault prone OR fault prediction model",
+        "Empirical Validation: empirical validation OR empirical evaluation OR empirical study OR empirical experiment OR validation OR validation study OR validation experiment OR experiment OR evaluation OR case study",
+        "Context: industrial OR open source OR project size OR programming language OR software project context OR software context OR dataset OR data set OR software repository OR software environment",
+        "Publication Date: 1991 OR 1992 OR 1993 OR 1994 OR 1995 OR 1996 OR 1997 OR 1998 OR 1999 OR 2000 OR 2001 OR 2002 OR 2003 OR 2004 OR 2005 OR 2006 OR 2007 OR 2008 OR 2009 OR 2010 OR 2011"
+      ],
+      "queries": [
+        "ieee: (\"software metric\" OR \"software metrics\" OR \"object-oriented metrics\" OR \"object oriented metrics\" OR \"traditional metrics\" OR \"source code metrics\" OR \"process metrics\" OR \"code metrics\") AND (\"fault prediction\" OR \"fault-proneness prediction\" OR \"faultiness prediction\" OR \"bug prediction\" OR \"defect prediction\" OR \"fault detection\" OR \"software fault\" OR \"fault prone\" OR \"fault prediction model\") AND (\"empirical validation\" OR \"empirical evaluation\" OR \"empirical study\" OR \"empirical experiment\" OR \"validation\" OR \"validation study\" OR \"validation experiment\" OR \"experiment\" OR \"evaluation\" OR \"case study\") AND (\"industrial\" OR \"open source\" OR \"project size\" OR \"programming language\" OR \"software project context\" OR \"software context\" OR \"dataset\" OR \"data set\" OR \"software repository\" OR \"software environment\")",
+        "acm: (\"software metric\" OR \"software metrics\" OR \"object-oriented metrics\" OR \"object oriented metrics\" OR \"traditional metrics\" OR \"source code metrics\" OR \"process metrics\" OR \"code metrics\") AND (\"fault prediction\" OR \"fault-proneness prediction\" OR \"faultiness prediction\" OR \"bug prediction\" OR \"defect prediction\" OR \"fault detection\" OR \"software fault\" OR \"fault prone\" OR \"fault prediction model\") AND (\"empirical validation\" OR \"empirical evaluation\" OR \"empirical study\" OR \"empirical experiment\" OR \"validation\" OR \"validation study\" OR \"validation experiment\" OR \"experiment\" OR \"evaluation\" OR \"case study\") AND (\"industrial\" OR \"open source\" OR \"project size\" OR \"programming language\" OR \"software project context\" OR \"software context\" OR \"dataset\" OR \"data set\" OR \"software repository\" OR \"software environment\")",
+        "scopus: TITLE-ABS-KEY((\"software metric\" OR \"software metrics\" OR \"object-oriented metrics\" OR \"object oriented metrics\" OR \"traditional metrics\" OR \"source code metrics\" OR \"process metrics\" OR \"code metrics\") AND (\"fault prediction\" OR \"fault-proneness prediction\" OR \"faultiness prediction\" OR \"bug prediction\" OR \"defect prediction\" OR \"fault detection\" OR \"software fault\" OR \"fault prone\" OR \"fault prediction model\") AND (\"empirical validation\" OR \"empirical evaluation\" OR \"empirical study\" OR \"empirical experiment\" OR \"validation\" OR \"validation study\" OR \"validation experiment\" OR \"experiment\" OR \"evaluation\" OR \"case study\") AND (\"industrial\" OR \"open source\" OR \"project size\" OR \"programming language\" OR \"software project context\" OR \"software context\" OR \"dataset\" OR \"data set\" OR \"software repository\" OR \"software environment\"))"
+      ],
+      "missed": [
+        "Predicting fault-proneness using OO metrics. An industrial case study",
+        "Can Cohesion Predict Fault Density?",
+        "Predicting defects using network analysis on dependency graphs",
+        "Assessing the applicability of fault-proneness models across object-oriented software projects",
+        "A comprehensive empirical validation of design measures for object-oriented systems",
+        "Prediction of fault-proneness at early phase in object-oriented development",
+        "Defect Prediction using Combined Product and Project Metrics - A Case Study from the Open Source \"Apache\" MyFaces Project Family",
+        "The confounding effect of class size on the validity of object-oriented metrics",
+        "Predicting fault-prone classes with design measures in object-oriented systems",
+        "Predicting Defects for Eclipse",
+        "An investigation of the relationships between lines of code and defects",
+        "Metrics that matter",
+        "An Empirical Study on Object-Oriented Metrics and Software Evolution in Order to Reduce Testing Costs by Predicting Change-Prone Classes",
+        "Empirical validation of object-oriented metrics on open source software for fault prediction",
+        "Using Software Dependencies and Churn Metrics to Predict Field Failures: An Empirical Case Study",
+        "Empirical Analysis of Object-Oriented Design Metrics for Predicting High and Low Severity Faults",
+        "Predicting faults using the complexity of code changes",
+        "Finding Predictors of Field Defects for Open Source Software Systems in Commonly Available Data Sources: A Case Study of OpenBSD",
+        "How good is your blind spot sampling policy?",
+        "Using the Conceptual Cohesion of Classes for Fault Prediction in Object-Oriented Systems",
+        "Validation of the coupling dependency metric as a predictor of run-time failures and maintenance measures",
+        "Empirical Validation of Three Software Metrics Suites to Predict Fault-Proneness of Object-Oriented Classes Developed Using Highly Iterative or Agile Software Development Processes",
+        "Use of relative code churn measures to predict system defect density",
+        "Using product, process, and execution metrics to predict fault-prone software modules with classification trees",
+        "Empirical Analysis of Software Fault Content and Fault Proneness Using Bayesian Methods",
+        "Assessing UML design metrics for predicting fault-prone classes in a Java system",
+        "An empirical approach for software fault prediction",
+        "A comparative analysis of the efficiency of change metrics and static code attributes for defect prediction",
+        "Fault Prediction using Early Lifecycle Data",
+        "Merits of using repository metrics in defect prediction for open source projects",
+        "Evaluating the impact of object-oriented design on software quality",
+        "A study on fault-proneness detection of object-oriented systems",
+        "Code churn: a measure for estimating the impact of code change",
+        "On the Relationship Between Change Coupling and Software Defects",
+        "Predicting fault incidence using software change history",
+        "Predicting defects in SAP Java code: An experience report",
+        "An application of fuzzy clustering to software quality prediction",
+        "Change Bursts as Defect Predictors",
+        "Evolution and Search Based Metrics to Improve Defects Prediction",
+        "An empirical study on object-oriented metrics",
+        "Data Mining Static Code Attributes to Learn Defect Predictors",
+        "Using Historical In-Process and Product Metrics for Early Estimation of Software Failures",
+        "Predicting fault-prone software modules in telephone switches",
+        "The influence of organizational structure on software quality",
+        "An extensive comparison of bug prediction approaches",
+        "New Conceptual Coupling and Cohesion Metrics for Object-Oriented Systems",
+        "Ineffectiveness of Use of Software Science Metrics as Predictors of Defects in Object Oriented Software"
+      ],
+      "dropped": [
+        "An Empirical Study on Object-Oriented Metrics and Software Evolution in Order to Reduce Testing Costs by Predicting Change-Prone Classes"
+      ],
+      "cost_estimate": [
+        {
+          "run": "gather.search",
+          "items": 1,
+          "source": "defaults",
+          "low_usd": 0.0081,
+          "high_usd": 0.0162,
+          "spent_usd": 0.003288,
+          "inside": false
+        },
+        {
+          "run": "filter",
+          "items": 198,
+          "source": "defaults",
+          "low_usd": 0.297,
+          "high_usd": 0.594,
+          "spent_usd": 0.452176,
+          "inside": true
+        }
+      ],
+      "cost_usd": 0.455464
+    }
+  ],
+  "total_cost_usd": 0.476953,
+  "wall_seconds": 1271.639,
+  "stopped": "Hall_2012: EvalError: the query agent failed: invalid_output: output does not match the schema at queries/7/query: has 1053 characters, needs at most 1000"
+}
