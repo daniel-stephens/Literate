@@ -62,6 +62,17 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   const [chip, setChip] = useState<ReviewChip | null>(null);
   const [open, setOpen] = useState<CellRef | null>(null);
   const [layout, setLayout] = useState<Layout>(savedLayout);
+  // the summary table over the whole window (H9-1c); Esc leaves it, once no evidence panel is open
+  const [full, setFull] = useState(false);
+  const tableFull = full && layout === "table";
+  useEffect(() => {
+    if (!tableFull || open !== null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tableFull, open]);
   const [editOpen, setEditOpen] = useState(false); // an open edit in the workspace holds the view
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -139,6 +150,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   }
 
   function chooseLayout(next: Layout) {
+    setFull(false); // full screen is the table's: coming back to it later does not take the window
     setLayout(next);
     setChip(null);
     try {
@@ -216,9 +228,9 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
   }
 
   const ready = reviewReadiness(rows, facts);
-  return (
-    <div className="screen-page review-page">
-      <Progress rows={rows} facts={facts} />
+  // what an action answered, or why it was refused
+  const messages = (
+    <>
       {notice && (
         <p className="notice" role="status">
           {notice}
@@ -229,6 +241,14 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
           {error}
         </p>
       )}
+    </>
+  );
+
+  return (
+    <div className="screen-page review-page">
+      <Progress rows={rows} facts={facts} />
+      {/* over the whole window the table covers the page: the messages are shown inside it */}
+      {!tableFull && messages}
       {current && (
         <Controls
           status={status}
@@ -264,7 +284,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
       {rows.length === 0 ? (
         <p className="quiet">No paper is included, so there is nothing to review.</p>
       ) : (
-        <section className="grid-card" aria-label="Answers">
+        <section className={`grid-card${tableFull ? " full" : ""}`} aria-label="Answers">
           <div className="review-layout" role="group" aria-label="View">
             <button type="button" className={`chip-button${layout === "papers" ? " chosen" : ""}`} aria-pressed={layout === "papers"} onClick={() => chooseLayout("papers")}>
               Paper by paper
@@ -273,13 +293,19 @@ export default function ReviewPage({ slug, person, status, revision, onChanged }
               Summary table
             </button>
           </div>
+          {tableFull && messages}
           {layout === "table" && (
-            <Chips
-              chips={REVIEW_CHIPS}
-              chosen={shownChip}
-              count={(id) => rows.filter((r) => rowMatches(r, id)).length}
-              onChoose={setChip}
-            />
+            <div className="grid-tools">
+              <Chips
+                chips={REVIEW_CHIPS}
+                chosen={shownChip}
+                count={(id) => rows.filter((r) => rowMatches(r, id)).length}
+                onChoose={setChip}
+              />
+              <button type="button" className="secondary small" onClick={() => setFull((on) => !on)}>
+                {full ? "Exit full screen" : "Full screen"}
+              </button>
+            </div>
           )}
           {layout === "papers" ? (
             <PaperReview

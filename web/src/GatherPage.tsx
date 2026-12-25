@@ -40,6 +40,8 @@ interface Props {
   onConfigure: () => void;
   /** The person went back to a finished step: reload and say so. */
   onWentBack: (message: string) => void;
+  /** Show another stage's page, such as Filter once the library is approved (H9-1c). */
+  onOpenStage?: (stage: string) => void;
 }
 
 const STEPS = [
@@ -53,7 +55,7 @@ const UPLOAD_ONLY = [
   { id: "gather.upload", title: "Upload", about: "Your own PDFs: the papers this review screens. Searching the databases is switched off." },
 ] as const;
 
-export default function GatherPage({ slug, person, status, draft, onChanged, onConfigure, onWentBack }: Props) {
+export default function GatherPage({ slug, person, status, draft, onChanged, onConfigure, onWentBack, onOpenStage }: Props) {
   const current = status.checkpoint;
   const search = searchOn(status);
   const steps: readonly { id: string; title: string; about: string }[] = search ? STEPS : UPLOAD_ONLY;
@@ -135,9 +137,18 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
             </p>
           </div>
           {state === "done" && (
-            <GoBack slug={slug} person={person} to="gather.upload" label="Upload" onDone={onWentBack} />
+            <div className="upload-bar-actions">
+              <GoBack slug={slug} person={person} to="gather.upload" label="Upload" onDone={onWentBack} />
+              {onOpenStage && (
+                <button type="button" onClick={() => onOpenStage("filter")}>
+                  Go to Filter <span aria-hidden="true">→</span>
+                </button>
+              )}
+            </div>
           )}
-          {current === "gather.upload" && status.papers > 0 && <NextStep {...props} search={false} />}
+          {current === "gather.upload" && status.papers > 0 && (
+            <NextStep {...props} search={false} onDone={() => onOpenStage?.("filter")} />
+          )}
         </div>
         <ImportExport
           slug={slug}
@@ -362,7 +373,16 @@ function UploadStep({ status }: StepProps) {
  * Under the steps, bottom right: approve the library as the person, then start the query agent, or
  * (searching switched off) move on to screening.
  */
-function NextStep({ slug, person, status, start, onChanged, setError, search }: StepProps & { search: boolean }) {
+function NextStep({
+  slug,
+  person,
+  status,
+  start,
+  onChanged,
+  setError,
+  search,
+  onDone,
+}: StepProps & { search: boolean; /** The library was approved and nothing else is started. */ onDone?: () => void }) {
   const papers = status.papers;
   const awaiting = status.status === "awaiting_review";
   const [advancing, setAdvancing] = useState(false);
@@ -375,6 +395,7 @@ function NextStep({ slug, person, status, start, onChanged, setError, search }: 
       if (!awaiting) await api.submitLibrary(slug, person.trim());
       await api.approve(slug, "gather.upload", person.trim());
       if (search) await start(() => api.run(slug, "gather.search"));
+      else onDone?.(); // the library went on to screening: show the Filter page
     } catch (err) {
       setError((err as Error).message);
     } finally {

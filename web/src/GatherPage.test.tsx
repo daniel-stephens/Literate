@@ -1042,6 +1042,34 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     );
     expect(calls.some((c) => c.path.includes("gather.search"))).toBe(false);
     expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
+    // the person is taken on to the Filter page, not left on Gather (H9-1c)
+    expect(await screen.findByRole("heading", { level: 1, name: "Filter papers" })).toBeInTheDocument();
+  });
+
+  it("stays on Gather with the error when the library's approval is refused (H9-1c)", async () => {
+    const calls = server({
+      status: off("gather.upload", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
+    });
+    await openGather();
+    // the approve route is not answered here: the server's 404 stands in for a refusal
+    await userEvent.click(await screen.findByRole("button", { name: /Next: screen the papers/ }));
+    expect(await screen.findByText(/unexpected POST .*gather\.upload\/approve/)).toBeInTheDocument();
+    expect(calls.some((c) => c.path.endsWith("/gather.upload/approve"))).toBe(true);
+    expect(screen.getByRole("heading", { level: 1, name: "Gather papers" })).toBeInTheDocument();
+  });
+
+  it("offers Go to Filter beside Go back once the library is approved (H9-1c)", async () => {
+    server({
+      status: { ...off("filter", "not_started"), papers: 1 },
+      draft: { slug: "demo", checkpoint: "filter" },
+      library: [{ id: "p-1", title: "Kept paper", source: "upload", found_via: "upload" }],
+    });
+    await openGather();
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    expect(await screen.findByText(/was approved and went on to screening/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Go to Filter/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Filter papers" })).toBeInTheDocument();
   });
 
   it("says so at a search step left current and goes back to Upload", async () => {

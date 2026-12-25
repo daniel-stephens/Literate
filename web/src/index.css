@@ -1544,3 +1544,9 @@ button.metadata-value:hover .metadata-bar, button.metadata-value[aria-expanded="
 .metadata-bar > span { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
 .metadata-count { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .metadata-papers { margin: 0.2rem 0 0.5rem 0.4rem; padding-left: 0.75rem; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.875rem; }
+
+/* H9-1c: Gather's "Go to Filter" beside "Go back"; the Review summary table over the whole window. */
+.upload-bar-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.grid-tools { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.grid-card.full { position: fixed; inset: 0; z-index: 40; border: 0; border-radius: 0; padding: 1rem 1.25rem; overflow: hidden; }
+.grid-card.full .grid-scroll { flex: 1; min-height: 0; max-height: none; }

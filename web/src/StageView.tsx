@@ -384,6 +384,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               draft={showingCurrent ? draft : null}
               onChanged={() => setRevision((n) => n + 1)}
               onConfigure={() => setView("project")}
+              onOpenStage={setView}
               onWentBack={(message) => {
                 setNotice(message);
                 setRevision((n) => n + 1);
