@@ -420,9 +420,10 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           )}
 
           {/* kept mounted, hidden, while an answer or a note is typed and not saved: choosing another
-              stage and coming back keeps the work (#316). The wrapper takes no part in the layout. */}
+              stage and coming back keeps the work (#316). A plain wrapper, as for the protocol forms
+              below: it is the column's child that index.css centres. */}
           {(viewing === "review" || reviewUnsaved) && stageIndex(checkpoint) >= stageIndex("review") && (
-            <div hidden={viewing !== "review"} style={viewing === "review" ? { display: "contents" } : undefined}>
+            <div hidden={viewing !== "review"}>
               <ReviewPage
                 slug={slug}
                 person={person}
@@ -626,8 +627,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               )}
               {reviewHeld && (
                 <p className="hint dock-wide" role="status">
-                  Save or cancel the answer or note you are writing before approving: after the approval it can no
-                  longer be saved.
+                  Save or cancel the answer or note you are writing before approving: after the approval an answer
+                  can no longer be saved.
                 </p>
               )}
               <div className="decide-col">
