@@ -1279,8 +1279,9 @@ find them. The prompt has it draw concepts and keywords from the research questi
 questions asked of each paper as well as the review question and criteria, and name those
 perspectives. They are kept in the plan (a person's query edit keeps them; older plan files load
 without any), shown under the queries on the Gather page and listed in the search-strategy
-appendix as missing from the queries the agent drafted. `plan_from_output` refuses a repeated database, which
-JSON schema cannot express, so that fails the run as `invalid_output`.
+appendix as missing from the queries the agent drafted. A plan the agent submits with two queries
+on one database is sent back for correction (`stages/search.py::repeat_rules`, an output rule,
+#595); `plan_from_output` refuses it as the final check.
 
 A person edits the plan while it awaits review (H2-14, H13-1b; `edit_query_plan(flow, edit, by)`,
 `PlanChanges`): replace a query (naming the one it replaces, `was`), add one, remove one (one must
@@ -1292,8 +1293,12 @@ database's last. When a query changed, every query is checked again (pilot runs 
 an edit of the concepts alone runs nothing and the checks stand. The `query_plan.edited` event
 records the versions, the databases touched, how many queries were edited, added and removed
 (counted from the edit itself, `edit_counts`), whether the concepts changed and whether the plan
-was checked. After a send-back the agent's first message lists the queries a person added or
-edited and asks it to build on them; it still submits one query per database (#595). A `database -> query` mapping (the
+was checked. A query a person added or edited records who in `by` (older plans are read by the
+rationale). When the agent drafts the plan again, those queries are carried into the new plan by
+code (`keep_own_queries`, #595): the agent's first message lists them and says they are kept, it
+still submits one query per database, and on each database its queries come first, then the
+person's as they were. A query the agent repeats is replaced by the person's entry, and when a
+database would pass five queries the agent's are left out, never the person's. A `database -> query` mapping (the
 form from before H13-1b) still replaces a database's one query or adds a first one, and is refused
 when the database has several. Full runs are matched to a plan's queries by `query_key`, not by
 database: `plan_runs`, resuming in `run_searches` (only the query whose run failed is run again)

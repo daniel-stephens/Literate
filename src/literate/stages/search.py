@@ -38,6 +38,8 @@ from literate.core.queryplan import (
     QueryPlan,
     QueryPlanError,
     found_seeds,
+    keep_own_queries,
+    own_queries,
     plan_from_output,
     plan_from_yaml,
     plan_to_yaml,
@@ -216,13 +218,22 @@ def run_query_agent(
     if not result.ok:
         return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
     try:
-        draft = plan_from_output(result.output, protocol_version)
+        drafted = plan_from_output(result.output, protocol_version)
+        draft = keep_own_queries(drafted, _latest(store))
     except QueryPlanError as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
+    kept = {query_key(q.database, q.query) for q in draft.queries}
+    left_out = sorted(
+        {q.database for q in drafted.queries if query_key(q.database, q.query) not in kept}
+    )
+    note = ""
+    if left_out:  # the person's own queries fill these databases: said, so it is not a surprise
+        note = f"; the agent's query on {', '.join(left_out)} was left out (your own fill it)"
+        _log.info("left out the agent's query on %s: the person's fill it", ", ".join(left_out))
     try:
         plan = check_plan(store, draft, seeds, connectors)
         version = store.write_version("query_plan", plan_to_yaml(plan))
-        flow.submit(CHECKPOINT, summary=_summary(plan, version), by=AGENT_ID)
+        flow.submit(CHECKPOINT, summary=_summary(plan, version) + note, by=AGENT_ID)
     except Exception as exc:  # the run is paid for; its failure must be recorded, not lost
         _log.exception("checking or writing the query plan failed")
         reason = shorten(f"error: checking or writing the plan failed: {type(exc).__name__}: {exc}")
@@ -285,6 +296,24 @@ def truncation_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
     ]
 
 
+def repeat_rules() -> list[dict[str, Any]]:
+    """Output rules that the plan has at most one query per database (#595): a second one is
+    sent back with the reason while the agent can still correct it. Only a person adds more."""
+    return [
+        {
+            "not": {
+                "$comment": f"has more than one query for {name}; give one query per database",
+                "contains": {
+                    "properties": {"database": {"const": name}},
+                    "required": ["database"],
+                },
+                "minContains": 2,
+            }
+        }
+        for name in FACTORIES
+    ]
+
+
 def plain_word_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
     """Output rules, one per database of ``databases`` that reads plain words only: a query for
     it that holds ``AND``, ``OR``, ``NOT`` (in capitals) or a bracket is rejected with the
@@ -306,15 +335,16 @@ def plain_word_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
     ]
 
 
-def plan_rules(databases: Sequence[str]) -> dict[str, Any] | None:
+def plan_rules(databases: Sequence[str]) -> dict[str, Any]:
     """The agent's output rules for a plan over the available ``databases``: a query for each
-    (:func:`coverage_rules`), no ``*`` where the database takes none (:func:`truncation_rules`)
-    and no operators where it reads plain words (:func:`plain_word_rules`)."""
-    rules = coverage_rules(databases)
+    (:func:`coverage_rules`), at most one on any database (:func:`repeat_rules`), no ``*`` where
+    the database takes none (:func:`truncation_rules`) and no operators where it reads plain
+    words (:func:`plain_word_rules`)."""
+    rules = coverage_rules(databases) or {"properties": {"queries": {"allOf": []}}}
+    rules["properties"]["queries"]["allOf"] += repeat_rules()  # whatever is available (#595)
     per_query = [*truncation_rules(databases), *plain_word_rules(databases)]
-    if rules is None or not per_query:
-        return rules
-    rules["properties"]["queries"]["items"] = {"allOf": per_query}
+    if per_query:
+        rules["properties"]["queries"]["items"] = {"allOf": per_query}
     return rules
 
 
@@ -510,7 +540,7 @@ def prepare_plan_edit(
         del queries[position(gone.database, gone.query, "remove")]
     for change in edit.queries:
         if change.was is None:
-            added = _planned(change.database, change.query, f"Added by {by}.")
+            added = _planned(change.database, change.query, f"Added by {by}.", by)
             last = max(
                 (i for i, q in enumerate(queries) if q.database == change.database), default=None
             )
@@ -518,7 +548,7 @@ def prepare_plan_edit(
             continue
         index = position(change.database, change.was, "replace")
         if query_key(change.database, change.query) != query_key(change.database, change.was):
-            queries[index] = _planned(change.database, change.query, f"Edited by {by}.")
+            queries[index] = _planned(change.database, change.query, f"Edited by {by}.", by)
     if not queries:
         raise QueryPlanError("a plan needs at least one query; add one before removing the last")
     update: dict[str, Any] = {"queries": queries}
@@ -537,10 +567,11 @@ def _plan_error(exc: ValidationError, about: str = "") -> QueryPlanError:
     return QueryPlanError(f"{about}{where}: {message}" if where else f"{about}{message}")
 
 
-def _planned(database: str, query: str, rationale: str) -> PlannedQuery:
-    """A person's query for the plan; an overlong one is a :class:`QueryPlanError`."""
+def _planned(database: str, query: str, rationale: str, by: str) -> PlannedQuery:
+    """A person's query for the plan, marked as ``by``'s; an overlong one is a
+    :class:`QueryPlanError`."""
     try:
-        return PlannedQuery(database=database, query=query, rationale=rationale)
+        return PlannedQuery(database=database, query=query, rationale=rationale, by=by)
     except ValidationError as exc:
         raise _plan_error(exc, f"the query for {database}: ") from exc
 
@@ -667,26 +698,34 @@ def _first_message(
         own = _own_queries(text)
         if own:
             parts.append(
-                "The person added or edited these queries themselves (their rationale says so):\n"
+                "The person added or edited these queries themselves:\n"
                 + "\n".join(f"- {database}: {query}" for database, query in own)
-                + "\nSubmit one query per database, as always: where the person has a query on "
-                "a database, build on theirs rather than dropping what it searches for."
+                + "\nThey are kept in the new plan as they are; do not repeat them. Submit your "
+                "own one query per database, as always, beside them."
             )
     return "\n\n".join(parts)
 
 
+def _latest(store: Store) -> QueryPlan | None:
+    """The latest stored plan; ``None`` when there is none or it cannot be read."""
+    latest = store.read_latest("query_plan")
+    if latest is None:
+        return None
+    try:
+        return plan_from_yaml(latest[1])
+    except QueryPlanError as exc:  # said, not hidden: the person's own queries cannot be kept
+        _log.warning("plan v%s cannot be read, so no query is carried over: %s", latest[0], exc)
+        return None
+
+
 def _own_queries(text: str) -> list[tuple[str, str]]:
-    """The queries of a stored plan that a person added or edited (by their rationale), for the
-    agent's message; none when the plan cannot be read."""
+    """The queries of a stored plan that a person added or edited, for the agent's message; none
+    when the plan cannot be read."""
     try:
         plan = plan_from_yaml(text)
     except QueryPlanError:
         return []
-    return [
-        (q.database, q.query)
-        for q in plan.queries
-        if q.rationale and q.rationale.startswith(("Added by ", "Edited by "))
-    ]
+    return [(q.database, q.query) for q in own_queries(plan)]
 
 
 def _summary(plan: QueryPlan, version: int) -> str:

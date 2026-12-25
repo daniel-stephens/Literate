@@ -106,6 +106,9 @@ class PlannedQuery(_Frozen):
     query: QueryText
     rationale: Text | None = None
     check: PilotCheck | None = None
+    by: str | None = None
+    """The person who added or last edited this query; ``None`` for one the agent drafted. A
+    person's own query is kept as it is when the agent drafts the plan again (#595)."""
 
     @model_validator(mode="after")
     def _known_database(self) -> PlannedQuery:
@@ -253,9 +256,53 @@ QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
     "required": ["concepts", "queries"],
     "additionalProperties": False,
 }
-"""What the query agent submits. One query per database is checked by :func:`plan_from_output`
-(JSON schema cannot say "unique by key"), so a repeated database fails the run as invalid output.
-Only a person adds a second query on a database."""
+"""What the query agent submits. One query per database: the run's output rules send a repeated
+database back for correction (``stages.search.repeat_rules``), and :func:`plan_from_output` is
+the final check. Only a person adds a second query on a database."""
+
+
+def own_queries(plan: QueryPlan) -> list[PlannedQuery]:
+    """The queries of ``plan`` a person added or edited: those with ``by``, and, in a plan stored
+    before that field (#595), those whose rationale says so."""
+    return [
+        q
+        for q in plan.queries
+        if q.by is not None or (q.rationale or "").startswith(("Added by ", "Edited by "))
+    ]
+
+
+def keep_own_queries(draft: QueryPlan, previous: QueryPlan | None) -> QueryPlan:
+    """``draft`` (the agent's new plan) with the person's own queries of ``previous`` kept as
+    they are (#595). On each database the agent's queries come first, then the person's, with
+    these rules:
+
+    * a query of the draft that is one of the person's (:func:`query_key`) is replaced by the
+      person's entry, so it stays marked as theirs and is carried over the next time too;
+    * the person's queries win the room: when theirs and the agent's together pass
+      :data:`MAX_QUERIES_PER_DATABASE`, the agent's are left out, last first;
+    * their checks are dropped: the plan is checked afresh.
+
+    A database only the person searched keeps its place after the draft's databases."""
+    if previous is None:
+        return draft
+    mine: dict[str, list[PlannedQuery]] = {}
+    for query in own_queries(previous):
+        mine.setdefault(query.database, []).append(query.model_copy(update={"check": None}))
+    if not mine:
+        return draft
+    order = list(dict.fromkeys([q.database for q in draft.queries] + list(mine)))
+    queries: list[PlannedQuery] = []
+    for database in order:
+        own = mine.get(database, [])
+        theirs = {query_key(q.database, q.query) for q in own}
+        agents = [
+            q
+            for q in draft.queries
+            if q.database == database and query_key(q.database, q.query) not in theirs
+        ]
+        room = max(0, MAX_QUERIES_PER_DATABASE - len(own))
+        queries += [*agents[:room], *own]
+    return draft.model_copy(update={"queries": tuple(queries)})
 
 
 def plan_from_output(output: Any, protocol_version: int) -> QueryPlan:
