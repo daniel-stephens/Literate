@@ -283,6 +283,8 @@ def test_a_batch_of_pdfs_reads_the_library_once_and_keeps_its_index_current(
     first = _pdf(tmp_path, "one.pdf", [title, authors, "Abstract", "Text one."])
     second = _pdf(tmp_path, "two.pdf", [title, authors, "Abstract", "Text two."])
     other = _pdf(tmp_path, "other.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
+    same = tmp_path / "pdfs" / "one-again.pdf"  # the first one's bytes under another name
+    same.write_bytes(first.read_bytes())
     store_type = type(flow.store)
     real = store_type.read_paper
     reads: list[str] = []
@@ -292,14 +294,69 @@ def test_a_batch_of_pdfs_reads_the_library_once_and_keeps_its_index_current(
         return real(self, paper_id)  # type: ignore[arg-type]
 
     monkeypatch.setattr(store_type, "read_paper", counted)
-    upload = upload_files(flow, [first, second, other], by=HUMAN)
+    upload = upload_files(flow, [first, second, other, same], by=HUMAN)
     monkeypatch.undo()
-    assert len(reads) == 4  # the four imported records, once; before: twice for each PDF
+    by_file = {i.file: i for i in upload.items}
+    # the four imported records once, the matched one again before it is written, and the
+    # holder of the repeated bytes for the report; before: up to twice four for each PDF
+    assert len(reads) == 6 and reads.count(target) == 3
     # the first PDF took the record; the second, with the same title, is a paper of its own
-    assert upload.items[0].paper_id == target
-    assert upload.items[1].paper_id not in papers.values() and upload.items[1].ok
+    assert by_file["one.pdf"].paper_id == target
+    assert by_file["two.pdf"].ok and by_file["two.pdf"].paper_id not in papers.values()
     assert flow.store.read_paper(target).file == "one.pdf"
+    # the same bytes within the batch: the index learned who holds them
+    assert by_file["one-again.pdf"].duplicate and by_file["one-again.pdf"].paper_id == target
     assert upload.library_size == 6
-    # the same bytes later in another batch: the index of that batch knows who holds them
-    again = upload_files(flow, [first], by=HUMAN)
-    assert again.items[0].duplicate and again.items[0].paper_id == target
+
+
+def test_a_match_is_written_on_the_record_as_it_is_now(flow: ProjectFlow, tmp_path: Path) -> None:
+    """#397: the index finds the record; what is written is built on a fresh read, so a change
+    made after the index was read is kept, and a record that got a PDF meanwhile is not taken."""
+    from literate.ingest.ingest import Library, ingest_file
+
+    _import(flow, "scopus.ris")
+    papers = {flow.store.read_paper(i).doi: i for i in flow.store.list_papers()}
+    target = papers["10.5555/eml.2022.0011"]
+    title = "Reporting Search Strategies in Software Engineering Reviews"
+    lines = [title, "Imogen Tarrant, Example University", "Abstract", "Text."]
+    library = Library(flow.store)
+    assert library.match(None, title, None) is not None  # the index is read now
+    before = flow.store.read_paper(target)
+    flow.store.write_paper(before.model_copy(update={"abstract": "Added by another command."}))
+    flow.store.add_file("one.pdf", _pdf(tmp_path, "one.pdf", lines).read_bytes())
+    attached = ingest_file(flow.store, "one.pdf", library=library).paper
+    assert attached.id == target and attached.abstract == "Added by another command."
+    # another command gives a second record its PDF after the index was read: it is not taken
+    doi = "10.5555/jra.2021.0101"
+    stale = Library(flow.store)
+    assert stale.match(doi, None, None) is not None
+    taken = flow.store.read_paper(papers[doi])
+    flow.store.write_paper(taken.model_copy(update={"text_path": "text/elsewhere.pages.json"}))
+    late = [
+        "Screening Prioritisation for Systematic Reviews",
+        "R. Ellery",
+        f"https://doi.org/{doi}",
+    ]
+    flow.store.add_file(
+        "late.pdf", _pdf(tmp_path, "late.pdf", [*late, "Abstract", "T."]).read_bytes()
+    )
+    own = ingest_file(flow.store, "late.pdf", library=stale).paper
+    assert own.id != papers[doi]
+    assert flow.store.read_paper(papers[doi]).text_path == "text/elsewhere.pages.json"
+
+
+def test_a_record_that_cannot_be_read_fails_the_ingest_job_not_the_upload(
+    flow: ProjectFlow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#397 R1-3: the index is read inside the first job, so the failure is recorded per file."""
+    _import(flow, "scopus.ris")
+    pdf = _pdf(tmp_path, "one.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
+
+    def broken(self: object, paper_id: str) -> None:
+        raise RuntimeError(f"{paper_id} cannot be read")
+
+    monkeypatch.setattr(type(flow.store), "read_paper", broken)
+    upload = upload_files(flow, [pdf], by=HUMAN)
+    monkeypatch.undo()
+    assert not upload.items[0].ok and "cannot be read" in (upload.items[0].error or "")
+    assert [e.data.get("error", "") for e in flow.store.read("events") if e.kind == "job.failed"]

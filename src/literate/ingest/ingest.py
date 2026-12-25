@@ -92,7 +92,7 @@ def ingest_file(
         # the pages that failed; a title the layout could not give ("title: …") lost no text
         failed = [w for w in extraction.warnings if w.startswith("page ")]
         problems = text_problems(extraction.pages, failed)
-        imported = library.match(meta.doi, meta.title, meta.year)
+        imported = library.fresh_match(meta.doi, meta.title, meta.year)
         if imported is not None:
             paper = imported.model_copy(
                 update={
@@ -172,13 +172,22 @@ class Library:
     (a job runner's), and it knows nothing of papers another request writes meanwhile."""
 
     def __init__(self, store: Store) -> None:
+        self._store = store
         self._waiting: dict[str, PaperRecord] = {}
         self._holders: dict[str, str] = {}
-        for paper_id in store.list_papers():
-            self.wrote(store.read_paper(paper_id))
+        self._loaded = False
+
+    def _load(self) -> None:
+        """Read the papers, at the first question asked: inside the first job of a batch, so a
+        record that cannot be read fails that job and is recorded like any other failure."""
+        if not self._loaded:
+            self._loaded = True
+            for paper_id in self._store.list_papers():
+                self.wrote(self._store.read_paper(paper_id))
 
     def wrote(self, paper: PaperRecord) -> None:
         """Take in ``paper`` as it was just written (or read)."""
+        self._load()
         upload_id = paper.external_ids.get(UPLOAD_ID)
         if upload_id:
             self._holders[upload_id] = paper.id
@@ -189,7 +198,22 @@ class Library:
 
     def holder(self, upload_id: str) -> str | None:
         """The imported paper that already holds the PDF whose bytes have the id ``upload_id``."""
+        self._load()
         return self._holders.get(upload_id)
+
+    def fresh_match(
+        self, doi: str | None, title: str | None, year: int | None
+    ) -> PaperRecord | None:
+        """:meth:`match`, with the matched record read again from the store: the index only finds
+        it. What is written back is then built on the record as it is now, so a change made to it
+        since the index was read (by another command on the project) is kept. A record that has
+        gained a PDF meanwhile is no match any more, and the next candidate is tried."""
+        while (found := self.match(doi, title, year)) is not None:
+            current = self._store.read_paper(found.id)
+            self.wrote(current)
+            if current.text_path is None:
+                return current
+        return None
 
     def match(self, doi: str | None, title: str | None, year: int | None) -> PaperRecord | None:
         """The imported record without a PDF that a PDF with this metadata is the full text of.
@@ -198,6 +222,7 @@ class Library:
         (:func:`~literate.core.dedupe.titles_match`) and whose year agrees (or either is
         unknown). Two records matching by title are ambiguous: none is chosen, and the PDF
         becomes a new paper."""
+        self._load()
         candidates = list(self._waiting.values())
         wanted = normalise_doi(doi)
         if wanted:

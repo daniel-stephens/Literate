@@ -159,7 +159,8 @@ def upload_data(
     store = flow.store
     for name, data in files:
         store.add_file(name, data)
-    env = JobEnv(store, shared=Library(store))  # the papers are read once for the batch (#397)
+    # the papers are read once for the batch, by its first job (#397)
+    env = JobEnv(store, shared=Library(store))
     with JobRunner(store, stage=machine.current_checkpoint, after_job=after_job) as runner:
         for name, _ in files:
             args = job_args({"file": name, "by": by})
