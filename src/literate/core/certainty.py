@@ -60,8 +60,43 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=2000, pattern=r
 _RANDOMIZED = re.compile(
     r"\brandomi[sz]ed\s+(controlled\s+)?(trial|experiment|study)\b|\brcts?\b", re.IGNORECASE
 )
-_NEGATED = re.compile(r"\b(non|not|no|quasi|pseudo|without|unclear)\b", re.IGNORECASE)
-"""A design counts as randomized only on a positive phrase with no negation anywhere in it."""
+_UNRELATED = r"(?!inferiority\b|blind\w*\b|mask\w*\b|placebo\b)"
+"""Words a negation may go with that say nothing about randomization: a "non-inferiority" or a
+"non-blinded" randomized trial is still randomized."""
+_DOUBTED = re.compile(
+    # a negation before any word of randomization or "RCT", with up to five words between and no
+    # punctuation: "not randomized", "quasi-random allocation", "not randomly assigned",
+    # "no RCT", "not a prospective double-blind randomized trial"
+    r"\b(non|not|no|never|quasi|pseudo|without|lacking|unclear)\b[\s-]*"
+    rf"{_UNRELATED}(?:\w+[\s-]+){{0,5}}(random\w*|rcts?\b)"
+    r"|\b(un|non|quasi|pseudo)random\w*"
+    # "no blinding or randomization": the negation reaches past the word it stands before
+    r"|\b(no|not|without|neither)\b[^,;:.()]*\b(or|nor)\s+random"
+    # the experiment itself said not to have happened: "RCT not feasible"
+    r"|\b(trial|experiment|study|rcts?)\s+(was\s+|were\s+)?not\s+(feasible|possible|conducted|done|used)\b"
+    r"|\bquasi[\s-]*experiment"
+    # the randomization itself doubted just after it is named: "randomization unclear",
+    # "randomization procedure unclear", "randomization was not reported"
+    r"|\brandomi[sz]ation(?:\s+(?!and\b|but\b|with\b)\w+){0,3}\s+"
+    r"(unclear|not|absent|failed|inadequate|unreported|unknown|doubtful)\b",
+    re.IGNORECASE,
+)
+"""The design's own randomization negated or called into doubt, anywhere in its text. It errs on
+the careful side: a doubt makes the study count as not randomized, which starts the evidence low
+with the reason shown, and a person can override that."""
+
+
+def is_randomized(design: str) -> bool:
+    """Whether ``design`` names a randomized experiment: it has a positive phrase
+    (:data:`_RANDOMIZED`) and nowhere negates or doubts its randomization (:data:`_DOUBTED`).
+
+    So "non-randomized trial", "RCT, participants not randomized", "randomized controlled trial
+    (quasi-randomised)", "not a double-blind randomized trial" and "randomization unclear" are
+    not randomized, while a negation about something else leaves the design randomized: "RCT, no
+    blinding", "randomized controlled trial without a placebo arm", "non-inferiority randomized
+    trial" (#420). The reading is by pattern: a wording it does not know can still be misread,
+    and it is built to miss towards "not randomized"."""
+    return bool(_RANDOMIZED.search(design)) and not _DOUBTED.search(design)
 
 
 class CertaintyError(ValueError):
@@ -133,11 +168,7 @@ def starting_level(designs: dict[str, str | None]) -> tuple[Level, str]:
     2008, section 5.2, p. 851); the body starts high only when every study is randomized. A study
     with no recorded design counts as not randomized, and the reason says so."""
     unknown = [s for s, d in designs.items() if d is None]
-    randomized = [
-        s
-        for s, d in designs.items()
-        if d is not None and _RANDOMIZED.search(d) and not _NEGATED.search(d)
-    ]
+    randomized = [s for s, d in designs.items() if d is not None and is_randomized(d)]
     if designs and len(randomized) == len(designs):
         return "high", "every study is a randomized experiment"
     reason = f"{len(designs) - len(randomized)} of {len(designs)} studies are not randomized"
@@ -276,6 +307,9 @@ def output_rules(
     names = names or {}
     back = {r: h for h, r in names.items()}
     rob: dict[str, Any]
+    # One rule for every row: rated whenever the project has any appraisal record. The final check
+    # (certainty_from_output) asks per row; the two agree because the appraisal gate requires
+    # every included study appraised before synthesis, so a row's studies all have records (#420).
     if not appraisals:
         rob = {"properties": {"rating": {"const": "not_assessed"}}}
     else:
