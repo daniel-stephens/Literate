@@ -1,7 +1,13 @@
-# The topic the query-agent eval leaves out on purpose (SPEC §6, H13-13b), written by the Lead for
-# the benchmark papers and eval/protocol.yaml. The agent reads the protocol without
-# `drop_categories`, starts from `seed_query` and sees no paper in `files` as a seed; a perspective
-# it names is about the topic when its text has a word starting with a `match` term.
+# The topic left out on purpose by the query-agent and gap-analysis evals (SPEC §6, H13-13b),
+# written by the Lead for the benchmark papers and eval/protocol.yaml. One topic serves both:
+#
+# - query agent: the protocol it reads has the `drop_categories` removed and it starts from
+#   `seed_query`, which leaves the topic out; its library (the seed papers) has no paper in
+#   `files`. The eval asks whether it names the topic among the perspectives its queries miss.
+# - gap analysis: the library leaves out every paper in `files`, so the topic is a planted gap;
+#   the full protocol, which names it, is the scope.
+#
+# A perspective or gap is about the topic when its text holds a word starting with a `match` term.
 name: emails and organisational records
 files:
   - EnronQA.pdf

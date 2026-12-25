@@ -1108,8 +1108,8 @@ def cmd_eval_features(args: argparse.Namespace, out: Output) -> int:
 
 
 def cmd_eval_search(args: argparse.Namespace, out: Output) -> int:
-    """Run the query-agent eval and write its result as JSON (SPEC §6). Exit 1 when the run
-    stopped or the left-out perspective was not named."""
+    """Run the query-agent and gap-analysis evals and write their result as JSON (SPEC §6).
+    Exit 1 when the run stopped, the left-out perspective was not named or the gap not found."""
     pdfs, runtime_for, preflight = _eval_inputs(args)
     try:
         result = run_search_evals(
@@ -1132,14 +1132,16 @@ def cmd_eval_search(args: argparse.Namespace, out: Output) -> int:
         write_result(result, target)
     except OSError as exc:
         raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
-    query = result.query
+    query, gaps = result.query, result.gaps
     out.fact("result", str(target))
     out.fact("stopped", result.stopped)
     out.fact("perspective_named", None if query is None else query.perspective_named)
     out.fact("recall", None if query is None else query.recall)
     out.fact("left_out_recall", None if query is None else query.left_out_recall)
+    out.fact("gap_found", None if gaps is None else gaps.gap_found)
+    out.fact("false_gaps", None if gaps is None else len(gaps.false_gaps))
     out.fact("total_cost_usd", result.total_cost_usd)
-    if result.stopped is None and query and query.perspective_named:
+    if result.stopped is None and query and query.perspective_named and gaps and gaps.gap_found:
         return EXIT_OK
     out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
     return EXIT_FAILED
@@ -1516,7 +1518,7 @@ def build_parser() -> argparse.ArgumentParser:
     features.set_defaults(func=cmd_eval_features)
 
     search = sub.add_parser(
-        "eval-search", help="evaluate the query agent on a left-out topic (live)"
+        "eval-search", help="evaluate the query agent and the gap analysis (live)"
     )
     search.add_argument("--papers", required=True, help="folder of benchmark PDFs")
     search.add_argument("--labels", required=True, help="provisional filter labels (YAML)")

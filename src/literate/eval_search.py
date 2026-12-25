@@ -1,15 +1,21 @@
-"""The eval of the query agent on the benchmark papers (SPEC §6, §7 H13-13b).
+"""Evals of the query agent and the gap analysis on the benchmark papers (SPEC §6, §7 H13-13b).
 
-It leaves one topic out on purpose (:class:`Topic`, ``eval/search.yaml``). The query agent
-(H13-1) reads the eval protocol with the topic's categories dropped (:func:`drop_categories`),
-starts from a seed query without the topic, and its library (the seed papers) has none of the
-topic's papers. The eval asks whether it names the topic among the perspectives its queries miss
-(:func:`about`), and measures recall offline: the share of the include-labelled papers whose
-title and abstract every concept block of the plan matches (:func:`offline_recall`; no search
-API). Its pilot searches run on no database (:data:`LIVE_SEARCH`).
+Both leave one topic out on purpose (:class:`Topic`, ``eval/search.yaml``):
 
-:func:`run_search_evals` builds two projects: ``<slug>-full`` holds every paper, for the texts
-recall is measured on, and ``<slug>-query`` is where the agent runs.
+- *query agent* (H13-1): it reads the eval protocol with the topic's categories dropped
+  (:func:`drop_categories`), starts from a seed query without the topic, and its library (the seed
+  papers) has none of the topic's papers. The eval asks whether it names the topic among the
+  perspectives its queries miss (:func:`about`), and measures recall offline: the share of the
+  include-labelled papers whose title and abstract every concept block of the plan matches
+  (:func:`offline_recall`; no search API). Its pilot searches run on no database
+  (:data:`LIVE_SEARCH`).
+- *gap analysis* (H13-2): it reads the full protocol twice, once on the whole library and once on
+  the library without the topic's papers, the planted gap. The eval asks whether the planted gap
+  was found, and counts the gaps raised on the smaller library that are neither the planted one
+  nor like one raised on the whole library (:func:`false_gaps`, :func:`same_gap`).
+
+:func:`run_search_evals` builds one project per run (``<slug>-full``, ``<slug>-gap``,
+``<slug>-query``) and shares the budget across them.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ from literate.connectors.base import (
 )
 from literate.core.cost_estimate import estimate_run
 from literate.core.flow import ProjectFlow
+from literate.core.gaps import Gap, latest_analysis
 from literate.core.machine import auto_approve_enabled
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import ProtocolError, protocol_from_yaml
@@ -47,10 +54,18 @@ from literate.evaluation import (
 )
 from literate.ingest.upload import read_uploads, upload_data
 from literate.runtime.cost import CostTracker, budget_from_env
+from literate.stages.gaps import run_gap_analysis
 from literate.stages.search import run_query_agent
 
 LIVE_SEARCH = "skipped: the eval matches the drafted queries offline and runs no database search"
 """Why recall over real search results is not measured (see ``decisions/647.md``)."""
+MIN_SHARED = 2
+"""Content words two gaps must share to count as the same gap (:func:`same_gap`)."""
+_STOP = frozenset(
+    {"about", "across", "among", "between", "from", "into", "more", "most", "other", "over"}
+    | {"such", "that", "their", "these", "this", "those", "very", "what", "which", "with"}
+    | {"within", "without", "papers", "paper", "studies", "study", "work", "works", "library"}
+)
 
 
 class Topic(BaseModel):
@@ -130,6 +145,34 @@ def about(text: str, match: Iterable[str]) -> bool:
     return any(term_in(text, f"{m}*") for m in match)
 
 
+def gap_text(gap: Gap) -> str:
+    """What a gap says it is about: what is missing, why, and its search terms (not the
+    evidence, which counts what the library has)."""
+    return " ".join([gap.missing, gap.why, *gap.terms])
+
+
+def _words(gap: Gap) -> set[str]:
+    words = normalise_title(" ".join([gap.missing, *gap.terms])).split()
+    return {w[:5] for w in words if len(w) >= 4 and w not in _STOP}
+
+
+def same_gap(a: Gap, b: Gap) -> bool:
+    """Whether two gaps share :data:`MIN_SHARED` content words (words of four letters or more,
+    compared on their first five) in what is missing and their terms."""
+    return len(_words(a) & _words(b)) >= MIN_SHARED
+
+
+def false_gaps(planted: Sequence[Gap], full: Sequence[Gap], match: Iterable[str]) -> list[str]:
+    """Ids of the gaps raised on the planted library that are not about the planted topic and
+    not like any gap raised on the full library."""
+    terms = tuple(match)
+    return [
+        g.id
+        for g in planted
+        if not about(gap_text(g), terms) and not any(same_gap(g, f) for f in full)
+    ]
+
+
 class QueryResult(BaseModel):
     """The query-agent eval: the perspectives named, whether the left-out one is among them, and
     the offline recall over the include-labelled papers and over the left-out ones."""
@@ -150,6 +193,23 @@ class QueryResult(BaseModel):
     cost_usd: float
 
 
+class GapResult(BaseModel):
+    """The gap-analysis eval: both analyses, the planted gap found or not, and the false gaps."""
+
+    model_config = ConfigDict(frozen=True)
+
+    full: tuple[str, ...]
+    planted: tuple[str, ...]
+    """Each gap as ``"<id> (<kind>): <missing>"``."""
+    found: tuple[str, ...]
+    """Ids of the planted library's gaps about the left-out topic."""
+    gap_found: bool
+    in_full: bool
+    """Whether the full library's analysis also raised the topic (then finding it says less)."""
+    false_gaps: tuple[str, ...]
+    cost_usd: float
+
+
 class SearchEvalResult(BaseModel):
     """What one ``eval-search`` run measured; ``eval/results/<date>-<slug>.json``."""
 
@@ -162,6 +222,7 @@ class SearchEvalResult(BaseModel):
     papers: int
     topic: Topic
     stand_in: str = STAND_IN
+    gaps: GapResult | None = None
     query: QueryResult | None = None
     cost_estimate: tuple[EstimateCheck, ...] = ()
     total_cost_usd: float = 0.0
@@ -187,6 +248,22 @@ def _project(root: Path, slug: str, protocol: str, pdfs: Sequence[Path]) -> Proj
     return flow
 
 
+def _gaps(flow: ProjectFlow, outcome: Any) -> tuple[Gap, ...]:
+    """The gaps of the analysis ``outcome`` just recorded in ``flow``.
+
+    Raises:
+        EvalError: the analysis failed (the run records it as the reason it stopped).
+    """
+    latest = latest_analysis(flow.store) if outcome.ok else None
+    if latest is None:
+        raise EvalError(f"the gap analysis failed: {outcome.reason}")
+    return latest[1].gaps
+
+
+def _line(gap: Gap) -> str:
+    return f"{gap.id} ({gap.kind}): {gap.missing}"
+
+
 def run_search_evals(
     root: Path,
     pdfs: list[Path],
@@ -200,7 +277,7 @@ def run_search_evals(
     seed: int = 0,
     preflight: Callable[[], None] | None = None,
 ) -> SearchEvalResult:
-    """Run the eval (see the module doc) in new projects named from ``slug``.
+    """Run the two evals (see the module doc) in new projects named from ``slug``.
 
     A failure part way stops the run; the result has the sections that finished, and ``stopped``.
 
@@ -211,7 +288,7 @@ def run_search_evals(
         raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
     if not searching_enabled():  # its connectors are offline all the same (_offline)
         raise EvalError(f"the query agent runs at gather.search: set {SEARCH_ENV}=on")
-    slugs = {part: f"{slug}-{part}" for part in ("full", "query")}
+    slugs = {part: f"{slug}-{part}" for part in ("full", "gap", "query")}
     for name in slugs.values():
         try:
             validate_slug(name)
@@ -244,8 +321,7 @@ def run_search_evals(
     }
 
     def tracker_for(flow: ProjectFlow) -> CostTracker:
-        """A tracker for ``flow`` with what is left of the one budget. Only the query project
-        runs an agent here; the gap-analysis half (H13-13b, #645) adds two projects that do."""
+        """A tracker for ``flow`` with what is left of the one budget across the projects."""
         spent = sum(t.spent_usd for t in trackers)
         trackers.append(CostTracker(flow.store, budget_usd=max(0.0, budget - spent)))
         return trackers[-1]
@@ -253,58 +329,87 @@ def run_search_evals(
     try:
         kept = [p for p in pdfs if p.name not in topic.files]
         full = _project(root, slugs["full"], fixed, pdfs)
-        query = _project(root, slugs["query"], reduced, kept)
-        runtime = runtime_for(tracker := tracker_for(query))
-        result["runtime"] = getattr(runtime, "name", "unknown")
-        estimate = estimate_run(
-            query.store, "gather.search", tracker, runtime=result["runtime"], model=model
-        )
-        outcome = run_query_agent(
-            query,
-            runtime,
-            tracker,
-            provider=_offline,
-            request=f"Start from this seed query and build on it:\n{topic.seed_query}",
-            model=model,
-            seed=seed,
-        )
-        spent = round(outcome.cost_usd, 6)
-        result["cost_estimate"] = (
-            EstimateCheck(
-                run="gather.search",
-                items=estimate.items,
-                source=estimate.source,
-                low_usd=estimate.estimates[0].low_usd,
-                high_usd=estimate.estimates[0].high_usd,
-                spent_usd=spent,
-                inside=inside(spent, estimate.estimates[0].low_usd, estimate.estimates[0].high_usd),
-            ),
-        )
-        if not outcome.ok or outcome.plan_version is None:
-            raise EvalError(f"the query agent failed: {outcome.reason}")
-        plan = plan_from_yaml(query.store.read_version("query_plan", outcome.plan_version))
-        texts = {p: _paper_text(full, p) for p, decision, _, _ in rows if decision == "include"}
-        recall, missed = offline_recall(texts, plan.concepts)
-        left = {ids[f] for f in topic.files}
-        left_recall, _ = offline_recall(
-            {p: t for p, t in texts.items() if p in left}, plan.concepts
-        )
-        named = tuple(
-            p.name
-            for p in plan.perspectives
-            if about(" ".join([p.name, p.why, *p.terms]), topic.match)
-        )
-        result["query"] = QueryResult(
-            concepts=plan.concepts,
-            queries=tuple(f"{q.database}: {q.query}" for q in plan.queries),
-            perspectives=tuple(f"{p.kind}: {p.name}" for p in plan.perspectives),
-            named=named,
-            perspective_named=bool(named),
-            recall=recall,
-            missed=tuple(full.store.read_paper(p).title for p in missed),
-            left_out_recall=left_recall,
-            cost_usd=spent,
-        )
+        stops: list[str] = []
+        try:  # the two sections are independent: a failure in one keeps the other
+            query = _project(root, slugs["query"], reduced, kept)
+            runtime = runtime_for(tracker := tracker_for(query))
+            result["runtime"] = getattr(runtime, "name", "unknown")
+            estimate = estimate_run(
+                query.store, "gather.search", tracker, runtime=result["runtime"], model=model
+            )
+            outcome = run_query_agent(
+                query,
+                runtime,
+                tracker,
+                provider=_offline,
+                request=f"Start from this seed query and build on it:\n{topic.seed_query}",
+                model=model,
+                seed=seed,
+            )
+            spent = round(outcome.cost_usd, 6)
+            result["cost_estimate"] = (
+                EstimateCheck(
+                    run="gather.search",
+                    items=estimate.items,
+                    source=estimate.source,
+                    low_usd=estimate.estimates[0].low_usd,
+                    high_usd=estimate.estimates[0].high_usd,
+                    spent_usd=spent,
+                    inside=inside(
+                        spent, estimate.estimates[0].low_usd, estimate.estimates[0].high_usd
+                    ),
+                ),
+            )
+            if not outcome.ok or outcome.plan_version is None:
+                raise EvalError(f"the query agent failed: {outcome.reason}")
+            plan = plan_from_yaml(query.store.read_version("query_plan", outcome.plan_version))
+            texts = {p: _paper_text(full, p) for p, decision, _, _ in rows if decision == "include"}
+            recall, missed = offline_recall(texts, plan.concepts)
+            left = {ids[f] for f in topic.files}
+            left_recall, _ = offline_recall(
+                {p: t for p, t in texts.items() if p in left}, plan.concepts
+            )
+            named = tuple(
+                p.name
+                for p in plan.perspectives
+                if about(" ".join([p.name, p.why, *p.terms]), topic.match)
+            )
+            result["query"] = QueryResult(
+                concepts=plan.concepts,
+                queries=tuple(f"{q.database}: {q.query}" for q in plan.queries),
+                perspectives=tuple(f"{p.kind}: {p.name}" for p in plan.perspectives),
+                named=named,
+                perspective_named=bool(named),
+                recall=recall,
+                missed=tuple(full.store.read_paper(p).title for p in missed),
+                left_out_recall=left_recall,
+                cost_usd=spent,
+            )
+        except Exception as exc:
+            stops.append(f"{type(exc).__name__}: {exc}")
+        try:
+            # the gap section second; a failure here keeps the query section's result
+            runtime = runtime_for(tracker := tracker_for(full))
+            whole = run_gap_analysis(full, runtime, tracker, model=model, seed=seed)
+            full_gaps = _gaps(full, whole)
+            gap = _project(root, slugs["gap"], fixed, kept)
+            runtime = runtime_for(tracker := tracker_for(gap))
+            part = run_gap_analysis(gap, runtime, tracker, model=model, seed=seed)
+            planted = _gaps(gap, part)
+            found = tuple(g.id for g in planted if about(gap_text(g), topic.match))
+            result["gaps"] = GapResult(
+                full=tuple(_line(g) for g in full_gaps),
+                planted=tuple(_line(g) for g in planted),
+                found=found,
+                gap_found=bool(found),
+                in_full=any(about(gap_text(g), topic.match) for g in full_gaps),
+                false_gaps=tuple(false_gaps(planted, full_gaps, topic.match)),
+                cost_usd=round(whole.cost_usd + part.cost_usd, 6),
+            )
+        except Exception as exc:
+            stops.append(f"{type(exc).__name__}: {exc}")
+        if stops:
+            result["stopped"] = "; ".join(stops)
     except Exception as exc:  # recorded as the reason the run stopped
         result["stopped"] = f"{type(exc).__name__}: {exc}"
     result["total_cost_usd"] = round(sum(t.spent_usd for t in trackers), 6)
