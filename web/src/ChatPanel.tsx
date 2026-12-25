@@ -168,12 +168,18 @@ export default function ChatPanel({
     };
   }, [slug, jobId, exploring]);
 
+  // the agent's restatement waits for a yes or a correction: only while it is the last word, and
+  // not while a reply or a job is under way
+  const askToConfirm =
+    scoping && pending && canWrite && !sending && jobId === null && messages[messages.length - 1]?.role === "agent";
+
   const showing = !hidden;
   useEffect(() => {
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
+    // the yes / not quite buttons come from another read than the messages: scroll for them too
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
-  }, [showing, messages.length, jobId]);
+  }, [showing, messages.length, jobId, askToConfirm]);
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
@@ -222,10 +228,12 @@ export default function ChatPanel({
     askedToOpen.current = true;
     api
       .openScoping(slug)
-      .then((answer) => {
-        if (answer?.opened) setRevision((n) => n + 1);
-      })
-      .catch(() => {}); // an older server without the opening: the chat stays as it was
+      // read again whatever it answers: another tab or member may have opened it just before
+      .then(() => setRevision((n) => n + 1))
+      .catch((err: ApiError) => {
+        // an older server has no such route: the chat stays as it was; anything else is said
+        if (err.status !== 404 && err.status !== 405) setError(err.message);
+      });
   }, [fresh, canWrite, slug]);
 
   /** The person agrees with the agent's restatement: the held question is posted, no model call. */
@@ -375,9 +383,6 @@ export default function ChatPanel({
 
   if (place === null && error === null) return null; // which stage is shown is not known yet
 
-  // the agent's restatement waits for a yes or a correction: only while it is the last word
-  const last = messages[messages.length - 1];
-  const askToConfirm = scoping && pending && canWrite && !sending && jobId === null && last?.role === "agent";
 
   const unread = showing ? 0 : messages.slice(seen).filter((m) => m.role !== "user").length;
   if (hidden) {

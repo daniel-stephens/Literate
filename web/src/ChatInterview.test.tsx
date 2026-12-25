@@ -21,6 +21,10 @@ interface Server {
   /** What `POST …/confirm` answers: the held question, or a status for a refusal. */
   confirm: string | number;
   calls: { method: string; path: string; body: unknown }[];
+  /** When set, a talk waits for this before it answers (a reply under way). */
+  hold?: Promise<void>;
+  /** `POST …/open`: a status for a failure, or "elsewhere" when another tab opened it just before. */
+  open?: number | "elsewhere";
 }
 
 let server: Server;
@@ -43,6 +47,15 @@ function stub() {
       }
       if (method === "GET" && path === "/attachments") return json({ attachments: [] });
       if (method === "GET" && path === "/config") return json({ runtime: null, model: null, databases: null });
+      if (method === "POST" && path === "/checkpoints/scoping/run") return json({ job_id: "j1" }, 202);
+      if (method === "GET" && path === "/jobs/j1") return json({ job_id: "j1", state: "running" });
+      if (method === "POST" && path === "/checkpoints/scoping/open" && typeof server.open === "number") {
+        return json({ detail: "The server could not open the interview." }, server.open);
+      }
+      if (method === "POST" && path === "/checkpoints/scoping/open" && server.open === "elsewhere") {
+        server.history = OPENING.map((text) => message("agent", text)); // posted by the other tab
+        return json({ opened: false, messages: [] });
+      }
       if (method === "POST" && path === "/checkpoints/scoping/open") {
         const fresh = server.history.length === 0;
         if (fresh) server.history = OPENING.map((text) => message("agent", text));
@@ -55,6 +68,7 @@ function stub() {
         return json({ question: server.confirm });
       }
       if (method === "POST" && path === "/checkpoints/scoping/talk") {
+        await server.hold;
         server.history = [...server.history, message("user", body.text), message("agent", "A NIST report. Is that right?")];
         server.pending = true;
         return json({ ok: true, reply: "A NIST report. Is that right?", understanding: [], ready: false, pending: "Main question?", questions_asked: 2, question_limit: 10, stop_reason: "completed", reason: null, cost_usd: 0 });
@@ -134,7 +148,74 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     expect(screen.getByRole("button", { name: "Yes, that's right" })).toBeInTheDocument(); // still offered
   });
 
-  it("shows the buttons after a turn that holds a question, not while the reply is awaited", async () => {
+  it("hides the buttons while a reply is awaited, and shows them again for the new restatement", async () => {
+    // review of #725, R1-1: a question is held, the person types a correction, the reply is slow
+    let answer = () => {};
+    server.hold = new Promise<void>((resolve) => (answer = resolve));
+    server.history = [message("user", "For NIST."), message("agent", "A blog post. Is that right?")];
+    server.pending = true;
+    render(<ChatPanel slug="demo" person="dana" />);
+    expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "No, a NIST report.{Enter}");
+    expect(await screen.findByTestId("running")).toHaveTextContent("Thinking…");
+    expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Not quite" })).not.toBeInTheDocument();
+    answer();
+    expect(await screen.findByText("A NIST report. Is that right?")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeInTheDocument();
+  });
+
+  it("hides the buttons while a draft is running, though a question is still held", async () => {
+    // review of #725, R1-1: nothing is typed, so only the running job hides them
+    server.history = [message("user", "For NIST."), message("agent", "A NIST report. Is that right?")];
+    server.pending = true;
+    render(<ChatPanel slug="demo" person="dana" />);
+    await screen.findByRole("button", { name: "Yes, that's right" });
+    await userEvent.click(screen.getByRole("button", { name: "Draft the protocol" }));
+    expect(await screen.findByTestId("running")).toHaveTextContent("Drafting the protocol…");
+    expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
+  });
+
+  it("says why the interview could not be opened, but not for a server without the route", async () => {
+    // review of #725, R1-2
+    server.open = 500;
+    const { unmount } = render(<ChatPanel slug="demo" person="dana" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server could not open the interview.");
+    unmount();
+    server.open = 404;
+    server.calls = [];
+    render(<ChatPanel slug="demo" person="dana" />);
+    await waitFor(() => expect(opens()).toHaveLength(1));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the opening another tab posted just before this one asked", async () => {
+    // review of #725, R1-3: the server answers opened: false; the chat is read again anyway
+    server.open = "elsewhere";
+    render(<ChatPanel slug="demo" person="dana" />);
+    expect(await screen.findByText(OPENING[1])).toBeInTheDocument();
+    expect(opens()).toHaveLength(1);
+  });
+
+  it("scrolls to the buttons when they arrive after the messages", async () => {
+    // review of #725, R1-4: the held question comes from another read than the history
+    server.history = [message("user", "For NIST."), message("agent", "A NIST report. Is that right?")];
+    server.pending = true;
+    const heights: number[] = [];
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      const size = this.querySelectorAll("li").length * 100; // each item 100px tall
+      heights.push(size);
+      return size;
+    });
+    render(<ChatPanel slug="demo" person="dana" />);
+    await screen.findByRole("button", { name: "Yes, that's right" });
+    const list = screen.getByRole("list");
+    await waitFor(() => expect(list.scrollTop).toBe(300)); // two messages and the buttons
+    height.mockRestore();
+  });
+
+  it("shows the buttons after a turn that holds a question", async () => {
     server.history = OPENING.map((text) => message("agent", text));
     render(<ChatPanel slug="demo" person="dana" />);
     await screen.findByText(OPENING[1]);
