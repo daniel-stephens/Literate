@@ -172,17 +172,26 @@ def quote_parts(quote: str, pages: Sequence[PageText], page: int) -> list[QuoteP
     """``quote`` part by part, to tell its author what failed (the review agent's repair run).
 
     The parts are the fragments between ellipses (one part for a quote without any), each checked
-    as :func:`check_quote` checks a fragment. A part that is ``not_found`` carries the longest run
-    of its words found verbatim on a page, the cited page preferred. This explains a result; it
-    never decides one: :func:`check_quote` stays the check.
+    as :func:`check_quote` checks a fragment: a fragment of an elided quote shorter than
+    :data:`MIN_FRAGMENT` is found only when it is verbatim on the cited page or a page next to it
+    (``exact``), never by a fuzzy match, which would pass ``99%`` for the page's ``98%``. A part
+    that is ``not_found`` carries the longest run of its words found verbatim on a page, the cited
+    page preferred. This explains a result; it never decides one: :func:`check_quote` stays the
+    check.
     """
     texts = {p.page: _squash(normalise(p.text)) for p in pages}
     trimmed = _FRAMING_ELLIPSIS.sub("", normalise(quote))
     parts: list[QuotePart] = []
-    for piece in (p.strip() for p in _ELLIPSIS.split(trimmed)):
+    pieces = [p.strip() for p in _ELLIPSIS.split(trimmed)]
+    for piece in pieces:
         if not _WORD.search(piece):
             continue
-        result = _check_needle(_squash(piece), texts, page)
+        needle = _squash(piece)
+        if len(pieces) > 1 and len(needle) < MIN_FRAGMENT:
+            on = next((n for n in (page, page - 1, page + 1) if needle in texts.get(n, "")), None)
+            result = QuoteResult(check="not_found" if on is None else "exact", page=on)
+        else:
+            result = _check_needle(needle, texts, page)
         nearest: tuple[str, int] | None = None
         if result.check == "not_found":
             nearest = _longest_verbatim(piece, texts, page)

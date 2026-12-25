@@ -57,7 +57,8 @@ REVIEW_FAILED = "review.failed"
 REVIEW_REPAIRED = "review.repaired"
 """The event of a quote repair run (H6-18): per question, the first quote and check, whether the
 repair replaced it, and what the repair gave (``repair_found``, ``None`` when it gave nothing
-valid; ``repair_check``, its quote's check, ``None`` when not found or nothing given)."""
+valid; ``repair_check``, its quote's check, ``None`` when not found or nothing given;
+``repair_error``, why the repair's draft was dropped, else ``None``)."""
 MAX_TEXT_CHARS = 60_000
 """Characters of page text put in the agent's first message; the read tools reach the rest."""
 
@@ -395,12 +396,22 @@ def _part_line(part: QuotePart, cited: int) -> str:
         if part.nearest is None:
             return f'"{start}": not in the paper in these words'
         return (
-            f'"{start}": not in the paper in these words; the paper\'s own text, on page '
-            f'{part.nearest_page}, runs only as far as "{shorten(part.nearest, PART_CHARS)}"'
+            f'"{start}": not in the paper in these words; the longest stretch of it that is the '
+            f'paper\'s own text, on page {part.nearest_page}, is "{_both_ends(part.nearest)}"'
         )
     if part.page == cited:
         return f'"{start}": found on page {part.page}'
     return f'"{start}": found on page {part.page}, not page {cited}'
+
+
+def _both_ends(text: str) -> str:
+    """``text`` on one line; one longer than :data:`PART_CHARS` keeps its start and its end, since
+    where a verbatim stretch stops is what the agent needs to see."""
+    text = " ".join(text.split())
+    if len(text) <= PART_CHARS:
+        return text
+    head = PART_CHARS // 4
+    return f"{text[:head]} […] {text[-(PART_CHARS - head) :]}"
 
 
 def _kind(question: Question) -> str:

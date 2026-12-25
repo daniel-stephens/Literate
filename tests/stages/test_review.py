@@ -543,8 +543,8 @@ def test_the_repair_message_says_what_the_check_found_part_by_part() -> None:
     message = repair_message(protocol, paper, pages, [(draft, "not_found")])
     assert (
         '  - "WhodunitBench is rooted from murder mystery games": not in the paper in these '
-        "words; the paper's own text, on page 2, runs only as far as \"rooted from murder mystery "
-        'games"\n'
+        "words; the longest stretch of it that is the paper's own text, on page 2, is "
+        '"rooted from murder mystery games"\n'
     ) in message
     assert '  - "players need to perceive multimodal information' in message
     assert 'image clues": found on page 2\n' in message
@@ -555,9 +555,14 @@ def test_the_repair_message_says_what_the_check_found_part_by_part() -> None:
     draft, pages = _recorded("p-926ed3151865", "Q2")
     message = repair_message(protocol, paper, pages, [(draft, "not_found")])
     assert (
-        "the paper's own text, on page 1, runs only as far as \"estimate approximately 1 in 7 "
-        'BIG-bench questions contains a"'
+        "the paper's own text, on page 1, is "
+        '"estimate approximately 1 in 7 BIG-bench questions contains a"'
     ) in message
+    # a long verbatim stretch keeps its end, which is where the quote left the paper
+    draft, pages = _recorded("p-5363a88fba69", "Q2")
+    message = repair_message(protocol, paper, pages, [(draft, "not_found")])
+    assert '(2) the data spans a"\n' in message
+    assert 'on page 4, is "For the MDBench benchmark, we utilize th […] ' in message
 
 
 def test_an_overlong_repair_quote_loses_only_its_own_fix(
