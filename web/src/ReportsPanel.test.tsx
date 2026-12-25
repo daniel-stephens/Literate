@@ -103,6 +103,38 @@ describe("ReportsPanel viewer (H5-18)", () => {
     expect(screen.getAllByRole("button", { name: /^View / })).toHaveLength(viewable.length);
   });
 
+  it("closes the viewer when its file is no longer written, and keeps it closed when it is written again (#457)", async () => {
+    // the list the server gives, changed between reloads; the open file's text is not the point
+    let listed = files(true);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/projects/demo/reports") {
+          return new Response(JSON.stringify({ files: listed, report_version: null }), { status: 200 });
+        }
+        return new Response("# Methods", { status: 200 });
+      }),
+    );
+    const { rerender } = render(<ReportsPanel slug="demo" revision={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "View methods.md" }));
+    expect(await screen.findByRole("region", { name: "Viewing methods.md" })).toBeInTheDocument();
+    // the file is gone from disk: the reloaded list shows it as not written
+    listed = files(true).map((f) => (f.name === "methods.md" ? { ...f, exists: false, bytes: null, modified: null } : f));
+    rerender(<ReportsPanel slug="demo" revision={1} />);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Viewing methods.md" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "View methods.md" })).not.toBeInTheDocument();
+    // written again: it is listed and can be viewed, but does not reopen by itself
+    listed = files(true);
+    rerender(<ReportsPanel slug="demo" revision={2} />);
+    expect(await screen.findByRole("button", { name: "View methods.md" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Viewing / })).not.toBeInTheDocument();
+    // another file's viewer is unaffected by a reload that still lists it
+    await userEvent.click(screen.getByRole("button", { name: "View papers.csv" }));
+    expect(await screen.findByRole("region", { name: "Viewing papers.csv" })).toBeInTheDocument();
+    rerender(<ReportsPanel slug="demo" revision={3} />);
+    expect(await screen.findByRole("region", { name: "Viewing papers.csv" })).toBeInTheDocument();
+  });
+
   it("shows a Markdown file's headings, lists, tables and code, and never its HTML", async () => {
     serving({
       "methods.md": [
