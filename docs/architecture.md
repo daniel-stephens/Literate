@@ -2447,6 +2447,8 @@ write the agent's decisions through `record_verdict`, which logs the same event 
 with `after_blind_decision`) when a verdict is written on a paper the person already decided
 blind and so shows at once (#415): every first showing of a verdict is on record. Such a verdict
 may already reflect the person's view, for example after a send-back note naming the paper.
+`agent_before_reveal` ignores `after_blind_decision` events: such a paper is compared by the
+agent's first verdict.
 `agent_before_reveal` gives the agent's decision as it stood before the reveal; `phase_report`
 compares it with `blind_decisions` (disagreements, agreement, Cohen's kappa from
 `core/calibration.py`, prevalence of includes, recall on final includes a person made or checked).
