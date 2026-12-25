@@ -62,6 +62,14 @@ describe("Tabs (H14-1d)", () => {
     expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("leaves the browser's own keys alone: Alt or Cmd with an arrow does not change the tab", async () => {
+    render(<Page />);
+    screen.getByRole("tab", { name: "Protocol" }).focus();
+    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
+    await userEvent.keyboard("{Meta>}{ArrowRight}{/Meta}");
+    expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("has one tab stop: Tab leaves the row for the selected panel", async () => {
     render(<Page />);
     await userEvent.click(screen.getByRole("tab", { name: "Directions" }));

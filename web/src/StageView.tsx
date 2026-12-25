@@ -104,6 +104,12 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [ownView, setOwnView] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [scopingTab, setScopingTab] = useState("protocol"); // Protocol, Directions or Sources
+  /** Open the protocol form, and show the tab it is under: opened from the decision bar on
+   * another tab it would otherwise open out of sight. */
+  const openEditing = (form: Editing) => {
+    setEditing(form);
+    setScopingTab("protocol");
+  };
   const view = onView ? (shownView ?? null) : ownView;
   const setView = onView ?? setOwnView;
 
@@ -331,7 +337,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             </p>
           )}
           {/* with the protocol form open the error shows by its Save button, which may be far below */}
-          {error && !(editing !== null && showingCurrent) && (
+          {/* the open protocol form shows the error beside its Save; under another tab the form is
+              out of sight, so the page says it */}
+          {error && !(editing !== null && showingCurrent && (!tabbed || scopingTab === "protocol")) && (
             <p className="error" role="alert">
               {error}
             </p>
@@ -483,10 +491,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           )}
 
           <Part tabbed={tabbed} id="protocol" selected={scopingTab}>
-            {viewing === "scoping" &&
-              currentStage === "scoping" &&
-              draft?.version == null &&
-              status.status !== "drafting" && <Understanding slug={slug} revision={revision} person={person} />}
+            {/* kept mounted while scoping is the stage in hand, hidden on another stage: a line half
+                typed in the outline is there on return */}
+            {currentStage === "scoping" && draft?.version == null && status.status !== "drafting" && (
+              <div hidden={viewing !== "scoping"}>
+                <Understanding slug={slug} revision={revision} person={person} />
+              </div>
+            )}
 
             {/* kept mounted once read, hidden on another stage: leaving and coming back keeps an open amendment */}
             {adopted !== null &&
@@ -558,7 +569,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   className="secondary"
                   disabled={!named || busy}
                   title={named ? undefined : "Enter your name above first"}
-                  onClick={() => setEditing(openForm(draft, true))}
+                  onClick={() => openEditing(openForm(draft, true))}
                 >
                   Write the protocol yourself
                 </button>
@@ -596,7 +607,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   <p className="error" role="alert">
                     The draft was saved as v{draft?.version} while you were editing. Start again from it so that save is
                     not undone; this replaces your edits, so copy anything you want to keep first.{" "}
-                    <button type="button" className="link" onClick={() => setEditing(openForm(draft, false))}>
+                    <button type="button" className="link" onClick={() => openEditing(openForm(draft, false))}>
                       Start again
                     </button>
                   </p>
@@ -709,7 +720,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                       type="button"
                       className="secondary"
                       disabled={!canDecide}
-                      onClick={() => setEditing(openForm(draft, false))}
+                      onClick={() => openEditing(openForm(draft, false))}
                     >
                       Edit protocol
                     </button>
@@ -763,6 +774,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 }
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
+const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis"]);
+
 /** A part of the stage page that is a tab's panel while Scoping is tabbed. It is always the same
  * element, with or without the panel's role, so what is inside (an open form) is not drawn anew
  * when the person looks at another stage and comes back. */
@@ -772,8 +785,6 @@ function Part({ tabbed, id, selected, children }: { tabbed: boolean; id: string;
     : {};
   return <div {...panel}>{children}</div>;
 }
-
-const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis"]);
 
 const PAST_DOCS = new Set(["project", "scoping"]);
 

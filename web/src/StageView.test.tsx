@@ -581,6 +581,61 @@ describe("StageView", () => {
     expect(screen.getByLabelText("Review question")).toHaveValue("Why so?");
   });
 
+  it("has the decision bar under every tab, and Edit protocol there opens the form under Protocol (H14-1d)", async () => {
+    const current = { status: status({ status: "awaiting_review", protocol_version: 0 }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    mockApi(writing(current, shown, () => [500, {}]));
+    render(<StageView slug="demo" person="dana" />);
+    for (const tab of ["Directions", /^Sources/, "Protocol"]) {
+      await userEvent.click(await screen.findByRole("tab", { name: tab }));
+      const bar = screen.getByRole("group", { name: "Your decision" });
+      expect(within(bar).getByRole("button", { name: "Approve scoping" })).toBeVisible();
+    }
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit protocol" }));
+    // the form is under Protocol: that tab is shown, so the form is in sight
+    expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Save as new version" })).toBeVisible();
+  });
+
+  it("says a refusal on the page when the protocol form is open under a tab that is not shown (H14-1d)", async () => {
+    const current = { status: status({ status: "awaiting_review", protocol_version: 0 }) };
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    const served = writing(current, shown, () => [500, {}]);
+    mockApi((method, path, body) =>
+      method === "POST" && path.endsWith("/send-back") ? [409, { detail: "the draft changed: read it again" }] : served(method, path, body),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit protocol" }));
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ })); // the form is now out of sight
+    await userEvent.type(screen.getByLabelText("Note for the agent"), "Narrow the years");
+    await userEvent.click(screen.getByRole("button", { name: "Send back" }));
+    // the form has its own copy, out of sight under Protocol: the page shows one that can be seen
+    const said = await screen.findAllByText("the draft changed: read it again");
+    const inSight = said.filter((message) => message.closest("[hidden]") === null);
+    expect(inSight).toHaveLength(1);
+    expect(inSight[0]).toHaveAttribute("role", "alert");
+  });
+
+  it("keeps a line half typed in the interview outline across a look at another stage (H14-1d)", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    const served = writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]);
+    mockApi((method, path, body) =>
+      path.endsWith("/checkpoints/scoping/understanding")
+        ? [200, { understanding: [{ label: "Years", value: "2020 to date" }], ready: false, pending: false }]
+        : served(method, path, body),
+    );
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a line" }));
+    await userEvent.type(screen.getByLabelText("What it is about"), "Language");
+    await userEvent.click(screen.getByRole("button", { name: "Project" }));
+    await screen.findByRole("heading", { level: 1, name: "Project settings" });
+    expect(screen.getByLabelText("What it is about")).not.toBeVisible(); // hidden, still drawn
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    expect(screen.getByLabelText("What it is about")).toBeVisible();
+    expect(screen.getByLabelText("What it is about")).toHaveValue("Language");
+  });
+
   it("has no tab row on the Project page or on Scoping once scoping is over (H14-1d)", async () => {
     const current = { status: status({ checkpoint: "gather.upload", status: "not_started", protocol_version: 1 }) };
     const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };

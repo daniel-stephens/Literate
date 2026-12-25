@@ -31,6 +31,7 @@ export default function Tabs({ label, prefix, tabs, selected, onSelect }: Props)
   const row = useRef<HTMLDivElement>(null);
 
   function onKey(event: KeyboardEvent) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return; // the browser's own: Back, Forward
     const at = tabs.findIndex((tab) => tab.id === selected);
     const to =
       event.key === "ArrowRight"
