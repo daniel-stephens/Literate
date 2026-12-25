@@ -101,6 +101,8 @@ cannot approve anything.
    one query with its two or three commonest forms (predict OR prediction OR predicting), not
    every form; there a * is refused or read as a letter. Do the same for a stem shorter than a
    database's least length (PubMed wants four letters before the *: bug OR bugs, not bug*).
+   Where the list says a database reads plain words, give that query as words alone, with no
+   AND, OR or brackets: they would be read as words to match.
    A query may be at most {max_query} characters, and a longer one is sent back: when one would
    pass that, leave out its least useful terms; do not abbreviate words or drop a concept.
    A systematic search must not miss relevant papers: when in doubt, prefer the query that finds
@@ -238,16 +240,25 @@ TRUNCATION: dict[str, str] = {
     "acm": "takes a trailing * (predict*)",
     "openalex": "no *: a query with one is refused. It stems plurals itself; write the other "
     "word forms in full (predict OR prediction OR predicting)",
-    "semantic_scholar": "no *: the query is plain words. Write the word forms in full "
-    "(predict OR prediction OR predicting)",
-    "crossref": "no *: the query is plain words. Write the word forms in full "
-    "(predict OR prediction OR predicting)",
+    "semantic_scholar": "no *, and no AND, OR or brackets: the query is plain words, ranked by "
+    "relevance. Give the few words that best name the topic (fault defect prediction "
+    "predicting), and write a hyphenated word with a space, since a hyphen finds nothing",
+    "crossref": "no *, and no AND, OR or brackets: the query is plain words, ranked by "
+    "relevance, and a work has to match at least a fifth of them. Give the few words that best "
+    "name the topic (fault defect prediction predicting)",
 }
 """Whether each database's search takes a trailing ``*`` (#678), as the agent is told with the
 list of databases. OpenAlex's ``search=`` refuses a wildcard; Semantic Scholar's relevance search
 and Crossref's ``query=`` read free text, where ``predict*`` is a literal token."""
 NO_TRUNCATION = tuple(name for name, note in TRUNCATION.items() if note.startswith("no *"))
 """The databases whose queries may not hold a ``*``; :func:`truncation_rules` refuses one."""
+PLAIN_WORDS = ("semantic_scholar", "crossref")
+"""The databases whose search reads no operators (#704): Semantic Scholar's relevance search
+("No special query syntax is supported", its API reference) and Crossref's ``query=``, which has
+no boolean operators and ranks by how many of the words match (Crossref's support forum). A
+query for one may hold no ``AND``, ``OR``, ``NOT`` or bracket; :func:`plain_word_rules` refuses
+those, since they would be read as words to match."""
+_OPERATORS = r"\b(?:AND|OR|NOT)\b|[()]"
 
 
 def truncation_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
@@ -259,7 +270,11 @@ def truncation_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
             "then": {
                 "not": {
                     "$comment": f"the query for {name} holds a *, which {name} does not take: "
-                    "write the word forms in full there",
+                    + (
+                        "give plain words there, with no AND, OR or brackets"
+                        if name in PLAIN_WORDS
+                        else "write the word forms in full there"
+                    ),
                     "properties": {"query": {"pattern": r"\*"}},
                     "required": ["query"],
                 }
@@ -270,12 +285,33 @@ def truncation_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
     ]
 
 
+def plain_word_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
+    """Output rules, one per database of ``databases`` that reads plain words only: a query for
+    it that holds ``AND``, ``OR``, ``NOT`` (in capitals) or a bracket is rejected with the
+    reason, and the agent corrects it."""
+    return [
+        {
+            "if": {"properties": {"database": {"const": name}}, "required": ["database"]},
+            "then": {
+                "not": {
+                    "$comment": f"the query for {name} holds AND, OR, NOT or a bracket, which "
+                    f"{name} does not read as operators: give plain words there",
+                    "properties": {"query": {"pattern": _OPERATORS}},
+                    "required": ["query"],
+                }
+            },
+        }
+        for name in databases
+        if name in PLAIN_WORDS
+    ]
+
+
 def plan_rules(databases: Sequence[str]) -> dict[str, Any] | None:
     """The agent's output rules for a plan over the available ``databases``: a query for each
-    (:func:`coverage_rules`) and no ``*`` where the database takes none
-    (:func:`truncation_rules`)."""
+    (:func:`coverage_rules`), no ``*`` where the database takes none (:func:`truncation_rules`)
+    and no operators where it reads plain words (:func:`plain_word_rules`)."""
     rules = coverage_rules(databases)
-    per_query = truncation_rules(databases)
+    per_query = [*truncation_rules(databases), *plain_word_rules(databases)]
     if rules is None or not per_query:
         return rules
     rules["properties"]["queries"]["items"] = {"allOf": per_query}

@@ -1343,3 +1343,55 @@ def test_going_back_to_the_search_reopens_its_queries(
     run_searches(flow, Provider())
     flow.approve("gather.search", by=HUMAN)
     assert flow.machine.current_checkpoint == "gather.snowball"
+
+
+# ---- the databases that read plain words only (#704) --------------------------------------------
+
+
+def test_a_plain_word_database_takes_no_operators() -> None:
+    """Semantic Scholar's relevance search and Crossref's ``query=`` read no operators (their
+    documentation; no live call here): AND, OR, NOT and brackets are sent back for plain words."""
+    from literate.runtime.base import validate_output
+    from literate.stages.search import PLAIN_WORDS, TRUNCATION, plan_rules
+
+    assert PLAIN_WORDS == ("semantic_scholar", "crossref")
+    for name in PLAIN_WORDS:
+        assert "no AND, OR or brackets: the query is plain words" in TRUNCATION[name]
+    assert "a hyphen finds nothing" in TRUNCATION["semantic_scholar"]
+    assert "at least a fifth of them" in TRUNCATION["crossref"]
+    rules = plan_rules(["arxiv", "crossref", "semantic_scholar"])
+    assert rules is not None
+
+    def problem(database: str, query: str) -> str | None:
+        queries = [
+            {"database": "arxiv", "query": "all:(fault OR defect) AND all:predict*"},
+            {"database": "crossref", "query": "fault defect prediction"},
+            {"database": "semantic_scholar", "query": "fault defect prediction"},
+        ]
+        queries = [q if q["database"] != database else {**q, "query": query} for q in queries]
+        return validate_output({"queries": queries}, rules)
+
+    assert problem("crossref", "fault defect prediction predicting") is None
+    assert (
+        problem("arxiv", "all:(fault OR defect) AND NOT all:hardware") is None
+    )  # it has operators
+    for name in PLAIN_WORDS:
+        operators = ("fault OR defect", "fault AND prediction", "fault NOT hardware")
+        for query in (*operators, "(fault defect) prediction"):
+            found = problem(name, query)
+            assert found is not None, (name, query)
+            assert f"the query for {name} holds AND, OR, NOT or a bracket" in found
+        # a lower-case word is a word, not an operator
+        assert problem(name, "nor and or android") is None
+        # a * there is corrected towards plain words too, not towards an OR list
+        starred = problem(name, "fault predict*")
+        assert starred is not None and "give plain words there" in starred
+
+
+def test_the_agent_is_told_which_databases_read_plain_words() -> None:
+    from literate.stages.search import SYSTEM_PROMPT
+
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert (
+        "Where the list says a database reads plain words, give that query as words alone" in prompt
+    )
