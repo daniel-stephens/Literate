@@ -2082,7 +2082,7 @@ in full. The concepts' terms keep their stems. The same message and the prompt s
 length limit (`MAX_QUERY`, 1,000 characters; #707): a longer query was always sent back as a schema
 breach, but the agent was not told the limit before it wrote and could use up its corrections
 (`MAX_CORRECTIONS`) on it. The replication eval runs with no database
-available, so it does not exercise this rule; the fake-runtime tests do.
+available, so it does not exercise the truncation rule; the fake-runtime tests do.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
