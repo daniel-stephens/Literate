@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ReviewPage from "./ReviewPage";
 import StageView from "./StageView";
 import type { ProjectStatus } from "./api";
 
@@ -137,6 +138,29 @@ describe("Review page", () => {
     ]);
     expect(within(grid).getByRole("button", { name: "Q1 for Second paper, needs your check" })).toHaveTextContent("Not found");
     expect(within(grid).getByRole("button", { name: "Q2 for Second paper" })).toHaveTextContent("✓ dana");
+  });
+
+  it("keeps the answers on screen when a reload fails, says why, and clears it on the next one", async () => {
+    // the page loads with useLoad: a failed reload keeps what is shown
+    server("awaiting_review", ANSWERED);
+    const show = (revision: number) => (
+      <ReviewPage slug="demo" person="dana" status={status("awaiting_review")} revision={revision} onChanged={() => {}} />
+    );
+    const { rerender } = render(show(0));
+    await screen.findByRole("region", { name: "Answers" });
+    const good = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+      String(url).endsWith("/projects/demo/checkpoints/review")
+        ? new Response(JSON.stringify({ detail: "the database is away" }), { status: 503 })
+        : good(url, init),
+    ));
+    rerender(show(1));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Answers" })).toBeInTheDocument();
+    vi.stubGlobal("fetch", good);
+    rerender(show(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "Answers" })).toBeInTheDocument();
   });
 
   it("filters rows with the chips", async () => {
