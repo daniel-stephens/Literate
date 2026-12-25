@@ -444,9 +444,11 @@ staging. Staging keeps its own `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, Redi
 scripts/copy-prod-to-staging.sh --yes-overwrite-staging
 ```
 - Staging's data is replaced, including its accounts.
-- A job that was queued in production at that moment is marked failed in staging, so it does not
-  run there on staging's API keys. Its checkpoint may show as still drafting: run it again in
-  staging if you need it (#532).
+- A job that was queued in production at that moment is ended as failed in staging
+  (`python -m literate_server failqueuedjobs`, run by the restore), so it does not run there on
+  staging's API keys. The checkpoint it was drafting shows as failed with the reason "not run:
+  this job was queued on the stack this data was copied from": run it again in staging if you
+  need it.
 - The script refuses a staging target that is in fact a production stack.
 
 ## 7. Updating and rolling back
