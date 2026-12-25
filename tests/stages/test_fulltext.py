@@ -230,4 +230,9 @@ def test_the_prompt_judges_what_the_study_measures_not_its_subject() -> None:
         "a trial that names better sleep as a reason to exercise but measures only fitness"
         in system
     )
-    assert "name the research question, measure or result that meets the criterion" in system
+    assert 'without studying it, is "met" for both' in system
+    assert '"unclear" if it does not say what was measured' in system
+    assert (
+        'The reason for a "met" inclusion criterion names the research question, measure or '
+        "result that meets it." in system
+    )

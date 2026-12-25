@@ -80,9 +80,10 @@ benefit, a suggestion for future work or a passing mention does not meet it. Aga
 evaluates the effect of an exercise programme on sleep quality", a trial that names better sleep as
 a reason to exercise but measures only fitness is "not_met"; so is a paper that builds an exercise
 app and reports only how accurately it counts steps. An exclusion criterion for reports that only
-mention the subject, without studying it, is "met" for both. When a verdict of "met" on an
-inclusion criterion rests on the report's subject alone, give "not_met" or "unclear" instead: in
-its reason, name the research question, measure or result that meets the criterion.
+mention the subject, without studying it, is "met" for both. When only the report's subject points
+to "met" on an inclusion criterion, give "not_met" if the text shows the study measures something
+else, and "unclear" if it does not say what was measured. The reason for a "met" inclusion
+criterion names the research question, measure or result that meets it.
 Give each verdict a one-sentence reason grounded in the text, naming the page where you can. Do not
 guess: prefer "unclear" to a verdict the text does not support. If the report must be excluded for
 a reason no criterion covers, give it in "other_reason"; otherwise set "other_reason" to null.
