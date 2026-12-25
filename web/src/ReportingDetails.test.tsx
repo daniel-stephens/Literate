@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ReportingDetails from "./ReportingDetails";
+import { CanWrite } from "./access";
 
 type Call = { method: string; path: string; body: unknown };
 
@@ -28,6 +29,18 @@ const NONE = { registration: null, funding: null, competing_interests: null };
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ReportingDetails", () => {
+  it("tells a read-only member, who has a name, that their role is read-only, not to enter a name (#572)", async () => {
+    server(NONE);
+    render(
+      <CanWrite.Provider value={false}>
+        <ReportingDetails slug="demo" person="dana" />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByText("Your role in this review is read-only, so you cannot record these.")).toBeInTheDocument();
+    expect(screen.queryByText(/Enter your name/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
   it("folds to one line after sign-off while nothing is on record, and shows the form once something is", async () => {
     const calls = server(NONE);
     render(<ReportingDetails slug="demo" person="dana" folded />);
