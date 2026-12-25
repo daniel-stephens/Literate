@@ -744,7 +744,8 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
 .chat form[hidden] { display: none; }
 .chat-read-only { margin: 0; padding: 0.9rem 1.25rem 1rem; border-top: 1px solid var(--line); }
 .message-input { width: 100%; min-height: 4.5rem; max-height: 12rem; resize: vertical; border-radius: 0.75rem; padding: 0.65rem 0.8rem; font-family: var(--sans); font-size: 1rem; line-height: 1.45; }
-.send-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+/* in a narrow panel the buttons go under the hint, and never past the panel's edge */
+.send-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; }
 .send-row .hint { font-size: 0.8125rem; }
 .proposed { margin: 0 1.5rem 0.75rem; padding: 0.75rem 0.85rem; background: var(--white); border: 1px solid var(--line); border-radius: 0.75rem; display: flex; flex-direction: column; gap: 0.45rem; }
 .proposed p { margin: 0; font-size: 0.875rem; color: var(--ink-soft); }
@@ -782,7 +783,10 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 .chat-launcher:hover:not(:disabled) { transform: translateY(-1px); }
 .badge { min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem; display: grid; place-items: center; border-radius: 999px; background: var(--accent); color: white; font-size: 0.75rem; }
 
-.chat.docked .chat-head { align-items: flex-start; }
+/* the heading and Hide chat on one line at any width: the text takes what is left */
+.chat.docked .chat-head { align-items: flex-start; flex-wrap: nowrap; }
+.chat.docked .chat-head > div { flex: 1; min-width: 0; }
+.chat.docked .chat-head > .icon { flex: none; }
 
 @keyframes rise {
   from { opacity: 0; transform: translateY(0.5rem); }
@@ -922,7 +926,8 @@ table.data tr:last-child td { border-bottom: none; }
 .suggestions ul { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 .suggestions li { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.7rem; border: 1px dashed var(--line); border-radius: 0.6rem; background: var(--sheet); }
 .suggestion-text { flex: 1; min-width: 0; }
-.send-buttons { display: inline-flex; gap: 0.4rem; }
+.send-buttons { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; margin-left: auto; }
+.send-buttons button { white-space: nowrap; }
 
 /* the person's own documents, attached in the scoping chat */
 .attached { list-style: none; margin: 0 1.25rem 0.6rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
