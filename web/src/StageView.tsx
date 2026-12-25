@@ -93,6 +93,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   // a refused approval of a screening step, which its Disagreements panel explains (H8-4)
   const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // edits of the query plan are open on the Gather page and not saved (#243)
+  const [unsavedQueries, setUnsavedQueries] = useState(false);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -392,6 +394,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               onChanged={() => setRevision((n) => n + 1)}
               onConfigure={() => setView("project")}
               onOpenStage={setView}
+              onUnsavedQueries={setUnsavedQueries}
               onWentBack={(message) => {
                 setNotice(message);
                 setRevision((n) => n + 1);
@@ -605,13 +608,20 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   </button>
                 </p>
               )}
+              {queriesPending && unsavedQueries && (
+                <p className="hint dock-wide" role="status">
+                  Save or cancel your changes to the queries before approving them.
+                </p>
+              )}
               <div className="decide-col">
                 <div className="decide">
                   {queriesPending ? (
                     <button
                       type="button"
                       className="approve"
-                      disabled={!canDecide}
+                      // approving now would run the saved queries, not the ones being typed (#243)
+                      disabled={!canDecide || unsavedQueries}
+                      title={unsavedQueries ? "Save or cancel your changes to the queries first." : undefined}
                       onClick={() =>
                         void act(
                           () => api.approveQueries(slug, person.trim()),

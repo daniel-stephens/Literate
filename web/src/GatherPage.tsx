@@ -42,6 +42,8 @@ interface Props {
   onWentBack: (message: string) => void;
   /** Show another stage's page, such as Filter once the library is approved (H9-1c). */
   onOpenStage?: (stage: string) => void;
+  /** Told whether edits of the query plan are open and unsaved, so Approve queries can wait (#243). */
+  onUnsavedQueries?: (unsaved: boolean) => void;
 }
 
 const STEPS = [
@@ -55,7 +57,7 @@ const UPLOAD_ONLY = [
   { id: "gather.upload", title: "Upload", about: "Your own PDFs: the papers this review screens. Searching the databases is switched off." },
 ] as const;
 
-export default function GatherPage({ slug, person, status, draft, onChanged, onConfigure, onWentBack, onOpenStage }: Props) {
+export default function GatherPage({ slug, person, status, draft, onChanged, onConfigure, onWentBack, onOpenStage, onUnsavedQueries }: Props) {
   const current = status.checkpoint;
   const search = searchOn(status);
   const steps: readonly { id: string; title: string; about: string }[] = search ? STEPS : UPLOAD_ONLY;
@@ -93,7 +95,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
     }
   }
 
-  const props = { slug, person, named, status, draft, running: jobId !== null, jobLabel, start, onChanged, setError, onOpen };
+  const props = { slug, person, named, status, draft, running: jobId !== null, jobLabel, start, onChanged, setError, onOpen, onUnsaved: onUnsavedQueries };
   const viewer = viewing && (
     <PaperViewer
       key={viewing.paper.id}
@@ -253,6 +255,8 @@ interface StepProps {
   onChanged: () => void;
   setError: (message: string | null) => void;
   onOpen: OpenPaper;
+  /** Told whether edits of the query plan are open and unsaved (#243). */
+  onUnsaved?: (unsaved: boolean) => void;
 }
 
 function Databases({ slug, onConfigure }: { slug: string; onConfigure: () => void }) {
@@ -428,8 +432,19 @@ function NextStep({
 
 // ---- search -------------------------------------------------------------------------------------
 
-function SearchStep({ slug, person, named, status, draft, running, jobLabel, start, onOpen }: StepProps) {
+function SearchStep({ slug, person, named, status, draft, running, jobLabel, start, onOpen, onUnsaved }: StepProps) {
   const plan = (draft?.plan ?? null) as QueryPlan | null;
+  // The edits of the plan are held here, not in PlanView: this step shows "Checking your queries…"
+  // in the view's place while a save runs, and a save that fails must give the typed text back
+  // (#243). They belong to one plan version: a new version (a save that worked) starts with none.
+  const version = String(draft?.version ?? "");
+  const [edits, setEdits] = useState<{ version: string; draft: PlanDraft }>({ version, draft: NO_EDITS });
+  const planDraft = edits.version === version ? edits.draft : NO_EDITS;
+  const unsaved = editsOpen(planDraft);
+  useEffect(() => {
+    onUnsaved?.(unsaved);
+    return () => onUnsaved?.(false);
+  }, [unsaved, onUnsaved]);
   const approvedBy = typeof draft?.queries_approved_by === "string" ? draft.queries_approved_by : null;
   const runs = (Array.isArray(draft?.runs) ? draft.runs : []) as SearchRunRow[];
   const counts = (draft?.identification ?? null) as Identification | null;
@@ -457,10 +472,11 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
         </p>
         {plan ? (
           <PlanView
-            key={String(draft?.version ?? "")} // a new plan version starts with no edits open
             plan={plan}
             edit={{
               named,
+              draft: planDraft,
+              setDraft: (next) => setEdits({ version, draft: next }),
               save: (changes) =>
                 start(
                   () => api.editPlan(slug, person.trim(), changes),
@@ -547,12 +563,36 @@ function termsOf(text: string): string[] {
  * The plan. With ``edit`` (H2-14, H13-1c) the person can change the keywords, edit, add and remove
  * queries, and save every pending change at once; the server checks the queries again.
  */
-function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; save: (changes: PlanEdit) => Promise<void> } }) {
-  // queries are keyed by their position: a database may have several (H13-1b)
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const [removed, setRemoved] = useState<number[]>([]);
-  const [added, setAdded] = useState<{ database: string; query: string }[]>([]);
-  const [concepts, setConcepts] = useState<ConceptDraft[] | null>(null);
+/** The edits open on a query plan. Queries are keyed by their position: a database may have several (H13-1b). */
+interface PlanDraft {
+  drafts: Record<number, string>;
+  removed: number[];
+  added: { database: string; query: string }[];
+  concepts: ConceptDraft[] | null;
+}
+const NO_EDITS: PlanDraft = { drafts: {}, removed: [], added: [], concepts: null };
+
+/** Whether any edit of the plan is open (typed, added or removed, saved or not). */
+function editsOpen(d: PlanDraft): boolean {
+  return Object.keys(d.drafts).length + d.added.length + d.removed.length > 0 || d.concepts !== null;
+}
+
+interface PlanEditing {
+  named: boolean;
+  save: (changes: PlanEdit) => Promise<void>;
+  /** The open edits, held by the caller so they outlive this view while a save runs (#243). */
+  draft: PlanDraft;
+  setDraft: (draft: PlanDraft) => void;
+}
+
+function PlanView({ plan, edit }: { plan: QueryPlan; edit?: PlanEditing }) {
+  const value = edit?.draft ?? NO_EDITS;
+  const { drafts, removed, added, concepts } = value;
+  const change = (part: Partial<PlanDraft>) => edit?.setDraft({ ...value, ...part });
+  const setDrafts = (next: PlanDraft["drafts"]) => change({ drafts: next });
+  const setRemoved = (next: number[]) => change({ removed: next });
+  const setAdded = (next: PlanDraft["added"]) => change({ added: next });
+  const setConcepts = (next: ConceptDraft[] | null) => change({ concepts: next });
   const names = queryNames(plan.queries);
   const kept = plan.queries.length - removed.length;
   const changed = plan.queries
@@ -565,15 +605,10 @@ function PlanView({ plan, edit }: { plan: QueryPlan; edit?: { named: boolean; sa
     changed.some((c) => !c.query.trim()) ||
     added.some((a) => !a.query.trim()) ||
     (newConcepts !== null && (newConcepts.length === 0 || newConcepts.some((c) => !c.name || c.terms.length === 0)));
-  const open = Object.keys(drafts).length + added.length + removed.length > 0 || concepts !== null;
+  const open = editsOpen(value);
   // what the save will do, from what will be sent: only keywords, or queries to check again
   const keywordsOnly = queriesTouched === 0 && concepts !== null;
-  const cancel = () => {
-    setDrafts({});
-    setRemoved([]);
-    setAdded([]);
-    setConcepts(null);
-  };
+  const cancel = () => edit?.setDraft(NO_EDITS);
   const save = () =>
     edit?.save({
       queries: [

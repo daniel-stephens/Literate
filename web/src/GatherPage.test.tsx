@@ -431,6 +431,31 @@ describe("Gather page", () => {
   });
   const PUT_PLAN = { "PUT /projects/demo/checkpoints/gather.search/plan": { job_id: "job-e" }, "GET /projects/demo/jobs/job-e": { job_id: "job-e", state: "running" } };
 
+  it("gives the typed query back when the save fails, and holds Approve queries while it is unsaved (#243)", async () => {
+    const failed = { job_id: "job-e", state: "failed", error: "arXiv did not answer" };
+    server(reviewing(PLAN), { ...PUT_PLAN, "GET /projects/demo/jobs/job-e": failed });
+    await openGather();
+    const approve = await screen.findByRole("button", { name: "Approve queries" });
+    expect(approve).toBeEnabled();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the arXiv query" }));
+    // an open edit holds the approval, which would run the saved queries and not the typed one
+    expect(approve).toBeDisabled();
+    expect(screen.getByText("Save or cancel your changes to the queries before approving them.")).toBeInTheDocument();
+    const box = screen.getByRole("textbox", { name: "arXiv query" });
+    await userEvent.clear(box);
+    await userEvent.type(box, "ti:benchmark");
+    await userEvent.click(screen.getByRole("button", { name: "Save and check the query" }));
+    // the job fails: the page says why, and the box is back with what was typed
+    expect(await screen.findByText(/arXiv did not answer/, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "arXiv query" })).toHaveValue("ti:benchmark");
+    expect(screen.getByRole("button", { name: "Approve queries" })).toBeDisabled();
+    // cancelling drops the edit and frees the approval
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "arXiv query" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve queries" })).toBeEnabled();
+    expect(screen.queryByText("Save or cancel your changes to the queries before approving them.")).not.toBeInTheDocument();
+  });
+
   it("adds a query of the person's own, removes one and edits the right one of two (H13-1c)", async () => {
     const second = { database: "arxiv", query: "ti:benchmark", rationale: "Added by dana.", check: null };
     const calls = server(reviewing({ ...PLAN, queries: [...PLAN.queries, second] }), PUT_PLAN);
