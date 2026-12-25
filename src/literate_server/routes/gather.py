@@ -6,58 +6,19 @@ only the declaration (path, status, how the body and query are read) is Django's
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Generator
-from typing import Any, BinaryIO
+from typing import Any
 
-from asgiref.sync import sync_to_async
-from django.http import HttpRequest, StreamingHttpResponse
+from django.http import HttpRequest
 from ninja import NinjaAPI, Status
 
 from literate.api import gather
 from literate.api.context import ApiContext
 from literate.api.gather import AbstractIn, GapDecisionIn, ImportIn, PlanEdit
 from literate.api.projects import HumanAction, RunAgent
+from literate_server.streaming import FileStream
 
 UPLOAD_READ_BYTES = 64 * 1024
 """How much of an upload's body one read takes."""
-
-
-async def off_loop_chunks(chunks: Generator[bytes]) -> AsyncIterator[bytes]:
-    """``chunks`` read off the event loop's thread, so a response streams them without reading
-    them whole; closing this closes them (and so the file)."""
-
-    def take() -> bytes | None:
-        return next(chunks, None)
-
-    try:
-        while (chunk := await sync_to_async(take, thread_sensitive=False)()) is not None:
-            yield chunk
-    finally:
-        chunks.close()
-
-
-class InlinePdf(StreamingHttpResponse):
-    """An opened upload streamed as an inline PDF, with the headers the FastAPI app sent.
-
-    The file is closed when its chunks run out, when the server closes the stream early (a
-    disconnect), and again when Django closes the response (closing twice is harmless). The body
-    is an async iterator, so it is served by the ASGI server without being read into memory."""
-
-    def __init__(self, handle: BinaryIO, filename: str) -> None:
-        headers = gather.pdf_headers(handle, filename)
-        self._handle = handle
-        super().__init__(
-            off_loop_chunks(gather.pdf_chunks(handle)),
-            content_type="application/pdf",
-            headers=headers,
-        )
-
-    def close(self) -> None:
-        """Close the file, then the response."""
-        try:
-            self._handle.close()
-        finally:
-            super().close()
 
 
 def _read_upload(request: HttpRequest) -> bytes:
@@ -105,9 +66,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         return gather.set_abstract(ctx, slug, paper_id, body)
 
     @api.get("/projects/{slug}/papers/{paper_id}/pdf")
-    def get_paper_pdf(request: HttpRequest, slug: str, paper_id: str) -> InlinePdf:
+    def get_paper_pdf(request: HttpRequest, slug: str, paper_id: str) -> FileStream:
         """The uploaded PDF of a paper, shown inline in the browser."""
-        return InlinePdf(*gather.open_file_of_paper(ctx, slug, paper_id))
+        handle, filename = gather.open_file_of_paper(ctx, slug, paper_id)
+        headers = gather.pdf_headers(handle, filename)
+        return FileStream(handle, headers, "application/pdf", gather.PDF_CHUNK_BYTES)
 
     @api.get("/projects/{slug}/papers/{paper_id}/pages")
     def get_paper_pages(request: HttpRequest, slug: str, paper_id: str) -> dict[str, Any]:

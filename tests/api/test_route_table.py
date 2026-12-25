@@ -66,8 +66,6 @@ def test_each_row_names_its_handler_group_and_stream() -> None:
         assert function == f"{handler.__module__.rsplit('.', 1)[-1]}.{handler.__name__}", path
         assert group in GROUPS and lock in {"write", "read", "no"}, path
         source = inspect.getsource(handler)
-        streams_file = any(
-            s in source for s in ("open_file", "open_report", "InlinePdf", "Download(")
-        )
+        streams_file = any(s in source for s in ("open_file", "open_report", "FileStream("))
         expected = "SSE" if "event_stream" in source else "file" if streams_file else "no"
         assert stream == expected, path

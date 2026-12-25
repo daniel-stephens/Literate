@@ -8,40 +8,16 @@ or :mod:`literate.api.reporting`; only the declaration
 
 from __future__ import annotations
 
-from typing import Any, BinaryIO
+from typing import Any
 
-from django.http import HttpRequest, StreamingHttpResponse
+from django.http import HttpRequest
 from ninja import NinjaAPI, Status
 
 from literate.api import reporting, reports, synthesis_plan
 from literate.api.context import ApiContext
 from literate.api.reporting import ReportingIn
 from literate.api.synthesis_plan import ApprovePlan, EditPlan, OverrideCertainty, RunAgent
-from literate_server.routes.gather import off_loop_chunks
-
-
-class Download(StreamingHttpResponse):
-    """A report file streamed as an attachment, with the headers and media type the
-    FastAPI app sent.
-
-    The body is an async iterator reading the file off the event loop, so it is never read whole;
-    the file is closed when its chunks run out, at a disconnect, and when Django closes the
-    response (closing twice is harmless)."""
-
-    def __init__(self, handle: BinaryIO, headers: dict[str, str], media_type: str) -> None:
-        self._handle = handle
-        super().__init__(
-            off_loop_chunks(reports.download_chunks(handle)),
-            content_type=media_type,
-            headers=headers,
-        )
-
-    def close(self) -> None:
-        """Close the file, then the response."""
-        try:
-            self._handle.close()
-        finally:
-            super().close()
+from literate_server.streaming import FileStream
 
 
 def register(api: NinjaAPI, ctx: ApiContext) -> None:
@@ -63,9 +39,10 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         return reports.list_reports(ctx, slug)
 
     @api.get("/projects/{slug}/reports/{name}")
-    def download_report(request: HttpRequest, slug: str, name: str) -> Download:
+    def download_report(request: HttpRequest, slug: str, name: str) -> FileStream:
         """One export file, or ``report.md`` (the latest synthesis report), as a download."""
-        return Download(*reports.open_report(ctx, slug, name))
+        handle, headers, media_type = reports.open_report(ctx, slug, name)
+        return FileStream(handle, headers, media_type, reports.DOWNLOAD_CHUNK_BYTES)
 
     @api.get("/projects/{slug}/synthesis-plan")
     def view(request: HttpRequest, slug: str) -> dict[str, Any]:

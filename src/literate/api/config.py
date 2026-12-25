@@ -27,7 +27,7 @@ from typing import Any, Literal
 import httpx2
 from pydantic import BaseModel, Field, field_validator
 
-from literate.api.context import ApiContext, InputError
+from literate.api.context import ApiContext, InputError, refuse_nul
 from literate.api.projects import HumanAction
 from literate.connectors.base import (
     FACTORIES,
@@ -40,7 +40,6 @@ from literate.connectors.base import (
 from literate.core.cost_estimate import RUNS, estimate_run
 from literate.core.machine import auto_approve_enabled
 from literate.core.model_check import MAX_SIZE, MIN_DECIDED
-from literate.core.nul import contains_nul
 from literate.core.review_config import (
     ReviewConfigError,
     http_url,
@@ -443,7 +442,7 @@ def connectors_check(body: ConnectorCheckIn | None) -> dict[str, Any]:
 def llm_check(body: LlmCheckIn) -> dict[str, Any]:
     """``POST /config/llm/check``: ask an LLM provider for its models (is the connection active,
     is the model there). Blocking: an async server runs it off its event loop."""
-    _refuse_nul(body)
+    refuse_nul(body)
     return check_llm(body.runtime, body.model, body.base_url)
 
 
@@ -459,7 +458,7 @@ def review_config(ctx: ApiContext, slug: str) -> dict[str, Any]:
 def set_review_config(ctx: ApiContext, slug: str, body: ConfigIn) -> dict[str, Any]:
     """``PUT /projects/{slug}/config``: replace the review's runtime, model, databases and
     budget, recorded as an event, under the project's write lock."""
-    _refuse_nul(body)
+    refuse_nul(body)
     values = body.model_dump(exclude={"by"})
     with ctx.writing(slug):
         try:
@@ -526,9 +525,3 @@ def _connection_estimate(
         size=size,
     )
     return estimate.model_dump(mode="json")
-
-
-def _refuse_nul(body: BaseModel) -> None:
-    """422 for a NUL anywhere in ``body``, before the lock is taken or anything is called."""
-    if contains_nul(body.model_dump()):
-        raise InputError("the request contains a NUL character, which cannot be stored")

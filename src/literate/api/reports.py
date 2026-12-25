@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import io
 import os
-from collections.abc import Generator
 from typing import Any, BinaryIO
 
 from literate.api.context import ApiContext, RecordNotFoundError
@@ -102,12 +101,3 @@ def open_report(ctx: ApiContext, slug: str, name: str) -> tuple[BinaryIO, dict[s
         "Content-Length": str(size),
     }
     return handle, headers, REPORT_MEDIA_TYPES[name.rsplit(".", 1)[-1]]
-
-
-def download_chunks(handle: BinaryIO) -> Generator[bytes]:
-    """The handle's bytes in chunks; it is closed when they run out (or the iterator is closed)."""
-    try:
-        while chunk := handle.read(DOWNLOAD_CHUNK_BYTES):
-            yield chunk
-    finally:
-        handle.close()

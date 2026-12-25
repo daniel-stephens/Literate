@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from literate.api import jobs
-from literate.api.context import ApiContext, InputError, RecordNotFoundError
+from literate.api.context import ApiContext, InputError, RecordNotFoundError, refuse_nul
 from literate.api.projects import HumanAction, start_job
 from literate.core.amend import amend_protocol, amendments
 from literate.core.attachments import (
@@ -184,19 +184,12 @@ def run_scoping_job(ctx: ApiContext, slug: str, body: RunScoping) -> dict[str, A
         return start_job(ctx, project.store, "run scoping", jobs.SCOPING_RUN, args, stage="scoping")
 
 
-def _no_nul(text: str) -> None:
-    """Refuse a message holding a NUL character (422) before any paid call: the database store
-    cannot keep it (``decisions/490.md``)."""
-    if "\x00" in text:
-        raise InputError("a message must not contain a NUL character")
-
-
 def talk(ctx: ApiContext, slug: str, body: TalkIn) -> dict[str, Any]:
     """``POST …/scoping/talk``: one interview turn before the draft: the reply, the summary so
     far, and ``ready``."""
     if not body.text.strip():
         raise InputError("a message must not be blank")
-    _no_nul(body.text)
+    refuse_nul(body.text, "a message")
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
@@ -242,7 +235,7 @@ def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
     message as the note (now), then drafted again (the job)."""
     if not body.text.strip():
         raise InputError("say what should change")
-    _no_nul(body.text)
+    refuse_nul(body.text, "a message")
     with ctx.writing(slug):
         project = ctx.flow(slug)
         ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before anything is written
@@ -404,7 +397,7 @@ def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
     ``ok: false``)."""
     if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
         raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
-    _no_nul(body.text)
+    refuse_nul(body.text, "a message")
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
