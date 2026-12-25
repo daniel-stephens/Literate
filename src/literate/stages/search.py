@@ -216,13 +216,22 @@ def run_query_agent(
     if not result.ok:
         return _fail(flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result)
     try:
-        draft = keep_own_queries(plan_from_output(result.output, protocol_version), _latest(store))
+        drafted = plan_from_output(result.output, protocol_version)
+        draft = keep_own_queries(drafted, _latest(store))
     except QueryPlanError as exc:
         return _fail(flow, "invalid_output", f"invalid_output: {exc}", result)
+    kept = {query_key(q.database, q.query) for q in draft.queries}
+    left_out = sorted(
+        {q.database for q in drafted.queries if query_key(q.database, q.query) not in kept}
+    )
+    note = ""
+    if left_out:  # the person's own queries fill these databases: said, so it is not a surprise
+        note = f"; the agent's query on {', '.join(left_out)} was left out (your own fill it)"
+        _log.info("left out the agent's query on %s: the person's fill it", ", ".join(left_out))
     try:
         plan = check_plan(store, draft, seeds, connectors)
         version = store.write_version("query_plan", plan_to_yaml(plan))
-        flow.submit(CHECKPOINT, summary=_summary(plan, version), by=AGENT_ID)
+        flow.submit(CHECKPOINT, summary=_summary(plan, version) + note, by=AGENT_ID)
     except Exception as exc:  # the run is paid for; its failure must be recorded, not lost
         _log.exception("checking or writing the query plan failed")
         reason = shorten(f"error: checking or writing the plan failed: {type(exc).__name__}: {exc}")

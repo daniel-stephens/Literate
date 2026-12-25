@@ -1430,3 +1430,27 @@ def test_a_repeated_database_is_corrected_in_the_run(
     assert outcome.ok and len(runtime.tasks) == 1
     (rejection,) = [text for text in seen if text]
     assert "has more than one query for openalex; give one query per database" in rejection
+
+
+def test_the_summary_says_when_the_agents_query_was_left_out_for_the_persons(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.stages.search import PlanChanges, QueryChange
+
+    _planned(flow, tracker)
+    edits = [
+        QueryChange(database="arxiv", query=ARXIV + " AND x", was=ARXIV)
+    ]  # the agent's, edited
+    edits += [QueryChange(database="arxiv", query=f"ti:mine{n}") for n in range(4)]  # and four more
+    edit_query_plan(flow, PlanChanges(queries=tuple(edits)), by=HUMAN, provider=Provider())
+    flow.send_back("gather.search", "tighten openalex", by=HUMAN)
+    assert _run(flow, tracker, FakeTurn.final(_output()))[0].ok
+    plan = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
+    arxiv = [q for q in plan.queries if q.database == "arxiv"]
+    assert len(arxiv) == 5 and all(q.by == HUMAN for q in arxiv)  # the agent's new one is not there
+    summary = _events(flow, "stage.submit")[-1].data["summary"]
+    assert summary.endswith("; the agent's query on arxiv was left out (your own fill it)")
+    # and nothing is said when everything fits
+    flow.send_back("gather.search", "again", by=HUMAN)
+    edit_free = _events(flow, "stage.submit")[0].data["summary"]
+    assert "left out" not in edit_free
