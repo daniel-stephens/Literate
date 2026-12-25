@@ -130,16 +130,22 @@ def screening_csv(store: Store) -> str:
                 settled.by if settled is not None else "",
             ]
         if fulltext:
-            final, blind = ft_final.get(paper.id), ft_blinds.get(paper.id)
-            before = ft_agent.get(paper.id) if blind is not None else None
-            settled = ft_adjudicated.get(paper.id)
-            row += [
-                final.decision.decision if final is not None else "",
-                "" if final is None else "yes" if blind is not None else "no",
-                before.decision if before is not None else "",
-                settled.decision if settled is not None else "",
-                settled.by if settled is not None else "",
-            ]
+            # One set of papers for all five cells: those with a shown final full-text decision.
+            # A report decided and then marked not retrieved, or excluded again at title and
+            # abstract, is no longer screened here, and phase_report leaves it out too.
+            final = ft_final.get(paper.id)
+            if final is None:
+                row += [""] * len(FULLTEXT_DUAL_COLUMNS)
+            else:
+                blind, settled = ft_blinds.get(paper.id), ft_adjudicated.get(paper.id)
+                before = ft_agent.get(paper.id) if blind is not None else None
+                row += [
+                    final.decision.decision,
+                    "yes" if blind is not None else "no",
+                    before.decision if before is not None else "",
+                    settled.decision if settled is not None else "",
+                    settled.by if settled is not None else "",
+                ]
         rows.append(row)
     header = (
         (*SCREENING_COLUMNS, *DUAL_COLUMNS, *(FULLTEXT_DUAL_COLUMNS if fulltext else ()))
