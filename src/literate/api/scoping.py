@@ -31,6 +31,8 @@ from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
+from literate.core.protocol import ProtocolError, protocol_from_yaml
+from literate.core.protocol_history import protocol_history
 from literate.core.store import UnknownRecordError
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial
@@ -176,6 +178,31 @@ def amend(ctx: ApiContext, slug: str, body: ProtocolAmend) -> dict[str, Any]:
         "checkpoint": project.machine.current_checkpoint,
         "status": project.machine.status,
     }
+
+
+def protocol_versions(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /protocol/versions``: every protocol version, oldest first, with how it came about
+    and what each stage recorded under it (H13-7); ``in_force`` is the adopted version (0: none)."""
+    store = ctx.store(slug)
+    return {
+        "in_force": store.meta.protocol_version,
+        "versions": [v.model_dump(mode="json") for v in protocol_history(store)],
+    }
+
+
+def protocol_version(ctx: ApiContext, slug: str, version: int) -> dict[str, Any]:
+    """``GET /protocol/versions/{version}``: one version's text, and the structured protocol when
+    the text can be read as one (``protocol`` is ``None`` otherwise)."""
+    store = ctx.store(slug)
+    try:
+        text = store.read_version("protocol", version)
+    except UnknownRecordError as exc:
+        raise RecordNotFoundError(f"the project has no protocol v{version}") from exc
+    try:
+        parsed: dict[str, Any] | None = protocol_from_yaml(text).model_dump(mode="json")
+    except ProtocolError:
+        parsed = None
+    return {"version": version, "text": text, "protocol": parsed}
 
 
 def list_amendments(ctx: ApiContext, slug: str) -> dict[str, Any]:

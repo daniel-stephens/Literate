@@ -58,6 +58,16 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         """Every amendment of the protocol, oldest first."""
         return routes.list_amendments(ctx, slug)
 
+    @api.get("/projects/{slug}/protocol/versions")
+    def protocol_versions(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """Every protocol version, how it came about and what each stage recorded under it."""
+        return routes.protocol_versions(ctx, slug)
+
+    @api.get("/projects/{slug}/protocol/versions/{version}")
+    def protocol_version(request: HttpRequest, slug: str, version: int) -> dict[str, Any]:
+        """One protocol version's text and, when it can be read, its structured form."""
+        return routes.protocol_version(ctx, slug, version)
+
     @api.post("/projects/{slug}/checkpoints/scoping/run", response={202: dict[str, Any]})
     def run_scoping_job(
         request: HttpRequest, slug: str, body: RunScoping
