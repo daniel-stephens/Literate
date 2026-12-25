@@ -249,6 +249,11 @@ def _project(root: Path, slug: str, protocol: str, pdfs: Sequence[Path]) -> Proj
 
 
 def _gaps(flow: ProjectFlow, outcome: Any) -> tuple[Gap, ...]:
+    """The gaps of the analysis ``outcome`` just recorded in ``flow``.
+
+    Raises:
+        EvalError: the analysis failed (the run records it as the reason it stopped).
+    """
     latest = latest_analysis(flow.store) if outcome.ok else None
     if latest is None:
         raise EvalError(f"the gap analysis failed: {outcome.reason}")
@@ -324,75 +329,87 @@ def run_search_evals(
     try:
         kept = [p for p in pdfs if p.name not in topic.files]
         full = _project(root, slugs["full"], fixed, pdfs)
-        runtime = runtime_for(tracker := tracker_for(full))
-        result["runtime"] = getattr(runtime, "name", "unknown")
-        whole = run_gap_analysis(full, runtime, tracker, model=model, seed=seed)
-        full_gaps = _gaps(full, whole)
-        gap = _project(root, slugs["gap"], fixed, kept)
-        runtime = runtime_for(tracker := tracker_for(gap))
-        part = run_gap_analysis(gap, runtime, tracker, model=model, seed=seed)
-        planted = _gaps(gap, part)
-        found = tuple(g.id for g in planted if about(gap_text(g), topic.match))
-        result["gaps"] = GapResult(
-            full=tuple(_line(g) for g in full_gaps),
-            planted=tuple(_line(g) for g in planted),
-            found=found,
-            gap_found=bool(found),
-            in_full=any(about(gap_text(g), topic.match) for g in full_gaps),
-            false_gaps=tuple(false_gaps(planted, full_gaps, topic.match)),
-            cost_usd=round(whole.cost_usd + part.cost_usd, 6),
-        )
-        query = _project(root, slugs["query"], reduced, kept)
-        runtime = runtime_for(tracker := tracker_for(query))
-        estimate = estimate_run(
-            query.store, "gather.search", tracker, runtime=result["runtime"], model=model
-        )
-        outcome = run_query_agent(
-            query,
-            runtime,
-            tracker,
-            provider=_offline,
-            request=f"Start from this seed query and build on it:\n{topic.seed_query}",
-            model=model,
-            seed=seed,
-        )
-        spent = round(outcome.cost_usd, 6)
-        result["cost_estimate"] = (
-            EstimateCheck(
-                run="gather.search",
-                items=estimate.items,
-                source=estimate.source,
-                low_usd=estimate.estimates[0].low_usd,
-                high_usd=estimate.estimates[0].high_usd,
-                spent_usd=spent,
-                inside=inside(spent, estimate.estimates[0].low_usd, estimate.estimates[0].high_usd),
-            ),
-        )
-        if not outcome.ok or outcome.plan_version is None:
-            raise EvalError(f"the query agent failed: {outcome.reason}")
-        plan = plan_from_yaml(query.store.read_version("query_plan", outcome.plan_version))
-        texts = {p: _paper_text(full, p) for p, decision, _, _ in rows if decision == "include"}
-        recall, missed = offline_recall(texts, plan.concepts)
-        left = {ids[f] for f in topic.files}
-        left_recall, _ = offline_recall(
-            {p: t for p, t in texts.items() if p in left}, plan.concepts
-        )
-        named = tuple(
-            p.name
-            for p in plan.perspectives
-            if about(" ".join([p.name, p.why, *p.terms]), topic.match)
-        )
-        result["query"] = QueryResult(
-            concepts=plan.concepts,
-            queries=tuple(f"{q.database}: {q.query}" for q in plan.queries),
-            perspectives=tuple(f"{p.kind}: {p.name}" for p in plan.perspectives),
-            named=named,
-            perspective_named=bool(named),
-            recall=recall,
-            missed=tuple(full.store.read_paper(p).title for p in missed),
-            left_out_recall=left_recall,
-            cost_usd=spent,
-        )
+        stops: list[str] = []
+        try:  # the two sections are independent: a failure in one keeps the other
+            query = _project(root, slugs["query"], reduced, kept)
+            runtime = runtime_for(tracker := tracker_for(query))
+            result["runtime"] = getattr(runtime, "name", "unknown")
+            estimate = estimate_run(
+                query.store, "gather.search", tracker, runtime=result["runtime"], model=model
+            )
+            outcome = run_query_agent(
+                query,
+                runtime,
+                tracker,
+                provider=_offline,
+                request=f"Start from this seed query and build on it:\n{topic.seed_query}",
+                model=model,
+                seed=seed,
+            )
+            spent = round(outcome.cost_usd, 6)
+            result["cost_estimate"] = (
+                EstimateCheck(
+                    run="gather.search",
+                    items=estimate.items,
+                    source=estimate.source,
+                    low_usd=estimate.estimates[0].low_usd,
+                    high_usd=estimate.estimates[0].high_usd,
+                    spent_usd=spent,
+                    inside=inside(
+                        spent, estimate.estimates[0].low_usd, estimate.estimates[0].high_usd
+                    ),
+                ),
+            )
+            if not outcome.ok or outcome.plan_version is None:
+                raise EvalError(f"the query agent failed: {outcome.reason}")
+            plan = plan_from_yaml(query.store.read_version("query_plan", outcome.plan_version))
+            texts = {p: _paper_text(full, p) for p, decision, _, _ in rows if decision == "include"}
+            recall, missed = offline_recall(texts, plan.concepts)
+            left = {ids[f] for f in topic.files}
+            left_recall, _ = offline_recall(
+                {p: t for p, t in texts.items() if p in left}, plan.concepts
+            )
+            named = tuple(
+                p.name
+                for p in plan.perspectives
+                if about(" ".join([p.name, p.why, *p.terms]), topic.match)
+            )
+            result["query"] = QueryResult(
+                concepts=plan.concepts,
+                queries=tuple(f"{q.database}: {q.query}" for q in plan.queries),
+                perspectives=tuple(f"{p.kind}: {p.name}" for p in plan.perspectives),
+                named=named,
+                perspective_named=bool(named),
+                recall=recall,
+                missed=tuple(full.store.read_paper(p).title for p in missed),
+                left_out_recall=left_recall,
+                cost_usd=spent,
+            )
+        except Exception as exc:
+            stops.append(f"{type(exc).__name__}: {exc}")
+        try:
+            # the gap section second; a failure here keeps the query section's result
+            runtime = runtime_for(tracker := tracker_for(full))
+            whole = run_gap_analysis(full, runtime, tracker, model=model, seed=seed)
+            full_gaps = _gaps(full, whole)
+            gap = _project(root, slugs["gap"], fixed, kept)
+            runtime = runtime_for(tracker := tracker_for(gap))
+            part = run_gap_analysis(gap, runtime, tracker, model=model, seed=seed)
+            planted = _gaps(gap, part)
+            found = tuple(g.id for g in planted if about(gap_text(g), topic.match))
+            result["gaps"] = GapResult(
+                full=tuple(_line(g) for g in full_gaps),
+                planted=tuple(_line(g) for g in planted),
+                found=found,
+                gap_found=bool(found),
+                in_full=any(about(gap_text(g), topic.match) for g in full_gaps),
+                false_gaps=tuple(false_gaps(planted, full_gaps, topic.match)),
+                cost_usd=round(whole.cost_usd + part.cost_usd, 6),
+            )
+        except Exception as exc:
+            stops.append(f"{type(exc).__name__}: {exc}")
+        if stops:
+            result["stopped"] = "; ".join(stops)
     except Exception as exc:  # recorded as the reason the run stopped
         result["stopped"] = f"{type(exc).__name__}: {exc}"
     result["total_cost_usd"] = round(sum(t.spent_usd for t in trackers), 6)

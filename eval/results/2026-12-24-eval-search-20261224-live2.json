@@ -143,5 +143,5 @@
   "total_cost_usd": 0.014244,
   "wall_seconds": 87.471,
   "stopped": null,
-  "note": "Rescored offline on 2026-12-24, with no model call: the query section's recall, left_out_recall and missed were recomputed from the stored plan after plural matching was added to term_in (recall first read 0.375). The gap section is as the live run produced it."
+  "note": "Rescored offline on 2026-12-24, with no model call: the query section's recall, left_out_recall and missed were recomputed from the stored plan after plural matching was added to term_in (recall first read 0.375). The gap section is as the live run produced it. The gap section and total_cost_usd were taken from the live run's full result (the gap branch's copy), not re-run."
 }

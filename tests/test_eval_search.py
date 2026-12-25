@@ -205,6 +205,29 @@ def test_a_failed_agent_stops_the_run_with_the_sections_that_finished(
     assert result.stopped and "query agent failed" in result.stopped
 
 
+def test_a_failed_gap_analysis_keeps_the_query_section_and_counts_its_spend(
+    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
+) -> None:
+    """The two sections are independent (#648 R1-1, R1-2): a gap analysis that fails is
+    recorded as the reason, the query section still stands, and the spend still counts."""
+    query = _agents([EMAILS])
+
+    def runtime(tracker: CostTracker) -> FakeRuntime:
+        good = query(tracker)
+
+        def script(messages: list[Any]) -> FakeTurn:
+            if messages[0].content.startswith("Say what this library lacks"):
+                return FakeTurn.failure("the API is down")
+            return good._script(messages)  # type: ignore[attr-defined]
+
+        return FakeRuntime(script, tracker)
+
+    result = _run(tmp_path, pdfs, labels, topic, runtime=runtime)
+    assert result.gaps is None and result.query is not None
+    assert result.stopped and "gap analysis failed" in result.stopped
+    assert result.total_cost_usd >= result.query.cost_usd
+
+
 def test_the_command_writes_the_result_and_exits_by_the_verdicts(
     tmp_path: Path,
     pdfs: list[Path],
