@@ -78,7 +78,7 @@ const APPROVED = { version: 1, plan: PLAN, by: "dana", time: "2026-12-13T10:00:0
 type Call = { method: string; path: string; body: unknown };
 
 /** A fake API serving ``state``; ``refuse`` answers a POST/PUT path with a 422 and that reason. */
-function server(state: { view: SynthesisPlanView }, refuse: Record<string, string> = {}) {
+function server(state: { view: SynthesisPlanView; papers?: { id: string; title: string }[] }, refuse: Record<string, string> = {}) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -95,6 +95,7 @@ function server(state: { view: SynthesisPlanView }, refuse: Record<string, strin
       if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: "done", result: { ok: true } });
       if (path === "/projects/demo/synthesis-plan/approve") return json({ approved: {} });
       if (path === "/projects/demo/certainty/override") return json({ version: 2 });
+      if (path === "/projects/demo/papers" && state.papers) return json({ papers: state.papers });
       if (path === "/projects/demo/reporting") return json({ registration: null, funding: null, competing_interests: null });
       return json({ detail: `unexpected ${method} ${path}` }, 404);
     }),
@@ -226,6 +227,22 @@ describe("Certainty (adapted from GRADE)", () => {
     render(<Page />);
     await userEvent.click(await screen.findByRole("button", { name: "Rate certainty with the agent" }));
     expect(sent(calls, "POST", "/projects/demo/certainty/run")).toHaveLength(1);
+  });
+
+  it("names the studies a rating rests on by their papers' titles, and by id until the library is read", async () => {
+    const papers = [
+      { id: "p-long", title: "LongBench" },
+      { id: "p-two", title: "A second benchmark" },
+    ];
+    server({ view: rated([row("O1")]), papers });
+    const { unmount } = render(<Page />);
+    const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
+    expect(await within(defects).findByText("Studies: LongBench; A second benchmark")).toBeInTheDocument();
+    unmount();
+    server({ view: rated([row("O1")]) }); // a server that does not give the library: the ids stand in
+    render(<Page />);
+    const again = await screen.findByRole("region", { name: "Certainty of Defects" });
+    expect(within(again).getByText("Studies: p-long; p-two")).toBeInTheDocument();
   });
 
   it("shows each row's start, domains with reasons, appraisal records and computed default", async () => {
