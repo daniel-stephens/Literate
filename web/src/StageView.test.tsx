@@ -544,6 +544,34 @@ describe("StageView", () => {
     };
   }
 
+  it("keeps a notice while the review is where the action took it, and drops it once the review moves on", async () => {
+    let now = status({ checkpoint: "project" });
+    mockApi((_method, path) => {
+      if (path.endsWith("/approve")) {
+        now = status({ checkpoint: "scoping", status: "not_started" });
+        return [200, now];
+      }
+      if (path === "/projects/demo") return [200, now];
+      if (path === "/projects/demo/checkpoints/project") {
+        return [200, { slug: "demo", checkpoint: "project", name: "Demo review", review_type: "scoping", settings: {} }];
+      }
+      if (path === "/projects/demo/checkpoints/scoping") return [200, { slug: "demo", checkpoint: "scoping", version: null }];
+      return [200, {}];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start scoping" }));
+    expect(await screen.findByText("Approved. Scoping is next.")).toBeInTheDocument();
+    // the page has loaded again and shows Scoping, not started: the notice is about this
+    await screen.findByRole("heading", { level: 1, name: "Scoping" });
+    await screen.findByText("scoping · not started");
+    expect(screen.getByText("Approved. Scoping is next.")).toBeInTheDocument();
+    // the agent starts drafting: the review has moved on, and the notice is out of date
+    now = status({ checkpoint: "scoping", status: "drafting" });
+    act(() => FakeEventSource.emit("stage.start_drafting"));
+    await screen.findByText("scoping · drafting");
+    await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument());
+  });
+
   it("keeps the unsaved protocol when the person looks at another stage and comes back", async () => {
     const current = { status: status({ status: "not_started" }) };
     mockApi(writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]));

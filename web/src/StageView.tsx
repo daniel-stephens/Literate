@@ -193,6 +193,19 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     return () => clearTimeout(timer);
   }, [notice]);
 
+  // A notice says what an action just did ("Approved. Scoping is next."), so it belongs to the
+  // place the review was at and the place the action took it to. Once the review moves on again
+  // (the agent drafts, another stage starts) it is out of date and goes, without waiting for the
+  // timer above.
+  const place = status === null ? null : `${status.checkpoint} ${status.status}`;
+  const [noticed, setNoticed] = useState<{ text: string | null; places: string[] }>({ text: null, places: [] });
+  if (noticed.text !== notice) {
+    setNoticed({ text: notice, places: place === null ? [] : [place] });
+  } else if (notice !== null && place !== null && !noticed.places.includes(place)) {
+    if (noticed.places.length >= 2) setNotice(null);
+    else setNoticed({ text: notice, places: [...noticed.places, place] });
+  }
+
   async function act<T>(action: () => Promise<T>, after?: (result: T) => void, failed?: (message: string) => void) {
     setBusy(true);
     try {
