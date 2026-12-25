@@ -234,13 +234,21 @@ def test_a_json_number_too_large_to_store_is_refused_by_the_rules(number: float)
     assert problem is not None and "answers/2/answer" in problem
 
 
-def test_the_final_check_refuses_an_answer_longer_than_the_stored_length() -> None:
+def test_the_final_check_refuses_a_json_number_longer_than_the_stored_length() -> None:
+    # the agent's path only: a person's own answer keeps having no such limit here
     from literate.core.answers import MAX_ANSWER, typed_answer
 
+    huge = _output(Q3={**_found("Q3", "x"), "answer": 10 ** (MAX_ANSWER + 1)})
+    with pytest.raises(AnswerError, match="Q3: the number is longer than 2000 characters"):
+        answers_from_output(huge, PROTOCOL)
     number = next(q for q in PROTOCOL.extract_questions if q.answer_type == "number")
-    assert typed_answer(number, "9" * MAX_ANSWER) == "9" * MAX_ANSWER
-    with pytest.raises(AnswerError, match="longer than 2000 characters"):
-        typed_answer(number, "9" * (MAX_ANSWER + 1))
+    assert typed_answer(number, "9" * (MAX_ANSWER + 1)) == "9" * (MAX_ANSWER + 1)
+
+
+def test_a_range_breach_does_not_repeat_a_very_long_number() -> None:
+    problem = _rules_problem(_output(Q3={**_found("Q3", "x"), "answer": 10**400}))
+    assert problem is not None and len(problem) < 250
+    assert "is out of range: it must be at most 1000000000000000000" in problem
 
 
 def test_the_largest_json_number_still_passes() -> None:

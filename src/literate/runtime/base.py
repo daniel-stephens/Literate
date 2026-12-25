@@ -279,6 +279,9 @@ def _schema_message(exc: jsonschema.ValidationError) -> str:
         if isinstance(comment, str):  # a rule that lists the allowed values in words (H8-14)
             return f"{shown} is not allowed: {comment}"
         return f"{shown} is not one of {bound!r}"
+    if rule in ("minimum", "maximum"):  # a very large number is not repeated whole (#435)
+        limit = "at least" if rule == "minimum" else "at most"
+        return f"{shown} is out of range: it must be {limit} {bound}"
     if rule == "contains" and isinstance(bound, dict) and isinstance(bound.get("$comment"), str):
         return str(bound["$comment"])  # a rule that names what is missing says it in its comment
     if rule == "not" and isinstance(bound, dict) and isinstance(bound.get("$comment"), str):
