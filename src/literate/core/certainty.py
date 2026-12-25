@@ -60,35 +60,37 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=2000, pattern=r
 _RANDOMIZED = re.compile(
     r"\brandomi[sz]ed\s+(controlled\s+)?(trial|experiment|study)\b|\brcts?\b", re.IGNORECASE
 )
-_NEGATED = re.compile(
-    r"\b(non|not|no|quasi|pseudo|without|unclear)\b[\s-]*(?:\w+[\s-]+){0,2}$", re.IGNORECASE
-)
-"""A negation just before a randomization phrase: the word itself, then at most two more words
-("not a truly randomized trial"), up to the phrase."""
-_CLAUSE_END = re.compile(r"[,;:.()]")
+_UNRELATED = r"(?!inferiority\b|blind\b|blinded\b|masked\b)"
+"""Words a negation may go with that say nothing about randomization: a "non-inferiority" or a
+"non-blinded" randomized trial is still randomized."""
 _DOUBTED = re.compile(
-    r"\brandomi[sz]ation\b[^,;:.()]*\b(unclear|not|no|absent|failed|inadequate)\b"
-    r"|\b(unclear|no|without|inadequate)\b[^,;:.()]*\brandomi[sz]ation\b",
+    # a negated "randomized"/"randomization", with up to four words between, in one clause:
+    # "not randomized", "quasi-randomised", "not a double-blind randomized trial"
+    rf"\b(non|not|quasi|pseudo)\b[\s-]*{_UNRELATED}(?:\w+[\s-]+){{0,4}}randomi[sz]"
+    # the same for the abbreviation: "non-RCT", "not an RCT"
+    rf"|\b(non|not|quasi|pseudo)\b[\s-]*{_UNRELATED}(?:\w+[\s-]+){{0,4}}rcts?\b"
+    r"|\bunrandomi[sz]ed\b|\bno\s+randomi[sz]"
+    r"|\b(no|without|lacking)\s+(?:\w+\s+)?randomi[sz]ation\b"
+    r"|\brandomi[sz]ation\s+(?:was\s+|is\s+)?(unclear|not|absent|failed|inadequate)\b"
+    r"|\bunclear\b[^,;:.()]*\b(randomi[sz]|rcts?\b)",
     re.IGNORECASE,
 )
-"""The randomization itself called into doubt anywhere in the design ("randomization unclear",
-"no randomization"): the design then does not count as randomized."""
+"""The design's own randomization negated or called into doubt, anywhere in its text. It errs on
+the careful side: a doubt makes the study count as not randomized, which starts the evidence low
+with the reason shown, and a person can override that."""
 
 
 def is_randomized(design: str) -> bool:
-    """Whether ``design`` names a randomized experiment: a positive phrase (:data:`_RANDOMIZED`)
-    that is not negated in its own clause just before it. So "non-randomized trial", "quasi
-    randomised study" and "cohort study, not an RCT" are not randomized, while "RCT, no blinding"
-    and "randomized controlled trial without a placebo arm" are: there the negation is about
-    something else (#420). A design that doubts its own randomization ("randomization unclear")
-    is not randomized either."""
-    if _DOUBTED.search(design):
-        return False
-    for found in _RANDOMIZED.finditer(design):
-        clause = _CLAUSE_END.split(design[: found.start()])[-1]
-        if not _NEGATED.search(clause):
-            return True
-    return False
+    """Whether ``design`` names a randomized experiment: it has a positive phrase
+    (:data:`_RANDOMIZED`) and nowhere negates or doubts its randomization (:data:`_DOUBTED`).
+
+    So "non-randomized trial", "RCT, participants not randomized", "randomized controlled trial
+    (quasi-randomised)", "not a double-blind randomized trial" and "randomization unclear" are
+    not randomized, while a negation about something else leaves the design randomized: "RCT, no
+    blinding", "randomized controlled trial without a placebo arm", "non-inferiority randomized
+    trial" (#420). The reading is by pattern: a wording it does not know can still be misread,
+    and it is built to miss towards "not randomized"."""
+    return bool(_RANDOMIZED.search(design)) and not _DOUBTED.search(design)
 
 
 class CertaintyError(ValueError):
