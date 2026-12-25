@@ -137,13 +137,27 @@ describe("GapAnalysis (H13-2b)", () => {
     expect(within(region).queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("shows a refused decision over a load that worked, and keeps the gaps on screen", async () => {
-    server({ "GET /projects/demo/gaps": { analysis: ANALYSIS, library_now: 40 } });
+  it("keeps the gaps on screen while it loads again after a decision (H14-2b)", async () => {
+    let release: () => void = () => {};
+    let gets = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+        if (init?.method === "POST") return ok({ gap: "G1", decision: "accepted", by: "dana", note: null });
+        gets += 1;
+        if (gets > 1) await new Promise<void>((resolve) => (release = resolve)); // the reload is held open
+        return ok({ analysis: ANALYSIS, library_now: 40 });
+      }),
+    );
     show(40);
     const region = await panel();
     await userEvent.click(await within(region).findByRole("button", { name: "Accept G1" }));
-    expect(await within(region).findByRole("alert")).toHaveTextContent("refused: POST /projects/demo/gaps/decide");
+    await waitFor(() => expect(gets).toBe(2));
+    expect(within(region).getByRole("listitem", { name: "Gap G1" })).toBeInTheDocument();
     expect(within(region).getByRole("listitem", { name: "Gap G2" })).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(within(region).getByRole("button", { name: "Accept G1" })).toBeEnabled());
   });
 
   it("shows a refused decision", async () => {

@@ -41,7 +41,6 @@ export default function GapAnalysis({ slug, person, papers }: Props) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const named = useCanAct(person);
 
-
   useJob(slug, jobId, (message) => {
     setJobId(null);
     setFailed(message);

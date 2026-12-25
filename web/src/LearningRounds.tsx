@@ -28,7 +28,6 @@ export default function LearningRounds({ slug, titles, revision, onOpen, onChang
   const [failed, setFailed] = useState<string | null>(null); // a round that did not start or stopped
   const error = failed ?? rounds.error;
 
-
   useJob(slug, jobId, (message) => {
     setJobId(null);
     setFailed(message);

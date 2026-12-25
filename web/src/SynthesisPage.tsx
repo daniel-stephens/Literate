@@ -42,7 +42,6 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   const named = useCanAct(person);
   const running = jobId !== null || (current && status.status === "drafting");
 
-
   useJob(slug, jobId, (message) => {
     setJobId(null);
     setFailed(message);
