@@ -257,7 +257,7 @@ def edit_summary(ctx: ApiContext, slug: str, body: UnderstandingEdit) -> dict[st
     """``PUT …/scoping/understanding``: the person changes, adds or (with an empty value) removes
     one line of the interview's summary; the agent keeps it as they wrote it. Returns the new
     summary."""
-    _no_nul(body.label + body.value)
+    refuse_nul(body.label + body.value, "a line of the summary")
     with ctx.writing(slug):
         try:
             items = edit_understanding(ctx.flow(slug), body.label, body.value, by=body.by)
