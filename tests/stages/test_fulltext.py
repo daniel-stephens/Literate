@@ -9,7 +9,7 @@ import pytest
 
 from literate.core.decisions import FULLTEXT, OTHER, UNSCREENED, latest_agent_decisions
 from literate.core.flow import ProjectFlow
-from literate.core.fulltext import record_retrieval
+from literate.core.fulltext import link_reports, record_retrieval
 from literate.core.machine import TransitionError
 from literate.core.models import PageText, PaperRecord
 from literate.core.protocol import Criterion, Protocol, Question
@@ -230,13 +230,16 @@ def test_a_runs_counts_are_the_full_text_counts(flow: ProjectFlow, tracker: Cost
             "unsure": tally.unsure,
         }
 
-    runtime = FakeRuntime([FakeTurn.final(out())], tracker)
+    # two reports of one study: the agent includes the first and excludes the second, which
+    # stays included with its study. Counting the decisions alone gave include 1, exclude 1.
+    link_reports(flow.store, ["inc", "uns"], primary="inc", by=HUMAN)
+    runtime = FakeRuntime([FakeTurn.final(out()), FakeTurn.final(out(e2="met"))], tracker)
     stopped = run_fulltext(flow, runtime, tracker)  # nopdf still waits for its PDF
-    assert stopped.stop_reason == "waiting" and stopped.counts == expected()
-    assert sum(stopped.counts.values()) == 2  # inc and uns were assessed
+    linked = {"include": 2, "exclude": 0, "unsure": 0}
+    assert stopped.stop_reason == "waiting" and stopped.counts == expected() == linked
     record_retrieval(flow.store, "nopdf", "not_retrieved", "paywalled", HUMAN)
     done = run_fulltext(flow, runtime, tracker)
-    assert done.ok and done.counts == expected()
+    assert done.ok and done.counts == expected() == linked
 
 
 def test_retrieval_state_reads_no_records_when_given_them(

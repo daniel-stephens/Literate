@@ -103,7 +103,9 @@ class FilterOutcome(BaseModel):
     screened: int = 0
     """Papers screened in this run."""
     counts: dict[str, int] = {}
-    """Current decisions by value (``include``, ``exclude``, ``unsure``) after the run."""
+    """Current decisions by value (``include``, ``exclude``, ``unsure``) after the run. A
+    full-text run takes them from :func:`~literate.core.fulltext.fulltext_counts`, so ``include``
+    counts the reports of included studies, one the agent excluded but its study keeps too."""
     missing: tuple[str, ...] = ()
     """Papers left without a current decision; for ``needs_labels``, the sample papers to label."""
     reason: str | None = None
