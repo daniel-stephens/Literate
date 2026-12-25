@@ -89,7 +89,8 @@ export default function ReportingDetails({ slug, person }: Props) {
   return (
     <section className="config-group" aria-labelledby="reporting-title">
       <h2 id="reporting-title">Registration, funding and competing interests</h2>
-      <p className="hint">PRISMA 2020 items 24a, 25 and 26. Leave a field empty if there is none.</p>
+      <p className="hint">PRISMA 2020 items 24a, 25 and 26. Leave funding or competing interests empty if there is none. If the review is
+        not registered, tick the box: empty registration fields say only that nothing is recorded.</p>
       <form
         onSubmit={(event) => {
           event.preventDefault();

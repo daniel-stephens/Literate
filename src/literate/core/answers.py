@@ -47,8 +47,8 @@ class AnswerError(ValueError):
 
 ONE_ANSWER_EACH = (
     "give exactly one entry for each question. When the paper reports several values for a "
-    "question, put them together in that question's one answer (or give the one the question "
-    "asks for), with one quote"
+    "question, give the single value the question asks for; only for a question answered in "
+    "free text may several be put together in its one answer. One quote for each entry"
 )
 """What a turn with too many or too few answers is told (#747): a model given a paper that reports
 several values tended to send one entry per value, and the bare count did not say what to do."""
@@ -137,6 +137,18 @@ def review_output_rules(protocol: Protocol) -> dict[str, Any]:
                 "minItems": count,
                 "maxItems": count,
                 "$comment": ONE_ANSWER_EACH,
+                # with the exact count, an entry for every question rules out a repeated one:
+                # Q1, Q1, Q2, Q3 of four has the right count and no entry for Q4 (#747)
+                "allOf": [
+                    {
+                        "contains": {
+                            "$comment": f"has no entry for {q.id}; {ONE_ANSWER_EACH}",
+                            "properties": {"question_id": {"const": q.id}},
+                            "required": ["question_id"],
+                        }
+                    }
+                    for q in protocol.extract_questions
+                ],
                 "items": {
                     "properties": {
                         "question_id": {"enum": [q.id for q in protocol.extract_questions]}

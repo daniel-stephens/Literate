@@ -124,13 +124,18 @@ def test_rules_accept_a_valid_output() -> None:
         (_output(Q1={"question_id": "Q1", "found": True, "answer": "x"}), "'quote'"),
         (_output(Q1={"question_id": "Q1", "found": True, "answer": "x", "quote": "q"}), "'page'"),
         (_output(Q1={**_found("Q1", "x"), "quote": " \n "}), "' \\n '"),
-        ({"answers": [*_output()["answers"][:3], _found("Q9", "x")]}, "'Q9'"),
-        ({"answers": _output()["answers"][:3]}, "has 3 items, needs at least 4"),
+        # a question left out is named, whatever took its place (#747)
+        ({"answers": [*_output()["answers"][:3], _found("Q9", "x")]}, "has no entry for Q4"),
+        ({"answers": _output()["answers"][:3]}, "has no entry for Q4"),
         ({"answers": [*_output()["answers"], _found("Q1", "x")]}, "has 5 items, needs at most 4"),
         (  # and it is told what to do with several values for one question (#747)
             {"answers": [*_output()["answers"], _found("Q1", "x")]},
             "needs at most 4: give exactly one entry for each question. When the paper reports "
-            "several values for a question, put them together in that question's one answer",
+            "several values for a question, give the single value the question asks for",
+        ),
+        (  # the right count with one question twice and one left out
+            {"answers": [*_output()["answers"][:3], _found("Q1", "x")]},
+            "has no entry for Q4; give exactly one entry for each question",
         ),
     ],
 )
