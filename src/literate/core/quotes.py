@@ -188,7 +188,10 @@ def quote_parts(quote: str, pages: Sequence[PageText], page: int) -> list[QuoteP
             continue
         needle = _squash(piece)
         if len(pieces) > 1 and len(needle) < MIN_FRAGMENT:
-            on = next((n for n in (page, page - 1, page + 1) if needle in texts.get(n, "")), None)
+            near = (page, page - 1, page + 1)
+            on = next((n for n in near if needle in texts.get(n, "")), None)
+            if on is None and needle in "".join(texts.get(n, "") for n in sorted(near)):
+                on = page  # across a page break, as check_quote's joined pages find it
             result = QuoteResult(check="not_found" if on is None else "exact", page=on)
         else:
             result = _check_needle(needle, texts, page)

@@ -511,3 +511,24 @@ def test_quote_parts_of_found_and_unfound_parts() -> None:
     (part,) = quote_parts(f"{same} and then something else entirely different", twice, 2)
     assert (part.check, part.nearest, part.nearest_page) == ("not_found", same, 2)
     assert quote_parts("...", PAGES, 1) == []
+
+
+def test_a_short_fragment_is_found_only_verbatim_as_the_check_has_it() -> None:
+    pages = [
+        PageText(page=1, text="We test long inputs in every model. Accuracy was 98%. The gain"),
+        PageText(page=2, text="was small. Recall was 71% overall."),
+    ]
+    near_miss = "We test long inputs in every model ... Accuracy was 99%"
+    assert check_quote(near_miss, pages, 1).check == "not_found"
+    first, second = quote_parts(near_miss, pages, 1)
+    assert first.check == "exact"
+    assert (second.check, second.page) == ("not_found", None)  # 0.93 alike, and still not found
+    # verbatim on the cited page, on a neighbour, and across the page break
+    for short, page in (("Accuracy was 98%", 1), ("Recall was 71%", 2), ("The gain was small", 1)):
+        quote = f"We test long inputs in every model ... {short}"
+        assert check_quote(quote, pages, 1).check == "exact"
+        _, part = quote_parts(quote, pages, 1)
+        assert (part.check, part.page) == ("exact", page)
+    # a short quote that is not elided is checked whole, as check_quote checks it
+    (whole,) = quote_parts("Accuracy was 99%", pages, 1)
+    assert whole.check == check_quote("Accuracy was 99%", pages, 1).check
