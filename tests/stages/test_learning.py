@@ -163,7 +163,7 @@ def test_disagreements_are_the_labels_that_differ_from_the_pool(flow: ProjectFlo
 
 def test_a_budget_stop_picks_from_the_papers_tried(flow: ProjectFlow) -> None:
     _label(flow, _seeded(flow)[:ROUND_SIZE])
-    tracker = CostTracker(flow.store, budget_usd=0.044)  # one fake gpt-4o call, then refused
+    tracker = CostTracker(flow.store, budget_usd=0.0448)  # one fake gpt-4o call, then refused
     runtime = FakeRuntime([FakeTurn.final(_output())], tracker, model="gpt-4o")
     outcome = start_next_round(flow, runtime, tracker)
     assert outcome.ok and outcome.tried == 1 and outcome.stopped == "budget"
