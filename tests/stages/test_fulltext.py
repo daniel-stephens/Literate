@@ -9,7 +9,7 @@ import pytest
 
 from literate.core.decisions import FULLTEXT, OTHER, UNSCREENED, latest_agent_decisions
 from literate.core.flow import ProjectFlow
-from literate.core.fulltext import record_retrieval
+from literate.core.fulltext import link_reports, record_retrieval
 from literate.core.machine import TransitionError
 from literate.core.models import PageText, PaperRecord
 from literate.core.protocol import Criterion, Protocol, Question
@@ -215,3 +215,51 @@ def test_screening_is_refused_off_the_checkpoint(tmp_path: Path) -> None:
     tracker = CostTracker(flow.store, budget_usd=1.0)
     with pytest.raises(TransitionError):
         run_fulltext(flow, FakeRuntime([], tracker), tracker)
+
+
+def test_a_runs_counts_are_the_full_text_counts(flow: ProjectFlow, tracker: CostTracker) -> None:
+    """#398: the job's counts come from ``fulltext_counts``, as the API's do, in a stopped run
+    and a completed one."""
+    from literate.core.fulltext import fulltext_counts
+
+    def expected() -> dict[str, int]:
+        tally = fulltext_counts(flow.store)
+        return {
+            "include": tally.included_reports,
+            "exclude": sum(tally.excluded.values()),
+            "unsure": tally.unsure,
+        }
+
+    # two reports of one study: the agent includes the first and excludes the second, which
+    # stays included with its study. Counting the decisions alone gave include 1, exclude 1.
+    link_reports(flow.store, ["inc", "uns"], primary="inc", by=HUMAN)
+    runtime = FakeRuntime([FakeTurn.final(out()), FakeTurn.final(out(e2="met"))], tracker)
+    stopped = run_fulltext(flow, runtime, tracker)  # nopdf still waits for its PDF
+    linked = {"include": 2, "exclude": 0, "unsure": 0}
+    assert stopped.stop_reason == "waiting" and stopped.counts == expected() == linked
+    record_retrieval(flow.store, "nopdf", "not_retrieved", "paywalled", HUMAN)
+    done = run_fulltext(flow, runtime, tracker)
+    assert done.ok and done.counts == expected() == linked
+
+
+def test_retrieval_state_reads_no_records_when_given_them(
+    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#398: a caller that asks about many reports reads the retrieval records once."""
+    from literate.core.fulltext import retrieval_state, retrievals
+
+    record_retrieval(flow.store, "nopdf", "not_retrieved", "paywalled", HUMAN)
+    records = retrievals(flow.store)
+    reads: list[str] = []
+    real_read = type(flow.store).read
+
+    def counting(self: Any, name: str, *args: Any, **kwargs: Any) -> Any:
+        reads.append(name)
+        return real_read(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(type(flow.store), "read", counting)
+    states = {p: retrieval_state(flow.store, p, records) for p in ("inc", "uns", "nopdf")}
+    assert states == {"inc": "retrieved", "uns": "retrieved", "nopdf": "not_retrieved"}
+    assert "retrievals" not in reads
+    assert retrieval_state(flow.store, "nopdf") == "not_retrieved"  # without them, it reads
+    assert reads.count("retrievals") == 1

@@ -117,10 +117,13 @@ def has_text(store: Store, paper_id: str) -> bool:
         return False
 
 
-def retrieval_state(store: Store, paper_id: str) -> RetrievalState:
+def retrieval_state(
+    store: Store, paper_id: str, records: dict[str, Retrieval] | None = None
+) -> RetrievalState:
     """``not_retrieved`` when the newest record says so; ``retrieved`` with page text or a
-    ``retrieved`` record; else ``waiting`` for its PDF (C4)."""
-    record = retrievals(store).get(paper_id)
+    ``retrieved`` record; else ``waiting`` for its PDF (C4). ``records`` is :func:`retrievals`
+    read once by a caller that asks about many papers (#398); it is read here otherwise."""
+    record = (retrievals(store) if records is None else records).get(paper_id)
     if record is not None and record.status == "not_retrieved":
         return "not_retrieved"
     if (record is not None and record.status == "retrieved") or has_text(store, paper_id):
