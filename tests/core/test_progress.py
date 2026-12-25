@@ -82,8 +82,7 @@ def test_a_withheld_verdict_counts_as_screened_and_moves_no_later_count(
     library.append("decisions", _decision("a", "filter", verdict, "filter-agent"))
     assert "a" in hidden_verdicts(library, "filter")
     assert _counts(library, "filter") == (2, 4)  # screened, whatever the verdict
-    # the reports sought are the same whatever the verdict, and the stages after screening say
-    # nothing while it is hidden: their totals are the papers included
+    # no later checkpoint's reading moves with the verdict
     after = {checkpoint: stage_progress(library, checkpoint) for checkpoint in later}
     assert after == before
     # the stages after screening say nothing while screening is open: their totals are the
