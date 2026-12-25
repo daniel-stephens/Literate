@@ -119,7 +119,10 @@ def output_schema(tool: AppraisalTool) -> dict[str, Any]:
 def output_rules(tool: AppraisalTool, report_ids: list[str]) -> dict[str, Any]:
     """The tool's own rules, checked by the runtime after the schema so a breach gets a
     correction turn: known item ids and answers, the study's report ids, every screening item
-    answered, and a quote, report and page for every answer whose option ``needs_quote``."""
+    answered, a quote, report and page for every answer whose option ``needs_quote``, and (unless
+    the screening answers stop the appraisal) every criterion of each chosen category, or every
+    criterion of a tool without categories (#395). :func:`study_output` still keeps an output
+    that breaks the last rule after its correction turns, with a gap per missing item."""
     quoted = [a.id for a in tool.answers if a.needs_quote]
     item: dict[str, Any] = {
         "properties": {
@@ -144,7 +147,77 @@ def output_rules(tool: AppraisalTool, report_ids: list[str]) -> dict[str, Any]:
     rules: dict[str, Any] = {"type": "object", "properties": {"judgements": judgements}}
     if tool.categories:
         rules["properties"]["categories"] = {"items": {"enum": [c.id for c in tool.categories]}}
+        wanted: list[dict[str, Any]] = [
+            {
+                "if": {
+                    "properties": {"categories": {"contains": {"const": cat.id}}},
+                    "required": ["categories"],
+                },
+                "then": _judges([c.id for c in cat.criteria], f"category {cat.id}"),
+            }
+            for cat in tool.categories
+        ]
+    else:
+        wanted = [_judges([c.id for c in tool.criteria], "the tool")]
+    stopped = _stopped(tool)
+    rules["allOf"] = (
+        wanted if stopped is None else [{"if": {"not": stopped}, "then": {"allOf": wanted}}]
+    )
     return rules
+
+
+def _judges(items: list[str], of: str) -> dict[str, Any]:
+    """A rule on the whole output: ``judgements`` holds each of ``items``, the criteria of
+    ``of``; a missing one is named in the correction."""
+    return {
+        "properties": {
+            "judgements": {
+                "allOf": [
+                    {
+                        "contains": {
+                            "$comment": f"has no judgement for item {i}, a criterion of {of}: "
+                            "judge every one of its criteria, each by its id exactly as written",
+                            "properties": {"item_id": {"const": i}},
+                            "required": ["item_id"],
+                        }
+                    }
+                    for i in items
+                ]
+            }
+        }
+    }
+
+
+def _stopped(tool: AppraisalTool) -> dict[str, Any] | None:
+    """A schema an output matches when its screening answers stop the appraisal
+    (:meth:`AppraisalTool.stops`): in some stop group, every item is judged with an answer other
+    than the pass answer. ``None`` for a tool whose screening never stops it. An item not judged
+    does not count here, as a gap does not in :func:`study_output`."""
+    groups = tool.screening.stop_groups if tool.screening else ()
+    if not groups:
+        return None
+    failed = [
+        {
+            "properties": {
+                "judgements": {
+                    "allOf": [
+                        {
+                            "contains": {
+                                "properties": {
+                                    "item_id": {"const": i},
+                                    "answer": {"not": {"const": tool.pass_answer}},
+                                },
+                                "required": ["item_id", "answer"],
+                            }
+                        }
+                        for i in group
+                    ]
+                }
+            }
+        }
+        for group in groups
+    ]
+    return {"anyOf": failed}
 
 
 @dataclass(frozen=True)

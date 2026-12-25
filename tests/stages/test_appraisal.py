@@ -326,3 +326,95 @@ def test_the_tool_text_lists_answers_needing_quotes() -> None:
     assert '"cant_tell" means Can\'t tell' in text and "needs a quote" not in text
     assert '- "1.1": ' in text
     assert "Category mixed: Mixed methods (with qualitative and one of rct" in text
+
+
+# ---- every criterion of the chosen categories is asked for by rule (#395) ------------------------
+
+
+def test_a_missing_criterion_gets_a_correction_turn(flow: ProjectFlow) -> None:
+    """A flat tool: an output without items 6-11 is sent back naming the first one missing, and
+    the corrected output leaves nothing for a person."""
+    seen: list[str] = []
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+
+    def turn(messages: list[Message]) -> FakeTurn:
+        study = "s1" if "Report id: a" in (messages[0].content or "") else "c"
+        output = _output(study)
+        if study == "c" and not any(m.role == "assistant" for m in messages):
+            output["judgements"] = output["judgements"][:5]
+        elif study == "c":
+            seen.append(str(messages[-1].tool_result))
+        return FakeTurn.final(output)
+
+    outcome = run_appraisal(flow, FakeRuntime(turn, tracker, model="fake-1"), tracker)
+    assert outcome.ok
+    assert len(seen) == 1 and "has no judgement for item 6, a criterion of the tool" in seen[0]
+    tool = project_tool(flow.store)
+    assert len(current(flow.store, tool)["c"]) == 11 and needs_person(flow.store, tool)["c"] == []
+
+
+def _mmat(categories: list[str], items: dict[str, str]) -> str | None:
+    from literate.core.appraisal import output_rules, output_schema
+    from literate.core.appraisal_tools import load_tool
+    from literate.runtime.base import check_submission
+
+    tool = load_tool("mmat-2018")
+    judgements = [
+        {"item_id": i, "answer": a, "reason": "r"}
+        | ({} if a == "cant_tell" else {"quote": "q", "paper_id": "a", "page": 1})
+        for i, a in items.items()
+    ]
+    output = {
+        "design": "d",
+        "design_reason": "r",
+        "categories": categories,
+        "judgements": judgements,
+    }
+    return check_submission(output, output_schema(tool), output_rules(tool, ["a"]))
+
+
+def test_the_rules_ask_for_each_chosen_categorys_criteria_unless_screening_stops() -> None:
+    passed = {"S1": "yes", "S2": "yes"}
+    rct = {f"2.{n}": "yes" for n in range(1, 6)}
+    qualitative = {f"1.{n}": "cant_tell" for n in range(1, 6)}
+    assert _mmat(["rct"], passed | rct) is None
+    # one criterion of the chosen category missing: named
+    short = {k: v for k, v in rct.items() if k != "2.4"}
+    assert "has no judgement for item 2.4, a criterion of category rct" in (
+        _mmat(["rct"], passed | short) or ""
+    )
+    # two categories chosen: both are asked for; a category not chosen is not
+    assert "a criterion of category qualitative" in (
+        _mmat(["rct", "qualitative"], passed | rct) or ""
+    )
+    assert _mmat(["rct", "qualitative"], passed | rct | qualitative) is None
+    # screening stops the appraisal: no criterion is asked for
+    assert _mmat(["rct"], {"S1": "no", "S2": "yes"}) is None
+    assert _mmat(["rct"], {"S1": "cant_tell", "S2": "yes"}) is None
+    # a screening item passed is no stop
+    assert "a criterion of category rct" in (_mmat(["rct"], passed) or "")
+
+
+def test_a_stop_group_of_two_items_stops_only_when_both_fail() -> None:
+    """The flat tool's group of items 2 and 3: both "no" and nothing more is asked for; one of
+    them alone and the criteria are."""
+    from literate.core.appraisal import output_rules, output_schema
+    from literate.core.appraisal_tools import load_tool
+    from literate.runtime.base import check_submission
+
+    tool = load_tool("se-quality-2008")
+    assert ("2", "3") in tool.screening.stop_groups  # type: ignore[union-attr]
+
+    def problem(answers: dict[str, str]) -> str | None:
+        judgements = [
+            {"item_id": i, "answer": a, "reason": "r"}
+            | ({"quote": "q", "paper_id": "a", "page": 1} if a == "yes" else {})
+            for i, a in answers.items()
+        ]
+        output = {"design": "d", "design_reason": "r", "judgements": judgements}
+        return check_submission(output, output_schema(tool), output_rules(tool, ["a"]))
+
+    assert problem({"1": "yes", "2": "no", "3": "no"}) is None
+    one = problem({"1": "yes", "2": "yes", "3": "no"}) or ""
+    assert "has no judgement for item 4, a criterion of the tool" in one
+    assert "each by its id exactly as written" in one
