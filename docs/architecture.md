@@ -1160,8 +1160,17 @@ focus back to what had it when the dialog opened (the button that opened it); if
 field cannot take the cursor (it is disabled), the heading takes it. A caller renders the dialog
 through a portal when it is opened from inside the header. Every centred dialog uses it (Attempts,
 model connections, Feedback, LLM connection, databases, budget: H14-2c1, H14-2c2); a new dialog
-should too. The side panels (the paper viewer, the evidence panel, the appraisal judgement panel)
-are dialogs to a screen reader as well and do not yet keep Tab inside (#762).
+should too. The focus rules are in `components/focus.ts`, for a panel with markup of its own:
+`useTabInside(box, fallback)` keeps Tab inside the box while it is mounted, and `useFocusBack()`
+gives focus back, on closing, to what had it when the component was first drawn. Only the box on top
+acts (`onTop(box)`): of the open boxes with no other open box inside them, the one that opened last.
+It keeps Tab and answers Escape, so one key never acts on two layers; the one under it takes over
+again when it closes. A frame is a Tab stop, and because keys pressed inside a frame never reach the
+page, a box that holds one puts a `TabEdge` at each end: focus leaving the frame lands on the edge,
+which sends it round. The paper viewer uses all of these (#762): Tab goes into the PDF, the
+scrolling text of the Text tab is a stop of its own, and `web/e2e/scoping.e2e.ts` checks the move
+into the frame in a browser; the evidence panel and the appraisal judgement panel are dialogs to a
+screen reader as well and do not yet keep Tab inside.
 
 `Tabs` (H14-1d) is a row of tabs over parts of one page, with `TabPanel` for each part: `<Tabs label
 prefix tabs selected onSelect>`. Left, Right, Home and End move between the tabs and select; the row

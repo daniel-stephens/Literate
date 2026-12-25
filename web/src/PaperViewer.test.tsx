@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PaperViewer from "./PaperViewer";
 import type { Paper } from "./api";
@@ -67,6 +68,83 @@ describe("PaperViewer", () => {
       expect(screen.queryByRole("region", { name: "Text recognition" })).toBeNull();
       none.unmount();
     }
+  });
+
+  it("keeps Tab inside the viewer and gives focus back to what opened it (#762)", async () => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open the paper
+          </button>
+          {open && <PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => setOpen(false)} />}
+        </>
+      );
+    }
+    render(<Opener />);
+    await userEvent.click(screen.getByRole("button", { name: "Open the paper" }));
+    const viewer = screen.getByRole("dialog", { name: UPLOAD.title });
+    // Tab, then Shift+Tab, further than the viewer has controls: focus never reaches the page behind
+    for (const shift of [false, true]) {
+      for (let press = 0; press < 15; press += 1) {
+        await userEvent.tab({ shift });
+        expect(viewer).toContainElement(document.activeElement as HTMLElement);
+      }
+    }
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open the paper" })).toHaveFocus();
+  });
+
+  it("leaves Tab to the browser before the PDF, and turns focus round at the viewer's ends (#762)", async () => {
+    render(
+      <>
+        <button type="button">Behind</button>
+        <PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => {}} />
+      </>,
+    );
+    const viewer = screen.getByRole("dialog", { name: UPLOAD.title });
+    const frame = screen.getByTitle(`PDF of ${UPLOAD.title}`);
+    // On the Page field, the stop before the frame, Tab is not taken over: the browser moves into
+    // the PDF (jsdom has no frames to move into; web/e2e/scoping.e2e.ts checks the move itself).
+    screen.getByLabelText("Page").focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    screen.getByLabelText("Page").dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    // Shift+Tab from the first control goes to the last stop, which is the PDF
+    screen.getByRole("button", { name: "Close" }).focus();
+    await userEvent.tab({ shift: true });
+    expect(frame).toHaveFocus();
+    // Tab out of the frame is the browser's own move and lands on the viewer's end: back to the start
+    const [start, end] = [...viewer.querySelectorAll<HTMLElement>("[data-tab-edge]")];
+    expect(viewer.firstElementChild).toBe(start);
+    expect(viewer.lastElementChild).toBe(end);
+    end.focus();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    start.focus();
+    expect(frame).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Behind" })).not.toHaveFocus();
+  });
+
+  it("makes the scrolling text a stop of its own on the Text tab (#762)", async () => {
+    render(<PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => {}} />);
+    const viewer = screen.getByRole("dialog", { name: UPLOAD.title });
+    expect(screen.queryByRole("region", { name: `Text of ${UPLOAD.title}` })).not.toBeInTheDocument(); // the PDF tab
+    await userEvent.click(screen.getByRole("tab", { name: "Text" }));
+    const text = screen.getByRole("region", { name: `Text of ${UPLOAD.title}` });
+    expect(text).toHaveAttribute("tabindex", "0");
+    // Tab reaches it, and never leaves the viewer on the way
+    let reached = false;
+    for (let press = 0; press < 12 && !reached; press += 1) {
+      await userEvent.tab();
+      expect(viewer).toContainElement(document.activeElement as HTMLElement);
+      reached = document.activeElement === text;
+    }
+    expect(reached).toBe(true);
+    // the Details tab scrolls too (a long abstract, no control under it)
+    await userEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.getByRole("region", { name: `Details of ${UPLOAD.title}` })).toHaveAttribute("tabindex", "0");
   });
 
   it("shows an uploaded PDF and jumps to a page", async () => {
