@@ -16,7 +16,13 @@ import csv
 from io import StringIO
 
 from literate.core.answers import FinalAnswer, final_answers
-from literate.core.decisions import MANUAL, UNSCREENED, included_papers, last_screening_stage
+from literate.core.decisions import (
+    FULLTEXT,
+    MANUAL,
+    UNSCREENED,
+    included_papers,
+    last_screening_stage,
+)
 from literate.core.dual import (
     adjudications,
     agent_before_reveal,
@@ -51,6 +57,17 @@ DUAL_COLUMNS = ("blind", "agent_before_reveal", "adjudication", "adjudicated_by"
 """Added to ``screening.csv`` in a two-reviewer review (H8-4): whether the person's screening
 decision was blind, the agent's decision before the reveal (only once the person decided blind),
 and the adjudication and who made it."""
+FULLTEXT_DUAL_COLUMNS = (
+    "fulltext_decision",
+    "fulltext_blind",
+    "fulltext_agent_before_reveal",
+    "fulltext_adjudication",
+    "fulltext_adjudicated_by",
+)
+"""Added after :data:`DUAL_COLUMNS` in a two-reviewer review whose type screens full texts
+(#415): the same record for the ``filter.fulltext`` phase, with the final full-text decision
+first. Empty for a paper that was not screened at full text, or whose report was later marked
+not retrieved or excluded again at title and abstract."""
 CHARTING_FIXED = ("id", "citation_key", "title", "year")
 """The charting table's first columns; two per extract question follow."""
 
@@ -63,7 +80,8 @@ def screening_csv(store: Store) -> str:
     each id's text in the adopted protocol, joined by ``"; "``, with an id the adopted protocol no
     longer has (dropped by an amendment) shown as ``[I3: not in the adopted protocol]``. ``manual``
     (a person's reason outside the criteria) has no text. An unscreened paper's decision cells are
-    empty. A two-reviewer review adds :data:`DUAL_COLUMNS`.
+    empty. A two-reviewer review adds :data:`DUAL_COLUMNS`, and :data:`FULLTEXT_DUAL_COLUMNS`
+    when its type screens full texts.
     """
     papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
     keys = citation_keys(papers)
@@ -72,6 +90,12 @@ def screening_csv(store: Store) -> str:
     dual = is_dual(store)
     blinds, agent = blind_decisions(store), agent_before_reveal(store)
     adjudicated = adjudications(store)
+    fulltext = dual and FULLTEXT in store.settings.checkpoints
+    if fulltext:
+        ft_final = shown_final_decisions(store, FULLTEXT)  # no hidden agent verdict
+        ft_blinds = blind_decisions(store, FULLTEXT)
+        ft_agent = agent_before_reveal(store, FULLTEXT)
+        ft_adjudicated = adjudications(store, FULLTEXT)
     rows = []
     for paper in papers:
         row = [
@@ -106,8 +130,30 @@ def screening_csv(store: Store) -> str:
                 settled.decision if settled is not None else "",
                 settled.by if settled is not None else "",
             ]
+        if fulltext:
+            # One set of papers for all five cells: those with a shown final full-text decision.
+            # A report decided and then marked not retrieved, or excluded again at title and
+            # abstract, is no longer screened here, and phase_report leaves it out too.
+            final = ft_final.get(paper.id)
+            if final is None:
+                row += [""] * len(FULLTEXT_DUAL_COLUMNS)
+            else:
+                blind, settled = ft_blinds.get(paper.id), ft_adjudicated.get(paper.id)
+                before = ft_agent.get(paper.id) if blind is not None else None
+                row += [
+                    final.decision.decision,
+                    "yes" if blind is not None else "no",
+                    before.decision if before is not None else "",
+                    settled.decision if settled is not None else "",
+                    settled.by if settled is not None else "",
+                ]
         rows.append(row)
-    return table((*SCREENING_COLUMNS, *DUAL_COLUMNS) if dual else SCREENING_COLUMNS, rows)
+    header = (
+        (*SCREENING_COLUMNS, *DUAL_COLUMNS, *(FULLTEXT_DUAL_COLUMNS if fulltext else ()))
+        if dual
+        else SCREENING_COLUMNS
+    )
+    return table(header, rows)
 
 
 def charting_csv(store: Store) -> str:
