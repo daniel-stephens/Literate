@@ -19,11 +19,12 @@ from literate.core.progress import Progress, stage_progress
 from literate.core.stages import CHECKPOINTS
 from literate.core.store import ProjectStore
 from literate.runtime.cost import CostTracker
-from literate.runtime.fake import FakeTurn
+from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.stages.fulltext import run_fulltext
 from tests.core.test_h8_contract import _decision
 from tests.stages import test_appraisal, test_review
 from tests.stages.test_filter import HUMAN
-from tests.stages.test_fulltext import to_fulltext
+from tests.stages.test_fulltext import out, to_fulltext
 
 
 def _counts(store: ProjectStore, checkpoint: str) -> tuple[int, int]:
@@ -78,20 +79,23 @@ def test_a_withheld_verdict_counts_as_screened_and_moves_no_later_count(
     library.append("decisions", _decision("b", "filter", "include", HUMAN))
     later = ("filter.fulltext", "review", "appraisal")
     before = {checkpoint: stage_progress(library, checkpoint) for checkpoint in later}
-    assert before["filter.fulltext"] is not None and before["review"] is not None
     library.append("decisions", _decision("a", "filter", verdict, "filter-agent"))
     assert "a" in hidden_verdicts(library, "filter")
     assert _counts(library, "filter") == (2, 4)  # screened, whatever the verdict
     # the reports sought are the same whatever the verdict, and the stages after screening say
     # nothing while it is hidden: their totals are the papers included
-    assert stage_progress(library, "filter.fulltext") == before["filter.fulltext"]
-    assert stage_progress(library, "review") is None
-    assert stage_progress(library, "appraisal") is None
-    # once the person has decided the paper, nothing is hidden and the counts are back
+    after = {checkpoint: stage_progress(library, checkpoint) for checkpoint in later}
+    assert after == before
+    # the stages after screening say nothing while screening is open: their totals are the
+    # papers included
+    assert before["filter.fulltext"] == Progress(
+        checkpoint="filter.fulltext", unit="papers", done=0, total=1, what="assessed"
+    )
+    assert before["review"] is None and before["appraisal"] is None
+    # once the person has decided the paper, it is a report sought like any other
     library.append("decisions", _decision("a", "filter", "include", HUMAN))
     assert hidden_verdicts(library, "filter") == set()
     assert _counts(library, "filter.fulltext") == (0, 2)
-    assert stage_progress(library, "review") is not None
 
 
 def test_a_send_back_voids_the_agents_decisions_not_the_persons(library: ProjectStore) -> None:
@@ -137,6 +141,29 @@ def test_a_withheld_full_text_verdict_counts_as_assessed(tmp_path: Path) -> None
     assert hidden_verdicts(store, "filter.fulltext") == {"inc", "uns"}
     assert _counts(store, "filter.fulltext") == (2, 3)  # whatever the verdicts
     assert stage_progress(store, "review") is None  # the papers included are not to be shown
+    assert stage_progress(store, "appraisal") is None
+
+
+def test_review_and_appraisal_count_once_screening_is_approved(tmp_path: Path) -> None:
+    # review of #682, R2-1: an agent's verdict on a report its study settled, or on one marked
+    # not retrieved, never gets a person's decision; it must not keep the later counts away
+    flow = to_fulltext(tmp_path)
+    store = flow.store
+    record_retrieval(store, "nopdf", "not_retrieved", "not available", HUMAN)
+    tracker = CostTracker(store, budget_usd=1.0)
+    assert run_fulltext(flow, FakeRuntime([FakeTurn.final(out())], tracker), tracker).ok
+    link_reports(store, ["inc", "uns"], "inc", HUMAN)
+    decide_fulltext(store, "inc", "include", "manual", "fits", HUMAN)  # settles linked "uns"
+    assert stage_progress(store, "review") is None  # still at full text
+    flow.approve("filter.fulltext", by=HUMAN)
+    assert flow.machine.current_checkpoint == "review"
+    assert "uns" in hidden_verdicts(store, "filter.fulltext")  # no person ever decided it
+    assert _counts(store, "review") == (0, 1)  # the study's primary report
+    assert _counts(store, "appraisal") == (0, 1)  # one study
+    assert _counts(store, "filter.fulltext") == (2, 2)
+    # a go-back to screening opens it again
+    flow.go_back("filter", by=HUMAN, note="look again")
+    assert stage_progress(store, "review") is None and stage_progress(store, "appraisal") is None
 
 
 def test_review_counts_the_papers_with_every_question_answered(tmp_path: Path) -> None:
@@ -150,10 +177,10 @@ def test_review_counts_the_papers_with_every_question_answered(tmp_path: Path) -
     assert found is not None and (found.done, found.total, found.what) == (1, 3, "answered")
 
 
-def test_review_before_a_protocol_has_nothing_done(tmp_path: Path) -> None:
+def test_a_new_project_has_nothing_to_count(tmp_path: Path) -> None:
     store = ProjectStore.create(tmp_path, "new", "New", "scoping")
-    assert _counts(store, "review") == (0, 0)
     assert _counts(store, "filter") == (0, 0) and _counts(store, "gather.upload") == (0, 0)
+    assert stage_progress(store, "review") is None  # screening has not been approved
 
 
 def test_appraisal_counts_studies_not_reports(tmp_path: Path) -> None:

@@ -9,7 +9,9 @@ No count gives away a verdict the person may not see yet (blind screening, H8-4,
 paper screened at a checkpoint counts as done there whatever the verdict. But which papers go on
 to a later checkpoint is the verdict, so a paper whose title/abstract verdict is hidden is not a
 full-text candidate here, as on the full-text page, and review and appraisal have no progress
-until no screening verdict is hidden.
+while screening is open: until the review has moved past its last screening checkpoint (and again
+after a go-back to one). Once screening is approved the papers included are no secret, whatever
+verdicts of the agent a person never had to decide.
 
 Each count reads its logs whole, so a caller asks for one checkpoint: the one its page shows.
 """
@@ -30,7 +32,7 @@ from literate.core.decisions import (
 )
 from literate.core.dual import hidden_verdicts, shown_final_decisions
 from literate.core.fulltext import report_states, review_papers
-from literate.core.stages import APPRAISAL, FULLTEXT, stage_of
+from literate.core.stages import APPRAISAL, CHECKPOINTS, FULLTEXT, stage_of
 from literate.core.store_api import Store
 
 REVIEW = "review"
@@ -65,8 +67,9 @@ def stage_progress(store: Store, checkpoint: str) -> Progress | None:
     - ``review``: papers with every question answered, of the papers the review reads;
     - ``appraisal``: studies with a current appraisal, of the included studies.
 
-    ``review`` and ``appraisal`` also give ``None`` while a screening verdict is hidden: their
-    totals are the papers included, which would give the hidden verdicts away.
+    ``review`` and ``appraisal`` also give ``None`` while screening is open (the project is at or
+    before its last screening checkpoint): their totals are the papers included, which would give
+    away verdicts still hidden from the person.
     """
     if checkpoint not in store.settings.checkpoints:
         return None
@@ -78,7 +81,7 @@ def stage_progress(store: Store, checkpoint: str) -> Progress | None:
         return _screened(store, FILTER, store.list_papers())
     if checkpoint == FULLTEXT:
         return _assessed(store)
-    if checkpoint in (REVIEW, APPRAISAL) and _verdicts_hidden(store):
+    if checkpoint in (REVIEW, APPRAISAL) and _screening_open(store):
         return None
     if checkpoint == REVIEW:
         papers = review_papers(store)
@@ -116,10 +119,13 @@ def _assessed(store: Store) -> Progress:
     return _progress(FULLTEXT, done, len(sought), "assessed")
 
 
-def _verdicts_hidden(store: Store) -> bool:
-    """Whether any screening verdict is still hidden from the person."""
-    stages = [stage for stage in (FILTER, FULLTEXT) if stage in store.settings.checkpoints]
-    return any(hidden_verdicts(store, stage) for stage in stages)
+def _screening_open(store: Store) -> bool:
+    """Whether the project is at or before its last screening checkpoint, so verdicts may still
+    be hidden from the person. Not whether any is hidden now: an agent's verdict on a report
+    settled by its study, or marked not retrieved, stays without a person's decision after the
+    approval, and must not keep the later stages' progress away for good."""
+    last = FULLTEXT if FULLTEXT in store.settings.checkpoints else FILTER
+    return CHECKPOINTS.index(store.meta.current_stage) <= CHECKPOINTS.index(last)
 
 
 def _progress(
