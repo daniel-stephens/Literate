@@ -306,11 +306,11 @@ def test_tool_error_is_returned_to_the_agent(flow: ProjectFlow, tracker: CostTra
     ("turns", "stop_reason", "reason", "run_stop"),
     [
         ([FakeTurn.final({"concepts": []})], "invalid_output", "invalid_output", "invalid_output"),
-        (  # schema-valid, so the runtime completes; the model refuses the repeated database
+        (  # a repeated database is sent back by the rules (#595); here it is never corrected
             [FakeTurn.final(_output(queries=[_output()["queries"][0], *_output()["queries"]]))],
             "invalid_output",
-            "one query per database",
-            "completed",
+            "has more than one query for openalex; give one query per database",
+            "invalid_output",
         ),
         ([FakeTurn.failure("HTTP 500 from the API")], "error", "HTTP 500", "error"),
         (
@@ -1084,8 +1084,24 @@ def test_after_a_send_back_the_agent_is_told_which_queries_are_the_persons(
     first = runtime.tasks[0].messages[0].content
     assert "The person added or edited these queries themselves" in first
     assert "- arxiv: ti:benchmark" in first and f"- arxiv: {ARXIV}" not in first
-    assert "Submit one query per database, as always" in first
-    assert outcome.ok  # one query per database again
+    assert "They are kept in the new plan as they are; do not repeat them." in first
+    assert outcome.ok
+    # the person's query is carried into the new plan by code, after the agent's on its database
+    latest = flow.store.read_latest("query_plan")
+    assert latest is not None
+    plan = plan_from_yaml(latest[1])
+    assert [(q.database, q.query, q.by) for q in plan.queries] == [
+        ("openalex", OPENALEX, None),
+        ("arxiv", ARXIV, None),
+        ("arxiv", "ti:benchmark", HUMAN),
+    ]
+    assert plan.queries[2].rationale == f"Added by {HUMAN}."
+    assert plan.queries[2].check is not None  # checked afresh with the rest
+    # and again after another send-back: it is not doubled
+    flow.send_back("gather.search", "once more", by=HUMAN)
+    assert _run(flow, tracker, FakeTurn.final(_output()))[0].ok
+    again = plan_from_yaml(flow.store.read_latest("query_plan")[1])  # type: ignore[index]
+    assert [q.query for q in again.queries] == [OPENALEX, ARXIV, "ti:benchmark"]
 
 
 def test_a_person_replaces_the_keywords_and_no_search_runs(
@@ -1268,7 +1284,8 @@ def test_the_truncation_rules_name_the_database_and_cover_every_one() -> None:
     assert "the query for openalex holds a *, which openalex does not take" in problem
     only_arxiv = plan_rules(["arxiv"])
     assert only_arxiv is not None and "items" not in only_arxiv["properties"]["queries"]
-    assert plan_rules([]) is None
+    nothing = plan_rules([])  # no database available: only the one-per-database rules (#595)
+    assert len(nothing["properties"]["queries"]["allOf"]) == len(FACTORIES)
 
 
 @pytest.mark.parametrize(
@@ -1343,3 +1360,59 @@ def test_going_back_to_the_search_reopens_its_queries(
     run_searches(flow, Provider())
     flow.approve("gather.search", by=HUMAN)
     assert flow.machine.current_checkpoint == "gather.snowball"
+
+
+# ---- a person's own queries through a redraft (#595) ---------------------------------------------
+
+
+def test_keep_own_queries_skips_what_the_draft_has_and_a_full_database() -> None:
+    from literate.core.queryplan import (
+        MAX_QUERIES_PER_DATABASE,
+        Concept,
+        PlannedQuery,
+        QueryPlan,
+        keep_own_queries,
+        own_queries,
+    )
+
+    concepts = (Concept(name="c", terms=("t",)),)
+
+    def plan(*queries: PlannedQuery) -> QueryPlan:
+        return QueryPlan(protocol_version=1, concepts=concepts, queries=queries)
+
+    agent = PlannedQuery(database="arxiv", query="all:x")
+    mine = PlannedQuery(database="arxiv", query="ti:mine", rationale="Added by dana.", by="dana")
+    legacy = PlannedQuery(database="openalex", query="old one", rationale="Edited by dana.")
+    previous = plan(agent, mine, legacy)
+    assert [q.query for q in own_queries(previous)] == ["ti:mine", "old one"]  # the field, or
+    assert keep_own_queries(plan(agent), None) == plan(agent)  # the rationale of an older plan
+    kept = keep_own_queries(plan(PlannedQuery(database="arxiv", query="all:new")), previous)
+    assert [(q.database, q.query) for q in kept.queries] == [
+        ("arxiv", "all:new"),
+        ("arxiv", "ti:mine"),
+        ("openalex", "old one"),
+    ]
+    # the draft already has the person's query (spacing aside): not doubled
+    same = keep_own_queries(plan(PlannedQuery(database="arxiv", query="ti:mine ")), previous)
+    assert [q.query for q in same.queries if q.database == "arxiv"] == ["ti:mine "]
+    # a database already at its limit takes no more
+    full = [PlannedQuery(database="arxiv", query=f"q{n}") for n in range(MAX_QUERIES_PER_DATABASE)]
+    crowded = keep_own_queries(plan(*full), previous)
+    assert [q.query for q in crowded.queries if q.database == "arxiv"] == [q.query for q in full]
+
+
+def test_a_repeated_database_is_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    seen: list[str] = []
+    twice = _output(queries=[_output()["queries"][0], *_output()["queries"]])
+
+    def script(messages: list[Any]) -> FakeTurn:
+        seen.extend(m.tool_result.error or "" for m in messages if m.tool_result is not None)
+        return FakeTurn.final(_output() if seen else twice)
+
+    runtime = FakeRuntime(script, tracker)
+    outcome = run_query_agent(flow, runtime, tracker, provider=Provider())
+    assert outcome.ok and len(runtime.tasks) == 1
+    (rejection,) = [text for text in seen if text]
+    assert "has more than one query for openalex; give one query per database" in rejection

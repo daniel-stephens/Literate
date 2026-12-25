@@ -106,6 +106,9 @@ class PlannedQuery(_Frozen):
     query: QueryText
     rationale: Text | None = None
     check: PilotCheck | None = None
+    by: str | None = None
+    """The person who added or last edited this query; ``None`` for one the agent drafted. A
+    person's own query is kept as it is when the agent drafts the plan again (#595)."""
 
     @model_validator(mode="after")
     def _known_database(self) -> PlannedQuery:
@@ -253,9 +256,39 @@ QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
     "required": ["concepts", "queries"],
     "additionalProperties": False,
 }
-"""What the query agent submits. One query per database is checked by :func:`plan_from_output`
-(JSON schema cannot say "unique by key"), so a repeated database fails the run as invalid output.
-Only a person adds a second query on a database."""
+"""What the query agent submits. One query per database: the run's output rules send a repeated
+database back for correction (``stages.search.repeat_rules``), and :func:`plan_from_output` is
+the final check. Only a person adds a second query on a database."""
+
+
+def own_queries(plan: QueryPlan) -> list[PlannedQuery]:
+    """The queries of ``plan`` a person added or edited: those with ``by``, and, in a plan stored
+    before that field (#595), those whose rationale says so."""
+    return [
+        q
+        for q in plan.queries
+        if q.by is not None or (q.rationale or "").startswith(("Added by ", "Edited by "))
+    ]
+
+
+def keep_own_queries(draft: QueryPlan, previous: QueryPlan | None) -> QueryPlan:
+    """``draft`` (the agent's new plan) with the person's own queries of ``previous`` kept as
+    they are (#595): each goes after its database's queries unless the draft already has that
+    query (:func:`query_key`) or the database is full (:data:`MAX_QUERIES_PER_DATABASE`). Their
+    checks are dropped: the plan is checked afresh."""
+    if previous is None:
+        return draft
+    queries = list(draft.queries)
+    for mine in own_queries(previous):
+        same = [i for i, q in enumerate(queries) if q.database == mine.database]
+        have = {query_key(q.database, q.query) for q in queries}
+        if query_key(mine.database, mine.query) in have:
+            continue
+        if len(same) >= MAX_QUERIES_PER_DATABASE:
+            continue
+        kept = mine.model_copy(update={"check": None})
+        queries.insert(same[-1] + 1 if same else len(queries), kept)
+    return draft.model_copy(update={"queries": tuple(queries)})
 
 
 def plan_from_output(output: Any, protocol_version: int) -> QueryPlan:
