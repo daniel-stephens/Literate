@@ -2377,10 +2377,11 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
 The view gives each judgement that is the agent's draft, and each item left for a person, an
-`earlier` fact (#395): the newest judgement a person made on that item before the study's newest
-agent run (`core.appraisal.earlier`; `judgement`, `reason`, `quote` with its report `paper_id`, `page`
-and `quote_check`, `by`, `at`, `confirmed`), or `null`. After a send-back the new run replaces every item, and this is how a page
-shows what the person had decided.
+`earlier` fact (#816): the newest judgement a person made on that item before the study's newest
+agent run (`core.appraisal.earlier`), or `null`. Its fields are `judgement`, `reason`, `quote`
+with its report `paper_id`, `page` and `quote_check`, `by`, `at` and `confirmed`. After a
+send-back the new run replaces every item, and this is how a page shows what the person had
+decided.
 
 Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged
 invalidly (no quote for an answer that needs one, an unknown answer) or not at all is a `Gap` with

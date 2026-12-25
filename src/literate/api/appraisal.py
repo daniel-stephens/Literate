@@ -2,7 +2,9 @@
 
 - ``GET  /projects/{slug}/appraisal``: the tool and each included study with its design, its
   current judgements (a person's or the agent's draft), failed quotes and unquoted answers first,
-  and ``needs_person``: the items the agent did not judge validly, each with the reason.
+  and ``needs_person``: the items the agent did not judge validly, each with the reason. An
+  agent's draft and a ``needs_person`` item carry ``earlier``: a person's judgement of that item
+  from before the study was appraised again, or ``None`` (#816).
 - ``POST /projects/{slug}/appraisal/run``: run the appraisal agent as a background job.
 - ``POST /projects/{slug}/appraisal/confirm``: a person confirms one judgement as it is.
 - ``POST /projects/{slug}/appraisal/confirm-study``: confirm every judgement of a study, except
