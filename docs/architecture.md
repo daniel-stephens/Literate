@@ -1061,8 +1061,18 @@ changes the address with the History API (no page load) and `useRoute()` gives a
 current route, following `navigate`, Back and Forward. `linkProps(route)` gives an `<a>` its `href`
 and a click handler that leaves modified clicks to the browser, so a page opens in a new tab.
 There is no router library (`decisions/589.md`). The server needs no change: it already answers
-`index.html` for every path outside `/api`, `/admin` and `/static`. Until H14-1b wires `App.tsx` and
-`main.tsx` to this module, the app still keeps the chosen review in the URL hash.
+`index.html` for every path outside `/api`, `/admin` and `/static`.
+
+The app renders the page of the current route (H14-1b). `main.tsx` shows the data-use page outside the
+log-in and everything else inside it. `App.tsx` takes `useRoute()`: the home page, a review
+(`StageView` and the chat, with the route's stage as the stage shown), or "Page not found" with the
+path. Opening a review, choosing a stage and going home all call `navigate`, so Back and Forward move
+between them without a page load. An old link (`/#demo`) is rendered as its review at once and its
+address is replaced with `/reviews/demo` in the same history entry, also when the hash is typed while
+the app is open. `StageView` decides what an address's stage means for this review: a stage the
+review's type does not use calls `onStray`, and `App` replaces the address with the review's own and
+a note says so; `done` before the review is complete shows the stage the review is at and keeps the
+address, because the last approval asks for `done` before the status has reloaded.
 
 ### Chat panel, run button and live updates (H1-5b)
 

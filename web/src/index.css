@@ -177,6 +177,10 @@ button.crumb:hover { color: var(--ink); text-decoration: underline; }
 
 /* ---------- home ---------- */
 
+.not-found { width: 100%; max-width: 40rem; margin: 0 auto; padding: 3rem 1.75rem; }
+.not-found h1 { font-size: 1.85rem; margin-bottom: 0.6rem; }
+.not-found p { margin-bottom: 0.8rem; }
+
 .home {
   flex: 1;
   min-height: 0;

@@ -6,7 +6,7 @@ import { approveProtocol, expectPlace, startReview } from "./steps";
 
 test("an attempt is made and changed, and the original is unchanged when reopened", async ({ page }) => {
   const title = await startReview(page, "Scoping", "Attempts");
-  const original = new URL(page.url()).hash;
+  const original = new URL(page.url()).pathname; // /reviews/<slug>
 
   await page.getByRole("button", { name: "Attempts" }).click();
   const dialog = page.getByRole("dialog", { name: "Attempts" });
@@ -16,7 +16,7 @@ test("an attempt is made and changed, and the original is unchanged when reopene
   await dialog.getByRole("textbox", { name: "Note" }).fill("Ask about long documents only");
   await dialog.getByRole("button", { name: "Start", exact: true }).click();
 
-  await expect(page).toHaveURL(/-attempt-1$/);
+  await expect(page).toHaveURL(/\/reviews\/[^/]+-attempt-1$/);
   const crumbs = page.getByRole("navigation", { name: "Where you are" });
   await expect(crumbs.getByText("Other questions", { exact: true })).toBeVisible();
   await expect(crumbs.getByText(new RegExp(`^attempt of ${title}, from event \\d+$`))).toBeVisible();

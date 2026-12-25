@@ -60,6 +60,8 @@ async function secondPerson(browser: Browser, slug: string): Promise<Page> {
   await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
   await page.goto(`/#${encodeURIComponent(slug)}`);
   await logIn(page, SECOND);
+  // an old link (from before H14-1) opens its review at the review's address
+  await expect(page).toHaveURL(new RegExp(`/reviews/${encodeURIComponent(slug)}$`));
   return page;
 }
 
