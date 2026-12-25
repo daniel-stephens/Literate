@@ -43,7 +43,11 @@ HEAD_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["head
 python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print("# "+d["title"]+"\n\n"+(d["body"] or ""))' \
   "$WORK/pr.json" > "$WORK/pr.md"
 
+# A stacked PR names its issue as "Part of #N" (#558); "Closes #N" wins when both are there.
 ISSUE="$(grep -oiE '(closes|fixes|resolves) #[0-9]+' "$WORK/pr.md" | head -n1 | grep -oE '[0-9]+' || true)"
+if [[ -z "$ISSUE" ]]; then
+  ISSUE="$(grep -oiE 'part of #[0-9]+' "$WORK/pr.md" | head -n1 | grep -oE '[0-9]+' || true)"
+fi
 if [[ -n "$ISSUE" ]]; then
   gh issue view "$ISSUE" --json title,body \
     --jq '"# " + .title + "\n\n" + .body' > "$WORK/issue.md"

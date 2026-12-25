@@ -1112,6 +1112,22 @@ room for a column: there it starts hidden and opens over the page. Opening it fr
 the cursor in the message box; loading a page does not move focus. A storage that cannot be read
 or written means the default, never an error.
 
+### Loading data (`web/src/data/useLoad.ts`, H14-2a)
+
+A component that shows something from the API loads it with `useLoad(key, load, { revision })`
+and gets `{ data, error, loading, reload }`. The key says what is loaded (`"reports:demo"`): a new
+key drops the data and loads again, and a null key loads nothing. A changed `revision` or a call to
+`reload()` loads again and keeps the data on screen until the new answer arrives; a reload that
+fails keeps the data and sets `error` (the API's own message). An answer that arrives after the key
+changed, or after the component is gone, is ignored. `useProjectLoad(slug, name, load, { on })`
+is the same for something of one review, loaded again when the review records an event `on` answers
+true for, on the review's one event stream. There is no cache and no library (`decisions/694.md`).
+`ReportsPanel`, `Members`, `LearningRounds`, `GapAnalysis`, `SynthesisPage` and the Attempts and
+model connections dialogs load this way (H14-2a, H14-2b); the large pages follow, and a new page
+should start with it rather than a hand-written effect. A component that also acts keeps an
+action's failure in its own state and shows `failed ?? loaded.error`, so a refused action is never
+hidden by a load that worked, and a load's error goes with the next load that works.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
@@ -1799,7 +1815,19 @@ none (H6-19). The task's `output_rules` (`synthesis_output_rules(protocol, inclu
 exactly one entry per question and per research question, by id, and citations of included papers
 only, so a breach gets a correction turn with the reason; the run has 6 turns.
 `synthesis_from_output` stays the final check. The prompt asks for a theme for every question
-that papers answer and for a paper's id wherever a paper is named. A valid synthesis is rendered with
+that papers answer and for a paper's id wherever a paper is named. It also asks for findings, not
+topic headings: how many papers support a theme, the concrete details the answers hold, each paper's
+id right after the statement it supports, what may explain a contradiction, and gaps the answers
+show. A category or yes/no question carries a `Tally` line counted by code (#712).
+
+With `per_question=True`, or `LITERATE_SYNTHESIS_PER_QUESTION` set to `1` or `on` in the environment (off by
+default), a protocol with two or more extract questions is synthesised in a call per extract
+question first (`question_syntheses`, each on a copy of the protocol holding that one question),
+then in the usual whole-review call, whose message also holds those syntheses inside `<written>`
+tags. The report carries each question's own synthesis and the whole-review call's overview, gap
+questions and research questions. A per-question call whose output cannot be used leaves a
+`synthesis.question_failed` event and the whole-review call's entry stands; a runtime error or a
+spent budget fails the checkpoint (#712). A valid synthesis is rendered with
 `render_report` (which turns each included paper's id written in the prose, overview, summaries,
 gaps, theme and contradiction descriptions and research question answers, into its `[key]`, a
 list of ids in parentheses or brackets into one `[k1; k2]`, and lists those papers in Evidence and
@@ -2025,30 +2053,74 @@ are still scored. `literate eval-pdfs [--out FILE]` (`make eval-pdfs`) writes `P
 `eval/results/<UTC date>-pdfs.json` and exits 1 when a file that was read fails;
 `scripts/make_eval_pdfs.py [folder]` writes the fixtures and their truth to look at.
 
-## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d1)
+## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d)
 
-`run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, max_usd=)` measures, on
-published systematic reviews, the share of their included studies the app *finds*. A review is a
-SYNERGY v1.0 dataset (CC-BY 4.0): `eval/replication/<key>.yaml` (a `Review`: key, citation, data
-source and a protocol paraphrased from the paper, `load_review`) and `eval/replication/<key>.jsonl`
-(`Record`s: OpenAlex id, DOI, title, abstract, year, included). `fetch_review(key, folder)` writes
-the records from the Dataverse API (`labels.csv` and the OpenAlex works in `works_*.zip`, parsed by
-`parse_synergy`, which rebuilds each abstract from its inverted index); the files are git-ignored,
-and the fetch makes no request once the file is there. The defaults are `REVIEWS`
-(`Radjenovic_2013`, `Hall_2012`).
+`run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, sample=, max_usd=)`
+measures, on published systematic reviews, the share of their included studies the app *finds*,
+*keeps*, and both. A review is a SYNERGY v1.0 dataset (CC-BY 4.0): `eval/replication/<key>.yaml`
+(a `Review`: key, citation, data source and a protocol paraphrased from the paper, `load_review`)
+and `eval/replication/<key>.jsonl` (`Record`s: OpenAlex id, DOI, title, abstract, year,
+included). `fetch_review(key, folder)` writes the records from the Dataverse API (`labels.csv` and
+the OpenAlex works in `works_*.zip`, parsed by `parse_synergy`, which rebuilds each abstract from
+its inverted index); the files are git-ignored, and the fetch makes no request once the file is
+there. The defaults are `REVIEWS` (`Radjenovic_2013`, `Hall_2012`).
+
+The papers screened for a review are every included study plus `sample_excluded(records, sample,
+seed, key)`: `min(sample, MAX_SAMPLE)` excluded records (default `DEFAULT_SAMPLE`, 150; cap 500)
+drawn by a `random.Random` seeded with the seed and the key, from the excluded records sorted by
+id, so the same arguments draw the same sample whatever the file's order.
 
 The run refuses as `run_search_evals` does (auto-approve and `LITERATE_SEARCH=on`), and also when a
-review's records are missing or a project `<slug>-<key>` exists. It first builds each review's
-project in a temporary folder and records the H13-5 estimate of its `gather.search` run; when the
-high end of the total is above `max_usd` (default `DEFAULT_MAX_USD`, $1.00) it refuses with nothing
-written. Then, per review, a project with the protocol adopted as written and an empty library (no
-included study is a seed) runs `run_query_agent` with offline connectors (`eval_search._offline`),
-and `offline_recall` over the included studies' titles and abstracts gives `finds` and `missed`.
-The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the reviews that
-finished. `literate eval-replication [--reviews K1,K2] [--max-usd X]` writes `ReplicationResult`
-to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped; `--fetch` only fetches.
-The keeps and combined shares (screening the included studies and a sample of the excluded ones)
-are #657.
+review is named twice, its records are missing, or one of its projects `<slug>-<key>-query` and
+`<slug>-<key>-screen` exists. It first builds each review's two projects in a temporary folder and
+records the H13-5 estimates of the `gather.search` run and the `filter` run over the screened
+papers; when the high end of the total is above `max_usd` (default `DEFAULT_MAX_USD`, $1.00;
+`make eval-replication` passes `REPLICATION_MAX_USD`, $1.50) it refuses with nothing written. Then,
+per review:
+
+- *finds*: in `-query`, with the protocol adopted as written and an empty library (no included
+  study is a seed), `run_query_agent` runs with offline connectors (`eval_search._offline`), and
+  `offline_recall` over the included studies' titles and abstracts gives `finds` and `missed`;
+- *keeps*: in `-screen`, whose library is the screened papers, the filter agent judges each one
+  through `trial_screen` (`eval_features._screen`); `include` and `unsure` (`KEPT`) count as kept;
+- `shares(included, missed, sampled, decided)` gives a `Shares`: `finds`, `keeps`,
+  `excluded_kept` (the share of the sampled excluded records kept), `combined` (finds x keeps) and
+  `found_and_kept` (the exact share both matched and kept); `None` when there is nothing to divide.
+
+A paper the filter agent fails to judge is listed in `unjudged` and left out of the keeps
+denominators; a review where no paper is judged stops the run, and a budget stop during the
+screening keeps the review's finds with keeps `None` (`screening_stopped`). Each `ReviewResult`
+also lists `missed` and `dropped` (judged and not kept) titles and both estimates beside what was
+spent. The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the
+reviews that finished. The keeps share is approximate: the criteria in the YAML are paraphrased
+from each published review's abstract and stated criteria, and SYNERGY's labels are the authors'
+final, full-text decisions (`decisions/657.md`). `literate eval-replication [--reviews K1,K2] [--sample N] [--max-usd X]`
+writes `ReplicationResult` to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run
+stopped; `--fetch` only fetches.
+
+The first live run (2026-12-25) found 0.17 and 0.09 of the two reviews' included studies: the
+query agent made a required concept block of every facet of the question and used narrow phrases.
+Its prompt (`stages/search.py::SYSTEM_PROMPT`, #678) now asks for two or three core concepts, no
+concept for a facet a paper may leave unsaid (design, setting, data sets, outcomes, dates) or for
+the general field, and single words and stems with a trailing `*`, which `term_in` reads as a
+prefix. Over four live runs with seeds 0 to 3 the finds were 0.81 to 0.98 and 0.70 to 0.99
+(`eval/results/2026-12-25-eval-replication-20261225-f2-s0.json` to `-s3.json`, written before
+the keeps were added, so each review there has `finds` at its top level and no `shares`). The
+plans are
+broader, and the eval reports by how much: `matched` is the share of all the review's records the
+concept blocks match and `matched_excluded` the share of the excluded ones: `matched` was 11% to
+57% in those runs (`matched_excluded` 10% to 56%) against under 1% before. The records are the published review's own search results, already
+on its topic, so the share overstates a plan's breadth in an open database.
+
+Not every database takes a `*`. `TRUNCATION` (`stages/search.py`) says for each one whether its
+search does; the agent's first message lists it under "Truncation in each" for the available
+databases, and `truncation_rules` (part of `plan_rules`, the run's output rules) sends back a
+plan whose query for OpenAlex, Semantic Scholar or Crossref holds a `*`, asking for the word forms
+in full. The concepts' terms keep their stems. The same message and the prompt state the query
+length limit (`MAX_QUERY`, 1,000 characters; #707): a longer query was always sent back as a schema
+breach, but the agent was not told the limit before it wrote and could use up its corrections
+(`MAX_CORRECTIONS`) on it. The replication eval runs with no database
+available, so it does not exercise the truncation rule; the fake-runtime tests do.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
@@ -2082,9 +2154,12 @@ lock (refused with 409 while a run job holds the project):
 |---|---|
 | `PUT /projects/{slug}/files/{name}?by=` (the PDF is the raw body, at most 50 MB) | `upload` |
 | `PUT /projects/{slug}/attachments/{name}?by=` (PDF, .docx, .txt or .md as the raw body, at most 20 MB; text extracted, never a paper), `GET /projects/{slug}/attachments`, `DELETE /projects/{slug}/attachments/{name}?by=` (withdrawn to `attachments/withdrawn/`, never deleted) | (web only) |
-| `POST /projects/{slug}/checkpoints/scoping/talk` `{text}` (an interview turn; no stage moves; the reply is the agent's restatement and `pending` the question it holds, or the question at once when there is nothing to restate), `POST …/scoping/open` (posts the interview's opening question once, before the person has written; no model call; `{opened, messages}`), `POST …/scoping/confirm` `{by}` (the person agrees with the agent's restatement of their answer: their yes and the held question join the chat, no model call; `{question}`, `null` when none was held), `GET …/scoping/understanding` (the summary, `ready`, `pending`: a question waits for the person's yes, `questions_asked`, `question_limit`), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
+| `POST /projects/{slug}/checkpoints/scoping/talk` `{text, edit?, by?}` (an interview turn; no stage moves; with `edit`, the time of one of the person's earlier answers, which needs `by`, the person changing it (the server fills it in from the session), `text` becomes its new wording: `scoping.answer_edited` keeps both, a note joins the chat and the agent replies; the reply is the agent's restatement and `pending` the question it holds, or the question at once when there is nothing to restate), `POST …/scoping/open` (posts the interview's opening question once, before the person has written; no model call; `{opened, messages}`), `POST …/scoping/confirm` `{by}` (the person agrees with the agent's restatement of their answer: their yes and the held question join the chat, no model call; `{question}`, `null` when none was held), `GET …/scoping/understanding` (the summary, each line with `quote`: the person's own words it rests on, or `""`; `ready`, `pending`: a question waits for the person's yes, `questions_asked`, `question_limit`), `PUT …/scoping/understanding` `{by, label, value}` (the person changes, adds or, with an empty value, removes a line of the summary: `scoping.summary_edited`; the line is `edited` and the agent keeps it), `POST …/scoping/revise` `{by, text}` (send back, then a drafting job) | (web only) |
+| `GET /projects/{slug}/progress/{checkpoint}` (papers done and papers there are at a checkpoint, counted from the log by `literate.core.progress.stage_progress`: `{progress: {checkpoint, unit, done, total, what}}`; text read at gather, screened at `filter`, assessed at `filter.fulltext`, answered at `review`, studies appraised at `appraisal`; `progress: null` for a checkpoint with no per-paper work or one the review's type does not use, and for `review` and `appraisal` while screening is open (the project is at or before its last screening checkpoint, also after a go-back to one), since their totals are the papers included; a paper whose title/abstract verdict is hidden is not among the full-text reports, as on the full-text page, so no count gives a hidden verdict away) | (web only) |
+| `GET /projects/{slug}/chat?limit=` (the latest messages, oldest first; an answer the person changed shows its new wording, with `edited_from` its first; the scoping agent's restatement may carry `quote`, the person's words it restates, and its question `why` and `example`; each is `null` otherwise) | `chat` |
 | `POST /projects/{slug}/go-back` `{by, to, note}` (a person returns the review to an earlier checkpoint, at awaiting review) | `go-back` |
 | `POST /projects/{slug}/protocol/amendments` `{by, text, reason}` (after scoping is approved: the edited protocol becomes the adopted next version; a change to an approved stage's criteria or questions returns the review there), `GET /projects/{slug}/protocol/amendments` | `amend` |
+| `GET /projects/{slug}/protocol/versions` (every protocol version, oldest first, from `literate.core.protocol_history.protocol_history`: `{in_force, versions: [{version, time, in_force, adopted, drafted, edited, written, adopted_by, amendment, amended, records, counts_now}]}`; `drafted`, `edited`, `adopted_by` and `amended` are `{by, time}` or `null`; `records` counts what each stage recorded under the version: `searches`, and `screening`, `fulltext`, `answers`, `appraisals` as `{agent, people}`; `searches` are runs that ran, a pilot count or a skipped or failed run not among them; `counts_now` is `{screening, answers, questions}`: whether its screening decisions still count under the version in force, and, since an answer carries over question by question, `answers` as `all`, `some` or `none` with `questions` the ids of its extract questions whose answers still count; `null` for a version never adopted), `GET /projects/{slug}/protocol/versions/{version}` (`{version, text, protocol}`: the YAML and, when it can be read, the structured protocol; 404 for a version that does not exist) | (web only) |
 | `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query, was?, add?}], remove: [{database, query}], concepts?: [{name, terms}]}` (a job: puts the edit in, re-checks the queries when one changed, writes a new plan version; the plan stays awaiting review. `was` names the query replaced, `add` adds one beside the database's others; with neither, the database's one query is replaced) | (web only) |
 | `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |
 | `POST /projects/{slug}/confirmations` `{by, papers?, only?}` | `confirm` |

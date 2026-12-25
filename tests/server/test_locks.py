@@ -51,3 +51,43 @@ def test_the_lock_is_let_go_when_the_block_raises(transactional_db: None) -> Non
 def test_no_transaction_is_held_under_the_lock(transactional_db: None) -> None:
     with project_lock("demo"):
         assert connection.get_autocommit() and not connection.in_atomic_block
+
+
+def _end_session(pid: int) -> None:
+    """End the Postgres session ``pid`` from another connection, as a lost connection would;
+    returns once the session is gone (the timeout makes ``pg_terminate_backend`` wait)."""
+    ended: list[bool] = []
+
+    def end() -> None:
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_terminate_backend(%s, 5000)", [pid])
+                ended.append(bool(cursor.fetchone()[0]))
+        finally:
+            connections.close_all()
+
+    thread = threading.Thread(target=end)
+    thread.start()
+    thread.join(timeout=10)
+    assert ended == [True]
+
+
+def test_a_release_that_fails_closes_the_session_which_frees_the_lock(
+    transactional_db: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    # #489 R2-3: the session is ended under the lock, so the unlock cannot be sent
+    with caplog.at_level("ERROR", logger="literate_server.locks"), project_lock("demo"):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_backend_pid()")
+            pid = cursor.fetchone()[0]
+        _end_session(pid)
+    assert connection.connection is None  # closed, not left broken for the next request
+    assert _free_elsewhere("demo")
+    (logged,) = [r.getMessage() for r in caplog.records]
+    assert logged.startswith("releasing the write lock of 'demo' failed: ")
+    with connection.cursor() as cursor:  # the next use opens a new session, with a new lock
+        cursor.execute("SELECT pg_backend_pid()")
+        assert cursor.fetchone()[0] != pid
+    with project_lock("demo"):
+        assert not _free_elsewhere("demo")
+    assert _free_elsewhere("demo")

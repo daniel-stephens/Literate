@@ -1,8 +1,12 @@
 """The Makefile is the PR gate; these tests pin what `make check` runs (issue #1, H0-1)."""
 
 import re
+import shutil
+import subprocess
 import tomllib
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = (ROOT / "Makefile").read_text()
@@ -113,6 +117,50 @@ def test_test_target_starts_postgres_only_without_a_database_url() -> None:
     script = (ROOT / "scripts" / "dev-db.sh").read_text()
     assert "docker compose -f compose.dev.yaml" in script and "up -d --wait" in script
     assert "start Docker" in script
+
+
+def _dev_db(tmp_path: Path, docker: str | None) -> subprocess.CompletedProcess[str]:
+    """Run ``scripts/dev-db.sh`` with ``docker`` (a shell script body) as the only docker on the
+    path, or with none. The path holds nothing but the stand-in and the two tools the script
+    calls, so the machine's own docker is never run."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    if docker is not None:
+        fake = tools / "docker"
+        fake.write_text("#!/bin/sh\n" + docker)
+        fake.chmod(0o755)
+    for tool in ("dirname", "sed"):  # all the script needs besides docker and the shell
+        found = shutil.which(tool)
+        assert found is not None
+        (tools / tool).symlink_to(found)
+    env = {"PATH": str(tools)}  # nothing else: a real docker on the machine is never found
+    script = str(ROOT / "scripts" / "dev-db.sh")
+    return subprocess.run(["/bin/sh", script], capture_output=True, text=True, env=env, check=False)
+
+
+def test_dev_db_prints_the_url_of_the_port_docker_published(tmp_path: Path) -> None:
+    # #471: the script's own branches, with a stand-in for docker
+    answers = (
+        'case "$*" in info) exit 0;; *" port db 5432") echo 0.0.0.0:54329;; *) exit 0;; esac\n'
+    )
+    ran = _dev_db(tmp_path, answers)
+    assert ran.returncode == 0
+    assert ran.stdout.strip() == "postgres://literate:literate@127.0.0.1:54329/literate"
+
+
+@pytest.mark.parametrize(
+    ("docker", "message"),
+    [
+        (None, "start Docker"),  # not installed
+        ("exit 1\n", "start Docker"),  # installed, the daemon is not running
+        ('case "$*" in *" port db 5432") echo "";; *) exit 0;; esac\n', "publishes no port"),
+    ],
+)
+def test_dev_db_fails_with_the_reason_and_prints_no_url(
+    tmp_path: Path, docker: str | None, message: str
+) -> None:
+    ran = _dev_db(tmp_path, docker)
+    assert ran.returncode == 1 and ran.stdout == "" and message in ran.stderr
 
 
 def test_docker_web_and_worker_get_the_keys_from_an_optional_env_file() -> None:

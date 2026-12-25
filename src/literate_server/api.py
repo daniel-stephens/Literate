@@ -74,8 +74,13 @@ class LiterateApi(NinjaAPI):
     context: ApiContext
 
 
+DATABASE_DOWN = "The database cannot be reached"
+
+
 def health(request: HttpRequest) -> Status[dict[str, str]]:
-    """Answer ok after a ``SELECT 1``; 503 with the reason when the database cannot be reached."""
+    """Answer ok after a ``SELECT 1``; 503 when the database cannot be reached. The driver's
+    reason (which can name the database's host) is logged, and is in the answer only in ``dev``
+    (``DEBUG``): the route needs no log-in, so elsewhere anyone could read it (#471)."""
     try:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
@@ -88,7 +93,7 @@ def health(request: HttpRequest) -> Status[dict[str, str]]:
             {
                 "status": "error",
                 "database": "unreachable",
-                "detail": f"The database cannot be reached: {reason}",
+                "detail": f"{DATABASE_DOWN}: {reason}" if settings.DEBUG else DATABASE_DOWN,
             },
         )
     return Status(200, {"status": "ok", "database": "ok"})

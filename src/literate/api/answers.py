@@ -15,10 +15,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from literate.api.context import ApiContext, InputError
+from literate.api.context import ApiContext, refuse_nul
 from literate.api.gather import paper_of
 from literate.api.projects import HumanAction
-from literate.core.nul import contains_nul
 
 
 class AnswerRow(BaseModel):
@@ -55,7 +54,7 @@ def answer(ctx: ApiContext, slug: str, body: Answers) -> dict[str, Any]:
     """``POST /answers``: record a person's own answers (quote-checked), like ``literate
     answer``."""
     rows = [(r.paper, r.question, r.found, r.answer, r.quote, r.page) for r in body.rows]
-    _refuse_nul(rows, "an answer")
+    refuse_nul(rows, "an answer")
     with ctx.writing(slug):
         answers = ctx.flow(slug).answer(rows, by=body.by)
     return {"recorded": [a.model_dump(mode="json") for a in answers]}
@@ -79,13 +78,7 @@ def read_note(ctx: ApiContext, slug: str, paper: str) -> dict[str, Any]:
 
 def write_note(ctx: ApiContext, slug: str, paper: str, body: Note) -> dict[str, Any]:
     """``PUT /notes/{paper}``: write the person's note for ``paper``, like ``literate note``."""
-    _refuse_nul(body.text, "the note")
+    refuse_nul(body.text, "the note")
     with ctx.writing(slug):
         ctx.flow(slug).write_note(paper, body.text, by=body.by)
     return {"paper_id": paper, "note": f"notes/{paper}.md"}
-
-
-def _refuse_nul(value: object, what: str) -> None:
-    """422 for a NUL anywhere in ``value``, before the lock is taken or anything is written."""
-    if contains_nul(value):
-        raise InputError(f"{what} contains a NUL character, which cannot be stored")

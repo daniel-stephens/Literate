@@ -14,6 +14,7 @@ import DirectionCards from "./DirectionCards";
 import { FilterSteps } from "./FulltextPage";
 import ReportsPanel from "./ReportsPanel";
 import SynthesisPage from "./SynthesisPage";
+import StageProgress from "./StageProgress";
 import ReviewPage from "./ReviewPage";
 import Understanding from "./Understanding";
 import GatherPage from "./GatherPage";
@@ -289,6 +290,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           </div>
         </header>
         <div className="stage-scroll">
+          <StageProgress
+            slug={slug}
+            stage={viewing}
+            checkpoint={checkpoint}
+            checkpoints={status.checkpoints}
+            revision={revision}
+          />
           {showMembers && <Members slug={slug} onChanged={() => setRevision((n) => n + 1)} />}
           {readOnly && (
             <p className="notice read-only-note">

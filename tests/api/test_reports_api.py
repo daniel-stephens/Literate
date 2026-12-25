@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from literate.api.reports import DOWNLOAD_CHUNK_BYTES, download_chunks
+from literate.api.context import file_chunks
+from literate.api.reports import DOWNLOAD_CHUNK_BYTES
 from literate.core.flow import ProjectFlow
 from literate.export.report import EXPORT_FILES
 from tests.api.backends import ApiBackend
@@ -95,11 +96,11 @@ def test_a_download_closes_the_stores_handle(
 
 def test_a_download_is_read_in_chunks_and_the_file_closed() -> None:
     handle = io.BytesIO(b"x" * (2 * DOWNLOAD_CHUNK_BYTES + 1))
-    chunks = list(download_chunks(handle))
+    chunks = list(file_chunks(handle, DOWNLOAD_CHUNK_BYTES))
     assert [len(c) for c in chunks] == [DOWNLOAD_CHUNK_BYTES, DOWNLOAD_CHUNK_BYTES, 1]
     assert handle.closed
     early = io.BytesIO(b"x" * (2 * DOWNLOAD_CHUNK_BYTES))
-    stream = download_chunks(early)
+    stream = file_chunks(early, DOWNLOAD_CHUNK_BYTES)
     next(stream)
     stream.close()  # a client that disconnects part way
     assert early.closed

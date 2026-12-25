@@ -12,12 +12,13 @@ write as it is made, so the call's cost and ``agent.run`` records are kept when 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from literate.api import jobs
-from literate.api.context import ApiContext, InputError, RecordNotFoundError
+from literate.api.context import ApiContext, InputError, RecordNotFoundError, refuse_nul
 from literate.api.projects import HumanAction, start_job
 from literate.core.amend import amend_protocol, amendments
 from literate.core.attachments import (
@@ -26,14 +27,20 @@ from literate.core.attachments import (
     list_attachments,
     remove_attachment,
 )
+from literate.core.decisions import DecisionError
 from literate.core.directions import DirectionsError, directions_from_yaml, draft_request
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
+from literate.core.protocol import ProtocolError, protocol_from_yaml
+from literate.core.protocol_history import protocol_history
 from literate.core.store import UnknownRecordError
 from literate.stages.chat import MAX_MESSAGE, chat_turn
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial
 from literate.stages.interview import (
+    EditError,
+    chat_view,
     confirm_answer,
+    edit_understanding,
     interview_ready,
     latest_understanding,
     open_interview,
@@ -68,6 +75,19 @@ class TalkIn(BaseModel):
     text: str = Field(max_length=4000)
     runtime: str | None = None
     model: str | None = None
+    edit: datetime | None = None
+    """The time of one of the person's earlier answers: ``text`` becomes its new wording, and the
+    agent replies to the change (the conversation is not rewound)."""
+    by: str | None = None
+    """Who changes the answer; needed with ``edit`` (on the server, the logged-in user)."""
+
+
+class UnderstandingEdit(HumanAction):
+    """Body of a change to one line of the interview's summary: its label and new value (an
+    empty value removes the line)."""
+
+    label: str = Field(max_length=60)
+    value: str = Field(max_length=400)
 
 
 class ReviseIn(HumanAction):
@@ -160,6 +180,31 @@ def amend(ctx: ApiContext, slug: str, body: ProtocolAmend) -> dict[str, Any]:
     }
 
 
+def protocol_versions(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /protocol/versions``: every protocol version, oldest first, with how it came about
+    and what each stage recorded under it (H13-7); ``in_force`` is the adopted version (0: none)."""
+    store = ctx.store(slug)
+    return {
+        "in_force": store.meta.protocol_version,
+        "versions": [v.model_dump(mode="json") for v in protocol_history(store)],
+    }
+
+
+def protocol_version(ctx: ApiContext, slug: str, version: int) -> dict[str, Any]:
+    """``GET /protocol/versions/{version}``: one version's text, and the structured protocol when
+    the text can be read as one (``protocol`` is ``None`` otherwise)."""
+    store = ctx.store(slug)
+    try:
+        text = store.read_version("protocol", version)
+    except UnknownRecordError as exc:
+        raise RecordNotFoundError(f"the project has no protocol v{version}") from exc
+    try:
+        parsed: dict[str, Any] | None = protocol_from_yaml(text).model_dump(mode="json")
+    except ProtocolError:
+        parsed = None
+    return {"version": version, "text": text, "protocol": parsed}
+
+
 def list_amendments(ctx: ApiContext, slug: str) -> dict[str, Any]:
     """``GET /protocol/amendments``: every amendment of the protocol, oldest first."""
     return {"amendments": [a.model_dump(mode="json") for a in amendments(ctx.store(slug))]}
@@ -184,23 +229,21 @@ def run_scoping_job(ctx: ApiContext, slug: str, body: RunScoping) -> dict[str, A
         return start_job(ctx, project.store, "run scoping", jobs.SCOPING_RUN, args, stage="scoping")
 
 
-def _no_nul(text: str) -> None:
-    """Refuse a message holding a NUL character (422) before any paid call: the database store
-    cannot keep it (``decisions/490.md``)."""
-    if "\x00" in text:
-        raise InputError("a message must not contain a NUL character")
-
-
 def talk(ctx: ApiContext, slug: str, body: TalkIn) -> dict[str, Any]:
     """``POST …/scoping/talk``: one interview turn before the draft: the reply, the summary so
     far, and ``ready``."""
     if not body.text.strip():
         raise InputError("a message must not be blank")
-    _no_nul(body.text)
+    refuse_nul(body.text, "a message")
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-        reply = scoping_interview(project, runtime, tracker, body.text, model=model)
+        try:
+            reply = scoping_interview(
+                project, runtime, tracker, body.text, edit=body.edit, by=body.by, model=model
+            )
+        except EditError as exc:
+            raise InputError(str(exc)) from exc
     return reply.model_dump(mode="json")
 
 
@@ -237,12 +280,27 @@ def understanding(ctx: ApiContext, slug: str) -> dict[str, Any]:
     }
 
 
+def edit_summary(ctx: ApiContext, slug: str, body: UnderstandingEdit) -> dict[str, Any]:
+    """``PUT …/scoping/understanding``: the person changes, adds or (with an empty value) removes
+    one line of the interview's summary; the agent keeps it as they wrote it. Returns the new
+    summary."""
+    refuse_nul(body.label + body.value, "a line of the summary")
+    with ctx.writing(slug):
+        try:
+            items = edit_understanding(ctx.flow(slug), body.label, body.value, by=body.by)
+        except (DecisionError, TransitionError):
+            raise
+        except ValueError as exc:
+            raise InputError(str(exc)) from exc
+    return {"understanding": [i.model_dump() for i in items]}
+
+
 def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
     """``POST …/scoping/revise`` (202): the draft awaiting review is sent back with the person's
     message as the note (now), then drafted again (the job)."""
     if not body.text.strip():
         raise InputError("say what should change")
-    _no_nul(body.text)
+    refuse_nul(body.text, "a message")
     with ctx.writing(slug):
         project = ctx.flow(slug)
         ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before anything is written
@@ -404,7 +462,7 @@ def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
     ``ok: false``)."""
     if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
         raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
-    _no_nul(body.text)
+    refuse_nul(body.text, "a message")
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
@@ -420,6 +478,7 @@ def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
 
 
 def chat_history(ctx: ApiContext, slug: str, limit: int = CHAT_HISTORY_DEFAULT) -> dict[str, Any]:
-    """``GET /chat``: the most recent ``limit`` chat messages, oldest first."""
-    messages = ctx.store(slug).read("chat")[-limit:]
+    """``GET /chat``: the most recent ``limit`` chat messages, oldest first; an answer the person
+    changed shows its new wording, with ``edited_from`` its first."""
+    messages = chat_view(ctx.store(slug))[-limit:]
     return {"messages": [m.model_dump(mode="json") for m in messages]}

@@ -186,6 +186,9 @@ def test_the_agent_sees_protocol_databases_and_seeds(
     assert "favour recall" in first
     assert "The adopted protocol (v1)" in first and "Which benchmark is used?" in first
     assert "Databases available: arxiv, openalex" in first
+    assert "Truncation in each:\n- arxiv: takes a trailing * (predict*)\n" in first
+    assert "- openalex: no *: a query with one is refused." in first
+    assert "Each query: at most 1000 characters." in first
     assert "- scopus: SCOPUS_API_KEY is not set" in first
     assert "PERK - long-context reasoning as test-time learning!" in first
     assert "(doi 10.48550/ARXIV.2501.15089)" in first
@@ -1117,9 +1120,155 @@ def test_the_agent_is_told_to_use_the_questions_and_name_missed_perspectives() -
     prompt = " ".join(SYSTEM_PROMPT.split())
     assert "its research questions, the questions asked of each paper" in prompt
     assert "list keywords for each" in prompt
+    # #678: few required concepts, and terms that match every word form
+    assert "name the core concepts the search must combine: the two or three ideas" in prompt
+    assert (
+        "Every concept is ANDed with the others, so each extra one loses relevant papers" in prompt
+    )
+    for facet in ("study design or validation", "its setting or context", "its data sets", "dates"):
+        assert facet in prompt
+    assert "When one concept joins two ideas, make it two concepts" in prompt
+    assert "write a word with several endings once as a stem with a trailing * (predict*" in prompt
+    assert "Use single words, not phrases, wherever a single word carries the idea" in prompt
+    assert "Do not make one of the general field either" in prompt
+    assert "keep the stems' * in every database the list below says takes one" in prompt
+    assert "replace each stem in that one query with its two or three commonest forms" in prompt
+    assert "always write them with stems, whatever the databases" in prompt
+    assert "prefer the query that finds too much" in prompt
+    assert "A query may be at most 1000 characters, and a longer one is sent back" in prompt
+    assert "leave out its least useful terms; do not abbreviate words or drop a concept" in prompt
     assert "Name the perspectives your queries leave out, in `perspectives`" in prompt
     for kind in PERSPECTIVE_KINDS:  # each kind the schema takes is explained
         assert f"(`{kind}`)" in prompt or f"use `{kind}`" in prompt
+
+
+def test_a_plan_of_stemmed_core_concepts_is_stored_and_approved(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    from literate.core.queryplan import plan_from_yaml
+
+    concepts = [
+        {"name": "faults", "terms": ["fault*", "defect*", "bug*"]},
+        {"name": "prediction", "terms": ["predict*", "estimat*"]},
+    ]
+    full = "(fault OR faults OR defect OR defects OR bug OR bugs) AND (predict OR prediction)"
+    stemmed = "all:(fault* OR defect* OR bug*) AND all:predict*"
+    rationale = "Stems where the database takes them."
+
+    def plan(openalex: str) -> dict[str, Any]:
+        queries = [
+            {"database": "openalex", "query": openalex, "rationale": rationale},
+            {"database": "arxiv", "query": stemmed, "rationale": rationale},
+        ]
+        return _output(concepts=concepts, queries=queries)
+
+    # a * in the query for a database that takes none is sent back with the reason (#678)
+    outcome, runtime, _ = _run(
+        flow,
+        tracker,
+        FakeTurn.final(plan("(fault* OR defect* OR bug*) AND predict*")),
+        FakeTurn.final(plan(full)),
+    )
+    assert outcome.ok and len(runtime.tasks) == 1  # corrected within the one run
+    latest = flow.store.read_latest("query_plan")
+    assert latest is not None
+    stored = plan_from_yaml(latest[1])
+    assert [c.terms for c in stored.concepts] == [
+        ("fault*", "defect*", "bug*"),
+        ("predict*", "estimat*"),
+    ]
+    by_database = {q.database: q.query for q in stored.queries}
+    assert by_database == {"openalex": full, "arxiv": stemmed}  # the corrected plan, stems kept
+    assert flow.approve_queries(by=HUMAN) == 1
+
+
+def _long_plan(length: int) -> dict[str, Any]:
+    """A plan whose OpenAlex query has ``length`` characters."""
+    words = " OR ".join(f"term{n:03d}" for n in range(200))[:length]
+    queries = [
+        {"database": "openalex", "query": words, "rationale": "Every word form."},
+        {"database": "arxiv", "query": "all:reasoning", "rationale": "Preprints."},
+    ]
+    return _output(queries=queries)
+
+
+def test_an_over_long_query_is_sent_back_and_corrected_in_the_run(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    # #707: 1,053 characters ended a live run; the agent is told the limit and can correct it
+    from literate.core.queryplan import MAX_QUERY, QUERY_AGENT_OUTPUT_SCHEMA, plan_from_yaml
+    from literate.runtime.base import validate_output
+
+    assert MAX_QUERY == 1000
+    problem = validate_output(_long_plan(1053), QUERY_AGENT_OUTPUT_SCHEMA)
+    assert problem is not None
+    assert "queries/0/query: has 1053 characters, needs at most 1000" in problem
+    seen: list[str] = []
+
+    def script(messages: list[Any]) -> FakeTurn:
+        """The over-long plan, then a corrected one once the rejection has come back."""
+        seen.extend(m.tool_result.error or "" for m in messages if m.tool_result is not None)
+        return FakeTurn.final(_long_plan(1000 if seen else 1053))
+
+    runtime = FakeRuntime(script, tracker)
+    outcome = run_query_agent(flow, runtime, tracker, provider=Provider())
+    assert outcome.ok and len(runtime.tasks) == 1 and flow.machine.status == "awaiting_review"
+    # the count and the limit reached the agent in the run, as the rejection of its submission
+    assert any("has 1053 characters, needs at most 1000" in text for text in seen)
+    assert all(text.startswith("rejected: ") for text in seen if text)
+    latest = flow.store.read_latest("query_plan")
+    assert latest is not None
+    assert len(plan_from_yaml(latest[1]).queries[0].query) == 1000
+
+
+def test_the_limit_is_stated_when_no_database_is_available(tmp_path: Path) -> None:
+    # the evals run the agent with every connector unavailable, and it still writes queries
+    from literate.stages.search import _first_message
+
+    flow = ProjectFlow.create(tmp_path, "none", "None", "scoping")
+    flow.store.write_version("protocol", "review_question: q\n")
+    availability = dict.fromkeys(("arxiv", "openalex"), "switched off")
+    first = _first_message(flow.store, 1, availability, [], "")
+    assert "Databases available: none" in first and "Truncation in each" not in first
+    assert "Each query: at most 1000 characters." in first
+
+
+def test_a_query_never_shortened_fails_the_checkpoint_with_its_length(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    turns = [FakeTurn.final(_long_plan(1053)) for _ in range(4)]  # more than the corrections
+    outcome, _, _ = _run(flow, tracker, *turns)
+    assert not outcome.ok and outcome.stop_reason == "invalid_output"
+    assert outcome.reason is not None
+    assert "queries/0/query: has 1053 characters, needs at most 1000" in outcome.reason
+    assert flow.machine.status == "failed" and flow.store.read_latest("query_plan") is None
+
+
+def test_the_truncation_rules_name_the_database_and_cover_every_one() -> None:
+    import jsonschema
+
+    from literate.connectors.base import FACTORIES
+    from literate.runtime.base import validate_output
+    from literate.stages.search import NO_TRUNCATION, TRUNCATION, plan_rules
+
+    assert set(TRUNCATION) == set(FACTORIES)  # a new connector must say whether it takes a *
+    assert NO_TRUNCATION == ("openalex", "semantic_scholar", "crossref")
+    rules = plan_rules(["arxiv", "openalex"])
+    assert rules is not None
+    good = {
+        "queries": [
+            {"database": "arxiv", "query": "all:predict*"},
+            {"database": "openalex", "query": "predict OR prediction"},
+        ]
+    }
+    jsonschema.validate(good, rules)
+    bad = {"queries": [good["queries"][0], {"database": "openalex", "query": "predict*"}]}
+    problem = validate_output(bad, rules)
+    assert problem is not None
+    assert "the query for openalex holds a *, which openalex does not take" in problem
+    only_arxiv = plan_rules(["arxiv"])
+    assert only_arxiv is not None and "items" not in only_arxiv["properties"]["queries"]
+    assert plan_rules([]) is None
 
 
 @pytest.mark.parametrize(

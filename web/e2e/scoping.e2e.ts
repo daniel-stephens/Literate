@@ -14,6 +14,17 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(library.getByText("3 added", { exact: true })).toBeVisible();
   await expectPlace(page, "Gather papers", "gather.upload · awaiting review", "protocol v1", "3 papers");
   await expect(library.getByRole("row")).toHaveCount(4); // the header and three papers
+  // what the library holds (H13-8): the counts, and the papers behind one
+  const holds = page.getByRole("region", { name: "What the library holds" });
+  await holds.getByRole("button", { name: "Show the counts" }).click();
+  const uploaded = holds.getByRole("region", { name: "How found" }).getByRole("button", { name: "Uploaded: 3 papers" });
+  // under the pointer the row stays light: the global button hover must not darken it
+  await uploaded.hover();
+  await expect(uploaded).toHaveCSS("background-color", "rgb(238, 241, 244)");
+  await uploaded.click();
+  await expect(uploaded).toHaveCSS("background-color", "rgb(238, 241, 244)"); // open, and hovered
+  await expect(holds.getByRole("list", { name: "Papers: Uploaded" }).getByRole("listitem")).toHaveCount(3);
+  await holds.getByRole("button", { name: "Hide the counts" }).click();
   await expect(page.getByText("Approves the library of 3 papers with your name")).toBeVisible();
   await page.getByRole("button", { name: "Next: screen the papers" }).click();
   await expect(page.getByText("The library of 3 papers was approved and went on to screening.")).toBeVisible();
@@ -24,6 +35,9 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expectPlace(page, "Filter papers", "filter · not started", "protocol v1", "3 papers");
   const screening = page.getByRole("region", { name: "Screening progress" });
   await expect(screening).toContainText("0 of 3 labelled by you");
+  // the bar at the top of the page: papers done and papers left (H13-3)
+  const screened = page.getByRole("progressbar", { name: "Papers screened" });
+  await expect(screened).toHaveAttribute("aria-valuetext", "0 of 3 papers screened · 3 left");
   await expect(page.getByRole("button", { name: "Run the filter agent" })).toBeDisabled();
   for (const [paper, decision, reason] of [
     [/^Alpha/, "Include", "Evaluates an LLM."],
@@ -36,6 +50,7 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
     await page.getByRole("button", { name: "Save decision" }).click();
   }
   await expect(screening).toContainText(/2 include\s*1 exclude\s*0 unsure$/);
+  await expect(screened).toHaveAttribute("aria-valuetext", "All 3 papers screened");
   await page.getByRole("button", { name: "Run the filter agent" }).click();
   await expectPlace(page, "Filter papers", "filter · awaiting review");
   await expectChatBeside(page); // the agent panel is a column of the frame here too, and can be hidden
@@ -52,9 +67,12 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(stage(page, "Filter")).toContainText("Done");
   const progress = page.getByRole("region", { name: "Review progress" });
   await expect(progress).toContainText("0 of 2 included papers answered");
+  const answered = page.getByRole("progressbar", { name: "Papers answered" });
+  await expect(answered).toHaveAttribute("aria-valuetext", "0 of 2 papers answered · 2 left");
   await page.getByRole("button", { name: "Run the review agent" }).click();
   await expectPlace(page, "Review papers", "review · awaiting review");
   await expect(progress).toContainText("2 of 2 included papers answered");
+  await expect(answered).toHaveAttribute("aria-valuetext", "All 2 papers answered");
   // beside the agent panel the paper and its answers stack: neither pane is squeezed into a sliver
   const panes = page.locator(".workspace-panes > *");
   await expect(panes).toHaveCount(2);

@@ -134,7 +134,7 @@ def _steps(calls: list[str]) -> list[str]:
     """Each compose call reduced to what it does, for comparing the order."""
     marks = {
         "DROP SCHEMA": "exec -T db sh -c psql … DROP SCHEMA public CASCADE",
-        "UPDATE jobs": "exec -T db sh -c psql … UPDATE jobs",
+        "failqueuedjobs": "run --rm --no-deps -T web … failqueuedjobs",
         "pg_restore": "exec -T db sh -c pg_restore",
         "run --rm --no-deps -T web": "run --rm --no-deps -T web",
     }
@@ -255,7 +255,7 @@ def test_restore_puts_back_the_database_then_the_files_then_migrates(
     restore = calls[3]
     assert "--single-transaction" in restore and "--clean" not in restore
     assert '-U "$POSTGRES_USER" -d "$POSTGRES_DB"' in restore
-    assert "UPDATE jobs" not in stack.log.read_text()  # a plain restore keeps the queued jobs
+    assert "failqueuedjobs" not in stack.log.read_text()  # a plain restore keeps the queued jobs
 
 
 def test_backup_to_the_bucket_then_restore_from_it(stack: Stack) -> None:
@@ -364,10 +364,12 @@ def test_copy_reads_production_and_writes_only_to_staging(stack: Stack) -> None:
     # production's queued jobs are failed before staging's worker starts
     assert _steps(calls[3:]) == [
         *RESTORE_STEPS[:5],
-        "exec -T db sh -c psql … UPDATE jobs",
+        "run --rm --no-deps -T web … failqueuedjobs",
         RESTORE_STEPS[5],
     ]
-    assert "SET state = 'failed'" in calls[-2] and "WHERE state = 'queued'" in calls[-2]
+    # through the server's own command, not SQL on the rows (#532)
+    assert calls[-2].endswith("run --rm --no-deps -T web python -m literate_server failqueuedjobs")
+    assert "UPDATE jobs" not in stack.log.read_text()
 
 
 def test_copy_refuses_a_staging_target_that_is_production(stack: Stack) -> None:

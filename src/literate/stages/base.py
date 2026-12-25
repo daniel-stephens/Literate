@@ -154,12 +154,13 @@ def record_agent_run(
     )
 
 
-_DATA_TAG = re.compile(r"<(/?)\s*(papers?|report)\s*>", re.IGNORECASE)
+_DATA_TAG = re.compile(r"<(/?)\s*(papers?|report|written)\s*>", re.IGNORECASE)
 
 
 def data_text(text: str) -> str:
-    """``text`` safe to put inside a data block: any ``<paper>``, ``<papers>`` or ``<report>`` tag
-    in it (opening or closing, any case or spacing) is neutralised, so it cannot end the block.
+    """``text`` safe to put inside a data block: any ``<paper>``, ``<papers>``, ``<report>`` or
+    ``<written>`` tag in it (opening or closing, any case or spacing) is neutralised, so it cannot
+    end the block.
 
     Tags with attributes (``<papers x>``) and the ``< /papers>`` form are left as they are on
     purpose: they cannot close a block, and the second is what the substitution writes."""

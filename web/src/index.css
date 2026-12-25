@@ -1517,3 +1517,30 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .attempt-form { display: flex; flex-direction: column; gap: 0.6rem; }
 .attempt-form label { display: flex; flex-direction: column; gap: 0.25rem; }
 .attempt-card .project-card { border-left: 3px solid var(--line); }
+
+/* The progress bar at the top of a stage page (H13-3): papers done and papers left. */
+.stage-progress { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; }
+.stage-progress-line { margin: 0; font-size: 0.875rem; color: var(--ink-soft, inherit); font-variant-numeric: tabular-nums; }
+.stage-progress-bar { display: block; height: 0.5rem; border-radius: 999px; background: var(--paper); overflow: hidden; }
+.stage-progress-bar > span { display: block; height: 100%; background: var(--ok); border-radius: inherit; transition: width 0.3s ease; }
+@media (prefers-reduced-motion: reduce) { .stage-progress-bar > span { transition: none; } }
+
+/* The metadata view of the gathered papers (H13-8): values with a count and a bar; a pressed
+   value lists its papers. One column in a narrow work area, two or three where there is room. */
+.library-metadata { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem 1.15rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.metadata-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.metadata-head h2, .metadata-head p { margin: 0; }
+.metadata-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.25rem 2rem; }
+.metadata-group { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.metadata-group h3, .metadata-group .hint { margin: 0; }
+.metadata-values, .metadata-papers { list-style: none; margin: 0; padding: 0; }
+.metadata-values { display: flex; flex-direction: column; gap: 0.15rem; }
+.metadata-value { width: 100%; display: grid; grid-template-columns: minmax(0, 11rem) minmax(2rem, 1fr) 2.5rem; align-items: center; gap: 0.6rem; padding: 0.25rem 0.4rem; background: none; color: inherit; border: 0; border-radius: var(--radius); text-align: left; font-weight: 400; }
+/* as specific as the global button:hover rule, or a hovered value would be dark on dark */
+button.metadata-value:hover:not(:disabled), button.metadata-value[aria-expanded="true"] { background: var(--paper); color: inherit; }
+.metadata-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.metadata-bar { display: block; height: 0.5rem; border-radius: 999px; background: var(--paper); overflow: hidden; }
+button.metadata-value:hover .metadata-bar, button.metadata-value[aria-expanded="true"] .metadata-bar { background: var(--line); }
+.metadata-bar > span { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
+.metadata-count { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.metadata-papers { margin: 0.2rem 0 0.5rem 0.4rem; padding-left: 0.75rem; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.875rem; }

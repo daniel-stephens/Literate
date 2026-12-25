@@ -60,6 +60,7 @@ describe("Members", () => {
     expect(within(table).getByText("dana")).toBeInTheDocument();
     const person = screen.getByLabelText("Person");
     expect(within(person).queryByRole("option", { name: "dana" })).not.toBeInTheDocument(); // already on it
+    await within(person).findByRole("option", { name: "ana" }); // the accounts load after the list
     await userEvent.selectOptions(person, "ana");
     await userEvent.selectOptions(screen.getByLabelText("Role"), "read-only");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));

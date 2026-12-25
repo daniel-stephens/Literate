@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
-from collections.abc import Generator, Iterable
+from collections.abc import Iterable
 from datetime import date
 from typing import Any, BinaryIO
 from urllib.parse import quote
@@ -399,15 +399,6 @@ def pdf_headers(handle: BinaryIO, filename: str) -> dict[str, str]:
         else f"inline; filename*=utf-8''{quoted}"
     )
     return {"Content-Disposition": disposition, "Content-Length": str(size)}
-
-
-def pdf_chunks(handle: BinaryIO) -> Generator[bytes]:
-    """The handle's bytes in chunks; it is closed when they run out (or the iterator is closed)."""
-    try:
-        while chunk := handle.read(PDF_CHUNK_BYTES):
-            yield chunk
-    finally:
-        handle.close()
 
 
 def get_paper_pages(ctx: ApiContext, slug: str, paper_id: str) -> dict[str, Any]:

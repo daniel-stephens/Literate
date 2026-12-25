@@ -1,0 +1,87 @@
+{
+  "slug": "eval-replication-20261225-f2-s1",
+  "model": "gpt-4.1-mini",
+  "runtime": "openai",
+  "seed": 1,
+  "max_usd": 1.0,
+  "estimate_low_usd": 0.0162,
+  "estimate_high_usd": 0.0324,
+  "reviews": [
+    {
+      "key": "Radjenovic_2013",
+      "citation": "Radjenović, D., Heričko, M., Torkar, R. and Živkovič, A. (2013). Software fault prediction metrics: A systematic literature review. Information and Software Technology 55(8), 1397-1418. doi:10.1016/j.infsof.2013.02.009",
+      "records": 5935,
+      "included": 48,
+      "finds": 0.9792,
+      "matched": 0.555,
+      "matched_excluded": 0.5516,
+      "concepts": [
+        "software metrics: metric* OR measure* OR churn OR complexit* OR coupling OR cohesion OR size OR lines OR loc OR process OR object-oriented OR object oriented OR oo OR code OR source code",
+        "fault prediction: fault* OR defect* OR bug* OR error* OR fail* OR predict* OR classif* OR model* OR estim*"
+      ],
+      "queries": [
+        "arxiv: (all:metric* OR all:measure* OR all:churn OR all:complexit* OR all:coupling OR all:cohesion OR all:size OR all:lines OR all:loc OR all:process OR all:\"object-oriented\" OR all:\"object oriented\" OR all:oo OR all:code OR all:\"source code\") AND (all:fault* OR all:defect* OR all:bug* OR all:error* OR all:fail* OR all:predict* OR all:classif* OR all:model* OR all:estim*)",
+        "pubmed: (metric*[tiab] OR measure*[tiab] OR churn[tiab] OR complexit*[tiab] OR coupling[tiab] OR cohesion[tiab] OR size[tiab] OR lines[tiab] OR loc[tiab] OR process[tiab] OR \"object-oriented\"[tiab] OR \"object oriented\"[tiab] OR oo[tiab] OR code[tiab] OR \"source code\"[tiab]) AND (fault*[tiab] OR defect*[tiab] OR bug*[tiab] OR error*[tiab] OR fail*[tiab] OR predict*[tiab] OR classif*[tiab] OR model*[tiab] OR estim*[tiab])",
+        "openalex: (metric* OR measure* OR churn OR complexit* OR coupling OR cohesion OR size OR lines OR loc OR process OR \"object-oriented\" OR \"object oriented\" OR oo OR code OR \"source code\") AND (fault* OR defect* OR bug* OR error* OR fail* OR predict* OR classif* OR model* OR estim*)",
+        "semantic_scholar: (metric* OR measure* OR churn OR complexit* OR coupling OR cohesion OR size OR lines OR loc OR process OR \"object-oriented\" OR \"object oriented\" OR oo OR code OR \"source code\") AND (fault* OR defect* OR bug* OR error* OR fail* OR predict* OR classif* OR model* OR estim*)",
+        "crossref: (metric* OR measure* OR churn OR complexit* OR coupling OR cohesion OR size OR lines OR loc OR process OR \"object-oriented\" OR \"object oriented\" OR oo OR code OR \"source code\") AND (fault* OR defect* OR bug* OR error* OR fail* OR predict* OR classif* OR model* OR estim*)",
+        "ieee: TITLE-ABS-KEY(metric* OR measure* OR churn OR complexit* OR coupling OR cohesion OR size OR lines OR loc OR process OR \"object-oriented\" OR \"object oriented\" OR oo OR code OR \"source code\") AND TITLE-ABS-KEY(fault* OR defect* OR bug* OR error* OR fail* OR predict* OR classif* OR model* OR estim*)",
+        "acm: TITLE-ABS-KEY(metric* OR measure* OR churn OR complexit* OR coupling OR cohesion OR size OR lines OR loc OR process OR \"object-oriented\" OR \"object oriented\" OR oo OR code OR \"source code\") AND TITLE-ABS-KEY(fault* OR defect* OR bug* OR error* OR fail* OR predict* OR classif* OR model* OR estim*)",
+        "scopus: TITLE-ABS-KEY(metric* OR measure* OR churn OR complexit* OR coupling OR cohesion OR size OR lines OR loc OR process OR \"object-oriented\" OR \"object oriented\" OR oo OR code OR \"source code\") AND TITLE-ABS-KEY(fault* OR defect* OR bug* OR error* OR fail* OR predict* OR classif* OR model* OR estim*)"
+      ],
+      "missed": [
+        "An application of fuzzy clustering to software quality prediction"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.003252,
+        "inside": false
+      },
+      "cost_usd": 0.003252
+    },
+    {
+      "key": "Hall_2012",
+      "citation": "Hall, T., Beecham, S., Bowes, D., Gray, D. and Counsell, S. (2012). A Systematic Literature Review on Fault Prediction Performance in Software Engineering. IEEE Transactions on Software Engineering 38(6), 1276-1304. doi:10.1109/TSE.2011.103",
+      "records": 8793,
+      "included": 104,
+      "finds": 0.9808,
+      "matched": 0.4081,
+      "matched_excluded": 0.4012,
+      "concepts": [
+        "predicting faults: fault* OR defect* OR bug* OR error*",
+        "prediction models: predict* OR model* OR classif* OR regress* OR forecast* OR estim*"
+      ],
+      "queries": [
+        "arxiv: all:(fault* OR defect* OR bug* OR error*) AND all:(predict* OR model* OR classif* OR regress* OR forecast* OR estim*)",
+        "pubmed: (fault*[tiab] OR defect*[tiab] OR bug*[tiab] OR error*[tiab]) AND (predict*[tiab] OR model*[tiab] OR classif*[tiab] OR regress*[tiab] OR forecast*[tiab] OR estim*[tiab])",
+        "openalex: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR regress* OR forecast* OR estim*)",
+        "semantic_scholar: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR regress* OR forecast* OR estim*)",
+        "crossref: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR regress* OR forecast* OR estim*)",
+        "ieee: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR regress* OR forecast* OR estim*)",
+        "acm: (fault* OR defect* OR bug* OR error*) AND (predict* OR model* OR classif* OR regress* OR forecast* OR estim*)",
+        "scopus: TITLE-ABS-KEY(fault* OR defect* OR bug* OR error*) AND TITLE-ABS-KEY(predict* OR model* OR classif* OR regress* OR forecast* OR estim*)"
+      ],
+      "missed": [
+        "Visualization of test information to assist fault localization",
+        "A Replicated Quantitative Analysis of Fault Distributions in Complex Software Systems"
+      ],
+      "cost_estimate": {
+        "run": "gather.search",
+        "items": 1,
+        "source": "defaults",
+        "low_usd": 0.0081,
+        "high_usd": 0.0162,
+        "spent_usd": 0.002632,
+        "inside": false
+      },
+      "cost_usd": 0.002632
+    }
+  ],
+  "total_cost_usd": 0.005884,
+  "wall_seconds": 49.39,
+  "stopped": null
+}

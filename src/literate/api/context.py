@@ -7,11 +7,13 @@ plain exceptions, and :data:`ERROR_STATUS` says which status each one answers wi
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, BinaryIO, Protocol
+
+from pydantic import BaseModel
 
 from literate.core.amend import AmendError
 from literate.core.answers import AnswerError
@@ -21,6 +23,7 @@ from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.guide import GuideError
 from literate.core.machine import TransitionError
+from literate.core.nul import contains_nul
 from literate.core.paths import InvalidNameError
 from literate.core.protocol import ProtocolError
 from literate.core.queryplan import QueryPlanError
@@ -85,6 +88,30 @@ ERROR_STATUS: dict[type[Exception], int] = {
 """The status each error answers with, as ``{"detail": str(error)}`` (SPEC
 §3.10). Handlers are looked up along the error's class hierarchy, so ``ProjectNotFoundError`` (a
 ``StoreError``) is a 404, not a 500."""
+
+
+NUL_REFUSED = "{what} contains a NUL character, which cannot be stored"
+"""The 422 of a body holding a NUL character, which the database store cannot keep
+(``decisions/490.md``)."""
+FILE_CHUNK_BYTES = 64 * 1024
+"""How much of a file one read of a download takes."""
+
+
+def refuse_nul(value: object, what: str = "the request") -> None:
+    """422 for a NUL anywhere in ``value`` (a request body, a list of rows, a text), before a lock
+    is taken, anything is written or a paid call is made. The one NUL check of the routes (#507)."""
+    if contains_nul(value.model_dump() if isinstance(value, BaseModel) else value):
+        raise InputError(NUL_REFUSED.format(what=what))
+
+
+def file_chunks(handle: BinaryIO, size: int = FILE_CHUNK_BYTES) -> Generator[bytes]:
+    """The handle's bytes in chunks of ``size``; it is closed when they run out (or the iterator
+    is closed, as at a disconnect)."""
+    try:
+        while chunk := handle.read(size):
+            yield chunk
+    finally:
+        handle.close()
 
 
 class RuntimeFactory(Protocol):

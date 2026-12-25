@@ -46,8 +46,13 @@ def test_talk_then_draft_then_revise(
         FakeTurn.final(
             {
                 "confirm": "Noted.",
+                "confirm_quote": "Benchmarks",
                 "question": "Which years?",
-                "understanding": [{"label": "Topic", "value": "Multi-party QA"}],
+                "why": "Years bound the search.",
+                "example": "2020 to date.",
+                "understanding": [
+                    {"label": "Topic", "value": "Multi-party QA", "quote": "benchmarks"}
+                ],
                 "ready": False,
             }
         )
@@ -58,7 +63,9 @@ def test_talk_then_draft_then_revise(
     assert talked.json()["pending"] == "Which years?"
     assert talked.json()["questions_asked"] == 1 and talked.json()["question_limit"] == 10
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json() == {
-        "understanding": [{"label": "Topic", "value": "Multi-party QA"}],
+        "understanding": [
+            {"label": "Topic", "value": "Multi-party QA", "quote": "Benchmarks", "edited": False}
+        ],
         "ready": False,
         "pending": True,
         "questions_asked": 1,
@@ -74,6 +81,13 @@ def test_talk_then_draft_then_revise(
         ("user", "Yes, that's right."),
         ("agent", "Which years?"),
     ]
+    # the question explains itself; the restatement's quote is left off here, since it would only
+    # repeat the person's whole message
+    assert (messages[-1]["why"], messages[-1]["example"]) == (
+        "Years bound the search.",
+        "2020 to date.",
+    )
+    assert messages[-3]["text"] == "Noted. Is that right?" and messages[-3]["quote"] is None
     assert client.get("/projects/demo/checkpoints/scoping/understanding").json()["pending"] is False
     events = backend.open("demo").read("events")
     assert [e.by for e in events if e.kind == "scoping.confirmed"] == [TEST_USER]  # the session's
@@ -130,3 +144,68 @@ def test_a_read_only_member_cannot_open_the_chat(backend: ApiBackend, client: Te
     refused = backend.client(user="rita").post("/projects/demo/checkpoints/scoping/open")
     assert refused.status_code == 403
     assert client.get("/projects/demo/chat").json()["messages"] == []
+
+
+def _scripted(question: str, **understood: str) -> FakeTurn:
+    items = [{"label": k.capitalize(), "value": v, "quote": ""} for k, v in understood.items()]
+    return FakeTurn.final(
+        {
+            "confirm": "Noted.",
+            "confirm_quote": "",
+            "question": question,
+            "why": "",
+            "example": "",
+            "understanding": items,
+            "ready": False,
+        }
+    )
+
+
+def test_the_person_edits_a_line_of_the_summary(
+    backend: ApiBackend, client: TestClient, factory: Factory
+) -> None:
+    url = "/projects/demo/checkpoints/scoping/understanding"
+    factory.turns = [_scripted("Which years?", purpose="Blog post")]
+    client.post("/projects/demo/checkpoints/scoping/talk", json={"text": "A blog post."})
+    put = client.put(url, json={"by": "someone", "label": "Purpose", "value": "A NIST report"})
+    assert put.status_code == 200
+    line = {"label": "Purpose", "value": "A NIST report", "quote": "", "edited": True}
+    assert put.json() == {"understanding": [line]}
+    shown = client.get(url).json()
+    assert shown["understanding"] == [line] and shown["pending"] is True
+    events = [e for e in backend.open("demo").read("events") if e.kind == "scoping.summary_edited"]
+    assert [(e.by, e.data["previous"]) for e in events] == [(TEST_USER, "Blog post")]
+    # refusals: no label, nothing to remove, a NUL, a read-only member
+    assert client.put(url, json={"by": HUMAN, "label": " ", "value": "x"}).status_code == 422
+    assert client.put(url, json={"by": HUMAN, "label": "Years", "value": ""}).status_code == 422
+    assert client.put(url, json={"by": HUMAN, "label": "A\x00", "value": "x"}).status_code == 422
+    backend.own("demo", "rita", members.READ_ONLY)
+    reader = backend.client(user="rita")
+    assert reader.put(url, json={"by": "rita", "label": "Years", "value": "x"}).status_code == 403
+    assert client.get(url).json()["understanding"] == [line]
+
+
+def test_talk_can_change_an_earlier_answer(
+    backend: ApiBackend, client: TestClient, factory: Factory
+) -> None:
+    talk = "/projects/demo/checkpoints/scoping/talk"
+    factory.turns = [_scripted("Which years?")]
+    client.post(talk, json={"text": "A blog post."})
+    first = client.get("/projects/demo/chat").json()["messages"][0]
+    assert (first["text"], first["edited_from"]) == ("A blog post.", None)
+    factory.turns = [_scripted("Which years?", purpose="NIST report")]
+    changed = client.post(talk, json={"text": "A NIST report.", "edit": first["time"]})
+    assert changed.status_code == 200 and changed.json()["ok"] is True
+    messages = client.get("/projects/demo/chat").json()["messages"]
+    assert (messages[0]["text"], messages[0]["edited_from"]) == ("A NIST report.", "A blog post.")
+    assert messages[-2]["text"] == (
+        "I changed my earlier answer \u201cA blog post.\u201d to: \u201cA NIST report.\u201d"
+    )
+    events = [e for e in backend.open("demo").read("events") if e.kind == "scoping.answer_edited"]
+    assert [(e.by, e.data["previous"]) for e in events] == [(TEST_USER, "A blog post.")]
+    # the agent's message, or no message at that time, is not an answer to change
+    agent = next(m for m in messages if m["role"] == "agent")
+    for when in (agent["time"], "2001-01-01T00:00:00Z"):
+        refused = client.post(talk, json={"text": "x", "edit": when})
+        assert refused.status_code == 422 and "no answer of yours" in refused.json()["detail"]
+    assert len(client.get("/projects/demo/chat").json()["messages"]) == len(messages)
