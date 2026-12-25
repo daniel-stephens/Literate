@@ -67,6 +67,16 @@ function stub() {
         server.pending = false;
         return json({ question: server.confirm });
       }
+      if (method === "POST" && path === "/checkpoints/scoping/talk" && body.edit) {
+        if (typeof server.confirm === "number") return json({ detail: "there is no answer of yours at that time to change" }, 422);
+        // the chat as the server shows it: the answer's new wording, a note, the agent's reply
+        server.history = [
+          ...server.history.map((m) => (m.time === body.edit ? { ...m, text: body.text, edited_from: m.text } : m)),
+          message("user", `I changed my earlier answer “x” to: “${body.text}”`, { time: "2026-12-25T00:09:00Z" }),
+          message("agent", "A NIST report, then. Is that right?", { time: "2026-12-25T00:09:01Z" }),
+        ];
+        return json({ ok: true, reply: "A NIST report, then. Is that right?", understanding: [], ready: false, pending: "Main question?", questions_asked: 2, question_limit: 10, stop_reason: "completed", reason: null, cost_usd: 0 });
+      }
       if (method === "POST" && path === "/checkpoints/scoping/talk") {
         await server.hold;
         server.history = [...server.history, message("user", body.text), message("agent", "A NIST report. Is that right?")];
@@ -256,5 +266,84 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     const plain = items.find((li) => li.textContent?.includes("Plain message."))!;
     expect(plain.querySelectorAll("p")).toHaveLength(1); // nothing empty beside the text
     expect(plain).not.toHaveTextContent("You said");
+  });
+
+  // ---- H9-1d6: rewording an earlier answer ----------------------------------------------------
+
+  const TALKED = () => [
+    message("agent", OPENING[1], { time: "2026-12-25T00:00:01Z" }),
+    message("user", "A blog post.", { time: "2026-12-25T00:01:00Z" }),
+    message("agent", "A blog post. Is that right?", { time: "2026-12-25T00:01:01Z" }),
+    message("user", "Yes, that's right.", { time: "2026-12-25T00:02:00Z" }),
+    message("agent", "Main question?", { time: "2026-12-25T00:02:01Z" }),
+  ];
+
+  it("rewords an earlier answer with its time and the person's name, and shows it as edited", async () => {
+    server.history = TALKED();
+    render(<ChatPanel slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" })); // the one answer that can change
+    const form = screen.getByRole("form", { name: "Change this answer" });
+    const box = within(form).getByRole("textbox", { name: "Your answer" });
+    expect(box).toHaveValue("A blog post.");
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled(); // nothing changed yet
+    await userEvent.clear(box);
+    await userEvent.type(box, "A NIST report.");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("A NIST report, then. Is that right?")).toBeInTheDocument();
+    const talks = server.calls.filter((c) => c.path === "/checkpoints/scoping/talk");
+    expect(talks.map((c) => c.body)).toEqual([{ text: "A NIST report.", edit: "2026-12-25T00:01:00Z", by: "dana" }]);
+    const edited = screen.getByText("edited");
+    expect(edited).toHaveAttribute("title", "First: A blog post.");
+    expect(edited.closest("li")).toHaveTextContent("A NIST report.");
+    expect(screen.queryByRole("form", { name: "Change this answer" })).not.toBeInTheDocument();
+  });
+
+  it("offers Edit only under the person's own answers in the interview", async () => {
+    server.history = [
+      ...TALKED(),
+      message("user", "I changed my earlier answer “x” to: “y”", { time: "2026-12-25T00:03:00Z" }),
+      message("user", "From another stage.", { stage: "gather", time: "2026-12-25T00:04:00Z" }),
+    ];
+    render(<ChatPanel slug="demo" person="dana" />);
+    await screen.findByText("Main question?");
+    const buttons = screen.getAllByRole("button", { name: "Edit" });
+    expect(buttons).toHaveLength(1); // not the yes, the note about an edit, the agent's, or another stage's
+    expect(buttons[0].closest("li")).toHaveTextContent("A blog post.");
+  });
+
+  it("offers no Edit without a name, to a read-only member, or once a draft awaits review", async () => {
+    server.history = TALKED();
+    const { unmount } = render(<ChatPanel slug="demo" person="" />);
+    await screen.findByText("Main question?");
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    unmount();
+    const readOnly = render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" person="rita" />
+      </CanWrite.Provider>,
+    );
+    await screen.findByText("Main question?");
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    readOnly.unmount();
+    server.status = "awaiting_review";
+    render(<ChatPanel slug="demo" person="dana" />);
+    await screen.findByText("Main question?");
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the answer as it was on Cancel, and keeps the wording on a refusal", async () => {
+    server.history = TALKED();
+    render(<ChatPanel slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), " More.");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(server.calls.some((c) => c.path === "/checkpoints/scoping/talk")).toBe(false);
+    expect(screen.getByText("A blog post.")).toBeInTheDocument();
+    server.confirm = 422; // the server refuses the edit
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), " More.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no answer of yours at that time");
+    expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("A blog post. More.");
   });
 });

@@ -12,6 +12,10 @@ import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAct
 import { useProjectEvents } from "./events";
 
 const POLL_MS = 1000;
+/** The person's yes to a restatement, and how a note about an edited answer begins: neither is an
+ * answer the person can change (as the server has it, `literate.stages.interview`). */
+const CONFIRM_REPLY = "Yes, that's right.";
+const EDIT_NOTE = "I changed my earlier answer ";
 const POLL_FAILURES = 5; // consecutive failed polls before the job is given up on
 
 /** Where the person's choice to hide the panel is kept ("1" hidden, "0" shown). */
@@ -70,6 +74,9 @@ export default function ChatPanel({
   const [loaded, setLoaded] = useState(false); // the chat's history has been read once
   const askedToOpen = useRef(false); // the interview's opening was asked for
   const box = useRef<HTMLTextAreaElement>(null);
+  // the earlier answer being reworded (its time), and its new wording so far (H9-1d6)
+  const [editingAt, setEditingAt] = useState<string | null>(null);
+  const [rewording, setRewording] = useState("");
   const list = useRef<HTMLOListElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [attached, setAttached] = useState<Attachment[]>([]);
@@ -253,6 +260,27 @@ export default function ChatPanel({
     }
   }
 
+  /** Reword one of the person's earlier answers: the agent replies to the change at the end of
+   * the conversation, which is not rewound. */
+  async function saveAnswer(time: string) {
+    const wording = rewording.trim();
+    if (sending || jobId !== null || wording === "") return;
+    setSending(true);
+    setError(null);
+    try {
+      const reply = await api.talk(slug, wording, { time, by: person.trim() });
+      setReady(reply.ok && reply.ready);
+      setPending(reply.ok && typeof reply.pending === "string");
+      if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
+      setEditingAt(null);
+      setRevision((n) => n + 1);
+    } catch (err) {
+      setError((err as Error).message); // the wording stays in the form
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function attach(files: File[]) {
     if (files.length === 0) return;
     setAttaching(true);
@@ -384,6 +412,19 @@ export default function ChatPanel({
 
   if (place === null && error === null) return null; // which stage is shown is not known yet
 
+  /** One of the person's own answers in the interview, which they may reword now. */
+  const canEdit = (m: ChatMessage) =>
+    scoping &&
+    canWrite &&
+    named &&
+    !sending &&
+    jobId === null &&
+    m.role === "user" &&
+    m.stage === "scoping" &&
+    m.time !== "" && // a message just typed, not yet read back from the server
+    m.text !== CONFIRM_REPLY &&
+    !m.text.startsWith(EDIT_NOTE);
+
   const unread = showing ? 0 : messages.slice(seen).filter((m) => m.role !== "user").length;
   if (hidden) {
     return (
@@ -443,7 +484,56 @@ export default function ChatPanel({
             <span className="who" title={m.time ? new Date(m.time).toLocaleString() : undefined}>
               {ROLE_LABEL[m.role]}
             </span>
-            <p>{m.text}</p>
+            {editingAt !== null && editingAt === m.time ? (
+              <form
+                className="message-edit"
+                aria-label="Change this answer"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveAnswer(m.time);
+                }}
+              >
+                <textarea aria-label="Your answer" value={rewording} autoFocus onChange={(e) => setRewording(e.target.value)} />
+                <span className="message-edit-buttons">
+                  <button type="submit" className="small" disabled={sending || jobId !== null || rewording.trim() === "" || rewording.trim() === m.text}>
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary small"
+                    disabled={sending}
+                    onClick={() => {
+                      setEditingAt(null);
+                      setError(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </span>
+              </form>
+            ) : (
+              <p>
+                {m.text}
+                {m.edited_from && (
+                  <span className="message-edited" title={`First: ${m.edited_from}`}>
+                    {" "}
+                    edited
+                  </span>
+                )}
+              </p>
+            )}
+            {canEdit(m) && editingAt === null && (
+              <button
+                type="button"
+                className="link message-tools"
+                onClick={() => {
+                  setRewording(m.text);
+                  setEditingAt(m.time);
+                }}
+              >
+                Edit
+              </button>
+            )}
             {m.quote && <p className="message-quote">You said: “{m.quote}”</p>}
             {m.why && (
               <p className="message-aside">
