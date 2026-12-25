@@ -193,6 +193,8 @@ describe("Attempts", () => {
     expect(await screen.findByText("attempt of Demo review, from event 7", { selector: "nav *" })).toBeInTheDocument();
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getAllByText(/^attempt of /)).toHaveLength(1);
+    // the header may cut the label short: its title has the words in full
+    expect(screen.getByText(/^attempt of /)).toHaveAttribute("title", "attempt of Demo review, from event 7");
     expect(screen.queryByText(/attempt of demo,/)).not.toBeInTheDocument();
   });
 });

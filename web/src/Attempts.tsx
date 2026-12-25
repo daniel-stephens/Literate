@@ -14,7 +14,8 @@ import { stageLabel, stageOf, STATUS_WORDS } from "./stages";
 /** "attempt of <original>, from event N": said wherever an attempt's name is shown. */
 export function AttemptOf({ of, name }: { of: { slug: string; point: number }; name?: string | null }) {
   return (
-    <span className="attempt-of">
+    // the title has the words in full: in a crowded header the label is the first thing cut short
+    <span className="attempt-of" title={`attempt of ${name || of.slug}, from event ${of.point}`}>
       attempt of {name || of.slug}, from event {of.point}
     </span>
   );
