@@ -400,7 +400,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
   border: 1.5px solid var(--frame-edge);
   font-size: 0.75rem;
 }
-.rail-text { flex: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; min-width: 0; }
+.rail-text { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.4rem; min-width: 0; }
 .rail-sub { font-size: 0.75rem; font-weight: 600; color: var(--frame-soft); }
 .rail li.done { color: var(--frame-done); }
 .rail li.done .rail-mark { background: var(--frame-done-fill); border-color: var(--frame-done-fill); color: var(--white); }
@@ -1058,16 +1058,19 @@ table.library-table th { padding: 0; vertical-align: middle; }
 .readiness.ok { background: var(--ok-soft); border-color: #c4dccb; }
 
 .screen-layout { display: grid; grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.queue { position: sticky; top: 0; display: flex; flex-direction: column; gap: 0.6rem; max-height: calc(100vh - 14rem); min-height: 0; padding: 0.85rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+/* after .queue, so a narrow work area (the agent panel beside it) really unsticks the list */
 @container (max-width: 48rem) {
   .screen-layout { grid-template-columns: minmax(0, 1fr); }
   .screen-steps { grid-template-columns: minmax(0, 1fr); }
   .queue { position: static; max-height: 22rem; }
 }
-.queue { position: sticky; top: 0; display: flex; flex-direction: column; gap: 0.6rem; max-height: calc(100vh - 14rem); min-height: 0; padding: 0.85rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 button.chip-button { padding: 0.15rem 0.6rem; font-size: 0.8125rem; border-radius: 999px; background: var(--white); color: var(--ink-soft); border-color: var(--line); font-weight: 600; }
 button.chip-button:hover:not(:disabled) { background: var(--paper); border-color: var(--ink-soft); }
 button.chip-button.chosen { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+/* a chosen chip under the pointer keeps its fill: its label is the sheet's colour */
+button.chip-button.chosen:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
 .chip-button .count { opacity: 0.7; font-weight: 500; }
 .queue-list { list-style: none; margin: 0; padding: 0; overflow: auto; display: flex; flex-direction: column; gap: 0.25rem; }
 .queue-empty { padding: 0.5rem 0.25rem; }
