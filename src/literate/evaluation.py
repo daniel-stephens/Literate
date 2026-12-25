@@ -53,7 +53,7 @@ from literate.runtime.cost import CostTracker
 from literate.stages.filter import run_filter
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
-from literate.stages.synthesis import run_synthesis
+from literate.stages.synthesis import SynthesisOutcome, run_synthesis
 
 STAND_IN = "eval-provisional"
 """Records the provisional labels and checks in place of a person (SPEC §6)."""
@@ -79,8 +79,97 @@ papers, and two papers is the most two like runs differed by; answers filled ran
 1.0."""
 
 
+CLAIM_MARKS = (0.10, 0.05)
+"""The unsupported-claims pass marks when no file gives them: the most quotes not found and the
+most unquoted claims, as shares (``eval/claims.yaml``, decisions/651.md)."""
+
+
 class EvalError(ValueError):
     """The eval cannot start: auto-approval off, the project exists, or bad inputs."""
+
+
+class ClaimRates(BaseModel):
+    """The unsupported-claims section (SPEC §6, H13-13c), with each rate measured as far as the
+    run got. Its denominator is the quotes that were checked (the four check buckets); the eval's
+    ``quote_check_rate`` divides by every found answer, so an answer with no check counts there
+    and not here. ``unfound_quote_rate``: the share of the extraction answers' quotes (found agent
+    answers of included papers) whose quote check found them nowhere in the paper (``not_found``;
+    a quote on another page is in its source); measured once extraction ran, even if the run then
+    stopped at review. ``unquoted_claim_rate``: the share of the report's claims (theme,
+    contradiction and prose citations) with no found quote, from the H13-10 checks made when the
+    synthesis wrote its report; ``None`` until it did, with ``claims_reason`` saying why. Each rate
+    passes or fails on its own; a rate not measured has a pass of ``None``, never ``True``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    quotes: int
+    quotes_not_found: int
+    unfound_quote_rate: float | None
+    max_unfound_quote_rate: float
+    unfound_quotes_passed: bool | None
+    claims: int = 0
+    claims_unquoted: int = 0
+    unquoted_claim_rate: float | None = None
+    max_unquoted_claim_rate: float
+    unquoted_claims_passed: bool | None = None
+    claims_reason: str | None = None
+    """Why ``unquoted_claim_rate`` was not measured."""
+
+
+def claim_rates(
+    quote_checks: dict[str, int],
+    synthesis: SynthesisOutcome | None,
+    marks: tuple[float, float] = CLAIM_MARKS,
+    *,
+    reached: str = "synthesis",
+) -> ClaimRates:
+    """The unsupported-claims section from the extraction answers' ``quote_checks`` (counts by
+    check, as :class:`EvalResult` has them) and, when it wrote a report, the ``synthesis`` run's
+    checks; against ``marks`` (the most unfound quotes and the most unquoted claims, as shares).
+    ``reached`` is the checkpoint the run stopped at, named when synthesis did not run."""
+    quotes, not_found = sum(quote_checks.values()), quote_checks.get("not_found", 0)
+    unfound = not_found / quotes if quotes else None
+    claims = synthesis.citations_checked if synthesis is not None else 0
+    untraced = synthesis.citations_untraced if synthesis is not None else 0
+    unquoted = untraced / claims if claims else None
+    reason = None
+    if synthesis is None:
+        reason = f"the run stopped at {reached}, before synthesis wrote a report"
+    elif not claims:
+        reason = "the report cites no paper"
+    return ClaimRates(
+        quotes=quotes,
+        quotes_not_found=not_found,
+        unfound_quote_rate=unfound,
+        max_unfound_quote_rate=marks[0],
+        unfound_quotes_passed=None if unfound is None else unfound <= marks[0],
+        claims=claims,
+        claims_unquoted=untraced,
+        unquoted_claim_rate=unquoted,
+        max_unquoted_claim_rate=marks[1],
+        unquoted_claims_passed=None if unquoted is None else unquoted <= marks[1],
+        claims_reason=reason,
+    )
+
+
+def load_claim_marks(path: Path) -> tuple[float, float]:
+    """The pass marks of ``eval/claims.yaml``: ``max_unfound_quote_rate`` and
+    ``max_unquoted_claim_rate``, each a share from 0 to 1.
+
+    Raises:
+        EvalError: the file cannot be read or a mark is missing or out of range.
+    """
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise EvalError(f"cannot read the claim marks {path}: {exc}") from exc
+    marks = []
+    for key in ("max_unfound_quote_rate", "max_unquoted_claim_rate"):
+        value = data.get(key) if isinstance(data, dict) else None
+        if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:
+            raise EvalError(f"{path}: {key} must be a number from 0 to 1")
+        marks.append(float(value))
+    return marks[0], marks[1]
 
 
 class EvalResult(BaseModel):
@@ -113,6 +202,10 @@ class EvalResult(BaseModel):
     `` (provisional)`` when the eval adopted a protocol file (H6-9)."""
     drafted_criteria: list[str] = []
     """The inclusion and exclusion criteria the run's scoping drafted, as ``I1: text`` lines."""
+    claims: ClaimRates | None = None
+    """The unsupported-claims section (:func:`claim_rates`)."""
+    note: str | None = None
+    """How the result was made, when not by one run as it went (a rescoring)."""
 
 
 def load_protocol(path: Path) -> tuple[str, bool]:
@@ -214,12 +307,14 @@ def run_eval(
     protocol: Path | None = None,
     store_type: type[Store] | None = None,
     after_job: Callable[[], None] | None = None,
+    claim_marks: tuple[float, float] = CLAIM_MARKS,
 ) -> EvalResult:
     """Run the pipeline on ``pdfs`` and measure it (see the module doc).
 
     ``store_type`` is the store the project is kept in (the folder store by default); with another
     store, ``root`` is where it keeps its file bytes. ``after_job`` runs at the end of each ingest
     job, on its thread (the Postgres store closes that thread's database connection there).
+    ``claim_marks`` are the unsupported-claims pass marks (:func:`claim_rates`).
 
     Raises:
         EvalError: ``LITERATE_AUTO_APPROVE`` is not ``1``, the project ``slug`` exists, there are
@@ -267,6 +362,7 @@ def run_eval(
     walls: dict[str, float] = {}
     started = time.perf_counter()
     stopped: str | None = None
+    reported: list[SynthesisOutcome] = []
 
     def timed(stage: str, step: Callable[[], str | None]) -> str | None:
         begin = time.perf_counter()
@@ -324,6 +420,8 @@ def run_eval(
 
     def synthesising() -> str | None:
         outcome = run_synthesis(flow, runtime, tracker, model=model)
+        if outcome.ok:
+            reported[:] = [outcome]
         return None if outcome.ok else f"synthesis failed: {outcome.reason}"
 
     steps: list[tuple[str, Callable[[], str | None]]] = [
@@ -346,7 +444,7 @@ def run_eval(
             stopped = f"{stage}: {problem}"
             break
     machine = flow.machine
-    return _measure(
+    result = _measure(
         flow,
         rows,
         provisional,
@@ -356,7 +454,12 @@ def run_eval(
         stopped=stopped,
         walls=walls,
         total=round(time.perf_counter() - started, 3),
-    ).model_copy(update={"protocol": adopted, "drafted_criteria": drafted})
+    )
+    synthesis = reported[0] if reported else None
+    claims = claim_rates(result.quote_checks, synthesis, claim_marks, reached=result.reached)
+    return result.model_copy(
+        update={"protocol": adopted, "drafted_criteria": drafted, "claims": claims}
+    )
 
 
 def skip_step(flow: ProjectFlow, checkpoint: str) -> None:

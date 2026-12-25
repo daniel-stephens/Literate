@@ -1,0 +1,6 @@
+# Pass marks of the unsupported-claims section of `literate eval` (SPEC §6, H13-13c): the most
+# quotes of cited papers not found in their source, and the most claims of the synthesis and the
+# report (theme, contradiction and prose citations) with no found quote, as shares. Why these
+# numbers: decisions/651.md.
+max_unfound_quote_rate: 0.10
+max_unquoted_claim_rate: 0.05

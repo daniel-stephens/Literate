@@ -87,6 +87,8 @@ class SynthesisOutcome(BaseModel):
     cited: int = 0
     quotes_failed: int = 0
     """Quotes of cited papers not found where cited when the report was written (H13-10)."""
+    citations_checked: int = 0
+    """Citations of the synthesis and the report's prose checked (H13-10)."""
     citations_untraced: int = 0
     """Citations with no found quote behind them (H13-10)."""
     reason: str | None = None
@@ -310,6 +312,7 @@ def _write_and_submit(
         contradictions=counts["contradictions"],
         cited=counts["cited"],
         quotes_failed=failed,
+        citations_checked=len(checks.citations),
         citations_untraced=untraced,
         cost_usd=cost,
     )

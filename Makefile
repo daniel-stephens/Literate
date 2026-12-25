@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-parity e2e image image-check image-e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-pdfs eval-parity e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -72,7 +72,8 @@ EVAL_SLUG ?= eval-benchmarks-$(shell date -u +%Y%m%d-%H%M)
 eval:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval --papers "$(EVAL_PAPERS)" \
-		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)"
+		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SLUG)" \
+		--claims eval/claims.yaml
 
 ## eval-features: the H13 feature evals (SPEC §6, H13-13a) on the same papers, labels and protocol:
 ## planted instructions, the custom-model check against a coin-flipping model, and each live run's
@@ -91,6 +92,11 @@ eval-search:
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-search --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SEARCH_SLUG)"
+
+## eval-pdfs: the difficult-PDF eval (SPEC §6, H13-13c): a scan, a two-column page and a table,
+## made in memory and read through the ingest pipeline (OCR when tesseract is installed). Offline.
+eval-pdfs:
+	$(PY) -m literate eval-pdfs
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for

@@ -1,0 +1,61 @@
+{
+  "slug": "eval-benchmarks-20261224-claims2",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "review",
+  "stopped": "review: TransitionError: review cannot be auto-approved: answers in 5 papers cite quotes that were not found (p-060c8184f32c, p-4b6f903cb1d7, p-5363a88fba69, p-926ed3151865, p-c38117573f6f); a person must check them",
+  "quote_check_rate": 0.6521739130434783,
+  "quote_checks": {
+    "exact": 24,
+    "fuzzy": 6,
+    "wrong_page": 4,
+    "not_found": 12
+  },
+  "filter_agreement": 0.8888888888888888,
+  "filter_kappa": 0.6249999999999998,
+  "filter_compared": 9,
+  "answers_filled": 0.9583333333333334,
+  "cost_by_stage": {
+    "scoping": 0.004237,
+    "filter": 0.017863,
+    "review": 0.349408
+  },
+  "total_cost_usd": 0.371508,
+  "wall_seconds": {
+    "scoping": 10.339,
+    "gather.upload": 14.821,
+    "gather.search": 0.0,
+    "gather.snowball": 0.0,
+    "filter": 33.82,
+    "review": 394.283
+  },
+  "total_wall_seconds": 453.263,
+  "stand_in": "eval-provisional",
+  "protocol": "fixed:eval/protocol.yaml (provisional)",
+  "drafted_criteria": [
+    "I1: Studies evaluating large language models (LLMs) on multi-step reasoning tasks",
+    "I2: Evaluations involving long documents or narrative contexts",
+    "I3: Empirical studies presenting original evaluations or benchmarks",
+    "I4: Papers published in 2015 or later",
+    "I5: Publications in English",
+    "E1: Studies of systems other than large language models",
+    "E2: Evaluations of tasks other than multi-step reasoning or long document/narrative investigation",
+    "E3: Opinion pieces, editorials and narrative reviews"
+  ],
+  "claims": {
+    "quotes": 46,
+    "quotes_not_found": 12,
+    "unfound_quote_rate": 0.2608695652173913,
+    "max_unfound_quote_rate": 0.1,
+    "unfound_quotes_passed": false,
+    "claims": 0,
+    "claims_unquoted": 0,
+    "unquoted_claim_rate": null,
+    "max_unquoted_claim_rate": 0.05,
+    "unquoted_claims_passed": null,
+    "claims_reason": "the run stopped at review, before synthesis wrote a report"
+  },
+  "note": "claims rescored offline on 2026-12-25 from the run's stored project data (its extraction answers' quote checks), with no model calls, after the claims section was changed to measure each rate as far as the run got (#651); every other field is the live run's"
+}
