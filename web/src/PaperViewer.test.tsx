@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PaperViewer from "./PaperViewer";
 import type { Paper } from "./api";
@@ -67,6 +68,33 @@ describe("PaperViewer", () => {
       expect(screen.queryByRole("region", { name: "Text recognition" })).toBeNull();
       none.unmount();
     }
+  });
+
+  it("keeps Tab inside the viewer and gives focus back to what opened it (#762)", async () => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open the paper
+          </button>
+          {open && <PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => setOpen(false)} />}
+        </>
+      );
+    }
+    render(<Opener />);
+    await userEvent.click(screen.getByRole("button", { name: "Open the paper" }));
+    const viewer = screen.getByRole("dialog", { name: UPLOAD.title });
+    // Tab, then Shift+Tab, further than the viewer has controls: focus never reaches the page behind
+    for (const shift of [false, true]) {
+      for (let press = 0; press < 15; press += 1) {
+        await userEvent.tab({ shift });
+        expect(viewer).toContainElement(document.activeElement as HTMLElement);
+      }
+    }
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open the paper" })).toHaveFocus();
   });
 
   it("shows an uploaded PDF and jumps to a page", async () => {

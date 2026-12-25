@@ -4,6 +4,7 @@
 // the source and to an open-access copy when the database named one.
 import { useEffect, useRef, useState } from "react";
 import { useCanAct } from "./access";
+import { useFocusBack, useTabInside } from "./components/focus";
 import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
 
@@ -27,6 +28,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const [pageText, setPageText] = useState("1");
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   // an abstract being typed: Escape and a click outside do not close the viewer and lose it
   const typing = useRef(false);
   // the abstract being typed lives here, so it survives a look at the PDF or Text tab
@@ -35,6 +37,9 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
     typing.current = draft !== null && draft.trim() !== (paper.abstract?.trim() ?? "");
   }, [draft, paper.abstract]);
 
+  // It is a modal panel: closing gives focus back to what opened it, and Tab stays inside (#762).
+  useFocusBack();
+  useTabInside(panel, close);
   // once, when the viewer opens: a parent's re-render must not take the focus from the abstract box
   useEffect(() => close.current?.focus(), []);
 
@@ -101,6 +106,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   return (
     <div className="viewer-backdrop" onClick={() => !typing.current && onClose()}>
       <aside
+        ref={panel}
         className="viewer"
         role="dialog"
         aria-modal="true"
