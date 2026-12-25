@@ -811,7 +811,7 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
   .rail button { width: auto; white-space: nowrap; }
   .stage-column { grid-row: 3; margin: 0.75rem 1rem; }
   /* no room for a column: the agent panel opens over the page, and starts hidden (ChatPanel.tsx) */
-  .chat.docked { position: fixed; inset: auto 1rem 1rem 1rem; z-index: 20; height: min(40rem, calc(100vh - 8.5rem)); margin: 0; box-shadow: 0 24px 60px -16px rgb(15 31 46 / 35%); }
+  .chat.docked { position: fixed; inset: auto 1rem 1rem 1rem; z-index: 20; height: min(36rem, calc(100vh - 15rem)); /* the header, the facts and the stages stay clear */ margin: 0; box-shadow: 0 24px 60px -16px rgb(15 31 46 / 35%); }
   .rail-text .rail-sub { display: none; }
   .stage-head, .stage-scroll { padding-inline: 1.15rem; }
   .dock { margin-inline: -1.15rem; padding-inline: 1.15rem; }
