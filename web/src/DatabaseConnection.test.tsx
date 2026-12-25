@@ -110,6 +110,25 @@ describe("DatabaseConnection", () => {
     );
   });
 
+  it("keeps Tab inside the databases dialog, and gives focus back on Escape (H14-2c2)", async () => {
+    stub(CONFIG);
+    render(<DatabaseConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Manage…" }));
+    const dialog = screen.getByRole("dialog", { name: "Databases" });
+    expect(within(dialog).getByRole("button", { name: "Done" })).toHaveFocus();
+    // Tab, then Shift+Tab, further than the dialog has controls: focus never leaves it (#593)
+    for (const shift of [false, true]) {
+      for (let press = 0; press < 20; press += 1) {
+        await userEvent.tab({ shift });
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      }
+    }
+    // Escape closes it and gives the cursor back to the button that opened it
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage…" })).toHaveFocus();
+  });
+
   it("tests one database from the modal and keeps the others' answers", async () => {
     stub(CONFIG);
     const fetchMock = vi.mocked(fetch);

@@ -97,6 +97,25 @@ describe("ProjectConfig", () => {
     expect(alerts[0]).toHaveTextContent("LITERATE_RUNTIME='x'");
   });
 
+  it("keeps Tab inside the budget dialog, and gives focus back on Escape (H14-2c2)", async () => {
+    stub(CONFIG, { runtime: "openai", model: "gpt-4.1", databases: ["arxiv"] });
+    render(<ProjectConfig slug="demo" person="dana" spent={2} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change budget…" }));
+    const dialog = screen.getByRole("dialog", { name: "Budget for this review" });
+    expect(within(dialog).getByLabelText("Budget (USD)")).toHaveFocus();
+    // Tab, then Shift+Tab, further than the dialog has controls: focus never leaves it (#593)
+    for (const shift of [false, true]) {
+      for (let press = 0; press < 20; press += 1) {
+        await userEvent.tab({ shift });
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      }
+    }
+    // Escape closes it and gives the cursor back to the button that opened it
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change budget…" })).toHaveFocus();
+  });
+
   it("sets the review's own budget, keeping its other choices", async () => {
     const puts = stub(CONFIG, { runtime: "openai", model: "gpt-4.1", databases: ["arxiv"] });
     render(<ProjectConfig slug="demo" person="dana" spent={2} />);

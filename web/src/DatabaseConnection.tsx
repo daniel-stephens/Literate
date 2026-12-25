@@ -4,6 +4,7 @@
 // server for this review (config.yaml); searches and citation lookups use only these databases.
 import { useEffect, useRef, useState } from "react";
 import { api, type ConnectorCheck, type ReviewConfig, type ServerConfig } from "./api";
+import Dialog from "./components/Dialog";
 import { DEFAULTS, announceConfig, connectorLabel, useReviewConfig } from "./reviewConfig";
 import { useCanAct } from "./access";
 
@@ -174,91 +175,73 @@ function DatabaseModal({
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
-  const closing = useRef(onClose);
-  useEffect(() => {
-    closing.current = onClose;
-  });
   // focus Done once when the modal opens; later renders (a test, a save) leave focus alone
   useEffect(() => {
     close.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closing.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal wide"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="db-modal-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id="db-modal-title">Databases</h2>
-        <p className="hint">
-          Searches and citation lookups use only the databases ticked here. One turned off, or one that
-          can't run, is recorded with its reason. Keys go in the server's <code>.env</code>; restart the
-          server after adding one.
-        </p>
-        {!named && <p className="error">Enter your name above to change which databases are used.</p>}
-        <ul className="connector-status">
-          {server.connectors.map((connector) => {
-            const result = checks[connector.name];
-            const on = inUse.includes(connector.name);
-            return (
-              <li key={connector.name} className={connector.ready ? "ready" : "missing"}>
-                <label className="connector-pick">
-                  <input
-                    type="checkbox"
-                    aria-label={`Use ${connectorLabel(connector.name)}`}
-                    checked={on}
-                    disabled={!canChange || (!connector.ready && !on)}
-                    onChange={(e) => onToggle(connector.name, e.target.checked)}
-                  />
-                  <span>
-                    <strong>{connectorLabel(connector.name)}</strong>
-                    {connector.ready ? (
-                      <span className="hint">Ready</span>
-                    ) : (
-                      <span className="hint reason" title={`Can't run here: ${connector.reason}`}>
-                        {`Can't run here: ${connector.reason}`}
-                      </span>
-                    )}
-                    {result && <CheckResult result={result} />}
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  className="secondary small connector-test"
-                  aria-label={`Test ${connectorLabel(connector.name)}`}
-                  disabled={testing.size > 0}
-                  onClick={() => onTest([connector.name])}
-                >
-                  {testing.has(connector.name) ? "Testing…" : "Test"}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="modal-actions">
-          <button type="button" className="secondary" disabled={testing.size > 0} onClick={() => onTest()}>
-            {testing.size > 0 ? "Testing…" : "Test all"}
+    <Dialog title="Databases" wide ownFocus onClose={onClose}>
+      <p className="hint">
+        Searches and citation lookups use only the databases ticked here. One turned off, or one that
+        can't run, is recorded with its reason. Keys go in the server's <code>.env</code>; restart the
+        server after adding one.
+      </p>
+      {!named && <p className="error">Enter your name above to change which databases are used.</p>}
+      <ul className="connector-status">
+        {server.connectors.map((connector) => {
+          const result = checks[connector.name];
+          const on = inUse.includes(connector.name);
+          return (
+            <li key={connector.name} className={connector.ready ? "ready" : "missing"}>
+              <label className="connector-pick">
+                <input
+                  type="checkbox"
+                  aria-label={`Use ${connectorLabel(connector.name)}`}
+                  checked={on}
+                  disabled={!canChange || (!connector.ready && !on)}
+                  onChange={(e) => onToggle(connector.name, e.target.checked)}
+                />
+                <span>
+                  <strong>{connectorLabel(connector.name)}</strong>
+                  {connector.ready ? (
+                    <span className="hint">Ready</span>
+                  ) : (
+                    <span className="hint reason" title={`Can't run here: ${connector.reason}`}>
+                      {`Can't run here: ${connector.reason}`}
+                    </span>
+                  )}
+                  {result && <CheckResult result={result} />}
+                </span>
+              </label>
+              <button
+                type="button"
+                className="secondary small connector-test"
+                aria-label={`Test ${connectorLabel(connector.name)}`}
+                disabled={testing.size > 0}
+                onClick={() => onTest([connector.name])}
+              >
+                {testing.has(connector.name) ? "Testing…" : "Test"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="modal-actions">
+        <button type="button" className="secondary" disabled={testing.size > 0} onClick={() => onTest()}>
+          {testing.size > 0 ? "Testing…" : "Test all"}
+        </button>
+        {!everyReady && (
+          <button type="button" className="secondary" disabled={!canChange} onClick={onUseEveryReady}>
+            Use every ready database
           </button>
-          {!everyReady && (
-            <button type="button" className="secondary" disabled={!canChange} onClick={onUseEveryReady}>
-              Use every ready database
-            </button>
-          )}
-          <span className="spacer" />
-          <button ref={close} type="button" onClick={onClose}>
-            Done
-          </button>
-        </div>
+        )}
+        <span className="spacer" />
+        <button ref={close} type="button" onClick={onClose}>
+          Done
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
