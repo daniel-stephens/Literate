@@ -179,6 +179,10 @@ def agent_before_reveal(store: Store, stage: str = FILTER) -> dict[str, Decision
     whatever send-backs came since; for a paper with no reveal yet, or whose verdict came only
     after the person decided, the first one. A re-screen after the reveal, including the re-run
     after a send-back, therefore never changes the comparison.
+
+    A first verdict given after the blind decision (:func:`record_verdict` logs its showing) may
+    already reflect the person's view: for example in a re-run after a send-back whose note names
+    the paper. It is still the one compared: the agent gave no verdict before it.
     """
     shown = reveals(store, stage)
     chosen: dict[str, Decision] = {}
@@ -257,6 +261,36 @@ def record_screens(store: Store, decisions: list[Decision]) -> list[Decision]:
             )
             shown[paper] = record.time
     return written
+
+
+def record_verdict(store: Store, decision: Decision) -> None:
+    """Append the screening agent's ``decision``, and in a two-reviewer review log its showing.
+
+    A verdict written on a paper the person has already decided blind is visible to them at once
+    (a paper the agent had not reached, or the re-run after a send-back voided a verdict unseen).
+    That first showing is a ``screening.revealed`` event like any other, by the agent, so every
+    first showing of a verdict is on record (#415). Nothing is logged when a reveal under the
+    criteria in force exists, or when no person has decided the paper blind.
+    """
+    store.append("decisions", decision)
+    if not is_dual(store):
+        return
+    stage, paper = decision.stage, decision.paper_id
+    if paper in reveals(store, stage) or paper not in blind_decisions(store, stage):
+        return
+    store.append(
+        "events",
+        Event(
+            kind=REVEALED,
+            stage=stage,
+            by=decision.by,
+            data={
+                "paper_id": paper,
+                "protocol_version": decision.protocol_version,
+                "after_blind_decision": True,
+            },
+        ),
+    )
 
 
 class Disagreement(BaseModel):
