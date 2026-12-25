@@ -101,8 +101,8 @@ export function Disagreements({
       <h3>Blind screening: you and the agent</h3>
       <p className="hint">
         You decided each paper without seeing the agent's verdict; the agent screened independently. The two are not
-        fully independent: the agent's screening guide learns from your labels. Where you differ, an adjudicator
-        settles it.
+        fully independent: a screening guide, if you adopt one, learns from your labels. Where you differ, an
+        adjudicator settles it.
       </p>
       <dl className="dual-figures" aria-label="Agreement figures">
         <div>

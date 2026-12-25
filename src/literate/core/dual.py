@@ -87,8 +87,8 @@ def screeners_text(reviewers: int, guide_adopted: bool = False) -> str:
     learns = (
         "the agent's screening guide learns from the same person's labels"
         if guide_adopted
-        else "one person and the agent screened, and no screening guide written from the "
-        "person's labels was adopted"
+        else "the second screener is the agent; no screening guide written from the person's "
+        "labels was adopted"
     )
     if reviewers == 2:
         return (

@@ -22,7 +22,6 @@ from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
 from literate.core.calibration import CalibrationReport, calibration_report
 from literate.core.dual import screeners_text
-from literate.core.guide import guide_was_adopted
 from literate.core.holdout import KAPPA_THRESHOLD, Check, checks
 from literate.core.prisma import Prisma, prisma
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -100,8 +99,6 @@ class _Facts(BaseModel):
 
     title: str
     settings: ReviewSettings
-    guide_adopted: bool = False
-    """A screening guide was adopted at some point (#444)."""
     protocol_version: int
     protocol: Protocol | None
     amendments: tuple[Amendment, ...]
@@ -166,7 +163,6 @@ def _facts(store: Store) -> _Facts:
     return _Facts(
         title=store.meta.name,
         settings=store.settings,
-        guide_adopted=guide_was_adopted(store),
         protocol_version=version,
         protocol=protocol,
         amendments=tuple(amendments(store)),
@@ -306,7 +302,7 @@ def _search(f: _Facts) -> _Filled:
 
 def _selection(f: _Facts) -> _Filled:
     s, screen = f.settings, f.counts.screening
-    who = screeners_text(s.reviewers, f.guide_adopted)
+    who = screeners_text(s.reviewers)  # PRISMA-ScR reviews have one reviewer: no guide claim
     text = (
         f"{who} Settings: the agent screens against the criteria but "
         f"{'may' if s.agent_may_exclude_alone else 'may not'} exclude a paper alone; people must "
