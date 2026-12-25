@@ -3,6 +3,33 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 14d (2026-12-25 afternoon, four lanes and an orchestrator)
+
+**Merged (25 PRs since the last table row, #748).**
+- **H14-1 is done:** the Scoping page's parts are tabs (#777).
+- **H14-2:** the last dialogs use Dialog (#757), and every stage page loads with useLoad (#765, #783, #786, #788, #794). The folder moves remain.
+- **Log-in limits** are counted per username and address, with a total per username (#709, on the owner's yes). It supersedes the 2026-12-23 decision on a single limit per username. A new setting: `LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME` (default 20).
+- **Demo walk-through fixes:** #771, #774, #778, #779, and #792, which fixed `main` after #769.
+- **Tech debt:** #754, #752, #759, #764, #767, #769, #782, #785, #789, #797, #798.
+- **The run-wide cap for live LLM calls is $50** (#805), raised from $25 by the owner.
+
+**Corrected.** The decision on plain-word queries (#704) and the decision on a person's own queries (#595) were dated 2026-12-26; both are 2026-12-25.
+
+**Open.**
+- UI: #808 (page code on demand, H14-3a), #811 (#572), #820, #821 (#395 R1-5, which needs #812). Then H14-2's folder moves, H14-4 and H14-3.
+- Pages (paused by the owner): #799 and #800 have changes requested; #802 is in review.
+- Quality: #806, #812 and #814 (#395); #809 and #810 (#415). #756 needs a Semantic Scholar API key.
+- Head-to-head (paused by the owner): the harness is not yet in the repository (#716).
+
+**needs-human.**
+- #703: the screening rule's gain is no larger than the run-to-run spread. Repeats cost about $15 to $20.
+- The Claude sign-in that reviews use ends between 2026-12-26 and 2026-12-29 (`claude auth login`).
+- Should the chat panel start hidden on Filter and Review?
+- Two-person blind screening (#562).
+- The AWS region, domain and SSH address.
+
+**Cost.** About **$21.50** of the $50 cap. No lane made a live call in this period. The cost tracker enforces only each run's `LITERATE_BUDGET_USD`; the run-wide total is kept by hand in this file.
+
 ## Run summary, session 14c (2026-12-25 day, four lanes in parallel)
 
 **Merged (42 PRs; #682, #690 and #698 also merged after session 14b).**
@@ -585,21 +612,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-25 12:32Z | #691 H13-7b | #731 | 2 | Pages session. A protocol page: every version, who did what to it, and what each stage did under it. | 21.30 |
-| 2026-12-25 12:41Z | #457 tech debt | #735 | 1 | Pages session. Test that a vanished export file closes the viewer. | 21.30 |
-| 2026-12-25 12:45Z | #308 #182 tech debt | #741 | 1 | Pages session. The Gather view's counts with no plan file left; deferred Gather page tests. | 21.30 |
-| 2026-12-25 12:45Z | #724 H9-1d5 | #725 | 2 | Pages session. The Scoping chat opens itself, confirms with a button, and shows quotes, why and example. | 21.30 |
-| 2026-12-25 12:49Z | #398 tech debt | #743 | 2 | Quality session. Full-text run counts from fulltext_counts; retrievals read once. | 21.30 |
-| 2026-12-25 12:56Z | #435 tech debt | #742 | 1 | Quality session. Non-finite and oversized number answers get a correction turn. | 21.30 |
-| 2026-12-25 13:02Z | #695 tech debt | #744 | 2 | Quality session. Replication eval keeps its finds, prints unjudged, and a real budget stop. | 21.30 |
-| 2026-12-25 13:07Z | #736 H14-2d0 | #745 | 2 | UI session. A component's styles next to the component: index.css first, Dialog.css as the example. | 21.30 |
-| 2026-12-25 13:10Z | #738 tech debt | #746 | 1 | Pages session. The evidence panel says why a check was refused. | 21.30 |
-| 2026-12-25 13:32Z | #243 tech debt | #750 | 1 | Pages session. Query edits survive a failed save; Approve queries waits for them. | 21.30 |
-| 2026-12-25 13:34Z | #728 H9-1d6 | #749 | 1 | Pages session. On the Scoping page the person edits a summary line or an earlier answer. | 21.30 |
-| 2026-12-25 13:42Z | #726 tech debt | #751 | 1 | UI session. The citation pressed stays clear of the stacked evidence panel. | 21.30 |
-| 2026-12-25 13:45Z | #414 tech debt | #753 | 1 | Pages session. A linked study's current primary report after a relink. | 21.30 |
-| 2026-12-25 13:54Z | #444 tech debt | #755 | 1 | Pages session. The screeners sentence, reporting-bias items and the certainty refusal say what is recorded. | 21.30 |
-| 2026-12-25 13:57Z | #704 query agent | #748 | 2 | Quality session. Semantic Scholar and Crossref queries are plain words. | 21.50 |
+| 2026-12-25 17:57Z | #791 fix | #792 | 1 | Pages session. Fix main: the registration form's on-record check reads the not-registered field. | 21.50 |
+| 2026-12-25 18:13Z | #781 H14-2 | #783 | 1 | UI session. The Full text page loads with useLoad. | 21.50 |
+| 2026-12-25 18:16Z | #787 H14-2 | #788 | 2 | UI session. The Review page loads with useLoad. | 21.50 |
+| 2026-12-25 18:17Z | #784 H14-2 | #786 | 1 | UI session. The Appraisal page loads with useLoad. | 21.50 |
+| 2026-12-25 18:21Z | #397 tech debt | #767 | 3 | Quality session. One index of the library per batch of uploads. | 21.50 |
+| 2026-12-25 18:26Z | #395 tech debt | #785 | 1 | Quality session. A missing criterion of the chosen categories gets a correction turn. | 21.50 |
+| 2026-12-25 18:40Z | #763 H14-1d | #777 | 2 | UI session. The Scoping page's parts as tabs: Protocol, Directions, Sources. H14-1 is done. | 21.50 |
+| 2026-12-25 18:41Z | #773 demo walk | #774 | 4 | Pages session. Approval readiness counts open blind-screening work; studies by title; the protocol page's back link. | 21.50 |
+| 2026-12-25 18:49Z | #197 tech debt | #789 | 1 | UI session. One request for the server's config per page. | 21.50 |
+| 2026-12-25 18:51Z | #546 log-in limits | #709 | 2 | Quality session. Log-in limits per username and address, with a bounded total per username. Merged on the owner's yes. | 21.50 |
+| 2026-12-25 18:54Z | #790 H14-2 | #794 | 1 | UI session. The Gather page loads with useLoad. | 21.50 |
+| 2026-12-25 18:55Z | #415 tech debt | #782 | 3 | Quality session. A two-reviewer review's agreement figures in methods.md are the Disagreements panel's. | 21.50 |
+| 2026-12-25 19:00Z | #804 chore | #805 | 1 | Lead. The run's live spending cap is $50, raised from $25 by the owner. | 21.50 |
+| 2026-12-25 19:07Z | #634 tech debt | #797 | 2 | UI session. One class for an attempt card's indent; no folder id on the stage page. | 21.50 |
+| 2026-12-25 19:32Z | #762 tech debt | #798 | 2 | UI session. The paper viewer keeps Tab inside and gives focus back; shared focus hooks. | 21.50 |
 
 ## Lead notes
 
