@@ -7,7 +7,7 @@ file's SHA-256, so the same bytes uploaded twice are one paper. Every outcome is
 paper. Ported in part from the prototype's ``documents/services/ingestion_service.py``.
 
 A PDF of a paper imported from a database export (H8-2) attaches to that record instead of becoming
-a new paper (:func:`Library.match`): the record gains the file and its page text, and an
+a new paper (:meth:`Library.match`): the record gains the file and its page text, and an
 ``ingest.attached`` event (not ``ingest.done``: PRISMA does not count it as a new record) names the
 ``import_run_id`` and the ``upload_id`` the bytes would have had.
 """

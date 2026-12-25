@@ -355,13 +355,7 @@ def test_a_record_that_cannot_be_read_fails_every_ingest_job_of_the_batch(
     ids = sorted(flow.store.list_papers())
     by_doi = {flow.store.read_paper(i).doi: i for i in ids}
     target = by_doi["10.5555/eml.2022.0011"]
-    bad = (
-        next(i for i in ids if i != target and ids.index(i) < ids.index(target))
-        if (ids.index(target) > 0)
-        else None
-    )
-    if bad is None:  # the target sorts first: break the record after it and upload it second
-        bad = ids[1]
+    bad = ids[0] if ids[0] != target else ids[1]  # either way a partial index would go wrong
     other = _pdf(tmp_path, "a-other.pdf", ["A Paper No Database Returned", "Ann", "Abstract", "T."])
     match = _pdf(
         tmp_path,
