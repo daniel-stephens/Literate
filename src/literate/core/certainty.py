@@ -60,19 +60,21 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=2000, pattern=r
 _RANDOMIZED = re.compile(
     r"\brandomi[sz]ed\s+(controlled\s+)?(trial|experiment|study)\b|\brcts?\b", re.IGNORECASE
 )
-_UNRELATED = r"(?!inferiority\b|blind\b|blinded\b|masked\b)"
+_UNRELATED = r"(?!inferiority\b|blind\w*\b|mask\w*\b|placebo\b)"
 """Words a negation may go with that say nothing about randomization: a "non-inferiority" or a
 "non-blinded" randomized trial is still randomized."""
 _DOUBTED = re.compile(
-    # a negated "randomized"/"randomization", with up to four words between, in one clause:
-    # "not randomized", "quasi-randomised", "not a double-blind randomized trial"
-    rf"\b(non|not|quasi|pseudo)\b[\s-]*{_UNRELATED}(?:\w+[\s-]+){{0,4}}randomi[sz]"
-    # the same for the abbreviation: "non-RCT", "not an RCT"
-    rf"|\b(non|not|quasi|pseudo)\b[\s-]*{_UNRELATED}(?:\w+[\s-]+){{0,4}}rcts?\b"
-    r"|\bunrandomi[sz]ed\b|\bno\s+randomi[sz]"
-    r"|\b(no|without|lacking)\s+(?:\w+\s+)?randomi[sz]ation\b"
-    r"|\brandomi[sz]ation\s+(?:was\s+|is\s+)?(unclear|not|absent|failed|inadequate)\b"
-    r"|\bunclear\b[^,;:.()]*\b(randomi[sz]|rcts?\b)",
+    # a negation before any word of randomization or "RCT", with up to five words between and no
+    # punctuation: "not randomized", "quasi-random allocation", "not randomly assigned",
+    # "no RCT", "not a prospective double-blind randomized trial"
+    r"\b(non|not|no|never|quasi|pseudo|without|lacking|unclear)\b[\s-]*"
+    rf"{_UNRELATED}(?:\w+[\s-]+){{0,5}}(random\w*|rcts?\b)"
+    r"|\bunrandom\w*"
+    r"|\bquasi[\s-]*experiment"
+    # the randomization itself doubted just after it is named: "randomization unclear",
+    # "randomization procedure unclear", "randomization was not reported"
+    r"|\brandomi[sz]ation(?:\s+(?!and\b|but\b|with\b)\w+){0,3}\s+"
+    r"(unclear|not|absent|failed|inadequate|unreported|unknown|doubtful)\b",
     re.IGNORECASE,
 )
 """The design's own randomization negated or called into doubt, anywhere in its text. It errs on

@@ -349,6 +349,21 @@ def test_a_failed_plan_run_writes_only_its_reason(
         ({"a": "cohort study, not a double-blind randomized trial"}, "low"),
         ({"a": "not a prospective double-blind randomized controlled trial"}, "low"),
         ({"a": "unrandomised controlled trial, later reported as an RCT"}, "low"),
+        # "random", "randomly", "no RCT" and quasi-experiments
+        ({"a": "RCT; participants were not randomly assigned"}, "low"),
+        ({"a": "RCT (quasi-random allocation)"}, "low"),
+        ({"a": "randomized controlled trial with non-random allocation"}, "low"),
+        ({"a": "randomized controlled trial, allocation not random"}, "low"),
+        ({"a": "cohort study, no RCT"}, "low"),
+        ({"a": "controlled trial without an RCT design"}, "low"),
+        ({"a": "quasi-experimental study, compared with an earlier RCT"}, "low"),
+        ({"a": "quasi-experimental study compared with an RCT"}, "low"),
+        # the randomization doubted a word or two after it is named
+        ({"a": "RCT; randomization procedure unclear"}, "low"),
+        ({"a": "RCT, method of randomization unclear"}, "low"),
+        ({"a": "RCT, randomization was not reported"}, "low"),
+        ({"a": "RCT without blinding"}, "high"),
+        ({"a": "RCT, no placebo and no blinding of assessors"}, "high"),
         # negations that go with another word
         ({"a": "non-inferiority randomized controlled trial"}, "high"),
         ({"a": "non-blinded randomized trial"}, "high"),
