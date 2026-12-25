@@ -8,21 +8,26 @@ an end-of-run summary before stopping (AGENTS.md §9).
 **What the owner asked.** Run the app against published reviews in different fields, score it with an
 independent judge, and improve it until the scores are high.
 
-**Live spend: $10.05 in this session, not counted in the figures below. With session 14b's $11.24
-the total is about $21.30 of the $25 cap: about $3.70 is left for every session together.**
+**Live spend: about $10.05 in this session, not counted in the figures below. With the project's
+running total of $11.24 recorded at the end of session 14b, the total is about $21.30 of the $25 cap:
+about $3.70 is left for every session together. The next row of the Merged PRs table starts from
+$21.30, not from the $11.24 its last row shows.**
 
-**Findings (one run each, 5 to 57 papers per review; a first reading, not a measurement).**
+**Findings (5 to 57 papers per review; a first reading, not a measurement).** The headline figures
+are one run each on `main` as it was on 2026-12-25 (screening at `db91818`, extraction after #665).
 - Three published reviews as answer keys: computing (Mohamed et al., arXiv:2507.03156), health (Mu et al.
   2026) and economics (Croak et al. 2025). `gpt-4.1-mini`, no human help.
 - Screening, both stages: 25 of 26 included studies kept; kappa against the review 0.51 (computing) and
-  0.55 (economics), where two human screeners reach about 0.77. The full-text agent alone drops only
-  13 to 21 of 40 excluded papers.
+  0.55 (economics), where two human screeners reach about 0.77 at full text (Hanegraaf et al. 2024, BMJ
+  Open). No kappa for health: only its included papers could be downloaded. The full-text agent alone
+  drops only 13 to 21 of 40 excluded papers, over three runs with different prompts.
 - Extraction: 60% (computing) and 71% (health) of data elements match the review's table; human
-  extractors are at about 85 to 89%.
+  extractors are at about 85 to 89% (Gartlehner et al., AI-assisted against human-only extraction; a
+  single extractor errs on about 15 to 18% of elements). Not run on economics, to keep within the cap.
 - Synthesis: an independent judge (a fresh `claude -p`, no tools, both orders, not told which is which)
   preferred the published review's findings on every dimension.
-- A run of two nearly identical screening prompts gave kappa 0.70 and 0.57 on the same papers: single
-  runs cannot show a gain of that size.
+- Two runs of #703's rule, in its first and its reworded form, gave kappa 0.70 and 0.57 on the same
+  papers: single runs cannot show a gain of that size.
 
 **Open.**
 - #713 (#712): the synthesis states findings with counts and detail, and can make a call per question
@@ -33,6 +38,9 @@ the total is about $21.30 of the $25 cap: about $3.70 is left for every session 
 **Needs the owner.** The spending cap (repeats cost $15 to $20); PDFs of the papers publishers would not
 serve to a script; a person's blind ratings of about 30 judged answers; whether to try a stronger model
 for full-text screening.
+
+**Next.** #713 through review; the harness into the repository (#716); the lanes' own next items are in
+session 14b's summary below.
 
 **Where it is.** The harness, answer keys and results are in `.run/h2h/` of the main checkout
 (git-ignored, not yet in the repository); the write-up for the owner is a shared doc.
