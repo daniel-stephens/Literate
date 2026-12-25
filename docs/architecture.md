@@ -1995,6 +1995,31 @@ are still scored. `literate eval-pdfs [--out FILE]` (`make eval-pdfs`) writes `P
 `eval/results/<UTC date>-pdfs.json` and exits 1 when a file that was read fails;
 `scripts/make_eval_pdfs.py [folder]` writes the fixtures and their truth to look at.
 
+## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d1)
+
+`run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, max_usd=)` measures, on
+published systematic reviews, the share of their included studies the app *finds*. A review is a
+SYNERGY v1.0 dataset (CC-BY 4.0): `eval/replication/<key>.yaml` (a `Review`: key, citation, data
+source and a protocol paraphrased from the paper, `load_review`) and `eval/replication/<key>.jsonl`
+(`Record`s: OpenAlex id, DOI, title, abstract, year, included). `fetch_review(key, folder)` writes
+the records from the Dataverse API (`labels.csv` and the OpenAlex works in `works_*.zip`, parsed by
+`parse_synergy`, which rebuilds each abstract from its inverted index); the files are git-ignored,
+and the fetch makes no request once the file is there. The defaults are `REVIEWS`
+(`Radjenovic_2013`, `Hall_2012`).
+
+The run refuses as `run_search_evals` does (auto-approve and `LITERATE_SEARCH=on`), and also when a
+review's records are missing or a project `<slug>-<key>` exists. It first builds each review's
+project in a temporary folder and records the H13-5 estimate of its `gather.search` run; when the
+high end of the total is above `max_usd` (default `DEFAULT_MAX_USD`, $1.00) it refuses with nothing
+written. Then, per review, a project with the protocol adopted as written and an empty library (no
+included study is a seed) runs `run_query_agent` with offline connectors (`eval_search._offline`),
+and `offline_recall` over the included studies' titles and abstracts gives `finds` and `missed`.
+The reviews share one budget (`LITERATE_BUDGET_USD`); a failure stops the run with the reviews that
+finished. `literate eval-replication [--reviews K1,K2] [--max-usd X]` writes `ReplicationResult`
+to `eval/results/<UTC date>-<slug>.json` and exits 1 when the run stopped; `--fetch` only fetches.
+The keeps and combined shares (screening the included studies and a sample of the excluded ones)
+are #657.
+
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
 `checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)

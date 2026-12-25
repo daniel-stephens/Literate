@@ -554,15 +554,17 @@ VENDOR_SDKS = re.compile(r"^\s*(import|from)\s+(openai|anthropic|claude_agent_sd
 # store.py (SPEC §3.1); writes elsewhere (eval results, exports to a user path) need an entry.
 ALLOWED_WRITERS = {
     "literate/core/store.py",
+    "literate/eval_replication.py",
     "literate/evaluation.py",
     "literate/runtime/codex_adapter.py",
     "literate/runtime/mcp_server.py",
     "literate_server/store/postgres.py",
 }
 """The stores own project folders and the file volume (the Postgres store, H10-3); the eval writes
-its result under ``eval/results/``, the MCP server the submitted output to the file its parent
-process names, and the codex adapter the output schema to a temporary directory outside the
-project."""
+its result under ``eval/results/`` (the replication eval also the records it fetches under
+``eval/replication/``, and estimates on throwaway projects in a temporary folder), the MCP server
+the submitted output to the file its parent process names, and the codex adapter the output schema
+to a temporary directory outside the project."""
 
 
 @pytest.mark.parametrize(

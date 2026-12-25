@@ -1,0 +1,38 @@
+# The replication eval's review (H13-13d): the question and criteria are paraphrased from the
+# published review (its abstract and its inclusion and exclusion criteria, section 3), not quoted.
+key: Hall_2012
+citation: >-
+  Hall, T., Beecham, S., Bowes, D., Gray, D. and Counsell, S. (2012). A Systematic Literature
+  Review on Fault Prediction Performance in Software Engineering. IEEE Transactions on Software
+  Engineering 38(6), 1276-1304. doi:10.1109/TSE.2011.103
+source: >-
+  SYNERGY v1.0 (asreview/synergy-dataset, CC-BY 4.0; Dataverse doi:10.34894/HE6NAQ), labels from
+  Yu, Kraft and Menzies (2018), doi:10.5281/zenodo.1162952; 8793 records, 104 included.
+protocol:
+  review_question: How do the context of fault prediction models, the independent variables they
+    use and the modelling techniques applied influence the performance of models that predict
+    where faults occur in software code (studies published January 2000 to December 2010)?
+  questions:
+  - id: Q1
+    text: In what context (system, language, application domain, size, maturity) was the model built?
+    answer_type: text
+  - id: Q2
+    text: Which independent variables (for example static code, process or change metrics) does the model use?
+    answer_type: text
+  - id: Q3
+    text: Which modelling technique does the model use, and how is its performance reported?
+    answer_type: text
+  inclusion:
+  - id: I1
+    text: The paper is an empirical study.
+  - id: I2
+    text: The paper focuses on predicting faults in units of a software system (for example files, classes or modules).
+  - id: I3
+    text: Faults in code are the main output (the dependent variable) of the prediction.
+  exclusion:
+  - id: E1
+    text: The paper is about testing, fault injection, inspections, reliability modelling, aspects, effort estimation, debugging, memory leakage, nano-computing or fault tolerance rather than fault prediction.
+  - id: E2
+    text: The paper is about detecting or locating known individual faults, not predicting where faults will occur.
+  - id: E3
+    text: The paper was published before 2000 or after 2010, or is not written in English.
