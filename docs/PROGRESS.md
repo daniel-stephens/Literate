@@ -3,6 +3,38 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 14b (2026-12-25 morning, four sessions in parallel lanes)
+
+**Merged (12 PRs, 9 from the other sessions).**
+- **H13 is done.** The replication eval runs on two SYNERGY software-engineering reviews (#671, #688).
+- **Quality session:**
+  - unfound quotes fell from 26% to 6% (#665);
+  - the review cost estimate now matches real runs (#670);
+  - tech debt #577, #631, #638 and #649, and the flaky PDF fixture (#674, #676, #684, #686).
+- **UI session:** the router is wired in (#664), and the layout frame is in place (#680).
+- **Pages session:** the scoping chat starts itself, and the agent checks it understood before asking on (#662, #673).
+
+**Eval findings, for the owner.**
+- Replication: on the old query prompt, the drafted queries matched only 2% to 17% of the reviews' included studies. Screening kept 98% and 89% of them, with 0 papers unjudged.
+- The recall-first query prompt (#683, in review) finds 70% to 99% across seeds, at the cost of broader plans. The Lead chose recall over narrowness (`decisions/678.md`); the owner can reverse it.
+
+**Learned.** Four sessions on one machine overload it: local e2e times out about one run in two, and Docker ran out of network address pools. CI is the clean run, and each session removes only its own unused networks. A failure must never be counted as a decision: unjudged papers are now reported apart from the papers screening dropped.
+
+**Open.**
+- Quality session: #683 (query agent), then over-long queries and older tech debt.
+- UI session: #693 (the chat as a right-hand panel), then H14-2.
+- Pages session: #687 and #672 (the rest of H9-1d), #682 and #679 (H13-3), #689 (H13-7a).
+
+**Next.** H13-3 (the progress bar), H14-1c2 (the chat panel), H14-2 (the data layer).
+
+**needs-human.**
+- The Claude sign-in that reviews use ends between 2026-12-26 and 2026-12-29 (`claude auth login`).
+- Should the chat panel start hidden on Filter and Review?
+- Two-person blind screening (#562).
+- The AWS region, domain and SSH address.
+
+**Cost.** **$11.24** of the $25 cap.
+
 ## Run summary, session 14 (2026-12-25, early, with three other sessions)
 
 **Merged (7 PRs, one from the UI session).** H13-13's evals, all but replication:
@@ -471,21 +503,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-24 16:51Z | #618 H13-6b2 | #620 | 1 | Model check job and routes; NUL refused before writing. | 8.94 |
-| 2026-12-24 17:13Z | #594 H13-9a | #596 | 6 | Second session. A measured miss rate. | 8.94 |
-| 2026-12-24 17:41Z | #601 H13-9b | #625 | 2 | Second session. Miss-rate check on the Filter page. | 8.94 |
-| 2026-12-24 18:09Z | #622 H13-6c1 | #623 | 3 | Connections dialog; data-use keeps every host a check sent papers to. | 8.94 |
-| 2026-12-24 19:00Z | #628 H13-6c2a | #626 | 2 | Name or clear a connection for the review. | 8.94 |
-| 2026-12-24 19:00Z | #624 H13-6c2b | #627 | 1 | Check a model from the Filter page. | 8.94 |
-| 2026-12-24 19:52Z | #629 H13-4a | #630 | 1 | Attempts on the server; a reviewer's attempt drops the owner's connection. | 8.94 |
-| 2026-12-24 20:40Z | #632 H13-4b | #633 | 1 | Attempts in the web UI. | 8.94 |
-| 2026-12-24 21:16Z | #636 chore | #637 | 1 | Pin rpds-py: its 2026.12.2 stubs broke mypy on every branch (#639 lifts it). | 8.94 |
-| 2026-12-24 22:54Z | #642 H13-13a1 | #641 | 2 | Eval helpers: planted instructions, a coin-flip weak model, cost-in-range. | 8.94 |
-| 2026-12-24 23:25Z | #640 H13-13a | #643 | 1 | `make eval-features`. Live: planted instructions pass; model check and cost estimate fail narrowly. | 9.07 |
-| 2026-12-25 00:12Z | #647 H13-13b1 | #646 | 1 | `make eval-search`, query half. Live: the left-out perspective was not named. | 9.09 |
 | 2026-12-25 00:48Z | #645 H13-13b2 | #648 | 2 | Gap eval: planted gap found, 0 false gaps, but the full set raises it too. | 9.09 |
 | 2026-12-25 01:27Z | #589 H14-1a | #650 | 1 | UI session. The route table and the router, the H14-1 contract. | 9.09 |
 | 2026-12-25 02:05Z | #651 H13-13c | #652 | 1 | Claims and difficult-PDF evals. Live: 26% of quotes not found (fails 10%); PDFs all 1.0. Review estimate ~3× low. | 9.47 |
+| 2026-12-25 02:50Z | #655 H9-1d1 | #662 | 1 | Pages session. The scoping chat starts itself; Explore reads it. | 9.47 |
+| 2026-12-25 03:04Z | #654 H14-1b | #664 | 2 | UI session. An address per review and stage. Unblocks H13-3/7/8. | 9.47 |
+| 2026-12-25 03:13Z | #656 quotes | #665 | 3 | Quality session. Unfound quotes 26% → 6% (one-passage quotes, a repair run). | 9.96 |
+| 2026-12-25 03:13Z | #666 estimate | #670 | 1 | Quality session. The review estimate is sized from the papers' text; real runs now fall inside it. | 9.96 |
+| 2026-12-25 03:19Z | #663 H13-13d1 | #671 | 1 | Replication eval, finds: 17% and 9% of the reviews' studies on the old query prompt. | 9.97 |
+| 2026-12-25 03:48Z | #660 H9-1d2 | #673 | 2 | Pages session. The scoping agent checks it understood before asking on. | 9.97 |
+| 2026-12-25 03:26Z | #638 tech debt | #674 | 1 | Quality session. Decision notes collect oldest first; #649 too. | 9.97 |
+| 2026-12-25 03:53Z | #631 tech debt | #676 | 1 | Quality session. Attempts find every maker in one query. | 9.97 |
+| 2026-12-25 04:11Z | #685 bug | #686 | 1 | Quality session. The flaky scan fixture: fixed PDF dates. | 10.12 |
+| 2026-12-25 04:26Z | #577 tech debt | #684 | 1 | Quality session. Every project keeps an active owner; admin logouts recorded. | 10.12 |
+| 2026-12-25 04:40Z | #667 H14-1c1 | #680 | 2 | UI session. The layout frame: header, facts band, stages down the left. | 10.12 |
+| 2026-12-25 04:43Z | #657 H13-13d2 | #688 | 2 | Replication eval, keeps: 98% and 89% of included studies kept, 0 unjudged. H13 done. | 11.24 |
 
 ## Lead notes
 

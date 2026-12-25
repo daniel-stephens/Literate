@@ -32,7 +32,8 @@ items:
     title: "The scoping interview rework, with Explore reading the chat"
     milestone: H9
     depends_on: []
-    status: todo
+    status: open
+    issue: 655
   - id: H9-2
     title: "Counts agree everywhere"
     milestone: H9
@@ -257,7 +258,8 @@ items:
     title: "A progress bar on every stage page"
     milestone: H13
     depends_on: [H14-1]
-    status: todo
+    status: open
+    issue: 677
   - id: H13-4
     title: "Attempts: save, branch and return"
     milestone: H13
@@ -285,7 +287,8 @@ items:
     title: "A protocol page across every stage"
     milestone: H13
     depends_on: [H14-1]
-    status: todo
+    status: open
+    issue: 689
   - id: H13-8
     title: "A metadata view of the gathered papers"
     milestone: H13
@@ -324,8 +327,9 @@ items:
     title: "The replication and planted-instructions evals"
     milestone: H13
     depends_on: [H13-1, H13-10]
-    status: open
+    status: done
     issue: 657
+    pr: 688
   - id: H14-1
     title: "Real routes and one fixed layout"
     milestone: H14

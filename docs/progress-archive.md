@@ -235,3 +235,15 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-24 15:03Z | #612 H13-2b | #613 | 1 | Second session. Gap analysis on the Gather page. | 8.94 |
 | 2026-12-24 15:22Z | #609 H13-6a2 | #614 | 2 | A project runs on its owner's connection; local base URL address-checked. | 8.94 |
 | 2026-12-24 16:07Z | #616 H13-6b1 | #619 | 2 | Model check core; split from the routes. Unjudged papers left out of kappa. | 8.94 |
+| 2026-12-24 16:51Z | #618 H13-6b2 | #620 | 1 | Model check job and routes; NUL refused before writing. | 8.94 |
+| 2026-12-24 17:13Z | #594 H13-9a | #596 | 6 | Second session. A measured miss rate. | 8.94 |
+| 2026-12-24 17:41Z | #601 H13-9b | #625 | 2 | Second session. Miss-rate check on the Filter page. | 8.94 |
+| 2026-12-24 18:09Z | #622 H13-6c1 | #623 | 3 | Connections dialog; data-use keeps every host a check sent papers to. | 8.94 |
+| 2026-12-24 19:00Z | #628 H13-6c2a | #626 | 2 | Name or clear a connection for the review. | 8.94 |
+| 2026-12-24 19:00Z | #624 H13-6c2b | #627 | 1 | Check a model from the Filter page. | 8.94 |
+| 2026-12-24 19:52Z | #629 H13-4a | #630 | 1 | Attempts on the server; a reviewer's attempt drops the owner's connection. | 8.94 |
+| 2026-12-24 20:40Z | #632 H13-4b | #633 | 1 | Attempts in the web UI. | 8.94 |
+| 2026-12-24 21:16Z | #636 chore | #637 | 1 | Pin rpds-py: its 2026.12.2 stubs broke mypy on every branch (#639 lifts it). | 8.94 |
+| 2026-12-24 22:54Z | #642 H13-13a1 | #641 | 2 | Eval helpers: planted instructions, a coin-flip weak model, cost-in-range. | 8.94 |
+| 2026-12-24 23:25Z | #640 H13-13a | #643 | 1 | `make eval-features`. Live: planted instructions pass; model check and cost estimate fail narrowly. | 9.07 |
+| 2026-12-25 00:12Z | #647 H13-13b1 | #646 | 1 | `make eval-search`, query half. Live: the left-out perspective was not named. | 9.09 |
