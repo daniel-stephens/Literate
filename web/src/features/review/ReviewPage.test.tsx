@@ -1,11 +1,11 @@
-import { asReadOnlyMember } from "./readOnlyMember.testing";
-import { tabStops } from "./components/focus";
+import { asReadOnlyMember } from "../../readOnlyMember.testing";
+import { tabStops } from "../../components/focus";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReviewPage from "./ReviewPage";
-import StageView from "./StageView";
-import type { ProjectStatus } from "./api";
+import StageView from "../../StageView";
+import type { ProjectStatus } from "../../api";
 
 function status(state: ProjectStatus["status"], role?: ProjectStatus["role"]): ProjectStatus {
   return {

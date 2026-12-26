@@ -4,17 +4,17 @@
 // A cell opens the evidence panel: the quote highlighted in the paper's
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
-import { useCanAct, cannot } from "./access";
+import { useCanAct, cannot } from "../../access";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useVisibleRows } from "./components/visibleRows";
-import { api, type ProjectStatus } from "./api";
+import { useVisibleRows } from "../../components/visibleRows";
+import { api, type ProjectStatus } from "../../api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
-import { Working } from "./PaperUpload";
+import { Working } from "../../PaperUpload";
 import PaperReview from "./PaperReview";
-import { CostEstimate } from "./CostEstimate";
-import { useLoad } from "./data/useLoad";
-import { useJob } from "./useJob";
-import { Blockers, Chips, Steps, count, typing } from "./Workbench";
+import { CostEstimate } from "../../CostEstimate";
+import { useLoad } from "../../data/useLoad";
+import { useJob } from "../../useJob";
+import { Blockers, Chips, Steps, count, typing } from "../../Workbench";
 import {
   CHECK_WORDS,
   REVIEW_CHIPS,
@@ -27,7 +27,7 @@ import {
   type ReviewChip,
   type ReviewFacts,
   type ReviewRow,
-} from "./reviewView";
+} from "../../reviewView";
 
 interface Props {
   slug: string;

@@ -1,11 +1,11 @@
-import { asReadOnlyMember } from "./readOnlyMember.testing";
+import { asReadOnlyMember } from "../../readOnlyMember.testing";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CHECK_WORDS } from "./reviewView";
+import { CHECK_WORDS } from "../../reviewView";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AppraisalPage from "./AppraisalPage";
-import StageView from "./StageView";
-import type { ProjectStatus } from "./api";
+import StageView from "../../StageView";
+import type { ProjectStatus } from "../../api";
 
 const CHECKPOINTS = ["project", "scoping", "gather.upload", "filter", "filter.fulltext", "review", "appraisal", "synthesis"];
 

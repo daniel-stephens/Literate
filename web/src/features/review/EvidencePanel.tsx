@@ -4,11 +4,11 @@
 // can become the quote) or marks it not reported. The highlight is display only: the badge shows
 // the server's quote check, which is the record.
 import { useEffect, useRef, useState } from "react";
-import { cannot } from "./access";
-import { api, type Paper } from "./api";
-import { TabEdge, useFocusBackAcross, useTabInside } from "./components/focus";
-import PaperSource from "./PaperSource";
-import { CHECK_HELP, CHECK_WORDS, type AnswerFact, type Question } from "./reviewView";
+import { cannot } from "../../access";
+import { api, type Paper } from "../../api";
+import { TabEdge, useFocusBackAcross, useTabInside } from "../../components/focus";
+import PaperSource from "../../PaperSource";
+import { CHECK_HELP, CHECK_WORDS, type AnswerFact, type Question } from "../../reviewView";
 
 export interface AnswerInput {
   found: boolean;

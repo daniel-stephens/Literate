@@ -8,9 +8,9 @@
 // An item the agent could not judge (H8-10) is a "Needs you" cell that opens straight on the
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
 import "./AppraisalPage.css";
-import { useCanAct, cannot } from "./access";
+import { useCanAct, cannot } from "../../access";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useVisibleRows } from "./components/visibleRows";
+import { useVisibleRows } from "../../components/visibleRows";
 import {
   api,
   type AppraisalCriterion,
@@ -20,15 +20,15 @@ import {
   type AppraisalTool,
   type Paper,
   type ProjectStatus,
-} from "./api";
-import { TabEdge, useFocusBackAcross, useTabInside } from "./components/focus";
-import PaperSource from "./PaperSource";
-import { Working } from "./PaperUpload";
-import { CHECK_HELP, CHECK_WORDS, type AnswerFact } from "./reviewView";
-import { CostEstimate } from "./CostEstimate";
-import { useLoad } from "./data/useLoad";
-import { useJob } from "./useJob";
-import { Blockers, Steps, count, typing } from "./Workbench";
+} from "../../api";
+import { TabEdge, useFocusBackAcross, useTabInside } from "../../components/focus";
+import PaperSource from "../../PaperSource";
+import { Working } from "../../PaperUpload";
+import { CHECK_HELP, CHECK_WORDS, type AnswerFact } from "../../reviewView";
+import { CostEstimate } from "../../CostEstimate";
+import { useLoad } from "../../data/useLoad";
+import { useJob } from "../../useJob";
+import { Blockers, Steps, count, typing } from "../../Workbench";
 
 interface Props {
   slug: string;

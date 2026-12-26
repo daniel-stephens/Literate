@@ -45,8 +45,8 @@ import {
 // pages, where a review starts, come with the app.
 const GatherPage = onDemand(() => import("./GatherPage"));
 const FilterSteps = onDemand(async () => ({ default: (await import("./features/filter/FulltextPage")).FilterSteps }));
-const ReviewPage = onDemand(() => import("./ReviewPage"));
-const AppraisalPage = onDemand(() => import("./AppraisalPage"));
+const ReviewPage = onDemand(() => import("./features/review/ReviewPage"));
+const AppraisalPage = onDemand(() => import("./features/appraisal/AppraisalPage"));
 const SynthesisPage = onDemand(() => import("./features/synthesis/SynthesisPage"));
 const ReportsPanel = onDemand(() => import("./features/synthesis/ReportsPanel"));
 
