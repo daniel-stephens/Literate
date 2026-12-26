@@ -1,8 +1,9 @@
 # Literate
 
-The engine for LITERATE, an end-to-end literature review agent: a pipeline of six stages (scoping, gather,
-filter, review, synthesis), each drafted by an agent and approved by a person, with every decision, quote
-and cost saved to the project folder.
+The engine for LITERATE, an end-to-end literature review agent: a pipeline of stages (scoping, gather,
+filter, review, synthesis, and appraisal in a systematic review), each approved by a person, with an
+agent drafting where there is something to draft, and every decision, quote and cost saved to the
+project folder.
 
 ## Quick start (researchers)
 
@@ -10,20 +11,24 @@ A scoping review in the web UI, from a question to a report you can cite. You de
 step; the agents draft, and nothing moves on until you approve it.
 
 1. **Start the app.** `make setup` once, then `make web` (it needs Docker running, for Postgres and
-   Redis), and open the address it prints (usually http://localhost:5173). Log in, and create a project: every decision is recorded under
-   your account's name, shown in the header. The Project page shows the LLM in use and the spending so far.
+   Redis), and open the address it prints (usually http://localhost:5173). Log in, and create a
+   project: every decision is recorded under your account's name, shown in the header. The band
+   under it says where the review is ("Scoping · waiting for you"), and the Project page shows the
+   LLM in use and the spending so far. The agent's chat is beside every page; on Filter and Review,
+   where the page needs the width, it starts hidden and **Chat** opens it.
 2. **Scoping: the protocol.** Describe your review in the chat; the agent asks a few questions,
    then **Draft the protocol** writes the research questions, what to extract from each paper, and
    the inclusion and exclusion criteria. Edit it with **Edit protocol** or send it back. Before
    you approve, **Try the criteria on your papers**: the filter agent screens the papers you
    uploaded against the draft criteria (nothing is recorded), so a criterion that would exclude
    your own papers shows up now, not after screening.
-3. **Gather: your papers.** Upload the PDFs (or add them on the Project or Scoping page). On a
-   server set up with database search (`LITERATE_SEARCH=on`, as `docs/DEPLOY.md` sets it), **Next:
-   search the databases** goes on, with or without uploaded papers: the agent drafts the queries
-   and keywords from your questions and names the perspectives they miss; you edit them, add your
-   own, approve them, and approve the results. Where search is off (the default when you run it
-   yourself), papers come in by upload only and **Next: screen the papers** approves the library.
+3. **Gather: your papers.** Upload the PDFs (or add them on the Project page, or under Scoping's
+   **Sources** tab). On a server set up with database search (`LITERATE_SEARCH=on`, as
+   `docs/DEPLOY.md` sets it), **Next: search the databases** goes on, with or without uploaded
+   papers: the agent drafts the queries and keywords from your questions and names the perspectives
+   they miss; you edit them, add your own, approve them, and approve the results. Where search is
+   off (the default when you run it yourself), papers come in by upload only and **Next: screen the
+   papers** approves the library.
 4. **Filter: screening, and earning trust.**
    - Label the calibration papers yourself: Include, Exclude or Unsure, the criteria it rests on
      and a reason, and optionally **Your note** on what tipped it. You never see the agent's
