@@ -341,7 +341,9 @@ _DRAFTED_SHAPES: list[dict[str, Any]] = [
         {
             "type": "object",
             "properties": {"text": _TEXT, "answer_type": {"type": "string", "enum": ["text"]}},
-            "required": ["text", "answer_type"],
+            # a gap question is always text, so a draft that leaves the type out is not refused
+            # for it (#559): it was one of the reasons scoping failed in the live eval
+            "required": ["text"],
             "additionalProperties": False,
         },
         ["gap"],
@@ -483,7 +485,7 @@ def protocol_from_output(output: Any) -> Protocol:
         {
             "id": f"Q{n}",
             "text": q["text"],
-            "answer_type": q["answer_type"],
+            "answer_type": q.get("answer_type", "text"),  # only a gap question may leave it out
             "categories": q.get("categories", []),
             "kind": q["kind"],
             "serves": q["serves"],
