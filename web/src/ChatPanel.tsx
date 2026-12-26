@@ -185,12 +185,15 @@ export default function ChatPanel({
     scoping && pending && canWrite && !sending && jobId === null && messages[messages.length - 1]?.role === "agent";
 
   const showing = !hidden;
+  const placeKnown = place !== null;
   useEffect(() => {
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
     // the yes / not quite buttons come from another read than the messages: scroll for them too
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
-  }, [showing, messages.length, jobId, askToConfirm]);
+    // the list is drawn only once the review's stage is known, which may come after the
+    // messages: scroll then too, or a reloaded page opens the chat at its first message (#858)
+  }, [showing, messages.length, jobId, askToConfirm, placeKnown]);
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {

@@ -308,6 +308,26 @@ describe("ChatPanel", () => {
     expect(screen.getByPlaceholderText("Say what this review should cover, or answer the agent")).toBeInTheDocument();
   });
 
+  it("opens at the latest message when the review's stage is known only after the messages (#858)", async () => {
+    history = [message("agent", "First."), message("user", "Second."), message("agent", "Latest.")];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release: () => void = () => {};
+    const later = new Promise<void>((done) => (release = done));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/projects/demo") && (init?.method ?? "GET") === "GET") await later; // the stage comes last
+      return base(url as string, init);
+    });
+    const tall = vi.spyOn(HTMLOListElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    render(<ChatPanel slug="demo" viewing="gather" />);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/chat"))).toBe(true));
+    await act(async () => {});
+    release();
+    const list = await screen.findByText("Latest.");
+    expect(list.closest("ol")!.scrollTop).toBe(900);
+    tall.mockRestore();
+  });
+
   it("hides to the Chat button, counts new messages there, and comes back with the cursor in the box", async () => {
     history = [message("agent", "Hi.")];
     stub(() => [200, {}]);
