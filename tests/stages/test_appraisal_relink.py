@@ -90,10 +90,6 @@ def test_a_record_from_before_772_counts_while_its_report_is_the_studys() -> Non
     assert not made_for(record(study_id="gone"), now)  # no such study now
 
 
-def _forward(flow) -> None:  # type: ignore[no-untyped-def]
-    _forward_to_appraisal(flow)
-
-
 def test_a_study_left_whole_to_a_person_is_appraised_again_after_a_relink(tmp_path: Path) -> None:
     """R1-1: the agent's output for s1 is refused twice, so s1 is left whole to a person: a run
     with a gaps event and no agent records. That event notes the study's reports, so after a relink
@@ -117,7 +113,7 @@ def test_a_study_left_whole_to_a_person_is_appraised_again_after_a_relink(tmp_pa
     override(store, "s1", "4", judgement="no", reason="my own reading", by=HUMAN)
     flow.go_back("filter.fulltext", "b is a different study", by=HUMAN)
     unlink_reports(store, ["b"], by=HUMAN)
-    _forward(flow)
+    _forward_to_appraisal(flow)
     assert "s1" not in current(store, tool)
     assert "not appraised (s1, b)" in (appraisal_gate(store, HUMAN) or "")
     assert _run(flow)[0].ok
@@ -167,7 +163,7 @@ def test_where_two_judgements_meet_the_studys_own_wins(tmp_path: Path) -> None:
     override(store, "s1", "4", judgement="no", reason="s1's", by=HUMAN)  # the newer one
     flow.go_back("filter.fulltext", "c is part of s1's study", by=HUMAN)
     link_reports(store, ["c", "a", "b"], primary="c", by=HUMAN)  # c's study takes in s1's reports
-    _forward(flow)
+    _forward_to_appraisal(flow)
     assert _run(flow)[0].ok
     old = earlier(store, tool)
     assert old["c"]["4"].reason == "c's own"

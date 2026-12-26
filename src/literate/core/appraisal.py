@@ -505,7 +505,10 @@ def made_for(record: Appraisal, now: dict[str, frozenset[str]]) -> bool:
 def standing(store: Store) -> list[Appraisal]:
     """The appraisal records that still stand after relinks (#772), in log order: a person's
     record made for its study as linked now (:func:`made_for`), and an agent's record of a run none
-    of whose records is stale. For readers of the whole log (the exports, the cost estimate)."""
+    of whose records is stale. For readers of the whole log (the exports, the cost estimate).
+    A limit for records from before #772 (no ``reports``): a person's record read from a report
+    still in the study stands even when its agent run was dropped, until the next run replaces it,
+    so the exports may count that study as appraised meanwhile while the gate does not."""
     records = store.read("appraisals")
     now = _reports_now(store)
     stale_runs = {
