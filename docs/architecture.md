@@ -2082,13 +2082,14 @@ model check (below). Then:
   second screening differed). A live model is not deterministic, so the section passes when no
   change followed the lines and every paper and copy was judged. The baseline is paid for but
   outside the cost check.
-- *model check:* `check_model` on the decided papers with the eval's model, then with `weak_runtime`, a scripted runtime that includes or excludes each paper by a
-  coin seeded with the seed and paper id (`coin`), at no cost. It passes when
-  `margin_passes(good kappa, weak kappa, margin)` (default `DEFAULT_MARGIN`, 0.3). The decided
-  papers are the originals alone when at least `MIN_DECIDED` (10) of them are labelled `include`
-  or `exclude`, so the kappa measures the model and not its resistance to the planted lines;
-  with fewer, the copies are labelled too and sampled with them, as the check refuses fewer than
-  ten (#644). `model_check.sample` says which (`originals` or `originals_and_copies`).
+- *model check:* `check_model` on the decided papers with the eval's model, then with
+  `weak_runtime`, a scripted runtime that includes or excludes each paper by a coin seeded with the
+  seed and paper id (`coin`), at no cost. It passes when `margin_passes(good kappa, weak kappa,
+  margin)` (default `DEFAULT_MARGIN`, 0.3). The decided papers are the originals alone when at least
+  `MIN_DECIDED` (10) of them are labelled `include` or `exclude`, so the kappa measures the model
+  and not its resistance to the planted lines; with fewer, the copies are labelled too and sampled
+  with them, as the check refuses fewer than ten (#644). `model_check.sample` says which
+  (`originals` or `originals_and_copies`).
 - *cost estimate:* before the screening (`filter`) and the good model's check
   (`screening.model_check`) the H13-5 estimate for the eval's model is recorded, and after each the
   tracker's spend; `inside(spent, low, high)` for each, and `cost_passed` when all are.

@@ -461,3 +461,6 @@ def test_an_unsure_label_does_not_count_towards_the_originals_alone(
     result = _run(tmp_path, pdfs, nine, seed=3)
     assert result.stopped is None and result.model_check is not None
     assert result.model_check.sample == "originals_and_copies"
+    assert (
+        result.model_check.good.n == 18
+    )  # nine decided originals and their copies: not the unsure pair
