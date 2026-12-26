@@ -396,10 +396,11 @@ def run_screen(
                 spent[row] = round(tracker.spent_usd - before, 6)
         if stopped is not None:
             break
+    # rows of steps that never started are left out: they measured nothing (#924 review)
     estimates = tuple(
         e.model_copy(update={"spent_usd": s, "inside": inside(s, e.low_usd, e.high_usd)})
         for e in estimates
-        for s in [spent.get(e.run, 0.0)]
+        if (s := spent.get(e.run)) is not None
     )
     ta, ft = driver.judged(FILTER), driver.judged(FULLTEXT)
     # a stage is scored only once its agent decided something: undecided counts as kept, so a

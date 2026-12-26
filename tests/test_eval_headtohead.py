@@ -258,6 +258,7 @@ def test_a_run_whose_scoping_always_fails_says_so_and_scores_nothing(
         "title_abstract": None, "full_text": None, "combined": None,
     }  # fmt: skip
     assert result.title_abstract == ()
+    assert [e.run for e in result.cost_estimate] == ["scoping"]  # the steps that never ran
     monkeypatch.setattr("literate.cli.make_runtime", lambda name, tracker, **kw: broken(tracker))
     out = tmp_path / "down.json"
     args = ["screen", "--key", str(KEY), "--papers", str(papers), "--slug", "down-cli"]
@@ -269,17 +270,19 @@ def test_a_run_whose_scoping_always_fails_says_so_and_scores_nothing(
 def test_a_run_stopped_by_the_budget_scores_what_was_decided(
     tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#924 review: the budget runs out before full-text screening (each call is refused when
-    its estimate, about $0.007 for a full-text paper on gpt-4.1-mini, would cross it): the run
-    stops there, says so, and scores the title/abstract decisions it made."""
+    """#924 review: the budget runs out part-way through full-text screening (each call is
+    refused when its estimate, about $0.007 for a full-text paper on gpt-4.1-mini, would cross
+    it): the run stops there, says so, and scores what was decided, the undecided paper counted
+    and shown."""
     monkeypatch.setenv("LITERATE_BUDGET_USD", "0.008")
     result = run_screen(tmp_path / "p", KEY, papers, _runtime, slug="poor", model="gpt-4.1-mini")
     assert result.stopped is not None and result.stopped.startswith("fulltext:")
     assert "budget" in result.stopped
     ta = result.screening.title_abstract
     assert ta is not None and ta.undecided == 0 and (ta.tp, ta.fn, ta.fp, ta.tn) == (2, 0, 1, 1)
-    undecided_ft = [r for r in result.full_text if r.agent is None]
-    assert result.screening.full_text is None or undecided_ft  # stopped part-way, or before
+    ft = result.screening.full_text
+    assert ft is not None and ft.undecided == 1 and ft.papers - ft.undecided == 3
+    assert [e.run for e in result.cost_estimate] == ["scoping", "filter", "filter.fulltext"]
 
 
 def _big_key(tmp_path: Path, n: int) -> tuple[Path, Path]:

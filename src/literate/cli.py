@@ -1261,7 +1261,7 @@ def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
     out.fact("reached", result.reached)
     out.fact("stopped", result.stopped)
     for stage, scores in result.screening.model_dump().items():
-        keep = ("tp", "fn", "fp", "tn", "recall", "specificity", "kappa")
+        keep = ("tp", "fn", "fp", "tn", "undecided", "recall", "specificity", "kappa")
         out.fact(stage, None if scores is None else {k: scores[k] for k in keep})
     out.fact("estimate_high_usd", result.estimate_high_usd)
     out.fact("total_cost_usd", result.total_cost_usd)
