@@ -1258,8 +1258,9 @@ describe("StageView", () => {
         return [200, {}];
       });
       render(<StageView slug="demo" person="dana" />);
-      await screen.findByText(/gather · drafting|gather\.upload · drafting/);
+      await screen.findByTestId("position"); // the review is shown (not its pill's words, #901)
       const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo").length;
+      await waitFor(() => expect(reads()).toBeGreaterThan(0));
       const before = reads();
       // an agent run records several events within a moment, each its own message on the stream
       for (const kind of ["job.queued", "agent.run", "agent.run", "stage.submit", "job.done"]) {
