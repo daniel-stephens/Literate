@@ -2,7 +2,7 @@
 // an answer that is no longer wanted, keeps what is on screen while a reload runs, and reports a
 // failure in the API's words. No library and no cache (decisions/694.md).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useProjectEvents } from "../events";
+import { useProjectBursts } from "../events";
 import { useLoadOrder } from "./useLoadOrder";
 
 /** What a component gets from `useLoad`. */
@@ -76,8 +76,9 @@ export function useLoad<T>(
 }
 
 /**
- * `useLoad` for something of one review (`name` says what, e.g. `"reports"`), loaded again when
- * the review records an event `options.on` answers true for: one of the kinds in `WATCHED`
+ * `useLoad` for something of one review (`name` says what, e.g. `"reports"`), loaded again, once
+ * per burst of events (`useProjectBursts`, up to 1 s later), when the burst holds an event
+ * `options.on` answers true for: one of the kinds in `WATCHED`
  * (`events.ts`), such as `"agent.run"` or `"stage.approve"`, or `"open"` when the stream
  * (re)connects. It listens on the review's one
  * shared stream (`events.ts`).
@@ -91,8 +92,9 @@ export function useProjectLoad<T>(
   const loaded = useLoad(`${name}:${slug}`, load, options);
   const { on } = options;
   const { reload } = loaded;
-  useProjectEvents(slug, (kind) => {
-    if (on?.(kind)) reload();
+  // once per burst of events, if any kind in it is one this load shows (H14-3c)
+  useProjectBursts(slug, (kinds) => {
+    if (on && kinds.some(on)) reload();
   });
   return loaded;
 }
