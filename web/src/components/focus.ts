@@ -6,7 +6,17 @@ import { createElement, useEffect, useState, type ReactElement, type RefObject }
 /** What Tab stops at. A frame (the PDF in the paper viewer) is a stop: Tab goes into it. The edges
  * (`TabEdge`) are not stops of their own; they only turn focus round. */
 export const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"]):not([data-tab-edge])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, details > summary, [tabindex]:not([tabindex="-1"]):not([data-tab-edge])';
+
+/** Whether `el` is hidden in a closed `<details>`: everything in it but its own summary. A browser
+ * does not focus it, so it is no stop (#762: Tab stuck on a closed note's summary). */
+function inClosedDetails(el: HTMLElement): boolean {
+  for (let box = el.parentElement?.closest("details"); box; box = box.parentElement?.closest("details")) {
+    const own = box.querySelector(":scope > summary");
+    if (!box.open && !(own !== null && (own === el || own.contains(el)))) return true;
+  }
+  return false;
+}
 
 /** The radio buttons of `radio`'s group among `all`, or null when it is not a grouped radio. */
 function groupOf(radio: Element | null, all: HTMLElement[]): HTMLInputElement[] | null {
@@ -20,7 +30,7 @@ function groupOf(radio: Element | null, all: HTMLElement[]): HTMLInputElement[] 
 /** The places Tab stops at inside `box`, in order. A radio group is one stop, as in a browser:
  * its checked radio, or its first when none is checked. */
 export function tabStops(box: HTMLElement): HTMLElement[] {
-  const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !inClosedDetails(el));
   return all.filter((el) => {
     const group = groupOf(el, all);
     return group === null || el === (group.find((radio) => radio.checked) ?? group[0]);
@@ -133,13 +143,16 @@ const chainOpeners = new Map<string, HTMLElement | null>();
 
 /** {@link useFocusBack} for a panel that is drawn anew as the person steps to the next item
  * (Next and Previous remount it). Its outer element carries `data-focus-chain={chain}`. A panel
- * opened from inside one of the chain's panels is the same chain, so it keeps the first opener;
- * any other opener starts the chain afresh. When a panel goes, focus goes back to that opener, if
+ * drawn while one of the chain is still on the page (a step) keeps the first opener; otherwise
+ * the chain starts afresh with whatever has focus. When a panel goes, focus goes back to that opener, if
  * it is still on the page; the next panel of a step then takes focus itself. */
 export function useFocusBackAcross(chain: string): void {
   const [opener] = useState(() => {
-    const at = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (at?.closest(`[data-focus-chain="${chain}"]`) == null) chainOpeners.set(chain, at);
+    // a panel of the chain still on the page (the one being replaced by a step) keeps the first
+    // opener, wherever focus is now: on body after a disabled button or a blur (#762 R1-2)
+    if (document.querySelector(`[data-focus-chain="${chain}"]`) === null) {
+      chainOpeners.set(chain, document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    }
     return chainOpeners.get(chain) ?? null;
   });
   useEffect(

@@ -1,4 +1,5 @@
 import { asReadOnlyMember } from "./readOnlyMember.testing";
+import { tabStops } from "./components/focus";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -973,5 +974,49 @@ describe("Review page, paper by paper", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: /^Q1 for LongBench paper/ })).toHaveFocus();
+  });
+
+  it("moves Tab on past a closed note in a paper with none (#762)", async () => {
+    showTable();
+    server("awaiting_review", ANSWERED);
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: /^Q1 for Second paper/ }));
+    const panel = await screen.findByRole("dialog");
+    const summary = await within(panel).findByText(/Your note on this paper/);
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    // the trap counts the summary as a stop and not the note hidden in the closed details, so it
+    // leaves a Tab on the summary to the browser, which moves past it (jsdom shows hidden fields,
+    // so the browser's own move cannot be shown here: this checks what the trap goes by)
+    const stops = tabStops(panel);
+    expect(stops).toContain(summary);
+    expect(stops).not.toContain(within(panel).getByLabelText("Note on this paper"));
+  });
+
+  it("gives focus back to the first opener after a step taken with focus on the page (#762)", async () => {
+    showTable();
+    server("awaiting_review", ANSWERED);
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: /^Q1 for LongBench paper/ }));
+    await screen.findByRole("dialog");
+    (document.activeElement as HTMLElement).blur(); // plain text clicked: focus on the page
+    await userEvent.keyboard("j"); // step to the next answer that needs the person
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /^Q1 for LongBench paper/ })).toHaveFocus();
+  });
+
+  it("keeps Tab inside the panel with the PDF shown, and the text is a stop (#762)", async () => {
+    showTable();
+    server("awaiting_review", ANSWERED);
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: /^Q1 for LongBench paper/ }));
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByRole("region", { name: /^Text of / })).toHaveAttribute("tabindex", "0");
+    await userEvent.click(within(panel).getByRole("tab", { name: "PDF" }));
+    for (let press = 0; press < 25; press += 1) {
+      await userEvent.tab();
+      expect(panel).toContainElement(document.activeElement as HTMLElement);
+    }
   });
 });

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import Dialog from "./Dialog";
-import { keepTabInside, onTop, useFocusBack, useTabInside } from "./focus";
+import { keepTabInside, onTop, tabStops, useFocusBack, useTabInside } from "./focus";
 
 /** A side panel with markup of its own, as the paper viewer has. */
 function Panel({ name, onClose }: { name: string; onClose: () => void }) {
@@ -147,5 +147,23 @@ describe("keeping focus inside what is open (#762)", () => {
       await userEvent.tab();
       expect(outer).toContainElement(document.activeElement as HTMLElement);
     }
+  });
+
+  it("counts a closed details' summary as a stop and not what it hides (#762)", () => {
+    render(
+      <div data-testid="box">
+        <button type="button">Before</button>
+        <details>
+          <summary>Your note</summary>
+          <textarea aria-label="Note" />
+        </details>
+        <button type="button">After</button>
+      </div>,
+    );
+    const box = screen.getByTestId("box");
+    const names = () => tabStops(box).map((el) => el.getAttribute("aria-label") ?? el.textContent);
+    expect(names()).toEqual(["Before", "Your note", "After"]); // the hidden note is no stop
+    box.querySelector("details")!.open = true;
+    expect(names()).toEqual(["Before", "Your note", "Note", "After"]);
   });
 });
