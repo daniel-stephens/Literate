@@ -3,6 +3,19 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- #914: the stage view's status-overlap tests allow 3 s per wait, as slower CI runners need.
+- The Scoping code is in its own folder, `web/src/features/scoping/`, the last of the eight feature folders; nothing a person sees changes (#912).
+- #909: the H14-3c burst test no longer depends on the status pill's wording.
+- Once scoping is approved, the chat no longer shows the interview's last question as if it were pending: its "Why I ask" footer goes, and a line says "Scoping is approved. Ask about the review here." (#906).
+- A stage with one paper or study reads "1 of 1 paper answered"; Gather's note says "Press Next…"; the README's quick start describes the band under the header, the chat hidden on Filter and Review, and Scoping's Sources tab (#904).
+- #903: the protocol's amendments history shows an answer that arrives while a later read still runs, instead of dropping it, and an earlier read's failure is not shown while a later one may still answer.
+- #902: a test checks that Explore directions reads the review again at once, not after the event burst.
+- The band under the header says where a review is in words ("Gather: upload · waiting for your check", "Complete") instead of checkpoint ids; the ids are its tooltip (#900).
+- #895 (H14-3c): live updates are quieter: a burst of project events (an agent run records several at once) reloads the stage view and each page's loads once, after 250 ms without another or at most 1 s, instead of once per event; a person's own action still reloads at once.
+- The Review and Appraisal pages' code is in their own folders, `web/src/features/review/` and `web/src/features/appraisal/`; nothing a person sees changes (#893).
+- The Gather page's code is in its own folder, `web/src/features/gather/`; nothing a person sees changes (#891).
+- #890: the progress bar, the chat panel, a past stage's document and the kept scoping draft show an answer that arrives while a later read still runs, instead of dropping it, so a run's events cannot keep them on old data.
+- #878: closing the evidence or appraisal panel after its opener's row has left the filtered table gives focus to the cell shown last, else the chosen filter chip, else the table's section, not to the page body.
 - The review page no longer stays on an old status after an agent run (#887): a load of the status, of the blind-screening state, or of any `useLoad` data that completes is shown even if a later reload has started, unless a later one was shown already (one shared hook, `useLoadOrder`). A run's events arriving faster than a load completes on a busy server can no longer keep the header at "filter · not started" with "Run the filter agent" still offered. An action's notice is judged only by loads that started after it.
 - The Review and Appraisal grids of a review with thousands of papers draw only the rows near the view; closing a cell's panel still puts focus back on that cell (#883).
 - The Filter and Full text code is in its own folder, `web/src/features/filter/`; nothing a person sees changes (#879).

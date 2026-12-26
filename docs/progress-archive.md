@@ -366,3 +366,16 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-26 01:06Z | #822 tech debt | #840 | 1 | Quality session. A verdict on an undecided paper reads only the decisions log: 2,000 verdicts 55 s to 11 s. Recorded late. | 21.50 |
 | 2026-12-26 01:09Z | #770 tech debt | #800 | 2 | Quality session. A test that a late check leaves another answer's panel alone. Taken over from the pages lane. Recorded late. | 21.50 |
 | 2026-12-26 01:17Z | progress | #846 | 1 | Lead. Progress for the evening of 2026-12-25; the owner's decisions; the $100 cap. Recorded late. | 21.50 |
+| 2026-12-26 03:16Z | #861 H14-2e | #868 | 1 | UI session. A folder per feature: synthesis. | 21.50 |
+| 2026-12-26 03:20Z | #869 H14-2e | #871 | 1 | UI session. A folder per feature: project. | 21.50 |
+| 2026-12-26 03:39Z | #852 H14-3b | #857 | 2 | UI session. Only the rows near the view drawn in the library table and the screening queue. | 21.50 |
+| 2026-12-26 03:55Z | #762 tech debt | #872 | 2 | Quality session. The evidence and appraisal panels keep Tab inside and give focus back. | 21.50 |
+| 2026-12-26 03:56Z | #875 tech debt | #876 | 1 | Quality session. The Gather page uses the shared server-config request. | 21.50 |
+| 2026-12-26 04:01Z | #879 H14-2e | #880 | 1 | UI session. A folder per feature: filter, with full text. | 21.50 |
+| 2026-12-26 04:25Z | #873 H14-2e | #874 | 2 | UI session. A folder per feature: chat. | 21.50 |
+| 2026-12-26 04:27Z | #324 tech debt | #877 | 2 | Quality session. The Amend form sends its base version and offers Start again after a refusal. | 21.50 |
+| 2026-12-26 04:38Z | #418 tech debt | #885 | 1 | Quality session. The page's report headings are the report writer's. | 21.50 |
+| 2026-12-26 04:44Z | #232 tech debt | #881 | 2 | Quality session. A batch of PDFs reopens and submits the upload step once. | 21.50 |
+| 2026-12-26 04:47Z | #796 tech debt | #886 | 1 | Quality session. The Disagreements panel leaves out a report settled by its study's link. | 21.50 |
+| 2026-12-26 04:55Z | #883 H14-3b | #884 | 2 | UI session. Only the rows near the view drawn in the Review and Appraisal grids. H14-3b is done. | 21.50 |
+| 2026-12-26 05:13Z | #780 tech debt | #882 | 3 | Quality session. Synthesis tests; the reporting form keeps focus after a save. | 21.50 |
