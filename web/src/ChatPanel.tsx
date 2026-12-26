@@ -458,7 +458,7 @@ export default function ChatPanel({
             </span>
             <div>
               <h2>Scoping agent</h2>
-              <p className="lead agent-state">Revises the draft when you ask</p>
+              <p className="lead agent-state">{canWrite ? "Revises the draft when you ask" : "Revises the draft when asked"}</p>
             </div>
           </>
         ) : (

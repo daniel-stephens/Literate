@@ -1225,12 +1225,13 @@ it. Every other state and stage keeps the next-step box and the two-row bar. The
 
 ### The agent panel with a draft to check (H14-1f, #836)
 
-On Scoping while its drafted protocol awaits the person's check (`checking` in `ChatPanel.tsx`:
-the review is there and the panel is showing Scoping), the panel follows the Ink mock-up: the head
-reads "Scoping agent" with "Revises the draft when you ask", the person's bubbles are the soft
-accent, and a line at the foot says "The draft is ready. Approve it or send it back on the left."
-(not while a job runs; a read-only member reads "The draft is ready and waits for a decision."). Explore, Attach and Ask for changes stay. In every other state and stage
-the head is "Chat" with its hint. The styles are in `ChatPanel.css`.
+On Scoping while its drafted protocol awaits the person's check (`checking` in `ChatPanel.tsx`: the
+review is there and the panel is showing Scoping), the panel follows the Ink mock-up: the head reads
+"Scoping agent" with "Revises the draft when you ask", the person's bubbles are the soft accent, and
+a line at the foot says "The draft is ready. Approve it or send it back on the left." (not while a
+job runs; a read-only member reads "The draft is ready and waits for a decision."). Explore, Attach
+and Ask for changes stay. In every other state and stage the head is "Chat" with its hint. The
+styles are in `ChatPanel.css`.
 
 ### Chat panel, run button and live updates (H1-5b)
 
