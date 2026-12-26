@@ -703,13 +703,15 @@ class ProjectStore:
             data = handle.read()
         end = data.rfind(b"\n") + 1  # complete lines only: a line being written waits
         records: list[Decision] = []
-        for line in data[:end].split(b"\n"):
+        offset = after
+        for line in data[:end].split(b"\n")[:-1]:
+            start, offset = offset, offset + len(line) + 1
             if not line.strip():
                 continue
             try:
                 records.append(Decision.model_validate_json(line))
             except ValidationError as exc:
-                raise CorruptProjectError(f"{target.name} at byte {after}: {exc}") from exc
+                raise CorruptProjectError(f"{target.name} at byte {start}: {exc}") from exc
         return after + end, records
 
     def last_event_number(self) -> int:

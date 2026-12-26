@@ -228,7 +228,8 @@ def _blind_screens(store: Store, stage: str) -> dict[str, list[Decision]]:
             if _blind_screen(d, d.stage):
                 found.setdefault(d.stage, {}).setdefault(d.paper_id, []).append(d)
         _BLIND[store] = (cursor, found)
-        return found.get(stage, {})
+        # a copy: the cache is changed only here, under the lock
+        return {paper: list(ds) for paper, ds in found.get(stage, {}).items()}
 
 
 def blind_decisions(store: Store, stage: str = FILTER) -> dict[str, Decision]:

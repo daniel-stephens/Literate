@@ -23,6 +23,37 @@ class TestFolderStore(StoreSuite):
     def store_type(self) -> type[Store]:
         return ProjectStore
 
+    def test_a_decision_line_still_being_written_waits(self, store: Store) -> None:
+        """#847: the folder log is read from a byte offset; a line with no newline yet is not
+        returned and the cursor stays before it, then it is returned once finished."""
+        from tests.core.store_suite import decision
+
+        store.append("decisions", decision(paper_id="p1"))
+        cursor, first = store.read_decisions_since(0)
+        assert [d.paper_id for d in first] == ["p1"]
+        line = decision(paper_id="p2").model_dump_json().encode() + b"\n"
+        path = store._path / "decisions.jsonl"  # type: ignore[attr-defined]
+        with open(path, "ab") as handle:
+            handle.write(line[:20])  # half written
+        assert store.read_decisions_since(cursor) == (cursor, [])
+        with open(path, "ab") as handle:
+            handle.write(line[20:])
+        later, new = store.read_decisions_since(cursor)
+        assert [d.paper_id for d in new] == ["p2"] and later == cursor + len(line)
+
+    def test_a_bad_decision_line_is_named_by_its_own_offset(self, store: Store) -> None:
+        """#847: the error names the bad line's offset, not where the read began."""
+        from literate.core.store import CorruptProjectError
+        from tests.core.store_suite import decision
+
+        good = decision(paper_id="p1").model_dump_json().encode() + b"\n"
+        path = store._path / "decisions.jsonl"  # type: ignore[attr-defined]
+        start = path.stat().st_size
+        with open(path, "ab") as handle:
+            handle.write(good + b"{not json}\n")
+        with pytest.raises(CorruptProjectError, match=f"at byte {start + len(good)}:"):
+            store.read_decisions_since(start)
+
 
 def members_used(test: object) -> set[str]:
     """Attribute names a test function reads, from its source."""
