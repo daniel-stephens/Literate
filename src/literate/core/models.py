@@ -360,6 +360,9 @@ class Appraisal(StoreModel):
     protocol_version: int = Field(default=0, ge=0)
     time: datetime = Field(default_factory=utcnow)
     confirms: str | None = None
+    reports: list[str] | None = None
+    """The study's report ids when the judgement was made (#772): after a relink changes them the
+    judgement is no longer the study's. ``None`` in records made before #772."""
 
     @model_validator(mode="after")
     def _quote_and_page(self) -> Appraisal:

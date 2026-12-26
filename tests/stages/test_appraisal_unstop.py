@@ -136,5 +136,5 @@ def test_a_tool_with_categories_unstops_the_runs_categories() -> None:
 
 def test_a_runs_event_records_its_categories(flow: ProjectFlow) -> None:
     mmat = load_tool("mmat-2018")
-    record_gaps(flow.store, mmat, "s1", "r1", [], ["qualitative"])
+    record_gaps(flow.store, mmat, "s1", "r1", [], ["qualitative"], reports=["a", "b"])
     assert runs(flow.store, mmat)["s1"].categories == ("qualitative",)

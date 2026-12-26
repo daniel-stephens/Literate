@@ -244,7 +244,15 @@ def appraise_study(
     )
     run = new_run()
     if parsed.gaps or parsed.categories:
-        record_gaps(store, tool, study.study_id, run, parsed.gaps, parsed.categories)
+        record_gaps(
+            store,
+            tool,
+            study.study_id,
+            run,
+            parsed.gaps,
+            parsed.categories,
+            reports=list(study.report_ids),
+        )
     tally = {"exact": 0, "fuzzy": 0, "wrong_page": 0, "not_found": 0}
     for item, quote_check in checked:
         if quote_check is not None:
@@ -266,6 +274,7 @@ def appraise_study(
                 quote_check=quote_check,
                 by=AGENT_ID,
                 protocol_version=store.meta.protocol_version,
+                reports=list(study.report_ids),
             ),
         )
     return StudyOutcome(
@@ -531,7 +540,9 @@ def run_appraisal(
         else:
             if outcome.stop_reason == "invalid_output" and not tool.categories:
                 gaps = all_gaps(tool, shorten(f"the agent's output was refused: {outcome.reason}"))
-                record_gaps(store, tool, study.study_id, new_run(), gaps)
+                record_gaps(
+                    store, tool, study.study_id, new_run(), gaps, reports=list(study.report_ids)
+                )
                 done.add(study.study_id)
     missing = [s.study_id for s in targets if s.study_id not in done]
     if missing:

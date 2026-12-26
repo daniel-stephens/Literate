@@ -38,7 +38,12 @@ from pathlib import Path
 from literate import __version__
 from literate.core.amend import amendments
 from literate.core.answers import REVIEW_AGENT, final_answers
-from literate.core.appraisal import APPRAISAL_AGENT, APPRAISAL_DESIGN_CORRECTED, included_studies
+from literate.core.appraisal import (
+    APPRAISAL_AGENT,
+    APPRAISAL_DESIGN_CORRECTED,
+    included_studies,
+    standing,
+)
 from literate.core.calibration import calibration_report, cohen_kappa
 from literate.core.decisions import (
     FILTER,
@@ -599,7 +604,7 @@ def _extraction(doc: _Doc, store: Store) -> int:
 
 def _appraisal(doc: _Doc, store: Store) -> int:
     doc.add("## Quality appraisal", "")
-    records = store.read("appraisals")
+    records = standing(store)  # not judgements a relink left behind (#772)
     if store.settings.appraisal_tool is None and not records:
         doc.add(f"Not part of a {store.meta.review_type} review's method: not run.", "")
         return 0

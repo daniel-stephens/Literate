@@ -361,6 +361,8 @@ def record_gaps(
     run: str,
     gaps: list[Gap],
     categories: list[str] | None = None,
+    *,
+    reports: list[str],
 ) -> None:
     """Record that agent run ``run`` on a study left ``gaps`` for a person, and the study's
     ``categories`` when the tool has them, so the criteria a person's screening answers
@@ -376,6 +378,7 @@ def record_gaps(
                 "run": run,
                 "tool": tool.id,
                 "tool_version": tool.version,
+                "reports": reports,
                 "items": [
                     {"item_id": g.item_id, "category": g.category, "reason": g.reason} for g in gaps
                 ],
@@ -481,15 +484,60 @@ UNSTOPPED = "the screening answers no longer stop the appraisal"
 the appraisal the agent's run had stopped."""
 
 
+def _reports_now(store: Store) -> dict[str, frozenset[str]]:
+    """Each study's report ids as linked now, by study id."""
+    return {sid: frozenset(s.report_ids) for sid, s in studies(store).items()}
+
+
+def made_for(record: Appraisal, now: dict[str, frozenset[str]]) -> bool:
+    """Whether ``record`` was made for its study as linked now (#772). A relink that changes a
+    study's reports, or gives its id to another study, leaves its judgements behind: they are not
+    the study's any more. A record from before #772 has no ``reports``: it counts while the report
+    it was read from is still one of the study's."""
+    reports = now.get(record.study_id)
+    if reports is None:
+        return False
+    if record.reports is not None:
+        return frozenset(record.reports) == reports
+    return record.paper_id in reports
+
+
+def standing(store: Store) -> list[Appraisal]:
+    """The appraisal records that still stand after relinks (#772), in log order: a person's
+    record made for its study as linked now (:func:`made_for`), and an agent's record of a run none
+    of whose records is stale. For readers of the whole log (the exports, the cost estimate).
+    A limit for records from before #772 (no ``reports``): a person's record read from a report
+    still in the study stands even when its agent run was dropped, until the next run replaces it,
+    so the exports may count that study as appraised meanwhile while the gate does not."""
+    records = store.read("appraisals")
+    now = _reports_now(store)
+    stale_runs = {
+        (r.study_id, run_of(r)) for r in records if r.by == APPRAISAL_AGENT and not made_for(r, now)
+    }
+    return [
+        r
+        for r in records
+        if made_for(r, now)
+        and not (r.by == APPRAISAL_AGENT and (r.study_id, run_of(r)) in stale_runs)
+    ]
+
+
 def runs(store: Store, tool: AppraisalTool) -> dict[str, Run]:
     """Each study's newest agent run under ``tool``, from its judgements and its
-    :data:`APPRAISAL_NEEDS_PERSON` event (a run may have only the latter)."""
+    :data:`APPRAISAL_NEEDS_PERSON` event (a run may have only the latter). A run made for the study
+    as it was linked before a relink (:func:`made_for`) is left out, so the study is appraised
+    again (#772)."""
     starts: dict[tuple[str, str], datetime] = {}
     gaps: dict[tuple[str, str], dict[str, Gap]] = {}
     chosen: dict[tuple[str, str], tuple[str, ...]] = {}
+    now = _reports_now(store)
+    stale: set[tuple[str, str]] = set()  # runs made for a study as it was linked before (#772)
     for r in store.read("appraisals"):
         if r.by == APPRAISAL_AGENT and r.tool == tool.id and r.tool_version == tool.version:
             key = (r.study_id, run_of(r))
+            if not made_for(r, now):
+                stale.add(key)
+                continue
             starts[key] = min(starts.get(key, r.time), r.time)
     for e in store.read("events"):
         data = e.data
@@ -500,6 +548,13 @@ def runs(store: Store, tool: AppraisalTool) -> dict[str, Run]:
         ):
             continue
         key = (str(data.get("study_id")), str(data.get("run")))
+        recorded = data.get("reports")
+        if (
+            key in stale
+            or key[0] not in now
+            or (isinstance(recorded, list) and frozenset(map(str, recorded)) != now[key[0]])
+        ):
+            continue  # made for the study as it was linked before (#772)
         starts[key] = min(starts.get(key, e.time), e.time)
         gaps[key] = {
             str(g["item_id"]): Gap(str(g["item_id"]), g.get("category"), str(g.get("reason", "")))
@@ -508,6 +563,9 @@ def runs(store: Store, tool: AppraisalTool) -> dict[str, Run]:
         }
         if isinstance(data.get("categories"), list):
             chosen[key] = tuple(str(c) for c in data["categories"])
+    for key in stale:  # one record made for the study as linked before makes the whole run stale
+        starts.pop(key, None)
+        gaps.pop(key, None)
     latest: dict[str, Run] = {}
     for (study, run), start in starts.items():
         if study not in latest or start >= latest[study].start:
@@ -537,15 +595,31 @@ def earlier(store: Store, tool: AppraisalTool) -> dict[str, dict[str, Appraisal]
     """Per study and item, the newest judgement a person made under ``tool`` **before** the
     study's newest agent run started (#395). After a send-back the new run's drafts replace every
     item, so such a judgement is no longer current (:func:`current`); it stays in the log, and
-    this is how a page shows it beside the new draft. A study never appraised again has none."""
+    this is how a page shows it beside the new draft. A study never appraised again has none. A
+    person's judgement made for a study as it was linked before a relink goes to the study its
+    report is in now (#772), so it is not lost with the stale drafts; where two such judgements of
+    one item meet (a relink merged two studies), one made under the study's id wins, else the
+    newer. All stay in the log."""
     latest = runs(store, tool)
+    now = _reports_now(store)
+    holder = {report: sid for sid, reports in now.items() for report in reports}
     found: dict[str, dict[str, Appraisal]] = {}
+    own: set[tuple[str, str]] = set()  # items with a judgement made under the study's own id
     for r in store.read("appraisals"):
-        run = latest.get(r.study_id)
-        if run is None or r.tool != tool.id or r.tool_version != tool.version:
+        if r.by == APPRAISAL_AGENT or r.tool != tool.id or r.tool_version != tool.version:
             continue
-        if r.by != APPRAISAL_AGENT and r.time < run.start:
-            found.setdefault(r.study_id, {})[r.item_id] = r  # the log is in time order
+        # a judgement a relink left behind is offered to the study its report is in now (#772);
+        # one made for the study itself wins over it, and the newest of each kind is kept
+        study = r.study_id if made_for(r, now) else holder.get(r.paper_id)
+        run = latest.get(study) if study is not None else None
+        if study is None or run is None or r.time >= run.start:
+            continue
+        mine = r.study_id == study  # made under this study's id (relinked or not)
+        if not mine and (study, r.item_id) in own:
+            continue
+        if mine:
+            own.add((study, r.item_id))
+        found.setdefault(study, {})[r.item_id] = r  # the log is in time order
     return found
 
 
@@ -555,12 +629,15 @@ def _state(
     """The newest runs, with the items a person's screening answers un-stopped added to their
     gaps (:func:`unstopped`), and each study's current judgements."""
     latest = runs(store, tool)
+    now = _reports_now(store)
     result: dict[str, dict[str, Appraisal]] = {study: {} for study in latest}
     later: list[Appraisal] = []
     for r in store.read("appraisals"):
         run = latest.get(r.study_id)
         if run is None or r.tool != tool.id or r.tool_version != tool.version:
             continue
+        if not made_for(r, now):
+            continue  # made for the study as it was linked before a relink (#772)
         items = result[r.study_id]
         if r.by == APPRAISAL_AGENT:
             if run_of(r) == run.id:
@@ -738,6 +815,7 @@ def override(
         quote_check=check(store, item),
         by=by,
         protocol_version=store.meta.protocol_version,
+        reports=list(study.report_ids) if study is not None else None,
     )
     store.append("appraisals", made)
     return made

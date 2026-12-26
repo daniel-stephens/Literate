@@ -147,7 +147,10 @@ def _answered(store: Store) -> int:
 
 
 def _appraised(store: Store) -> int:
-    return len({a.study_id for a in store.read("appraisals") if a.by == APPRAISAL_AGENT})
+    from literate.core.appraisal import standing  # avoids an import cycle
+
+    # a study a relink left behind is appraised again, so it does not count (#772)
+    return len({a.study_id for a in standing(store) if a.by == APPRAISAL_AGENT})
 
 
 @dataclass(frozen=True)
